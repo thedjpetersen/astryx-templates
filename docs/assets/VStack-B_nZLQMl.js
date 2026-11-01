@@ -1,0 +1,1 @@
+import{t as e}from"./Stack-Cij4UI2C.js";import{t}from"./jsx-runtime-C3cWAN_r.js";var n=t();function r({ref:t,justify:r,align:i,hAlign:a,vAlign:o,...s}){return(0,n.jsx)(e,{...s,direction:`vertical`,hAlign:a??i,vAlign:o??r,ref:t})}r.displayName=`VStack`;export{r as t};

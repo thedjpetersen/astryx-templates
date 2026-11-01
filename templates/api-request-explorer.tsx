@@ -1015,7 +1015,7 @@ function KvEditor({
               placeholder="Key"
               value={row.key}
               onChange={next => onRowChange(row.id, {key: next})}
-              style={isCompact ? styles.selectorTapTarget : undefined}
+              controlStyle={isCompact ? styles.selectorTapTarget : undefined}
             />
           </div>
           <div style={styles.kvValueCell}>
@@ -1026,7 +1026,7 @@ function KvEditor({
               placeholder="Value or {{variable}}"
               value={row.value}
               onChange={next => onRowChange(row.id, {value: next})}
-              style={isCompact ? styles.selectorTapTarget : undefined}
+              controlStyle={isCompact ? styles.selectorTapTarget : undefined}
             />
           </div>
           <IconButton
@@ -1397,7 +1397,7 @@ export default function ApiRequestExplorerTemplate() {
           options={METHODS.map(method => ({value: method, label: method}))}
           value={draft.method}
           onChange={value => updateDraft({method: value as Method})}
-          style={isSinglePane ? styles.selectorTapTarget : undefined}
+          controlStyle={isSinglePane ? styles.selectorTapTarget : undefined}
         />
       </div>
       <StackItem size="fill" style={styles.urlCell}>
@@ -1408,7 +1408,7 @@ export default function ApiRequestExplorerTemplate() {
           placeholder="{{base_url}}/path"
           value={draft.url}
           onChange={next => updateDraft({url: next})}
-          style={isSinglePane ? styles.selectorTapTarget : undefined}
+          controlStyle={isSinglePane ? styles.selectorTapTarget : undefined}
         />
       </StackItem>
       <Button
@@ -1705,7 +1705,7 @@ export default function ApiRequestExplorerTemplate() {
                 }))}
                 value={envId}
                 onChange={value => setEnvId(value as EnvId)}
-                style={isSinglePane ? styles.selectorTapTarget : undefined}
+                controlStyle={isSinglePane ? styles.selectorTapTarget : undefined}
               />
             </div>
           </HStack>

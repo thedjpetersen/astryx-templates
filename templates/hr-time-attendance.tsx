@@ -1537,7 +1537,7 @@ export default function HrTimeAttendanceTemplate() {
             isLabelHidden
             size="sm"
             width="100%"
-            style={{maxWidth: 360}}
+            controlStyle={{maxWidth: 360}}
             placeholder="Search name, role, or office…"
             startIcon={<Icon icon={SearchIcon} size="sm" />}
             value={query}

@@ -1045,7 +1045,9 @@ function ReclaimSuggestion({
       icon={<Icon icon={UserXIcon} size="sm" color="inherit" />}
       title={`${idle} inactive seats flagged`}
       description={`No ${app.name} sign-in for 90+ days. Reclaiming before the ${shortDate(app.renewsOn)} renewal saves ${usd(monthly)}/mo (${usd(monthly * 12)}/yr).`}
-      defaultIsExpanded>
+      collapsible={{
+        defaultIsOpen: true
+      }}>
       <VStack gap={3}>
         <div style={styles.inactiveList}>
           {SALESFORCE_INACTIVE_SAMPLE.map((seat, index) => (
@@ -1295,7 +1297,7 @@ export default function ItAppProvisioningTemplate() {
             isLabelHidden
             size="sm"
             width="100%"
-            style={{maxWidth: 480}}
+            controlStyle={{maxWidth: 480}}
             placeholder="Search apps, vendors, plans…"
             startIcon={<Icon icon={SearchIcon} size="sm" />}
             value={query}

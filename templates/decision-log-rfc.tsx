@@ -1359,8 +1359,8 @@ export default function DecisionLogRfcTemplate() {
 
   const railPanel = useResizable({
     defaultSize: 340,
-    minSizePx: 300,
-    maxSizePx: 460,
+    minSize: 300,
+    maxSize: 460,
   });
 
   const visible = useMemo(() => {

@@ -1267,7 +1267,7 @@ function HeaderBar({
           isLabelHidden
           size="sm"
           width="100%"
-          style={{maxWidth: 480}}
+          controlStyle={{maxWidth: 480}}
           placeholder="Search orders, products, and customers…"
           startIcon={<Icon icon={SearchIcon} size="sm" />}
           value={query}

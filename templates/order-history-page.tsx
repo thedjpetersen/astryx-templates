@@ -1082,7 +1082,7 @@ export default function OrderHistoryPage() {
         options={STATUS_OPTIONS}
         value={statusFilter}
         onChange={setStatusFilter}
-        style={tapStyle}
+        controlStyle={tapStyle}
       />
       <Selector
         label="Year"
@@ -1091,7 +1091,7 @@ export default function OrderHistoryPage() {
         options={YEAR_OPTIONS}
         value={yearFilter}
         onChange={setYearFilter}
-        style={tapStyle}
+        controlStyle={tapStyle}
       />
       <div style={styles.searchSlot}>
         <TextInput
@@ -1103,7 +1103,7 @@ export default function OrderHistoryPage() {
           value={query}
           onChange={setQuery}
           hasClear
-          style={tapStyle}
+          controlStyle={tapStyle}
         />
       </div>
       <SegmentedControl

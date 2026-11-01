@@ -1186,7 +1186,7 @@ export default function CpuFlameGraphTemplate() {
                   placeholder="Search frames (e.g. pg.Client)"
                   value={query}
                   onChange={changeQuery}
-                  style={isCompact ? styles.buttonTapTarget : undefined}
+                  controlStyle={isCompact ? styles.buttonTapTarget : undefined}
                 />
               </div>
               {matchIds !== null && (

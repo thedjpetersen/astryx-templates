@@ -1376,7 +1376,7 @@ export default function ItInventoryOrdersTemplate() {
             isLabelHidden
             size="sm"
             width="100%"
-            style={{maxWidth: 440}}
+            controlStyle={{maxWidth: 440}}
             placeholder="Search PO, item, vendor, requester…"
             startIcon={<Icon icon={SearchIcon} size="sm" />}
             value={query}

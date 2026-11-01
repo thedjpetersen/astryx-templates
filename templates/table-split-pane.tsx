@@ -659,8 +659,8 @@ export default function TableSplitPaneTemplate() {
 
   const listPanel = useResizable({
     defaultSize: 340,
-    minSizePx: 280,
-    maxSizePx: 480,
+    minSize: 280,
+    maxSize: 480,
   });
 
   const visible = useMemo(() => {

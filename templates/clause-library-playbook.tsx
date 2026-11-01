@@ -1336,7 +1336,7 @@ export default function ClauseLibraryPlaybookTemplate() {
             isLabelHidden
             size="sm"
             width="100%"
-            style={{maxWidth: 440}}
+            controlStyle={{maxWidth: 440}}
             placeholder="Search clause types…"
             startIcon={<Icon icon={SearchIcon} size="sm" />}
             value={query}

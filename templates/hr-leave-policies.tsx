@@ -946,7 +946,9 @@ function PendingChangeBanner({
       status="warning"
       title={`Pending change — ${total} ${employeeWord} affected`}
       description={`${changes.map(change => change.label).join(' · ')} · drafted by ${CURRENT_USER}`}
-      defaultIsExpanded>
+      collapsible={{
+        defaultIsOpen: true
+      }}>
       <VStack gap={3}>
         {changes.map(change => {
           const overflow = change.impact.count - change.impact.samples.length;

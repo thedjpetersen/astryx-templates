@@ -1159,7 +1159,7 @@ export default function ReplPlaygroundTemplate() {
             }))}
             value={example.id}
             onChange={selectExample}
-            style={isSinglePane ? styles.selectorTapTarget : undefined}
+            controlStyle={isSinglePane ? styles.selectorTapTarget : undefined}
           />
         </StackItem>
         {isSinglePane ? (

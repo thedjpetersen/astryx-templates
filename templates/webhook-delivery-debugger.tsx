@@ -2240,7 +2240,7 @@ export default function WebhookDeliveryDebuggerTemplate() {
               ]}
               value={String(settingsDraft.maxAttempts)}
               onChange={value => updateSettings({maxAttempts: Number(value)})}
-              style={isSinglePane ? styles.selectorTapTarget : undefined}
+              controlStyle={isSinglePane ? styles.selectorTapTarget : undefined}
             />
             <SegmentedControl
               label="Backoff mode"

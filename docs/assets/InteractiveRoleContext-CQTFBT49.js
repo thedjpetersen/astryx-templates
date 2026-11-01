@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{n as t}from"./jsx-runtime-C3cWAN_r.js";var n=e(t(),1),r=(0,n.createContext)(null);r.displayName=`InteractiveRoleContext`;function i(){return(0,n.use)(r)}export{i as n,r as t};

@@ -1046,7 +1046,9 @@ function DraftBanner({
       icon={<Icon icon={LockIcon} size="sm" color="inherit" />}
       title={`Draft policy change — ${policy?.name ?? 'Screen Lock'}: ${DRAFT.change}`}
       description={`${DRAFT.affected} of ${FLEET.inScope} devices currently lock between 5 and 10 minutes and would fall out of compliance until they re-sync. Drafted by ${DRAFT.author} · ${shortDate(DRAFT.authoredAt)}.`}
-      defaultIsExpanded>
+      collapsible={{
+        defaultIsOpen: true
+      }}>
       <HStack gap={2} vAlign="center" wrap="wrap">
         <Button
           label="Schedule rollout"

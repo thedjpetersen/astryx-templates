@@ -1,0 +1,1 @@
+import{r as e}from"./useTheme-BqSx057_.js";import{j as t}from"./index-tgJwRZU6.js";function n(n){let r=e();return t(n,r)}export{n as t};

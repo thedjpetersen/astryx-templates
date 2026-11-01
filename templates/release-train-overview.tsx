@@ -1277,8 +1277,8 @@ export default function ReleaseTrainOverviewTemplate() {
 
   const panel = useResizable({
     defaultSize: 380,
-    minSizePx: 320,
-    maxSizePx: 460,
+    minSize: 320,
+    maxSize: 460,
   });
 
   const selected =

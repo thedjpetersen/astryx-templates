@@ -489,7 +489,7 @@ export default function AiChatArtifactTemplate() {
           }))}
           value={version.id}
           onChange={selectVersion}
-          style={tapTargetStyle}
+          controlStyle={tapTargetStyle}
         />
         <Button
           label={isCopied ? 'Copied' : 'Copy'}

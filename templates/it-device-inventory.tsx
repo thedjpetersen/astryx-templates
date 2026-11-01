@@ -1249,7 +1249,7 @@ export default function ItDeviceInventoryTemplate() {
             isLabelHidden
             size="sm"
             width="100%"
-            style={{maxWidth: 480}}
+            controlStyle={{maxWidth: 480}}
             placeholder="Search device, employee, serial, asset tag…"
             startIcon={<Icon icon={SearchIcon} size="sm" />}
             value={query}

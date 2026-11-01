@@ -1768,7 +1768,7 @@ export default function FinInvoicesBillpayTemplate() {
             isLabelHidden
             size="sm"
             width="100%"
-            style={{maxWidth: 480}}
+            controlStyle={{maxWidth: 480}}
             placeholder="Search vendors, invoice #, memo…"
             startIcon={<Icon icon={SearchIcon} size="sm" />}
             value={query}

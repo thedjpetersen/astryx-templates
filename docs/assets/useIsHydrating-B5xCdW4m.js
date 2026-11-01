@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{n as t}from"./jsx-runtime-C3cWAN_r.js";var n=e(t(),1),r=()=>()=>{},i=()=>!1,a=()=>!0;function o(){return(0,n.useSyncExternalStore)(r,i,a)}export{o as t};

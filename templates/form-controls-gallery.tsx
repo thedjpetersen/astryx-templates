@@ -630,7 +630,7 @@ function InputGroupsPanel({
           hasClear
           value={search}
           onChange={setSearch}
-          style={styles.pillInput}
+          controlStyle={styles.pillInput}
         />
       </VariantBlock>
     </GalleryPanel>
@@ -1204,7 +1204,7 @@ function ComboboxesPanel({
           renderItem={item => (
             <TypeaheadItem item={item} description={item.auxiliaryData?.email} />
           )}
-          emptySearchResultsText="No people match — try a different name."
+          emptySearchText="No people match — try a different name."
           hasEntriesOnFocus
           hasClear
           maxMenuItems={8}

@@ -664,8 +664,8 @@ export default function CompactionInspectorTemplate() {
   // Left (collapsed messages) pane of the Comparison split.
   const messagesPane = useResizable({
     defaultSize: 400,
-    minSizePx: 300,
-    maxSizePx: 560,
+    minSize: 300,
+    maxSize: 560,
   });
 
   return (

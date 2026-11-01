@@ -767,7 +767,7 @@ export default function SubtitleCueEditorTemplate() {
         onBlur={() => setTimeDraft(null)}
         size="sm"
         width={122}
-        style={styles.timecodeInput}
+        controlStyle={styles.timecodeInput}
       />
       <IconButton
         label={`Nudge ${label.toLowerCase()} −100 ms`}

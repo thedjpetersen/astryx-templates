@@ -1640,7 +1640,7 @@ export default function ItAccessRequestsTemplate() {
             isLabelHidden
             size="sm"
             width="100%"
-            style={{maxWidth: 460}}
+            controlStyle={{maxWidth: 460}}
             placeholder="Search requester, app, role, or ID…"
             startIcon={<Icon icon={SearchIcon} size="sm" />}
             value={query}

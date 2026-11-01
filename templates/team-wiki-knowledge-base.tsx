@@ -1128,7 +1128,7 @@ export default function TeamWikiKnowledgeBaseTemplate() {
             isLabelHidden
             size="sm"
             width="100%"
-            style={{maxWidth: 520}}
+            controlStyle={{maxWidth: 520}}
             placeholder="Search pages, spaces, and owners…"
             startIcon={<Icon icon={SearchIcon} size="sm" />}
             value={query}

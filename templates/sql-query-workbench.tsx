@@ -1228,7 +1228,7 @@ export default function SqlQueryWorkbenchTemplate() {
               }))}
               value={connection.id}
               onChange={value => setConnectionId(value as ConnectionId)}
-              style={tapTargetStyle}
+              controlStyle={tapTargetStyle}
             />
             <Text type="supporting" color="secondary" maxLines={1}>
               {connection.host}

@@ -1570,7 +1570,7 @@ export default function FinCorporateCardsTemplate() {
             isLabelHidden
             size="sm"
             width="100%"
-            style={{maxWidth: 480}}
+            controlStyle={{maxWidth: 480}}
             placeholder="Search holders, roles, last 4…"
             startIcon={<Icon icon={SearchIcon} size="sm" />}
             value={query}

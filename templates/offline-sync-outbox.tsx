@@ -1246,7 +1246,7 @@ export default function OfflineSyncOutboxTemplate() {
             }))}
             value={note.status}
             onChange={value => setNoteStatus(note, value as NoteStatus)}
-            style={isCompact ? styles.buttonTapTarget : undefined}
+            controlStyle={isCompact ? styles.buttonTapTarget : undefined}
           />
         </div>
       </div>
