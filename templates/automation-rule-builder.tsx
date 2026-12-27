@@ -3,970 +3,1508 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (4 lifecycle-hook rules with fixed
- *   metadata, a six-type trigger condition set on the selected hook, and
- *   two script files per hook)
- * @output Lifecycle-hook rules console with a color-coded trigger
- *   condition builder: the left rail lists hook rows (name, muted
- *   "blocks" Badge, clamped description, emerald mini Switch); the detail
- *   pane shows a metadata grid (Event in mono Code, Action, Timeout,
- *   version Badge), an italic auto-generated trigger summary, then the
- *   TRIGGERS editor — one collapsed row per condition type in its exact
- *   color (tool_call blue, tool_pattern purple, keyword pink, channel
- *   green, node orange, event amber), each with a colored dot, an
- *   activates/invokes mode Badge, and a mono value preview. The keyword
- *   row starts expanded with a three-pill activates/invokes/both scope
- *   selector and hint copy; the add-condition form is open with all six
- *   type pill chips. A two-tab script viewer (check.sh / config.json)
- *   with CodeBlock closes the pane.
- * @position Page template; emitted by `astryx template automation-rule-builder`
+ * Automation Rule Builder: lifecycle hooks for an assistant, with a dry run.
  *
- * Frame: Layout height="fill". LayoutHeader owns the chrome ("Hooks"
- * title, caption, search TextInput). Body: start LayoutPanel 320 hosts
- * the hook list (rows with divide hairlines, scrollable); LayoutContent
- * scrolls the detail sections — metadata grid, trigger editor stack,
- * add-condition form, script viewer.
+ * Frame: LayoutHeader (mark, title, publish state) | hook rail (LayoutPanel
+ * start, 288px) | rule editor (sentence, settings, conditions, script) | dry
+ * run (LayoutPanel end, 340px).
+ *
+ * Six condition types each keep one color everywhere they appear: the rail
+ * fingerprint, the sentence, the condition row, the add chips, and the dry
+ * run. The sentence, config.json, and every dry-run verdict are computed from
+ * the conditions, so an edit shows its effect before it is published.
+ *
+ * Rule semantics: conditions that "activate" must all match to arm the rule.
+ * Once armed, any condition that "invokes" runs the script. A rule with no
+ * invoking condition runs as soon as it is armed.
  *
  * Responsive contract:
- * - > 900px: hook list panel 320 | detail content.
- * - <= 900px: the panel is hidden; a hook Selector sits above the detail
- *   so selection survives the collapse, and the per-hook enable Switch
- *   (otherwise only in the panel rows) moves into the detail heading row.
- * - <= 900px: the metadata grid drops from two fixed columns to 'multi'
- *   auto-fill so value cells never squeeze below readable width.
- * - <= 900px: the clickable scope pills and add-condition type chips get
- *   a 40px min tap height; desktop keeps the compact sm pills.
- * - Trigger row value previews truncate at ~200px (maxLines={1} inside a
- *   fixed max-width cell); the six type pill chips wrap to two rows.
- * - The script CodeBlock caps at 240px and scrolls internally.
+ * - >=1240px: dry run docked at the end edge.
+ * - <1240px: dry run moves inline, right after the conditions.
+ * - <=860px: the hook rail becomes a Selector above the editor.
+ * - <=560px: condition rows wrap their values under the type.
+ *
+ * Container policy: settings, conditions, and script are one panel each with
+ * hairline rows. An open condition expands in place, never in a dialog.
+ *
+ * Fixture policy: fixed hooks and sample events, no clocks or network assets.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge, type BadgeVariant} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Code} from '@astryxdesign/core/Code';
 import {CodeBlock} from '@astryxdesign/core/CodeBlock';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
 import {Switch} from '@astryxdesign/core/Switch';
-import {TabList, Tab} from '@astryxdesign/core/TabList';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {
+  BellIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CpuIcon,
   FileJsonIcon,
-  SearchIcon,
-  TerminalIcon,
+  HashIcon,
+  MinusIcon,
+  OctagonXIcon,
   PlusIcon,
+  RegexIcon,
+  SearchIcon,
+  SquareTerminalIcon,
+  TerminalIcon,
+  TextSearchIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
   XIcon,
+  ZapIcon,
 } from 'lucide-react';
 
-// ============= STYLES =============
+// ============= MODEL =============
 
-const styles: Record<string, CSSProperties> = {
-  headerSearch: {width: 260},
-  // Detail column: settings surfaces read best with a max width.
-  detailColumn: {
-    width: '100%',
-    maxWidth: 840,
-    margin: '0 auto',
-    boxSizing: 'border-box',
-  },
-  // The list rail scrolls independently of the detail pane.
-  railScroll: {height: '100%', overflowY: 'auto'},
-  // Emerald mini switch: the theme's success hue reads as emerald; the
-  // scale keeps the row rhythm tight (navi h-4 w-7 mini switches).
-  miniSwitch: {transform: 'scale(0.8)', transformOrigin: 'center'},
-  // 8px condition-type dot, colored per type.
-  typeDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  // Mono value previews truncate at ~200px per the responsive contract.
-  previewCell: {maxWidth: 200, minWidth: 0},
-  triggerRow: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  triggerBody: {paddingBlock: 'var(--spacing-2)'},
-  summaryItalic: {fontStyle: 'italic'},
-  chipWrap: {flexWrap: 'wrap'},
-  // Active type chip: ring in the chip's own hue (set per render).
-  activeChipRing: {borderRadius: 999},
-  addForm: {
-    border: 'var(--border-width) dashed var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
-  // Emerald "exec" icon: light-dark pair keeps the light hue exact and
-  // brightens one step for dark surfaces.
-  scriptIcon: {display: 'inline-flex', color: 'light-dark(#059669, #34d399)'},
-  narrowSelectorRow: {paddingBottom: 'var(--spacing-3)'},
-  // Touch targets: clickable pills grow to ~40px tall on narrow so taps
-  // land; minHeight wins over the Token's fixed sm height.
-  narrowTapPill: {minHeight: 40},
-};
+type Glyph = typeof SearchIcon;
+type ConditionType = 'event' | 'tool_call' | 'tool_pattern' | 'keyword' | 'channel' | 'node';
+type Mode = 'activates' | 'invokes' | 'both';
+type Action = 'block' | 'warn' | 'notify';
 
-// ============= DATA =============
-// Deterministic fixtures: fixed values, no clocks, no randomness.
-
-type ConditionType =
-  | 'tool_call'
-  | 'tool_pattern'
-  | 'keyword'
-  | 'channel'
-  | 'node'
-  | 'event';
-
-/**
- * activates — the condition arms the rule; invokes — the condition runs
- * the script directly; both — either behavior applies.
- */
-type TriggerMode = 'activates' | 'invokes' | 'both';
-
-interface TriggerCondition {
+interface Condition {
   id: string;
   type: ConditionType;
-  mode: TriggerMode;
+  mode: Mode;
   values: string[];
-  /** Mono value preview shown in the collapsed row. */
-  preview: string;
 }
 
-interface HookScript {
-  id: string;
-  name: string;
-  language: string;
-  code: string;
-  isExec?: boolean;
-}
-
-type HookAction = 'blocks' | 'warn' | 'notify';
-
-interface HookRule {
+interface Hook {
   id: string;
   name: string;
   description: string;
-  action: HookAction;
-  event: string;
-  actionDetail: string;
+  action: Action;
   timeout: string;
-  version: string;
-  /** Italic auto-generated summary; empty string means no triggers. */
-  summary: string;
-  triggers: TriggerCondition[];
-  scripts: HookScript[];
+  isOn: boolean;
+  version: number;
+  published: string;
+  conditions: Condition[];
+  script: string;
 }
 
-// Exact six-type palette from the navi trigger editor: blue / purple /
-// pink / green / orange / amber. Each dot is a light-dark() pair: the
-// light value is the original hue, the dark value the brighter step of
-// the same hue so dots and the active-chip ring stay visible on dark.
-const CONDITION_META: Record<
-  ConditionType,
-  {
-    label: string;
-    dot: string;
-    chip: 'blue' | 'purple' | 'pink' | 'green' | 'orange' | 'yellow';
-    placeholder: string;
-    hint: string;
-  }
-> = {
+interface TypeMeta {
+  label: string;
+  /** Reads between "when" and the values in the sentence. */
+  phrase: string;
+  hint: string;
+  placeholder: string;
+  icon: Glyph;
+  ink: string;
+  soft: string;
+  dot: string;
+}
+
+const hue = (name: string) => ({
+  ink: `var(--color-text-${name})`,
+  soft: `var(--color-background-${name})`,
+  dot: `var(--color-border-${name})`,
+});
+
+const TYPES: Record<ConditionType, TypeMeta> = {
+  event: {
+    label: 'event',
+    phrase: 'on',
+    hint: 'The moment in a session when the rule is checked.',
+    placeholder: 'PreToolUse',
+    icon: ZapIcon,
+    ...hue('yellow'),
+  },
   tool_call: {
     label: 'tool_call',
-    dot: 'light-dark(#3b82f6, #60a5fa)',
-    chip: 'blue',
-    placeholder: 'bash, ipython',
-    hint: 'Exact tool names, comma separated.',
+    phrase: 'the tool is',
+    hint: 'Exact tool names.',
+    placeholder: 'bash',
+    icon: TerminalIcon,
+    ...hue('blue'),
   },
   tool_pattern: {
     label: 'tool_pattern',
-    dot: 'light-dark(#a855f7, #c084fc)',
-    chip: 'purple',
-    placeholder: 'bash ~ /\\brm -rf\\b/',
-    hint: 'Tool name plus a regex applied to its arguments.',
+    phrase: 'the call matches',
+    hint: 'A tool name, a tilde, and a regular expression for its input.',
+    placeholder: 'bash ~ /curl .*\\| sh/',
+    icon: RegexIcon,
+    ...hue('purple'),
   },
   keyword: {
     label: 'keyword',
-    dot: 'light-dark(#ec4899, #f472b6)',
-    chip: 'pink',
-    placeholder: 'sentry, production error',
-    hint: 'Matches when these words appear in the prompt or tool output.',
+    phrase: 'the text mentions',
+    hint: 'Words found in the prompt or in what the tool was given.',
+    placeholder: 'production',
+    icon: TextSearchIcon,
+    ...hue('pink'),
   },
   channel: {
     label: 'channel',
-    dot: 'light-dark(#22c55e, #4ade80)',
-    chip: 'green',
-    placeholder: 'web, gchat',
-    hint: 'Limits the rule to specific chat surfaces.',
+    phrase: 'the chat is in',
+    hint: 'Where the conversation is taking place.',
+    placeholder: 'web',
+    icon: HashIcon,
+    ...hue('green'),
   },
   node: {
     label: 'node',
-    dot: 'light-dark(#f97316, #fb923c)',
-    chip: 'orange',
-    placeholder: 'cli, workspace',
-    hint: 'Limits the rule to specific runtime nodes.',
-  },
-  event: {
-    label: 'event',
-    dot: 'light-dark(#f59e0b, #fbbf24)',
-    chip: 'yellow',
-    placeholder: 'PreToolUse',
-    hint: 'Lifecycle event that evaluates this rule.',
+    phrase: 'it runs on',
+    hint: 'The kind of machine doing the work.',
+    placeholder: 'cli',
+    icon: CpuIcon,
+    ...hue('orange'),
   },
 };
-
-const CONDITION_TYPES: ConditionType[] = [
+const TYPE_ORDER: ConditionType[] = [
+  'event',
   'tool_call',
   'tool_pattern',
   'keyword',
   'channel',
   'node',
-  'event',
 ];
 
-// Mode badges: activates = amber, invokes = blue (navi trigger-editor).
-const MODE_BADGE: Record<TriggerMode, {label: string; variant: BadgeVariant}> =
-  {
-    activates: {label: 'activates', variant: 'yellow'},
-    invokes: {label: 'invokes', variant: 'blue'},
-    both: {label: 'both', variant: 'neutral'},
-  };
-
-const ACTION_BADGE: Record<HookAction, string> = {
-  blocks: 'blocks',
-  warn: 'warn',
-  notify: 'notify',
+const ACTIONS: Record<
+  Action,
+  {verb: string; past: string; icon: Glyph; ink: string; soft: string}
+> = {
+  block: {
+    verb: 'block it',
+    past: 'Blocked',
+    icon: OctagonXIcon,
+    ink: 'var(--color-text-error)',
+    soft: 'var(--color-error-muted)',
+  },
+  warn: {
+    verb: 'warn first',
+    past: 'Warned',
+    icon: TriangleAlertIcon,
+    ink: 'var(--color-text-warning)',
+    soft: 'var(--color-warning-muted)',
+  },
+  notify: {
+    verb: 'send a notice',
+    past: 'Notified',
+    icon: BellIcon,
+    ink: 'var(--color-text-info)',
+    soft: 'var(--color-info-muted)',
+  },
 };
 
-const ACTION_TOOLTIP: Record<HookAction, string> = {
-  blocks: 'Exit code 2 blocks the tool call',
-  warn: 'Logs a warning; the tool call continues',
-  notify: 'Sends a notification; the tool call continues',
-};
+const MODES: {value: Mode; label: string; hint: string}[] = [
+  {value: 'activates', label: 'Activates', hint: 'Must match before anything else is checked.'},
+  {value: 'invokes', label: 'Invokes', hint: 'Runs the script once the rule is armed.'},
+  {value: 'both', label: 'Both', hint: 'Must match, and runs the script on its own.'},
+];
 
-const HOOKS: HookRule[] = [
+// ============= FIXTURES =============
+
+const cond = (id: string, type: ConditionType, mode: Mode, ...values: string[]): Condition => ({
+  id,
+  type,
+  mode,
+  values,
+});
+
+const INITIAL_HOOKS: Hook[] = [
   {
-    id: 'hk-1',
-    name: 'Block dangerous rm',
-    description: 'Prevents destructive rm -rf commands in bash',
-    action: 'blocks',
-    event: 'PreToolUse',
-    actionDetail: 'Exit 2 blocks execution',
-    timeout: '30s',
-    version: 'v3',
-    summary:
-      'Runs before bash or ipython calls matching rm -rf, or when sentry keywords appear.',
-    triggers: [
-      {
-        id: 'hk1-t1',
-        type: 'tool_call',
-        mode: 'activates',
-        values: ['bash', 'ipython'],
-        preview: 'bash, ipython',
-      },
-      {
-        id: 'hk1-t2',
-        type: 'tool_pattern',
-        mode: 'activates',
-        values: ['bash ~ /\\brm -rf\\b/'],
-        preview: 'bash ~ /\\brm -rf\\b/',
-      },
-      {
-        id: 'hk1-t3',
-        type: 'keyword',
-        mode: 'both',
-        values: ['sentry', 'production error'],
-        preview: 'sentry, production error',
-      },
-      {
-        id: 'hk1-t4',
-        type: 'channel',
-        mode: 'invokes',
-        values: ['web', 'gchat'],
-        preview: 'web, gchat',
-      },
-      {
-        id: 'hk1-t5',
-        type: 'node',
-        mode: 'invokes',
-        values: ['cli', 'workspace'],
-        preview: 'cli, workspace',
-      },
-      {
-        id: 'hk1-t6',
-        type: 'event',
-        mode: 'activates',
-        values: ['PreToolUse'],
-        preview: 'PreToolUse',
-      },
+    id: 'destructive',
+    name: 'Guard destructive commands',
+    description: 'Stops deletes and force pushes that cannot be undone.',
+    action: 'block',
+    timeout: '5',
+    isOn: true,
+    version: 4,
+    published: 'Dec 12',
+    conditions: [
+      cond('d1', 'event', 'activates', 'PreToolUse'),
+      cond('d2', 'tool_call', 'activates', 'bash'),
+      cond('d3', 'node', 'activates', 'cli', 'workspace'),
+      cond('d4', 'tool_pattern', 'invokes', 'bash ~ /\\brm\\s+-rf?\\b/', 'bash ~ /push .*--force/'),
+      cond('d5', 'keyword', 'invokes', 'drop table', 'truncate'),
     ],
-    scripts: [
-      {
-        id: 'hk1-check',
-        name: 'check.sh',
-        language: 'bash',
-        isExec: true,
-        code: `#!/usr/bin/env bash
-if echo "$TOOL_ARGS" | grep -q "rm -rf"; then
-  echo "Blocked: destructive command" >&2
-  exit 2
-fi`,
-      },
-      {
-        id: 'hk1-config',
-        name: 'config.json',
-        language: 'json',
-        code: '{ "maxDepth": 2 }',
-      },
-    ],
+    script: `#!/usr/bin/env bash
+set -euo pipefail
+
+# The event arrives as JSON on stdin.
+payload="$(cat)"
+command="$(jq -r '.tool_input.command' <<<"$payload")"
+
+# Paths that are safe to delete never block.
+if [[ "$command" =~ ^rm\\ -rf\\ \\./(dist|build|tmp)$ ]]; then
+  exit 0
+fi
+
+echo "Blocked: $command" >&2
+echo "Ask for a narrower path, or run it yourself." >&2
+exit 2`,
   },
   {
-    id: 'hk-2',
-    name: 'Log deploy commands',
-    description: 'Appends deploy and rollout commands to the audit log',
+    id: 'env-files',
+    name: 'Check edits to env files',
+    description: 'Reminds you before a secret ends up in a tracked file.',
     action: 'warn',
-    event: 'PostToolUse',
-    actionDetail: 'Exit 0 logs and continues',
-    timeout: '10s',
-    version: 'v1',
-    summary: 'Runs after bash calls matching deploy or rollout, log only.',
-    triggers: [
-      {
-        id: 'hk2-t1',
-        type: 'tool_pattern',
-        mode: 'activates',
-        values: ['bash ~ /deploy|rollout/'],
-        preview: 'bash ~ /deploy|rollout/',
-      },
+    timeout: '10',
+    isOn: true,
+    version: 2,
+    published: 'Dec 4',
+    conditions: [
+      cond('e1', 'event', 'activates', 'PreToolUse'),
+      cond('e2', 'tool_call', 'activates', 'edit_file', 'write_file'),
+      cond('e3', 'tool_pattern', 'invokes', 'edit_file ~ /\\.env/', 'write_file ~ /\\.env/'),
     ],
-    scripts: [
-      {
-        id: 'hk2-log',
-        name: 'log.sh',
-        language: 'bash',
-        isExec: true,
-        code: `#!/usr/bin/env bash
-echo "$(date -u +%FT%TZ) $TOOL_NAME $TOOL_ARGS" >> ~/.hooks/audit.log`,
-      },
-      {
-        id: 'hk2-config',
-        name: 'config.json',
-        language: 'json',
-        code: '{ "logPath": "~/.hooks/audit.log" }',
-      },
-    ],
+    script: `#!/usr/bin/env bash
+set -euo pipefail
+
+path="$(jq -r '.tool_input.path')"
+
+if git check-ignore -q "$path"; then
+  exit 0
+fi
+
+echo "$path is tracked by git. Keep secrets out of it." >&2
+exit 1`,
   },
   {
-    id: 'hk-3',
-    name: 'Redact secrets in output',
-    description: 'Scrubs API keys and tokens from tool output before display',
-    action: 'blocks',
-    event: 'PostToolUse',
-    actionDetail: 'Exit 2 blocks execution',
-    timeout: '20s',
-    version: 'v2',
-    summary: '',
-    triggers: [],
-    scripts: [
-      {
-        id: 'hk3-redact',
-        name: 'redact.sh',
-        language: 'bash',
-        isExec: true,
-        code: `#!/usr/bin/env bash
-sed -E 's/(sk|ghp|xox[bp])-[A-Za-z0-9-]+/[redacted]/g'`,
-      },
-      {
-        id: 'hk3-config',
-        name: 'config.json',
-        language: 'json',
-        code: '{ "patterns": ["sk-", "ghp-", "xoxb-"] }',
-      },
-    ],
-  },
-  {
-    id: 'hk-4',
-    name: 'Notify on sentry keywords',
-    description: 'Pages the on-call channel when error keywords surface',
+    id: 'deploys',
+    name: 'Announce deploys',
+    description: 'Tells the release channel when a deploy reaches production.',
     action: 'notify',
-    event: 'PostToolUse',
-    actionDetail: 'Exit 0 notifies and continues',
-    timeout: '15s',
-    version: 'v1',
-    summary: 'Runs when sentry keywords appear on the web channel.',
-    triggers: [
-      {
-        id: 'hk4-t1',
-        type: 'keyword',
-        mode: 'both',
-        values: ['sentry', 'production error'],
-        preview: 'sentry, production error',
-      },
-      {
-        id: 'hk4-t2',
-        type: 'channel',
-        mode: 'invokes',
-        values: ['web'],
-        preview: 'web',
-      },
+    timeout: '30',
+    isOn: true,
+    version: 7,
+    published: 'Nov 20',
+    conditions: [
+      cond('p1', 'event', 'activates', 'PostToolUse'),
+      cond('p2', 'keyword', 'both', 'production'),
+      cond('p3', 'tool_call', 'activates', 'deploy'),
     ],
-    scripts: [
-      {
-        id: 'hk4-notify',
-        name: 'notify.sh',
-        language: 'bash',
-        isExec: true,
-        code: `#!/usr/bin/env bash
-curl -s -X POST "$ONCALL_WEBHOOK" -d "{\\"text\\": \\"sentry keyword hit\\"}"`,
-      },
-      {
-        id: 'hk4-config',
-        name: 'config.json',
-        language: 'json',
-        code: '{ "channel": "#oncall" }',
-      },
+    script: `#!/usr/bin/env bash
+set -euo pipefail
+
+summary="$(jq -r '.tool_output.summary')"
+notify --channel releases --text "$summary"`,
+  },
+  {
+    id: 'paging',
+    name: 'Hold pages in chat',
+    description: 'Asks twice before anyone is paged from a group chat.',
+    action: 'warn',
+    timeout: '5',
+    isOn: false,
+    version: 1,
+    published: 'Oct 31',
+    conditions: [
+      cond('q1', 'event', 'activates', 'UserPromptSubmit'),
+      cond('q2', 'channel', 'activates', 'group-chat'),
+      cond('q3', 'keyword', 'invokes', 'page', 'wake up'),
     ],
+    script: `#!/usr/bin/env bash
+echo "This pages a person. Say who and why." >&2
+exit 1`,
   },
 ];
 
-// Seed enabled state: "Redact secrets in output" ships with its switch off.
-const ENABLED_SEED: Record<string, boolean> = {
-  'hk-1': true,
-  'hk-2': true,
-  'hk-3': false,
-  'hk-4': true,
-};
-
-const HOOK_OPTIONS = HOOKS.map(hook => ({value: hook.id, label: hook.name}));
-
-/** 'bash, ipython' -> ['bash', 'ipython'] (trimmed, empties dropped). */
-function parseValues(raw: string): string[] {
-  return raw
-    .split(',')
-    .map(part => part.trim())
-    .filter(part => part !== '');
+interface Sample {
+  id: string;
+  title: string;
+  event: string;
+  tool: string | null;
+  input: string;
+  channel: string;
+  node: string;
 }
 
-// ============= TRIGGER ROW =============
+const SAMPLES: Sample[] = [
+  {
+    id: 's1',
+    title: 'Delete a folder',
+    event: 'PreToolUse',
+    tool: 'bash',
+    input: 'rm -rf ./services/api',
+    channel: 'web',
+    node: 'cli',
+  },
+  {
+    id: 's2',
+    title: 'List files',
+    event: 'PreToolUse',
+    tool: 'bash',
+    input: 'ls -la ./services',
+    channel: 'web',
+    node: 'cli',
+  },
+  {
+    id: 's3',
+    title: 'Force push',
+    event: 'PreToolUse',
+    tool: 'bash',
+    input: 'git push origin main --force',
+    channel: 'web',
+    node: 'workspace',
+  },
+  {
+    id: 's4',
+    title: 'Edit an env file',
+    event: 'PreToolUse',
+    tool: 'edit_file',
+    input: 'config/.env.production',
+    channel: 'web',
+    node: 'workspace',
+  },
+  {
+    id: 's5',
+    title: 'Finish a deploy',
+    event: 'PostToolUse',
+    tool: 'deploy',
+    input: 'api 214 is live in production',
+    channel: 'group-chat',
+    node: 'workspace',
+  },
+  {
+    id: 's6',
+    title: 'Ask to page someone',
+    event: 'UserPromptSubmit',
+    tool: null,
+    input: 'page the on-call for payments',
+    channel: 'group-chat',
+    node: 'cli',
+  },
+];
 
-function TypeDot({type}: {type: ConditionType}) {
-  return (
-    <span
-      style={{...styles.typeDot, backgroundColor: CONDITION_META[type].dot}}
-      aria-hidden
-    />
+// ============= EVALUATION =============
+
+/** "bash ~ /rm -rf/" becomes a tool name and a compiled expression. */
+function parsePattern(value: string): {tool: string; test: RegExp} | null {
+  const match = /^([\w-]+)\s*~\s*\/(.+)\/$/.exec(value.trim());
+  if (match == null) return null;
+  try {
+    return {tool: match[1], test: new RegExp(match[2], 'i')};
+  } catch {
+    return null;
+  }
+}
+
+function matchedValue(condition: Condition, sample: Sample): string | undefined {
+  return condition.values.find(value => {
+    switch (condition.type) {
+      case 'event':
+        return value === sample.event;
+      case 'tool_call':
+        return value === sample.tool;
+      case 'tool_pattern': {
+        const pattern = parsePattern(value);
+        return pattern != null && pattern.tool === sample.tool && pattern.test.test(sample.input);
+      }
+      case 'keyword':
+        return sample.input.toLowerCase().includes(value.toLowerCase());
+      case 'channel':
+        return value === sample.channel;
+      case 'node':
+        return value === sample.node;
+    }
+  });
+}
+
+interface Verdict {
+  isArmed: boolean;
+  isFired: boolean;
+  reason: string;
+}
+
+function evaluate(hook: Hook, sample: Sample): Verdict {
+  if (!hook.isOn) return {isArmed: false, isFired: false, reason: 'The rule is off.'};
+  const usable = hook.conditions.filter(condition => condition.values.length > 0);
+  if (usable.length === 0)
+    return {isArmed: false, isFired: false, reason: 'The rule has no conditions yet.'};
+  const missing = usable.find(
+    condition => condition.mode !== 'invokes' && matchedValue(condition, sample) == null,
+  );
+  if (missing != null)
+    return {
+      isArmed: false,
+      isFired: false,
+      reason: `Not armed, because ${missing.type} did not match.`,
+    };
+  const invoking = usable.filter(condition => condition.mode !== 'activates');
+  const cause = invoking.find(condition => matchedValue(condition, sample) != null);
+  if (invoking.length === 0)
+    return {isArmed: true, isFired: true, reason: 'Armed, and nothing else is required.'};
+  return cause == null
+    ? {isArmed: true, isFired: false, reason: 'Armed, but nothing asked the script to run.'}
+    : {isArmed: true, isFired: true, reason: `Armed, then ${cause.type} ran the script.`};
+}
+
+function configOf(hook: Hook): string {
+  return JSON.stringify(
+    {
+      name: hook.id,
+      enabled: hook.isOn,
+      action: hook.action,
+      timeout_seconds: Number(hook.timeout),
+      run: './check.sh',
+      triggers: hook.conditions.map(({type, mode, values}) => ({type, mode, values})),
+    },
+    null,
+    2,
   );
 }
 
-/**
- * One condition row: collapsed shows dot + mono type + mode Badge + mono
- * value preview; expanded shows the value Tokens, the keyword row's
- * three-pill activates/invokes/both scope selector, and hint copy.
- */
-function TriggerRow({
+// ============= STYLES =============
+
+const PALETTE = {
+  '--ar-brand': 'light-dark(#5B3FD0, #B3A1FF)',
+  '--ar-rail': 'light-dark(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.02))',
+} as CSSProperties;
+
+const COMPACT = '@media (max-width: 860px)';
+const PHONE = '@media (max-width: 560px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  titleBlock: {display: 'flex', flexDirection: 'column', minWidth: 0, marginInlineEnd: 'auto'},
+  title: {fontSize: 16, lineHeight: '20px'},
+  caption: {
+    fontSize: 12,
+    lineHeight: '16px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+
+  // ---- rail ----
+  railSearch: {padding: 'var(--spacing-3)'},
+  hook: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    columnGap: 'var(--spacing-3)',
+    marginInline: 'var(--spacing-2)',
+    padding: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  hookOn: {
+    backgroundColor: {
+      default: 'var(--color-overlay-pressed)',
+      ':hover': 'var(--color-overlay-pressed)',
+    },
+  },
+  hit: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: 'none',
+    '::after': {
+      content: '""',
+      position: 'absolute',
+      inset: 0,
+      borderRadius: 12,
+      outlineWidth: 2,
+      outlineStyle: 'solid',
+      outlineColor: 'transparent',
+    },
+    ':focus-visible::after': {outlineColor: 'var(--color-accent)'},
+  },
+  hookText: {
+    margin: 0,
+    marginBlockStart: 2,
+    fontSize: 12,
+    lineHeight: '17px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  hookEnd: {position: 'relative', zIndex: 1, paddingBlockStart: 1},
+  print: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    marginBlockStart: 8,
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+  },
+  printDot: {width: 8, height: 8, borderRadius: 2.5},
+  printAction: {marginInlineStart: 4},
+
+  // ---- editor ----
+  column: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-5)',
+    maxWidth: 820,
+    marginInline: 'auto',
+    paddingBlock: {default: 'var(--spacing-6)', [COMPACT]: 'var(--spacing-4)'},
+    paddingInline: {default: 'var(--spacing-5)', [COMPACT]: 'var(--spacing-4)'},
+  },
+  picker: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)'},
+  grow: {flexGrow: 1, minWidth: 0},
+  ruleName: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.01em', textWrap: 'balance'},
+  sentence: {
+    margin: 0,
+    marginBlockStart: 'var(--spacing-2)',
+    fontSize: 15,
+    lineHeight: '30px',
+    color: 'var(--color-text-secondary)',
+  },
+  word: {
+    display: 'inline',
+    paddingBlock: 3,
+    paddingInline: 7,
+    borderWidth: 0,
+    borderRadius: 7,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '20px',
+    cursor: 'pointer',
+    boxDecorationBreak: 'clone',
+    overflowWrap: 'anywhere',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    boxShadow: {default: 'none', ':hover': 'inset 0 0 0 1px currentColor'},
+  },
+  verb: {fontWeight: 600, color: 'var(--color-text-primary)'},
+
+  panel: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-card)',
+    overflow: 'hidden',
+  },
+  settings: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 148px 104px', [PHONE]: 'minmax(0, 1fr) 1fr'},
+    columnGap: 'var(--spacing-5)',
+    rowGap: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-4)',
+  },
+  setting: {display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, alignItems: 'start'},
+  settingWide: {gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  settingLabel: {fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  settingValue: {
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: 32,
+    fontSize: 14,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-primary)',
+  },
+  sectionHead: {
+    display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    marginBlockEnd: 'var(--spacing-2)',
+    fontSize: 12,
+    color: 'var(--color-text-secondary)',
+  },
+  sectionTitle: {fontSize: 15, lineHeight: '22px'},
+
+  condition: {
+    borderBlockStartWidth: {default: 1, ':first-child': 0},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  summary: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '136px minmax(0, 1fr) auto 16px',
+      [PHONE]: 'minmax(0, 1fr) auto 16px',
+    },
+    columnGap: 'var(--spacing-3)',
+    rowGap: 6,
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 48,
+    paddingBlock: 8,
+    paddingInline: 'var(--spacing-4)',
+    borderWidth: 0,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  type: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    justifySelf: 'start',
+    height: 24,
+    paddingInline: 8,
+    borderRadius: 7,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 12.5,
+    whiteSpace: 'nowrap',
+  },
+  preview: {
+    minWidth: 0,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-primary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    gridColumn: {default: 'auto', [PHONE]: '1 / -1'},
+    gridRow: {default: 'auto', [PHONE]: 2},
+  },
+  previewEmpty: {fontFamily: 'var(--font-family-body)', color: 'var(--color-text-secondary)'},
+  mode: {fontSize: 12, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  chevron: {
+    display: 'inline-flex',
+    color: 'var(--color-text-secondary)',
+    transitionProperty: 'transform',
+    transitionDuration: {default: 'var(--duration-fast)', [REDUCED]: '0s'},
+  },
+  chevronOpen: {transform: 'rotate(180deg)'},
+  detail: {
+    display: 'grid',
+    gridTemplateColumns: {default: '136px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 'var(--spacing-3)',
+    rowGap: 'var(--spacing-3)',
+    alignItems: 'start',
+    paddingBlockStart: 4,
+    paddingBlockEnd: 'var(--spacing-4)',
+    paddingInline: 'var(--spacing-4)',
+  },
+  detailLabel: {
+    paddingBlockStart: {default: 6, [PHONE]: 0},
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  detailBody: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)', minWidth: 0},
+  chips: {display: 'flex', flexWrap: 'wrap', gap: 6},
+  chip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 2,
+    maxWidth: '100%',
+    paddingInlineStart: 9,
+    paddingInlineEnd: 3,
+    borderRadius: 8,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '28px',
+    overflowWrap: 'anywhere',
+  },
+  chipRemove: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    width: 22,
+    height: 22,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-pressed)'},
+    color: 'inherit',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  addValue: {display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start'},
+  hint: {fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  modeLine: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-3)'},
+  remove: {marginInlineStart: 'auto'},
+  add: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-4)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-muted)',
+  },
+  addLabel: {
+    width: {default: 142, [PHONE]: '100%'},
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+  },
+  addChip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    height: {default: 28, [COMPACT]: 36},
+    paddingBlock: 0,
+    paddingInline: 9,
+    borderWidth: 0,
+    borderRadius: 8,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 12.5,
+    cursor: 'pointer',
+    boxShadow: {default: 'none', ':hover': 'inset 0 0 0 1px currentColor'},
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  scriptTabs: {
+    paddingInline: 'var(--spacing-4)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+
+  // ---- dry run ----
+  dry: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)'},
+  dryNote: {
+    margin: 0,
+    marginBlockStart: 2,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  samples: {marginInline: -8, display: 'flex', flexDirection: 'column', gap: 1},
+  sample: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-2)',
+    minHeight: {default: 36, [COMPACT]: 44},
+    paddingBlock: 0,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  sampleOn: {
+    backgroundColor: {
+      default: 'var(--color-overlay-pressed)',
+      ':hover': 'var(--color-overlay-pressed)',
+    },
+    fontWeight: 600,
+  },
+  verdict: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    height: 20,
+    paddingInline: 7,
+    borderRadius: 'var(--radius-full)',
+    fontSize: 12,
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+  },
+  passed: {paddingInline: 7, fontWeight: 400, color: 'var(--color-text-secondary)'},
+  payload: {
+    margin: 0,
+    padding: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-muted)',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 12.5,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+    overflowWrap: 'anywhere',
+  },
+  payloadMeta: {
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 12,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  trace: {listStyle: 'none', margin: 0, padding: 0},
+  traceRow: {
+    display: 'grid',
+    gridTemplateColumns: '18px 96px minmax(0, 1fr)',
+    columnGap: 8,
+    alignItems: 'baseline',
+    paddingBlock: 5,
+    fontSize: 12,
+    lineHeight: '18px',
+  },
+  traceIcon: {display: 'inline-flex', transform: 'translateY(3px)'},
+  traceType: {fontFamily: 'var(--font-family-code)'},
+  traceValue: {
+    fontFamily: 'var(--font-family-code)',
+    color: 'var(--color-text-primary)',
+    overflowWrap: 'anywhere',
+  },
+  traceMiss: {color: 'var(--color-text-secondary)', fontFamily: 'var(--font-family-body)'},
+  outcome: {
+    display: 'flex',
+    gap: 10,
+    padding: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-element)',
+    fontSize: 13,
+    lineHeight: '18px',
+  },
+  outcomeTitle: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  dryInline: {padding: 'var(--spacing-4)'},
+});
+
+// ============= PIECES =============
+
+/** A hook: the line comes in, turns, and catches one point. */
+function HookMark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--ar-brand)" />
+      <path
+        d="M17 7v9.5a4.5 4.5 0 0 1-9 0V15"
+        fill="none"
+        stroke="var(--color-background-surface)"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+      />
+      <circle cx="17" cy="7.5" r="2.5" fill="var(--color-background-surface)" />
+      <path d="M5.6 16.4 8 13.2l2.4 3.2Z" fill="var(--color-background-surface)" />
+    </svg>
+  );
+}
+
+function VerdictPill({hook, verdict}: {hook: Hook; verdict: Verdict}) {
+  const action = ACTIONS[hook.action];
+  return verdict.isFired ? (
+    <span {...stylex.props(s.verdict)} style={{color: action.ink, backgroundColor: action.soft}}>
+      {action.past}
+    </span>
+  ) : (
+    <span {...stylex.props(s.verdict, s.passed)}>Allowed</span>
+  );
+}
+
+function Sentence({hook, onPick}: {hook: Hook; onPick: (id: string) => void}) {
+  const usable = hook.conditions.filter(condition => condition.values.length > 0);
+  const arming = usable
+    .filter(condition => condition.mode !== 'invokes')
+    .sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type));
+  const invoking = usable.filter(condition => condition.mode === 'invokes');
+  const words = (condition: Condition): ReactNode =>
+    condition.values.map((value, i) => (
+      <span key={value}>
+        {i > 0 && ' or '}
+        <button
+          type="button"
+          onClick={() => onPick(condition.id)}
+          {...stylex.props(s.word)}
+          style={{
+            color: TYPES[condition.type].ink,
+            backgroundColor: TYPES[condition.type].soft,
+          }}>
+          {value}
+        </button>
+      </span>
+    ));
+  if (usable.length === 0)
+    return <p {...stylex.props(s.sentence)}>Add a condition to say when this rule applies.</p>;
+  return (
+    <p {...stylex.props(s.sentence)}>
+      {arming.map((condition, i) => {
+        const phrase = TYPES[condition.type].phrase;
+        return (
+          <span key={condition.id}>
+            {i === 0
+              ? condition.type === 'event'
+                ? 'On '
+                : `When ${phrase} `
+              : `${i === 1 && arming[0].type === 'event' ? ', when ' : ' and '}${phrase} `}
+            {words(condition)}
+          </span>
+        );
+      })}
+      {invoking.length > 0 && (arming.length > 0 ? ', if ' : 'If ')}
+      {invoking.map((condition, i) => (
+        <span key={condition.id}>
+          {i > 0 && ', or '}
+          {TYPES[condition.type].phrase} {words(condition)}
+        </span>
+      ))}
+      , <span {...stylex.props(s.verb)}>{ACTIONS[hook.action].verb}</span>.
+    </p>
+  );
+}
+
+function ConditionRow({
   condition,
-  mode,
-  rawValue,
   isOpen,
-  isNarrow,
-  onOpenChange,
-  onModeChange,
-  onRawValueChange,
+  onToggle,
+  onChange,
+  onRemove,
 }: {
-  condition: TriggerCondition;
-  mode: TriggerMode;
-  /** Comma-separated editable source for the value Tokens + preview. */
-  rawValue: string;
+  condition: Condition;
   isOpen: boolean;
-  /** Narrow viewports get ~40px tap heights on the scope pills. */
-  isNarrow: boolean;
-  onOpenChange: (isOpen: boolean) => void;
-  onModeChange: (mode: TriggerMode) => void;
-  onRawValueChange: (raw: string) => void;
+  onToggle: () => void;
+  onChange: (change: Partial<Condition>) => void;
+  onRemove: () => void;
 }) {
-  const meta = CONDITION_META[condition.type];
-  const modeBadge = MODE_BADGE[mode];
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const meta = TYPES[condition.type];
+  const mode = MODES.find(item => item.value === condition.mode) ?? MODES[0];
+
+  const commit = () => {
+    // Patterns can contain commas, so only plain values split on them.
+    const parts = (condition.type === 'tool_pattern' ? [draft] : draft.split(','))
+      .map(part => part.trim())
+      .filter(part => part !== '' && !condition.values.includes(part));
+    if (parts.length === 0) return;
+    if (condition.type === 'tool_pattern' && parsePattern(parts[0]) == null) {
+      setError('Write it as tool ~ /expression/');
+      return;
+    }
+    onChange({values: [...condition.values, ...parts]});
+    setDraft('');
+  };
 
   return (
-    <div style={styles.triggerRow}>
-      <Collapsible
-        isOpen={isOpen}
-        onOpenChange={onOpenChange}
-        trigger={
-          <HStack gap={2} vAlign="center">
-            <TypeDot type={condition.type} />
-            <Text type="code" size="sm">
-              {meta.label}
-            </Text>
-            <Badge label={modeBadge.label} variant={modeBadge.variant} />
-            <StackItem size="fill" />
-            <div style={styles.previewCell}>
-              <Text type="code" size="sm" color="secondary" maxLines={1}>
-                {condition.preview}
-              </Text>
-            </div>
-          </HStack>
-        }>
-        <VStack gap={3} style={styles.triggerBody}>
-          <HStack gap={1} style={styles.chipWrap}>
-            {condition.values.map((value, index) => (
-              <Token
-                key={`${index}-${value}`}
-                label={value}
-                size="sm"
-                color={meta.chip}
-              />
-            ))}
-          </HStack>
-          {condition.type === 'keyword' ? (
-            <VStack gap={2}>
-              <Text type="label" size="sm" color="secondary">
-                Scope
-              </Text>
-              {/* Three-pill scope selector: the active pill takes the
-                  keyword row's pink. */}
-              <HStack gap={1}>
-                {(['activates', 'invokes', 'both'] as const).map(option => (
-                  <Token
-                    key={option}
-                    label={option}
-                    size="sm"
-                    color={mode === option ? meta.chip : 'default'}
-                    style={isNarrow ? styles.narrowTapPill : undefined}
-                    onClick={() => onModeChange(option)}
-                  />
+    <div {...stylex.props(s.condition)}>
+      <button type="button" aria-expanded={isOpen} onClick={onToggle} {...stylex.props(s.summary)}>
+        <span {...stylex.props(s.type)} style={{color: meta.ink, backgroundColor: meta.soft}}>
+          <meta.icon size={13} aria-hidden="true" />
+          {meta.label}
+        </span>
+        <span {...stylex.props(s.preview, condition.values.length === 0 && s.previewEmpty)}>
+          {isOpen
+            ? ''
+            : condition.values.length === 0
+              ? 'No values yet, so it is ignored'
+              : condition.values.join(', ')}
+        </span>
+        <span {...stylex.props(s.mode)}>{mode.label}</span>
+        <span {...stylex.props(s.chevron, isOpen && s.chevronOpen)}>
+          <ChevronDownIcon size={16} aria-hidden="true" />
+        </span>
+      </button>
+      {isOpen && (
+        <div {...stylex.props(s.detail)}>
+          <span {...stylex.props(s.detailLabel)}>Any of</span>
+          <div {...stylex.props(s.detailBody)}>
+            {condition.values.length > 0 && (
+              <div {...stylex.props(s.chips)}>
+                {condition.values.map(value => (
+                  <span
+                    key={value}
+                    {...stylex.props(s.chip)}
+                    style={{color: meta.ink, backgroundColor: meta.soft}}>
+                    {value}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${value}`}
+                      onClick={() =>
+                        onChange({values: condition.values.filter(item => item !== value)})
+                      }
+                      {...stylex.props(s.chipRemove)}>
+                      <XIcon size={13} aria-hidden="true" />
+                    </button>
+                  </span>
                 ))}
-              </HStack>
-            </VStack>
-          ) : (
-            <TextInput
-              label={`${meta.label} value`}
-              isLabelHidden
-              size="sm"
-              placeholder={meta.placeholder}
-              value={rawValue}
-              onChange={onRawValueChange}
-            />
-          )}
-          <Text type="supporting" color="secondary">
-            {meta.hint}
-          </Text>
-        </VStack>
-      </Collapsible>
+              </div>
+            )}
+            <div {...stylex.props(s.addValue)}>
+              <div {...stylex.props(s.grow)}>
+                <TextInput
+                  label={`Add a value to ${meta.label}`}
+                  isLabelHidden
+                  width="100%"
+                  placeholder={meta.placeholder}
+                  autoComplete="off"
+                  value={draft}
+                  onChange={text => {
+                    setDraft(text);
+                    setError(null);
+                  }}
+                  onEnter={commit}
+                  status={error == null ? undefined : {type: 'error', message: error}}
+                />
+              </div>
+              <Button label="Add" isDisabled={draft.trim() === ''} onClick={commit} />
+            </div>
+            <span {...stylex.props(s.hint)}>{meta.hint}</span>
+          </div>
+          <span {...stylex.props(s.detailLabel)}>This condition</span>
+          <div {...stylex.props(s.detailBody)}>
+            <div {...stylex.props(s.modeLine)}>
+              <SegmentedControl
+                label={`What ${meta.label} does`}
+                value={condition.mode}
+                onChange={value => onChange({mode: value as Mode})}>
+                {MODES.map(item => (
+                  <SegmentedControlItem key={item.value} value={item.value} label={item.label} />
+                ))}
+              </SegmentedControl>
+              <span {...stylex.props(s.remove)}>
+                <IconButton
+                  label={`Remove the ${meta.label} condition`}
+                  tooltip="Remove condition"
+                  variant="ghost"
+                  icon={<Icon icon={Trash2Icon} size="sm" />}
+                  onClick={onRemove}
+                />
+              </span>
+            </div>
+            <span {...stylex.props(s.hint)}>{mode.hint}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DryRun({
+  hook,
+  sampleId,
+  onPick,
+}: {
+  hook: Hook;
+  sampleId: string;
+  onPick: (id: string) => void;
+}) {
+  const sample = SAMPLES.find(item => item.id === sampleId) ?? SAMPLES[0];
+  const verdict = evaluate(hook, sample);
+  const action = ACTIONS[hook.action];
+  const Mark = verdict.isFired ? action.icon : CheckIcon;
+  return (
+    <div {...stylex.props(s.dry)}>
+      <div>
+        <Heading level={2} xstyle={s.sectionTitle}>
+          Dry run
+        </Heading>
+        <p {...stylex.props(s.dryNote)}>What this rule would do to six recent events.</p>
+      </div>
+      <div role="group" aria-label="Sample events" {...stylex.props(s.samples)}>
+        {SAMPLES.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={item.id === sample.id}
+            onClick={() => onPick(item.id)}
+            {...stylex.props(s.sample, item.id === sample.id && s.sampleOn)}>
+            {item.title}
+            <VerdictPill hook={hook} verdict={evaluate(hook, item)} />
+          </button>
+        ))}
+      </div>
+      <div {...stylex.props(s.payload)}>
+        {sample.input}
+        <div {...stylex.props(s.payloadMeta)}>
+          {sample.event}, {sample.tool ?? 'no tool'}, {sample.channel}, {sample.node}
+        </div>
+      </div>
+      <ol aria-label="Conditions checked" {...stylex.props(s.trace)}>
+        {hook.conditions
+          .filter(condition => condition.values.length > 0)
+          .map(condition => {
+            const value = matchedValue(condition, sample);
+            return (
+              <li key={condition.id} {...stylex.props(s.traceRow)}>
+                <span
+                  {...stylex.props(s.traceIcon)}
+                  style={{
+                    color:
+                      value == null ? 'var(--color-text-secondary)' : 'var(--color-text-success)',
+                  }}>
+                  {value == null ? (
+                    <MinusIcon size={14} aria-label="No match" />
+                  ) : (
+                    <CheckIcon size={14} aria-label="Match" />
+                  )}
+                </span>
+                <span
+                  {...stylex.props(s.traceType)}
+                  style={{
+                    color:
+                      value == null ? 'var(--color-text-secondary)' : TYPES[condition.type].ink,
+                  }}>
+                  {condition.type}
+                </span>
+                <span {...stylex.props(s.traceValue, value == null && s.traceMiss)}>
+                  {value ?? 'no match'}
+                </span>
+              </li>
+            );
+          })}
+      </ol>
+      <div
+        role="status"
+        {...stylex.props(s.outcome)}
+        style={
+          verdict.isFired
+            ? {color: action.ink, backgroundColor: action.soft}
+            : {
+                color: 'var(--color-text-secondary)',
+                backgroundColor: 'var(--color-background-muted)',
+              }
+        }>
+        <Mark size={18} aria-hidden="true" style={{flexShrink: 0, marginTop: 1}} />
+        <span>
+          <span {...stylex.props(s.outcomeTitle)}>{verdict.isFired ? action.past : 'Allowed'}</span>
+          {verdict.reason}
+        </span>
+      </div>
     </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function AutomationRuleBuilderTemplate() {
-  const [selectedId, setSelectedId] = useState('hk-1');
+const TIMEOUTS = ['5', '10', '30', '60'].map(value => ({value, label: `${value} seconds`}));
+
+export default function AutomationRuleBuilder() {
+  const isDocked = useMediaQuery('(min-width: 1240px)', true);
+  const isCompact = useMediaQuery('(max-width: 860px)');
+
+  const [published, setPublished] = useState(INITIAL_HOOKS);
+  const [hooks, setHooks] = useState(INITIAL_HOOKS);
+  const [pickedId, setPickedId] = useState(INITIAL_HOOKS[0].id);
   const [query, setQuery] = useState('');
-  const [enabled, setEnabled] = useState(ENABLED_SEED);
-  // The keyword condition on the selected hook starts expanded.
-  const [expandedTriggerId, setExpandedTriggerId] = useState<string | null>(
-    'hk1-t3',
-  );
-  // Scope pill and value edits layer over the fixture conditions.
-  const [modeOverrides, setModeOverrides] = useState<
-    Record<string, TriggerMode>
-  >({});
-  const [valueOverrides, setValueOverrides] = useState<Record<string, string>>(
-    {},
-  );
-  // Conditions added from the open form, keyed by hook id.
-  const [addedTriggers, setAddedTriggers] = useState<
-    Record<string, TriggerCondition[]>
-  >({});
-  const [addType, setAddType] = useState<ConditionType>('keyword');
-  const [addValue, setAddValue] = useState('');
-  const [nextAddId, setNextAddId] = useState(1);
-  const [activeScriptId, setActiveScriptId] = useState('hk1-check');
+  const [openId, setOpenId] = useState<string | null>('d4');
+  const [sampleId, setSampleId] = useState(SAMPLES[0].id);
+  const [file, setFile] = useState('check.sh');
 
-  // Responsive contract: below 900px the rail collapses to a Selector.
-  const isNarrow = useMediaQuery('(max-width: 900px)');
-
-  const selected = HOOKS.find(hook => hook.id === selectedId) ?? HOOKS[0];
-
-  const visibleHooks = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (needle === '') {
-      return HOOKS;
-    }
-    return HOOKS.filter(
-      hook =>
-        hook.name.toLowerCase().includes(needle) ||
-        hook.description.toLowerCase().includes(needle),
-    );
-  }, [query]);
-
-  const triggers = useMemo(
-    () => [...selected.triggers, ...(addedTriggers[selected.id] ?? [])],
-    [selected, addedTriggers],
+  const hook = hooks.find(item => item.id === pickedId) ?? hooks[0];
+  const saved = published.find(item => item.id === hook.id);
+  const isDirty = JSON.stringify(saved) !== JSON.stringify(hook);
+  const wanted = query.trim().toLowerCase();
+  const listed = hooks.filter(item =>
+    `${item.name} ${item.description} ${item.conditions.map(c => `${c.type} ${c.values.join(' ')}`).join(' ')}`
+      .toLowerCase()
+      .includes(wanted),
   );
 
-  const activeScript =
-    selected.scripts.find(script => script.id === activeScriptId) ??
-    selected.scripts[0];
-
-  const selectHook = (id: string) => {
-    const hook = HOOKS.find(item => item.id === id);
-    if (!hook) {
-      return;
-    }
-    setSelectedId(id);
-    setExpandedTriggerId(null);
-    setActiveScriptId(hook.scripts[0].id);
-    setAddType('keyword');
-    setAddValue('');
+  const patch = (id: string, change: Partial<Hook>) =>
+    setHooks(current => current.map(item => (item.id === id ? {...item, ...change} : item)));
+  // The switch is an operational control, so it applies right away.
+  const toggle = (id: string, isOn: boolean) => {
+    patch(id, {isOn});
+    setPublished(current => current.map(item => (item.id === id ? {...item, isOn} : item)));
+  };
+  const pick = (id: string) => {
+    setPickedId(id);
+    setOpenId(null);
+  };
+  const publish = () => {
+    const next = {...hook, version: hook.version + 1, published: 'just now'};
+    patch(hook.id, next);
+    setPublished(current => current.map(item => (item.id === hook.id ? next : item)));
+  };
+  const addCondition = (type: ConditionType) => {
+    const used = hook.conditions.map(item => Number(item.id.split('-')[1] ?? 0));
+    const id = `new-${Math.max(0, ...used) + 1}`;
+    patch(hook.id, {conditions: [...hook.conditions, cond(id, type, 'invokes')]});
+    setOpenId(id);
   };
 
-  const toggleHook = (id: string, value: boolean) => {
-    setEnabled(prev => ({...prev, [id]: value}));
-  };
-
-  const addCondition = () => {
-    const values = parseValues(addValue);
-    if (values.length === 0) {
-      return;
-    }
-    const condition: TriggerCondition = {
-      id: `added-${nextAddId}`,
-      type: addType,
-      mode: 'activates',
-      values,
-      preview: values.join(', '),
-    };
-    setAddedTriggers(prev => ({
-      ...prev,
-      [selected.id]: [...(prev[selected.id] ?? []), condition],
-    }));
-    setNextAddId(prev => prev + 1);
-    setAddValue('');
-  };
-
-  const hookList = (
-    <List density="compact" hasDividers>
-      {visibleHooks.map(hook => (
-        <ListItem
-          key={hook.id}
-          label={
-            <HStack gap={2} vAlign="center">
-              <Text type="label">{hook.name}</Text>
-              <Tooltip content={ACTION_TOOLTIP[hook.action]}>
-                <Badge label={ACTION_BADGE[hook.action]} variant="neutral" />
-              </Tooltip>
-            </HStack>
-          }
-          description={hook.description}
-          endContent={
-            <div style={styles.miniSwitch}>
-              <Switch
-                label={`Enable ${hook.name}`}
-                isLabelHidden
-                value={enabled[hook.id]}
-                onChange={value => toggleHook(hook.id, value)}
-              />
-            </div>
-          }
-          onClick={() => selectHook(hook.id)}
-          isSelected={hook.id === selectedId}
-        />
-      ))}
-    </List>
-  );
-
-  const detail = (
-    <VStack gap={5} style={styles.detailColumn}>
-      {isNarrow && (
-        <div style={styles.narrowSelectorRow}>
-          <Selector
-            label="Hook"
-            isLabelHidden
-            options={HOOK_OPTIONS}
-            value={selectedId}
-            onChange={selectHook}
-          />
-        </div>
-      )}
-
-      {/* ---- Hook heading + metadata grid ---- */}
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Heading level={2}>{selected.name}</Heading>
-          <Badge label={ACTION_BADGE[selected.action]} variant="neutral" />
-          {!enabled[selected.id] && (
-            <Badge label="disabled" variant="warning" />
-          )}
-          {/* The panel rows own the enable Switch on desktop; when the
-              panel collapses the toggle moves here so narrow viewports
-              can still enable/disable the hook. */}
-          {isNarrow && (
-            <>
-              <StackItem size="fill" />
-              <Switch
-                label={`Enable ${selected.name}`}
-                isLabelHidden
-                value={enabled[selected.id]}
-                onChange={value => toggleHook(selected.id, value)}
-              />
-            </>
-          )}
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {selected.description}
-        </Text>
-      </VStack>
-
-      {/* Narrow drops the two fixed columns for 'multi' auto-fill so value
-          cells keep readable width (same move as table-split-pane). */}
-      <MetadataList
-        columns={isNarrow ? 'multi' : 2}
-        label={{position: 'start', width: 64}}>
-        <MetadataListItem label="Event">
-          <Code>{selected.event}</Code>
-        </MetadataListItem>
-        <MetadataListItem label="Action">
-          <Text type="body">{selected.actionDetail}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Timeout">
-          <Text type="body" hasTabularNumbers>
-            {selected.timeout}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Version">
-          <Badge label={selected.version} />
-        </MetadataListItem>
-      </MetadataList>
-
-      <Divider />
-
-      {/* ---- Trigger editor ---- */}
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Heading level={3}>Triggers</Heading>
-          <Text type="supporting" color="secondary">
-            {triggers.length === 0
-              ? 'matches everything'
-              : `${triggers.length} condition${triggers.length === 1 ? '' : 's'}`}
-          </Text>
-        </HStack>
-        <Text type="supporting" color="secondary" style={styles.summaryItalic}>
-          {triggers.length === 0
-            ? 'No triggers — matches all tool calls.'
-            : selected.summary}
-        </Text>
-        {triggers.length > 0 && (
-          <VStack gap={2}>
-            {triggers.map(condition => {
-              // Value edits keep the raw comma text so trailing commas and
-              // spaces survive typing; tokens + preview use the parsed form.
-              const raw =
-                valueOverrides[condition.id] ?? condition.values.join(', ');
-              const values =
-                valueOverrides[condition.id] === undefined
-                  ? condition.values
-                  : parseValues(raw);
-              const effective =
-                values === condition.values
-                  ? condition
-                  : {...condition, values, preview: values.join(', ')};
-              return (
-                <TriggerRow
-                  key={condition.id}
-                  condition={effective}
-                  mode={modeOverrides[condition.id] ?? condition.mode}
-                  rawValue={raw}
-                  isOpen={expandedTriggerId === condition.id}
-                  isNarrow={isNarrow}
-                  onOpenChange={isOpen =>
-                    setExpandedTriggerId(isOpen ? condition.id : null)
-                  }
-                  onModeChange={mode =>
-                    setModeOverrides(prev => ({...prev, [condition.id]: mode}))
-                  }
-                  onRawValueChange={value =>
-                    setValueOverrides(prev => ({
-                      ...prev,
-                      [condition.id]: value,
-                    }))
-                  }
-                />
-              );
-            })}
-          </VStack>
-        )}
-
-        {/* ---- Add-condition form (always open) ---- */}
-        <div style={styles.addForm}>
-          <VStack gap={3}>
-            <Text type="label" size="sm" color="secondary">
-              Add condition
-            </Text>
-            <HStack gap={1} style={styles.chipWrap}>
-              {CONDITION_TYPES.map(type => {
-                const meta = CONDITION_META[type];
-                const isActive = type === addType;
-                return (
-                  <div
-                    key={type}
-                    style={
-                      isActive
-                        ? {
-                            ...styles.activeChipRing,
-                            boxShadow: `0 0 0 2px ${meta.dot}`,
-                          }
-                        : undefined
-                    }>
-                    <Token
-                      label={meta.label}
-                      size="sm"
-                      color={meta.chip}
-                      style={isNarrow ? styles.narrowTapPill : undefined}
-                      onClick={() => setAddType(type)}
-                    />
-                  </div>
-                );
-              })}
-            </HStack>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <TextInput
-                  label="Condition value"
-                  isLabelHidden
-                  size="sm"
-                  placeholder={CONDITION_META[addType].placeholder}
-                  value={addValue}
-                  onChange={setAddValue}
-                />
-              </StackItem>
-              <IconButton
-                label="Cancel add condition"
-                tooltip="Cancel"
-                icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-                variant="ghost"
-                size="sm"
-                onClick={() => setAddValue('')}
-              />
-              <Button
-                label="Add"
-                size="sm"
-                icon={<Icon icon={PlusIcon} size="sm" />}
-                onClick={addCondition}
-              />
-            </HStack>
-            <Text type="supporting" color="secondary">
-              {CONDITION_META[addType].hint}
-            </Text>
-          </VStack>
-        </div>
-      </VStack>
-
-      <Divider />
-
-      {/* ---- Script file viewer ---- */}
-      <VStack gap={2}>
-        <Heading level={3}>Scripts</Heading>
-        <TabList
-          value={activeScript.id}
-          onChange={setActiveScriptId}
-          size="sm">
-          {selected.scripts.map(script => (
-            <Tab
-              key={script.id}
-              value={script.id}
-              label={script.name}
-              icon={
-                <span
-                  style={
-                    script.isExec
-                      ? styles.scriptIcon
-                      : {display: 'inline-flex'}
-                  }>
-                  <Icon
-                    icon={script.isExec ? TerminalIcon : FileJsonIcon}
-                    size="sm"
-                    color="inherit"
-                  />
-                </span>
-              }
-              endContent={
-                script.isExec ? <Badge label="exec" variant="green" /> : null
-              }
-            />
-          ))}
-        </TabList>
-        <CodeBlock
-          code={activeScript.code}
-          language={activeScript.language}
-          size="sm"
-          width="100%"
-          maxHeight={240}
-          hasCopyButton={false}
-        />
-      </VStack>
-    </VStack>
-  );
+  const dryRun = <DryRun hook={hook} sampleId={sampleId} onPick={setSampleId} />;
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <VStack gap={1}>
-                <Heading level={1}>Hooks</Heading>
-                <Text type="supporting" color="secondary">
-                  Lifecycle hooks that gate or observe tool calls
-                </Text>
-              </VStack>
-            </StackItem>
-            <div style={styles.headerSearch}>
-              <TextInput
-                label="Search hooks"
-                isLabelHidden
-                size="sm"
-                placeholder="Search hooks…"
-                startIcon={<Icon icon={SearchIcon} size="sm" />}
-                value={query}
-                onChange={setQuery}
-              />
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={3}>
+            <div {...stylex.props(s.header)}>
+              <HookMark />
+              <div {...stylex.props(s.titleBlock)}>
+                <Heading level={1} xstyle={s.title}>
+                  Hooks
+                </Heading>
+                <span {...stylex.props(s.caption)}>
+                  {hooks.filter(item => item.isOn).length} of {hooks.length} on
+                </span>
+              </div>
+              {isDirty ? (
+                <>
+                  <Button
+                    label="Discard"
+                    variant="ghost"
+                    onClick={() => {
+                      if (saved != null) patch(hook.id, saved);
+                      setOpenId(null);
+                    }}
+                  />
+                  <Button
+                    label={`Publish v${hook.version + 1}`}
+                    variant="primary"
+                    onClick={publish}
+                  />
+                </>
+              ) : (
+                <span role="status" {...stylex.props(s.caption)}>
+                  v{hook.version}, published {hook.published}
+                </span>
+              )}
             </div>
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        isNarrow ? undefined : (
-          <LayoutPanel width={320} padding={0} hasDivider label="Hook list">
-            <div style={styles.railScroll}>{hookList}</div>
-          </LayoutPanel>
-        )
-      }
-      content={<LayoutContent>{detail}</LayoutContent>}
-    />
+          </LayoutHeader>
+        }
+        start={
+          isCompact ? undefined : (
+            <LayoutPanel
+              hasDivider
+              width={288}
+              padding={0}
+              role="navigation"
+              label="Hooks"
+              style={{backgroundColor: 'var(--ar-rail)'}}>
+              <div {...stylex.props(s.railSearch)}>
+                <TextInput
+                  label="Search hooks"
+                  isLabelHidden
+                  hasClear
+                  width="100%"
+                  startIcon={SearchIcon}
+                  placeholder="Search hooks"
+                  value={query}
+                  onChange={setQuery}
+                />
+              </div>
+              {listed.map(item => (
+                <div key={item.id} {...stylex.props(s.hook, item.id === hook.id && s.hookOn)}>
+                  <div>
+                    <button
+                      type="button"
+                      aria-current={item.id === hook.id}
+                      onClick={() => pick(item.id)}
+                      {...stylex.props(s.hit)}>
+                      {item.name}
+                    </button>
+                    <p {...stylex.props(s.hookText)}>{item.description}</p>
+                    <div {...stylex.props(s.print)}>
+                      {item.conditions.map(condition => (
+                        <span
+                          key={condition.id}
+                          title={condition.type}
+                          {...stylex.props(s.printDot)}
+                          style={{backgroundColor: TYPES[condition.type].dot}}
+                        />
+                      ))}
+                      <span {...stylex.props(s.printAction)}>
+                        {item.action === 'block'
+                          ? 'Blocks'
+                          : item.action === 'warn'
+                            ? 'Warns'
+                            : 'Notifies'}
+                      </span>
+                    </div>
+                  </div>
+                  <div {...stylex.props(s.hookEnd)}>
+                    <Switch
+                      label={`${item.name} on`}
+                      isLabelHidden
+                      size="sm"
+                      value={item.isOn}
+                      onChange={isOn => toggle(item.id, isOn)}
+                    />
+                  </div>
+                </div>
+              ))}
+              {listed.length === 0 && (
+                <EmptyState
+                  isCompact
+                  title="No hooks match"
+                  description="Search by name, tool, or keyword."
+                />
+              )}
+            </LayoutPanel>
+          )
+        }
+        content={
+          <LayoutContent padding={0} role="main">
+            <div {...stylex.props(s.column)}>
+              {isCompact && (
+                <div {...stylex.props(s.picker)}>
+                  <div {...stylex.props(s.grow)}>
+                    <Selector
+                      label="Hook"
+                      isLabelHidden
+                      width="100%"
+                      options={hooks.map(item => ({value: item.id, label: item.name}))}
+                      value={hook.id}
+                      onChange={pick}
+                    />
+                  </div>
+                  <Switch
+                    label={`${hook.name} on`}
+                    isLabelHidden
+                    value={hook.isOn}
+                    onChange={isOn => toggle(hook.id, isOn)}
+                  />
+                </div>
+              )}
+              <div>
+                <Heading level={2} xstyle={s.ruleName}>
+                  {hook.name}
+                </Heading>
+                <Sentence hook={hook} onPick={setOpenId} />
+              </div>
+
+              <div {...stylex.props(s.panel, s.settings)}>
+                <div {...stylex.props(s.setting, s.settingWide)}>
+                  <span {...stylex.props(s.settingLabel)}>When it fires</span>
+                  <SegmentedControl
+                    label="When it fires"
+                    value={hook.action}
+                    onChange={value => patch(hook.id, {action: value as Action})}>
+                    <SegmentedControlItem
+                      value="block"
+                      label="Block"
+                      icon={<Icon icon={OctagonXIcon} size="sm" />}
+                    />
+                    <SegmentedControlItem
+                      value="warn"
+                      label="Warn"
+                      icon={<Icon icon={TriangleAlertIcon} size="sm" />}
+                    />
+                    <SegmentedControlItem
+                      value="notify"
+                      label="Notify"
+                      icon={<Icon icon={BellIcon} size="sm" />}
+                    />
+                  </SegmentedControl>
+                </div>
+                <div {...stylex.props(s.setting)}>
+                  <span {...stylex.props(s.settingLabel)}>Give up after</span>
+                  <Selector
+                    label="Give up after"
+                    isLabelHidden
+                    width="100%"
+                    options={TIMEOUTS}
+                    value={hook.timeout}
+                    onChange={timeout => patch(hook.id, {timeout})}
+                  />
+                </div>
+                <div {...stylex.props(s.setting)}>
+                  <span {...stylex.props(s.settingLabel)}>Status</span>
+                  <span {...stylex.props(s.settingValue)}>
+                    {!hook.isOn ? 'Off' : isDirty ? 'On, with edits' : 'On'}
+                  </span>
+                </div>
+              </div>
+
+              <section aria-label="Conditions">
+                <div {...stylex.props(s.sectionHead)}>
+                  <Heading level={3} xstyle={s.sectionTitle}>
+                    Conditions
+                  </Heading>
+                  <span>{hook.conditions.length}</span>
+                </div>
+                <div {...stylex.props(s.panel)}>
+                  {hook.conditions.map(condition => (
+                    <ConditionRow
+                      key={condition.id}
+                      condition={condition}
+                      isOpen={openId === condition.id}
+                      onToggle={() => setOpenId(openId === condition.id ? null : condition.id)}
+                      onChange={change =>
+                        patch(hook.id, {
+                          conditions: hook.conditions.map(item =>
+                            item.id === condition.id ? {...item, ...change} : item,
+                          ),
+                        })
+                      }
+                      onRemove={() =>
+                        patch(hook.id, {
+                          conditions: hook.conditions.filter(item => item.id !== condition.id),
+                        })
+                      }
+                    />
+                  ))}
+                  <div
+                    {...stylex.props(s.add)}
+                    style={hook.conditions.length === 0 ? {borderTopWidth: 0} : undefined}>
+                    <span {...stylex.props(s.addLabel)}>Add a condition</span>
+                    {TYPE_ORDER.map(type => {
+                      const meta = TYPES[type];
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          aria-label={`Add a ${type} condition`}
+                          onClick={() => addCondition(type)}
+                          {...stylex.props(s.addChip)}
+                          style={{color: meta.ink, backgroundColor: meta.soft}}>
+                          <PlusIcon size={12} aria-hidden="true" />
+                          {meta.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              {!isDocked && (
+                <section aria-label="Dry run" {...stylex.props(s.panel, s.dryInline)}>
+                  {dryRun}
+                </section>
+              )}
+
+              <section aria-label="Script">
+                <div {...stylex.props(s.sectionHead)}>
+                  <Heading level={3} xstyle={s.sectionTitle}>
+                    Script
+                  </Heading>
+                </div>
+                <div {...stylex.props(s.panel)}>
+                  <div {...stylex.props(s.scriptTabs)}>
+                    <TabList aria-label="Files" value={file} onChange={setFile}>
+                      <Tab
+                        value="check.sh"
+                        label="check.sh"
+                        icon={<Icon icon={SquareTerminalIcon} size="sm" />}
+                      />
+                      <Tab
+                        value="config.json"
+                        label="config.json"
+                        icon={<Icon icon={FileJsonIcon} size="sm" />}
+                      />
+                    </TabList>
+                  </div>
+                  <CodeBlock
+                    container="section"
+                    code={file === 'check.sh' ? hook.script : configOf(hook)}
+                    language={file === 'check.sh' ? 'bash' : 'json'}
+                    hasLineNumbers
+                    size="sm"
+                    maxHeight={360}
+                    width="100%"
+                  />
+                </div>
+              </section>
+            </div>
+          </LayoutContent>
+        }
+        end={
+          isDocked ? (
+            <LayoutPanel
+              hasDivider
+              width={340}
+              padding={5}
+              role="complementary"
+              label="Dry run"
+              style={{backgroundColor: 'var(--color-background-surface)'}}>
+              {dryRun}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }

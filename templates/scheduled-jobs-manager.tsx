@@ -3,867 +3,1804 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (four assistant automation jobs with
- *   fixed cron/interval/one-shot schedules, run health counters, owner and
- *   delivery flags, and an instructions version history)
- * @output Scheduled Jobs manager in a list + detail frame: header count
- *   summary ("4 jobs · 3 active · 1 with errors") with a Personal/Workspace
- *   SegmentedControl and a workspace Selector; job rows carry a StatusDot
- *   enable toggle (hollow ring when disabled), inline owner/one-shot/
- *   silent/"N skipped" Badges, a schedule line with a kind icon and next-run
- *   copy, an error Tooltip on the amber warning glyph, and a hover delete
- *   guarded by AlertDialog; the detail panel shows a MetadataList grid with
- *   a mono cron Code chip, an Execution History block with consecutive
- *   error/skip counts, and an instructions editor with a live autosave
- *   FieldStatus plus a Collapsible version history with restore links
- * @position Page template; emitted by `astryx template scheduled-jobs-manager`
+ * Scheduled Jobs Manager: assistant jobs that run on a clock.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (title,
- * colored count summary, scope SegmentedControl, workspace Selector, and a
- * "Dashboard" chip link). LayoutContent scrolls a max-w-2xl (672px) column
- * of job rows sorted enabled-first, disabled rows at 60% opacity. The end
- * LayoutPanel (~440px, scrollable) inspects the selected job — sections:
- * header badges, MetadataList, Execution History, Instructions editor,
- * Version history.
+ * Frame: LayoutHeader (mark, title, counts, owner scope, New job) | main
+ * column (state filter, then a shared 36 hour timeline with one lane per job)
+ * | job inspector (LayoutPanel end, 400px).
+ *
+ * The list and the timeline are the same thing. Every row carries a lane with
+ * its past runs left of the "now" line and its upcoming runs to the right, so
+ * collisions, gaps, and failures line up across jobs. Upcoming runs come from
+ * a small cron evaluator: edit an expression and the lane, the plain-English
+ * schedule, and the next runs all move with it.
  *
  * Responsive contract:
- * - > 1024px: header | rows (fill) | detail panel 440.
- * - <= 1024px: the detail panel leaves the `end` slot and stacks below the
- *   list inside LayoutContent (divider between), so rows keep full width.
- * - Row second lines (schedule + next run) truncate with maxLines; the
- *   toggle/warning/delete cluster never wraps or shrinks.
- * - <= 640px: the enable toggle's hit box grows from 24px to 40px for
- *   touch; the painted StatusDot/hollow ring inside stays 8px.
- * - AlertDialog appears via interaction: the hover delete button on any row
- *   opens it before the job is removed.
+ * - >=1160px: inspector docked at the end edge.
+ * - <1160px: inspector opens in a Drawer when a job is picked.
+ * - <=720px: each lane drops under its job name at full width, next-run text
+ *   joins the schedule line, and header controls take a second row.
+ *
+ * Container policy: one bordered panel for the timeline; the inspector is
+ * plain sections with no nested cards.
+ *
+ * Fixture policy: the clock is frozen at Wed Dec 16 2026, 7:04 AM. Past runs
+ * are derived from each schedule plus an integer hash. No live clocks,
+ * randomness, or network assets.
  */
 
-import {useRef, useState, type CSSProperties} from 'react';
-
 import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
+
+import * as stylex from '@stylexjs/stylex';
 import {AlertDialog} from '@astryxdesign/core/AlertDialog';
-import {Badge} from '@astryxdesign/core/Badge';
+import {Avatar} from '@astryxdesign/core/Avatar';
+import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Code} from '@astryxdesign/core/Code';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {FieldStatus} from '@astryxdesign/core/FieldStatus';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Link} from '@astryxdesign/core/Link';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
 import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+  Layout,
+  LayoutContent,
+  LayoutFooter,
+  LayoutHeader,
+  LayoutPanel,
+} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
 import {Spinner} from '@astryxdesign/core/Spinner';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Switch} from '@astryxdesign/core/Switch';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  CalendarIcon,
-  ClockIcon,
-  LayoutDashboardIcon,
-  MessagesSquareIcon,
-  TimerIcon,
-  Trash2Icon,
-  TriangleAlertIcon,
-} from 'lucide-react';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {CalendarOffIcon, CheckIcon, PlayIcon, PlusIcon, Trash2Icon, XIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= CLOCK AND CRON =============
 
-const styles: Record<string, CSSProperties> = {
-  // max-w-2xl job column, centered in the remaining space next to the panel.
-  listColumn: {
-    width: '100%',
-    maxWidth: 672,
-    marginInline: 'auto',
-  },
-  // One job row: rounded hit area; hover state handled via mouse-enter
-  // state so the delete affordance can fade in without layout shift.
-  row: {
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    cursor: 'pointer',
-  },
-  rowSelected: {
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  rowDisabled: {
-    opacity: 0.6,
-  },
-  // The enable toggle is a bare button so the StatusDot stays the visual.
-  dotButton: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 24,
-    height: 24,
-    flexShrink: 0,
-    border: 'none',
-    background: 'transparent',
-    padding: 0,
-    cursor: 'pointer',
-  },
-  // <=640px: grow the toggle's hit box to 40px for thumbs (the 24px box is
-  // fine for pointers); the painted dot/ring inside stays 8px so the row
-  // reads the same.
-  dotButtonTouch: {
-    width: 40,
-    height: 40,
-  },
-  // Hollow ring = disabled job (filled StatusDot = enabled).
-  hollowDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    border: '2px solid var(--color-border-emphasized)',
-    backgroundColor: 'transparent',
-  },
-  // Second line + name cell need minWidth 0 so truncation works in flex.
-  truncateCell: {minWidth: 0},
-  badgeCluster: {flexWrap: 'wrap'},
-  deleteHidden: {opacity: 0, pointerEvents: 'none'},
-  deleteShown: {opacity: 1},
-  warningGlyph: {display: 'inline-flex', cursor: 'default'},
-  // Detail panel scrolls independently of the row list.
-  detail: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  detailStacked: {
-    padding: 'var(--spacing-4)',
-    maxWidth: 672,
-    marginInline: 'auto',
-    width: '100%',
-  },
-  lastErrorBox: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  countActive: {color: 'var(--color-text-green)'},
-  countErrors: {color: 'var(--color-text-yellow)'},
-  errorText: {color: 'var(--color-text-red)'},
-  skipText: {color: 'var(--color-text-yellow)'},
-  headerRow: {flexWrap: 'wrap'},
-};
+/** Wall-clock time is kept as UTC minutes so no real time zone is involved. */
+const NOW = Date.UTC(2026, 11, 16, 7, 4) / 60000;
+const HOUR = 60;
+const DAY = 1440;
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// ============= DATA =============
-// Deterministic fixtures: fixed ISO timestamps, no clocks, no randomness.
-// "Next: in 2 hours" style strings are fixture copy, not live math.
+const FIELDS: {label: string; min: number; max: number}[] = [
+  {label: 'Minute', min: 0, max: 59},
+  {label: 'Hour', min: 0, max: 23},
+  {label: 'Day', min: 1, max: 31},
+  {label: 'Month', min: 1, max: 12},
+  {label: 'Weekday', min: 0, max: 6},
+];
 
-type ScheduleKind = 'cron' | 'interval' | 'once';
+interface Cron {
+  minutes: number[];
+  hours: number[];
+  days: number[];
+  months: number[];
+  weekdays: number[];
+  isAnyDay: boolean;
+  isAnyWeekday: boolean;
+}
 
-interface JobVersion {
+function parseField(text: string, min: number, max: number): number[] | null {
+  const found = new Set<number>();
+  for (const part of text.split(',')) {
+    const match = /^(\*|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(part);
+    if (match == null) return null;
+    const [, base, from, to, every] = match;
+    const step = every == null ? 1 : Number(every);
+    const start = base === '*' ? min : Number(from);
+    const end = base === '*' ? max : to != null ? Number(to) : every != null ? max : start;
+    if (step < 1 || start < min || end > max || start > end) return null;
+    for (let value = start; value <= end; value += step) found.add(value);
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
+function parseCron(text: string): Cron | null {
+  const parts = text.trim().split(/\s+/);
+  if (parts.length !== 5) return null;
+  const sets = parts.map((part, i) => parseField(part, FIELDS[i].min, FIELDS[i].max));
+  if (sets.some(set => set == null)) return null;
+  const [minutes, hours, days, months, weekdays] = sets as number[][];
+  return {
+    minutes,
+    hours,
+    days,
+    months,
+    weekdays,
+    isAnyDay: parts[2] === '*',
+    isAnyWeekday: parts[4] === '*',
+  };
+}
+
+function isRunDay(cron: Cron, day: number): boolean {
+  const date = new Date(day * 60000);
+  if (!cron.months.includes(date.getUTCMonth() + 1)) return false;
+  const onDay = cron.days.includes(date.getUTCDate());
+  const onWeekday = cron.weekdays.includes(date.getUTCDay());
+  // Cron treats two restricted day fields as "either", not "both".
+  if (!cron.isAnyDay && !cron.isAnyWeekday) return onDay || onWeekday;
+  return onDay && onWeekday;
+}
+
+/** Run times strictly after `from` (direction 1) or at or before it (-1). */
+function walk(cron: Cron, from: number, direction: 1 | -1, limit: number, until: number): number[] {
+  const runs: number[] = [];
+  let day = Math.floor(from / DAY) * DAY;
+  for (let i = 0; i < 800 && runs.length < limit; i++, day += direction * DAY) {
+    if (direction === 1 ? day > until : day + DAY < until) break;
+    if (!isRunDay(cron, day)) continue;
+    const times = cron.hours.flatMap(hour => cron.minutes.map(m => day + hour * HOUR + m));
+    if (direction === -1) times.reverse();
+    for (const time of times) {
+      if (runs.length >= limit) break;
+      if (direction === 1 ? time <= from || time > until : time > from || time < until) continue;
+      runs.push(time);
+    }
+  }
+  return runs;
+}
+
+function clock(time: number): string {
+  const date = new Date(time * 60000);
+  const hour = date.getUTCHours();
+  const minute = date.getUTCMinutes();
+  const suffix = hour < 12 ? 'AM' : 'PM';
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, '0')} ${suffix}`;
+}
+
+function dayName(time: number): string {
+  const offset = Math.floor(time / DAY) - Math.floor(NOW / DAY);
+  if (offset === 0) return 'Today';
+  if (offset === 1) return 'Tomorrow';
+  if (offset === -1) return 'Yesterday';
+  const date = new Date(time * 60000);
+  return `${WEEKDAYS[date.getUTCDay()].slice(0, 3)}, ${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}`;
+}
+
+function until(time: number): string {
+  const minutes = time - NOW;
+  if (minutes < HOUR) return `in ${minutes}m`;
+  if (minutes < DAY) return `in ${Math.floor(minutes / HOUR)}h ${minutes % HOUR}m`;
+  return `in ${Math.round(minutes / DAY)} ${minutes < 1.5 * DAY ? 'day' : 'days'}`;
+}
+
+/** Plain English for the shapes people actually write. */
+function describe(text: string, cron: Cron): string {
+  const [minute, hour, day, , weekday] = text.trim().split(/\s+/);
+  const isEveryDay = cron.isAnyDay && cron.isAnyWeekday;
+  const every = /^\*\/(\d+)$/.exec(minute);
+  const window = hour === '*' ? '' : `, hours ${hour}`;
+  if (every != null) return `Every ${every[1]} minutes${window}`;
+  if (minute === '*') return `Every minute${window}`;
+  if (hour === '*' && isEveryDay)
+    return minute === '0' ? 'Every hour' : `Every hour at ${minute} past`;
+  const everyHours = /^\*\/(\d+)$/.exec(hour);
+  if (everyHours != null && isEveryDay) return `Every ${everyHours[1]} hours`;
+  if (cron.hours.length > 2 || cron.minutes.length > 1) return 'Custom schedule';
+  const at = cron.hours.map(value => clock(value * HOUR + cron.minutes[0])).join(' and ');
+  if (isEveryDay) return `Every day at ${at}`;
+  if (weekday === '1-5' && cron.isAnyDay) return `Weekdays at ${at}`;
+  if (cron.isAnyDay)
+    return `${cron.weekdays.map(value => `${WEEKDAYS[value]}s`).join(' and ')} at ${at}`;
+  if (cron.isAnyWeekday && cron.months.length === 12) return `Day ${day} of each month at ${at}`;
+  return `Custom, at ${at}`;
+}
+
+// ============= FIXTURES =============
+
+type RunStatus = 'ok' | 'error' | 'skipped' | 'running';
+
+interface Run {
+  time: number;
+  status: RunStatus;
+  seconds: number;
+  isManual?: boolean;
+}
+
+interface Version {
   id: string;
-  label: string;
-  savedAt: string;
-  instructions: string;
+  who: string;
+  when: string;
+  text: string;
 }
 
-interface LastRun {
-  at: string;
-  status: 'success' | 'error';
-  error?: string;
-}
-
-interface ScheduledJob {
+interface Job {
   id: string;
   name: string;
-  kind: ScheduleKind;
-  scheduleLabel: string;
-  cron?: string;
-  timezone: string;
-  isEnabled: boolean;
-  /** 'you' for the viewer's own jobs; otherwise the owner's email. */
+  cron: string;
+  /** Runs a single time and then turns itself off. */
+  isOnce?: boolean;
+  isOn: boolean;
   owner: string;
-  /** Short owner badge shown on rows for jobs the viewer doesn't own. */
-  ownerBadge?: string;
-  isOneShot: boolean;
-  isSilent: boolean;
-  nextRunLabel: string;
-  announceMode: string;
-  instructions: string;
-  createdAt: string;
-  lastRun?: LastRun;
-  consecutiveErrors: number;
-  consecutiveSkips: number;
-  versions: JobVersion[];
+  posts: string;
+  seed: number;
+  typicalSeconds: number;
+  /** Every run since this time has failed. */
+  brokenSince?: number;
+  /** The cause was repaired, so runs after the frozen instant succeed. */
+  isFixed?: boolean;
+  error?: {title: string; detail: string; fix: string};
+  manual: Run[];
+  versions: Version[];
 }
 
-const INITIAL_JOBS: ScheduledJob[] = [
+const version = (id: string, who: string, when: string, text: string): Version => ({
+  id,
+  who,
+  when,
+  text,
+});
+
+const INITIAL_JOBS: Job[] = [
   {
-    id: 'job-triage',
+    id: 'inbox',
     name: 'Morning inbox triage',
-    kind: 'cron',
-    scheduleLabel: 'Daily at 9:00 AM',
-    cron: '0 9 * * *',
-    timezone: 'America/New_York',
-    isEnabled: true,
-    owner: 'you',
-    isOneShot: false,
-    isSilent: false,
-    nextRunLabel: 'Next: in 2 hours',
-    announceMode: 'Announce in chat',
-    instructions: 'Summarize unread emails and flag anything urgent.',
-    createdAt: '2026-05-04T13:00:00Z',
-    lastRun: {at: '2026-07-01T13:00:12Z', status: 'success'},
-    consecutiveErrors: 0,
-    consecutiveSkips: 0,
-    versions: [],
-  },
-  {
-    id: 'job-build-watch',
-    name: 'Hourly build watch',
-    kind: 'interval',
-    scheduleLabel: 'Every 60 min',
-    timezone: 'UTC',
-    isEnabled: false,
-    owner: 'you',
-    isOneShot: false,
-    isSilent: false,
-    nextRunLabel: 'No future runs',
-    announceMode: 'Announce in chat',
-    instructions:
-      'Check the release pipeline; ping me only if a build has been red ' +
-      'for more than two consecutive runs.',
-    createdAt: '2026-05-20T09:30:00Z',
-    lastRun: {at: '2026-06-28T16:00:03Z', status: 'success'},
-    consecutiveErrors: 0,
-    consecutiveSkips: 0,
-    versions: [],
-  },
-  {
-    id: 'job-standup',
-    name: 'Standup summary',
-    kind: 'cron',
-    scheduleLabel: 'Weekdays at 9:15 AM',
-    cron: '15 9 * * 1-5',
-    timezone: 'America/New_York',
-    isEnabled: true,
-    owner: 'dana@meta.com',
-    ownerBadge: 'dana',
-    isOneShot: false,
-    isSilent: false,
-    nextRunLabel: 'Next: tomorrow at 9:15 AM',
-    announceMode: 'Announce in chat',
-    instructions:
-      "Summarize this morning's standup thread, call out blockers, and " +
-      'assign follow-ups to owners.',
-    createdAt: '2026-06-12T14:05:00Z',
-    lastRun: {
-      at: '2026-07-01T13:15:41Z',
-      status: 'error',
-      error: 'Session timed out after 300s',
-    },
-    consecutiveErrors: 3,
-    consecutiveSkips: 2,
+    cron: '0 9 * * 1-5',
+    isOn: true,
+    owner: 'You',
+    posts: 'Posts to your chat',
+    seed: 13,
+    typicalSeconds: 42,
+    manual: [],
     versions: [
-      {
-        id: 'v3',
-        label: 'v3',
-        savedAt: '2026-06-25T15:22:00Z',
-        instructions: "Summarize yesterday's standup thread",
-      },
-      {
-        id: 'v2',
-        label: 'v2',
-        savedAt: '2026-06-18T10:41:00Z',
-        instructions: 'Summarize the standup thread and list open questions',
-      },
-      {
-        id: 'v1',
-        label: 'v1',
-        savedAt: '2026-06-12T14:05:00Z',
-        instructions: 'Post a recap of standup to the channel',
-      },
+      version(
+        'v3',
+        'You',
+        'Dec 9',
+        'Summarize unread email from the last day. Put anything that needs a reply before noon at the top, and draft a short answer for each. Leave newsletters out.',
+      ),
+      version(
+        'v2',
+        'You',
+        'Nov 24',
+        'Summarize unread email from the last day. Put anything urgent at the top. Leave newsletters out.',
+      ),
+      version('v1', 'You', 'Nov 3', 'Summarize unread email and flag anything urgent.'),
     ],
   },
   {
-    id: 'job-launch-reminder',
-    name: 'Send launch reminder',
-    kind: 'once',
-    scheduleLabel: 'Once on Jul 3, 2026, 2:00 PM UTC',
-    timezone: 'UTC',
-    isEnabled: true,
-    owner: 'sam@meta.com',
-    ownerBadge: 'sam',
-    isOneShot: true,
-    isSilent: true,
-    nextRunLabel: 'Next: tomorrow at 2:00 PM',
-    announceMode: 'Silent — no announcement',
-    instructions:
-      'Remind #launch-room that the go/no-go call starts in one hour, ' +
-      'with the checklist link.',
-    createdAt: '2026-06-29T18:12:00Z',
-    consecutiveErrors: 0,
-    consecutiveSkips: 0,
-    versions: [],
+    id: 'release',
+    name: 'Release watch',
+    cron: '*/30 * * * *',
+    isOn: true,
+    owner: 'Marcus Okafor',
+    posts: 'Posts to #releases',
+    seed: 23,
+    typicalSeconds: 9,
+    brokenSince: NOW - 7 * HOUR,
+    error: {
+      title: 'Failing since 12:30 AM',
+      detail: 'The build service rejected an expired access token.',
+      fix: 'Renew token',
+    },
+    manual: [],
+    versions: [
+      version(
+        'v2',
+        'Marcus Okafor',
+        'Dec 2',
+        'Check the release pipeline. Post only when a build has been red for two runs in a row, and name the first commit that broke it.',
+      ),
+      version(
+        'v1',
+        'Marcus Okafor',
+        'Nov 18',
+        'Check the release pipeline and post when a build is red.',
+      ),
+    ],
+  },
+  {
+    id: 'freshness',
+    name: 'Warehouse freshness',
+    cron: '5 * * * *',
+    isOn: true,
+    owner: 'Priya Raman',
+    posts: 'Silent unless a table is late',
+    seed: 37,
+    typicalSeconds: 21,
+    manual: [],
+    versions: [
+      version(
+        'v1',
+        'Priya Raman',
+        'Oct 30',
+        'Compare the newest row in each core table with its expected load time. Say nothing unless one is more than 90 minutes late.',
+      ),
+    ],
+  },
+  {
+    id: 'standup',
+    name: 'Standup summary',
+    cron: '45 9 * * 1-5',
+    isOn: true,
+    owner: 'Hana Watanabe',
+    posts: 'Posts to #platform',
+    seed: 41,
+    typicalSeconds: 58,
+    manual: [],
+    versions: [
+      version(
+        'v2',
+        'Hana Watanabe',
+        'Dec 11',
+        'Collect what everyone shipped yesterday from merged pull requests. Group it by project, one line each, and end with open blockers.',
+      ),
+      version(
+        'v1',
+        'Hana Watanabe',
+        'Nov 12',
+        'Collect what everyone shipped yesterday. Group it by person, one line each.',
+      ),
+    ],
+  },
+  {
+    id: 'launch',
+    name: 'Launch checklist',
+    cron: '30 17 16 12 *',
+    isOnce: true,
+    isOn: true,
+    owner: 'You',
+    posts: 'Posts to #launch',
+    seed: 53,
+    typicalSeconds: 34,
+    manual: [],
+    versions: [
+      version(
+        'v1',
+        'You',
+        'Yesterday',
+        'Read the launch document and list every unchecked item with its owner. Mention owners directly.',
+      ),
+    ],
+  },
+  {
+    id: 'dependencies',
+    name: 'Dependency check',
+    cron: '15 2 * * *',
+    isOn: true,
+    owner: 'Elias Berg',
+    posts: 'Opens a pull request',
+    seed: 68,
+    typicalSeconds: 184,
+    manual: [],
+    versions: [
+      version(
+        'v1',
+        'Elias Berg',
+        'Nov 27',
+        'Update patch releases only. Run the tests, and open one pull request if they pass.',
+      ),
+    ],
+  },
+  {
+    id: 'digest',
+    name: 'Customer digest',
+    cron: '0 16 * * 5',
+    isOn: true,
+    owner: 'Sofia Lindqvist',
+    posts: 'Emails 14 people',
+    seed: 71,
+    typicalSeconds: 126,
+    manual: [],
+    versions: [
+      version(
+        'v1',
+        'Sofia Lindqvist',
+        'Oct 9',
+        'Summarize what customers asked for this week, with one quote per theme.',
+      ),
+    ],
+  },
+  {
+    id: 'invoices',
+    name: 'Invoice reminders',
+    cron: '0 10 1 * *',
+    isOn: false,
+    owner: 'You',
+    posts: 'Emails account owners',
+    seed: 83,
+    typicalSeconds: 77,
+    manual: [],
+    versions: [
+      version(
+        'v1',
+        'You',
+        'Sep 28',
+        'Find invoices more than 14 days late and remind the account owner once.',
+      ),
+    ],
   },
 ];
 
-const KIND_ICON: Record<ScheduleKind, typeof ClockIcon> = {
-  cron: ClockIcon,
-  interval: TimerIcon,
-  once: CalendarIcon,
-};
-
-const WORKSPACE_OPTIONS = [
-  {value: 'ops-team', label: 'Ops Team'},
-  {value: 'growth', label: 'Growth'},
-  {value: 'platform', label: 'Platform'},
+const PRESETS = [
+  {value: '0 9 * * 1-5', label: 'Weekdays at 9:00 AM'},
+  {value: '0 * * * *', label: 'Every hour'},
+  {value: '0 8 * * 1', label: 'Mondays at 8:00 AM'},
+  {value: '0 18 * * *', label: 'Every day at 6:00 PM'},
 ];
 
-type SaveState = 'saved' | 'saving';
+function hash(n: number): number {
+  let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35);
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
 
-// ============= JOB ROW =============
+function runAt(job: Job, time: number): Run {
+  const roll = hash(job.seed * 101 + time);
+  const status: RunStatus =
+    job.brokenSince != null && time >= job.brokenSince
+      ? 'error'
+      : roll < 0.03
+        ? 'error'
+        : roll < 0.09
+          ? 'skipped'
+          : 'ok';
+  const spread = 0.65 + hash(job.seed * 7 + time * 3) * 0.8;
+  return {
+    time,
+    status,
+    seconds:
+      status === 'skipped' ? 0 : Math.round(status === 'error' ? 3 : job.typicalSeconds * spread),
+  };
+}
 
-function JobRow({
-  job,
-  isSelected,
-  isTouch,
-  onSelect,
-  onToggle,
-  onDeleteRequest,
-}: {
-  job: ScheduledJob;
-  isSelected: boolean;
-  /** <=640px: the enable toggle grows to a 40px touch hit box. */
-  isTouch: boolean;
-  onSelect: (id: string) => void;
-  onToggle: (id: string) => void;
-  onDeleteRequest: (id: string) => void;
-}) {
-  const [isHovered, setIsHovered] = useState(false);
-  const hasErrors = job.consecutiveErrors > 0;
+// ============= STYLES =============
 
+const PALETTE = {
+  '--sj-brand': 'light-dark(#2F55D4, #8FA8FF)',
+  '--sj-brand-soft': 'light-dark(#E1E8FD, #232C4D)',
+  '--sj-brand-ink': 'light-dark(#1F3A9A, #B9C8FF)',
+  '--sj-ok': 'light-dark(#4FAF73, #3B9A5E)',
+  '--sj-error': 'light-dark(#D91E3C, #FF5A70)',
+  '--sj-skip': 'light-dark(#B4BFCB, #5B626A)',
+  '--sj-past': 'light-dark(rgba(5, 54, 89, 0.035), rgba(242, 244, 246, 0.035))',
+} as CSSProperties;
+
+/** The input reads the body font token, so the token is what gets swapped. */
+const CODE_FONT = {'--font-family-body': 'var(--font-family-code)'} as CSSProperties;
+
+const COMPACT = '@media (max-width: 720px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+const COLUMNS = 'minmax(0, 236px) minmax(0, 1fr) 88px 44px';
+
+const pulse = stylex.keyframes({
+  '0%': {opacity: 1},
+  '50%': {opacity: 0.35},
+  '100%': {opacity: 1},
+});
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  header: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minWidth: 0,
+  },
+  mark: {width: 28, height: 28, flexShrink: 0},
+  titleBlock: {display: 'flex', flexDirection: 'column', minWidth: 0, marginInlineEnd: 'auto'},
+  title: {fontSize: 16, lineHeight: '20px'},
+  caption: {
+    fontSize: 12,
+    lineHeight: '16px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+
+  column: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-4)',
+    maxWidth: 1180,
+    marginInline: 'auto',
+    padding: {default: 'var(--spacing-5)', [COMPACT]: 'var(--spacing-4)'},
+  },
+  toolbar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 'var(--spacing-4)',
+    rowGap: 'var(--spacing-2)',
+  },
+  chips: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-1)', marginInline: -4},
+  chip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    height: {default: 30, [COMPACT]: 36},
+    paddingBlock: 0,
+    paddingInline: 11,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 500,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  chipOn: {
+    backgroundColor: {default: 'var(--sj-brand-soft)', ':hover': 'var(--sj-brand-soft)'},
+    color: 'var(--sj-brand-ink)',
+  },
+  legend: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: 'var(--spacing-4)',
+    fontSize: 12,
+    color: 'var(--color-text-secondary)',
+  },
+  legendItem: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  legendTick: {width: 4, height: 12, borderRadius: 1.5},
+
+  // ---- timeline ----
+  panel: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-card)',
+    overflow: 'hidden',
+  },
+  axisRow: {
+    display: 'grid',
+    gridTemplateColumns: {default: COLUMNS, [COMPACT]: 'minmax(0, 1fr)'},
+    columnGap: 'var(--spacing-4)',
+    alignItems: 'center',
+    height: 36,
+    paddingInline: 'var(--spacing-4)',
+    fontSize: 12,
+    color: 'var(--color-text-secondary)',
+  },
+  axisLabel: {display: {default: 'block', [COMPACT]: 'none'}},
+  axis: {position: 'relative', height: '100%', fontVariantNumeric: 'tabular-nums'},
+  axisTick: {
+    position: 'absolute',
+    insetBlockStart: 10,
+    transform: 'translateX(-50%)',
+    whiteSpace: 'nowrap',
+    lineHeight: '16px',
+  },
+  axisNow: {
+    zIndex: 1,
+    insetBlockStart: 8,
+    paddingInline: 7,
+    lineHeight: '20px',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--sj-brand)',
+    color: 'var(--color-background-surface)',
+    fontWeight: 600,
+  },
+  axisCursor: {
+    zIndex: 2,
+    insetBlockStart: 8,
+    paddingInline: 7,
+    lineHeight: '20px',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--color-background-inverted)',
+    color: 'var(--color-background-surface)',
+    fontWeight: 500,
+  },
+  row: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: {default: COLUMNS, [COMPACT]: 'minmax(0, 1fr) auto'},
+    columnGap: 'var(--spacing-4)',
+    alignItems: 'center',
+    minHeight: 64,
+    paddingInline: 'var(--spacing-4)',
+    paddingBlockEnd: {default: 0, [COMPACT]: 'var(--spacing-3)'},
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  picked: {
+    backgroundColor: {
+      default: 'var(--color-overlay-pressed)',
+      ':hover': 'var(--color-overlay-pressed)',
+    },
+  },
+  jobCell: {minWidth: 0, paddingBlock: 'var(--spacing-3)'},
+  hit: {
+    maxWidth: '100%',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: 'none',
+    '::after': {
+      content: '""',
+      position: 'absolute',
+      inset: 2,
+      borderRadius: 10,
+      outlineWidth: 2,
+      outlineStyle: 'solid',
+      outlineColor: 'transparent',
+    },
+    ':focus-visible::after': {outlineColor: 'var(--color-accent)'},
+  },
+  schedule: {
+    fontSize: 12,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  isPaused: {color: 'var(--color-text-secondary)'},
+  failing: {color: 'var(--color-text-error)', fontWeight: 600},
+  lane: {
+    position: 'relative',
+    alignSelf: 'stretch',
+    minHeight: {default: 64, [COMPACT]: 36},
+    gridColumn: {default: 'auto', [COMPACT]: '1 / -1'},
+    gridRow: {default: 'auto', [COMPACT]: 2},
+  },
+  lanePast: {
+    position: 'absolute',
+    insetBlock: 0,
+    insetInlineStart: 0,
+    backgroundColor: 'var(--sj-past)',
+  },
+  laneRule: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockStart: '50%',
+    height: 1,
+    backgroundColor: 'var(--color-border)',
+  },
+  laneNow: {
+    position: 'absolute',
+    insetBlock: 0,
+    width: 1.5,
+    transform: 'translateX(-50%)',
+    backgroundColor: 'var(--sj-brand)',
+  },
+  laneCursor: {
+    position: 'absolute',
+    insetBlock: 0,
+    width: 1,
+    backgroundColor: 'var(--color-text-secondary)',
+    opacity: 0.5,
+    pointerEvents: 'none',
+  },
+  tick: {
+    position: 'absolute',
+    insetBlockStart: '50%',
+    width: 5,
+    height: 20,
+    borderRadius: 2,
+    transform: 'translate(-50%, -50%)',
+  },
+  tickDense: {width: 3, borderRadius: 1.5},
+  tickSkipped: {height: 8},
+  tickNext: {
+    backgroundColor: 'var(--color-background-card)',
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--sj-brand)',
+  },
+  tickNextDense: {borderWidth: 0, backgroundColor: 'var(--sj-brand)', opacity: 0.45},
+  running: {
+    animationName: {default: pulse, [REDUCED]: 'none'},
+    animationDuration: '1s',
+    animationIterationCount: 'infinite',
+  },
+  beyond: {
+    position: 'absolute',
+    insetInlineEnd: 0,
+    insetBlockStart: '50%',
+    transform: 'translateY(-50%)',
+    paddingInlineStart: 8,
+    fontSize: 12,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+    backgroundColor: 'var(--color-background-card)',
+    borderRadius: 4,
+    paddingInlineEnd: 4,
+  },
+  next: {
+    display: {default: 'block', [COMPACT]: 'none'},
+    fontSize: 13,
+    lineHeight: '18px',
+    textAlign: 'end',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-primary)',
+  },
+  nextIn: {fontSize: 12, color: 'var(--color-text-secondary)'},
+  compactOnly: {display: {default: 'none', [COMPACT]: 'inline'}},
+  toggle: {position: 'relative', zIndex: 1, display: 'flex', justifyContent: 'flex-end'},
+  empty: {
+    padding: 'var(--spacing-8)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+
+  // ---- inspector ----
+  inspector: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-5)'},
+  inspectorHead: {display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-2)'},
+  inspectorName: {fontSize: 18, lineHeight: '24px', textWrap: 'balance'},
+  owner: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    marginBlockStart: 6,
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  actions: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)'},
+  end: {marginInlineStart: 'auto', display: 'inline-flex'},
+  section: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)'},
+  sectionHead: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 20,
+    fontSize: 12,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  sectionTitle: {fontSize: 13, lineHeight: '18px'},
+  cronFields: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
+    gap: 4,
+  },
+  cronField: {
+    paddingBlock: 6,
+    paddingInline: 4,
+    borderRadius: 6,
+    backgroundColor: 'var(--color-background-muted)',
+    textAlign: 'center',
+    minWidth: 0,
+  },
+  cronFieldSet: {backgroundColor: 'var(--sj-brand-soft)'},
+  cronValue: {
+    display: 'block',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '18px',
+    fontWeight: 600,
+    color: 'var(--color-text-primary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  cronName: {
+    fontSize: 11,
+    lineHeight: '14px',
+    color: 'var(--color-text-secondary)',
+  },
+  upcoming: {listStyle: 'none', margin: 0, padding: 0},
+  upcomingRow: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    fontSize: 13,
+    lineHeight: '24px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-primary)',
+  },
+  dim: {color: 'var(--color-text-secondary)'},
+  beats: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    height: 48,
+    marginInline: -1.5,
+  },
+  beat: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    flexGrow: 1,
+    flexBasis: 0,
+    height: '100%',
+    paddingBlock: 0,
+    paddingInline: 1.5,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  beatBar: {
+    display: 'block',
+    width: '100%',
+    borderRadius: 2,
+    transitionProperty: 'opacity',
+    transitionDuration: 'var(--duration-fast)',
+  },
+  beatDim: {opacity: 0.45},
+  readout: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    fontSize: 12,
+    lineHeight: '18px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  strong: {color: 'var(--color-text-primary)', fontWeight: 600},
+  saved: {display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 18},
+  savedOk: {color: 'var(--color-text-success)'},
+  versions: {display: 'flex', flexWrap: 'wrap', gap: 6},
+  versionButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    height: 28,
+    paddingBlock: 0,
+    paddingInline: 10,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 12,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  versionOn: {
+    borderColor: 'var(--sj-brand)',
+    backgroundColor: {default: 'var(--sj-brand-soft)', ':hover': 'var(--sj-brand-soft)'},
+    color: 'var(--sj-brand-ink)',
+    fontWeight: 600,
+  },
+  diff: {
+    padding: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-muted)',
+    fontSize: 13,
+    lineHeight: '21px',
+    color: 'var(--color-text-primary)',
+  },
+  inserted: {
+    textDecoration: 'none',
+    paddingInline: 3,
+    borderRadius: 3,
+    backgroundColor: 'var(--color-success-muted)',
+    color: 'var(--color-text-success)',
+  },
+  removed: {
+    paddingInline: 3,
+    borderRadius: 3,
+    backgroundColor: 'var(--color-error-muted)',
+    color: 'var(--color-text-error)',
+  },
+  drawerBody: {padding: 'var(--spacing-5)', height: '100%', overflowY: 'auto'},
+  form: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)'},
+  dialogActions: {display: 'flex', justifyContent: 'flex-end', gap: 'var(--spacing-2)'},
+});
+
+const RUN_COLOR: Record<RunStatus, string> = {
+  ok: 'var(--sj-ok)',
+  error: 'var(--sj-error)',
+  skipped: 'var(--sj-skip)',
+  running: 'var(--sj-brand)',
+};
+const RUN_LABEL: Record<RunStatus, string> = {
+  ok: 'Finished',
+  error: 'Failed',
+  skipped: 'Skipped',
+  running: 'Running',
+};
+
+// ============= TIMELINE =============
+
+const SPAN_PAST = 12 * HOUR;
+const SPAN = 36 * HOUR;
+const START = NOW - SPAN_PAST;
+const END = START + SPAN;
+const place = (time: number) => `${((time - START) / SPAN) * 100}%`;
+/** Six-hour marks, minus any that would sit under the "now" pill. */
+const AXIS = Array.from({length: 7}, (_, i) => (Math.ceil(START / 360) + i) * 360).filter(
+  time => time < END - 40 && time > START + 30 && Math.abs(time - NOW) > 100,
+);
+
+function axisLabel(time: number): string {
+  const hour = (time % DAY) / HOUR;
+  return hour === 0
+    ? WEEKDAYS[new Date(time * 60000).getUTCDay()].slice(0, 3)
+    : `${hour % 12 === 0 ? 12 : hour % 12} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+/** A dial with the minute hand at five past: one job, one moment. */
+function JobsMark() {
   return (
-    <div
-      style={{
-        ...styles.row,
-        ...(isSelected ? styles.rowSelected : undefined),
-        ...(job.isEnabled ? undefined : styles.rowDisabled),
-      }}
-      onClick={() => onSelect(job.id)}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}>
-      <HStack gap={3} vAlign="center">
-        {/* Enable toggle: filled StatusDot when enabled, hollow ring when
-            disabled. Toggling resorts the list (enabled-first). */}
-        <button
-          type="button"
-          style={{
-            ...styles.dotButton,
-            ...(isTouch ? styles.dotButtonTouch : undefined),
-          }}
-          aria-label={
-            job.isEnabled ? `Disable ${job.name}` : `Enable ${job.name}`
-          }
-          aria-pressed={job.isEnabled}
-          onClick={event => {
-            event.stopPropagation();
-            onToggle(job.id);
-          }}>
-          {job.isEnabled ? (
-            <StatusDot
-              variant={hasErrors ? 'warning' : 'success'}
-              label={hasErrors ? 'Enabled, failing' : 'Enabled'}
-            />
-          ) : (
-            <span style={styles.hollowDot} aria-hidden />
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--sj-brand)" />
+      <g stroke="var(--color-background-surface)" strokeWidth="2" strokeLinecap="round" fill="none">
+        <path d="M20.6 9.8A7.8 7.8 0 1 1 14 6.2" />
+        <path d="M14 10v4.2l2.8 1.8" />
+      </g>
+      <circle cx="18.2" cy="7.5" r="1.6" fill="var(--color-background-surface)" />
+    </svg>
+  );
+}
+
+function Lane({
+  runs,
+  upcoming,
+  beyond,
+  cursor,
+  label,
+}: {
+  runs: Run[];
+  upcoming: number[];
+  beyond?: number;
+  cursor: number | null;
+  label: string;
+}) {
+  const isDense = runs.length + upcoming.length > 44;
+  return (
+    <div role="img" aria-label={label} data-lane="" {...stylex.props(s.lane)}>
+      <span {...stylex.props(s.lanePast)} style={{width: place(NOW)}} />
+      <span {...stylex.props(s.laneRule)} />
+      {runs.map(run => (
+        <span
+          key={`${run.time}-${run.isManual === true}`}
+          {...stylex.props(
+            s.tick,
+            isDense && s.tickDense,
+            run.status === 'skipped' && s.tickSkipped,
+            run.status === 'running' && s.running,
           )}
-        </button>
-
-        <StackItem size="fill" style={styles.truncateCell}>
-          <VStack gap={1}>
-            <HStack gap={2} vAlign="center" style={styles.badgeCluster}>
-              <Text type="label" maxLines={1}>
-                {job.name}
-              </Text>
-              {job.ownerBadge != null && (
-                <Badge label={job.ownerBadge} variant="blue" />
-              )}
-              {job.isOneShot && <Badge label="one-shot" variant="neutral" />}
-              {job.isSilent && <Badge label="silent" variant="neutral" />}
-              {job.consecutiveSkips > 0 && (
-                <Badge
-                  label={`${job.consecutiveSkips} skipped`}
-                  variant="warning"
-                />
-              )}
-            </HStack>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={KIND_ICON[job.kind]} size="sm" color="secondary" />
-              <StackItem size="fill" style={styles.truncateCell}>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {job.scheduleLabel} · {job.nextRunLabel}
-                </Text>
-              </StackItem>
-            </HStack>
-          </VStack>
-        </StackItem>
-
-        {/* Amber warning glyph with the last error in a Tooltip. */}
-        {hasErrors && job.lastRun?.error != null && (
-          <Tooltip
-            content={`${job.consecutiveErrors} consecutive errors · ${job.lastRun.error}`}>
-            <span style={styles.warningGlyph}>
-              <Icon icon={TriangleAlertIcon} size="sm" color="warning" />
-            </span>
-          </Tooltip>
-        )}
-
-        {/* Hover delete: fades in without shifting the row; the actual
-            removal is guarded by the page-level AlertDialog. */}
-        <div
-          style={
-            isHovered || isSelected ? styles.deleteShown : styles.deleteHidden
-          }>
-          <IconButton
-            label={`Delete ${job.name}`}
-            tooltip="Delete job"
-            icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-            onClick={event => {
-              event.stopPropagation();
-              onDeleteRequest(job.id);
-            }}
-          />
-        </div>
-      </HStack>
+          style={{insetInlineStart: place(run.time), backgroundColor: RUN_COLOR[run.status]}}
+        />
+      ))}
+      <span {...stylex.props(s.laneNow)} style={{insetInlineStart: place(NOW)}} />
+      {upcoming.map(time => (
+        <span
+          key={time}
+          {...stylex.props(s.tick, s.tickNext, isDense && s.tickDense, isDense && s.tickNextDense)}
+          style={{insetInlineStart: place(time)}}
+        />
+      ))}
+      {beyond != null && <span {...stylex.props(s.beyond)}>{dayName(beyond)}</span>}
+      {cursor != null && (
+        <span {...stylex.props(s.laneCursor)} style={{insetInlineStart: `${cursor * 100}%`}} />
+      )}
     </div>
   );
 }
 
-// ============= DETAIL PANEL =============
+// ============= VERSION DIFF =============
 
-function ExecutionHistory({job}: {job: ScheduledJob}) {
+type Piece = {kind: 'same' | 'added' | 'removed'; text: string};
+
+/** Word-level longest common subsequence, merged into readable runs. */
+function compare(before: string, after: string): Piece[] {
+  const a = before.trim().split(/\s+/);
+  const b = after.trim().split(/\s+/);
+  const table = Array.from({length: a.length + 1}, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      table[i][j] =
+        a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+  const pieces: Piece[] = [];
+  const push = (kind: Piece['kind'], text: string) => {
+    const last = pieces[pieces.length - 1];
+    if (last?.kind === kind) last.text += ` ${text}`;
+    else pieces.push({kind, text});
+  };
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      push('same', a[i++]);
+      j++;
+    } else if (j >= b.length || (i < a.length && table[i + 1][j] >= table[i][j + 1])) {
+      push('removed', a[i++]);
+    } else {
+      push('added', b[j++]);
+    }
+  }
+  return pieces;
+}
+
+// ============= INSPECTOR =============
+
+function Heartbeat({runs}: {runs: Run[]}) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const longest = Math.max(1, ...runs.map(run => run.seconds));
+  const current = runs[picked ?? runs.length - 1];
+  if (current == null) return <span {...stylex.props(s.caption)}>Nothing to show yet.</span>;
+  const step = (event: KeyboardEvent<HTMLDivElement>) => {
+    const next =
+      event.key === 'ArrowLeft'
+        ? document.activeElement?.previousElementSibling
+        : event.key === 'ArrowRight'
+          ? document.activeElement?.nextElementSibling
+          : null;
+    if (next instanceof HTMLElement) {
+      event.preventDefault();
+      next.focus();
+    }
+  };
   return (
-    <VStack gap={2}>
-      <Heading level={3}>Execution history</Heading>
-      {job.lastRun == null ? (
-        <Text type="supporting" color="secondary">
-          No runs yet — first run is scheduled.
-        </Text>
-      ) : (
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <Text type="supporting" color="secondary">
-              Last run —
-            </Text>
-            <Badge
-              label={job.lastRun.status}
-              variant={job.lastRun.status === 'error' ? 'error' : 'success'}
+    <div onPointerLeave={() => setPicked(null)}>
+      <div
+        role="group"
+        aria-label="Recent runs, oldest first. Use arrow keys to step through them."
+        onKeyDown={step}
+        {...stylex.props(s.beats)}>
+        {runs.map((run, i) => (
+          <button
+            key={`${run.time}-${i}`}
+            type="button"
+            tabIndex={run === current ? 0 : -1}
+            aria-label={`${dayName(run.time)} ${clock(run.time)}, ${RUN_LABEL[run.status]}`}
+            onPointerEnter={() => setPicked(i)}
+            onFocus={() => setPicked(i)}
+            onBlur={() => setPicked(null)}
+            {...stylex.props(s.beat)}>
+            <span
+              {...stylex.props(
+                s.beatBar,
+                picked != null && picked !== i && s.beatDim,
+                run.status === 'running' && s.running,
+              )}
+              style={{
+                height:
+                  run.status === 'error'
+                    ? '100%'
+                    : run.status === 'skipped'
+                      ? 6
+                      : `${20 + (run.seconds / longest) * 80}%`,
+                backgroundColor: RUN_COLOR[run.status],
+              }}
             />
-            <Timestamp
-              value={job.lastRun.at}
-              format="date_time"
-              color="secondary"
-            />
-          </HStack>
-          {job.lastRun.error != null && (
-            <div style={styles.lastErrorBox}>
-              <Text type="supporting" style={styles.errorText}>
-                {job.lastRun.error}
-              </Text>
-            </div>
-          )}
-          {job.consecutiveErrors > 0 && (
-            <Text type="supporting" style={styles.errorText}>
-              Errors: {job.consecutiveErrors} consecutive
-            </Text>
-          )}
-          {job.consecutiveSkips > 0 && (
-            <Text type="supporting" style={styles.skipText}>
-              Skips: {job.consecutiveSkips} consecutive (schedule fired while
-              a previous run was still active)
-            </Text>
-          )}
-        </VStack>
-      )}
-    </VStack>
+          </button>
+        ))}
+      </div>
+      <div role="status" {...stylex.props(s.readout)}>
+        <span>
+          {dayName(current.time)}, {clock(current.time)}
+          {current.isManual === true && ', started by you'}
+        </span>
+        <span {...stylex.props(s.strong)}>
+          {current.status === 'ok'
+            ? `Finished in ${current.seconds}s`
+            : current.status === 'error'
+              ? `Failed after ${current.seconds}s`
+              : RUN_LABEL[current.status]}
+        </span>
+      </div>
+    </div>
   );
 }
 
-function JobDetail({
+function Inspector({
   job,
-  saveState,
-  onInstructionsChange,
-  onRestore,
+  runs,
+  onChange,
+  onRun,
+  onFix,
+  onDelete,
+  onClose,
 }: {
-  job: ScheduledJob;
-  saveState: SaveState;
-  onInstructionsChange: (id: string, value: string) => void;
-  onRestore: (id: string, version: JobVersion) => void;
+  job: Job;
+  runs: Run[];
+  onChange: (change: Partial<Job>) => void;
+  onRun: () => void;
+  onFix: () => void;
+  onDelete: () => void;
+  onClose?: () => void;
 }) {
+  const [cronText, setCronText] = useState(job.cron);
+  const [draft, setDraft] = useState(job.versions[0].text);
+  const [save, setSave] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [comparing, setComparing] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const cron = parseCron(cronText);
+  const shownCron = cron ?? parseCron(job.cron);
+  const upcoming =
+    job.isOn && shownCron != null
+      ? walk(shownCron, NOW, 1, job.isOnce === true ? 1 : 4, NOW + 800 * DAY)
+      : [];
+  const isRunning = runs.some(run => run.status === 'running');
+  const isBroken = job.brokenSince != null && job.isFixed !== true && job.error != null;
+  const good = runs.filter(run => run.status === 'ok').length;
+  const older = job.versions.find(item => item.id === comparing);
+  const parts = cronText.trim().split(/\s+/);
+
+  const commit = (text: string) => {
+    const [latest, ...rest] = job.versions;
+    if (text.trim() === '' || text === latest.text) {
+      setSave('idle');
+      return;
+    }
+    const isSameSitting = latest.when === 'Just now';
+    onChange({
+      versions: [
+        version(isSameSitting ? latest.id : `v${job.versions.length + 1}`, 'You', 'Just now', text),
+        ...(isSameSitting ? rest : job.versions),
+      ],
+    });
+    setSave('saved');
+  };
+  const edit = (text: string) => {
+    setDraft(text);
+    setSave('saving');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => commit(text), 800);
+  };
+
   return (
-    <VStack gap={4}>
-      {/* Header: enable state, name, badge cluster. */}
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          {job.isEnabled ? (
-            <StatusDot
-              variant={job.consecutiveErrors > 0 ? 'warning' : 'success'}
-              label={job.consecutiveErrors > 0 ? 'Enabled, failing' : 'Enabled'}
-            />
-          ) : (
-            <span style={styles.hollowDot} aria-hidden />
+    <div {...stylex.props(s.inspector)}>
+      <div>
+        <div {...stylex.props(s.inspectorHead)}>
+          <Heading level={2} xstyle={s.inspectorName}>
+            {job.name}
+          </Heading>
+          {onClose != null && (
+            <span {...stylex.props(s.end)}>
+              <IconButton
+                label="Close"
+                size="sm"
+                variant="ghost"
+                icon={<Icon icon={XIcon} size="sm" />}
+                onClick={onClose}
+              />
+            </span>
           )}
-          <Heading level={2}>{job.name}</Heading>
-        </HStack>
-        <HStack gap={2} vAlign="center" style={styles.badgeCluster}>
-          {job.consecutiveErrors > 0 && (
-            <Badge
-              label={`${job.consecutiveErrors} consecutive errors`}
-              variant="error"
-            />
-          )}
-          {job.consecutiveSkips > 0 && (
-            <Badge
-              label={`${job.consecutiveSkips} skipped`}
-              variant="warning"
-            />
-          )}
-          {job.isOneShot && <Badge label="one-shot" variant="neutral" />}
-          {job.isSilent && <Badge label="silent" variant="neutral" />}
-        </HStack>
-      </VStack>
+        </div>
+        <div {...stylex.props(s.owner)}>
+          <Avatar name={job.owner === 'You' ? 'Jia Chen' : job.owner} size={20} />
+          {job.owner}, {job.posts.charAt(0).toLowerCase() + job.posts.slice(1)}
+        </div>
+      </div>
 
-      <Divider />
-
-      <MetadataList columns={2} label={{position: 'top'}}>
-        <MetadataListItem label="Owner">
-          <Text type="body">{job.owner === 'you' ? 'You' : job.owner}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Schedule">
-          <Text type="body">{job.scheduleLabel}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Timezone">
-          <Text type="body">{job.timezone}</Text>
-        </MetadataListItem>
-        {job.cron != null && (
-          <MetadataListItem label="Cron expression">
-            <Code>{job.cron}</Code>
-          </MetadataListItem>
-        )}
-        <MetadataListItem label="Results">
-          <HStack gap={1} vAlign="center">
-            <Icon
-              icon={MessagesSquareIcon}
-              size="sm"
-              color="secondary"
-            />
-            <Text type="body">{job.announceMode}</Text>
-          </HStack>
-        </MetadataListItem>
-        <MetadataListItem label="Created">
-          <Timestamp value={job.createdAt} format="date" color="primary" />
-        </MetadataListItem>
-      </MetadataList>
-
-      <Divider />
-
-      <ExecutionHistory job={job} />
-
-      <Divider />
-
-      {/* Instructions editor with the live autosave lifecycle: edits show
-          "Saving…" (Spinner) and settle on the green FieldStatus check. */}
-      <VStack gap={2}>
-        <Heading level={3}>Instructions</Heading>
-        <TextArea
-          label={`Instructions for ${job.name}`}
-          isLabelHidden
-          rows={4}
-          value={job.instructions}
-          onChange={value => onInstructionsChange(job.id, value)}
+      {isBroken && (
+        <Banner
+          status="error"
+          title={job.error?.title}
+          description={job.error?.detail}
+          endContent={<Button label={job.error?.fix ?? 'Fix'} size="sm" onClick={onFix} />}
         />
-        {saveState === 'saving' ? (
-          <HStack gap={1} vAlign="center">
-            <Spinner size="sm" aria-label="Saving instructions" />
-            <Text type="supporting" color="secondary">
-              Saving…
-            </Text>
-          </HStack>
-        ) : (
-          <FieldStatus type="success" variant="detached" message="Saved" />
-        )}
-      </VStack>
-
-      {job.versions.length > 0 && (
-        <Collapsible
-          defaultIsOpen={false}
-          trigger={
-            <Text type="label" color="secondary">
-              {job.versions.length} previous versions
-            </Text>
-          }>
-          <VStack gap={2}>
-            {job.versions.map(version => (
-              <HStack key={version.id} gap={2} vAlign="center">
-                <Text type="supporting" hasTabularNumbers>
-                  {version.label}
-                </Text>
-                <Timestamp
-                  value={version.savedAt}
-                  format="date"
-                  color="secondary"
-                />
-                <StackItem size="fill" style={styles.truncateCell}>
-                  <Text type="supporting" color="secondary" maxLines={1}>
-                    {version.instructions}
-                  </Text>
-                </StackItem>
-                <Link
-                  label={`Restore ${version.label} of ${job.name}`}
-                  size="sm"
-                  onClick={() => onRestore(job.id, version)}>
-                  Restore
-                </Link>
-              </HStack>
-            ))}
-          </VStack>
-        </Collapsible>
       )}
-    </VStack>
+
+      <div {...stylex.props(s.actions)}>
+        <Button
+          label="Run now"
+          variant="primary"
+          isLoading={isRunning}
+          icon={<Icon icon={PlayIcon} size="sm" />}
+          onClick={onRun}
+        />
+        <Button label={job.isOn ? 'Pause' : 'Resume'} onClick={() => onChange({isOn: !job.isOn})} />
+        <span {...stylex.props(s.end)}>
+          <IconButton
+            label={`Delete ${job.name}`}
+            tooltip="Delete"
+            variant="ghost"
+            icon={<Icon icon={Trash2Icon} size="sm" />}
+            onClick={onDelete}
+          />
+        </span>
+      </div>
+
+      <section aria-label="Schedule" {...stylex.props(s.section)}>
+        <div {...stylex.props(s.sectionHead)}>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            Schedule
+          </Heading>
+          <span>
+            {job.isOnce === true
+              ? 'Runs once'
+              : shownCron != null
+                ? describe(cron == null ? job.cron : cronText, shownCron)
+                : ''}
+          </span>
+        </div>
+        <TextInput
+          label="Cron expression"
+          isLabelHidden
+          width="100%"
+          controlStyle={CODE_FONT}
+          autoComplete="off"
+          value={cronText}
+          onChange={text => {
+            setCronText(text);
+            if (parseCron(text) != null) onChange({cron: text, isOnce: false});
+          }}
+          status={
+            cron == null
+              ? {type: 'error', message: 'Needs five valid fields. Still using the last good one.'}
+              : undefined
+          }
+        />
+        <div aria-hidden="true" {...stylex.props(s.cronFields)}>
+          {FIELDS.map((field, i) => (
+            <span
+              key={field.label}
+              {...stylex.props(
+                s.cronField,
+                parts[i] != null && parts[i] !== '*' && s.cronFieldSet,
+              )}>
+              <span {...stylex.props(s.cronValue)}>{parts[i] ?? '–'}</span>
+              <span {...stylex.props(s.cronName)}>{field.label}</span>
+            </span>
+          ))}
+        </div>
+        <ol aria-label="Next runs" {...stylex.props(s.upcoming)}>
+          {upcoming.map(time => (
+            <li key={time} {...stylex.props(s.upcomingRow)}>
+              <span>
+                {dayName(time)}, {clock(time)}
+              </span>
+              <span {...stylex.props(s.dim)}>{until(time)}</span>
+            </li>
+          ))}
+          {!job.isOn && (
+            <li {...stylex.props(s.upcomingRow, s.dim)}>Paused. Resume to schedule runs.</li>
+          )}
+        </ol>
+      </section>
+
+      <section aria-label="Recent runs" {...stylex.props(s.section)}>
+        <div {...stylex.props(s.sectionHead)}>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            {runs.length === 0 ? 'Recent runs' : `Last ${runs.length} runs`}
+          </Heading>
+          <span>
+            {runs.length > 0 ? `${Math.round((good / runs.length) * 100)}% finished` : ''}
+          </span>
+        </div>
+        <Heartbeat runs={runs} />
+      </section>
+
+      <section aria-label="Instructions" {...stylex.props(s.section)}>
+        <div {...stylex.props(s.sectionHead)}>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            Instructions
+          </Heading>
+          <span role="status" {...stylex.props(s.saved, save === 'saved' && s.savedOk)}>
+            {save === 'saving' && (
+              <>
+                <Spinner size="sm" aria-label="Saving" /> Saving
+              </>
+            )}
+            {save === 'saved' && (
+              <>
+                <CheckIcon size={14} aria-hidden="true" /> Saved
+              </>
+            )}
+          </span>
+        </div>
+        <TextArea
+          label="Instructions"
+          isLabelHidden
+          width="100%"
+          rows={5}
+          value={draft}
+          onChange={edit}
+        />
+        {job.versions.length > 1 && (
+          <>
+            <div role="group" aria-label="Compare with" {...stylex.props(s.versions)}>
+              {job.versions.map((item, i) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={i === 0 ? comparing == null : comparing === item.id}
+                  onClick={() => setComparing(i === 0 || comparing === item.id ? null : item.id)}
+                  {...stylex.props(
+                    s.versionButton,
+                    (i === 0 ? comparing == null : comparing === item.id) && s.versionOn,
+                  )}>
+                  {i === 0
+                    ? `Current, ${item.when.toLowerCase() === 'just now' ? 'just now' : item.when}`
+                    : item.when}
+                </button>
+              ))}
+            </div>
+            {older != null && (
+              <>
+                <div {...stylex.props(s.diff)}>
+                  {compare(older.text, draft).map((piece, i) =>
+                    piece.kind === 'same' ? (
+                      <span key={i}>{piece.text} </span>
+                    ) : piece.kind === 'added' ? (
+                      <Fragment key={i}>
+                        <ins {...stylex.props(s.inserted)}>{piece.text}</ins>{' '}
+                      </Fragment>
+                    ) : (
+                      <Fragment key={i}>
+                        <del {...stylex.props(s.removed)}>{piece.text}</del>{' '}
+                      </Fragment>
+                    ),
+                  )}
+                </div>
+                <div {...stylex.props(s.actions)}>
+                  <span {...stylex.props(s.caption)}>
+                    Changes since {older.when}, by {older.who === 'You' ? 'you' : older.who}
+                  </span>
+                  <span {...stylex.props(s.end)}>
+                    <Button
+                      label="Restore"
+                      size="sm"
+                      onClick={() => {
+                        clearTimeout(timer.current);
+                        setDraft(older.text);
+                        commit(older.text);
+                        setComparing(null);
+                      }}
+                    />
+                  </span>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function ScheduledJobsManagerPage() {
+type Filter = 'all' | 'active' | 'failing' | 'paused';
+const FILTERS: {id: Filter; label: string}[] = [
+  {id: 'all', label: 'All'},
+  {id: 'active', label: 'Active'},
+  {id: 'failing', label: 'Failing'},
+  {id: 'paused', label: 'Paused'},
+];
+const isFailing = (job: Job) => job.isOn && job.brokenSince != null && job.isFixed !== true;
+const isIn = (job: Job, filter: Filter) =>
+  filter === 'all' ||
+  (filter === 'active' && job.isOn) ||
+  (filter === 'paused' && !job.isOn) ||
+  (filter === 'failing' && isFailing(job));
+
+export default function ScheduledJobsManager() {
+  const isDocked = useMediaQuery('(min-width: 1160px)', true);
+  const isCompact = useMediaQuery('(max-width: 720px)');
+
   const [jobs, setJobs] = useState(INITIAL_JOBS);
-  const [scope, setScope] = useState('workspace');
-  const [workspace, setWorkspace] = useState('ops-team');
-  const [selectedId, setSelectedId] = useState('job-standup');
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  // Autosave indicator starts frozen at the green "Saved" check.
-  const [saveState, setSaveState] = useState<SaveState>('saved');
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [scope, setScope] = useState('everyone');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [pickedId, setPickedId] = useState('release');
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newCron, setNewCron] = useState(PRESETS[0].value);
+  const [newText, setNewText] = useState('');
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  // Responsive contract: below 1024px the detail panel stacks under the
-  // list instead of occupying the `end` slot.
-  const isStacked = useMediaQuery('(max-width: 1024px)');
-  // <=640px: the per-row enable toggle grows to a 40px touch hit box.
-  const isTouch = useMediaQuery('(max-width: 640px)');
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
 
-  const scoped =
-    scope === 'personal' ? jobs.filter(job => job.owner === 'you') : jobs;
-  // Enabled-first, stable within each group (fixture order is creation-ish).
-  const visible = [...scoped].sort(
-    (a, b) => Number(b.isEnabled) - Number(a.isEnabled),
+  const rows = useMemo(
+    () =>
+      jobs
+        .map(job => {
+          const cron = parseCron(job.cron);
+          const isNew = job.versions[0].when === 'Just now' && job.versions.length === 1;
+          const past =
+            cron == null || job.isOnce === true || isNew
+              ? []
+              : walk(cron, NOW, -1, 30, NOW - 1000 * DAY);
+          const history = [...past.reverse().map(time => runAt(job, time)), ...job.manual];
+          const future =
+            cron == null || !job.isOn ? [] : walk(cron, NOW, 1, job.isOnce === true ? 1 : 80, END);
+          const next =
+            future[0] ??
+            (cron != null && job.isOn ? walk(cron, NOW, 1, 1, NOW + 800 * DAY)[0] : undefined);
+          return {job, history, future, next};
+        })
+        .sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity)),
+    [jobs],
   );
 
-  const selected = visible.find(job => job.id === selectedId) ?? null;
-  const pendingDelete = jobs.find(job => job.id === pendingDeleteId) ?? null;
+  const scoped = rows.filter(row => scope === 'everyone' || row.job.owner === 'You');
+  const visible = scoped.filter(row => isIn(row.job, filter));
+  const picked = rows.find(row => row.job.id === pickedId) ?? rows[0];
+  const activeCount = jobs.filter(job => job.isOn).length;
+  const failingCount = jobs.filter(job => isIn(job, 'failing')).length;
 
-  const activeCount = scoped.filter(job => job.isEnabled).length;
-  const errorCount = scoped.filter(job => job.consecutiveErrors > 0).length;
+  const patch = (id: string, change: Partial<Job>) =>
+    setJobs(current => current.map(job => (job.id === id ? {...job, ...change} : job)));
 
-  const toggleJob = (id: string) => {
-    setJobs(prev =>
-      prev.map(job =>
-        job.id === id ? {...job, isEnabled: !job.isEnabled} : job,
-      ),
+  const run = (job: Job) => {
+    const started: Run = {time: NOW, status: 'running', seconds: 0, isManual: true};
+    patch(job.id, {manual: [...job.manual, started]});
+    timers.current.push(
+      setTimeout(() => {
+        setJobs(current =>
+          current.map(item =>
+            item.id === job.id
+              ? {
+                  ...item,
+                  manual: item.manual.map(entry =>
+                    entry.status === 'running'
+                      ? {
+                          ...entry,
+                          status: isFailing(item) ? 'error' : 'ok',
+                          seconds: isFailing(item) ? 3 : item.typicalSeconds,
+                        }
+                      : entry,
+                  ),
+                }
+              : item,
+          ),
+        );
+      }, 1800),
     );
   };
 
-  const confirmDelete = () => {
-    if (pendingDeleteId == null) {
-      return;
-    }
-    setJobs(prev => prev.filter(job => job.id !== pendingDeleteId));
-    if (selectedId === pendingDeleteId) {
-      const remaining = visible.filter(job => job.id !== pendingDeleteId);
-      setSelectedId(remaining[0]?.id ?? '');
-    }
-    setPendingDeleteId(null);
+  const create = () => {
+    const id = `job-${jobs.length}-${newName.trim().toLowerCase().replace(/\W+/g, '-')}`;
+    setJobs(current => [
+      ...current,
+      {
+        id,
+        name: newName.trim(),
+        cron: newCron,
+        isOn: true,
+        owner: 'You',
+        posts: 'Posts to your chat',
+        seed: 97 + current.length,
+        typicalSeconds: 30,
+        manual: [],
+        versions: [version('v1', 'You', 'Just now', newText.trim())],
+      },
+    ]);
+    setPickedId(id);
+    setFilter('all');
+    setIsCreating(false);
+    setNewName('');
+    setNewText('');
   };
 
-  // Live autosave: every edit flips to "Saving…" and settles on "Saved".
-  const playAutosave = () => {
-    setSaveState('saving');
-    if (saveTimer.current != null) {
-      clearTimeout(saveTimer.current);
-    }
-    saveTimer.current = setTimeout(() => setSaveState('saved'), 900);
+  const trackCursor = (event: PointerEvent<HTMLDivElement>) => {
+    const lane = event.currentTarget.querySelector('[data-lane]');
+    if (lane == null || event.pointerType !== 'mouse') return;
+    const rect = lane.getBoundingClientRect();
+    const at = (event.clientX - rect.left) / rect.width;
+    setCursor(at < 0 || at > 1 ? null : at);
   };
 
-  const changeInstructions = (id: string, value: string) => {
-    setJobs(prev =>
-      prev.map(job => (job.id === id ? {...job, instructions: value} : job)),
+  const deleting = jobs.find(job => job.id === deletingId);
+  const inspector = (onClose?: () => void) =>
+    picked == null ? (
+      <EmptyState
+        isCompact
+        icon={<Icon icon={CalendarOffIcon} size="lg" />}
+        title="No job selected"
+        description="Create one to see its schedule here."
+      />
+    ) : (
+      <Inspector
+        key={picked.job.id}
+        job={picked.job}
+        runs={picked.history.slice(-30)}
+        onChange={change => patch(picked.job.id, change)}
+        onRun={() => run(picked.job)}
+        onFix={() => patch(picked.job.id, {isFixed: true})}
+        onDelete={() => setDeletingId(picked.job.id)}
+        onClose={onClose}
+      />
     );
-    playAutosave();
-  };
-
-  const restoreVersion = (id: string, version: JobVersion) => {
-    setJobs(prev =>
-      prev.map(job =>
-        job.id === id ? {...job, instructions: version.instructions} : job,
-      ),
-    );
-    playAutosave();
-  };
-
-  const selectJob = (id: string) => {
-    if (id !== selectedId) {
-      if (saveTimer.current != null) {
-        clearTimeout(saveTimer.current);
-      }
-      setSaveState('saved');
-    }
-    setSelectedId(id);
-  };
-
-  const list = (
-    <VStack gap={1} style={styles.listColumn}>
-      {visible.length === 0 ? (
-        <EmptyState
-          title="No scheduled jobs"
-          description="Ask Navi to create a scheduled job in chat."
-          icon={<Icon icon={ClockIcon} size="lg" />}
-        />
-      ) : (
-        visible.map(job => (
-          <JobRow
-            key={job.id}
-            job={job}
-            isSelected={job.id === selectedId}
-            isTouch={isTouch}
-            onSelect={selectJob}
-            onToggle={toggleJob}
-            onDeleteRequest={setPendingDeleteId}
-          />
-        ))
-      )}
-    </VStack>
-  );
-
-  const detail = selected ? (
-    <JobDetail
-      job={selected}
-      saveState={saveState}
-      onInstructionsChange={changeInstructions}
-      onRestore={restoreVersion}
-    />
-  ) : (
-    <EmptyState
-      title="No job selected"
-      description="Select a job to inspect its schedule, run history, and instructions."
-      icon={<Icon icon={ClockIcon} size="lg" />}
-      isCompact
-    />
-  );
 
   return (
-    <>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center" style={styles.headerRow}>
-              <StackItem size="fill">
-                <VStack gap={1}>
-                  <Heading level={1}>Scheduled Jobs</Heading>
-                  <Text type="supporting" color="secondary">
-                    {scoped.length} {scoped.length === 1 ? 'job' : 'jobs'} ·{' '}
-                    <span style={styles.countActive}>
-                      {activeCount} active
-                    </span>
-                    {errorCount > 0 && (
-                      <>
-                        {' '}
-                        ·{' '}
-                        <span style={styles.countErrors}>
-                          {errorCount} with errors
-                        </span>
-                      </>
-                    )}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <SegmentedControl
-                label="Job scope"
-                value={scope}
-                onChange={setScope}
-                size="sm">
-                <SegmentedControlItem label="Personal" value="personal" />
-                <SegmentedControlItem label="Workspace" value="workspace" />
+          <LayoutHeader hasDivider padding={3}>
+            <div {...stylex.props(s.header)}>
+              <JobsMark />
+              <div {...stylex.props(s.titleBlock)}>
+                <Heading level={1} xstyle={s.title}>
+                  Scheduled jobs
+                </Heading>
+                <span {...stylex.props(s.caption)}>
+                  {activeCount} active
+                  {failingCount > 0 && (
+                    <>
+                      , <span {...stylex.props(s.failing)}>{failingCount} failing</span>
+                    </>
+                  )}
+                </span>
+              </div>
+              <SegmentedControl label="Owner" value={scope} onChange={setScope}>
+                <SegmentedControlItem value="everyone" label={isCompact ? 'All' : 'Everyone'} />
+                <SegmentedControlItem value="mine" label="Mine" />
               </SegmentedControl>
-              <Selector
-                label="Workspace"
-                isLabelHidden
-                size="sm"
-                options={WORKSPACE_OPTIONS}
-                value={workspace}
-                onChange={setWorkspace}
-                isDisabled={scope === 'personal'}
-              />
               <Button
-                label="Dashboard"
-                variant="secondary"
-                size="sm"
-                icon={<Icon icon={LayoutDashboardIcon} size="sm" />}
+                label="New job"
+                variant="primary"
+                isIconOnly={isCompact}
+                icon={<Icon icon={PlusIcon} size="sm" />}
+                onClick={() => setIsCreating(true)}
               />
-            </HStack>
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent>
-            {isStacked ? (
-              <VStack gap={4}>
-                {list}
-                <Divider />
-                <div style={styles.detailStacked}>{detail}</div>
-              </VStack>
-            ) : (
-              list
-            )}
+          <LayoutContent padding={0} role="main">
+            <div {...stylex.props(s.column)}>
+              <div {...stylex.props(s.toolbar)}>
+                <div role="group" aria-label="Filter by state" {...stylex.props(s.chips)}>
+                  {FILTERS.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={filter === item.id}
+                      onClick={() => setFilter(item.id)}
+                      {...stylex.props(s.chip, filter === item.id && s.chipOn)}>
+                      {item.label}
+                      <span>{scoped.filter(row => isIn(row.job, item.id)).length}</span>
+                    </button>
+                  ))}
+                </div>
+                <div {...stylex.props(s.legend)}>
+                  {(['ok', 'error', 'skipped'] as const).map(status => (
+                    <span key={status} {...stylex.props(s.legendItem)}>
+                      <span
+                        {...stylex.props(s.legendTick)}
+                        style={{backgroundColor: RUN_COLOR[status]}}
+                      />
+                      {RUN_LABEL[status]}
+                    </span>
+                  ))}
+                  <span {...stylex.props(s.legendItem)}>
+                    <span
+                      {...stylex.props(s.legendTick)}
+                      style={{width: 5, boxShadow: 'inset 0 0 0 1.5px var(--sj-brand)'}}
+                    />
+                    Upcoming
+                  </span>
+                </div>
+              </div>
+
+              <div
+                {...stylex.props(s.panel)}
+                onPointerMove={trackCursor}
+                onPointerLeave={() => setCursor(null)}>
+                <div {...stylex.props(s.axisRow)}>
+                  <span {...stylex.props(s.axisLabel)}>Job</span>
+                  <div aria-hidden="true" {...stylex.props(s.axis)}>
+                    {AXIS.filter(time => !isCompact || Math.abs(time - NOW) > 340).map(time => (
+                      <span
+                        key={time}
+                        {...stylex.props(s.axisTick)}
+                        style={{insetInlineStart: place(time)}}>
+                        {axisLabel(time)}
+                      </span>
+                    ))}
+                    <span
+                      {...stylex.props(s.axisTick, s.axisNow)}
+                      style={{insetInlineStart: place(NOW)}}>
+                      {clock(NOW)}
+                    </span>
+                    {cursor != null && (
+                      <span
+                        {...stylex.props(s.axisTick, s.axisCursor)}
+                        style={{insetInlineStart: `${cursor * 100}%`}}>
+                        {clock(Math.round(START + cursor * SPAN))}
+                      </span>
+                    )}
+                  </div>
+                  <span {...stylex.props(s.axisLabel)} style={{textAlign: 'end'}}>
+                    Next run
+                  </span>
+                  <span {...stylex.props(s.axisLabel)} style={{textAlign: 'end'}}>
+                    On
+                  </span>
+                </div>
+                {visible.map(({job, history, future, next}) => {
+                  const cron = parseCron(job.cron);
+                  const recent = history.filter(entry => entry.time >= START);
+                  const isBroken = isFailing(job);
+                  const failures = isBroken
+                    ? [...history].reverse().findIndex(entry => entry.status !== 'error')
+                    : 0;
+                  return (
+                    <div
+                      key={job.id}
+                      {...stylex.props(s.row, isDocked && job.id === picked?.job.id && s.picked)}>
+                      <div {...stylex.props(s.jobCell)}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPickedId(job.id);
+                            setIsDrawerOpen(true);
+                          }}
+                          {...stylex.props(s.hit, !job.isOn && s.isPaused)}>
+                          {job.name}
+                        </button>
+                        <div {...stylex.props(s.schedule)}>
+                          {isBroken ? (
+                            <span {...stylex.props(s.failing)}>
+                              Failed {failures === -1 ? history.length : failures} times in a row
+                            </span>
+                          ) : job.isOnce === true && next != null ? (
+                            `Once, ${dayName(next).toLowerCase()} at ${clock(next)}`
+                          ) : (
+                            cron != null && describe(job.cron, cron)
+                          )}
+                          <span {...stylex.props(s.compactOnly)}>
+                            {!job.isOn ? ', paused' : next != null ? `, next ${until(next)}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      <Lane
+                        runs={recent}
+                        upcoming={future}
+                        beyond={future.length === 0 ? next : undefined}
+                        cursor={cursor}
+                        label={`${recent.length} runs in the last 12 hours, ${future.length} in the next 24`}
+                      />
+                      <div {...stylex.props(s.next)}>
+                        {next == null ? (
+                          <span {...stylex.props(s.dim)}>Paused</span>
+                        ) : (
+                          <>
+                            {clock(next)}
+                            <div {...stylex.props(s.nextIn)}>{until(next)}</div>
+                          </>
+                        )}
+                      </div>
+                      <div {...stylex.props(s.toggle)}>
+                        <Switch
+                          label={`${job.name} on`}
+                          isLabelHidden
+                          size="sm"
+                          value={job.isOn}
+                          onChange={isOn => patch(job.id, {isOn})}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+                {visible.length === 0 && (
+                  <div {...stylex.props(s.empty)}>
+                    <EmptyState
+                      icon={<Icon icon={CalendarOffIcon} size="lg" />}
+                      title={filter === 'failing' ? 'Nothing is failing' : 'No jobs here'}
+                      description={
+                        filter === 'failing'
+                          ? 'No active job needs attention.'
+                          : 'Try another filter, or create a job.'
+                      }
+                      actions={
+                        <Button
+                          label="Show all jobs"
+                          onClick={() => {
+                            setFilter('all');
+                            setScope('everyone');
+                          }}
+                        />
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
           </LayoutContent>
         }
         end={
-          isStacked ? undefined : (
-            <LayoutPanel width={440} padding={0} label="Job details">
-              <div style={styles.detail}>{detail}</div>
+          isDocked ? (
+            <LayoutPanel
+              hasDivider
+              width={400}
+              padding={5}
+              role="complementary"
+              label="Job details"
+              style={{backgroundColor: 'var(--color-background-surface)'}}>
+              {inspector()}
             </LayoutPanel>
-          )
+          ) : undefined
         }
       />
 
-      {/* Two-step destructive: row delete only lands after this confirm. */}
+      <Drawer
+        isOpen={isDrawerOpen && !isDocked}
+        onOpenChange={setIsDrawerOpen}
+        width={400}
+        padding={0}
+        label="Job details">
+        <div {...stylex.props(s.drawerBody)}>{inspector(() => setIsDrawerOpen(false))}</div>
+      </Drawer>
+
       <AlertDialog
-        isOpen={pendingDelete != null}
+        isOpen={deleting != null}
         onOpenChange={isOpen => {
-          if (!isOpen) {
-            setPendingDeleteId(null);
-          }
+          if (!isOpen) setDeletingId(null);
         }}
-        title="Delete scheduled job?"
-        description={
-          pendingDelete != null
-            ? `"${pendingDelete.name}" and its run history will be removed. Future runs will not fire. This cannot be undone.`
-            : ''
-        }
+        title={`Delete ${deleting?.name ?? ''}?`}
+        description="Its schedule, instructions, and run history are removed. This cannot be undone."
         actionLabel="Delete job"
-        onAction={confirmDelete}
+        actionVariant="destructive"
+        onAction={() => {
+          setJobs(current => current.filter(job => job.id !== deletingId));
+          setDeletingId(null);
+          setIsDrawerOpen(false);
+        }}
       />
-    </>
+
+      <Dialog isOpen={isCreating} onOpenChange={setIsCreating} width="min(480px, 92vw)">
+        <Layout
+          height="auto"
+          header={<DialogHeader title="New job" onOpenChange={setIsCreating} />}
+          content={
+            <LayoutContent>
+              <div {...stylex.props(s.form)}>
+                <TextInput
+                  label="Name"
+                  width="100%"
+                  hasAutoFocus
+                  placeholder="Friday wrap-up"
+                  value={newName}
+                  onChange={setNewName}
+                />
+                <Selector
+                  label="Runs"
+                  width="100%"
+                  options={PRESETS}
+                  value={newCron}
+                  onChange={setNewCron}
+                  description="You can edit the exact expression afterwards."
+                />
+                <TextArea
+                  label="Instructions"
+                  width="100%"
+                  rows={4}
+                  placeholder="Say what to look at, and when to stay quiet."
+                  value={newText}
+                  onChange={setNewText}
+                />
+              </div>
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter>
+              <div {...stylex.props(s.dialogActions)}>
+                <Button label="Cancel" variant="ghost" onClick={() => setIsCreating(false)} />
+                <Button
+                  label="Create job"
+                  variant="primary"
+                  isDisabled={newName.trim() === '' || newText.trim() === ''}
+                  onClick={create}
+                />
+              </div>
+            </LayoutFooter>
+          }
+        />
+      </Dialog>
+    </div>
   );
 }

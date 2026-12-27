@@ -3,817 +3,1158 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (chosen platform, install/run shell
- *   commands with a fixed referral slug, fixed node ids/hostnames, static
- *   checklist rows and skip-warning copy — no clocks, no randomness)
- * @output Connect-your-machine onboarding for a CLI agent node: a centered
- *   max-w-lg wizard Card with a numbered-circle step header (Choose
- *   platform ✓, Install CLI ✓, Start node — active, Connected) joined by
- *   hairline connectors that turn green once passed; the active step
- *   carries a platform recap (Token + SelectableCard pair), copy-command
- *   blocks with Copy→green-check feedback (install command starts in the
- *   copied state), a live status strip that flips from Spinner "Waiting
- *   for connection…" to a green "Connected as devvm1234.prn0" row, and two
- *   troubleshooting Collapsibles; below, a completion-checklist Card mixes
- *   done and skipped rows and ends in the amber skip-warning Banner
- * @position Page template; emitted by `astryx template onboarding-guided-install`
+ * Guided Install Wizard: connect a computer to an assistant with one CLI.
  *
- * Frame: Layout height="fill". A slim LayoutHeader carries the product
- * chrome (wordmark tile, setup title, signed-in identity). LayoutContent
- * scrolls and hosts a Center-ed single column (maxWidth 512) stacking the
- * wizard Card, a Divider, and the checklist Card. Unlike form-wizard,
- * steps here gate on *external device events* (copy command → wait →
- * verify), so the wizard renders commands and a live status strip rather
- * than form inputs.
+ * Frame: LayoutHeader (mark, title, skip) | two columns, max 1080px: a
+ * vertical step rail that expands the active step in place, and a sticky link
+ * card that draws the machine, the workspace, and the state between them.
+ *
+ * Steps advance on what the machine does, not on form input. Copying the start
+ * command is what makes the node call home here, "Check now" reports honestly
+ * when nothing has arrived, and the last step runs its checks one at a time.
+ * The link card fills in each fact at the moment it becomes known.
  *
  * Responsive contract:
- * - Column: maxWidth 512, centered, full-width with 16px gutters below
- *   640px (the gutters are constant — only the max width ever binds).
- * - Step circles stay 20px at every width; below 480px the indicator
- *   drops out of the card header onto its own full-width row so the
- *   heading never squeezes beside it (Tooltips still name each step).
- * - Copy-command blocks wrap with break-all so long proxy exports never
- *   force horizontal scroll.
- * - Below 480px the sm wizard controls (copy IconButtons, Check now,
- *   footer Back/Continue) grow to 40px hit targets; glyphs and labels
- *   stay "sm" so the card reads the same, just with more padding.
- * - Platform SelectableCards sit side by side above 480px and stack
- *   vertically below it.
+ * - >=960px: rail and link card side by side; the card stays in view.
+ * - <960px: the link card moves under the steps.
+ * - <=560px: platform tiles go two-up, the copy button sits under its
+ *   command, and every control is at least 40px tall.
+ *
+ * Container policy: the steps are one bordered panel; the link card is the
+ * only other box. Commands sit on a muted inset inside the active step.
+ *
+ * Fixture policy: fixed host names, versions, and commands with example keys.
+ * Timers only advance the demo. No real clocks, randomness, or network assets.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Center} from '@astryxdesign/core/Center';
 import {Code} from '@astryxdesign/core/Code';
 import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useClipboard, useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import type {IconName, IconType} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {SelectableCard} from '@astryxdesign/core/SelectableCard';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Spinner} from '@astryxdesign/core/Spinner';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-// Check/copy/warning/back glyphs come from the Icon name registry instead.
-import {
-  LaptopIcon,
-  MessagesSquareIcon,
-  ServerIcon,
-  TerminalIcon,
-} from 'lucide-react';
+import {Switch} from '@astryxdesign/core/Switch';
+import {CheckIcon, CopyIcon, MinusIcon, RotateCcwIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Single centered column: full width with constant 16px gutters; the
-  // 512px max width is the only thing that ever binds.
-  column: {
-    width: '100%',
-    maxWidth: 512,
-    paddingInline: 16,
-    paddingBlock: 'var(--spacing-6)',
-  },
-  // Product wordmark tile in the page header and wizard card header.
-  brandTile: {
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  // 20px numbered step circles — fixed size at every breakpoint.
-  stepCircle: {
-    width: 20,
-    height: 20,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: '50%',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-  },
-  stepCircleDone: {
-    border: 'var(--border-width) solid var(--color-success)',
-    backgroundColor: 'var(--color-success)',
-    color: 'var(--color-on-success)',
-  },
-  stepCircleActive: {
-    border: 'var(--border-width) solid var(--color-accent)',
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  // Hairline connector between circles; turns green once passed.
-  stepConnector: {
-    width: 16,
-    height: 1,
-    flexShrink: 0,
-    backgroundColor: 'var(--color-border)',
-  },
-  stepConnectorDone: {
-    backgroundColor: 'var(--color-success)',
-  },
-  // Active-step body keeps a stable minimum height so the card does not
-  // jump when the status strip flips waiting → connected.
-  stepBody: {
-    minHeight: 320,
-  },
-  // Copy-command block: bordered muted box; the command wraps break-all.
-  commandBox: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  commandCode: {
-    wordBreak: 'break-all',
-    whiteSpace: 'pre-wrap',
-  },
-  commandCell: {
-    minWidth: 0,
-  },
-  // Live status strip: waiting (neutral border) vs connected (green).
-  statusStrip: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  statusStripConnected: {
-    border: 'var(--border-width) solid var(--color-border-green)',
-    backgroundColor: 'var(--color-background-green)',
-  },
-  troubleshootingBody: {
-    paddingBlock: 'var(--spacing-1)',
-  },
-  platformCards: {
-    width: '100%',
-  },
-  // <=480px: grow the sm wizard controls to 40px hit targets (the 28px
-  // "sm" box is fine for pointers but too small for thumbs); icon glyphs
-  // and labels stay "sm" so the card reads the same.
-  iconTapTarget: {width: 40, height: 40},
-  buttonTapTarget: {height: 40},
-};
-
-// ============= DATA =============
-// Deterministic fixtures: fixed ids, hostnames, and shell commands.
-
-type PlatformId = 'mac' | 'devvm';
+type PlatformId = 'mac' | 'linux' | 'windows' | 'server';
 
 interface Platform {
   id: PlatformId;
   name: string;
-  caption: string;
-  icon: IconType;
+  note: string;
+  host: string;
+  system: string;
+  prompt: string;
+  /** Installer choices, most common first. */
+  installers: {id: string; label: string; command: string}[];
 }
 
+const SCRIPT = 'curl -fsSL https://get.navi.example/install.sh | sh';
+const NPM = 'npm install --global @navi/node';
 const PLATFORMS: Platform[] = [
   {
     id: 'mac',
-    name: 'Mac / Laptop',
-    caption: 'Direct internet',
-    icon: LaptopIcon,
+    name: 'macOS',
+    note: '13 or later',
+    host: 'jia-mbp.local',
+    system: 'macOS 15.2, Apple silicon',
+    prompt: '$',
+    installers: [
+      {id: 'brew', label: 'Homebrew', command: 'brew install navi/tap/navi-node'},
+      {id: 'script', label: 'Script', command: SCRIPT},
+      {id: 'npm', label: 'npm', command: NPM},
+    ],
   },
   {
-    id: 'devvm',
-    name: 'DevVM / Server',
-    caption: 'Needs proxy',
-    icon: ServerIcon,
+    id: 'linux',
+    name: 'Linux',
+    note: 'x64 or arm64',
+    host: 'thinkpad-jia',
+    system: 'Ubuntu 24.04, x64',
+    prompt: '$',
+    installers: [
+      {id: 'script', label: 'Script', command: SCRIPT},
+      {id: 'apt', label: 'apt', command: 'sudo apt install navi-node'},
+      {id: 'npm', label: 'npm', command: NPM},
+    ],
+  },
+  {
+    id: 'windows',
+    name: 'Windows',
+    note: '11, or 10 22H2',
+    host: 'DESKTOP-JIA',
+    system: 'Windows 11, x64',
+    prompt: '>',
+    installers: [
+      {id: 'winget', label: 'winget', command: 'winget install Navi.Node'},
+      {
+        id: 'powershell',
+        label: 'PowerShell',
+        command: 'irm https://get.navi.example/install.ps1 | iex',
+      },
+      {id: 'npm', label: 'npm', command: NPM},
+    ],
+  },
+  {
+    id: 'server',
+    name: 'Server',
+    note: 'Over SSH',
+    host: 'build-04.acme.dev',
+    system: 'Debian 12, x64',
+    prompt: '$',
+    installers: [
+      {id: 'script', label: 'Script', command: SCRIPT},
+      {id: 'apt', label: 'apt', command: 'sudo apt install navi-node'},
+    ],
   },
 ];
 
-const INSTALL_URL = 'https://navi.example.com/install/ref_9d2k1';
-const PROXY_EXPORTS =
-  'export https_proxy=http://fwdproxy:8080 http_proxy=http://fwdproxy:8080';
+const PROXY = 'export https_proxy=http://proxy.acme.dev:8080';
+const START_COMMAND = 'navi-node start --key example-7Q2M-K9XT';
 
-// DevVMs sit behind fwdproxy, so the install command prepends the proxy
-// exports; laptops with direct internet get the bare curl | sh.
-const INSTALL_COMMAND: Record<PlatformId, string> = {
-  mac: `curl -fsSL ${INSTALL_URL} | sh`,
-  devvm: `${PROXY_EXPORTS} && curl -fsSL ${INSTALL_URL} | sh`,
-};
-
-const RUN_COMMAND = 'export PATH="$HOME/.navi/bin:$PATH" && navi-node';
-
-const CONNECTED_NODE = 'devvm1234.prn0';
-
-type StepState = 'done' | 'active' | 'upcoming';
-
-const STEP_LABELS = [
-  'Choose platform',
-  'Install CLI',
-  'Start node',
-  'Connected',
-];
-
-interface TroubleshootingEntry {
-  id: string;
-  title: string;
-  defaultIsOpen: boolean;
-  body: ReactNode;
-}
-
-const TROUBLESHOOTING: TroubleshootingEntry[] = [
-  {
-    id: 'ts-not-found',
-    title: '"command not found" after install',
-    defaultIsOpen: true,
-    body: (
-      <Text type="supporting" color="secondary">
-        The installer adds <Code>navi-node</Code> to future shells. Run{' '}
-        <Code>source ~/.zshrc</Code> or open a new terminal.
-      </Text>
-    ),
-  },
-  {
-    id: 'ts-disconnects',
-    title: 'Node starts but disconnects',
-    defaultIsOpen: false,
-    body: (
-      <Text type="supporting" color="secondary">
-        A node launched over SSH exits with your session. Start it inside{' '}
-        <Code>tmux</Code> or <Code>screen</Code> so it keeps running after
-        you disconnect.
-      </Text>
-    ),
-  },
-];
-
-type ChecklistState = 'done' | 'skipped';
-
-interface ChecklistRow {
+interface Check {
   id: string;
   label: string;
-  detail: string;
-  state: ChecklistState;
-  icon: IconType | IconName;
+  result: string;
+  isSkipped?: boolean;
 }
 
-const CHECKLIST: ChecklistRow[] = [
-  {
-    id: 'cl-web',
-    label: 'Web UI',
-    detail: 'ready',
-    state: 'done',
-    icon: 'externalLink',
-  },
-  {
-    id: 'cl-cli',
-    label: 'CLI nodes',
-    detail: '2 connected',
-    state: 'done',
-    icon: TerminalIcon,
-  },
-  {
-    id: 'cl-chat',
-    label: 'Google Chat',
-    detail: 'skipped',
-    state: 'skipped',
-    icon: MessagesSquareIcon,
-  },
+const CHECKS: Check[] = [
+  {id: 'beat', label: 'Heartbeat', result: '38 ms round trip'},
+  {id: 'files', label: 'Read files', result: '~/code/acme'},
+  {id: 'shell', label: 'Run a command', result: 'git status, exit 0'},
+  {id: 'docker', label: 'Docker', result: 'Not installed, optional', isSkipped: true},
 ];
 
-const CONNECTED_NODES = [
-  {id: 'node_8f3a', hostname: 'dpetersen-mbp'},
-  {id: 'node_2c1d', hostname: 'devvm1234.prn0'},
+const PROMPTS = [
+  'What changed in this repository last week?',
+  'Find the slowest test and tell me why.',
+  'Set up this project so it runs locally.',
 ];
 
-const SKIP_WARNING =
-  'Navi works without a CLI node, but many features (code search, ' +
-  'builds, diffs) require one. You can connect later from Settings.';
+const STEP_TITLES = ['Choose your system', 'Install the CLI', 'Start the node', 'Check the link'];
+const FIRST_WAIT = 12;
 
-// ============= STEP INDICATOR =============
+// ============= STYLES =============
 
-function stepCircleStyle(state: StepState): CSSProperties {
-  if (state === 'done') {
-    return {...styles.stepCircle, ...styles.stepCircleDone};
-  }
-  if (state === 'active') {
-    return {...styles.stepCircle, ...styles.stepCircleActive};
-  }
-  return styles.stepCircle;
-}
+const PALETTE = {
+  '--gi-brand': 'light-dark(#0B7FA8, #67D3F2)',
+  '--gi-brand-soft': 'light-dark(#DDF1F8, #163540)',
+  '--gi-brand-ink': 'light-dark(#075A78, #A6E6F8)',
+  '--gi-live': 'light-dark(#168A48, #4CC47F)',
+  '--gi-live-soft': 'light-dark(#DDF3E5, #173624)',
+  '--gi-live-ink': 'light-dark(#0C5A2D, #9BE3B8)',
+  '--gi-line': 'light-dark(#C5D0DB, #474C52)',
+  '--gi-screen': 'light-dark(#12303D, #0C1A20)',
+} as CSSProperties;
 
-/**
- * Four 20px numbered circles joined by hairline connectors. Passed steps
- * show a green Check and turn their trailing connector green; the active
- * step is the accent-filled number and carries its text label. Tooltips
- * keep every circle named.
- */
-function StepIndicator({states}: {states: StepState[]}) {
+const STACKED = '@media (max-width: 959px)';
+const PHONE = '@media (max-width: 560px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+
+const scroll = stylex.keyframes({
+  from: {transform: 'translateX(0)'},
+  to: {transform: 'translateX(-96px)'},
+});
+const listen = stylex.keyframes({
+  '0%': {transform: 'scale(0.4)', opacity: 0.7},
+  '100%': {transform: 'scale(1.7)', opacity: 0},
+});
+const travel = stylex.keyframes({
+  '0%': {transform: 'translateX(0)', opacity: 0},
+  '12%': {opacity: 1},
+  '88%': {opacity: 1},
+  '100%': {transform: 'translateX(100px)', opacity: 0},
+});
+const reveal = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(4px)'},
+  to: {opacity: 1, transform: 'none'},
+});
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  brandName: {
+    fontSize: 16,
+    fontWeight: 600,
+    marginInlineEnd: 'auto',
+    color: 'var(--color-text-primary)',
+  },
+
+  body: {
+    maxWidth: 1080,
+    marginInline: 'auto',
+    paddingBlockStart: {default: 'var(--spacing-8)', [PHONE]: 'var(--spacing-5)'},
+    paddingBlockEnd: 'var(--spacing-8)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  intro: {marginBlockEnd: 'var(--spacing-5)'},
+  title: {
+    fontSize: {default: 30, [PHONE]: 24},
+    lineHeight: {default: '36px', [PHONE]: '30px'},
+    letterSpacing: '-0.02em',
+    textWrap: 'balance',
+  },
+  lead: {
+    margin: 0,
+    marginBlockStart: 6,
+    fontSize: 15,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  banner: {marginBlockEnd: 'var(--spacing-4)'},
+  columns: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 344px', [STACKED]: 'minmax(0, 1fr)'},
+    gap: 'var(--spacing-5)',
+    alignItems: 'start',
+  },
+  panel: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-card)',
+  },
+
+  // ---- step rail ----
+  steps: {
+    listStyle: 'none',
+    margin: 0,
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  step: {
+    display: 'grid',
+    gridTemplateColumns: '28px minmax(0, 1fr)',
+    columnGap: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'},
+  },
+  rail: {display: 'flex', flexDirection: 'column', alignItems: 'center'},
+  bullet: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    width: 28,
+    height: 28,
+    borderRadius: '50%',
+    fontSize: 13,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    backgroundColor: 'var(--color-background-muted)',
+    color: 'var(--color-text-secondary)',
+    transitionProperty: 'background-color, color',
+    transitionDuration: {default: 'var(--duration-medium)', [REDUCED]: '0s'},
+  },
+  bulletActive: {backgroundColor: 'var(--gi-brand)', color: 'var(--color-background-surface)'},
+  bulletDone: {backgroundColor: 'var(--gi-live)', color: 'var(--color-background-surface)'},
+  connector: {
+    position: 'relative',
+    flexGrow: 1,
+    width: 2,
+    minHeight: 20,
+    marginBlock: 4,
+    borderRadius: 1,
+    backgroundColor: 'var(--color-border-emphasized)',
+    overflow: 'hidden',
+  },
+  connectorFill: {
+    position: 'absolute',
+    inset: 0,
+    backgroundColor: 'var(--gi-live)',
+    transform: 'scaleY(0)',
+    transformOrigin: 'top',
+    transitionProperty: 'transform',
+    transitionDuration: {default: 'var(--duration-slow)', [REDUCED]: '0s'},
+    transitionTimingFunction: 'var(--ease-standard)',
+  },
+  connectorDone: {transform: 'scaleY(1)'},
+  stepBody: {minWidth: 0, paddingBlockEnd: 'var(--spacing-5)'},
+  stepBodyLast: {paddingBlockEnd: 0},
+  stepHead: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 28},
+  stepNames: {
+    display: 'flex',
+    flexDirection: {default: 'row', [PHONE]: 'column'},
+    alignItems: {default: 'baseline', [PHONE]: 'flex-start'},
+    columnGap: 'var(--spacing-3)',
+    minWidth: 0,
+    paddingBlockStart: {default: 0, [PHONE]: 4},
+  },
+  stepTitle: {fontSize: 15, lineHeight: '20px'},
+  stepLater: {color: 'var(--color-text-secondary)', fontWeight: 500},
+  stepSummary: {
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    minWidth: 0,
+  },
+  end: {marginInlineStart: 'auto', flexShrink: 0},
+  content: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-3)',
+    paddingBlockStart: 'var(--spacing-2)',
+    animationName: {default: reveal, [REDUCED]: 'none'},
+    animationDuration: 'var(--duration-medium)',
+    animationTimingFunction: 'var(--ease-standard)',
+  },
+  text: {
+    margin: 0,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  actions: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-2)'},
+
+  // ---- platform switcher ----
+  platforms: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'repeat(4, minmax(0, 1fr))',
+      [PHONE]: 'repeat(2, minmax(0, 1fr))',
+    },
+    gap: 'var(--spacing-2)',
+  },
+  platform: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 2,
+    padding: 'var(--spacing-3)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+  },
+  platformOn: {
+    backgroundColor: {default: 'var(--gi-brand-soft)', ':hover': 'var(--gi-brand-soft)'},
+    boxShadow: 'inset 0 0 0 2px var(--gi-brand)',
+  },
+  platformGlyph: {width: 32, height: 28, marginBlockEnd: 6, color: 'var(--color-text-secondary)'},
+  platformGlyphOn: {color: 'var(--gi-brand)'},
+  platformNote: {
+    fontSize: 12,
+    lineHeight: '16px',
+    fontWeight: 400,
+    color: 'var(--color-text-secondary)',
+  },
+
+  // ---- command ----
+  command: {
+    display: 'flex',
+    flexDirection: {default: 'row', [PHONE]: 'column'},
+    alignItems: {default: 'center', [PHONE]: 'stretch'},
+    gap: 'var(--spacing-3)',
+    paddingBlock: 10,
+    paddingInlineStart: 14,
+    paddingInlineEnd: {default: 10, [PHONE]: 14},
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-muted)',
+  },
+  commandLines: {
+    flexGrow: 1,
+    minWidth: 0,
+    margin: 0,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13.5,
+    lineHeight: '22px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    color: 'var(--color-text-primary)',
+  },
+  commandLine: {display: 'grid', gridTemplateColumns: '18px minmax(0, 1fr)'},
+  prompt: {color: 'var(--gi-brand)', userSelect: 'none'},
+  copyButton: {minWidth: 92, height: {default: 32, [PHONE]: 40}},
+  touch: {height: {default: 32, [PHONE]: 40}},
+
+  // ---- live strip ----
+  strip: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minHeight: 56,
+    paddingBlock: 'var(--spacing-2)',
+    paddingInline: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-element)',
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    transitionProperty: 'background-color',
+    transitionDuration: 'var(--duration-medium)',
+  },
+  stripLive: {backgroundColor: 'var(--gi-live-soft)', boxShadow: 'none'},
+  radar: {
+    position: 'relative',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 28,
+    height: 28,
+    flexShrink: 0,
+  },
+  radarCore: {width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--gi-brand)'},
+  radarRing: {
+    position: 'absolute',
+    inset: 4,
+    borderRadius: '50%',
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--gi-brand)',
+    animationName: {default: listen, [REDUCED]: 'none'},
+    animationDuration: '2s',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'ease-out',
+  },
+  stripTitle: {
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    color: 'var(--color-text-primary)',
+  },
+  stripNote: {
+    fontSize: 13,
+    lineHeight: '18px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  liveInk: {color: 'var(--gi-live-ink)'},
+  liveBadge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    width: 28,
+    height: 28,
+    borderRadius: '50%',
+    backgroundColor: 'var(--gi-live)',
+    color: 'var(--color-background-surface)',
+  },
+
+  help: {
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    paddingBlockStart: 'var(--spacing-2)',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  helpTitle: {
+    display: 'block',
+    paddingBlock: 6,
+    fontSize: 14,
+    fontWeight: 500,
+    color: 'var(--color-text-primary)',
+  },
+  helpBody: {paddingBlockEnd: 'var(--spacing-2)'},
+
+  checks: {listStyle: 'none', margin: 0, padding: 0},
+  check: {
+    display: 'grid',
+    gridTemplateColumns: '20px minmax(0, 1fr) auto',
+    columnGap: 10,
+    alignItems: 'center',
+    minHeight: 40,
+    fontSize: 14,
+    color: 'var(--color-text-primary)',
+    borderBlockStartWidth: {default: 1, ':first-child': 0},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  checkLater: {color: 'var(--color-text-secondary)'},
+  checkResult: {
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  live: {display: 'inline-flex', color: 'var(--gi-live)'},
+  skipped: {display: 'inline-flex', color: 'var(--color-text-secondary)'},
+  tryTitle: {fontSize: 13, fontWeight: 600, color: 'var(--color-text-primary)'},
+  tryRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-2)',
+    minHeight: 40,
+    paddingBlock: 6,
+    paddingInlineStart: 12,
+    paddingInlineEnd: 6,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'var(--color-background-muted)',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+  },
+  tries: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)'},
+
+  // ---- link card ----
+  link: {
+    position: {default: 'sticky', [STACKED]: 'static'},
+    insetBlockStart: 'var(--spacing-5)',
+    overflow: 'hidden',
+  },
+  scene: {display: 'block', width: '100%', height: 'auto', backgroundColor: 'var(--gi-brand-soft)'},
+  sceneLive: {backgroundColor: 'var(--gi-live-soft)'},
+  packet: {
+    animationName: {default: travel, [REDUCED]: 'none'},
+    animationDuration: '1.8s',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'ease-in-out',
+  },
+  packetLate: {animationDelay: '0.9s'},
+  linkBody: {padding: 'var(--spacing-4)'},
+  linkTitle: {fontSize: 16, lineHeight: '22px'},
+  monitor: {
+    position: 'relative',
+    height: 44,
+    marginBlock: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'var(--gi-screen)',
+    overflow: 'hidden',
+  },
+  trace: {
+    position: 'absolute',
+    insetBlock: 0,
+    insetInlineStart: 0,
+    width: 480,
+    height: 44,
+  },
+  tracing: {
+    animationName: {default: scroll, [REDUCED]: 'none'},
+    animationDuration: '1.4s',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'linear',
+  },
+  facts: {margin: 0},
+  fact: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-3)',
+    fontSize: 13,
+    lineHeight: '26px',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  factLabel: {color: 'var(--color-text-secondary)'},
+  factValue: {margin: 0, textAlign: 'end', color: 'var(--color-text-primary)'},
+  factUnknown: {color: 'var(--color-text-disabled)'},
+});
+
+// ============= DRAWINGS =============
+
+/** Navi: a small light with two wings. */
+function NaviMark() {
   return (
-    <HStack gap={1} vAlign="center">
-      {states.map((state, index) => {
-        const label = STEP_LABELS[index];
-        return (
-          <HStack gap={1} vAlign="center" key={label}>
-            <Tooltip content={`Step ${index + 1}: ${label}`}>
-              <div style={stepCircleStyle(state)} aria-label={label}>
-                {state === 'done' ? (
-                  <Icon icon="check" size="xsm" color="inherit" />
-                ) : (
-                  <Text type="supporting" size="sm" color="inherit">
-                    {index + 1}
-                  </Text>
-                )}
-              </div>
-            </Tooltip>
-            {state === 'active' && (
-              <Text type="supporting" size="sm">
-                {label}
-              </Text>
-            )}
-            {index < states.length - 1 && (
-              <div
-                style={
-                  state === 'done'
-                    ? {...styles.stepConnector, ...styles.stepConnectorDone}
-                    : styles.stepConnector
-                }
-                aria-hidden
-              />
-            )}
-          </HStack>
-        );
-      })}
-    </HStack>
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--gi-brand)" />
+      <g fill="var(--color-background-surface)">
+        <path d="M11 12.5C7.5 6.8 4.8 7.2 5 10.6c.2 3 2.6 4.6 5.6 4.4Z" opacity="0.75" />
+        <path d="M17 12.5c3.5-5.7 6.2-5.3 6-1.9-.2 3-2.6 4.6-5.6 4.4Z" opacity="0.75" />
+        <circle cx="14" cy="15.5" r="4.75" />
+      </g>
+    </svg>
   );
 }
 
-// ============= COPY COMMAND =============
-
-/**
- * Copy-command block: label row, then a bordered muted box where the
- * command wraps with break-all and the copy IconButton flips to a green
- * Check with a "Copied" confirmation once used.
- */
-function CopyCommandBlock({
-  title,
-  command,
-  isCopied,
-  isNarrow,
-  onCopy,
-}: {
-  title: string;
-  command: string;
-  isCopied: boolean;
-  isNarrow: boolean;
-  onCopy: () => void;
-}) {
+function PlatformGlyph({id, isOn}: {id: PlatformId; isOn: boolean}) {
   return (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="label" size="sm" color="secondary">
-            {title}
-          </Text>
-        </StackItem>
-        {isCopied && (
-          <HStack gap={1} vAlign="center">
-            <Icon icon="check" size="sm" color="success" />
-            <Text type="supporting" size="sm" color="secondary">
-              Copied
-            </Text>
-          </HStack>
-        )}
-      </HStack>
-      <HStack gap={2} vAlign="center" style={styles.commandBox}>
-        <StackItem size="fill" style={styles.commandCell}>
-          <Code style={styles.commandCode}>{command}</Code>
-        </StackItem>
-        <IconButton
-          label={isCopied ? `Copied: ${title}` : `Copy: ${title}`}
-          tooltip={isCopied ? 'Copied' : 'Copy command'}
-          icon={
-            isCopied ? (
-              <Icon icon="check" size="sm" color="success" />
-            ) : (
-              <Icon icon="copy" size="sm" color="inherit" />
-            )
-          }
-          variant="ghost"
-          size="sm"
-          style={isNarrow ? styles.iconTapTarget : undefined}
-          onClick={onCopy}
+    <svg
+      viewBox="0 0 32 28"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      aria-hidden="true"
+      {...stylex.props(s.platformGlyph, isOn && s.platformGlyphOn)}>
+      {id === 'mac' && (
+        <>
+          <rect x="5" y="4" width="22" height="15" rx="2.5" />
+          <path d="M2 23.5h28M5 8.5h22" />
+          <path d="M8.2 6.3h.01M11 6.3h.01M13.8 6.3h.01" strokeWidth="2" />
+        </>
+      )}
+      {id === 'linux' && (
+        <>
+          <rect x="3" y="4" width="26" height="20" rx="3" />
+          <path d="m8 10 4 4-4 4M15 18h7" />
+        </>
+      )}
+      {id === 'windows' && (
+        <path d="M4 6.5 14 5v8.5H4ZM17 4.6 28 3v10.5H17ZM4 16.5h10V25L4 23.5ZM17 16.5h11V27l-11-1.6Z" />
+      )}
+      {id === 'server' && (
+        <>
+          <rect x="4" y="3" width="24" height="6.5" rx="2" />
+          <rect x="4" y="11" width="24" height="6.5" rx="2" />
+          <rect x="4" y="19" width="24" height="6.5" rx="2" />
+          <path d="M8 6.25h.01M8 14.25h.01M8 22.25h.01" strokeWidth="2.25" />
+          <path d="M18 6.25h6M18 14.25h6M18 22.25h6" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** The machine, the workspace, and whatever is currently between them. */
+function LinkScene({isLive}: {isLive: boolean}) {
+  const tone = isLive ? 'var(--gi-live)' : 'var(--gi-brand)';
+  return (
+    <svg
+      viewBox="0 0 344 148"
+      role="img"
+      aria-label={isLive ? 'Your machine is linked to Navi' : 'Your machine is not linked yet'}
+      {...stylex.props(s.scene, isLive && s.sceneLive)}>
+      {/* machine */}
+      <rect x="28" y="42" width="88" height="58" rx="7" fill="var(--color-background-surface)" />
+      <rect x="33" y="47" width="78" height="48" rx="3.5" fill="var(--gi-screen)" />
+      <path
+        d="M18 104h108l-5 7a4 4 0 0 1-3.3 1.7H26.3A4 4 0 0 1 23 111Z"
+        fill="var(--color-background-surface)"
+      />
+      <g stroke={isLive ? '#7CE0A3' : '#7FD8F2'} strokeWidth="2" strokeLinecap="round" fill="none">
+        <path d="m41 57 4 4-4 4" />
+        <path d="M50 65h22" opacity="0.8" />
+        {isLive && <path d="M41 75h38M41 84h26" opacity="0.5" />}
+      </g>
+      {/* wire */}
+      <path
+        d="M132 74h84"
+        stroke={isLive ? tone : 'var(--gi-line)'}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray={isLive ? undefined : '1 7'}
+      />
+      {isLive && (
+        <>
+          <circle cx="124" cy="74" r="4" fill={tone} {...stylex.props(s.packet)} />
+          <circle cx="124" cy="74" r="4" fill={tone} {...stylex.props(s.packet, s.packetLate)} />
+        </>
+      )}
+      {!isLive && (
+        <g transform="translate(174 74)">
+          <circle r="12" fill="var(--color-background-surface)" />
+          <path
+            d="M-4 0h8M0 -4v8"
+            stroke={tone}
+            strokeWidth="2"
+            strokeLinecap="round"
+            transform="rotate(45)"
+          />
+        </g>
+      )}
+      {/* workspace, with Navi in it */}
+      <rect x="230" y="34" width="86" height="80" rx="10" fill="var(--color-background-surface)" />
+      <g fill={tone}>
+        <path d="M264 70c-10-17-19-15-18-5 .8 9 8 13.5 17 13Z" opacity="0.35" />
+        <path d="M282 70c10-17 19-15 18-5-.8 9-8 13.5-17 13Z" opacity="0.35" />
+        <circle cx="273" cy="77" r="13" />
+      </g>
+      <g fill="var(--color-background-surface)">
+        <circle cx="268.5" cy="76" r="1.9" />
+        <circle cx="277.5" cy="76" r="1.9" />
+      </g>
+      {isLive && (
+        <path
+          d="M269 81.5c2.4 2.2 5.6 2.2 8 0"
+          stroke="var(--color-background-surface)"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          fill="none"
         />
-      </HStack>
-    </VStack>
+      )}
+    </svg>
   );
 }
 
-// ============= PLATFORM CARD =============
+const BEAT = 'h34l5-4 5 4h6l4 6 6-26 6 34 5-14h6l6-5 6 5h7';
 
-/**
- * One platform choice: icon + name + caption inside a SelectableCard.
- * Rendered side by side above 480px and stacked vertically below it.
- */
-function PlatformCard({
-  entry,
-  isSelected,
-  onSelect,
-}: {
-  entry: Platform;
-  isSelected: boolean;
-  onSelect: () => void;
-}) {
+function Monitor({isLive}: {isLive: boolean}) {
   return (
-    <SelectableCard
-      label={`${entry.name} — ${entry.caption}`}
-      isSelected={isSelected}
-      onChange={onSelect}
-      padding={3}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={entry.icon} size="sm" color="secondary" />
-        <VStack gap={0}>
-          <Text type="body" size="sm" weight="medium">
-            {entry.name}
-          </Text>
-          <Text type="supporting" color="secondary">
-            {entry.caption}
-          </Text>
-        </VStack>
-      </HStack>
-    </SelectableCard>
+    <div
+      role="img"
+      aria-label={isLive ? 'Heartbeat, 38 milliseconds' : 'No heartbeat yet'}
+      {...stylex.props(s.monitor)}>
+      <svg viewBox="0 0 480 44" fill="none" {...stylex.props(s.trace, isLive && s.tracing)}>
+        <path
+          d={isLive ? `M0 25${BEAT.repeat(5)}` : 'M0 25h480'}
+          stroke={isLive ? '#6BDD98' : '#4E7C8E'}
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          strokeDasharray={isLive ? undefined : '2 6'}
+        />
+      </svg>
+    </div>
   );
 }
+
+// ============= PIECES =============
+
+function Command({lines, prompt, onCopy}: {lines: string[]; prompt: string; onCopy?: () => void}) {
+  const {copy, isCopied} = useClipboard({announce: 'Command copied'});
+  const [isMarked, setIsMarked] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const isDone = isCopied || isMarked;
+  return (
+    <div {...stylex.props(s.command)}>
+      <code {...stylex.props(s.commandLines)}>
+        {lines.map(line => (
+          <span key={line} {...stylex.props(s.commandLine)}>
+            <span aria-hidden="true" {...stylex.props(s.prompt)}>
+              {prompt}
+            </span>
+            <span>{line}</span>
+          </span>
+        ))}
+      </code>
+      <Button
+        label={isDone ? 'Copied' : 'Copy'}
+        xstyle={s.copyButton}
+        icon={<Icon icon={isDone ? CheckIcon : CopyIcon} size="sm" />}
+        onClick={() => {
+          void copy(lines.join('\n'));
+          setIsMarked(true);
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => setIsMarked(false), 2000);
+          onCopy?.();
+        }}
+      />
+    </div>
+  );
+}
+
+function Prompt({text}: {text: string}) {
+  const {copy, isCopied} = useClipboard({announce: 'Copied'});
+  return (
+    <div {...stylex.props(s.tryRow)}>
+      {text}
+      <IconButton
+        label={isCopied ? 'Copied' : `Copy "${text}"`}
+        size="sm"
+        variant="ghost"
+        icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
+        onClick={() => void copy(text)}
+      />
+    </div>
+  );
+}
+
+const elapsed = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 // ============= PAGE =============
 
-export default function OnboardingGuidedInstallTemplate() {
-  const [platform, setPlatform] = useState<PlatformId>('devvm');
-  // The install command was already copied in this session (fixture);
-  // the run command flips to the copied state on click.
-  const [copied, setCopied] = useState<ReadonlySet<string>>(
-    () => new Set(['install']),
-  );
-  const [isConnected, setIsConnected] = useState(false);
+type LinkState = 'waiting' | 'arriving' | 'live';
 
-  // Below 480px the platform cards stack vertically, the step indicator
-  // drops onto its own row (circles stay 20px everywhere), and the sm
-  // wizard controls grow to 40px hit targets.
-  const isNarrow = useMediaQuery('(max-width: 480px)');
-  const stackPlatformCards = isNarrow;
+export default function OnboardingGuidedInstall() {
+  const isPhone = useMediaQuery('(max-width: 560px)');
 
-  const markCopied = (id: string) => {
-    setCopied(prev => {
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
+  const [step, setStep] = useState(2);
+  const [platformId, setPlatformId] = useState<PlatformId>('mac');
+  const [installerId, setInstallerId] = useState('brew');
+  const [hasProxy, setHasProxy] = useState(false);
+  const [link, setLink] = useState<LinkState>('waiting');
+  const [waited, setWaited] = useState(FIRST_WAIT);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const [passed, setPassed] = useState(0);
+  const [isSkipped, setIsSkipped] = useState(false);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const platform = PLATFORMS.find(item => item.id === platformId) ?? PLATFORMS[0];
+  const installer =
+    platform.installers.find(item => item.id === installerId) ?? platform.installers[0];
+  const isLive = link === 'live';
+  const isFinished = passed === CHECKS.length;
+
+  const clearTimers = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+  };
+  useEffect(() => clearTimers, []);
+
+  // Counts how long the page has been listening while the start step is open.
+  useEffect(() => {
+    if (step !== 2 || isLive) return undefined;
+    const interval = setInterval(() => setWaited(current => current + 1), 1000);
+    return () => clearInterval(interval);
+  }, [step, isLive]);
+
+  const connect = () => {
+    if (link !== 'waiting') return;
+    setLink('arriving');
+    timers.current.push(
+      setTimeout(() => setLink('live'), 2600),
+      setTimeout(() => setStep(3), 4200),
+      ...CHECKS.map((_, i) => setTimeout(() => setPassed(i + 1), 5000 + i * 750)),
+    );
+  };
+  const goTo = (next: number) => {
+    clearTimers();
+    setStep(next);
+    if (next < 3) {
+      setLink('waiting');
+      setPassed(0);
+      setCheckedAt(null);
+    }
+  };
+  const choose = (id: PlatformId) => {
+    const next = PLATFORMS.find(item => item.id === id) ?? PLATFORMS[0];
+    setPlatformId(id);
+    setInstallerId(next.installers[0].id);
+    setHasProxy(id === 'server');
+  };
+  const restart = () => {
+    goTo(0);
+    setWaited(0);
+    choose('mac');
   };
 
-  const chosenPlatform =
-    PLATFORMS.find(entry => entry.id === platform) ?? PLATFORMS[1];
+  const summaries = [
+    platform.name,
+    `${installer.label}, version 1.8.2`,
+    isLive ? platform.host : '',
+    '',
+  ];
 
-  // Steps 1-2 are behind us; step 3 flips to done (and step 4 lights up)
-  // the moment the node checks in.
-  const stepStates: StepState[] = isConnected
-    ? ['done', 'done', 'done', 'done']
-    : ['done', 'done', 'active', 'upcoming'];
-
-  const statusStrip = isConnected ? (
-    <HStack
-      gap={2}
-      vAlign="center"
-      style={{...styles.statusStrip, ...styles.statusStripConnected}}>
-      <Icon icon="check" size="sm" color="success" />
-      <StackItem size="fill">
-        <Text type="body" size="sm">
-          Connected as <Code>{CONNECTED_NODE}</Code>
-        </Text>
-      </StackItem>
-      <StatusDot variant="success" label="Node online" />
-    </HStack>
-  ) : (
-    <HStack gap={2} vAlign="center" style={styles.statusStrip}>
-      <Spinner size="sm" aria-label="Waiting for connection" />
-      <StackItem size="fill">
-        <Text type="body" size="sm" color="secondary">
-          Waiting for connection…
-        </Text>
-      </StackItem>
-      <Button
-        label="Check now"
-        variant="ghost"
-        size="sm"
-        style={isNarrow ? styles.buttonTapTarget : undefined}
-        onClick={() => setIsConnected(true)}
+  const bodies: ReactNode[] = [
+    <>
+      <div role="radiogroup" aria-label="Your system" {...stylex.props(s.platforms)}>
+        {PLATFORMS.map(item => {
+          const isOn = item.id === platformId;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="radio"
+              aria-checked={isOn}
+              onClick={() => choose(item.id)}
+              {...stylex.props(s.platform, isOn && s.platformOn)}>
+              <PlatformGlyph id={item.id} isOn={isOn} />
+              {item.name}
+              <span {...stylex.props(s.platformNote)}>{item.note}</span>
+            </button>
+          );
+        })}
+      </div>
+      <Switch
+        label="This machine needs a proxy to reach the internet"
+        value={hasProxy}
+        onChange={setHasProxy}
       />
-    </HStack>
-  );
+      <div {...stylex.props(s.actions)}>
+        <Button label="Continue" variant="primary" xstyle={s.touch} onClick={() => goTo(1)} />
+      </div>
+    </>,
+    <>
+      <SegmentedControl label="Installer" value={installer.id} onChange={setInstallerId}>
+        {platform.installers.map(item => (
+          <SegmentedControlItem key={item.id} value={item.id} label={item.label} />
+        ))}
+      </SegmentedControl>
+      <Command
+        key={installer.id}
+        prompt={platform.prompt}
+        lines={hasProxy ? [PROXY, installer.command] : [installer.command]}
+      />
+      <p {...stylex.props(s.text)}>
+        Run it in {platformId === 'windows' ? 'PowerShell' : 'a terminal'}. It takes about 20
+        seconds
+        {installer.command.startsWith('sudo') ? ' and asks for your password.' : '.'}
+      </p>
+      <div {...stylex.props(s.actions)}>
+        <Button
+          label="It is installed"
+          variant="primary"
+          xstyle={s.touch}
+          onClick={() => {
+            setWaited(0);
+            goTo(2);
+          }}
+        />
+        <Button label="Back" variant="ghost" xstyle={s.touch} onClick={() => goTo(0)} />
+      </div>
+    </>,
+    <>
+      <p {...stylex.props(s.text)}>
+        Run this in the same {platformId === 'windows' ? 'window' : 'terminal'}, from the folder you
+        want Navi to work in.
+      </p>
+      <Command prompt={platform.prompt} lines={[START_COMMAND]} onCopy={connect} />
+      <div role="status" {...stylex.props(s.strip, isLive && s.stripLive)}>
+        {isLive ? (
+          <span {...stylex.props(s.liveBadge)}>
+            <CheckIcon size={16} aria-hidden="true" />
+          </span>
+        ) : link === 'arriving' ? (
+          <span {...stylex.props(s.radar)}>
+            <Spinner size="md" aria-label="Connecting" />
+          </span>
+        ) : (
+          <span aria-hidden="true" {...stylex.props(s.radar)}>
+            <span {...stylex.props(s.radarRing)} />
+            <span {...stylex.props(s.radarCore)} />
+          </span>
+        )}
+        <div {...stylex.props(s.stepBodyLast)} style={{minWidth: 0}}>
+          <div {...stylex.props(s.stripTitle, isLive && s.liveInk)}>
+            {isLive
+              ? `${platform.host} is connected`
+              : link === 'arriving'
+                ? 'A machine is calling in'
+                : isPhone
+                  ? 'Listening'
+                  : 'Listening for your machine'}
+          </div>
+          <div {...stylex.props(s.stripNote, isLive && s.liveInk)}>
+            {isLive
+              ? 'First heartbeat in 38 ms'
+              : link === 'arriving'
+                ? `Exchanging keys with ${platform.host}`
+                : checkedAt != null
+                  ? `Nothing yet at ${elapsed(checkedAt)}`
+                  : `${elapsed(waited)} so far`}
+          </div>
+        </div>
+        {link === 'waiting' && (
+          <span {...stylex.props(s.end)}>
+            <Button
+              label="Check now"
+              variant="ghost"
+              xstyle={s.touch}
+              onClick={() => setCheckedAt(waited)}
+            />
+          </span>
+        )}
+      </div>
+      <div {...stylex.props(s.help)}>
+        <Collapsible
+          defaultIsOpen={false}
+          trigger={<span {...stylex.props(s.helpTitle)}>Command not found</span>}>
+          <p {...stylex.props(s.text, s.helpBody)}>
+            {platformId === 'windows' ? (
+              <>Close PowerShell and open it again, so it picks up the new path.</>
+            ) : (
+              <>
+                The installer adds <Code>navi-node</Code> to new terminals only. Open one, or run{' '}
+                <Code>source ~/.zshrc</Code> in this one.
+              </>
+            )}
+          </p>
+        </Collapsible>
+        <Collapsible
+          defaultIsOpen={false}
+          trigger={<span {...stylex.props(s.helpTitle)}>It runs, but never connects</span>}>
+          <p {...stylex.props(s.text, s.helpBody)}>
+            The node needs outbound access to <Code>relay.navi.example</Code> on port 443. If you
+            are behind a proxy, go back to the first step and turn that on.
+          </p>
+        </Collapsible>
+      </div>
+    </>,
+    <>
+      <ul {...stylex.props(s.checks)}>
+        {CHECKS.map((check, i) => {
+          const isDone = i < passed;
+          const isCurrent = i === passed;
+          return (
+            <li key={check.id} {...stylex.props(s.check, !isDone && !isCurrent && s.checkLater)}>
+              {isDone ? (
+                <span {...stylex.props(check.isSkipped === true ? s.skipped : s.live)}>
+                  {check.isSkipped === true ? (
+                    <MinusIcon size={18} aria-label="Skipped" />
+                  ) : (
+                    <CheckIcon size={18} aria-label="Passed" />
+                  )}
+                </span>
+              ) : isCurrent ? (
+                <Spinner size="sm" aria-label="Checking" />
+              ) : (
+                <span />
+              )}
+              {check.label}
+              <span {...stylex.props(s.checkResult)}>{isDone ? check.result : ''}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {isFinished && (
+        <>
+          <span {...stylex.props(s.tryTitle)}>Try one of these first</span>
+          <div {...stylex.props(s.tries)}>
+            {PROMPTS.map(text => (
+              <Prompt key={text} text={text} />
+            ))}
+          </div>
+          <div {...stylex.props(s.actions)}>
+            <Button
+              label="Connect another machine"
+              xstyle={s.touch}
+              icon={<Icon icon={RotateCcwIcon} size="sm" />}
+              onClick={restart}
+            />
+          </div>
+        </>
+      )}
+    </>,
+  ];
 
-  const doneCount = CHECKLIST.filter(row => row.state === 'done').length;
+  const facts: [string, string | null][] = [
+    ['System', step > 0 ? (isLive ? platform.system : platform.name) : null],
+    ['CLI', step > 1 ? '1.8.2' : null],
+    ['Machine', isLive ? platform.host : null],
+    ['Region', isLive ? 'Oregon' : null],
+    ['Round trip', isLive ? '38 ms' : null],
+  ];
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center">
-            <div style={styles.brandTile}>
-              <Icon icon={TerminalIcon} size="sm" color="inherit" />
-            </div>
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Heading level={1}>Navi setup</Heading>
-                <Badge
-                  label={isConnected ? 'Step 4 of 4' : 'Step 3 of 4'}
-                  variant={isConnected ? 'success' : 'neutral'}
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={3}>
+            <div {...stylex.props(s.header)}>
+              <NaviMark />
+              <span {...stylex.props(s.brandName)}>Navi</span>
+              {!isFinished && !isSkipped && (
+                <Button
+                  label="Skip for now"
+                  variant="ghost"
+                  xstyle={s.touch}
+                  onClick={() => setIsSkipped(true)}
                 />
-              </HStack>
-            </StackItem>
-            <Text type="supporting" color="secondary">
-              dpetersen
-            </Text>
-            <Button label="Exit setup" variant="ghost" size="sm" />
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent padding={0}>
-          <Center axis="horizontal">
-            <VStack gap={4} style={styles.column}>
-              {/* ===== Wizard card ===== */}
-              <Card padding={5}>
-                <VStack gap={4}>
-                  {/* Header: icon tile + title left, step circles right.
-                      Below 480px the indicator drops onto its own row so
-                      the heading keeps its full width instead of
-                      squeezing beside ~152px of circles. */}
-                  <VStack gap={2}>
-                    <HStack gap={3} vAlign="center">
-                      <div style={styles.brandTile}>
-                        <Icon icon={ServerIcon} size="sm" color="inherit" />
-                      </div>
-                      <StackItem size="fill">
-                        <VStack gap={0}>
-                          <Heading level={2}>Connect a Machine</Heading>
-                          <Text type="supporting" color="secondary">
-                            Run the agent where your code lives
-                          </Text>
-                        </VStack>
-                      </StackItem>
-                      {!isNarrow && <StepIndicator states={stepStates} />}
-                    </HStack>
-                    {isNarrow && <StepIndicator states={stepStates} />}
-                  </VStack>
-
-                  <Divider />
-
-                  {/* Active step body — stable min height. */}
-                  <VStack gap={4} style={styles.stepBody}>
-                    {/* Platform recap: chosen Token + the SelectableCard
-                        pair; switching platforms rewrites the install
-                        command (proxy exports on DevVM only). */}
-                    <VStack gap={2}>
-                      <HStack gap={2} vAlign="center">
-                        <StackItem size="fill">
-                          <Text type="label" size="sm" color="secondary">
-                            Platform
-                          </Text>
-                        </StackItem>
-                        <Token
-                          label={chosenPlatform.name}
-                          size="sm"
-                          color="green"
-                        />
-                      </HStack>
-                      {stackPlatformCards ? (
-                        <VStack gap={2} style={styles.platformCards}>
-                          {PLATFORMS.map(entry => (
-                            <PlatformCard
-                              key={entry.id}
-                              entry={entry}
-                              isSelected={platform === entry.id}
-                              onSelect={() => setPlatform(entry.id)}
-                            />
-                          ))}
-                        </VStack>
-                      ) : (
-                        <HStack gap={2} style={styles.platformCards}>
-                          {PLATFORMS.map(entry => (
-                            <StackItem size="fill" key={entry.id}>
-                              <PlatformCard
-                                entry={entry}
-                                isSelected={platform === entry.id}
-                                onSelect={() => setPlatform(entry.id)}
-                              />
-                            </StackItem>
-                          ))}
-                        </HStack>
-                      )}
-                    </VStack>
-
-                    {/* Copy commands: install already copied (fixture),
-                        run command flips on click. */}
-                    <CopyCommandBlock
-                      title="1. Install the CLI"
-                      command={INSTALL_COMMAND[platform]}
-                      isCopied={copied.has('install')}
-                      isNarrow={isNarrow}
-                      onCopy={() => markCopied('install')}
-                    />
-                    <CopyCommandBlock
-                      title="2. Start the node"
-                      command={RUN_COMMAND}
-                      isCopied={copied.has('run')}
-                      isNarrow={isNarrow}
-                      onCopy={() => markCopied('run')}
-                    />
-
-                    {/* Live status strip: Spinner while waiting, green
-                        confirmation row once the node checks in. */}
-                    {statusStrip}
-
-                    <Divider />
-
-                    {/* Troubleshooting accordions. */}
-                    <VStack gap={2}>
-                      {TROUBLESHOOTING.map(entry => (
-                        <Collapsible
-                          key={entry.id}
-                          defaultIsOpen={entry.defaultIsOpen}
-                          trigger={
-                            <HStack gap={2} vAlign="center">
-                              <Icon icon="warning" size="sm" color="warning" />
-                              <Text type="body" size="sm" weight="medium">
-                                {entry.title}
-                              </Text>
-                            </HStack>
-                          }>
-                          <div style={styles.troubleshootingBody}>
-                            {entry.body}
-                          </div>
-                        </Collapsible>
-                      ))}
-                    </VStack>
-                  </VStack>
-
-                  <Divider />
-
-                  {/* Footer: muted Back link left; Continue gates on the
-                      node connecting. */}
-                  <HStack gap={2} vAlign="center">
-                    <Button
-                      label="Back"
-                      variant="ghost"
-                      size="sm"
-                      style={isNarrow ? styles.buttonTapTarget : undefined}
-                      icon={<Icon icon="chevronLeft" size="sm" />}
-                    />
-                    <StackItem size="fill" />
-                    <Button
-                      label={isConnected ? 'Continue' : 'Waiting for node…'}
-                      size="sm"
-                      style={isNarrow ? styles.buttonTapTarget : undefined}
-                      isDisabled={!isConnected}
-                      tooltip={
-                        isConnected
-                          ? undefined
-                          : 'Enabled once your node connects'
-                      }
-                    />
-                  </HStack>
-                </VStack>
-              </Card>
-
-              <Divider />
-
-              {/* ===== Completion checklist card ===== */}
-              <Card padding={5}>
-                <VStack gap={3}>
-                  <HStack gap={2} vAlign="center">
-                    <StackItem size="fill">
-                      <Heading level={2}>Setup checklist</Heading>
-                    </StackItem>
-                    <Badge
-                      label={`${doneCount} of ${CHECKLIST.length} done`}
-                      variant="success"
-                    />
-                  </HStack>
-
-                  <VStack gap={0}>
-                    {CHECKLIST.map((row, index) => (
-                      <VStack gap={0} key={row.id}>
-                        {index > 0 && <Divider />}
-                        <VStack gap={0}>
-                          <HStack
-                            gap={2}
-                            vAlign="center"
-                            style={{paddingBlock: 'var(--spacing-2)'}}>
-                            {row.state === 'done' ? (
-                              <Icon icon="check" size="sm" color="success" />
-                            ) : (
-                              <Icon icon="stop" size="sm" color="disabled" />
-                            )}
-                            <Icon
-                              icon={row.icon}
-                              size="sm"
-                              color={
-                                row.state === 'done'
-                                  ? 'secondary'
-                                  : 'disabled'
-                              }
-                            />
-                            <StackItem size="fill">
-                              <Text
-                                type="body"
-                                size="sm"
-                                color={
-                                  row.state === 'done'
-                                    ? 'primary'
-                                    : 'secondary'
-                                }>
-                                {row.label}
-                              </Text>
-                            </StackItem>
-                            <Token
-                              label={row.detail}
-                              size="sm"
-                              color={row.state === 'done' ? 'green' : 'gray'}
-                            />
-                            {row.state === 'skipped' && (
-                              <Button
-                                label="Connect"
-                                variant="ghost"
-                                size="sm"
-                              />
-                            )}
-                          </HStack>
-                          {/* CLI nodes row expands into per-node detail. */}
-                          {row.id === 'cl-cli' && (
-                            <Collapsible
-                              trigger={
-                                <Text type="supporting" color="secondary">
-                                  Show connected nodes
-                                </Text>
-                              }>
-                              <VStack gap={1} style={styles.troubleshootingBody}>
-                                {CONNECTED_NODES.map(node => (
-                                  <HStack
-                                    gap={2}
-                                    vAlign="center"
-                                    key={node.id}>
-                                    <StatusDot
-                                      variant="success"
-                                      label={`${node.hostname} online`}
-                                    />
-                                    <Code>{node.id}</Code>
-                                    <StackItem size="fill">
-                                      <Text
-                                        type="supporting"
-                                        color="secondary">
-                                        {node.hostname}
-                                      </Text>
-                                    </StackItem>
-                                  </HStack>
-                                ))}
-                              </VStack>
-                            </Collapsible>
-                          )}
-                        </VStack>
-                      </VStack>
-                    ))}
-                  </VStack>
-
-                  {/* Amber skip warning — the cost of the skipped row. */}
+              )}
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main">
+            <div {...stylex.props(s.body)}>
+              <div {...stylex.props(s.intro)}>
+                <Heading level={1} xstyle={s.title}>
+                  {isFinished ? 'Your machine is connected' : 'Connect your machine'}
+                </Heading>
+                <p {...stylex.props(s.lead)}>
+                  {isFinished
+                    ? 'Navi can now read files and run commands there. You can stop it any time with Ctrl C.'
+                    : 'Navi works on your own computer, with your files and your tools.'}
+                </p>
+              </div>
+              {isSkipped && !isFinished && (
+                <div {...stylex.props(s.banner)}>
                   <Banner
                     status="warning"
-                    title="Skipped steps limit some features"
-                    description={SKIP_WARNING}
+                    title="Setup is not finished"
+                    description="Navi can chat, but it cannot read files or run commands until a machine is connected."
                     endContent={
-                      <Button label="Open Settings" variant="ghost" size="sm" />
+                      <Button label="Keep going" size="sm" onClick={() => setIsSkipped(false)} />
                     }
                   />
-                </VStack>
-              </Card>
-            </VStack>
-          </Center>
-        </LayoutContent>
-      }
-    />
+                </div>
+              )}
+              <div {...stylex.props(s.columns)}>
+                <ol {...stylex.props(s.panel, s.steps)}>
+                  {STEP_TITLES.map((title, i) => {
+                    const isActive = i === step;
+                    const isDone = i < step || (i === 3 && isFinished);
+                    const isLast = i === STEP_TITLES.length - 1;
+                    return (
+                      <li
+                        key={title}
+                        aria-current={isActive ? 'step' : undefined}
+                        {...stylex.props(s.step)}>
+                        <div {...stylex.props(s.rail)}>
+                          <span
+                            {...stylex.props(
+                              s.bullet,
+                              isActive && s.bulletActive,
+                              isDone && s.bulletDone,
+                            )}>
+                            {isDone ? <CheckIcon size={16} aria-label="Done" /> : i + 1}
+                          </span>
+                          {!isLast && (
+                            <span {...stylex.props(s.connector)}>
+                              <span
+                                {...stylex.props(s.connectorFill, i < step && s.connectorDone)}
+                              />
+                            </span>
+                          )}
+                        </div>
+                        <div {...stylex.props(s.stepBody, isLast && s.stepBodyLast)}>
+                          <div {...stylex.props(s.stepHead)}>
+                            <div {...stylex.props(s.stepNames)}>
+                              <Heading level={2} xstyle={[s.stepTitle, i > step && s.stepLater]}>
+                                {title}
+                              </Heading>
+                              {i < step && (
+                                <span {...stylex.props(s.stepSummary)}>{summaries[i]}</span>
+                              )}
+                            </div>
+                            {!isFinished && i < step && i < 2 && (
+                              <span {...stylex.props(s.end)}>
+                                <Button
+                                  label="Change"
+                                  aria-label={`Change: ${title}`}
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => goTo(i)}
+                                />
+                              </span>
+                            )}
+                          </div>
+                          {isActive && <div {...stylex.props(s.content)}>{bodies[i]}</div>}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+
+                <aside aria-label="Link status" {...stylex.props(s.panel, s.link)}>
+                  <LinkScene isLive={isLive} />
+                  <div {...stylex.props(s.linkBody)}>
+                    <Heading level={2} xstyle={s.linkTitle}>
+                      {isLive ? 'Linked' : link === 'arriving' ? 'Linking' : 'Not linked yet'}
+                    </Heading>
+                    <Monitor isLive={isLive} />
+                    <dl {...stylex.props(s.facts)}>
+                      {facts.map(([label, value]) => (
+                        <div key={label} {...stylex.props(s.fact)}>
+                          <dt {...stylex.props(s.factLabel)}>{label}</dt>
+                          <dd {...stylex.props(s.factValue, value == null && s.factUnknown)}>
+                            {value ?? '–'}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                </aside>
+              </div>
+            </div>
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }
