@@ -3,1382 +3,898 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs Atlas Q3 program
- *   roster (9 members), Wed Jul 15 2026 meetings, the four canonical
- *   pinned docs, three channel digests with reconciling unread counts,
- *   two OKR bars lifted from the okr-tree fixtures, and a grouped
- *   activity feed. Fixed strings and ISO-dated labels; no clocks, no
- *   randomness, no network media.
- * @output Team Hub Home — the Atlas Q3 program team's daily front door at
- *   Kestrel Labs: a hub header with team identity, a launch countdown
- *   chip fixed at "20 days", a presence facepile (3 online with green
- *   rings, Marcus in-meeting amber, a Start-huddle pill), a quick-actions
- *   row (new doc, share update, schedule), a today strip (3 meetings with
- *   join chips, tomorrow's Launch Readiness Review, a who's-out row citing
- *   Dana's PTO and Jonah's coverage), a pinned-docs rail (4 tiles with
- *   type glyphs, last-edited metadata, in-doc presence dots), a grouped
- *   recent-activity feed (doc edits, merges, decisions with actor
- *   avatars), and an end column with a channel digest (3 channels,
- *   unread counts, last-message previews) and a goals snapshot card
- *   (2 OKR bars citing the okr-tree fixtures).
- * @position Page template; emitted by `astryx template team-hub-home`
+ * Kestrel team home: the page the Atlas team opens every morning.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (identity + facepile + huddle pill)
- *   | content (quick actions, today strip, pinned docs rail, activity
- *   feed — one scroll column, main column max 960 centered)
- *   | end panel 340 (channel digest + goals snapshot, scrolls
- *   independently).
- * Container policy: app-shell archetype — frame rows and panels; the
- *   pinned-doc tiles and the goals snapshot are the only card-like
- *   styled divs (genuine summary widgets); no design-system Cards.
- * Color policy: token-pure; the ONE accent is `--color-accent` (live
- *   join chip, huddle pill, mention markers). The only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens
- *   (presence green/amber rings, doc-type glyph tints, activity-kind
- *   glyphs) — the demo does not inject `--color-data-categorical-*`.
- *   No scheme-locked surfaces.
+ * Frame: 56px header | main column (ridge cover, pulse, pinned projects,
+ * updates) | 340px side panel (today, channels, people).
+ *
+ * The cover is the plan. The ridge runs from kickoff to launch day on a real
+ * date scale, and the walked part ends at today.
+ *
+ * Interaction contract:
+ *   pulse tab          swaps the chart; move over the chart to read a day
+ *   project row        opens the latest note, with unpin; Pin adds one back
+ *   Share an update    posts to the top of the feed; tabs filter the feed
+ *   reactions          toggle yours
+ *   channel            opens the last messages and marks them read
+ *   huddle / Join      puts a call bar at the bottom until you leave
  *
  * Responsive contract:
- * - > 1180px: full header | content | end-panel frame.
- * - <= 1180px: the end panel is dropped; the channel digest and goals
- *   snapshot re-render as a two-up section at the bottom of the main
- *   column (single-column <= 860px).
- * - <= 860px: header rows wrap (never clip the facepile or huddle
- *   pill); the pinned-docs grid steps 4 -> 2 columns (-> 1 at 560px,
- *   where meeting rows also drop their attendee facepiles and wrap
- *   their join chips); quick actions wrap.
- * - The content column and the end panel scroll independently
- *   (`minHeight: 0` down both flex chains); the hub header is pinned.
+ *   >=1180px  main | side panel
+ *   <1180px   today moves above the pulse; channels and people go last
+ *   <640px    project rows drop the bar and date; cover keeps the next stop
+ *
+ * Fixture policy: fixed to Wednesday, July 15, 2026. No clock, no network.
  */
 
-import {type CSSProperties, type ReactNode, useState} from 'react';
+import {useState, type CSSProperties, type PointerEvent as ReactPointerEvent} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
+import {Avatar, type AvatarSize} from '@astryxdesign/core/Avatar';
+import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
+import {Button} from '@astryxdesign/core/Button';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Heading} from '@astryxdesign/core/Text';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {
-  ArrowUpRightIcon,
-  AtSignIcon,
-  BookOpenIcon,
-  CalendarPlusIcon,
-  CheckIcon,
-  ClipboardListIcon,
-  CompassIcon,
-  FilePlus2Icon,
-  FileTextIcon,
-  GavelIcon,
-  GitMergeIcon,
-  HashIcon,
+  ChevronRightIcon,
+  EyeIcon,
   HeadphonesIcon,
-  MegaphoneIcon,
-  PencilLineIcon,
+  MicIcon,
+  MicOffIcon,
+  PartyPopperIcon,
   PinIcon,
-  PlaneIcon,
-  RocketIcon,
-  TagIcon,
-  TargetIcon,
-  VideoIcon,
+  PinOffIcon,
+  ThumbsUpIcon,
 } from 'lucide-react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {
-  AvatarGroup,
-  AvatarGroupOverflow,
-} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+// ============= PEOPLE =============
 
-// ---------------------------------------------------------------------------
-// PALETTE — data-viz categorical tokens with repo-standard fallbacks
-// ---------------------------------------------------------------------------
+type PersonId = 'marcus' | 'priya' | 'sofia' | 'jonah' | 'dana' | 'tom' | 'elena' | 'grace';
 
-const CATEGORICAL = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-} as const;
-
-// ===== STYLES =====
-
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    padding: 0,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-    border: 0,
-  },
-  // Header ----------------------------------------------------------------
-  headerRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-    minWidth: 0,
-  },
-  teamMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 40,
-    height: 40,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-accent)',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  countdownChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    padding: '2px 10px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-accent)',
-    fontSize: 12,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  facepileRow: {display: 'flex', alignItems: 'center', gap: 12},
-  // Ring = 2px surface gap + 2px presence color; the dot repeats the
-  // color for color-blind-safe redundancy (position bottom-right).
-  presenceWrap: {
-    position: 'relative',
-    display: 'inline-flex',
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  presenceDot: {
-    position: 'absolute',
-    right: -1,
-    bottom: -1,
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    border: '2px solid var(--color-background-surface)',
-  },
-  overflowChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 32,
-    height: 32,
-    marginLeft: 'var(--spacing-2)',
-    padding: '0 8px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 11,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Content column ----------------------------------------------------------
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  contentScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-5) var(--spacing-5) var(--spacing-6)',
-  },
-  mainColumn: {maxWidth: 960, marginInline: 'auto'},
-  quickBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  sectionGlyph: {display: 'inline-flex', color: 'var(--color-text-secondary)'},
-  // Today strip -------------------------------------------------------------
-  meetingRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  meetingRowLive: {
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    borderColor: 'var(--color-accent)',
-  },
-  meetingTime: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    width: 132,
-    flexShrink: 0,
-  },
-  liveDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    flexShrink: 0,
-    backgroundColor: CATEGORICAL.green,
-  },
-  tomorrowRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  whosOutRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) dashed var(--color-border)',
-    color: 'var(--color-text-secondary)',
-  },
-  // Optically centers a 14px glyph / 16px avatar on the first 16px text
-  // line of the multi-line summary rows; keeps them from being stranded
-  // on their own wrap line.
-  rowLead: {display: 'inline-flex', flexShrink: 0, paddingTop: 1},
-  // Pinned docs rail ---------------------------------------------------------
-  docsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  docsGridCompact: {gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'},
-  docsGridNarrow: {gridTemplateColumns: 'minmax(0, 1fr)'},
-  docTile: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    textAlign: 'start',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-    minWidth: 0,
-  },
-  docGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  docViewersRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 16,
-    // Pin to the tile bottom so 1-line and 2-line titles still produce
-    // level presence rows across the rail.
-    marginTop: 'auto',
-  },
-  // Status tokens sit beside flexible text — never let them shrink into
-  // an ellipsis ("At risk" -> "At …").
-  noShrink: {display: 'inline-flex', flexShrink: 0},
-  docViewerDot: {
-    width: 7,
-    height: 7,
-    borderRadius: '50%',
-    flexShrink: 0,
-    backgroundColor: CATEGORICAL.green,
-  },
-  // Activity feed -------------------------------------------------------------
-  activityGroupLabel: {marginTop: 'var(--spacing-2)'},
-  activityRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-2) var(--spacing-1)',
-    minWidth: 0,
-  },
-  activityGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    flexShrink: 0,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  activityTime: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-    paddingTop: 2,
-  },
-  // End panel ------------------------------------------------------------------
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  panelScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  channelRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    minWidth: 0,
-  },
-  channelHash: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 26,
-    height: 26,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-  },
-  mentionMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    color: 'var(--color-accent)',
-  },
-  // Goals snapshot ---------------------------------------------------------------
-  goalsCard: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  progressTrack: {flex: 1, minWidth: 0},
-  progressPct: {
-    width: 40,
-    flexShrink: 0,
-    textAlign: 'end',
-  },
-  twoUpGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gap: 'var(--spacing-4)',
-    alignItems: 'start',
-  },
-  twoUpGridNarrow: {gridTemplateColumns: 'minmax(0, 1fr)'},
-};
-
-// ===== FIXTURES =====
-// Kestrel Labs · Atlas Q3 program team. Suite "now" anchor: Wednesday,
-// July 15, 2026 — every relative label below is a fixed string derived
-// from that anchor, never computed. Launch target Tue Aug 4 = 20 days.
-
-type PresenceTone = 'online' | 'meeting';
-
-interface FacepileMember {
-  name: string;
-  role: string;
-  tone: PresenceTone;
-  detail: string;
+interface Look {
+  skin: string;
+  hair: string;
+  shirt: string;
+  wall: string;
+  cut: 'short' | 'bun' | 'long' | 'curly';
+  hasGlasses?: boolean;
+  hasBeard?: boolean;
 }
 
-/** 9 members total: 4 ringed below + 5 in the overflow chip (Dana is on
- * PTO — she appears in the who's-out row, not with a presence ring). */
-const FACEPILE: FacepileMember[] = [
-  {
-    name: 'Priya Raman',
-    role: 'VP Engineering · program lead',
-    tone: 'online',
-    detail: 'Online now',
-  },
-  {
-    name: 'Marcus Webb',
-    role: 'Platform lead · infra workstream',
-    tone: 'meeting',
-    detail: 'In Platform & Infra sync · back 9:55 AM',
-  },
-  {
-    name: 'Sofia Ortiz',
-    role: 'Design lead · product & beta',
-    tone: 'online',
-    detail: 'Online now',
-  },
-  {
-    name: 'Ava Lindqvist',
-    role: 'Engineering · joined Jul 1',
-    tone: 'online',
-    detail: 'Online now',
-  },
-];
+/** A person drawn as an SVG data URI, so Astryx Avatar can show it at any size. */
+function portrait({skin, hair, shirt, wall, cut, hasGlasses, hasBeard}: Look): string {
+  const back = {
+    short: '',
+    curly: '',
+    bun: `<circle cx="204" cy="52" r="28" fill="${hair}"/>`,
+    long: `<path d="M124 160C112 80 150 46 202 46C258 46 290 84 277 166C282 222 292 262 280 300H122C110 260 124 212 124 160Z" fill="${hair}"/>`,
+  }[cut];
+  const front = {
+    short: `<path d="M134 150C122 82 156 50 206 52C254 54 280 86 266 150C262 124 254 112 242 104C214 98 178 100 156 106C144 116 138 130 134 150Z" fill="${hair}"/>`,
+    bun: `<path d="M135 146C128 84 158 56 202 56C248 56 274 86 265 146C258 116 236 92 202 90C166 92 142 116 135 146Z" fill="${hair}"/>`,
+    long: `<path d="M133 168C126 98 156 62 186 62C184 96 160 118 133 168ZM182 60C236 52 272 92 267 170C258 132 222 116 182 60Z" fill="${hair}"/>`,
+    curly: `<g fill="${hair}"><circle cx="148" cy="112" r="24"/><circle cx="160" cy="82" r="27"/><circle cx="192" cy="64" r="28"/><circle cx="226" cy="68" r="27"/><circle cx="250" cy="92" r="25"/><circle cx="258" cy="120" r="19"/></g>`,
+  }[cut];
+  const beard = hasBeard ? `<path d="M138 156C138 206 164 243 200 243C236 243 262 206 262 156C256 180 246 188 232 184C220 176 180 176 168 184C154 188 144 180 138 156Z" fill="${hair}" opacity=".92"/>` : '';
+  const glasses = hasGlasses ? '<g stroke="#26201D" stroke-width="5" fill="none"><rect x="151" y="138" width="43" height="31" rx="12"/><rect x="206" y="138" width="43" height="31" rx="12"/><path d="M194 150Q200 146 206 150"/></g>' : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="70 26 260 260"><path d="M70 26h260v260H70z" fill="${wall}"/>${back}<path d="M22 400C28 326 86 298 156 282H244C314 298 372 326 378 400Z" fill="${shirt}"/><path d="M168 210H232L236 280C222 304 178 304 164 280Z" fill="${skin}"/><path d="M168 214H232L234 244C214 260 186 260 167 244Z" opacity=".16"/><path d="M138 140C138 92 164 72 200 72S262 92 262 140C262 198 236 236 200 236S138 198 138 140Z" fill="${skin}"/>${beard}${front}<g fill="#1C1512"><ellipse cx="173" cy="152" rx="6" ry="7"/><ellipse cx="227" cy="152" rx="6" ry="7"/></g><path d="M180 199Q200 212 220 199" stroke="${hasBeard ? '#D79A85' : '#8A3B33'}" stroke-width="5" fill="none" stroke-linecap="round"/>${glasses}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 
-const OVERFLOW_MEMBERS = [
-  'Jonah Fields',
-  'Elena Voss',
-  'Tom Okonkwo',
-  'Ken Tanaka',
-  'Dana Whitfield',
-];
+interface Person {
+  name: string;
+  first: string;
+  src: string;
+}
 
-const TEAM = {
-  name: 'Atlas Q3 · Program Team',
-  org: 'Kestrel Labs',
-  memberCount: 9,
-  workstreams: 5,
-  countdown: '20 days to launch',
-  launchDate: 'Tue Aug 4',
-  onlineSummary: '3 online · Marcus in a meeting',
+const PEOPLE: Record<PersonId, Person> = {
+  marcus: {name: 'Marcus Webb', first: 'Marcus', src: portrait({skin: '#9A6544', hair: '#1E1613', shirt: '#2D6F78', wall: '#EBDCC4', cut: 'short', hasGlasses: true, hasBeard: true})},
+  priya: {name: 'Priya Raman', first: 'Priya', src: portrait({skin: '#B98058', hair: '#231815', shirt: '#C2553D', wall: '#C9D9D2', cut: 'long'})},
+  sofia: {name: 'Sofia Ortiz', first: 'Sofia', src: portrait({skin: '#E0AC85', hair: '#5A3420', shirt: '#E6B84C', wall: '#C9D3E6', cut: 'bun'})},
+  jonah: {name: 'Jonah Fields', first: 'Jonah', src: portrait({skin: '#F0C6A4', hair: '#A65F2D', shirt: '#4B5B8C', wall: '#E8D3CB', cut: 'curly'})},
+  dana: {name: 'Dana Whitfield', first: 'Dana', src: portrait({skin: '#EEC3A6', hair: '#C9A463', shirt: '#8A4A66', wall: '#D8E0D0', cut: 'long'})},
+  tom: {name: 'Tom Okafor', first: 'Tom', src: portrait({skin: '#6E4530', hair: '#17110F', shirt: '#5E8A52', wall: '#E4DAEA', cut: 'short'})},
+  elena: {name: 'Elena Vasquez', first: 'Elena', src: portrait({skin: '#D29C74', hair: '#38221A', shirt: '#6B6FB0', wall: '#F0D9C6', cut: 'curly', hasGlasses: true})},
+  grace: {name: 'Grace Lin', first: 'Grace', src: portrait({skin: '#F1CDAA', hair: '#1B1719', shirt: '#3F8C7A', wall: '#DCE3EE', cut: 'bun'})},
 };
+
+const TEAM = Object.keys(PEOPLE) as PersonId[];
+const ME: PersonId = 'marcus';
+
+function who(id: PersonId): string {
+  return id === ME ? 'You' : PEOPLE[id].first;
+}
+
+function Face({id, size = 24}: {id: PersonId; size?: AvatarSize}) {
+  return <Avatar name={PEOPLE[id].name} src={PEOPLE[id].src} size={size} />;
+}
+
+// ============= PLAN =============
+
+/** Days since kickoff on June 22. Launch is August 4. */
+const TODAY = 23;
+const LAUNCH = 43;
+
+const STOPS: Array<{day: number; date: string; label: string}> = [
+  {day: 15, date: 'Jul 7', label: 'Private beta'},
+  {day: 29, date: 'Jul 21', label: 'Beta opens to 500'},
+  {day: 36, date: 'Jul 28', label: 'Copy freeze'},
+  {day: 43, date: 'Aug 4', label: 'Launch'},
+];
+
+/** Ridge line in a 1000 by 240 box. The x axis is days, so stops land true. */
+const RIDGE: Array<[x: number, y: number]> = [
+  [0, 214], [40, 206], [90, 210], [140, 190], [190, 196], [240, 176], [290, 182], [340, 160], [385, 166],
+  [430, 142], [480, 150], [530, 126], [580, 134], [635, 104], [690, 112], [740, 84], [800, 94], [850, 60], [890, 66], [930, 34], [1000, 88],
+];
+
+const ROUTE_END = 930;
+
+function dayX(day: number): number {
+  return (day / LAUNCH) * ROUTE_END;
+}
+
+function ridgeY(x: number): number {
+  const next = RIDGE.findIndex(([px]) => px >= x);
+  if (next <= 0) return RIDGE[0][1];
+  const [x0, y0] = RIDGE[next - 1];
+  const [x1, y1] = RIDGE[next];
+  return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+}
+
+/** Pulls the ridge down to leave air above the summit for its label. */
+function settle(y: number): number {
+  return 240 - (240 - y) * 0.8;
+}
+
+function ridgePath(from: number, to: number): string {
+  const inner = RIDGE.filter(([x]) => x > from && x < to);
+  const points: Array<[number, number]> = [[from, ridgeY(from)], ...inner, [to, ridgeY(to)]];
+  return points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${settle(y).toFixed(1)}`).join(' ');
+}
+
+// ============= PULSE =============
+
+type MetricId = 'checklist' | 'blockers' | 'replies' | 'load';
+
+interface Metric {
+  label: string;
+  unit: string;
+  /** One value per working day, June 22 to July 15. */
+  values: number[];
+  /** How to say one more and one less. */
+  words: [up: string, down: string];
+  /** Top of the chart. */
+  top: number;
+}
+
+const METRICS: Record<MetricId, Metric> = {
+  checklist: {label: 'Launch checklist', unit: 'of 45 done', values: [4, 6, 9, 9, 12, 14, 15, 18, 19, 21, 24, 27, 30, 33, 35, 38, 40, 41], words: ['more', 'fewer'], top: 45},
+  blockers: {label: 'Open blockers', unit: 'open', values: [2, 3, 3, 5, 4, 6, 7, 7, 6, 8, 7, 6, 6, 5, 5, 4, 4, 3], words: ['more', 'fewer'], top: 8},
+  replies: {label: 'Beta replies', unit: 'so far', values: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 24, 61, 98, 131, 176, 199, 214], words: ['more', 'fewer'], top: 240},
+  load: {label: 'Page load', unit: 'ms', values: [520, 515, 498, 505, 470, 462, 440, 448, 430, 412, 405, 380, 372, 366, 350, 341, 322, 310], words: ['slower', 'faster'], top: 600},
+};
+const METRIC_IDS = Object.keys(METRICS) as MetricId[];
+const DAYS = ['Jun 22', 'Jun 23', 'Jun 24', 'Jun 25', 'Jun 26', 'Jun 29', 'Jun 30', 'Jul 1', 'Jul 2', 'Jul 3', 'Jul 6', 'Jul 7', 'Jul 8', 'Jul 9', 'Jul 10', 'Jul 13', 'Jul 14', 'Jul 15'];
+/** Five working days back. */
+const WEEK_AGO = DAYS.length - 6;
+
+// ============= PROJECTS =============
+
+type ProjectId = 'launch' | 'queue' | 'pricing' | 'audit' | 'imports' | 'mobile';
+type Glyph = 'flag' | 'pipes' | 'tag' | 'person' | 'tray' | 'phone';
+
+interface Project {
+  name: string;
+  glyph: Glyph;
+  ink: string;
+  lead: PersonId;
+  done: number;
+  total: number;
+  due: string;
+  isAtRisk?: boolean;
+  note: string;
+  noteBy: PersonId;
+  noteAt: string;
+}
+
+const PROJECTS: Record<ProjectId, Project> = {
+  launch: {name: 'Launch readiness', glyph: 'flag', ink: 'var(--c-green)', lead: 'priya', done: 41, total: 45, due: 'Aug 4', note: 'Four items left. Pricing copy and the billing dry run are the two that could move the date.', noteBy: 'jonah', noteAt: 'today'},
+  queue: {name: 'Payment queue', glyph: 'pipes', ink: 'var(--c-orange)', lead: 'tom', done: 5, total: 9, due: 'Jul 17', isAtRisk: true, note: 'Six of eight workers are up. The last two wait on a card provider limit that I asked them to raise this morning.', noteBy: 'tom', noteAt: 'today'},
+  pricing: {name: 'Pricing page', glyph: 'tag', ink: 'var(--c-purple)', lead: 'dana', done: 7, total: 12, due: 'Jul 28', note: 'The comparison table tested well. Two versions of the headline are left. I will pick one when I am back on Monday.', noteBy: 'dana', noteAt: 'Jul 10'},
+  audit: {name: 'Accessibility audit', glyph: 'person', ink: 'var(--c-blue)', lead: 'sofia', done: 6, total: 18, due: 'Jul 24', note: 'Sign up is done. The code field had no label, and that fix is already live. Settings is next.', noteBy: 'sofia', noteAt: 'yesterday'},
+  imports: {name: 'Faster imports', glyph: 'tray', ink: 'var(--c-teal)', lead: 'grace', done: 11, total: 11, due: 'Jul 10', note: 'Finished. Imports take half as long as they did in June.', noteBy: 'grace', noteAt: 'Jul 10'},
+  mobile: {name: 'Phone app', glyph: 'phone', ink: 'var(--c-pink)', lead: 'elena', done: 3, total: 20, due: 'Sep 15', note: 'Designs are ready for the first three screens. Building starts after launch.', noteBy: 'elena', noteAt: 'Jul 9'},
+};
+const PROJECT_IDS = Object.keys(PROJECTS) as ProjectId[];
+
+// ============= UPDATES =============
+
+type Kind = 'decision' | 'shipped' | 'note';
+type ReactionId = 'like' | 'cheer' | 'seen';
+
+interface Update {
+  id: string;
+  by: PersonId;
+  at: string;
+  kind: Kind;
+  text: string;
+  exhibit?: 'load' | 'cohort' | 'label';
+  reactions: Partial<Record<ReactionId, number>>;
+}
+
+const REACTIONS: Array<{id: ReactionId; label: string; icon: typeof ThumbsUpIcon}> = [
+  {id: 'like', label: 'Like', icon: ThumbsUpIcon},
+  {id: 'cheer', label: 'Celebrate', icon: PartyPopperIcon},
+  {id: 'seen', label: 'Seen', icon: EyeIcon},
+];
+
+const UPDATES: Update[] = [
+  {id: 'u1', by: 'grace', at: '9:12 AM', kind: 'shipped', text: 'Image loading is live for everyone. Pages went from 380 to 310 milliseconds in a week, and the slowest ones gained the most.', exhibit: 'load', reactions: {like: 4, cheer: 3}},
+  {id: 'u2', by: 'priya', at: '8:40 AM', kind: 'decision', text: 'We will open the beta to 500 people on July 21. Eleven hundred are waiting, so we pick by plan size to get a fair mix.', exhibit: 'cohort', reactions: {like: 5, seen: 2}},
+  {id: 'u3', by: 'sofia', at: 'Yesterday', kind: 'shipped', text: 'The sign up code field now has a label. Screen readers used to announce it as “edit text”, six times in a row.', exhibit: 'label', reactions: {like: 6}},
+  {id: 'u4', by: 'jonah', at: 'Yesterday', kind: 'note', text: 'Dana is out until Monday, so I am answering pricing questions this week. Ask in the pricing channel.', reactions: {seen: 5}},
+  {id: 'u5', by: 'tom', at: 'Monday', kind: 'decision', text: 'Payments move to eight workers instead of one bigger machine. It costs a little more and fails in smaller pieces.', reactions: {like: 3, seen: 1}},
+];
+
+const KIND_LABEL: Record<Kind, string> = {decision: 'decided', shipped: 'shipped', note: 'wrote'};
+
+// ============= SIDE PANEL =============
 
 interface Meeting {
   id: string;
-  title: string;
   time: string;
-  status: 'live' | 'upcoming';
-  organizer: string;
-  attendees: string[];
-  note: string;
-}
-
-/** Wed Jul 15 — three meetings; the 9:30 sync is live right now. */
-const MEETINGS_TODAY: Meeting[] = [
-  {
-    id: 'mtg-sync',
-    title: 'Platform & Infra sync',
-    time: '9:30 – 9:55 AM',
-    status: 'live',
-    organizer: 'Marcus Webb',
-    attendees: ['Marcus Webb', 'Tom Okonkwo'],
-    note: 'Read-replica rollout · beta tenant routing',
-  },
-  {
-    id: 'mtg-beta',
-    title: 'Beta capacity review',
-    time: '11:30 AM – 12:00 PM',
-    status: 'upcoming',
-    organizer: 'Sofia Ortiz',
-    attendees: ['Sofia Ortiz', 'Marcus Webb', 'Elena Voss'],
-    note: 'Prep for the 500-seat cohort expansion · Mon Jul 21',
-  },
-  {
-    id: 'mtg-pricing',
-    title: 'Pricing freeze walkthrough',
-    time: '3:00 – 3:30 PM',
-    status: 'upcoming',
-    organizer: 'Jonah Fields',
-    attendees: ['Jonah Fields', 'Elena Voss'],
-    note: 'Pricing Page Copy freeze · Fri Jul 17 (Jonah covering for Dana)',
-  },
-];
-
-const TOMORROW_MEETING = {
-  title: 'Atlas Q3 · Launch Readiness Review',
-  time: 'Thu Jul 16 · 10:00 – 10:45 AM',
-  organizer: 'Priya Raman',
-  prep: 'Agenda lives in Atlas Q3 Launch Plan',
-};
-
-const WHOS_OUT = {
-  name: 'Dana Whitfield',
-  line: 'PTO through Fri Jul 17 · back Mon Jul 20',
-  coverage: 'Jonah Fields is covering the Pricing Page Copy freeze',
-};
-
-interface QuickAction {
-  id: string;
-  label: string;
-  icon: typeof FilePlus2Icon;
-}
-
-const QUICK_ACTIONS: QuickAction[] = [
-  {id: 'qa-doc', label: 'New doc', icon: FilePlus2Icon},
-  {id: 'qa-update', label: 'Share update', icon: MegaphoneIcon},
-  {id: 'qa-schedule', label: 'Schedule', icon: CalendarPlusIcon},
-];
-
-interface PinnedDoc {
-  id: string;
   title: string;
-  icon: typeof FileTextIcon;
-  tint: string;
-  edited: string;
-  editor: string;
-  viewers: string[];
+  with: PersonId[];
+  state: 'done' | 'live' | 'later';
 }
 
-/** The four canonical Atlas Q3 docs — same titles everywhere in the
- * suite. `viewers` drives the in-doc presence dots (3 people in docs
- * right now across the rail). */
-const PINNED_DOCS: PinnedDoc[] = [
-  {
-    id: 'doc-plan',
-    title: 'Atlas Q3 Launch Plan',
-    icon: FileTextIcon,
-    tint: CATEGORICAL.blue,
-    edited: 'Edited today · 8:15 AM',
-    editor: 'Marcus Webb',
-    viewers: ['Priya Raman', 'Jonah Fields'],
-  },
-  {
-    id: 'doc-narrative',
-    title: 'Atlas Q3 Launch Narrative',
-    icon: BookOpenIcon,
-    tint: CATEGORICAL.purple,
-    edited: 'Edited Mon Jul 13',
-    editor: 'Jonah Fields',
-    viewers: [],
-  },
-  {
-    id: 'doc-themes',
-    title: 'Beta Feedback Themes',
-    icon: ClipboardListIcon,
-    tint: CATEGORICAL.teal,
-    edited: 'Published Fri Jul 10',
-    editor: 'Sofia Ortiz',
-    viewers: ['Sofia Ortiz'],
-  },
-  {
-    id: 'doc-pricing',
-    title: 'Pricing Page Copy',
-    icon: TagIcon,
-    tint: CATEGORICAL.orange,
-    edited: 'Edited yesterday · 4:40 PM',
-    editor: 'Elena Voss',
-    viewers: [],
-  },
+const MEETINGS: Meeting[] = [
+  {id: 'm1', time: '9:00', title: 'Queue pairing', with: ['tom', 'grace'], state: 'live'},
+  {id: 'm2', time: '11:30', title: 'Audit walkthrough', with: ['sofia', 'marcus', 'elena'], state: 'later'},
+  {id: 'm3', time: '2:00', title: 'Beta invite list', with: ['priya', 'jonah', 'marcus'], state: 'later'},
 ];
 
-interface ChannelDigest {
+interface Channel {
   id: string;
   name: string;
   unread: number;
-  hasMention: boolean;
-  author: string;
-  time: string;
-  preview: string;
+  messages: Array<{by: PersonId; text: string}>;
 }
 
-/** Unread counts sum to 20 — the panel header cites the same total. */
-const CHANNELS: ChannelDigest[] = [
-  {
-    id: 'ch-atlas',
-    name: 'atlas-q3',
-    unread: 12,
-    hasMention: false,
-    author: 'Priya Raman',
-    time: '9:12 AM',
-    preview: 'Reminder: readiness-review agenda locks at noon tomorrow.',
-  },
-  {
-    id: 'ch-infra',
-    name: 'platform-infra',
-    unread: 5,
-    hasMention: false,
-    author: 'Marcus Webb',
-    time: '8:47 AM',
-    preview: 'p95 held at 340ms overnight — replica rollout at 70% of tenants.',
-  },
-  {
-    id: 'ch-beta',
-    name: 'atlas-beta',
-    unread: 3,
-    hasMention: true,
-    author: 'Sofia Ortiz',
-    time: '8:03 AM',
-    preview: 'Top beta themes need triage before Thursday — queue is in the doc.',
-  },
+const CHANNELS: Channel[] = [
+  {id: 'atlas', name: 'atlas', unread: 6, messages: [{by: 'priya', text: 'Checklist is at 41. Four to go.'}, {by: 'jonah', text: 'Status page template lands today.'}, {by: 'marcus', text: 'Load test is booked for Monday the 20th.'}]},
+  {id: 'payments', name: 'payments', unread: 2, messages: [{by: 'tom', text: 'Worker six is up and taking traffic.'}, {by: 'grace', text: 'Queue depth is flat since then. Nice.'}]},
+  {id: 'beta', name: 'beta-feedback', unread: 12, messages: [{by: 'sofia', text: 'Most asked today: which plan do I need?'}, {by: 'elena', text: 'Three people asked for a phone app.'}]},
+  {id: 'random', name: 'random', unread: 0, messages: [{by: 'elena', text: 'Tomatoes from my balcony are in the kitchen.'}]},
 ];
 
-const CHANNEL_UNREAD_TOTAL = 20; // 12 + 5 + 3
-
-interface GoalBar {
-  id: string;
-  title: string;
-  metric: string;
-  owner: string;
-  progress: number;
-  variant: 'success' | 'warning';
-  confidence: 'On track' | 'At risk';
-}
-
-/** Cited from the okr-tree fixtures ("Ship a rock-solid platform"):
- * same KR titles, progress values, and metric readouts. */
-const GOALS = {
-  objective: 'Ship a rock-solid platform',
-  updated: 'Updated Mon Jul 13',
-  bars: [
-    {
-      id: 'kr-uptime',
-      title: 'Reach 99.95% monthly uptime',
-      metric: 'tracking 99.97%',
-      owner: 'Marcus Webb',
-      progress: 90,
-      variant: 'success',
-      confidence: 'On track',
-    },
-    {
-      id: 'kr-latency',
-      title: 'Cut p95 API latency from 480ms to 250ms',
-      metric: 'now 340ms',
-      owner: 'Priya Raman',
-      progress: 48,
-      variant: 'warning',
-      confidence: 'At risk',
-    },
-  ] satisfies GoalBar[],
+const PRESENCE: Record<PersonId, {state: 'here' | 'busy' | 'away' | 'out'; line: string}> = {
+  marcus: {state: 'here', line: 'New York, 9:41 AM'},
+  priya: {state: 'here', line: 'New York, 9:41 AM'},
+  tom: {state: 'busy', line: 'In queue pairing'},
+  grace: {state: 'busy', line: 'In queue pairing'},
+  sofia: {state: 'here', line: 'Lisbon, 2:41 PM'},
+  jonah: {state: 'here', line: 'Chicago, 8:41 AM'},
+  elena: {state: 'away', line: 'San Francisco, 6:41 AM'},
+  dana: {state: 'out', line: 'Back Monday, Jonah covers'},
 };
 
-type ActivityKind = 'edit' | 'merge' | 'decision' | 'publish' | 'update';
+// ============= STYLES =============
 
-const ACTIVITY_KIND_META: Record<
-  ActivityKind,
-  {icon: typeof FileTextIcon; tint: string; label: string}
-> = {
-  edit: {icon: PencilLineIcon, tint: CATEGORICAL.blue, label: 'Doc edit'},
-  merge: {icon: GitMergeIcon, tint: CATEGORICAL.green, label: 'Merge'},
-  decision: {icon: GavelIcon, tint: CATEGORICAL.purple, label: 'Decision'},
-  publish: {icon: ClipboardListIcon, tint: CATEGORICAL.teal, label: 'Published'},
-  update: {icon: MegaphoneIcon, tint: CATEGORICAL.orange, label: 'Update'},
-};
+const VARS = {
+  '--hub-ink': 'light-dark(#1F6B4A, #7FD3A6)',
+  '--hub-on': 'light-dark(#FFFFFF, #06281A)',
+  '--hub-soft': 'light-dark(#E3F0E8, #1E3B2E)',
+  '--sky': 'light-dark(#DCEBE6, #14241F)',
+  '--sun': 'light-dark(#F6C77A, #C98F3C)',
+  '--far': 'light-dark(#B7D3C7, #1D362D)',
+  '--mid': 'light-dark(#86B49F, #27493C)',
+  '--near': 'light-dark(#2F6B52, #35634F)',
+  '--route': 'light-dark(#FFFFFF, #E8F6EE)',
+  '--cover-text': 'light-dark(#12372A, #E6F4EC)',
+  '--c-green': 'light-dark(#1F7A52, #7FD3A6)',
+  '--c-orange': 'light-dark(#C2570C, #F5A15C)',
+  '--c-purple': 'light-dark(#6B4BC4, #B7A2F5)',
+  '--c-blue': 'light-dark(#2563C9, #86B4FA)',
+  '--c-teal': 'light-dark(#0B7583, #5CC5D2)',
+  '--c-pink': 'light-dark(#B83A78, #F093BE)',
+} as CSSProperties;
 
-interface ActivityItem {
-  id: string;
-  kind: ActivityKind;
-  actor: string;
-  time: string;
-  headline: string;
-  detail: string;
-  chip?: string;
-  link?: string;
-}
+const PHONE = '@media (max-width: 639px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const HOVER_FILL = {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}};
 
-interface ActivityGroup {
-  id: string;
-  label: string;
-  items: ActivityItem[];
-}
+const s = stylex.create({
+  root: {position: 'relative', height: '100dvh', backgroundColor: 'var(--color-background-surface)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.9375rem', lineHeight: '22px'},
+  header: {display: 'flex', alignItems: 'center', gap: 10, height: 56, width: '100%'},
+  mark: {display: 'block', width: 28, height: 28, color: 'var(--hub-ink)', flexShrink: 0},
+  brand: {fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: '1.0625rem', whiteSpace: 'nowrap'},
+  spacer: {flexGrow: 1},
+  quiet: {color: 'var(--color-text-secondary)'},
+  strong: {fontWeight: 600},
+  tabular: {fontVariantNumeric: 'tabular-nums'},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
 
-/** Grouped feed — cross-references the rest of the suite: the Jul 9
- * "500 seats" decision, the Beta Feedback Themes publish, and merges
- * that move the p95-latency KR cited in the goals snapshot. */
-const ACTIVITY: ActivityGroup[] = [
-  {
-    id: 'act-today',
-    label: 'Today · Wed Jul 15',
-    items: [
-      {
-        id: 'act-1',
-        kind: 'merge',
-        actor: 'Ava Lindqvist',
-        time: '8:52 AM',
-        headline: 'merged atlas-gateway #412',
-        detail: 'Read-replica routing for beta tenants',
-        chip: 'First merge',
-      },
-      {
-        id: 'act-2',
-        kind: 'edit',
-        actor: 'Marcus Webb',
-        time: '8:15 AM',
-        headline: 'edited Atlas Q3 Launch Plan',
-        detail: 'Updated the rollout gates ahead of Thursday’s review',
-        link: 'Open doc',
-      },
-    ],
-  },
-  {
-    id: 'act-yesterday',
-    label: 'Yesterday · Tue Jul 14',
-    items: [
-      {
-        id: 'act-3',
-        kind: 'edit',
-        actor: 'Elena Voss',
-        time: '4:40 PM',
-        headline: 'edited Pricing Page Copy',
-        detail: 'Tiered-pricing table refresh before Friday’s freeze',
-        link: 'Open doc',
-      },
-      {
-        id: 'act-4',
-        kind: 'merge',
-        actor: 'Marcus Webb',
-        time: '11:20 AM',
-        headline: 'merged atlas-gateway #408',
-        detail: 'Query-cache invalidation fix (p95 latency workstream)',
-      },
-      {
-        id: 'act-5',
-        kind: 'update',
-        actor: 'Jonah Fields',
-        time: '9:05 AM',
-        headline: 'shared an update in #atlas-q3',
-        detail: 'Launch-checklist owners assigned across all 5 workstreams',
-      },
-    ],
-  },
-  {
-    id: 'act-week',
-    label: 'Earlier · last week',
-    items: [
-      {
-        id: 'act-6',
-        kind: 'publish',
-        actor: 'Sofia Ortiz',
-        time: 'Fri Jul 10',
-        headline: 'published Beta Feedback Themes',
-        detail: '14 themes from the 250-seat cohort, ranked by frequency',
-        link: 'Open doc',
-      },
-      {
-        id: 'act-7',
-        kind: 'decision',
-        actor: 'Priya Raman',
-        time: 'Thu Jul 9',
-        headline: 'recorded a decision',
-        detail:
-          'Expand beta cohort to 500 seats — decided at the Launch Readiness Review · Jul 9',
-        link: 'View in decision log',
-      },
-    ],
-  },
-];
+  // ---- cover ----
+  cover: {position: 'relative', height: {default: 248, [PHONE]: 216}, overflow: 'hidden', backgroundColor: 'var(--sky)', color: 'var(--cover-text)'},
+  scene: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+  coverText: {position: 'relative', paddingInline: {default: 40, [PHONE]: 16}, paddingTop: {default: 32, [PHONE]: 20}, display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start'},
+  coverTitle: {marginBlock: 0, fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: {default: '3rem', [PHONE]: '2.25rem'}, lineHeight: 1.05, letterSpacing: '-0.03em'},
+  coverSub: {fontSize: '1.0625rem', lineHeight: '26px'},
+  stop: {position: 'absolute', width: 14, height: 14, marginInlineStart: -7, marginTop: -7, borderRadius: '50%', backgroundColor: 'var(--near)', boxShadow: '0 0 0 3px var(--route)'},
+  stopDone: {backgroundColor: 'var(--route)'},
+  stopLabel: {position: 'absolute', transform: 'translate(-50%, -100%)', textAlign: 'center', fontSize: '0.8125rem', lineHeight: '17px', fontWeight: 600, whiteSpace: 'nowrap', display: {default: 'block', [PHONE]: 'none'}},
+  stopLast: {transform: 'translate(-72%, -100%)', display: 'block'},
+  stopDate: {display: 'block', fontWeight: 400},
+  here: {position: 'absolute', marginInlineStart: -18, marginTop: -44, width: 36, height: 44, display: 'grid', justifyItems: 'center', alignItems: 'start'},
+  herePin: {borderRadius: '50%', boxShadow: '0 0 0 3px var(--route)', lineHeight: 0},
+  spot: (left: string, top: string) => ({insetInlineStart: left, top}),
 
-// ===== SUBCOMPONENTS =====
+  // ---- body ----
+  body: {maxWidth: 1020, marginInline: 'auto', paddingInline: {default: 40, [PHONE]: 16}, paddingBlock: {default: 32, [PHONE]: 24}, display: 'flex', flexDirection: 'column', gap: 40},
+  section: {display: 'flex', flexDirection: 'column'},
+  sectionHead: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 32, marginBottom: 12, flexWrap: 'wrap'},
 
-const PRESENCE_TONE: Record<PresenceTone, {color: string; label: string}> = {
-  online: {color: CATEGORICAL.green, label: 'Online'},
-  meeting: {color: CATEGORICAL.orange, label: 'In a meeting'},
-};
+  // ---- pulse ----
+  tabs: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, gap: 8},
+  tab: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, padding: 12, borderWidth: 0, borderRadius: 'var(--radius-element)', backgroundColor: HOVER_FILL, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  tabOn: {backgroundColor: 'var(--hub-soft)'},
+  big: {fontFamily: 'var(--font-family-heading)', fontSize: '1.75rem', lineHeight: '34px', fontWeight: 700, letterSpacing: '-0.02em'},
+  unit: {fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', fontWeight: 400, letterSpacing: 0, color: 'var(--color-text-secondary)'},
+  delta: {fontSize: '0.875rem', color: 'var(--color-text-success)', fontVariantNumeric: 'tabular-nums'},
+  chart: {position: 'relative', height: 176, marginTop: 16, touchAction: 'pan-y', cursor: 'crosshair'},
+  plot: {position: 'absolute', insetInline: 0, top: 0, bottom: 24, width: '100%', height: 152, display: 'block', overflow: 'visible'},
+  axis: {position: 'absolute', insetInline: 0, bottom: 0, height: 18, fontSize: '0.8125rem', lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  tick: {position: 'absolute', transform: 'translateX(-50%)'},
+  tickFirst: {transform: 'none'},
+  tickLast: {transform: 'translateX(-100%)'},
+  dot: {position: 'absolute', width: 12, height: 12, marginInlineStart: -6, marginTop: -6, borderRadius: '50%', backgroundColor: 'var(--hub-ink)', boxShadow: '0 0 0 3px var(--color-background-surface)', pointerEvents: 'none'},
+  readout: {position: 'absolute', transform: 'translate(-50%, -100%)', marginTop: -14, paddingInline: 10, paddingBlock: 4, borderRadius: 8, backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', fontSize: '0.8125rem', lineHeight: '18px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none', fontVariantNumeric: 'tabular-nums'},
 
-function PresenceAvatar({member}: {member: FacepileMember}) {
-  const tone = PRESENCE_TONE[member.tone];
+  // ---- projects ----
+  project: {borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  projectRow: {display: 'grid', gridTemplateColumns: {default: '36px minmax(0, 1fr) 24px 176px 56px 20px', [PHONE]: '36px minmax(0, 1fr) 24px 20px'}, alignItems: 'center', columnGap: {default: 16, [PHONE]: 12}, width: '100%', minHeight: 60, paddingBlock: 8, paddingInline: 8, marginInline: -8, boxSizing: 'content-box', borderWidth: 0, borderRadius: 'var(--radius-element)', backgroundColor: HOVER_FILL, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  glyph: {display: 'block', width: 36, height: 36},
+  projectName: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  wide: {display: {default: 'flex', [PHONE]: 'none'}, alignItems: 'center', gap: 10, fontVariantNumeric: 'tabular-nums'},
+  tally: {width: 42, textAlign: 'end'},
+  bar: {position: 'relative', flexGrow: 1, height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: 'var(--color-border-emphasized)'},
+  barFill: (scale: number, ink: string) => ({position: 'absolute', inset: 0, borderRadius: 3, transformOrigin: 'left center', transform: `scaleX(${scale})`, backgroundColor: ink}),
+  chevron: {display: 'grid', color: 'var(--color-text-secondary)', transitionProperty: 'transform', transitionDuration: {default: '160ms', [CALM]: '0ms'}},
+  chevronOpen: {transform: 'rotate(90deg)'},
+  risk: {color: 'var(--color-text-warning)'},
+  projectOpen: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12, paddingInlineStart: {default: 52, [PHONE]: 48}, paddingBottom: 16},
+  note: {marginBlock: 0, fontSize: 'inherit', lineHeight: 'inherit', maxWidth: 620, textWrap: 'pretty'},
+  row: {display: 'flex', alignItems: 'center', gap: 8},
+
+  // ---- updates ----
+  composer: {display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', columnGap: 12, alignItems: 'start', marginBottom: 8},
+  composerFoot: {display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, paddingTop: 8, flexWrap: 'wrap'},
+  update: {display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', columnGap: 12, paddingBlock: 20, borderTopWidth: {default: 1, ':first-child': 0}, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  updateBody: {display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, alignItems: 'flex-start'},
+  exhibit: {width: '100%', maxWidth: 440, borderRadius: 'var(--radius-element)', overflow: 'hidden', backgroundColor: 'var(--hub-soft)', display: 'block'},
+  react: {display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, paddingInline: 10, borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', borderRadius: 'var(--radius-full)', backgroundColor: HOVER_FILL, color: 'var(--color-text-secondary)', fontFamily: 'inherit', fontSize: '0.875rem', fontVariantNumeric: 'tabular-nums', cursor: 'pointer', outline: RING, outlineOffset: 2},
+  reactOn: {backgroundColor: {default: 'var(--hub-soft)', [HOVER]: {default: 'var(--hub-soft)', ':hover': 'var(--hub-soft)'}}, borderColor: 'var(--hub-ink)', color: 'var(--hub-ink)', fontWeight: 600},
+
+  // ---- side ----
+  side: {display: 'flex', flexDirection: 'column', gap: 36, paddingInline: 20, paddingBlock: 28},
+  sideStacked: {paddingInline: 0, paddingBlock: 0},
+  meeting: {display: 'grid', gridTemplateColumns: '44px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', minHeight: 56, fontVariantNumeric: 'tabular-nums'},
+  live: {color: 'var(--hub-ink)', fontWeight: 600},
+  channel: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12, width: '100%', minHeight: 40, paddingInline: 8, marginInline: -8, boxSizing: 'content-box', borderWidth: 0, borderRadius: 'var(--radius-element)', backgroundColor: HOVER_FILL, color: 'var(--color-text-secondary)', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  channelUnread: {color: 'var(--color-text-primary)', fontWeight: 600},
+  count: {display: 'inline-grid', placeItems: 'center', minWidth: 22, height: 22, paddingInline: 6, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--hub-ink)', color: 'var(--hub-on)', fontSize: '0.8125rem', lineHeight: 1, fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  messages: {display: 'flex', flexDirection: 'column', gap: 10, paddingBlock: 8, paddingBottom: 14},
+  message: {display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr)', columnGap: 10, fontSize: '0.875rem', lineHeight: '20px'},
+  person: {display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', columnGap: 12, alignItems: 'center', minHeight: 48},
+  faded: {opacity: 0.45},
+  presence: {position: 'relative', lineHeight: 0, width: 32},
+  presenceDot: {position: 'absolute', insetInlineEnd: -2, bottom: -2, width: 14, height: 14},
+
+  // ---- call bar ----
+  call: {position: 'absolute', insetInlineStart: '50%', bottom: 20, transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 12, maxWidth: 'calc(100% - 32px)', paddingBlock: 8, paddingInlineStart: 16, paddingInlineEnd: 8, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-high)', zIndex: 5, whiteSpace: 'nowrap'},
+});
+
+// ============= DRAWINGS =============
+
+function KestrelMark() {
   return (
-    <Tooltip content={`${member.name} · ${member.detail}`}>
-      <span
-        role="img"
-        aria-label={`${member.name}, ${member.role}. ${member.detail}`}
-        style={{
-          ...styles.presenceWrap,
-          boxShadow: `0 0 0 2px var(--color-background-surface), 0 0 0 4px ${tone.color}`,
-        }}>
-        <Avatar name={member.name} size="md" />
-        <span
-          aria-hidden
-          style={{...styles.presenceDot, backgroundColor: tone.color}}
-        />
-      </span>
-    </Tooltip>
+    <svg viewBox="0 0 32 32" aria-hidden="true" {...stylex.props(s.mark)}>
+      <path d="M2 11C9 9 13 11 16 16C19 11 23 9 30 11C25 13 22 17 20 23L16 29L12 23C10 17 7 13 2 11Z" fill="currentColor" />
+      <circle cx="16" cy="8" r="3.4" fill="currentColor" />
+    </svg>
   );
 }
 
-function PresenceFacepile() {
+function RidgeScene() {
   return (
-    <div style={styles.facepileRow} aria-label={`${TEAM.memberCount} members`}>
-      {FACEPILE.map(member => (
-        <PresenceAvatar key={member.name} member={member} />
-      ))}
-      <Tooltip content={OVERFLOW_MEMBERS.join(' · ')}>
-        <span
-          style={styles.overflowChip}
-          role="img"
-          aria-label={`${OVERFLOW_MEMBERS.length} more members: ${OVERFLOW_MEMBERS.join(', ')}`}>
-          +{OVERFLOW_MEMBERS.length}
-        </span>
-      </Tooltip>
-    </div>
+    <svg viewBox="0 0 1000 240" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.scene)}>
+      <path d="M0 150 L70 118 L130 136 L220 92 L300 128 L390 84 L470 116 L560 62 L640 98 L730 44 L810 84 L900 20 L1000 70 V240 H0Z" fill="var(--far)" />
+      <path d="M0 196 L90 170 L160 182 L260 140 L350 164 L450 118 L540 146 L650 88 L720 112 L820 66 L880 80 L960 44 L1000 74 V240 H0Z" fill="var(--mid)" />
+      <path d={`${ridgePath(0, 1000)} V240 H0Z`} fill="var(--near)" />
+      <path d={ridgePath(dayX(TODAY), ROUTE_END)} fill="none" stroke="var(--route)" strokeWidth="2.5" strokeDasharray="2 7" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d={ridgePath(0, dayX(TODAY))} fill="none" stroke="var(--route)" strokeWidth="4" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }
 
-function SectionHeader({
-  icon,
-  title,
-  meta,
-  action,
-}: {
-  icon: typeof PinIcon;
-  title: string;
-  meta?: string;
-  action?: ReactNode;
-}) {
+function ProjectGlyph({glyph, ink}: {glyph: Glyph; ink: string}) {
   return (
-    <HStack gap={2} vAlign="center">
-      <span style={styles.sectionGlyph} aria-hidden>
-        <Icon icon={icon} size="sm" color="inherit" />
-      </span>
-      <Heading level={3}>{title}</Heading>
-      {meta !== undefined ? (
-        <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-          {meta}
-        </Text>
-      ) : null}
-      {action !== undefined ? <StackItem size="fill" /> : null}
-      {action}
-    </HStack>
+    <svg viewBox="0 0 36 36" aria-hidden="true" {...stylex.props(s.glyph)}>
+      <rect width="36" height="36" rx="10" fill={ink} opacity="0.16" />
+      <g fill="none" stroke={ink} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        {glyph === 'flag' && <path d="M12 27V9.5M12 10C16 7.5 20 13 25 10.5V18.5C20 21 16 15.5 12 18" />}
+        {glyph === 'pipes' && <path d="M8 12H14C18 12 18 24 22 24H28M8 24H14C15.5 24 16.4 22.4 17 20.6M22 12H28M22 12C20.5 12 19.6 13.6 19 15.4" />}
+        {glyph === 'tag' && <path d="M9 10.5V17L19 27L27 19L17 9H10.5C9.7 9 9 9.7 9 10.5ZM14 14V14.1" />}
+        {glyph === 'person' && <path d="M18 9.5V9.6M10 14.5L18 16L26 14.5M18 16V21M18 21L14 28M18 21L22 28" />}
+        {glyph === 'tray' && <path d="M18 8V19M13.5 15L18 19.5L22.5 15M9 20V25C9 26.1 9.9 27 11 27H25C26.1 27 27 26.1 27 25V20" />}
+        {glyph === 'phone' && <path d="M14 8H22C23.1 8 24 8.9 24 10V26C24 27.1 23.1 28 22 28H14C12.9 28 12 27.1 12 26V10C12 8.9 12.9 8 14 8ZM17 24.5H19" />}
+      </g>
+    </svg>
   );
 }
 
-function HubHeader({
-  isHuddleLive,
-  onToggleHuddle,
-}: {
-  isHuddleLive: boolean;
-  onToggleHuddle: () => void;
-}) {
+/** Presence reads by shape as well as colour: filled, half, hollow, crossed. */
+function PresenceDot({state}: {state: 'here' | 'busy' | 'away' | 'out'}) {
+  const ink = {here: 'var(--color-success)', busy: 'var(--color-warning)', away: 'var(--color-text-secondary)', out: 'var(--color-text-secondary)'}[state];
   return (
-    <LayoutHeader hasDivider>
-      <div style={styles.headerRow}>
-        <span style={styles.teamMark} aria-hidden>
-          <Icon icon={CompassIcon} size="md" color="inherit" />
-        </span>
-        <VStack gap={0}>
-          <HStack gap={2} vAlign="center">
-            <Heading level={2}>{TEAM.name}</Heading>
-            <span
-              style={styles.countdownChip}
-              title={`Launch target ${TEAM.launchDate}, 2026`}>
-              <Icon icon={RocketIcon} size="xsm" color="inherit" />
-              {TEAM.countdown}
-            </span>
-          </HStack>
-          <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-            {TEAM.org} · {TEAM.memberCount} members · {TEAM.workstreams}{' '}
-            workstreams
-          </Text>
-        </VStack>
-        <StackItem size="fill" />
-        <HStack gap={3} vAlign="center">
-          <VStack gap={0} hAlign="end">
-            <PresenceFacepile />
-            <Text
-              type="supporting"
-              size="xsm"
-              color="secondary"
-              hasTabularNumbers>
-              {TEAM.onlineSummary}
-            </Text>
-          </VStack>
-          <Button
-            label={isHuddleLive ? 'Leave huddle' : 'Start huddle'}
-            size="sm"
-            variant={isHuddleLive ? 'secondary' : 'primary'}
-            icon={<Icon icon={HeadphonesIcon} size="sm" />}
-            onClick={onToggleHuddle}
-          />
-        </HStack>
-      </div>
-    </LayoutHeader>
+    <svg viewBox="0 0 14 14" aria-hidden="true" {...stylex.props(s.presenceDot)}>
+      <circle cx="7" cy="7" r="7" fill="var(--color-background-surface)" />
+      <circle cx="7" cy="7" r="3.8" fill={state === 'here' ? ink : 'none'} stroke={ink} strokeWidth="2" />
+      {state === 'busy' && <path d="M7 2.4A4.6 4.6 0 0 1 7 11.6Z" fill={ink} />}
+      {state === 'out' && <path d="M4.4 9.6L9.6 4.4" stroke={ink} strokeWidth="2" />}
+    </svg>
   );
 }
 
-function MeetingRow({
-  meeting,
-  isCompact,
-  onJoin,
-}: {
-  meeting: Meeting;
-  isCompact: boolean;
-  onJoin: (title: string) => void;
-}) {
-  const isLive = meeting.status === 'live';
-  return (
-    <div
-      style={{
-        ...styles.meetingRow,
-        ...(isLive ? styles.meetingRowLive : undefined),
-      }}>
-      <span style={styles.meetingTime}>{meeting.time}</span>
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <HStack gap={2} vAlign="center">
-            {isLive ? <span style={styles.liveDot} aria-hidden /> : null}
-            <Text type="body" size="sm" weight="bold" maxLines={1}>
-              {meeting.title}
-            </Text>
-            {isLive ? <Badge label="Live now" variant="success" /> : null}
-          </HStack>
-          <Text type="supporting" size="xsm" color="secondary" maxLines={2}>
-            {meeting.note}
-          </Text>
-        </VStack>
-      </StackItem>
-      {isCompact ? null : (
-        <AvatarGroup
-          size="sm"
-          aria-label={`${meeting.attendees.length} attending`}>
-          {meeting.attendees.slice(0, 2).map(person => (
-            <Avatar key={person} name={person} />
-          ))}
-          {meeting.attendees.length > 2 ? (
-            <AvatarGroupOverflow count={meeting.attendees.length - 2} />
-          ) : null}
-        </AvatarGroup>
-      )}
-      <Button
-        label={isLive ? 'Join now' : 'Join'}
-        size="sm"
-        variant={isLive ? 'primary' : 'secondary'}
-        icon={<Icon icon={VideoIcon} size="sm" />}
-        onClick={() => onJoin(meeting.title)}
-      />
-    </div>
-  );
-}
+const WAITLIST: Array<[plan: string, waiting: number, picked: number]> = [['Solo', 620, 200], ['Team', 340, 200], ['Company', 140, 100]];
 
-function TodayStrip({
-  isCompact,
-  onJoin,
-}: {
-  isCompact: boolean;
-  onJoin: (title: string) => void;
-}) {
-  return (
-    <VStack gap={2}>
-      <SectionHeader icon={VideoIcon} title="Today" meta="3 meetings" />
-      {MEETINGS_TODAY.map(meeting => (
-        <MeetingRow
-          key={meeting.id}
-          meeting={meeting}
-          isCompact={isCompact}
-          onJoin={onJoin}
-        />
-      ))}
-      <div style={styles.tomorrowRow}>
-        <span style={styles.rowLead} aria-hidden>
-          <Icon icon={CheckIcon} size="xsm" color="secondary" />
-        </span>
-        <StackItem size="fill">
-          <Text type="supporting" size="xsm" color="secondary">
-            Tomorrow · {TOMORROW_MEETING.title} · {TOMORROW_MEETING.time} ·{' '}
-            {TOMORROW_MEETING.organizer} — {TOMORROW_MEETING.prep}
-          </Text>
-        </StackItem>
-      </div>
-      <div style={styles.whosOutRow}>
-        <span style={styles.rowLead} aria-hidden>
-          <Icon icon={PlaneIcon} size="xsm" color="inherit" />
-        </span>
-        <span style={styles.rowLead}>
-          <Avatar name={WHOS_OUT.name} size="xsm" />
-        </span>
-        <StackItem size="fill">
-          <Text type="supporting" size="xsm" color="secondary">
-            Out today: {WHOS_OUT.name} · {WHOS_OUT.line} · {WHOS_OUT.coverage}
-          </Text>
-        </StackItem>
-      </div>
-    </VStack>
-  );
-}
-
-function DocTile({doc, onOpen}: {doc: PinnedDoc; onOpen: (t: string) => void}) {
-  return (
-    <button
-      type="button"
-      style={styles.docTile}
-      onClick={() => onOpen(doc.title)}>
-      <span style={{...styles.docGlyph, color: doc.tint}} aria-hidden>
-        <Icon icon={doc.icon} size="sm" color="inherit" />
-      </span>
-      <Text type="body" size="sm" weight="bold" maxLines={2}>
-        {doc.title}
-      </Text>
-      <Text type="supporting" size="xsm" color="secondary" maxLines={2}>
-        {doc.edited} · {doc.editor}
-      </Text>
-      <div style={styles.docViewersRow}>
-        {doc.viewers.map(viewer => (
-          <span
-            key={viewer}
-            style={styles.docViewerDot}
-            role="img"
-            aria-label={`${viewer} is in this doc now`}
-            title={viewer}
-          />
+function Exhibit({kind}: {kind: 'load' | 'cohort' | 'label'}) {
+  const text = 'var(--color-text-primary)';
+  const quiet = 'var(--color-text-secondary)';
+  if (kind === 'load') {
+    return (
+      <svg viewBox="0 0 440 124" role="img" aria-label="Page load fell from 380 to 310 milliseconds" {...stylex.props(s.exhibit)}>
+        <g fontSize="17" fill={quiet}>
+          <text x="24" y="47">Jul 8</text>
+          <text x="24" y="91">Jul 15</text>
+        </g>
+        <rect x="88" y="28" width="246" height="28" rx="6" fill="var(--hub-ink)" opacity="0.3" />
+        <rect x="88" y="72" width="201" height="28" rx="6" fill="var(--hub-ink)" />
+        <g fontSize="17" fontWeight="600" fill={text}>
+          <text x="346" y="47">380 ms</text>
+          <text x="301" y="91">310 ms</text>
+        </g>
+      </svg>
+    );
+  }
+  if (kind === 'cohort') {
+    return (
+      <svg viewBox="0 0 440 148" role="img" aria-label="People picked per plan" {...stylex.props(s.exhibit)}>
+        {WAITLIST.map(([plan, waiting, picked], i) => (
+          <g key={plan} fontSize="17">
+            <text x="24" y={43 + i * 38} fill={text}>{plan}</text>
+            <rect x="110" y={27 + i * 38} width={waiting * 0.32} height="22" rx="5" fill="var(--hub-ink)" opacity="0.25" />
+            <rect x="110" y={27 + i * 38} width={picked * 0.32} height="22" rx="5" fill="var(--hub-ink)" />
+            <text x={122 + waiting * 0.32} y={43 + i * 38} fill={quiet}>
+              {picked} of {waiting}
+            </text>
+          </g>
         ))}
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          {doc.viewers.length === 0
-            ? 'No one in doc'
-            : `${doc.viewers.length} in doc now`}
-        </Text>
-      </div>
-    </button>
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 440 124" role="img" aria-label="The code field, now with a visible label" {...stylex.props(s.exhibit)}>
+      <text x="24" y="38" fontSize="17" fontWeight="600" fill={text}>Code from your email</text>
+      {[4, 0, 7, 1].map((digit, i) => (
+        <g key={i}>
+          <rect x={24 + i * 52} y="52" width="44" height="50" rx="9" fill="var(--color-background-surface)" stroke="var(--color-border-emphasized)" />
+          <text x={46 + i * 52} y="85" fontSize="22" fontWeight="600" textAnchor="middle" fill={text}>{digit}</text>
+        </g>
+      ))}
+      {[4, 5].map(i => (
+        <rect key={i} x={24 + i * 52} y="52" width="44" height="50" rx="9" fill="var(--color-background-surface)" stroke={i === 4 ? 'var(--hub-ink)' : 'var(--color-border-emphasized)'} strokeWidth={i === 4 ? 2.5 : 1} />
+      ))}
+      <path d="M254 66V88" stroke="var(--hub-ink)" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
   );
 }
 
-function PinnedDocsRail({
-  isCompact,
-  isNarrowest,
-  onOpen,
-}: {
-  isCompact: boolean;
-  isNarrowest: boolean;
-  onOpen: (title: string) => void;
-}) {
-  return (
-    <VStack gap={2}>
-      <SectionHeader
-        icon={PinIcon}
-        title="Pinned docs"
-        meta="4 pinned"
-        action={
-          <Button label="View all docs" size="sm" variant="ghost" />
-        }
-      />
-      <div
-        style={{
-          ...styles.docsGrid,
-          ...(isCompact ? styles.docsGridCompact : undefined),
-          ...(isNarrowest ? styles.docsGridNarrow : undefined),
-        }}>
-        {PINNED_DOCS.map(doc => (
-          <DocTile key={doc.id} doc={doc} onOpen={onOpen} />
-        ))}
-      </div>
-    </VStack>
-  );
-}
+// ============= SECTIONS =============
 
-function ActivityRow({item}: {item: ActivityItem}) {
-  const meta = ACTIVITY_KIND_META[item.kind];
+function Cover() {
+  const hereX = dayX(TODAY);
   return (
-    <div style={styles.activityRow}>
-      <span
-        style={{...styles.activityGlyph, color: meta.tint}}
-        role="img"
-        aria-label={meta.label}
-        title={meta.label}>
-        <Icon icon={meta.icon} size="xsm" color="inherit" />
-      </span>
-      <Avatar name={item.actor} size="sm" />
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <HStack gap={2} vAlign="center">
-            <Text type="body" size="sm" maxLines={1}>
-              <strong>{item.actor}</strong> {item.headline}
-            </Text>
-            {item.chip !== undefined ? (
-              <span style={styles.noShrink}>
-                <Token label={item.chip} size="sm" color="green" />
+    <header {...stylex.props(s.cover)}>
+      <RidgeScene />
+      <div {...stylex.props(s.coverText)}>
+        <h1 {...stylex.props(s.coverTitle)}>Atlas</h1>
+        <span {...stylex.props(s.coverSub)}>{LAUNCH - TODAY} days to launch</span>
+      </div>
+      {STOPS.map(stop => {
+        const x = dayX(stop.day);
+        const isDone = stop.day <= TODAY;
+        const isLast = stop.day === LAUNCH;
+        const left = `${x / 10}%`;
+        const y = settle(ridgeY(x)) / 2.4;
+        return (
+          <div key={stop.label}>
+            <span {...stylex.props(s.stop, isDone && s.stopDone, s.spot(left, `${y}%`))} />
+            {!isDone && (
+              <span {...stylex.props(s.stopLabel, isLast && s.stopLast, s.spot(left, `calc(${y}% - 16px)`))}>
+                {stop.label}
+                <span {...stylex.props(s.stopDate)}>{stop.date}</span>
               </span>
-            ) : null}
-          </HStack>
-          <Text type="supporting" size="xsm" color="secondary" maxLines={2}>
-            {item.detail}
-          </Text>
-          {item.link !== undefined ? (
-            <HStack gap={1} vAlign="center">
-              <Text type="supporting" size="xsm" color="accent">
-                {item.link}
-              </Text>
-              <Icon icon={ArrowUpRightIcon} size="xsm" color="accent" />
-            </HStack>
-          ) : null}
-        </VStack>
-      </StackItem>
-      <span style={styles.activityTime}>{item.time}</span>
-    </div>
-  );
-}
-
-function ActivityFeed() {
-  return (
-    <VStack gap={1}>
-      <SectionHeader
-        icon={PencilLineIcon}
-        title="Recent activity"
-        meta="7 events since Thu Jul 9"
-        action={<Button label="View all activity" size="sm" variant="ghost" />}
-      />
-      {ACTIVITY.map(group => (
-        <VStack key={group.id} gap={0}>
-          <div style={styles.activityGroupLabel}>
-            <Text type="supporting" size="xsm" color="secondary" weight="bold">
-              {group.label}
-            </Text>
+            )}
           </div>
-          {group.items.map(item => (
-            <ActivityRow key={item.id} item={item} />
-          ))}
-        </VStack>
-      ))}
-    </VStack>
-  );
-}
-
-function QuickActionsBar({onAction}: {onAction: (label: string) => void}) {
-  return (
-    <div style={styles.quickBar}>
-      <Text type="supporting" size="sm" color="secondary">
-        Wednesday, July 15
-      </Text>
-      <StackItem size="fill" />
-      {QUICK_ACTIONS.map(action => (
-        <Button
-          key={action.id}
-          label={action.label}
-          size="sm"
-          variant="secondary"
-          icon={<Icon icon={action.icon} size="sm" />}
-          onClick={() => onAction(action.label)}
-        />
-      ))}
-    </div>
-  );
-}
-
-function ChannelRow({channel}: {channel: ChannelDigest}) {
-  return (
-    <div style={styles.channelRow}>
-      <span style={styles.channelHash} aria-hidden>
-        <Icon icon={HashIcon} size="xsm" color="inherit" />
-      </span>
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="body" size="sm" weight="bold" maxLines={1}>
-                {channel.name}
-              </Text>
-            </StackItem>
-            {channel.hasMention ? (
-              <span
-                style={styles.mentionMark}
-                role="img"
-                aria-label="You were mentioned"
-                title="You were mentioned">
-                <Icon icon={AtSignIcon} size="xsm" color="inherit" />
-              </span>
-            ) : null}
-            <Badge label={`${channel.unread}`} variant="info" />
-          </HStack>
-          <Text type="supporting" size="xsm" color="secondary" maxLines={2}>
-            <strong>{channel.author}</strong> · {channel.time} —{' '}
-            {channel.preview}
-          </Text>
-        </VStack>
-      </StackItem>
-    </div>
-  );
-}
-
-function ChannelDigestSection() {
-  return (
-    <VStack gap={1}>
-      <SectionHeader
-        icon={HashIcon}
-        title="Channels"
-        meta={`${CHANNEL_UNREAD_TOTAL} unread`}
-      />
-      {CHANNELS.map(channel => (
-        <ChannelRow key={channel.id} channel={channel} />
-      ))}
-      <Button label="Open all channels" size="sm" variant="ghost" />
-    </VStack>
-  );
-}
-
-function GoalBarRow({goal}: {goal: GoalBar}) {
-  return (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center">
-        <Avatar name={goal.owner} size="xsm" />
-        <StackItem size="fill">
-          <Text type="body" size="sm" maxLines={2}>
-            {goal.title}
-          </Text>
-        </StackItem>
-        <span style={styles.noShrink}>
-          <Token
-            label={goal.confidence}
-            size="sm"
-            color={goal.variant === 'success' ? 'green' : 'yellow'}
-          />
+        );
+      })}
+      <span title="Today, July 15" {...stylex.props(s.here, s.spot(`${hereX / 10}%`, `${settle(ridgeY(hereX)) / 2.4}%`))}>
+        <span {...stylex.props(s.herePin)}>
+          <Face id={ME} size={32} />
         </span>
-      </HStack>
-      <HStack gap={2} vAlign="center">
-        <div style={styles.progressTrack}>
-          <ProgressBar
-            value={goal.progress}
-            max={100}
-            label={`${goal.title} — ${goal.progress}%`}
-            isLabelHidden
-            variant={goal.variant}
-          />
-        </div>
-        <div style={styles.progressPct}>
-          <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-            {goal.progress}%
-          </Text>
-        </div>
-      </HStack>
-      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-        {goal.metric}
-      </Text>
-    </VStack>
+      </span>
+    </header>
   );
 }
 
-function GoalsSnapshotSection() {
-  return (
-    <VStack gap={2}>
-      <SectionHeader icon={TargetIcon} title="Goals" meta="Q3 snapshot" />
-      <div style={styles.goalsCard}>
-        <VStack gap={0}>
-          <Text type="body" size="sm" weight="bold">
-            {GOALS.objective}
-          </Text>
-          <Text type="supporting" size="xsm" color="secondary">
-            2 of 3 key results shown · {GOALS.updated}
-          </Text>
-        </VStack>
-        {GOALS.bars.map(goal => (
-          <GoalBarRow key={goal.id} goal={goal} />
-        ))}
-        <Divider />
-        <Button
-          label="Open OKR tree"
-          size="sm"
-          variant="ghost"
-          icon={<Icon icon={ArrowUpRightIcon} size="sm" />}
-        />
-      </div>
-    </VStack>
-  );
-}
+function Pulse() {
+  const [metricId, setMetricId] = useState<MetricId>('checklist');
+  const [day, setDay] = useState<number | null>(null);
+  const metric = METRICS[metricId];
+  const count = metric.values.length;
+  const shown = day ?? count - 1;
+  const xOf = (i: number) => (i / (count - 1)) * 100;
+  const yOf = (value: number) => 152 - (value / metric.top) * 140;
+  const line = metric.values.map((value, i) => `${i === 0 ? 'M' : 'L'}${xOf(i) * 10} ${yOf(value).toFixed(1)}`).join(' ');
+  const readoutX = Math.min(92, Math.max(8, xOf(shown)));
 
-// ===== MAIN =====
-
-export default function TeamHubHomeTemplate() {
-  const isPanelDropped = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
-  const isNarrowest = useMediaQuery('(max-width: 560px)');
-
-  const [isHuddleLive, setIsHuddleLive] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
-
-  const toggleHuddle = () => {
-    setIsHuddleLive(prev => {
-      setAnnouncement(
-        prev
-          ? 'You left the huddle.'
-          : 'Huddle started in Atlas Q3 — teammates can hop in from the hub header.',
-      );
-      return !prev;
-    });
+  const onMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientX - box.left) / box.width;
+    setDay(Math.min(count - 1, Math.max(0, Math.round(ratio * (count - 1)))));
   };
 
-  const joinMeeting = (title: string) =>
-    setAnnouncement(`Joining ${title}…`);
-  const openDoc = (title: string) => setAnnouncement(`Opening ${title}…`);
-  const runQuickAction = (label: string) =>
-    setAnnouncement(`${label} — opening…`);
-
-  const digestAndGoals = (
-    <>
-      <ChannelDigestSection />
-      <Divider />
-      <GoalsSnapshotSection />
-    </>
+  return (
+    <section {...stylex.props(s.section)}>
+      <div role="group" aria-label="Team pulse" {...stylex.props(s.tabs)}>
+        {METRIC_IDS.map(id => {
+          const item = METRICS[id];
+          const now = item.values[item.values.length - 1];
+          const change = now - item.values[WEEK_AGO];
+          return (
+            <button key={id} type="button" aria-pressed={id === metricId} onClick={() => setMetricId(id)} {...stylex.props(s.tab, id === metricId && s.tabOn)}>
+              <span>{item.label}</span>
+              <span {...stylex.props(s.big)}>
+                {now} <span {...stylex.props(s.unit)}>{item.unit}</span>
+              </span>
+              <span {...stylex.props(s.delta)}>
+                {Math.abs(change)} {item.words[change < 0 ? 1 : 0]} this week
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div onPointerMove={onMove} onPointerLeave={() => setDay(null)} {...stylex.props(s.chart)}>
+        <svg viewBox="0 0 1000 152" preserveAspectRatio="none" role="img" aria-label={`${metric.label}, June 22 to July 15`} {...stylex.props(s.plot)}>
+          {[12, 82, 152].map(y => (
+            <path key={y} d={`M0 ${y}H1000`} stroke="var(--color-border)" vectorEffect="non-scaling-stroke" />
+          ))}
+          <path d={`${line} V152 H0Z`} fill="var(--hub-ink)" opacity="0.12" />
+          <path d={line} fill="none" stroke="var(--hub-ink)" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          {day !== null && <path d={`M${xOf(day) * 10} 0V152`} stroke="var(--color-border-emphasized)" vectorEffect="non-scaling-stroke" />}
+        </svg>
+        <span {...stylex.props(s.dot, s.spot(`${xOf(shown)}%`, `${yOf(metric.values[shown])}px`))} />
+        {day !== null && (
+          <span {...stylex.props(s.readout, s.spot(`${readoutX}%`, `${Math.max(40, yOf(metric.values[day]))}px`))}>
+            {DAYS[day]}: {metric.values[day]} {metric.unit}
+          </span>
+        )}
+        <div aria-hidden="true" {...stylex.props(s.axis)}>
+          {[0, 6, 12, 17].map(i => (
+            <span key={i} {...stylex.props(s.tick, i === 0 && s.tickFirst, i === 17 && s.tickLast, s.spot(`${xOf(i)}%`, '0'))}>
+              {i === 17 ? 'Today' : DAYS[i]}
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
   );
+}
+
+function PinnedProjects() {
+  const [pinned, setPinned] = useState<ProjectId[]>(['launch', 'queue', 'pricing', 'audit']);
+  const [openId, setOpenId] = useState<ProjectId | null>('queue');
+  const loose = PROJECT_IDS.filter(id => !pinned.includes(id));
+  return (
+    <section {...stylex.props(s.section)}>
+      <div {...stylex.props(s.sectionHead)}>
+        <Heading level={2}>Pinned projects</Heading>
+        <span {...stylex.props(s.spacer)} />
+        {loose.length > 0 && (
+          <DropdownMenu
+            button={{label: 'Pin a project', variant: 'ghost', size: 'sm', icon: <Icon icon={PinIcon} size="sm" />}}
+            hasChevron={false}
+            alignment="end"
+            items={loose.map(id => ({label: PROJECTS[id].name, onClick: () => setPinned(list => [...list, id])}))}
+          />
+        )}
+      </div>
+      {pinned.length === 0 && <EmptyState isCompact title="No pinned projects" description="Pin the ones you check every day." />}
+      {pinned.map(id => {
+        const project = PROJECTS[id];
+        const isOpen = openId === id;
+        return (
+          <div key={id} {...stylex.props(s.project)}>
+            <button type="button" aria-expanded={isOpen} onClick={() => setOpenId(isOpen ? null : id)} {...stylex.props(s.projectRow)}>
+              <ProjectGlyph glyph={project.glyph} ink={project.ink} />
+              <span {...stylex.props(s.projectName)}>
+                <span {...stylex.props(s.strong, s.clip)}>{project.name}</span>
+                {project.isAtRisk && <span {...stylex.props(s.risk)}>At risk</span>}
+              </span>
+              <Face id={project.lead} size={24} />
+              <span {...stylex.props(s.wide)}>
+                <span {...stylex.props(s.bar)}>
+                  <span {...stylex.props(s.barFill(project.done / project.total, project.ink))} />
+                </span>
+                <span {...stylex.props(s.tally)}>
+                  {project.done}/{project.total}
+                </span>
+              </span>
+              <span {...stylex.props(s.wide, s.quiet)}>{project.due}</span>
+              <span {...stylex.props(s.chevron, isOpen && s.chevronOpen)}>
+                <Icon icon={ChevronRightIcon} size="sm" color="inherit" />
+              </span>
+            </button>
+            {isOpen && (
+              <div {...stylex.props(s.projectOpen)}>
+                <p {...stylex.props(s.note)}>{project.note}</p>
+                <div {...stylex.props(s.row)}>
+                  <span {...stylex.props(s.quiet)}>
+                    {who(project.noteBy)}, {project.noteAt}. Due {project.due}.
+                  </span>
+                  <Button label="Unpin" size="sm" variant="ghost" icon={<Icon icon={PinOffIcon} size="sm" />} onClick={() => setPinned(list => list.filter(item => item !== id))} />
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function Updates() {
+  const [updates, setUpdates] = useState(UPDATES);
+  const [mine, setMine] = useState<string[]>(['u1:cheer']);
+  const [filter, setFilter] = useState('all');
+  const [draft, setDraft] = useState('');
+  const [draftKind, setDraftKind] = useState<Kind>('note');
+  const visible = updates.filter(update => filter === 'all' || update.kind === filter);
+  const isWriting = draft.trim() !== '';
+
+  const post = () => {
+    setUpdates(list => [{id: `mine-${list.length}`, by: ME, at: 'Just now', kind: draftKind, text: draft.trim(), reactions: {}}, ...list]);
+    setDraft('');
+    setDraftKind('note');
+    setFilter('all');
+  };
 
   return (
-    <div style={styles.root}>
+    <section {...stylex.props(s.section)}>
+      <div {...stylex.props(s.sectionHead)}>
+        <Heading level={2}>Updates</Heading>
+        <span {...stylex.props(s.spacer)} />
+        <SegmentedControl label="Show" size="sm" value={filter} onChange={setFilter}>
+          <SegmentedControlItem value="all" label="All" />
+          <SegmentedControlItem value="decision" label="Decisions" />
+          <SegmentedControlItem value="shipped" label="Shipped" />
+        </SegmentedControl>
+      </div>
+      <div {...stylex.props(s.composer)}>
+        <Face id={ME} size={32} />
+        <div>
+          <TextArea label="Share an update" isLabelHidden placeholder="Share an update" rows={isWriting ? 3 : 1} value={draft} onChange={setDraft} width="100%" />
+          {isWriting && (
+            <div {...stylex.props(s.composerFoot)}>
+              <SegmentedControl label="Kind of update" size="sm" value={draftKind} onChange={value => setDraftKind(value as Kind)}>
+                <SegmentedControlItem value="note" label="Note" />
+                <SegmentedControlItem value="decision" label="Decision" />
+                <SegmentedControlItem value="shipped" label="Shipped" />
+              </SegmentedControl>
+              <span {...stylex.props(s.spacer)} />
+              <Button label="Post" variant="primary" size="sm" onClick={post} />
+            </div>
+          )}
+        </div>
+      </div>
+      <div>
+        {visible.map(update => (
+          <article key={update.id} {...stylex.props(s.update)}>
+            <Face id={update.by} size={32} />
+            <div {...stylex.props(s.updateBody)}>
+              <span>
+                <span {...stylex.props(s.strong)}>{who(update.by)}</span>{' '}
+                <span {...stylex.props(s.quiet)}>
+                  {KIND_LABEL[update.kind]}, {update.at}
+                </span>
+              </span>
+              <p {...stylex.props(s.note)}>{update.text}</p>
+              {update.exhibit && <Exhibit kind={update.exhibit} />}
+              <div {...stylex.props(s.row)}>
+                {REACTIONS.map(({id, label, icon}) => {
+                  const key = `${update.id}:${id}`;
+                  const isMine = mine.includes(key);
+                  const total = (update.reactions[id] ?? 0) + (isMine ? 1 : 0);
+                  return (
+                    <button key={id} type="button" aria-label={`${label}, ${total}`} aria-pressed={isMine} onClick={() => setMine(list => (isMine ? list.filter(item => item !== key) : [...list, key]))} {...stylex.props(s.react, isMine && s.reactOn)}>
+                      <Icon icon={icon} size="sm" color="inherit" />
+                      {total > 0 && total}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+type SidePart = 'today' | 'channels' | 'people';
+
+function Side({parts, call, onJoin, isStacked}: {parts: SidePart[]; call: string | null; onJoin: (name: string) => void; isStacked: boolean}) {
+  const [read, setRead] = useState<string[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const openChannel = (id: string) => {
+    setOpenId(openId === id ? null : id);
+    setRead(list => (list.includes(id) ? list : [...list, id]));
+  };
+  return (
+    <div {...stylex.props(s.side, isStacked && s.sideStacked)}>
+      {parts.includes('today') && <section>
+        <Heading level={2}>Wednesday, July 15</Heading>
+        {MEETINGS.map(meeting => (
+          <div key={meeting.id} {...stylex.props(s.meeting)}>
+            <span {...stylex.props(meeting.state === 'live' ? s.live : s.quiet)}>{meeting.time}</span>
+            <span {...stylex.props(s.projectName)}>
+              <span {...stylex.props(s.strong, s.clip)}>{meeting.title}</span>
+              <span {...stylex.props(s.quiet, s.clip)}>{meeting.with.map(who).join(', ')}</span>
+            </span>
+            {meeting.state === 'live' && <Button label={call === meeting.title ? 'Joined' : 'Join'} size="sm" variant="secondary" isDisabled={call === meeting.title} onClick={() => onJoin(meeting.title)} />}
+          </div>
+        ))}
+      </section>}
+      {parts.includes('channels') && <section>
+        <Heading level={2}>Channels</Heading>
+        <div style={{height: 8}} />
+        {CHANNELS.map(channel => {
+          const unread = read.includes(channel.id) ? 0 : channel.unread;
+          const isOpen = openId === channel.id;
+          return (
+            <div key={channel.id}>
+              <button type="button" aria-expanded={isOpen} onClick={() => openChannel(channel.id)} {...stylex.props(s.channel, unread > 0 && s.channelUnread)}>
+                <span {...stylex.props(s.clip)}># {channel.name}</span>
+                {unread > 0 && (
+                  <span aria-label={`${unread} unread`} {...stylex.props(s.count)}>
+                    {unread}
+                  </span>
+                )}
+              </button>
+              {isOpen && (
+                <div {...stylex.props(s.messages)}>
+                  {channel.messages.map(message => (
+                    <div key={message.text} {...stylex.props(s.message)}>
+                      <Face id={message.by} size={24} />
+                      <span>
+                        <span {...stylex.props(s.strong)}>{who(message.by)}</span> {message.text}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>}
+      {parts.includes('people') && <section>
+        <Heading level={2}>People</Heading>
+        <div style={{height: 4}} />
+        {(Object.keys(PRESENCE) as PersonId[]).map(id => (
+          <div key={id} {...stylex.props(s.person)}>
+            <span {...stylex.props(s.presence)}>
+              <span {...stylex.props(PRESENCE[id].state === 'out' && s.faded)}>
+                <Face id={id} size={32} />
+              </span>
+              <PresenceDot state={PRESENCE[id].state} />
+            </span>
+            <span {...stylex.props(s.projectName)}>
+              <span {...stylex.props(s.clip)}>{id === ME ? 'You' : PEOPLE[id].name}</span>
+              <span {...stylex.props(s.quiet, s.clip, s.tabular)}>{PRESENCE[id].line}</span>
+            </span>
+          </div>
+        ))}
+      </section>}
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+export default function TeamHubHome() {
+  const isStacked = useMediaQuery('(max-width: 1179px)');
+  const isPhone = useMediaQuery('(max-width: 639px)');
+  const [call, setCall] = useState<string | null>(null);
+  const [isMuted, setIsMuted] = useState(true);
+  const meeting = MEETINGS.find(item => item.title === call);
+  const others: PersonId[] = meeting ? meeting.with.filter(id => id !== ME) : [];
+  const side = (parts: SidePart[]) => <Side parts={parts} call={call} onJoin={setCall} isStacked={isStacked} />;
+
+  return (
+    <div style={VARS} {...stylex.props(s.root)}>
       <Layout
         height="fill"
         header={
-          <HubHeader
-            isHuddleLive={isHuddleLive}
-            onToggleHuddle={toggleHuddle}
-          />
+          <LayoutHeader hasDivider height={56} padding={0} style={{paddingInline: isPhone ? 16 : 20}}>
+            <div {...stylex.props(s.header)}>
+              <KestrelMark />
+              <span {...stylex.props(s.brand)}>Kestrel Labs</span>
+              <span {...stylex.props(s.spacer)} />
+              {!isPhone && (
+                <AvatarGroup size={24} aria-label="Here now">
+                  {TEAM.filter(id => PRESENCE[id].state === 'here').map(id => (
+                    <Face key={id} id={id} size={24} />
+                  ))}
+                </AvatarGroup>
+              )}
+              <Button label="Start huddle" variant="primary" isDisabled={call !== null} icon={<Icon icon={HeadphonesIcon} size="sm" color="inherit" />} onClick={() => setCall('Atlas huddle')} />
+            </div>
+          </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
-              </div>
-              <div style={styles.contentScroll}>
-                <div style={styles.mainColumn}>
-                  <VStack gap={5}>
-                    <QuickActionsBar onAction={runQuickAction} />
-                    <TodayStrip isCompact={isNarrowest} onJoin={joinMeeting} />
-                    <PinnedDocsRail
-                      isCompact={isCompact}
-                      isNarrowest={isNarrowest}
-                      onOpen={openDoc}
-                    />
-                    <ActivityFeed />
-                    {isPanelDropped ? (
-                      <>
-                        <Divider />
-                        <div
-                          style={{
-                            ...styles.twoUpGrid,
-                            ...(isCompact
-                              ? styles.twoUpGridNarrow
-                              : undefined),
-                          }}>
-                          <ChannelDigestSection />
-                          <GoalsSnapshotSection />
-                        </div>
-                      </>
-                    ) : null}
-                  </VStack>
-                </div>
-              </div>
+          <LayoutContent padding={0} role="main">
+            <Cover />
+            <div {...stylex.props(s.body)}>
+              {isStacked && side(['today'])}
+              <Pulse />
+              <PinnedProjects />
+              <Updates />
+              {isStacked && side(['channels', 'people'])}
             </div>
           </LayoutContent>
         }
         end={
-          isPanelDropped ? undefined : (
-            <LayoutPanel
-              width={340}
-              padding={0}
-              hasDivider
-              label="Channels and goals">
-              <div style={styles.panelFill}>
-                <div style={styles.panelScroll}>
-                  <VStack gap={4}>{digestAndGoals}</VStack>
-                </div>
-              </div>
+          isStacked ? undefined : (
+            <LayoutPanel hasDivider width={340} padding={0} role="complementary" label="Today">
+              {side(['today', 'channels', 'people'])}
             </LayoutPanel>
           )
         }
       />
+      {call !== null && (
+        <div role="region" aria-label="Call" {...stylex.props(s.call)}>
+          <span {...stylex.props(s.strong, s.clip)}>{call}</span>
+          <AvatarGroup size={24} aria-label="In the call">
+            {[...others, ME].map(id => (
+              <Face key={id} id={id} size={24} />
+            ))}
+          </AvatarGroup>
+          <IconButton label={isMuted ? 'Turn microphone on' : 'Mute'} variant="ghost" icon={<Icon icon={isMuted ? MicOffIcon : MicIcon} size="sm" />} onClick={() => setIsMuted(!isMuted)} />
+          <Button label="Leave" variant="destructive" size="sm" onClick={() => setCall(null)} />
+        </div>
+      )}
     </div>
   );
 }

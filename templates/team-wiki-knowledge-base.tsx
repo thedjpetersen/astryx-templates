@@ -3,1254 +3,849 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the fixed Kestrel Labs wiki tree
- *   (spaces > sections > pages with emojis), one static runbook article
- *   ("Atlas Q3 Launch Runbook") with fixed ISO timestamps in July 2026,
- *   pinned presence (2 viewers, 1 editor), and reconciling backlink /
- *   page-count fixtures. No clocks, no randomness, no network media.
- * @output Team Wiki & Knowledge Base — the Kestrel Labs internal wiki
- *   opened on the Atlas Q3 space. A left page tree (spaces > sections >
- *   emoji pages, current page highlighted, per-space quick-add and a
- *   pinned New-page affordance); a main article column rendering the
- *   "Atlas Q3 Launch Runbook" as static styled wiki content (section
- *   headings, an info callout, a roles-and-escalation table, a rollback
- *   CodeBlock), topped by editing-presence avatars (two viewers plus
- *   Marcus editing with a colored caret note) and a page metadata bar
- *   (owner, last verified, "Verified 12d ago" freshness badge); below the
- *   article, a stale sibling-page teaser carrying a warning Banner and a
- *   "Linked from" backlinks section; and a right "On this page" mini-TOC
- *   whose active entry tracks the article scroll position (scroll-spy).
- * @position Page template; emitted by `astryx template team-wiki-knowledge-base`
+ * Fieldbook: a team wiki where every page says when someone last checked it.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (brand, search, New page) | rail 280 (per-space TreeLists +
- *   pinned New-page footer) | content (article scroller, 820px-max
- *   centered column) | end panel 232 (mini-TOC, sticky against the
- *   article scroll).
- * Container policy: app-shell archetype — frame rows and panels only; no
- *   Cards. The callout, roles table, stale teaser, and backlink rows are
- *   styled divs inside the article column; the mini-TOC is a LayoutPanel.
- * Color policy: token-pure everywhere; the only literals are the
- *   repo-standard `light-dark()` fallback pairs on the data-viz
- *   categorical tokens used for the editing caret / editor ring (orange,
- *   per-member presence color) and the space dots in the rail (the demo
- *   does not inject `--color-data-categorical-*`). The single accent is
- *   `--color-accent` (active TOC entry, callout rule, backlink hover).
+ * Frame: 56px header | 288px page tree | article | 236px contents.
+ *
+ * A check lasts 90 days. The dial beside each title runs down over those days,
+ * the tree marks pages that ran out, and a section that changed after the last
+ * check says so in place. Links between pages are read from the text, so
+ * "Linked from" is always the real list.
+ *
+ * Interaction contract:
+ *   tree, links          open a page; search filters titles and text
+ *   Still right          records your check and refills the dial
+ *   Looks right          clears one changed section
+ *   Edit                 paragraphs become fields; saving marks that section
+ *   steps                tick them off as the day goes
+ *   contents             follows your scroll, and jumps
+ *   New page             adds a page to the section you are in
  *
  * Responsive contract:
- * - > 1240px: full three-region frame (rail 280 | article | TOC 232).
- * - <= 1240px: the mini-TOC panel is dropped; the article keeps its
- *   in-body section headings as the only navigation.
- * - <= 900px: the page-tree rail is dropped; the breadcrumb keeps the
- *   space > section > page trail and the header row wraps instead of
- *   clipping the search box or the New page button.
- * - The rail tree, the article, and the TOC each scroll independently
- *   (`minHeight: 0` down every flex chain); the metadata bar and
- *   toolbars are pinned by the article column's normal flow.
+ *   >=1240px  tree | article | contents
+ *   >=860px   tree | article, contents in the header menu
+ *   <860px    article only, tree in a drawer
+ *
+ * Fixture policy: fixed to Wednesday, July 15, 2026. No clock, no network.
  */
 
-import {useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  ArchiveIcon,
-  BookOpenIcon,
-  CalendarIcon,
-  EyeIcon,
-  FileTextIcon,
-  FolderInputIcon,
-  HashIcon,
-  HistoryIcon,
-  InfoIcon,
-  LinkIcon,
-  PencilLineIcon,
-  PlusIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-  SquareIcon,
-  VoteIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Banner} from '@astryxdesign/core/Banner';
-import {BreadcrumbItem, Breadcrumbs} from '@astryxdesign/core/Breadcrumbs';
+import {Avatar, type AvatarSize} from '@astryxdesign/core/Avatar';
 import {Button} from '@astryxdesign/core/Button';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {CodeBlock} from '@astryxdesign/core/CodeBlock';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Heading} from '@astryxdesign/core/Text';
+import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {TreeList} from '@astryxdesign/core/TreeList';
-import type {TreeListItemData} from '@astryxdesign/core/TreeList';
+import {TreeList, type TreeListItemData} from '@astryxdesign/core/TreeList';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {
+  BellRingIcon,
+  CheckIcon,
+  FileTextIcon,
+  FlaskConicalIcon,
+  FootprintsIcon,
+  GitPullRequestIcon,
+  KeyRoundIcon,
+  ListIcon,
+  MegaphoneIcon,
+  MenuIcon,
+  PenLineIcon,
+  PencilIcon,
+  PlusIcon,
+  PowerIcon,
+  RocketIcon,
+  SearchIcon,
+  ShipIcon,
+} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= PEOPLE =============
 
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair. EDITOR_COLOR is
-// Marcus Webb's per-member presence color (matches the orange he carries
-// on other Team Workspace surfaces).
-const EDITOR_COLOR =
-  'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))';
-const SPACE_DOT_COLOR: Record<string, string> = {
-  atlas: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  eng: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  handbook: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-};
+type PersonId = 'marcus' | 'priya' | 'sofia' | 'jonah' | 'dana' | 'tom' | 'elena' | 'grace';
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
-  // Rail ------------------------------------------------------------------
-  railFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  railScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-2)'},
-  railFooter: {flexShrink: 0, padding: 'var(--spacing-2)'},
-  spaceGap: {height: 'var(--spacing-3)'},
-  spaceHeader: {paddingInline: 'var(--spacing-1)'},
-  spaceDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  pageEmoji: {fontSize: 14, lineHeight: 1, flexShrink: 0},
-  countChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    padding: '0 6px',
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  staleDot: {
-    width: 7,
-    height: 7,
-    borderRadius: '50%',
-    flexShrink: 0,
-    backgroundColor: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  },
-  // Article scroller --------------------------------------------------------
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  // position:relative makes section offsetTop values relative to this
-  // scroller, which is what the scroll-spy math reads.
-  contentScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    position: 'relative',
-    padding: 'var(--spacing-4)',
-  },
-  articleColumn: {width: '100%', maxWidth: 820, marginInline: 'auto'},
-  topbar: {paddingBottom: 'var(--spacing-3)'},
-  titleEmoji: {fontSize: 30, lineHeight: 1, flexShrink: 0},
-  // Presence ----------------------------------------------------------------
-  editorRing: {
-    display: 'inline-flex',
-    borderRadius: '50%',
-    boxShadow: `0 0 0 2px ${EDITOR_COLOR}`,
-  },
-  editingChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '2px 8px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  caretGlyph: {color: EDITOR_COLOR, fontWeight: 700, lineHeight: 1},
-  // Metadata bar -------------------------------------------------------------
-  metaBar: {
-    borderBlock: 'var(--border-width) solid var(--color-border)',
-    paddingBlock: 'var(--spacing-2)',
-    marginBlock: 'var(--spacing-3)',
-  },
-  metaItem: {display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap'},
-  // Article body -------------------------------------------------------------
-  sectionBlock: {paddingTop: 'var(--spacing-5)'},
-  callout: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    borderInlineStart: '3px solid var(--color-accent)',
-  },
-  tableWrap: {
-    overflowX: 'auto',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-  },
-  table: {borderCollapse: 'collapse', width: '100%'},
-  th: {
-    textAlign: 'start',
-    padding: 'var(--spacing-2)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 12,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  td: {
-    padding: 'var(--spacing-2)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    fontSize: 13,
-    verticalAlign: 'middle',
-  },
-  tdLast: {borderBottom: 'none'},
-  timelineRow: {
-    display: 'grid',
-    gridTemplateColumns: '64px 1fr',
-    gap: 'var(--spacing-3)',
-    alignItems: 'baseline',
-  },
-  timeCell: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  // CodeBlock isWrapped uses word-break:break-all — soften it (footgun 13).
-  codeBlock: {wordBreak: 'normal', overflowWrap: 'anywhere', width: '100%'},
-  // Verification checklist — icon checkbox hugs its text (not the 64px
-  // timeline time column, which reads as a broken gap under a glyph).
-  checklistRow: {display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start'},
-  checkGlyph: {display: 'inline-flex', flexShrink: 0, marginTop: 2},
-  // Teaser + backlinks ---------------------------------------------------------
-  teaser: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
-  backlinkRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  backlinkGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Mini-TOC ------------------------------------------------------------------
-  tocFill: {height: '100%', minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-3)'},
-  tocItem: {
-    display: 'block',
-    width: '100%',
-    textAlign: 'start',
-    background: 'none',
-    border: 'none',
-    borderInlineStart: '2px solid var(--color-border)',
-    padding: '4px 0 4px var(--spacing-2)',
-    margin: 0,
-    font: 'inherit',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    cursor: 'pointer',
-  },
-  tocItemActive: {
-    borderInlineStart: '2px solid var(--color-accent)',
-    color: 'var(--color-accent)',
-    fontWeight: 600,
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — the shared Kestrel Labs world (140-person platform company), Atlas
-// Q3 program. Suite "now" anchor: Wednesday, July 15, 2026 — every relative
-// string ("Verified 12d ago", "94 days ago") is a fixed rendering of that
-// anchor, never computed from a clock. Signed-in user: Jonah Fields.
-// Reconciling counts: 3 people on this page = 2 viewers + 1 editor;
-// "Linked from 4 pages" = BACKLINKS.length; each section count chip renders
-// its pages array length; the TOC lists exactly the 6 article sections.
-// ---------------------------------------------------------------------------
-
-const CURRENT_USER = 'Jonah Fields';
-
-const PAGE = {
-  emoji: '📕',
-  title: 'Atlas Q3 Launch Runbook',
-  space: 'Atlas Q3',
-  section: 'Launch',
-  owner: 'Marcus Webb',
-  ownerRole: 'Platform lead',
-  // Jul 3 → Jul 15 anchor = 12 days; inside the 90-day verify window.
-  verifiedAt: '2026-07-03T10:00:00Z',
-  freshness: 'Verified 12d ago',
-  editedAt: '2026-07-15T09:42:00Z',
-  editedBy: 'Marcus Webb',
-  watchers: 12,
-};
-
-/** Presence — pinned fixture: two viewers plus one editor with a caret. */
-const VIEWERS = ['Jonah Fields', 'Ava Lindqvist'];
-const EDITOR = {name: 'Marcus Webb', sectionLabel: 'Rollback plan'};
-const PRESENCE_COUNT = VIEWERS.length + 1; // 3 on this page
-
-/** Stale sibling teaser — Apr 12 → Jul 15 anchor = 94 days (> 90-day window). */
-const STALE_SIBLING = {
-  emoji: '📣',
-  title: 'Status page & incident comms',
-  owner: 'Dana Whitfield',
-  verifiedAt: '2026-04-12T09:00:00Z',
-  staleNote: 'Last verified Apr 12, 2026 — 94 days ago (window is 90 days).',
-};
-
-// Page tree ------------------------------------------------------------------
-
-interface WikiPage {
-  id: string;
-  emoji: string;
-  title: string;
-  isStale?: boolean;
+interface Look {
+  skin: string;
+  hair: string;
+  shirt: string;
+  wall: string;
+  cut: 'short' | 'bun' | 'long' | 'curly';
+  hasGlasses?: boolean;
+  hasBeard?: boolean;
 }
 
-interface WikiSection {
-  id: string;
-  title: string;
-  pages: WikiPage[];
-  isExpanded?: boolean;
+/** A person drawn as an SVG data URI, so Astryx Avatar can show it at any size. */
+function portrait({skin, hair, shirt, wall, cut, hasGlasses, hasBeard}: Look): string {
+  const back = {
+    short: '',
+    curly: '',
+    bun: `<circle cx="204" cy="52" r="28" fill="${hair}"/>`,
+    long: `<path d="M124 160C112 80 150 46 202 46C258 46 290 84 277 166C282 222 292 262 280 300H122C110 260 124 212 124 160Z" fill="${hair}"/>`,
+  }[cut];
+  const front = {
+    short: `<path d="M134 150C122 82 156 50 206 52C254 54 280 86 266 150C262 124 254 112 242 104C214 98 178 100 156 106C144 116 138 130 134 150Z" fill="${hair}"/>`,
+    bun: `<path d="M135 146C128 84 158 56 202 56C248 56 274 86 265 146C258 116 236 92 202 90C166 92 142 116 135 146Z" fill="${hair}"/>`,
+    long: `<path d="M133 168C126 98 156 62 186 62C184 96 160 118 133 168ZM182 60C236 52 272 92 267 170C258 132 222 116 182 60Z" fill="${hair}"/>`,
+    curly: `<g fill="${hair}"><circle cx="148" cy="112" r="24"/><circle cx="160" cy="82" r="27"/><circle cx="192" cy="64" r="28"/><circle cx="226" cy="68" r="27"/><circle cx="250" cy="92" r="25"/><circle cx="258" cy="120" r="19"/></g>`,
+  }[cut];
+  const beard = hasBeard ? `<path d="M138 156C138 206 164 243 200 243C236 243 262 206 262 156C256 180 246 188 232 184C220 176 180 176 168 184C154 188 144 180 138 156Z" fill="${hair}" opacity=".92"/>` : '';
+  const glasses = hasGlasses ? '<g stroke="#26201D" stroke-width="5" fill="none"><rect x="151" y="138" width="43" height="31" rx="12"/><rect x="206" y="138" width="43" height="31" rx="12"/><path d="M194 150Q200 146 206 150"/></g>' : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="70 26 260 260"><path d="M70 26h260v260H70z" fill="${wall}"/>${back}<path d="M22 400C28 326 86 298 156 282H244C314 298 372 326 378 400Z" fill="${shirt}"/><path d="M168 210H232L236 280C222 304 178 304 164 280Z" fill="${skin}"/><path d="M168 214H232L234 244C214 260 186 260 167 244Z" opacity=".16"/><path d="M138 140C138 92 164 72 200 72S262 92 262 140C262 198 236 236 200 236S138 198 138 140Z" fill="${skin}"/>${beard}${front}<g fill="#1C1512"><ellipse cx="173" cy="152" rx="6" ry="7"/><ellipse cx="227" cy="152" rx="6" ry="7"/></g><path d="M180 199Q200 212 220 199" stroke="${hasBeard ? '#D79A85' : '#8A3B33'}" stroke-width="5" fill="none" stroke-linecap="round"/>${glasses}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-interface WikiSpace {
-  id: string;
-  emoji: string;
+interface Person {
   name: string;
-  sections: WikiSection[];
+  first: string;
+  src: string;
 }
 
-const ACTIVE_PAGE_ID = 'p-launch-runbook';
+const PEOPLE: Record<PersonId, Person> = {
+  marcus: {name: 'Marcus Webb', first: 'Marcus', src: portrait({skin: '#9A6544', hair: '#1E1613', shirt: '#2D6F78', wall: '#EBDCC4', cut: 'short', hasGlasses: true, hasBeard: true})},
+  priya: {name: 'Priya Raman', first: 'Priya', src: portrait({skin: '#B98058', hair: '#231815', shirt: '#C2553D', wall: '#C9D9D2', cut: 'long'})},
+  sofia: {name: 'Sofia Ortiz', first: 'Sofia', src: portrait({skin: '#E0AC85', hair: '#5A3420', shirt: '#E6B84C', wall: '#C9D3E6', cut: 'bun'})},
+  jonah: {name: 'Jonah Fields', first: 'Jonah', src: portrait({skin: '#F0C6A4', hair: '#A65F2D', shirt: '#4B5B8C', wall: '#E8D3CB', cut: 'curly'})},
+  dana: {name: 'Dana Whitfield', first: 'Dana', src: portrait({skin: '#EEC3A6', hair: '#C9A463', shirt: '#8A4A66', wall: '#D8E0D0', cut: 'long'})},
+  tom: {name: 'Tom Okafor', first: 'Tom', src: portrait({skin: '#6E4530', hair: '#17110F', shirt: '#5E8A52', wall: '#E4DAEA', cut: 'short'})},
+  elena: {name: 'Elena Vasquez', first: 'Elena', src: portrait({skin: '#D29C74', hair: '#38221A', shirt: '#6B6FB0', wall: '#F0D9C6', cut: 'curly', hasGlasses: true})},
+  grace: {name: 'Grace Lin', first: 'Grace', src: portrait({skin: '#F1CDAA', hair: '#1B1719', shirt: '#3F8C7A', wall: '#DCE3EE', cut: 'bun'})},
+};
 
-const SPACES: WikiSpace[] = [
-  {
-    id: 'atlas',
-    emoji: '🚀',
-    name: 'Atlas Q3',
-    sections: [
-      {
-        id: 's-launch',
-        title: 'Launch',
-        isExpanded: true,
-        pages: [
-          {id: ACTIVE_PAGE_ID, emoji: '📕', title: 'Atlas Q3 Launch Runbook'},
-          {
-            id: 'p-status-comms',
-            emoji: '📣',
-            title: 'Status page & incident comms',
-            isStale: true,
-          },
-          {id: 'p-checklist', emoji: '✅', title: 'Launch checklist'},
-        ],
-      },
-      {
-        id: 's-beta',
-        title: 'Beta program',
-        isExpanded: true,
-        pages: [
-          {id: 'p-beta-500', emoji: '🧪', title: 'Beta cohort — 500 seats'},
-          {id: 'p-beta-triage', emoji: '💬', title: 'Beta feedback triage'},
-        ],
-      },
-      {
-        id: 's-decisions',
-        title: 'Decisions & reviews',
-        pages: [
-          {id: 'p-decision-log', emoji: '🗳️', title: 'Decision log index'},
-          {id: 'p-review-notes', emoji: '📝', title: 'Readiness review notes'},
-        ],
-      },
-    ],
-  },
-  {
-    id: 'eng',
-    emoji: '🛠️',
-    name: 'Engineering',
-    sections: [
-      {
-        id: 's-runbooks',
-        title: 'Runbooks',
-        pages: [
-          {id: 'p-oncall', emoji: '⏰', title: 'On-call rotation'},
-          {id: 'p-deploy', emoji: '🚢', title: 'Deploy pipeline'},
-        ],
-      },
-      {
-        id: 's-standards',
-        title: 'Standards',
-        pages: [
-          {id: 'p-review-standards', emoji: '📏', title: 'Code review standards'},
-        ],
-      },
-    ],
-  },
-  {
-    id: 'handbook',
-    emoji: '🧭',
-    name: 'Company handbook',
-    sections: [
-      {
-        id: 's-onboarding',
-        title: 'Onboarding',
-        pages: [{id: 'p-first-week', emoji: '👋', title: 'First week at Kestrel'}],
-      },
-      {
-        id: 's-policies',
-        title: 'Policies',
-        pages: [{id: 'p-security', emoji: '🔐', title: 'Security basics'}],
-      },
-    ],
-  },
-];
+const ME: PersonId = 'marcus';
 
-// Article fixtures ------------------------------------------------------------
-
-/** The six sections — the mini-TOC and the scroll-spy both read this list. */
-const SECTIONS = [
-  {id: 'overview', title: 'Overview'},
-  {id: 'roles', title: 'Roles & escalation'},
-  {id: 'timeline', title: 'Launch-day timeline'},
-  {id: 'rollback', title: 'Rollback plan'},
-  {id: 'comms', title: 'Comms & status templates'},
-  {id: 'verify', title: 'Post-launch verification'},
-] as const;
-
-type SectionId = (typeof SECTIONS)[number]['id'];
-
-interface RoleRow {
-  role: string;
-  primary: string;
-  backup: string;
-  where: string;
+function who(id: PersonId): string {
+  return id === ME ? 'You' : PEOPLE[id].first;
 }
 
-// "Where" values stay short ("War room", "#atlas-q3") so the table fits the
-// article column without a horizontal scroll; Ken's shadowing note lives in
-// the caption under the table, not in the Backup cell.
-const ROLE_ROWS: RoleRow[] = [
-  {role: 'Launch commander', primary: 'Priya Raman', backup: 'Marcus Webb', where: '#atlas-q3'},
-  {role: 'Infra on-call', primary: 'Marcus Webb', backup: 'Ava Lindqvist', where: 'War room'},
-  {role: 'Billing cutover', primary: 'Elena Voss', backup: 'Jonah Fields', where: 'War room'},
-  {role: 'Comms & status page', primary: 'Dana Whitfield', backup: 'Tom Okonkwo', where: '#atlas-q3'},
-  {role: 'Beta cohort monitor', primary: 'Sofia Ortiz', backup: 'Ken Tanaka', where: 'War room'},
-];
-
-interface TimelineStep {
-  time: string;
-  text: string;
-  owner: string;
+function Face({id, size = 24}: {id: PersonId; size?: AvatarSize}) {
+  return <Avatar name={PEOPLE[id].name} src={PEOPLE[id].src} size={size} />;
 }
 
-/** Launch day — Tue Aug 4, 2026 (canonical launch target). */
-const TIMELINE_STEPS: TimelineStep[] = [
-  {time: '07:30', text: 'Deploy freeze begins; final launch build pinned.', owner: 'Marcus Webb'},
-  {time: '08:00', text: 'War room opens as a thread in #atlas-q3; roll call against the table above.', owner: 'Priya Raman'},
-  {time: '09:00', text: 'Feature flag atlas-ga ramps 5% → 25%; watch the error budget between steps.', owner: 'Marcus Webb'},
-  {time: '11:30', text: 'Ramp to 100% if the error budget is intact and billing events reconcile.', owner: 'Marcus Webb'},
-  {time: '12:00', text: 'Status page update and customer announcement email go out.', owner: 'Dana Whitfield'},
-  {time: '16:00', text: 'Go/no-go on the overnight hold; hand off to on-call and close the war room.', owner: 'Priya Raman'},
-];
+// ============= PAGES =============
 
-// Every line stays under ~52 characters so the snippet never soft-wraps at
-// the article column's narrowest desktop width (mid-token wraps look broken).
-const ROLLBACK_SNIPPET = `# Roll back the Atlas GA ramp — safe at any stage
-kestrelctl flags set atlas-ga --ramp 0
-kestrelctl deploy pin api-gateway r2026.07.28-atlas
-kestrelctl deploy pin billing-svc r2026.06.30-stable
+type Tone = 'tip' | 'care' | 'stop';
 
-# Stand down once error < 0.1% holds for 10 minutes
-kestrelctl slo watch atlas-launch --window 10m`;
+/** Text may hold **bold** and [[page-id]] links. */
+type Block =
+  | {kind: 'h'; id: string; text: string; changed?: {by: PersonId; at: string}}
+  | {kind: 'p'; text: string}
+  | {kind: 'callout'; tone: Tone; text: string}
+  | {kind: 'steps'; items: Array<[time: string, text: string, by: PersonId]>}
+  | {kind: 'people'; rows: Array<[job: string, by: PersonId, backup: PersonId]>}
+  | {kind: 'ramp'}
+  | {kind: 'code'; title: string; code: string};
 
-// Backlinks --------------------------------------------------------------------
-
-interface Backlink {
+interface Page {
   id: string;
-  icon: typeof FileTextIcon;
   title: string;
-  source: string;
-  at: string;
+  icon: typeof RocketIcon;
+  owner: PersonId;
+  checkedBy: PersonId;
+  /** Days since someone last said the page is right. */
+  age: number;
+  blocks: Block[];
 }
 
-/** Exactly four — the section header chip renders BACKLINKS.length. */
-const BACKLINKS: Backlink[] = [
+const LIFE = 90;
+
+const PAGES: Page[] = [
   {
-    id: 'b-launch-plan',
-    icon: FileTextIcon,
-    title: 'Atlas Q3 Launch Plan',
-    source: 'Docs · source-of-truth doc',
-    at: '2026-07-14T16:10:00Z',
+    id: 'launch-day', title: 'Launch day', icon: RocketIcon, owner: 'priya', checkedBy: 'tom', age: 12,
+    blocks: [
+      {kind: 'p', text: 'Everything that happens on August 4, in order. If something looks wrong, stop reading and go to [[turn-off]].'},
+      {kind: 'callout', tone: 'stop', text: 'Only Priya starts or stops the launch. If Priya is away, it is Marcus.'},
+      {kind: 'h', id: 'who', text: 'Who does what'},
+      {kind: 'people', rows: [['Runs the day', 'priya', 'marcus'], ['Turns it on and off', 'marcus', 'grace'], ['Watches payments', 'tom', 'grace'], ['Talks to customers', 'jonah', 'dana']]},
+      {kind: 'h', id: 'morning', text: 'The morning'},
+      {kind: 'p', text: 'Times are New York. Tick each step when it is done, not when you start it.'},
+      {kind: 'steps', items: [['7:30', 'Stop every other release', 'marcus'], ['8:00', 'Join the launch call', 'priya'], ['8:15', 'Buy something with a real card, then refund it', 'tom'], ['9:00', 'Open to 5 percent', 'marcus'], ['10:00', 'Open to 25 percent', 'marcus'], ['11:30', 'Open to everyone', 'marcus'], ['12:00', 'Send the announcement', 'dana']]},
+      {kind: 'h', id: 'opens', text: 'How it opens'},
+      {kind: 'p', text: 'We open in three steps, so a mistake reaches a few people and not all of them. Before each step, errors must stay **under 1 in 500** for the whole wait.'},
+      {kind: 'ramp'},
+      {kind: 'h', id: 'wrong', text: 'If it goes wrong', changed: {by: 'marcus', at: 'yesterday'}},
+      {kind: 'p', text: 'Turn it off first and ask why later. One command does it, and it takes about twenty seconds to reach everyone.'},
+      {kind: 'code', title: 'Turn the release off', code: 'release off atlas --reason "errors above 1 in 500"\nrelease status atlas --watch'},
+      {kind: 'callout', tone: 'tip', text: 'Orders that are already paid stay paid. Nobody loses anything when you turn it off.'},
+      {kind: 'p', text: 'Then post the “partly down” message from [[status-messages]], and call whoever is on [[on-call]].'},
+      {kind: 'h', id: 'after', text: 'Afterwards'},
+      {kind: 'p', text: 'Tom watches payments until 6 PM. On Wednesday we spend thirty minutes on what surprised us, and fix this page while we still remember.'},
+    ],
   },
   {
-    id: 'b-decision',
-    icon: VoteIcon,
-    title: 'Decision — Expand beta cohort to 500 seats',
-    source: 'Decision log · Decided Jul 9',
-    at: '2026-07-09T17:30:00Z',
+    id: 'turn-off', title: 'Turn a release off', icon: PowerIcon, owner: 'marcus', checkedBy: 'grace', age: 5,
+    blocks: [
+      {kind: 'p', text: 'Anyone on the team may turn a release off, at any time, without asking. You will never be in trouble for it.'},
+      {kind: 'h', id: 'do', text: 'Do this'},
+      {kind: 'code', title: 'Turn it off', code: 'release off <name> --reason "what you saw"\nrelease status <name> --watch'},
+      {kind: 'p', text: 'Wait until the status says **0 percent**. That takes about twenty seconds.'},
+      {kind: 'h', id: 'tell', text: 'Then tell people'},
+      {kind: 'p', text: 'Say what you saw in the team channel. If customers noticed, use a message from [[status-messages]].'},
+      {kind: 'callout', tone: 'care', text: 'Do not turn it back on yourself. Wait until the person who built it has looked.'},
+    ],
   },
   {
-    id: 'b-review',
-    icon: CalendarIcon,
-    title: 'Atlas Q3 · Launch Readiness Review — Jul 9',
-    source: 'Meeting recap · agenda item 3',
-    at: '2026-07-09T18:05:00Z',
+    id: 'status-messages', title: 'Status page messages', icon: MegaphoneIcon, owner: 'jonah', checkedBy: 'jonah', age: 94,
+    blocks: [
+      {kind: 'p', text: 'Three messages, ready to paste. Change the part in capitals and nothing else.'},
+      {kind: 'h', id: 'slow', text: 'Slow'},
+      {kind: 'p', text: '“THING is slower than usual. Everything still works. We are looking into it, and will write again by TIME.”'},
+      {kind: 'h', id: 'partly', text: 'Partly down'},
+      {kind: 'p', text: '“Some people cannot use THING. Your data is safe. We will write again by TIME.”'},
+      {kind: 'h', id: 'fixed', text: 'Fixed'},
+      {kind: 'p', text: '“THING works again for everyone. It was down for MINUTES. We will say what happened within two days.”'},
+      {kind: 'callout', tone: 'care', text: 'Always give a time for the next message, and keep it, even when there is nothing new. See [[how-we-write]].'},
+    ],
   },
   {
-    id: 'b-channel',
-    icon: HashIcon,
-    title: '#atlas-q3 — pinned message',
-    source: 'Channel pin by Priya Raman',
-    at: '2026-07-10T08:55:00Z',
+    id: 'the-beta', title: 'Running the beta', icon: FlaskConicalIcon, owner: 'sofia', checkedBy: 'sofia', age: 1,
+    blocks: [
+      {kind: 'p', text: 'The beta opens to 500 people on July 21. Half of them have never seen the product before.'},
+      {kind: 'h', id: 'replies', text: 'Reading replies'},
+      {kind: 'p', text: 'Everyone reads ten replies a week. Put anything that comes up three times on the board, with the person’s own words.'},
+      {kind: 'h', id: 'leaving', text: 'When someone wants to leave'},
+      {kind: 'p', text: 'Let them. Say thank you, ask one question, and move their account back the same day. If the beta itself breaks, use [[turn-off]].'},
+    ],
+  },
+  {
+    id: 'on-call', title: 'On call', icon: BellRingIcon, owner: 'tom', checkedBy: 'marcus', age: 15,
+    blocks: [
+      {kind: 'p', text: 'One person is on call each week, Monday to Monday. This week it is Tom, and next week it is Grace. On August 4 it is all of us: see [[launch-day]].'},
+      {kind: 'h', id: 'paged', text: 'When you are paged'},
+      {kind: 'p', text: 'Answer within ten minutes. If a release went out in the last hour, turn it off before you do anything else: [[turn-off]].'},
+      {kind: 'h', id: 'rest', text: 'After a bad night'},
+      {kind: 'p', text: 'If you were woken after midnight, start late the next day. You do not need to ask.'},
+      {kind: 'callout', tone: 'tip', text: 'Swap weeks freely. Change the calendar first, then tell the channel.'},
+    ],
+  },
+  {
+    id: 'how-we-ship', title: 'How we ship', icon: ShipIcon, owner: 'grace', checkedBy: 'grace', age: 7,
+    blocks: [
+      {kind: 'p', text: 'We ship small changes many times a day. A change goes out about twelve minutes after it is approved.'},
+      {kind: 'h', id: 'path', text: 'From your branch to everyone'},
+      {kind: 'p', text: 'Get one review ([[code-review]]), press Merge, and watch the first five minutes. Larger features go out behind a release that someone can switch off.'},
+      {kind: 'h', id: 'friday', text: 'Fridays'},
+      {kind: 'p', text: 'We ship on Fridays until 3 PM. After that, only fixes. A launch has its own plan, like [[launch-day]].'},
+    ],
+  },
+  {
+    id: 'code-review', title: 'Code review', icon: GitPullRequestIcon, owner: 'grace', checkedBy: 'priya', age: 121,
+    blocks: [
+      {kind: 'p', text: 'A review is a conversation about the change, not about the person who made it. Aim to answer the same day.'},
+      {kind: 'h', id: 'look', text: 'What to look for'},
+      {kind: 'p', text: 'Does it do what it says? Will someone understand it in a year? What happens when it fails? Leave spacing to the tools.'},
+      {kind: 'h', id: 'words', text: 'How to say it'},
+      {kind: 'p', text: 'Ask before you tell. Say when something is only a preference. The advice in [[how-we-write]] holds here too.'},
+    ],
+  },
+  {
+    id: 'how-we-write', title: 'How we write', icon: PenLineIcon, owner: 'dana', checkedBy: 'dana', age: 25,
+    blocks: [
+      {kind: 'p', text: 'Write the way you would explain it to a friend who is busy. Short words, short sentences, and the important part first.'},
+      {kind: 'h', id: 'avoid', text: 'Leave these out'},
+      {kind: 'p', text: '“Simply”, “just”, and “easy”. If it were easy, nobody would be reading the page.'},
+      {kind: 'h', id: 'errors', text: 'Error messages'},
+      {kind: 'p', text: 'Say what happened, then what to do. Never blame the reader, and never say “oops”.'},
+    ],
+  },
+  {
+    id: 'first-week', title: 'Your first week', icon: FootprintsIcon, owner: 'elena', checkedBy: 'elena', age: 9,
+    blocks: [
+      {kind: 'p', text: 'Nobody expects much from you this week. Meet people, break something small, and ask every question you have.'},
+      {kind: 'h', id: 'first-day', text: 'Monday'},
+      {kind: 'p', text: 'Set up your laptop and your keys ([[passwords]]). Have lunch with the team. Go home on time.'},
+      {kind: 'h', id: 'rest-week', text: 'By Friday'},
+      {kind: 'p', text: 'Ship one change, however small. [[how-we-ship]] shows the way, and your buddy sits next to you while you do it.'},
+    ],
+  },
+  {
+    id: 'passwords', title: 'Passwords and keys', icon: KeyRoundIcon, owner: 'tom', checkedBy: 'tom', age: 14,
+    blocks: [
+      {kind: 'p', text: 'Keep every password in the team vault. If you can remember a password, it is not a good one.'},
+      {kind: 'h', id: 'lost', text: 'If you lose your key'},
+      {kind: 'p', text: 'Tell Tom right away, at any hour. Losing one is fine. Waiting to say so is not.'},
+      {kind: 'callout', tone: 'stop', text: 'Nobody here will ever ask for your password. If someone does, it is not one of us.'},
+    ],
   },
 ];
 
-// ---------------------------------------------------------------------------
-// RAIL — spaces > sections > pages. One TreeList per space with a
-// quick-add "+" in the space header; a pinned New-page affordance sits in
-// the rail footer. TreeList manages expansion internally (seeded via
-// isExpanded); the current page carries isSelected.
-// ---------------------------------------------------------------------------
-
-function CountChip({count}: {count: number}) {
-  return <span style={styles.countChip}>{count}</span>;
-}
-
-function toTreeItems(
-  sections: WikiSection[],
-  activePageId: string,
-  onSelect: (id: string) => void,
-): TreeListItemData[] {
-  return sections.map(section => ({
-    id: section.id,
-    label: section.title,
-    isExpanded: section.isExpanded,
-    endContent: <CountChip count={section.pages.length} />,
-    children: section.pages.map(page => ({
-      id: page.id,
-      label: page.title,
-      startContent: (
-        <span style={styles.pageEmoji} aria-hidden>
-          {page.emoji}
-        </span>
-      ),
-      endContent: page.isStale ? (
-        <Tooltip content="Verification overdue (90-day window)">
-          <span style={styles.staleDot} aria-label="Verification overdue" />
-        </Tooltip>
-      ) : undefined,
-      isSelected: page.id === activePageId,
-      onClick: () => onSelect(page.id),
-    })),
-  }));
-}
-
-function SpaceHeader({space}: {space: WikiSpace}) {
-  return (
-    <HStack gap={2} vAlign="center" style={styles.spaceHeader}>
-      <span
-        style={{...styles.spaceDot, backgroundColor: SPACE_DOT_COLOR[space.id]}}
-        aria-hidden
-      />
-      <span style={styles.pageEmoji} aria-hidden>
-        {space.emoji}
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <Text type="label" size="sm" color="secondary" maxLines={1}>
-          {space.name}
-        </Text>
-      </StackItem>
-      <IconButton
-        label={`New page in ${space.name}`}
-        tooltip={`New page in ${space.name}`}
-        variant="ghost"
-        size="sm"
-        icon={<Icon icon={PlusIcon} size="xsm" />}
-      />
-    </HStack>
-  );
-}
-
-function PageTreeRail({
-  activePageId,
-  onSelectPage,
-}: {
-  activePageId: string;
-  onSelectPage: (id: string) => void;
-}) {
-  return (
-    <div style={styles.railFill}>
-      <div style={styles.railScroll}>
-        {SPACES.map((space, index) => (
-          <div key={space.id}>
-            {index > 0 ? <div style={styles.spaceGap} /> : null}
-            <TreeList
-              density="compact"
-              header={<SpaceHeader space={space} />}
-              items={toTreeItems(space.sections, activePageId, onSelectPage)}
-            />
-          </div>
-        ))}
-      </div>
-      <Divider />
-      <div style={styles.railFooter}>
-        <Button
-          label="New page"
-          variant="ghost"
-          size="sm"
-          style={{width: '100%'}}
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-        />
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ARTICLE HEADER PIECES — presence cluster, metadata bar, info callout.
-// ---------------------------------------------------------------------------
-
-/** 2 viewers + 1 editor with a colored caret note — pinned fixture. */
-function PresenceCluster() {
-  return (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <span style={styles.editingChip}>
-        <span style={styles.caretGlyph} aria-hidden>
-          ▍
-        </span>
-        {EDITOR.name.split(' ')[0]} is editing · {EDITOR.sectionLabel}
-      </span>
-      <HStack gap={1} vAlign="center">
-        <Tooltip content={`${EDITOR.name} — editing now`}>
-          <span style={styles.editorRing}>
-            <Avatar name={EDITOR.name} size="sm" />
-          </span>
-        </Tooltip>
-        {VIEWERS.map(name => (
-          <Tooltip
-            key={name}
-            content={name === CURRENT_USER ? `${name} (you) — viewing` : `${name} — viewing`}>
-            <span style={{display: 'inline-flex'}}>
-              <Avatar name={name} size="sm" />
-            </span>
-          </Tooltip>
-        ))}
-      </HStack>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {PRESENCE_COUNT} on this page
-      </Text>
-    </HStack>
-  );
-}
-
-/** Owner, last-verified date, freshness badge, last edit, watcher count. */
-function MetadataBar() {
-  return (
-    <HStack gap={4} vAlign="center" wrap="wrap" style={styles.metaBar}>
-      <span style={styles.metaItem}>
-        <Avatar name={PAGE.owner} size="xsm" />
-        <Text type="supporting" color="secondary">
-          Owned by <strong>{PAGE.owner}</strong> · {PAGE.ownerRole}
-        </Text>
-      </span>
-      <span style={styles.metaItem}>
-        <Icon icon={ShieldCheckIcon} size="xsm" color="secondary" />
-        <Text type="supporting" color="secondary">
-          Last verified <Timestamp value={PAGE.verifiedAt} format="date" />
-        </Text>
-        <Tooltip content="Owner attests accuracy every 90 days">
-          <Token size="sm" color="green" label={PAGE.freshness} />
-        </Tooltip>
-      </span>
-      <span style={styles.metaItem}>
-        <Icon icon={HistoryIcon} size="xsm" color="secondary" />
-        <Text type="supporting" color="secondary">
-          Edited <Timestamp value={PAGE.editedAt} format="date_time" /> by{' '}
-          {PAGE.editedBy}
-        </Text>
-      </span>
-      <span style={styles.metaItem}>
-        <Icon icon={EyeIcon} size="xsm" color="secondary" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {PAGE.watchers} watchers
-        </Text>
-      </span>
-    </HStack>
-  );
-}
-
-function InfoCallout() {
-  return (
-    <div style={styles.callout}>
-      <Icon icon={InfoIcon} size="sm" color="secondary" />
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <Text type="supporting">
-          <strong>Source of truth:</strong> dates and scope live in{' '}
-          <strong>“Atlas Q3 Launch Plan”</strong> — this runbook covers
-          execution mechanics only. If the two disagree, the Launch Plan
-          wins; flag the drift in <strong>#atlas-q3</strong>.
-        </Text>
-      </StackItem>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ARTICLE BODY PIECES — roles table, timeline list.
-// ---------------------------------------------------------------------------
-
-function RolesTable() {
-  return (
-    <div style={styles.tableWrap}>
-      <table style={styles.table}>
-        <thead>
-          <tr>
-            <th style={styles.th}>Role</th>
-            <th style={styles.th}>Primary</th>
-            <th style={styles.th}>Backup</th>
-            <th style={styles.th}>Where</th>
-          </tr>
-        </thead>
-        <tbody>
-          {ROLE_ROWS.map((row, index) => {
-            const cell =
-              index === ROLE_ROWS.length - 1
-                ? {...styles.td, ...styles.tdLast}
-                : styles.td;
-            return (
-              <tr key={row.role}>
-                <td style={cell}>
-                  <Text type="label" size="sm">
-                    {row.role}
-                  </Text>
-                </td>
-                <td style={cell}>
-                  <span style={styles.metaItem}>
-                    <Avatar name={row.primary} size="xsm" />
-                    <Text type="supporting">{row.primary}</Text>
-                  </span>
-                </td>
-                <td style={cell}>
-                  <span style={styles.metaItem}>
-                    <Avatar name={row.backup} size="xsm" />
-                    <Text type="supporting">{row.backup}</Text>
-                  </span>
-                </td>
-                <td style={{...cell, whiteSpace: 'nowrap'}}>
-                  <Text type="supporting" color="secondary">
-                    {row.where}
-                  </Text>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function TimelineList() {
-  return (
-    <VStack gap={2}>
-      {TIMELINE_STEPS.map(step => (
-        <div key={step.time} style={styles.timelineRow}>
-          <span style={styles.timeCell}>{step.time}</span>
-          <Text type="supporting">
-            {step.text}{' '}
-            <Text type="supporting" color="secondary">
-              — {step.owner}
-            </Text>
-          </Text>
-        </div>
-      ))}
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ARTICLE BODY — six static sections; each <section> registers its element
-// so the scroll-spy can compare offsetTop against the scroller position.
-// ---------------------------------------------------------------------------
-
-interface ArticleSectionProps {
-  id: SectionId;
+interface Shelf {
+  id: string;
   title: string;
-  registerSection: (id: SectionId) => (el: HTMLElement | null) => void;
-  children: ReactNode;
+  pages: string[];
 }
 
-function ArticleSection({id, title, registerSection, children}: ArticleSectionProps) {
+const SHELVES: Shelf[] = [
+  {id: 'launch', title: 'Launch', pages: ['launch-day', 'turn-off', 'status-messages', 'the-beta']},
+  {id: 'engineering', title: 'Engineering', pages: ['on-call', 'how-we-ship', 'code-review']},
+  {id: 'here', title: 'Working here', pages: ['how-we-write', 'first-week', 'passwords']},
+];
+
+function textOf(page: Page): string {
+  return page.blocks.map(block => ('text' in block ? block.text : '')).join(' ');
+}
+
+/** The sentence around a link, so a backlink says why it is there. */
+function mention(page: Page, id: string, titles: Record<string, string>): string {
+  const sentence = textOf(page).split(/(?<=[.?!”)]) /).find(part => part.includes(`[[${id}]]`)) ?? '';
+  return sentence.replaceAll('**', '').replace(/\[\[([^\]]+)\]\]/g, (_, link: string) => titles[link] ?? link);
+}
+
+function checkedWhen(age: number): string {
+  if (age === 0) return 'today';
+  return age === 1 ? 'yesterday' : `${age} days ago`;
+}
+
+// ============= STYLES =============
+
+const VARS = {
+  '--leaf': 'light-dark(#0C6B6B, #6ACFCB)',
+  '--leaf-on': 'light-dark(#FFFFFF, #04292A)',
+  '--leaf-soft': 'light-dark(#E2F2F1, #173334)',
+  '--fresh': 'light-dark(#1F7A4D, #7AD3A0)',
+  '--tired': 'light-dark(#B45F06, #F5B041)',
+  '--tired-soft': 'light-dark(#FDF1DF, #33271A)',
+  '--stop': 'light-dark(#B3261E, #FF9C92)',
+  '--stop-soft': 'light-dark(#FCECEA, #3A201F)',
+  '--tip-soft': 'light-dark(#E7F4EC, #1A2C22)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 639px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const HOVER_FILL = {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}};
+
+const s = stylex.create({
+  root: {height: '100dvh', backgroundColor: 'var(--color-background-surface)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.9375rem', lineHeight: '22px'},
+  header: {display: 'flex', alignItems: 'center', gap: 10, height: 56, width: '100%'},
+  mark: {display: 'block', width: 30, height: 30, flexShrink: 0, color: 'var(--leaf)'},
+  brand: {fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: '1.0625rem'},
+  spacer: {flexGrow: 1},
+  quiet: {color: 'var(--color-text-secondary)'},
+  strong: {fontWeight: 600},
+  tabular: {fontVariantNumeric: 'tabular-nums'},
+  readers: {display: 'flex', gap: 4, marginInlineEnd: 4},
+
+  // ---- tree ----
+  tree: {display: 'flex', flexDirection: 'column', gap: 12, padding: 12, minHeight: '100%', boxSizing: 'border-box'},
+  treeFoot: {marginTop: 'auto', paddingTop: 12},
+  treeInDrawer: {padding: 0, minHeight: 0},
+  tiredDot: {display: 'block', width: 16, height: 16},
+  addRow: {display: 'flex', gap: 8},
+  grow: {flexGrow: 1, minWidth: 0},
+
+  // ---- article ----
+  article: {maxWidth: 808, marginInline: 'auto', paddingInline: {default: 48, [PHONE]: 16}, paddingTop: {default: 44, [PHONE]: 24}, paddingBottom: 96, display: 'flex', flexDirection: 'column'},
+  shelf: {color: 'var(--color-text-secondary)'},
+  title: {marginBlock: 0, marginTop: 4, fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: {default: '2.75rem', [PHONE]: '2rem'}, lineHeight: 1.08, letterSpacing: '-0.028em'},
+  check: {display: 'grid', gridTemplateColumns: {default: '52px minmax(0, 1fr) auto', [PHONE]: '52px minmax(0, 1fr)'}, columnGap: 14, rowGap: 12, alignItems: 'center', marginTop: 24, marginBottom: 28, padding: 14, paddingInlineEnd: 16, borderRadius: 'var(--radius-container)', backgroundColor: 'var(--leaf-soft)'},
+  checkTired: {backgroundColor: 'var(--tired-soft)'},
+  checkActions: {display: 'flex', gap: 8, gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  dial: {display: 'block', width: 52, height: 52},
+  dialArc: {transitionProperty: 'stroke-dashoffset', transitionDuration: {default: '500ms', [CALM]: '0ms'}},
+
+  heading: {display: 'flex', alignItems: 'center', columnGap: 12, rowGap: 6, flexWrap: 'wrap', marginTop: 36, marginBottom: 10, scrollMarginTop: 24},
+  headingText: {marginBlock: 0, fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: '1.5rem', lineHeight: '32px', letterSpacing: '-0.015em'},
+  changed: {display: 'inline-flex', alignItems: 'center', gap: 8, height: 32, paddingInlineStart: 8, paddingInlineEnd: 2, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--tired-soft)', fontSize: '0.875rem', whiteSpace: 'nowrap'},
+  para: {marginTop: 0, marginBottom: 14, fontSize: '1.0625rem', lineHeight: '29px', textWrap: 'pretty'},
+  editing: {marginBottom: 14},
+  link: {padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'var(--leaf)', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', fontWeight: 600, textDecorationLine: 'underline', textDecorationThickness: 1.5, textUnderlineOffset: 3, textDecorationColor: {default: 'color-mix(in srgb, var(--leaf) 40%, transparent)', [HOVER]: {default: 'color-mix(in srgb, var(--leaf) 40%, transparent)', ':hover': 'var(--leaf)'}}, cursor: 'pointer', outline: RING, outlineOffset: 2, borderRadius: 3, textAlign: 'start'},
+
+  callout: {display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', columnGap: 12, alignItems: 'start', marginBottom: 18, padding: 16, borderRadius: 'var(--radius-container)', fontSize: '1.0625rem', lineHeight: '28px'},
+  tone_tip: {backgroundColor: 'var(--tip-soft)'},
+  tone_care: {backgroundColor: 'var(--tired-soft)'},
+  tone_stop: {backgroundColor: 'var(--stop-soft)'},
+  calloutGlyph: {display: 'block', width: 28, height: 28},
+  code: {marginBottom: 18},
+
+  people: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.9fr)'}, marginBottom: 14},
+  cell: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, paddingInlineEnd: 8, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', minWidth: 0},
+  cellHead: {minHeight: 36, color: 'var(--color-text-secondary)'},
+
+  steps: {display: 'flex', flexDirection: 'column', marginBottom: 18},
+  step: {position: 'relative', display: 'grid', gridTemplateColumns: '48px 24px minmax(0, 1fr) 24px', columnGap: 14, alignItems: 'center', minHeight: 48, cursor: 'pointer'},
+  stepTime: {textAlign: 'end', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  stepLine: {position: 'absolute', insetInlineStart: 73, top: 36, height: 24, width: 2, backgroundColor: 'var(--color-border-emphasized)'},
+  stepLineDone: {backgroundColor: 'var(--leaf)'},
+  stepDone: {color: 'var(--color-text-secondary)', textDecorationLine: 'line-through'},
+  ramp: {display: 'block', width: '100%', maxWidth: 520, marginTop: 4, marginBottom: 18, borderRadius: 'var(--radius-container)', backgroundColor: 'var(--leaf-soft)'},
+
+  linked: {marginTop: 48, display: 'flex', flexDirection: 'column'},
+  linkedHead: {display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6},
+  linkedRow: {display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr)', columnGap: 12, alignItems: 'start', paddingBlock: 12, paddingInline: 10, marginInline: -10, borderWidth: 0, borderRadius: 'var(--radius-element)', backgroundColor: HOVER_FILL, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: '22px', textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  linkedIcon: {display: 'grid', height: 22, placeItems: 'center', color: 'var(--leaf)'},
+
+  // ---- contents ----
+  contents: {display: 'flex', flexDirection: 'column', gap: 28, paddingInline: 16, paddingBlock: 44},
+  tocList: {display: 'flex', flexDirection: 'column', marginTop: 6},
+  toc: {display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr)', columnGap: 8, alignItems: 'center', minHeight: 34, paddingInline: 8, marginInline: -8, borderWidth: 0, borderRadius: 10, backgroundColor: HOVER_FILL, color: 'var(--color-text-secondary)', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: '20px', textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  tocOn: {color: 'var(--leaf)', fontWeight: 600},
+  tocMark: {width: 6, height: 6, borderRadius: '50%', justifySelf: 'center', backgroundColor: 'var(--color-border-emphasized)'},
+  tocMarkOn: {width: 12, height: 12, borderRadius: '50%', backgroundColor: 'var(--leaf)'},
+  owner: {display: 'flex', alignItems: 'center', gap: 10, marginTop: 10},
+});
+
+const TONES = {tip: s.tone_tip, care: s.tone_care, stop: s.tone_stop};
+
+// ============= DRAWINGS =============
+
+function FieldbookMark() {
   return (
-    <section ref={registerSection(id)} aria-label={title} style={styles.sectionBlock}>
-      <VStack gap={3}>
-        <Heading level={2}>{title}</Heading>
-        {children}
-      </VStack>
-    </section>
+    <svg viewBox="0 0 32 32" aria-hidden="true" {...stylex.props(s.mark)}>
+      <path d="M16 8C12.5 5.2 7.6 4.8 3 6V25C7.6 23.8 12.5 24.2 16 27C19.5 24.2 24.4 23.8 29 25V6C24.4 4.8 19.5 5.2 16 8Z" fill="currentColor" />
+      <path d="M16 8.5V26" stroke="var(--leaf-on)" strokeWidth="1.8" opacity="0.6" />
+      <path d="M20.5 16.5C20.5 12.8 23 11 26 10.8C26 14.6 24 16.6 20.5 16.5ZM20.5 20V15" fill="var(--leaf-on)" stroke="var(--leaf-on)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
-function ArticleBody({
-  registerSection,
-}: {
-  registerSection: (id: SectionId) => (el: HTMLElement | null) => void;
-}) {
+const DIAL = 2 * Math.PI * 20;
+
+/** Runs from full to empty over 90 days. */
+function Dial({age}: {age: number}) {
+  const left = Math.max(0, LIFE - age);
+  const isTired = left === 0;
+  const ink = isTired ? 'var(--tired)' : 'var(--fresh)';
   return (
-    <div>
-      <ArticleSection id="overview" title="Overview" registerSection={registerSection}>
-        <Text type="body">
-          This runbook is the single execution reference for launch day —
-          Tuesday, August 4, 2026. The launch checklist closes Wednesday,
-          July 22; anything still open after that date is a launch blocker
-          and goes straight to the war room, not to a workstream channel.
-        </Text>
-        <InfoCallout />
-        <Text type="body">
-          Two upstream gates feed this plan: the beta cohort expands to 500
-          seats on July 21 (decided at the July 9 Launch Readiness Review),
-          and the accessibility audit lands the week of July 27. If either
-          slips, Priya re-baselines the timeline below at the Thursday
-          review before anything else moves.
-        </Text>
-      </ArticleSection>
-
-      <ArticleSection id="roles" title="Roles & escalation" registerSection={registerSection}>
-        <Text type="body">
-          Every seat has a named primary and backup. Escalation rule: if a
-          primary does not acknowledge a page within 10 minutes, the backup
-          takes the seat — announce the handoff in the war-room thread.
-        </Text>
-        <RolesTable />
-        <Text type="supporting" color="secondary">
-          Ken Tanaka shadows the beta monitor seat this launch (joined
-          Jul 6); Sofia remains the deciding voice for beta health.
-        </Text>
-      </ArticleSection>
-
-      <ArticleSection id="timeline" title="Launch-day timeline" registerSection={registerSection}>
-        <Text type="body">
-          All times US-Eastern. Each ramp step holds until its owner posts a
-          green check in the war-room thread.
-        </Text>
-        <TimelineList />
-      </ArticleSection>
-
-      <ArticleSection id="rollback" title="Rollback plan" registerSection={registerSection}>
-        <Text type="body">
-          Rolling back is one command plus two release pins — it is safe at
-          any ramp stage and takes under four minutes end to end. Elena
-          confirms the billing-service pin before anyone stands down; billing
-          events written during the ramp replay cleanly against the stable
-          release.
-        </Text>
-        <CodeBlock
-          code={ROLLBACK_SNIPPET}
-          language="bash"
-          title="rollback — run from the deploy bastion"
-          hasCopyButton
-          isWrapped
-          style={styles.codeBlock}
-        />
-      </ArticleSection>
-
-      <ArticleSection id="comms" title="Comms & status templates" registerSection={registerSection}>
-        <Text type="body">
-          Dana owns every external word on launch day. The announcement and
-          status-page templates live in “Atlas Q3 Launch Narrative”; pricing
-          copy is frozen under Dana&apos;s “Pricing Page Copy” freeze — do
-          not paraphrase pricing anywhere, link to the frozen page instead.
-        </Text>
-        <Text type="body">
-          Status page cadence: post at war-room open, then hourly until the
-          ramp holds at 100%, then at close-out. Internal updates mirror to
-          #atlas-q3 within five minutes of each external post.
-        </Text>
-      </ArticleSection>
-
-      <ArticleSection id="verify" title="Post-launch verification" registerSection={registerSection}>
-        <Text type="body">
-          The launch is not done when the ramp hits 100% — it is done when
-          all four checks below are green:
-        </Text>
-        <VStack gap={2}>
-          {[
-            'Golden dashboards green for 24 continuous hours — Marcus Webb.',
-            'Billing reconciliation clean by Wednesday, Aug 5, 12:00 PM — Elena Voss.',
-            'Beta feedback sweep cross-checked against “Beta Feedback Themes” — Sofia Ortiz.',
-            'Launch retro on the agenda for the Thursday, Aug 6 readiness review — Priya Raman.',
-          ].map(item => (
-            <div key={item} style={styles.checklistRow}>
-              <span style={styles.checkGlyph} aria-hidden>
-                <Icon icon={SquareIcon} size="xsm" color="secondary" />
-              </span>
-              <Text type="supporting">{item}</Text>
-            </div>
-          ))}
-        </VStack>
-      </ArticleSection>
-    </div>
+    <svg viewBox="0 0 52 52" role="img" aria-label={isTired ? 'Needs a check' : `Good for ${left} more days`} {...stylex.props(s.dial)}>
+      <circle cx="26" cy="26" r="20" fill="none" stroke={ink} strokeOpacity="0.24" strokeWidth="6" />
+      <circle cx="26" cy="26" r="20" fill="none" stroke={ink} strokeWidth="6" strokeLinecap="round" strokeDasharray={DIAL} strokeDashoffset={DIAL * (1 - left / LIFE)} opacity={isTired ? 0 : 1} transform="rotate(-90 26 26)" {...stylex.props(s.dialArc)} />
+      {isTired ? <path d="M26 17V28M26 34V34.2" stroke={ink} strokeWidth="4" strokeLinecap="round" /> : <path d="M18.5 26.5L23.8 31.6L34 20.8" fill="none" stroke={ink} strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" />}
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// BELOW THE ARTICLE — stale sibling teaser + backlinks.
-// ---------------------------------------------------------------------------
-
-/** Sibling-page teaser carrying the stale-page banner variant. */
-function StaleSiblingTeaser() {
+function ToneGlyph({tone}: {tone: Tone}) {
+  const paper = 'var(--color-background-surface)';
   return (
-    <VStack gap={2} style={styles.teaser}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <span style={styles.pageEmoji} aria-hidden>
-          {STALE_SIBLING.emoji}
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.calloutGlyph)}>
+      {tone === 'tip' && (
+        <g>
+          <circle cx="14" cy="14" r="12" fill="var(--fresh)" />
+          <path d="M14 13V20M14 8.6V8.8" stroke={paper} strokeWidth="3" strokeLinecap="round" />
+        </g>
+      )}
+      {tone === 'care' && (
+        <g>
+          <path d="M14 4L25 23.5H3Z" fill="var(--tired)" stroke="var(--tired)" strokeWidth="3" strokeLinejoin="round" />
+          <path d="M14 11V16.4M14 20.4V20.6" stroke={paper} strokeWidth="2.8" strokeLinecap="round" />
+        </g>
+      )}
+      {tone === 'stop' && (
+        <g>
+          <path d="M9 2H19L26 9V19L19 26H9L2 19V9Z" fill="var(--stop)" />
+          <path d="M9 14H19" stroke={paper} strokeWidth="3.4" strokeLinecap="round" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+const RAMP: Array<{from: number; to: number; share: number; label: string; wait: string}> = [
+  {from: 0, to: 1, share: 5, label: '5%', wait: 'Wait one hour'},
+  {from: 1, to: 2.5, share: 25, label: '25%', wait: 'Wait 90 minutes'},
+  {from: 2.5, to: 4, share: 100, label: 'Everyone', wait: ''},
+];
+const RAMP_TIMES: Array<[at: number, label: string]> = [[0, '9:00'], [1, '10:00'], [2.5, '11:30']];
+
+/** Drawn at phone width, so its words stay readable everywhere. */
+function Ramp() {
+  const x = (at: number) => 24 + at * 78;
+  const y = (share: number) => 172 - share * 1.24;
+  return (
+    <svg viewBox="0 0 360 206" role="img" aria-label="Five percent at 9:00, 25 percent at 10:00, everyone at 11:30" {...stylex.props(s.ramp)}>
+      {RAMP.map((step, i) => (
+        <g key={step.label}>
+          <rect x={x(step.from)} y={y(step.share)} width={x(step.to) - x(step.from) - 3} height={172 - y(step.share)} rx="4" fill="var(--leaf)" opacity={0.4 + i * 0.3} />
+          <text x={x(step.from)} y={y(step.share) - (step.wait ? 24 : 9)} fontSize="15" fontWeight="700" fill="var(--color-text-primary)">
+            {step.label}
+          </text>
+          {step.wait && (
+            <text x={x(step.from)} y={y(step.share) - 9} fontSize="11" fill="var(--color-text-secondary)">
+              {step.wait}
+            </text>
+          )}
+        </g>
+      ))}
+      <path d="M24 172.5H336" stroke="var(--leaf)" strokeWidth="1.5" />
+      {RAMP_TIMES.map(([at, label]) => (
+        <text key={label} x={x(at)} y="192" fontSize="12" fill="var(--color-text-secondary)">
+          {label}
+        </text>
+      ))}
+    </svg>
+  );
+}
+
+// ============= ARTICLE =============
+
+/** Turns **bold** and [[page-id]] into elements. */
+function RichText({text, titles, onOpen}: {text: string; titles: Record<string, string>; onOpen: (id: string) => void}) {
+  const parts = text.split(/(\*\*[^*]+\*\*|\[\[[^\]]+\]\])/);
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (part.startsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>;
+        if (part.startsWith('[[')) {
+          const id = part.slice(2, -2);
+          return titles[id] ? (
+            <button key={i} type="button" onClick={() => onOpen(id)} {...stylex.props(s.link)}>
+              {titles[id]}
+            </button>
+          ) : (
+            <span key={i}>{id}</span>
+          );
+        }
+        return <span key={i}>{part}</span>;
+      })}
+    </>
+  );
+}
+
+function People({rows}: {rows: Array<[job: string, by: PersonId, backup: PersonId]>}) {
+  return (
+    <div role="table" aria-label="Who does what" {...stylex.props(s.people)}>
+      {['Job', 'Person', 'Backup'].map(head => (
+        <span key={head} role="columnheader" {...stylex.props(s.cell, s.cellHead)}>
+          {head}
         </span>
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <Text type="label" maxLines={1}>
-            Next in Launch: {STALE_SIBLING.title}
-          </Text>
-        </StackItem>
-        <span style={styles.metaItem}>
-          <Avatar name={STALE_SIBLING.owner} size="xsm" />
-          <Text type="supporting" color="secondary">
-            {STALE_SIBLING.owner}
-          </Text>
-        </span>
-      </HStack>
-      <Banner
-        status="warning"
-        title="This page may be stale"
-        description={STALE_SIBLING.staleNote}
-        endContent={<Button label="Request review" variant="secondary" size="sm" />}
-      />
-    </VStack>
-  );
-}
-
-function BacklinksSection() {
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={LinkIcon} size="sm" color="secondary" />
-        <Heading level={2}>Linked from</Heading>
-        <CountChip count={BACKLINKS.length} />
-      </HStack>
-      {BACKLINKS.map(link => (
-        <div key={link.id} style={styles.backlinkRow}>
-          <span style={styles.backlinkGlyph}>
-            <Icon icon={link.icon} size="sm" color="secondary" />
+      ))}
+      {rows.map(([job, by, backup]) => (
+        <div key={job} role="row" style={{display: 'contents'}}>
+          <span role="rowheader" {...stylex.props(s.cell, s.strong)}>
+            {job}
           </span>
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VStack gap={0}>
-              <Text type="label" size="sm" maxLines={1}>
-                {link.title}
-              </Text>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {link.source}
-              </Text>
-            </VStack>
-          </StackItem>
-          <Text type="supporting" color="secondary">
-            <Timestamp value={link.at} format="date" />
-          </Text>
+          <span role="cell" {...stylex.props(s.cell)}>
+            <Face id={by} size={24} />
+            {who(by)}
+          </span>
+          <span role="cell" {...stylex.props(s.cell, s.quiet)}>
+            {who(backup)}
+          </span>
         </div>
       ))}
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// MINI-TOC — "On this page" with scroll-spy highlight. The active id is
-// owned by the page (derived from the article scroller's scroll position);
-// clicking an entry scrolls the article to that section.
-// ---------------------------------------------------------------------------
-
-function MiniToc({
-  activeSection,
-  onJump,
-}: {
-  activeSection: SectionId;
-  onJump: (id: SectionId) => void;
-}) {
-  return (
-    <div style={styles.tocFill}>
-      <VStack gap={2}>
-        <Text type="label" size="sm" color="secondary">
-          On this page
-        </Text>
-        <nav aria-label="Article sections">
-          {SECTIONS.map(section => {
-            const isActive = section.id === activeSection;
-            return (
-              <button
-                key={section.id}
-                type="button"
-                style={
-                  isActive
-                    ? {...styles.tocItem, ...styles.tocItemActive}
-                    : styles.tocItem
-                }
-                aria-current={isActive ? 'true' : undefined}
-                onClick={() => onJump(section.id)}>
-                {section.title}
-              </button>
-            );
-          })}
-        </nav>
-        <Divider />
-        <Text type="supporting" color="secondary">
-          Sections update as you scroll. Verified pages re-attest every 90
-          days.
-        </Text>
-      </VStack>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-const PAGE_TITLE_BY_ID = new Map(
-  SPACES.flatMap(space =>
-    space.sections.flatMap(section =>
-      section.pages.map(page => [page.id, page.title] as const),
-    ),
-  ),
-);
-
-/** Scroll-spy probe offset — matches the scroller's top padding plus a
- * comfortable reading margin so a section activates as its heading nears
- * the top edge, not only once it touches it. */
-const SPY_OFFSET = 96;
-
-export default function TeamWikiKnowledgeBaseTemplate() {
-  const [activePageId, setActivePageId] = useState(ACTIVE_PAGE_ID);
-  const [query, setQuery] = useState('');
-  const [activeSection, setActiveSection] = useState<SectionId>('overview');
-  const [announcement, setAnnouncement] = useState('');
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const sectionRefs = useRef<Partial<Record<SectionId, HTMLElement | null>>>({});
-
-  // Responsive contract: <=1240px drops the mini-TOC; <=900px drops the
-  // page-tree rail (the breadcrumb keeps the trail).
-  const isTocHidden = useMediaQuery('(max-width: 1240px)');
-  const isCompact = useMediaQuery('(max-width: 900px)');
-
-  const registerSection = (id: SectionId) => (el: HTMLElement | null) => {
-    sectionRefs.current[id] = el;
-  };
-
-  // Scroll-spy: the active entry is the last section whose top has crossed
-  // the probe line. Section offsetTop is relative to the scroller (the
-  // scroll container is position:relative and the column is static).
-  const handleArticleScroll = () => {
-    const scroller = scrollRef.current;
-    if (scroller === null) {
-      return;
-    }
-    const probe = scroller.scrollTop + SPY_OFFSET;
-    let current: SectionId = SECTIONS[0].id;
-    for (const section of SECTIONS) {
-      const el = sectionRefs.current[section.id];
-      if (el != null && el.offsetTop <= probe) {
-        current = section.id;
-      }
-    }
-    setActiveSection(prev => (prev === current ? prev : current));
-  };
-
-  const jumpToSection = (id: SectionId) => {
-    const el = sectionRefs.current[id];
-    const scroller = scrollRef.current;
-    if (el != null && scroller !== null) {
-      scroller.scrollTo({top: Math.max(el.offsetTop - 12, 0), behavior: 'smooth'});
-    }
-    setActiveSection(id);
-  };
-
-  const selectPage = (id: string) => {
-    setActivePageId(id);
-    const title = PAGE_TITLE_BY_ID.get(id) ?? 'page';
-    setAnnouncement(`Selected “${title}” in the page tree`);
-  };
-
-  // ----- header: brand, search, New page -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : 'nowrap'}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={BookOpenIcon} size="md" color="secondary" />
-          {/* Brand is a label, not a heading — the article title below is
-              the page's single H1. */}
-          <Text type="label">Wiki</Text>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs
-          </Text>
-        </HStack>
-        <StackItem size="fill">
-          <TextInput
-            label="Search the wiki"
-            isLabelHidden
-            size="sm"
-            width="100%"
-            controlStyle={{maxWidth: 520}}
-            placeholder="Search pages, spaces, and owners…"
-            startIcon={<Icon icon={SearchIcon} size="sm" />}
-            value={query}
-            onChange={setQuery}
-            hasClear
-          />
-        </StackItem>
-        <Button
-          label="New page"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-        />
-      </HStack>
-    </LayoutHeader>
+function Steps({items}: {items: Array<[time: string, text: string, by: PersonId]>}) {
+  const [done, setDone] = useState<string[]>([]);
+  return (
+    <div {...stylex.props(s.steps)}>
+      {items.map(([time, text, by], i) => {
+        const isDone = done.includes(text);
+        return (
+          <label key={text} {...stylex.props(s.step)}>
+            <span {...stylex.props(s.stepTime)}>{time}</span>
+            <CheckboxInput label={text} isLabelHidden value={isDone} onChange={checked => setDone(list => (checked ? [...list, text] : list.filter(item => item !== text)))} />
+            <span {...stylex.props(isDone && s.stepDone)}>{text}</span>
+            <Face id={by} size={24} />
+            {i < items.length - 1 && <span aria-hidden="true" {...stylex.props(s.stepLine, isDone && s.stepLineDone)} />}
+          </label>
+        );
+      })}
+    </div>
   );
+}
 
-  // ----- article column -----
-  const article = (
-    <div
-      ref={scrollRef}
-      style={styles.contentScroll}
-      onScroll={handleArticleScroll}>
-      <div style={styles.articleColumn}>
-        <HStack gap={2} vAlign="center" wrap="wrap" style={styles.topbar}>
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <Breadcrumbs variant="supporting" label="Page location">
-              <BreadcrumbItem onClick={() => {}}>{PAGE.space}</BreadcrumbItem>
-              <BreadcrumbItem onClick={() => {}}>{PAGE.section}</BreadcrumbItem>
-              <BreadcrumbItem isCurrent>{PAGE.title}</BreadcrumbItem>
-            </Breadcrumbs>
-          </StackItem>
-          <PresenceCluster />
-          <MoreMenu
-            label="Page actions"
-            size="sm"
-            items={[
-              {
-                label: 'View history',
-                icon: <Icon icon={HistoryIcon} size="sm" color="inherit" />,
-                onClick: () => {},
-              },
-              {
-                label: 'Copy link',
-                icon: <Icon icon={LinkIcon} size="sm" color="inherit" />,
-                onClick: () => {},
-              },
-              {
-                label: 'Move page',
-                icon: <Icon icon={FolderInputIcon} size="sm" color="inherit" />,
-                onClick: () => {},
-              },
-              {type: 'divider' as const},
-              {
-                label: 'Archive page',
-                icon: <Icon icon={ArchiveIcon} size="sm" color="inherit" />,
-                onClick: () => {},
-              },
-            ]}
-          />
-        </HStack>
+interface ArticleProps {
+  page: Page;
+  shelf: string;
+  pages: Page[];
+  isEditing: boolean;
+  onOpen: (id: string) => void;
+  onChange: (patch: Partial<Page>) => void;
+}
 
-        <HStack gap={3} vAlign="center">
-          <span style={styles.titleEmoji} aria-hidden>
-            {PAGE.emoji}
-          </span>
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <Heading level={1}>{PAGE.title}</Heading>
-          </StackItem>
-          <Button
-            label="Edit"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={PencilLineIcon} size="sm" color="inherit" />}
-          />
-        </HStack>
+function Article({page, shelf, pages, isEditing, onOpen, onChange}: ArticleProps) {
+  const [asked, setAsked] = useState(false);
+  const titles = useMemo(() => Object.fromEntries(pages.map(item => [item.id, item.title])), [pages]);
+  const linked = pages.filter(item => item.id !== page.id && textOf(item).includes(`[[${page.id}]]`));
+  const isTired = page.age >= LIFE;
 
-        <MetadataBar />
-        <ArticleBody registerSection={registerSection} />
+  const setBlock = (index: number, block: Block) => onChange({blocks: page.blocks.map((item, i) => (i === index ? block : item))});
 
-        <VStack gap={4} style={styles.sectionBlock}>
-          <Divider />
-          <StaleSiblingTeaser />
-          <BacklinksSection />
-        </VStack>
+  /** Marks the section a paragraph belongs to, since nobody has checked it yet. */
+  const editText = (index: number, text: string) => {
+    const head = page.blocks.slice(0, index).map(block => block.kind).lastIndexOf('h');
+    onChange({
+      blocks: page.blocks.map((block, i) => {
+        if (i === index && block.kind === 'p') return {...block, text};
+        if (i === head && block.kind === 'h') return {...block, changed: {by: ME, at: 'just now'}};
+        return block;
+      }),
+    });
+  };
+
+  const renderBlock = (block: Block, i: number): ReactNode => {
+    if (block.kind === 'h') {
+      return (
+        <div key={block.id} id={`s-${block.id}`} data-heading={block.id} {...stylex.props(s.heading)}>
+          <h2 {...stylex.props(s.headingText)}>{block.text}</h2>
+          {block.changed && (
+            <span {...stylex.props(s.changed)}>
+              <Face id={block.changed.by} size={20} />
+              Changed {block.changed.at}, not checked
+              <Button label="Looks right" size="sm" variant="ghost" onClick={() => setBlock(i, {...block, changed: undefined})} />
+            </span>
+          )}
+        </div>
+      );
+    }
+    if (block.kind === 'p') {
+      return isEditing ? (
+        <div key={i} {...stylex.props(s.editing)}>
+          <TextArea label="Paragraph" isLabelHidden placeholder="Start writing" rows={Math.max(2, Math.ceil(block.text.length / 80))} value={block.text} onChange={text => editText(i, text)} width="100%" />
+        </div>
+      ) : (
+        <p key={i} {...stylex.props(s.para)}>
+          <RichText text={block.text} titles={titles} onOpen={onOpen} />
+        </p>
+      );
+    }
+    if (block.kind === 'callout') {
+      return (
+        <div key={i} role="note" {...stylex.props(s.callout, TONES[block.tone])}>
+          <ToneGlyph tone={block.tone} />
+          <div>
+            <RichText text={block.text} titles={titles} onOpen={onOpen} />
+          </div>
+        </div>
+      );
+    }
+    if (block.kind === 'people') return <People key={i} rows={block.rows} />;
+    if (block.kind === 'steps') return <Steps key={i} items={block.items} />;
+    if (block.kind === 'ramp') return <Ramp key={i} />;
+    return (
+      <div key={i} {...stylex.props(s.code)}>
+        <CodeBlock code={block.code} language="bash" title={block.title} hasCopyButton isWrapped width="100%" />
+      </div>
+    );
+  };
+
+  return (
+    <article {...stylex.props(s.article)}>
+      <span {...stylex.props(s.shelf)}>{shelf}</span>
+      <h1 {...stylex.props(s.title)}>{page.title}</h1>
+      <div {...stylex.props(s.check, isTired && s.checkTired)}>
+        <Dial age={page.age} />
+        <div role="status">
+          <div {...stylex.props(s.strong)}>{isTired ? `Nobody has checked this for ${page.age} days` : `${who(page.checkedBy)} checked this ${checkedWhen(page.age)}`}</div>
+          <div {...stylex.props(s.quiet)}>{isTired ? (asked ? `${who(page.owner)} has been asked` : 'It may be out of date') : `Next check in ${LIFE - page.age} days`}</div>
+        </div>
+        <div {...stylex.props(s.checkActions)}>
+          {isTired && !asked && page.owner !== ME && <Button label={`Ask ${PEOPLE[page.owner].first}`} variant="ghost" onClick={() => setAsked(true)} />}
+          {page.age > 0 && (
+            <Button
+              label="Still right"
+              variant="secondary"
+              icon={<Icon icon={CheckIcon} size="sm" />}
+              onClick={() => onChange({age: 0, checkedBy: ME, blocks: page.blocks.map(block => (block.kind === 'h' ? {...block, changed: undefined} : block))})}
+            />
+          )}
+        </div>
+      </div>
+      {page.blocks.map(renderBlock)}
+      <section {...stylex.props(s.linked)}>
+        <div {...stylex.props(s.linkedHead)}>
+          <Heading level={2}>Linked from</Heading>
+          {linked.length > 0 && <span {...stylex.props(s.quiet, s.tabular)}>{linked.length}</span>}
+        </div>
+        {linked.length === 0 && <span {...stylex.props(s.quiet)}>No page links here yet.</span>}
+        {linked.map(item => (
+          <button key={item.id} type="button" onClick={() => onOpen(item.id)} {...stylex.props(s.linkedRow)}>
+            <span {...stylex.props(s.linkedIcon)}>
+              <Icon icon={item.icon} size="sm" color="inherit" />
+            </span>
+            <span>
+              <span {...stylex.props(s.strong)}>{item.title}</span>
+              <br />
+              <span {...stylex.props(s.quiet)}>{mention(item, page.id, titles)}</span>
+            </span>
+          </button>
+        ))}
+      </section>
+    </article>
+  );
+}
+
+// ============= PAGE =============
+
+export default function TeamWikiKnowledgeBase() {
+  const hasContents = useMediaQuery('(min-width: 1240px)');
+  const isNarrow = useMediaQuery('(max-width: 859px)');
+  const root = useRef<HTMLDivElement>(null);
+  const [pages, setPages] = useState(PAGES);
+  const [shelves, setShelves] = useState(SHELVES);
+  const [openId, setOpenId] = useState('launch-day');
+  const [query, setQuery] = useState('');
+  const [section, setSection] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+  const [isTreeOpen, setIsTreeOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState<string | null>(null);
+
+  const page = pages.find(item => item.id === openId) ?? pages[0];
+  const shelf = shelves.find(item => item.pages.includes(page.id)) ?? shelves[0];
+  const headings = page.blocks.flatMap(block => (block.kind === 'h' ? [block] : []));
+  const active = headings.some(item => item.id === section) ? section : headings[0]?.id;
+
+  const open = (id: string) => {
+    setOpenId(id);
+    setIsEditing(false);
+    setIsTreeOpen(false);
+    setSection('');
+    root.current?.querySelector('article')?.scrollIntoView({block: 'start'});
+  };
+
+  const jump = (id: string) => {
+    const isCalm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    root.current?.querySelector(`#s-${id}`)?.scrollIntoView({behavior: isCalm ? 'auto' : 'smooth', block: 'start'});
+  };
+
+  const followScroll = (event: React.UIEvent) => {
+    const box = event.target as HTMLElement;
+    const marks = [...box.querySelectorAll<HTMLElement>('[data-heading]')];
+    if (marks.length === 0) return;
+    const top = box.getBoundingClientRect().top + 96;
+    const isAtEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+    const passed = marks.filter(mark => mark.getBoundingClientRect().top <= top);
+    setSection((isAtEnd ? marks[marks.length - 1] : (passed[passed.length - 1] ?? marks[0])).dataset.heading ?? '');
+  };
+
+  const change = (patch: Partial<Page>) => setPages(list => list.map(item => (item.id === page.id ? {...item, ...patch} : item)));
+
+  const create = () => {
+    const title = newTitle?.trim();
+    if (!title) return;
+    const id = `new-${pages.length}`;
+    setPages(list => [...list, {id, title, icon: FileTextIcon, owner: ME, checkedBy: ME, age: 0, blocks: [{kind: 'p', text: ''}]}]);
+    setShelves(list => list.map(item => (item.id === shelf.id ? {...item, pages: [...item.pages, id]} : item)));
+    setNewTitle(null);
+    setQuery('');
+    open(id);
+    setIsEditing(true);
+  };
+
+  const needle = query.trim().toLowerCase();
+  const items: TreeListItemData[] = shelves
+    .map(item => {
+      const own = item.pages.flatMap(id => pages.filter(candidate => candidate.id === id)).filter(candidate => needle === '' || `${candidate.title} ${textOf(candidate)}`.toLowerCase().includes(needle));
+      return {
+        id: item.id,
+        label: item.title,
+        isExpanded: true,
+        children: own.map(candidate => ({
+          id: candidate.id,
+          label: candidate.title,
+          isSelected: candidate.id === page.id,
+          startContent: <Icon icon={candidate.icon} size="sm" color={candidate.id === page.id ? 'primary' : 'secondary'} />,
+          endContent:
+            candidate.age >= LIFE ? (
+              <svg viewBox="0 0 16 16" role="img" aria-label="Needs a check" {...stylex.props(s.tiredDot)}>
+                <circle cx="8" cy="8" r="5.5" fill="none" stroke="var(--tired)" strokeWidth="2.4" />
+              </svg>
+            ) : undefined,
+          onClick: () => open(candidate.id),
+        })),
+      };
+    })
+    .filter(item => item.children.length > 0);
+
+  const tree = (
+    <div {...stylex.props(s.tree, isNarrow && s.treeInDrawer)}>
+      <TextInput label="Search pages" isLabelHidden placeholder="Search pages" startIcon={SearchIcon} hasClear value={query} onChange={setQuery} width="100%" />
+      {items.length > 0 ? <TreeList key={needle} items={items} density="balanced" aria-label="Pages" /> : <EmptyState isCompact title="Nothing found" description="Try another word." />}
+      <div {...stylex.props(s.treeFoot)}>
+        {newTitle === null ? (
+          <Button label="New page" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => setNewTitle('')} />
+        ) : (
+          <div {...stylex.props(s.addRow)}>
+            <div {...stylex.props(s.grow)}>
+              <TextInput label="Page title" isLabelHidden hasAutoFocus placeholder={`New page in ${shelf.title}`} value={newTitle} onChange={setNewTitle} onEnter={create} onKeyDown={event => event.key === 'Escape' && setNewTitle(null)} width="100%" />
+            </div>
+            <Button label="Add" variant="primary" isDisabled={newTitle.trim() === ''} onClick={create} />
+          </div>
+        )}
       </div>
     </div>
   );
 
   return (
-    <div style={styles.root}>
+    <div ref={root} style={VARS} onScrollCapture={followScroll} {...stylex.props(s.root)}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader hasDivider height={56} padding={0} style={{paddingInline: isNarrow ? 12 : 20}}>
+            <div {...stylex.props(s.header)}>
+              {isNarrow && <IconButton label="Pages" variant="ghost" icon={<Icon icon={MenuIcon} size="sm" />} onClick={() => setIsTreeOpen(true)} />}
+              <FieldbookMark />
+              <span {...stylex.props(s.brand)}>Fieldbook</span>
+              <span {...stylex.props(s.spacer)} />
+              {!isNarrow && (
+                <span role="group" aria-label="Also reading" {...stylex.props(s.readers)}>
+                  <Face id="sofia" size={28 as AvatarSize} />
+                  <Face id="tom" size={28 as AvatarSize} />
+                </span>
+              )}
+              {!hasContents && headings.length > 0 && (
+                <DropdownMenu button={{label: 'On this page', isIconOnly: true, variant: 'ghost', icon: <Icon icon={ListIcon} size="sm" />}} hasChevron={false} alignment="end" items={headings.map(item => ({label: item.text, onClick: () => jump(item.id)}))} />
+              )}
+              <Button label={isEditing ? 'Done' : 'Edit'} variant={isEditing ? 'primary' : 'secondary'} icon={<Icon icon={isEditing ? CheckIcon : PencilIcon} size="sm" color="inherit" />} onClick={() => setIsEditing(!isEditing)} />
+            </div>
+          </LayoutHeader>
+        }
         start={
-          isCompact ? undefined : (
-            <LayoutPanel width={280} padding={0} hasDivider label="Page tree">
-              <PageTreeRail
-                activePageId={activePageId}
-                onSelectPage={selectPage}
-              />
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={288} padding={0} role="navigation" label="Pages">
+              {tree}
             </LayoutPanel>
           )
         }
         content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
-              </div>
-              {article}
-            </div>
+          <LayoutContent padding={0} role="main">
+            <Article key={page.id} page={page} shelf={shelf.title} pages={pages} isEditing={isEditing} onOpen={open} onChange={change} />
           </LayoutContent>
         }
         end={
-          isTocHidden ? undefined : (
-            <LayoutPanel width={232} padding={0} hasDivider label="On this page">
-              <MiniToc activeSection={activeSection} onJump={jumpToSection} />
+          hasContents ? (
+            <LayoutPanel width={236} padding={0} role="complementary" label="On this page">
+              <div {...stylex.props(s.contents)}>
+                {headings.length > 0 && (
+                  <nav aria-label="On this page">
+                    <span {...stylex.props(s.strong)}>On this page</span>
+                    <div {...stylex.props(s.tocList)}>
+                      {headings.map(item => (
+                        <button key={item.id} type="button" aria-current={item.id === active ? 'location' : undefined} onClick={() => jump(item.id)} {...stylex.props(s.toc, item.id === active && s.tocOn)}>
+                          <span {...stylex.props(s.tocMark, item.id === active && s.tocMarkOn)} />
+                          {item.text}
+                        </button>
+                      ))}
+                    </div>
+                  </nav>
+                )}
+                <div>
+                  <span {...stylex.props(s.strong)}>Owner</span>
+                  <div {...stylex.props(s.owner)}>
+                    <Face id={page.owner} size={32} />
+                    {page.owner === ME ? 'You' : PEOPLE[page.owner].name}
+                  </div>
+                </div>
+              </div>
             </LayoutPanel>
-          )
+          ) : undefined
         }
       />
+      <Drawer isOpen={isTreeOpen && isNarrow} onOpenChange={setIsTreeOpen} side="start" width={320} label="Pages">
+        <DrawerHeader title="Pages" onOpenChange={setIsTreeOpen} />
+        {isNarrow && tree}
+      </Drawer>
     </div>
   );
 }

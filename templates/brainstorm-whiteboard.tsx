@@ -3,1785 +3,1058 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one live Kestrel Labs brainstorm board —
- *   "Beta Feedback Themes · brainstorm" for the Atlas Q3 program, suite "now"
- *   anchor Wed Jul 15, 2026: three color-coded theme clusters holding 14
- *   sticky notes with owners drawn from the Atlas roster, one cluster-to-
- *   cluster connector arrow, one canvas annotation, one comment thread pinned
- *   to a pricing sticky, and two live collaborator cursors — Sofia Ortiz
- *   mid-edit on a performance sticky, Jonah Fields hovering the pricing
- *   cluster. All positions, texts, and timestamps are fixed strings; no
- *   clocks, randomness, or network assets)
- * @output LIVE infinite-canvas brainstorm whiteboard: a LayoutHeader with the
- *   board title, a Live StatusDot, contributor facepile (AvatarGroup + "+2"
- *   overflow) and a Share button that raises a link-copied Toast; a pannable /
- *   zoomable dotted stage of labeled cluster frames (per-cluster tallies that
- *   reconcile with the stickies inside), tinted sticky notes, an SVG connector
- *   layer with an arrowhead arc between two clusters, name-flagged remote
- *   cursors, a focus-ringed mid-edit sticky with a blinking caret and a
- *   "Sofia is editing" flag, and a comment pin whose open thread popover takes
- *   replies; a floating left toolbar rail (select / sticky / text / connector /
- *   frame tools, V-S-T-C-F keys) where every tool actually edits the canvas —
- *   sticky/text/frame click-to-place in your color, connector links two picked
- *   stickies; floating zoom controls with a % readout and fit-to-board, and a
- *   corner minimap mirroring the camera as a viewport rectangle. First-person
- *   and present-tense throughout: no transport, no scrubber, no tick-derived
- *   state — the opposite end of the wire from multiplayer-whiteboard-replay
- * @position Page template; emitted by `astryx template brainstorm-whiteboard`
+ * Scatter: a shared whiteboard, open on a session about beta feedback.
  *
- * Frame: root 100dvh div > Layout height="fill". LayoutHeader carries the
- * board identity row (icon + title + Live dot + session caption) and the
- * collaboration cluster (online count, facepile, Share). LayoutContent
- * (padding 0) is the stage: an overflow-hidden viewport holding one
- * transformed 1720x1080 board surface (SVG connector layer under absolutely
- * positioned frames, stickies, annotation labels, comment pin, cursors), plus
- * the floating toolbar rail (left), zoom pill (bottom end) and minimap
- * (bottom start). No side panels, no footer — the canvas owns the page.
+ * Frame: an endless dotted canvas with floating islands. Board name top left,
+ * people and votes top right, tools bottom centre, map bottom left, zoom
+ * bottom right.
  *
- * Container policy (spatial-canvas archetype): page chrome is frame-first;
- * board objects are hand-rolled absolutely positioned divs (stickies are
- * plain <button>s so each is one focusable, draggable tap target) over
- * exactly one SVG layer for connectors. No Cards anywhere.
+ * Section counts are read from where notes sit, so dragging a note into
+ * another section moves its count too.
  *
  * Interaction contract:
- * - Camera: background drag pans with pointer capture; zoom buttons step
- *   0.4-1.6x around the stage center; Fit re-centers the whole board; the
- *   minimap viewport rectangle tracks every camera change.
- * - Tools (V/S/T/C/F or the rail): select clicks/focuses stickies (accent
- *   halo) and arrow-keys nudge the selection; sticky/text/frame place a new
- *   object at the click point in your color; connector links two picked
- *   stickies through a two-step flow with a live hint chip. Escape cancels
- *   the pending connector pick or clears the selection. Every mutation is
- *   announced through a visually hidden aria-live region.
- * - Stickies drag with pointer capture (deltas divided by zoom so grabs stay
- *   1:1 at any scale) only on '(hover: hover) and (pointer: fine)' devices;
- *   the identical commit path is driven by arrow keys when a sticky has
- *   focus, so coarse-pointer and keyboard users get the same move.
- * - The comment pin toggles its thread popover (open on load); replies
- *   append to the thread and bump the visible count.
- * - Cluster tallies are derived from live sticky state, so placing a new
- *   sticky inside a cluster frame updates that frame's count chip.
+ *   V select   drag notes, drag empty space to select several, double click to write
+ *   H hand     pan; scroll also pans, and pinch or Ctrl+scroll zooms
+ *   S note     click to place, then type
+ *   P pen      draw
+ *   C arrow    drag from one note to another
+ *   D dots     five votes; click a note to add or take back one
+ *   arrows nudge, Delete removes, Ctrl or Cmd+Z undoes, Esc steps back
+ *   Votes      opens the ranking; pick a row to fly to that note
  *
  * Responsive contract:
- * - >1024px: full header caption, facepile + "+2" overflow, labeled Share
- *   button, toolbar rail, zoom pill with % readout, minimap.
- * - <=1024px: header caption drops; everything else holds.
- * - <=640px: facepile collapses to a "6 people" Token, Share becomes an
- *   icon-only 40px button, the minimap and tool hint chip hide, and rail /
- *   zoom targets stay >=40px. No hover-only affordances at any width.
- * - The stage is the page's one deliberate pan surface: the board moves by
- *   pointer drag with capture, never by page scroll, so 375px keeps the
- *   chrome fixed while the canvas pans beneath it.
+ *   >=900px  all islands
+ *   <900px   the map and zoom island hide; one finger pans, two fingers zoom;
+ *            the board opens on the first section instead of the whole canvas
  *
- * Color policy: token-pure. One accent (the viewer's own identity). Cluster
- * theme colors ride the data-categorical tokens with repo-standard
- * light-dark() fallbacks; collaborator identity colors and cursor-flag text
- * are explicit light-dark() pairs audited in dark mode. No raw hex outside
- * light-dark().
+ * Fixture policy: fixed notes and people. No clock, no network. Paper colours
+ * stay paper in dark mode, a step dimmer, always with dark ink.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  FrameIcon,
-  MaximizeIcon,
-  MessageSquareIcon,
-  MousePointer2Icon,
-  PenLineIcon,
-  SendIcon,
-  Share2Icon,
-  SplineIcon,
-  StickyNoteIcon,
-  TypeIcon,
-  ZoomInIcon,
-  ZoomOutIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {AvatarGroup, AvatarGroupOverflow} from '@astryxdesign/core/AvatarGroup';
+import {Avatar, type AvatarSize} from '@astryxdesign/core/Avatar';
+import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
 import {Button} from '@astryxdesign/core/Button';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Kbd} from '@astryxdesign/core/Kbd';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Heading} from '@astryxdesign/core/Text';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Toast} from '@astryxdesign/core/Toast';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {Tooltip} from '@astryxdesign/core/Tooltip';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {CopyIcon, MaximizeIcon, MinusIcon, PlusIcon, SendHorizontalIcon, Share2Icon, Trash2Icon, Undo2Icon, XIcon} from 'lucide-react';
 
-// ============= BOARD GEOMETRY =============
+// ============= PEOPLE =============
 
-/** Virtual board units — every fixture coordinate lives on this plane. */
-const BOARD_W = 1720;
-const BOARD_H = 1080;
-const NOTE_W = 190;
-const NOTE_H = 104;
+type PersonId = 'marcus' | 'priya' | 'sofia' | 'jonah' | 'dana' | 'tom' | 'elena' | 'grace';
 
-const ZOOM_MIN = 0.4;
-const ZOOM_MAX = 1.6;
-const ZOOM_STEP = 0.2;
+interface Look {
+  skin: string;
+  hair: string;
+  shirt: string;
+  wall: string;
+  cut: 'short' | 'bun' | 'long' | 'curly';
+  hasGlasses?: boolean;
+  hasBeard?: boolean;
+}
 
-/** Minimap: 0.09 scale of the board → ~155 x 97. */
-const MINI_SCALE = 0.09;
-const MINI_W = Math.round(BOARD_W * MINI_SCALE);
-const MINI_H = Math.round(BOARD_H * MINI_SCALE);
+/** A person drawn as an SVG data URI, so Astryx Avatar can show it at any size. */
+function portrait({skin, hair, shirt, wall, cut, hasGlasses, hasBeard}: Look): string {
+  const back = {
+    short: '',
+    curly: '',
+    bun: `<circle cx="204" cy="52" r="28" fill="${hair}"/>`,
+    long: `<path d="M124 160C112 80 150 46 202 46C258 46 290 84 277 166C282 222 292 262 280 300H122C110 260 124 212 124 160Z" fill="${hair}"/>`,
+  }[cut];
+  const front = {
+    short: `<path d="M134 150C122 82 156 50 206 52C254 54 280 86 266 150C262 124 254 112 242 104C214 98 178 100 156 106C144 116 138 130 134 150Z" fill="${hair}"/>`,
+    bun: `<path d="M135 146C128 84 158 56 202 56C248 56 274 86 265 146C258 116 236 92 202 90C166 92 142 116 135 146Z" fill="${hair}"/>`,
+    long: `<path d="M133 168C126 98 156 62 186 62C184 96 160 118 133 168ZM182 60C236 52 272 92 267 170C258 132 222 116 182 60Z" fill="${hair}"/>`,
+    curly: `<g fill="${hair}"><circle cx="148" cy="112" r="24"/><circle cx="160" cy="82" r="27"/><circle cx="192" cy="64" r="28"/><circle cx="226" cy="68" r="27"/><circle cx="250" cy="92" r="25"/><circle cx="258" cy="120" r="19"/></g>`,
+  }[cut];
+  const beard = hasBeard ? `<path d="M138 156C138 206 164 243 200 243C236 243 262 206 262 156C256 180 246 188 232 184C220 176 180 176 168 184C154 188 144 180 138 156Z" fill="${hair}" opacity=".92"/>` : '';
+  const glasses = hasGlasses ? '<g stroke="#26201D" stroke-width="5" fill="none"><rect x="151" y="138" width="43" height="31" rx="12"/><rect x="206" y="138" width="43" height="31" rx="12"/><path d="M194 150Q200 146 206 150"/></g>' : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="70 26 260 260"><path d="M70 26h260v260H70z" fill="${wall}"/>${back}<path d="M22 400C28 326 86 298 156 282H244C314 298 372 326 378 400Z" fill="${shirt}"/><path d="M168 210H232L236 280C222 304 178 304 164 280Z" fill="${skin}"/><path d="M168 214H232L234 244C214 260 186 260 167 244Z" opacity=".16"/><path d="M138 140C138 92 164 72 200 72S262 92 262 140C262 198 236 236 200 236S138 198 138 140Z" fill="${skin}"/>${beard}${front}<g fill="#1C1512"><ellipse cx="173" cy="152" rx="6" ry="7"/><ellipse cx="227" cy="152" rx="6" ry="7"/></g><path d="M180 199Q200 212 220 199" stroke="${hasBeard ? '#D79A85' : '#8A3B33'}" stroke-width="5" fill="none" stroke-linecap="round"/>${glasses}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 
-/** Arrow-key nudge, in board units — same commit path as pointer drag. */
-const NUDGE_STEP = 12;
+interface Person {
+  name: string;
+  first: string;
+  src: string;
+}
 
-/** New objects placed by the text / frame tools. */
-const NEW_FRAME_W = 420;
-const NEW_FRAME_H = 300;
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  root: {height: '100dvh', width: '100%'},
-  // Stage: overflow-hidden viewport; the board pans under it via transform.
-  stage: {position: 'relative', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-muted)', cursor: 'grab', touchAction: 'none'},
-  stagePanning: {cursor: 'grabbing', userSelect: 'none'},
-  stagePlacing: {cursor: 'crosshair'},
-  // Board surface: fixed virtual size, transformed from the top-left corner
-  // so pan/zoom math stays plain multiply-and-add. Dotted grid via one
-  // radial-gradient over the border token.
-  board: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: BOARD_W,
-    height: BOARD_H,
-    transformOrigin: '0 0',
-    borderRadius: 12,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-primary)',
-    backgroundImage:
-      'radial-gradient(color-mix(in srgb, var(--color-border) 75%, transparent) 1px, transparent 1.5px)',
-    backgroundSize: '32px 32px',
-  },
-  connectorLayer: {position: 'absolute', inset: 0, pointerEvents: 'none'},
-  // Cluster frames: tinted wash + border from the cluster's theme color.
-  cluster: {position: 'absolute', borderRadius: 12},
-  clusterLabel: {position: 'absolute', top: -30, left: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '3px 10px', borderRadius: 8, whiteSpace: 'nowrap'},
-  clusterCount: {minWidth: 20, padding: '0 6px', borderRadius: 999, textAlign: 'center'},
-  // Stickies are plain buttons: one focusable, draggable tap target each.
-  // Fill and border tint from the containing cluster's theme color.
-  note: {
-    position: 'absolute',
-    width: NOTE_W,
-    minHeight: NOTE_H,
-    boxSizing: 'border-box',
-    display: 'block',
-    padding: '10px 12px 30px',
-    borderRadius: 8,
-    font: 'inherit',
-    textAlign: 'start',
-    color: 'var(--color-text-primary)',
-    boxShadow:
-      '0 2px 6px color-mix(in srgb, var(--color-text-primary) 16%, transparent)',
-    cursor: 'grab',
-  },
-  noteDragging: {cursor: 'grabbing'},
-  noteOwnerRow: {position: 'absolute', left: 12, bottom: 8, display: 'flex', alignItems: 'center', gap: 6},
-  ownerDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  // Mid-edit dressing: flag above the sticky + a caret bar after the text.
-  editFlag: {position: 'absolute', top: -24, left: 0, display: 'flex', alignItems: 'center', gap: 6, padding: '2px 8px', borderRadius: 999, whiteSpace: 'nowrap'},
-  caret: {display: 'inline-block', width: 2, height: 14, marginLeft: 2, verticalAlign: 'text-bottom'},
-  // Canvas annotations placed by the text tool (plus one fixture label).
-  annotation: {position: 'absolute', maxWidth: 640, padding: '2px 4px', borderRadius: 4},
-  // Live cursors: pointer-transparent sprites gliding over everything.
-  cursor: {position: 'absolute', top: 0, left: 0, zIndex: 30, pointerEvents: 'none'},
-  cursorFlag: {marginLeft: 12, marginTop: -4, padding: '2px 8px', borderRadius: 999, whiteSpace: 'nowrap', width: 'fit-content'},
-  // Connector label chip riding the cluster-to-cluster arc.
-  connectorLabel: {position: 'absolute', transform: 'translate(-50%, -50%)', padding: '3px 10px', borderRadius: 999, border: 'var(--border-width) solid var(--color-border)', backgroundColor: 'var(--color-background-surface)', whiteSpace: 'nowrap', zIndex: 4},
-  // Comment pin: 28px disc with a 40px transparent hit pad around it.
-  commentPin: {position: 'absolute', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', zIndex: 8},
-  commentDisc: {width: 28, height: 28, borderRadius: '50% 50% 50% 4px', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 5px color-mix(in srgb, var(--color-text-primary) 25%, transparent)'},
-  commentPopover: {
-    position: 'absolute',
-    top: 0,
-    left: 44,
-    width: 288,
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    boxShadow: 'var(--shadow-high)',
-    textAlign: 'start',
-    zIndex: 20,
-    cursor: 'default',
-  },
-  // Floating chrome over the stage.
-  toolRail: {
-    position: 'absolute',
-    top: '50%',
-    left: 'var(--spacing-3)',
-    transform: 'translateY(-50%)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    padding: 6,
-    borderRadius: 12,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'color-mix(in srgb, var(--color-background-surface) 92%, transparent)',
-    boxShadow: 'var(--shadow-high)',
-    zIndex: 40,
-  },
-  toolButton: {width: 40, height: 40},
-  toolHint: {position: 'absolute', top: 'var(--spacing-3)', left: '50%', transform: 'translateX(-50%)', padding: '5px 12px', borderRadius: 999, border: 'var(--border-width) solid var(--color-border)', backgroundColor: 'color-mix(in srgb, var(--color-background-surface) 94%, transparent)', boxShadow: 'var(--shadow-high)', whiteSpace: 'nowrap', zIndex: 40},
-  zoomBar: {position: 'absolute', right: 'var(--spacing-3)', bottom: 'var(--spacing-3)', display: 'flex', alignItems: 'center', gap: 2, padding: 4, borderRadius: 10, border: 'var(--border-width) solid var(--color-border)', backgroundColor: 'color-mix(in srgb, var(--color-background-surface) 92%, transparent)', boxShadow: 'var(--shadow-high)', zIndex: 40},
-  zoomButton: {width: 40, height: 40},
-  zoomReadout: {minWidth: 44, textAlign: 'center'},
-  minimap: {
-    position: 'absolute',
-    left: 'var(--spacing-3)',
-    bottom: 'var(--spacing-3)',
-    width: MINI_W,
-    height: MINI_H,
-    borderRadius: 8,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'color-mix(in srgb, var(--color-background-surface) 88%, transparent)',
-    overflow: 'hidden',
-    zIndex: 40,
-    pointerEvents: 'none',
-  },
-  minimapRect: {position: 'absolute', borderRadius: 2},
-  minimapViewport: {position: 'absolute', border: '1.5px solid var(--color-accent)', backgroundColor: 'color-mix(in srgb, var(--color-accent) 12%, transparent)', borderRadius: 3},
-  headerRow: {flexWrap: 'wrap', rowGap: 8},
-  toastWrap: {position: 'fixed', bottom: 'var(--spacing-5)', right: 'var(--spacing-5)', width: 360, maxWidth: 'calc(100vw - 2 * var(--spacing-5))', zIndex: 60},
-  srOnly: {position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap', border: 0},
+const PEOPLE: Record<PersonId, Person> = {
+  marcus: {name: 'Marcus Webb', first: 'Marcus', src: portrait({skin: '#9A6544', hair: '#1E1613', shirt: '#2D6F78', wall: '#EBDCC4', cut: 'short', hasGlasses: true, hasBeard: true})},
+  priya: {name: 'Priya Raman', first: 'Priya', src: portrait({skin: '#B98058', hair: '#231815', shirt: '#C2553D', wall: '#C9D9D2', cut: 'long'})},
+  sofia: {name: 'Sofia Ortiz', first: 'Sofia', src: portrait({skin: '#E0AC85', hair: '#5A3420', shirt: '#E6B84C', wall: '#C9D3E6', cut: 'bun'})},
+  jonah: {name: 'Jonah Fields', first: 'Jonah', src: portrait({skin: '#F0C6A4', hair: '#A65F2D', shirt: '#4B5B8C', wall: '#E8D3CB', cut: 'curly'})},
+  dana: {name: 'Dana Whitfield', first: 'Dana', src: portrait({skin: '#EEC3A6', hair: '#C9A463', shirt: '#8A4A66', wall: '#D8E0D0', cut: 'long'})},
+  tom: {name: 'Tom Okafor', first: 'Tom', src: portrait({skin: '#6E4530', hair: '#17110F', shirt: '#5E8A52', wall: '#E4DAEA', cut: 'short'})},
+  elena: {name: 'Elena Vasquez', first: 'Elena', src: portrait({skin: '#D29C74', hair: '#38221A', shirt: '#6B6FB0', wall: '#F0D9C6', cut: 'curly', hasGlasses: true})},
+  grace: {name: 'Grace Lin', first: 'Grace', src: portrait({skin: '#F1CDAA', hair: '#1B1719', shirt: '#3F8C7A', wall: '#DCE3EE', cut: 'bun'})},
 };
 
-/**
- * Caret blink for the mid-edit sticky and pop-in for freshly placed
- * objects. Both are applied inline ONLY when prefers-reduced-motion is not
- * set (JS-gated via useMediaQuery); reduced-motion gets a steady caret bar
- * and instant placement instead.
- */
-const KEYFRAME_CSS = `
-@keyframes bww-caret {
-  0%, 49% { opacity: 1; }
-  50%, 100% { opacity: 0; }
-}
-@keyframes bww-pop {
-  from { transform: scale(0.92); opacity: 0.3; }
-  to { transform: scale(1); opacity: 1; }
-}
-`;
+const ME: PersonId = 'marcus';
 
-// ============= KESTREL LABS FIXTURES =============
-// One shared world: the Atlas Q3 program at Kestrel Labs, suite "now"
-// anchor Wed Jul 15, 2026. Identity colors are explicit light-dark() pairs —
-// saturated for light surfaces, lifted 300–400-weight hues for dark.
-
-type MemberId = 'you' | 'sofia' | 'jonah' | 'marcus' | 'elena' | 'dana';
-
-interface Member {
-  id: MemberId;
-  name: string;
-  short: string;
-  color: string;
+function who(id: PersonId): string {
+  return id === ME ? 'You' : PEOPLE[id].first;
 }
 
-const MEMBERS: Member[] = [
-  {id: 'you', name: 'You', short: 'You', color: 'var(--color-accent)'},
-  {id: 'sofia', name: 'Sofia Ortiz', short: 'Sofia', color: 'light-dark(#7C3AED, #C4B5FD)'},
-  {id: 'jonah', name: 'Jonah Fields', short: 'Jonah', color: 'light-dark(#0F766E, #5EEAD4)'},
-  {id: 'marcus', name: 'Marcus Webb', short: 'Marcus', color: 'light-dark(#B45309, #FBBF24)'},
-  {id: 'elena', name: 'Elena Voss', short: 'Elena', color: 'light-dark(#BE185D, #F9A8D4)'},
-  {id: 'dana', name: 'Dana Whitfield', short: 'Dana', color: 'light-dark(#0E7E8B, #67E8F9)'},
+function Face({id, size = 24}: {id: PersonId; size?: AvatarSize}) {
+  return <Avatar name={PEOPLE[id].name} src={PEOPLE[id].src} size={size} />;
+}
+
+// ============= BOARD =============
+
+type Paper = 'yellow' | 'pink' | 'blue' | 'green' | 'violet';
+const PAPERS: Paper[] = ['yellow', 'pink', 'blue', 'green', 'violet'];
+
+interface Note {
+  id: string;
+  x: number;
+  y: number;
+  paper: Paper;
+  by: PersonId;
+  text: string;
+  /** Votes from everyone but you. */
+  votes: number;
+  isMine: boolean;
+}
+
+interface Link {
+  id: string;
+  from: string;
+  to: string;
+}
+
+type Point = [x: number, y: number];
+
+interface Board {
+  notes: Note[];
+  links: Link[];
+  strokes: Point[][];
+}
+
+interface Section {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  tint: string;
+}
+
+const NOTE = 168;
+
+const SECTIONS: Section[] = [
+  {id: 'plans', title: 'Which plan do I need?', x: 0, y: 116, w: 600, h: 440, tint: 'var(--tint-a)'},
+  {id: 'imports', title: 'Slow imports', x: 660, y: 116, w: 412, h: 440, tint: 'var(--tint-b)'},
+  {id: 'phone', title: 'On the phone', x: 1132, y: 116, w: 412, h: 440, tint: 'var(--tint-c)'},
+  {id: 'first', title: 'Try first', x: 358, y: 656, w: 828, h: 256, tint: 'var(--tint-d)'},
 ];
 
-const MEMBER: Record<MemberId, Member> = Object.fromEntries(
-  MEMBERS.map(member => [member.id, member]),
-) as Record<MemberId, Member>;
+const START: Board = {
+  notes: [
+    {id: 'a1', x: 28, y: 172, paper: 'yellow', by: 'sofia', text: '“Is Team for two people or for twenty?”', votes: 2, isMine: false},
+    {id: 'a2', x: 216, y: 172, paper: 'yellow', by: 'elena', text: 'Solo can export. Team can too, but the page never says so', votes: 0, isMine: false},
+    {id: 'a3', x: 404, y: 172, paper: 'pink', by: 'jonah', text: 'Three people bought Company by mistake', votes: 1, isMine: false},
+    {id: 'a4', x: 28, y: 360, paper: 'blue', by: 'marcus', text: 'Show the price per person, not the total', votes: 0, isMine: true},
+    {id: 'a5', x: 216, y: 360, paper: 'green', by: 'sofia', text: 'Nine in ten picked right once they saw a table', votes: 1, isMine: false},
+    {id: 'b1', x: 688, y: 172, paper: 'pink', by: 'grace', text: '“My file sat there and I had no idea if it was working”', votes: 3, isMine: false},
+    {id: 'b2', x: 876, y: 172, paper: 'pink', by: 'tom', text: 'Dates arrive as plain text', votes: 0, isMine: false},
+    {id: 'b3', x: 688, y: 360, paper: 'green', by: 'grace', text: 'Half as long since last week', votes: 0, isMine: false},
+    {id: 'b4', x: 876, y: 360, paper: 'blue', by: 'marcus', text: 'Let people close the tab while it runs', votes: 1, isMine: false},
+    {id: 'c1', x: 1160, y: 172, paper: 'yellow', by: 'elena', text: '“I only ever look at it on the train”', votes: 1, isMine: false},
+    {id: 'c2', x: 1160, y: 360, paper: 'yellow', by: 'priya', text: '“Reading is enough. I never edit on my phone”', votes: 0, isMine: false},
+    {id: 'd1', x: 446, y: 716, paper: 'green', by: 'sofia', text: 'A comparison table on the pricing page', votes: 5, isMine: false},
+    {id: 'd2', x: 688, y: 716, paper: 'violet', by: 'grace', text: 'Import in the background, then send an email', votes: 3, isMine: true},
+    {id: 'd3', x: 930, y: 716, paper: 'blue', by: 'priya', text: 'A Monday email with the week’s numbers', votes: 2, isMine: false},
+  ],
+  links: [
+    {id: 'l1', from: 'a5', to: 'd1'},
+    {id: 'l2', from: 'b4', to: 'd2'},
+    {id: 'l3', from: 'c2', to: 'd3'},
+  ],
+  strokes: [],
+};
 
-/** Cursor-flag / pin-glyph text sits on saturated identity colors. */
-const FLAG_TEXT = 'light-dark(#FFFFFF, #16181D)';
+const VOTES = 5;
+const WORLD = {x: 0, y: 0, w: 1544, h: 912};
+const FIRST_LOOK = {x: 0, y: 40, w: 412, h: 520};
 
-/** On the board right now: the viewer plus two live remote cursors. */
-const ONLINE_IDS: MemberId[] = ['you', 'sofia', 'jonah'];
+const CURSORS: Array<{by: PersonId; x: number; y: number; ink: string}> = [
+  {by: 'sofia', x: 1102, y: 838, ink: 'var(--who-sofia)'},
+  {by: 'jonah', x: 1352, y: 566, ink: 'var(--who-jonah)'},
+];
 
-const BOARD_TITLE = 'Beta Feedback Themes — brainstorm';
-const BOARD_CAPTION = 'Atlas Q3 · #atlas-q3 · Wed Jul 15';
+const THREAD: Array<{by: PersonId; text: string}> = [
+  {by: 'grace', text: 'This one came up eleven times. Same people who asked for a progress bar.'},
+  {by: 'tom', text: 'A bar is easy. I would rather they did not have to watch it.'},
+];
 
-// ---- theme clusters (data-categorical tokens with repo-standard fallbacks) ----
+type Tool = 'select' | 'hand' | 'note' | 'pen' | 'arrow' | 'dots';
 
-type ClusterId = 'onboarding' | 'performance' | 'pricing';
+const TOOLS: Array<{id: Tool; label: string; key: string}> = [
+  {id: 'select', label: 'Select', key: 'V'},
+  {id: 'hand', label: 'Hand', key: 'H'},
+  {id: 'note', label: 'Note', key: 'S'},
+  {id: 'pen', label: 'Pen', key: 'P'},
+  {id: 'arrow', label: 'Arrow', key: 'C'},
+  {id: 'dots', label: 'Vote', key: 'D'},
+];
 
-interface Cluster {
-  id: ClusterId;
-  label: string;
-  color: string;
+const HINTS: Partial<Record<Tool, string>> = {
+  note: 'Click where the note should go',
+  arrow: 'Drag from one note to another',
+  pen: 'Draw anywhere',
+};
+
+interface Camera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+interface Box {
   x: number;
   y: number;
   w: number;
   h: number;
 }
 
-const CLUSTERS: Cluster[] = [
-  {id: 'onboarding', label: 'Onboarding friction', color: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))', x: 90, y: 150, w: 480, h: 660},
-  {id: 'performance', label: 'Performance & reliability', color: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))', x: 640, y: 150, w: 480, h: 660},
-  {id: 'pricing', label: 'Pricing clarity', color: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))', x: 1190, y: 210, w: 440, h: 560},
-];
-
-const CLUSTER: Record<ClusterId, Cluster> = Object.fromEntries(
-  CLUSTERS.map(cluster => [cluster.id, cluster]),
-) as Record<ClusterId, Cluster>;
-
-// ---- sticky notes (14 across the three clusters; texts run 1–3 lines) ----
-
-interface Sticky {
-  id: string;
-  cluster: ClusterId | null;
-  owner: MemberId;
-  x: number;
-  y: number;
-  /** Gentle deterministic tilt, in degrees, for the hand-placed feel. */
-  rotation: number;
-  text: string;
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
 }
 
-const INITIAL_NOTES: Sticky[] = [
-  // Onboarding friction — 5
-  {id: 'n-ob1', cluster: 'onboarding', owner: 'sofia', x: 120, y: 230, rotation: -1.2, text: 'Workspace invite emails land in spam for Google-hosted domains'},
-  {id: 'n-ob2', cluster: 'onboarding', owner: 'marcus', x: 344, y: 262, rotation: 0.9, text: 'First-run checklist stalls at the SSO step — 6 of 14 testers bounced there'},
-  {id: 'n-ob3', cluster: 'onboarding', owner: 'you', x: 122, y: 392, rotation: 0.6, text: 'Sample project feels empty — seed richer demo data'},
-  {id: 'n-ob4', cluster: 'onboarding', owner: 'sofia', x: 346, y: 428, rotation: -0.8, text: 'Testers skip the shortcut tour and never find quick-add'},
-  {id: 'n-ob5', cluster: 'onboarding', owner: 'jonah', x: 216, y: 566, rotation: 1.1, text: 'Two testers asked for a sandbox mode before connecting real data'},
-  // Performance & reliability — 5
-  {id: 'n-pf1', cluster: 'performance', owner: 'marcus', x: 668, y: 236, rotation: 0.8, text: 'Canvas loads take >4s once a board passes 200 objects'},
-  {id: 'n-pf2', cluster: 'performance', owner: 'sofia', x: 892, y: 268, rotation: -1, text: 'Search index lags ~10 min behind doc edits'},
-  {id: 'n-pf3', cluster: 'performance', owner: 'you', x: 670, y: 398, rotation: -0.6, text: 'Mobile web drops the live socket on every network switch'},
-  {id: 'n-pf4', cluster: 'performance', owner: 'jonah', x: 894, y: 432, rotation: 0.7, text: 'PDF export times out past 40 pages'},
-  {id: 'n-pf5', cluster: 'performance', owner: 'marcus', x: 762, y: 572, rotation: -0.9, text: 'Presence cursors spike CPU when 5+ people join a board'},
-  // Pricing clarity — 4
-  {id: 'n-pr1', cluster: 'pricing', owner: 'jonah', x: 1222, y: 292, rotation: 1, text: "'Seats vs viewers' wording confuses trial admins"},
-  {id: 'n-pr2', cluster: 'pricing', owner: 'elena', x: 1428, y: 326, rotation: -0.7, text: 'Usage-based tier keeps coming up — decide before the Jul 21 cohort expansion'},
-  {id: 'n-pr3', cluster: 'pricing', owner: 'dana', x: 1226, y: 462, rotation: 0.8, text: 'Pricing page needs a beta-discount FAQ before the Jul 22 copy freeze'},
-  {id: 'n-pr4', cluster: 'pricing', owner: 'you', x: 1244, y: 614, rotation: -1.1, text: 'Annual-plan calculator rounds oddly at 37 seats'},
-];
-
-// ---- live-session dressing: mid-edit sticky, cursors, thread, annotation ----
-
-/** Sofia is mid-edit on this sticky: focus ring, caret, editing flag. */
-const EDITING_NOTE_ID = 'n-pf2';
-const EDITING_MEMBER_ID: MemberId = 'sofia';
-
-/** The pricing sticky carrying the open comment thread. */
-const COMMENT_NOTE_ID = 'n-pr1';
-
-interface ThreadComment {
-  id: string;
-  author: MemberId;
-  time: string;
-  text: string;
+/** Frames a box inside the view, clear of the islands. */
+function frame(box: Box, width: number, height: number): Camera {
+  const isSmall = width < 900;
+  const [top, bottom, side] = isSmall ? [76, 100, 16] : [88, 100, 48];
+  const zoom = clamp(Math.min((width - side * 2) / box.w, (height - top - bottom) / box.h), 0.1, 1.2);
+  return {zoom, x: (width - box.w * zoom) / 2 - box.x * zoom, y: top + (height - top - bottom - box.h * zoom) / 2 - box.y * zoom};
 }
 
-const INITIAL_THREAD: ThreadComment[] = [
-  {id: 'tc-1', author: 'jonah', time: '10:42 AM', text: 'Elena flagged the same wording in #atlas-q3 yesterday — third trial admin this week.'},
-  {id: 'tc-2', author: 'dana', time: '10:48 AM', text: 'On it — folding a seats-vs-viewers FAQ into Pricing Page Copy before the Jul 22 freeze.'},
-];
-
-/** Two live remote cursors, parked where their owners are working. */
-interface LiveCursor {
-  member: MemberId;
-  x: number;
-  y: number;
-  note: string;
+function linkPath(from: Note, to: Note): {line: string; head: string} {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const half = NOTE / 2;
+  const isVertical = Math.abs(dy) >= Math.abs(dx);
+  const way = isVertical ? Math.sign(dy) || 1 : Math.sign(dx) || 1;
+  const [x0, y0] = isVertical ? [from.x + half, from.y + half + way * (half + 6)] : [from.x + half + way * (half + 6), from.y + half];
+  const [x1, y1] = isVertical ? [to.x + half, to.y + half - way * (half + 10)] : [to.x + half - way * (half + 10), to.y + half];
+  const pull = Math.max(40, (isVertical ? Math.abs(y1 - y0) : Math.abs(x1 - x0)) * 0.5) * way;
+  const line = isVertical ? `M${x0} ${y0}C${x0} ${y0 + pull} ${x1} ${y1 - pull} ${x1} ${y1}` : `M${x0} ${y0}C${x0 + pull} ${y0} ${x1 - pull} ${y1} ${x1} ${y1}`;
+  const head = isVertical ? `M${x1 - 9} ${y1 - 11 * way}L${x1} ${y1}L${x1 + 9} ${y1 - 11 * way}` : `M${x1 - 11 * way} ${y1 - 9}L${x1} ${y1}L${x1 - 11 * way} ${y1 + 9}`;
+  return {line, head};
 }
 
-const LIVE_CURSORS: LiveCursor[] = [
-  {member: 'sofia', x: 986, y: 318, note: 'editing a performance sticky'},
-  {member: 'jonah', x: 1268, y: 404, note: 'reading the pricing cluster'},
-];
-
-/** Canvas annotations: one fixture label; the text tool appends more. */
-interface Annotation {
-  id: string;
-  x: number;
-  y: number;
-  text: string;
+function strokePath(points: Point[]): string {
+  return points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
 }
 
-const INITIAL_ANNOTATIONS: Annotation[] = [
-  {id: 't-goal', x: 92, y: 84, text: "Session goal: rank the top themes to bring to Thursday's Launch Readiness Review"},
-];
-
-/**
- * The cluster-to-cluster arrow: onboarding drop-off shows up later as
- * pricing confusion, so the arc dips under the performance cluster from the
- * onboarding frame's bottom edge to the pricing frame's.
- */
-const CLUSTER_ARROW = {
-  from: {x: 330, y: 812},
-  c1: {x: 330, y: 972},
-  c2: {x: 1410, y: 956},
-  to: {x: 1410, y: 774},
-  label: {x: 872, y: 942, text: 'drop-off resurfaces as pricing questions'},
-};
-
-/** Note-to-note connectors: none at load; the connector tool adds them. */
-interface NoteConnector {
-  id: string;
-  from: string;
-  to: string;
+function isInside(note: Note, section: Section): boolean {
+  const cx = note.x + NOTE / 2;
+  const cy = note.y + NOTE / 2;
+  return cx >= section.x && cx <= section.x + section.w && cy >= section.y && cy <= section.y + section.h;
 }
 
-// ============= SMALL HELPERS =============
-
-interface Size {
-  width: number;
-  height: number;
+function totalVotes(note: Note): number {
+  return note.votes + (note.isMine ? 1 : 0);
 }
 
-interface Point {
-  x: number;
-  y: number;
-}
+// ============= STYLES =============
 
-type ToolId = 'select' | 'sticky' | 'text' | 'connector' | 'frame';
+const VARS = {
+  '--ink': 'light-dark(#7A3FF2, #B79BFF)',
+  '--on-ink': 'light-dark(#FFFFFF, #1E0F45)',
+  '--ink-soft': 'light-dark(#EFE8FE, #352A55)',
+  '--board': 'light-dark(#F5F5F7, #161618)',
+  '--dots': 'light-dark(#CFCFD8, #38383E)',
+  '--paper-yellow': 'light-dark(#FFE48F, #E8C96A)',
+  '--paper-pink': 'light-dark(#FFC7D6, #E5A3B6)',
+  '--paper-blue': 'light-dark(#C3DEFF, #9BBDE6)',
+  '--paper-green': 'light-dark(#C6EDC4, #9CCB9A)',
+  '--paper-violet': 'light-dark(#DDD1FF, #BBAAE8)',
+  '--tint-a': 'light-dark(#FFF6DC, #2A2618)',
+  '--tint-b': 'light-dark(#FDEBF0, #2D2024)',
+  '--tint-c': 'light-dark(#E8F2FE, #1C2530)',
+  '--tint-d': 'light-dark(#E9F7E8, #1C281D)',
+  '--marker': 'light-dark(#4A4A55, #C9C9D2)',
+  '--who-sofia': 'light-dark(#C4400A, #FF9A62)',
+  '--who-jonah': 'light-dark(#0B6E9C, #63C1EC)',
+} as CSSProperties;
 
-/** Frames placed by the frame tool (fixture clusters live in CLUSTERS). */
-interface PlacedFrame {
-  id: string;
-  x: number;
-  y: number;
-  label: string;
-}
+const INK = '#2A2420';
+const SMALL = '@media (max-width: 899px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const HOVER_FILL = {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}};
 
-/** Observe an element's box so camera math can center on the real stage. */
-function useElementSize(ref: RefObject<HTMLDivElement | null>): Size {
-  const [size, setSize] = useState<Size>({width: 0, height: 0});
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setSize({width: rect.width, height: rect.height});
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return size;
-}
+const drift = stylex.keyframes({
+  from: {transform: 'translate(0, 0)'},
+  to: {transform: 'translate(18px, -12px)'},
+});
 
-/** Keep the board from panning fully off-stage (80px of it stays visible). */
-function clampPan(pan: Point, zoom: number, stage: Size): Point {
-  const margin = 80;
-  const clampAxis = (value: number, stageSpan: number, boardSpan: number) => {
-    const min = margin - boardSpan;
-    const max = stageSpan - margin;
-    if (min > max) {
-      return (stageSpan - boardSpan) / 2;
-    }
-    return Math.min(max, Math.max(min, value));
-  };
-  return {
-    x: clampAxis(pan.x, stage.width, BOARD_W * zoom),
-    y: clampAxis(pan.y, stage.height, BOARD_H * zoom),
-  };
-}
+const s = stylex.create({
+  root: {position: 'relative', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--board)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.9375rem', lineHeight: '22px'},
+  stage: {position: 'absolute', inset: 0, overflow: 'hidden', touchAction: 'none', userSelect: 'none', backgroundImage: 'radial-gradient(circle, var(--dots) 1.2px, transparent 1.4px)', outline: 'none'},
+  grab: {cursor: 'grab'},
+  cross: {cursor: 'crosshair'},
+  world: {position: 'absolute', top: 0, insetInlineStart: 0, width: 0, height: 0, transformOrigin: '0 0'},
+  ink: {position: 'absolute', top: 0, insetInlineStart: 0, width: 1, height: 1, overflow: 'visible', pointerEvents: 'none'},
+  headline: {position: 'absolute', marginBlock: 0, fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: 52, lineHeight: '64px', letterSpacing: '-0.03em', whiteSpace: 'nowrap', pointerEvents: 'none'},
+  headlineSmall: {fontSize: 36, top: 40},
 
-/** Camera that shows the whole board, centered, snapped to 5% steps. */
-function fitCamera(stage: Size): {zoom: number; pan: Point} {
-  const fitted = Math.min(
-    ZOOM_MAX,
-    Math.max(
-      ZOOM_MIN,
-      Math.min((stage.width - 48) / BOARD_W, (stage.height - 48) / BOARD_H),
-    ),
-  );
-  const zoom = Math.max(ZOOM_MIN, Math.round(fitted / 0.05) * 0.05);
-  return {
-    zoom,
-    pan: {
-      x: (stage.width - BOARD_W * zoom) / 2,
-      y: (stage.height - BOARD_H * zoom) / 2,
-    },
-  };
-}
+  section: {position: 'absolute', borderRadius: 20, boxSizing: 'border-box', borderWidth: 2, borderStyle: 'solid', borderColor: 'transparent'},
+  sectionOver: {borderColor: 'var(--ink)'},
+  sectionHead: {display: 'flex', alignItems: 'baseline', gap: 10, paddingInline: 26, paddingTop: 14, fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: 21, lineHeight: '30px'},
+  sectionCount: {fontWeight: 400, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  box: (x: number, y: number, w: number, h: number) => ({insetInlineStart: x, top: y, width: w, height: h}),
+  fill: (color: string) => ({backgroundColor: color}),
+  place: (x: number, y: number) => ({transform: `translate(${x}px, ${y}px)`}),
 
-/** Theme color for a sticky: its cluster's hue, or your accent off-cluster. */
-function stickyColor(note: Sticky): string {
-  return note.cluster != null ? CLUSTER[note.cluster].color : 'var(--color-accent)';
-}
+  note: {position: 'absolute', top: 0, insetInlineStart: 0, width: NOTE, height: NOTE, boxSizing: 'border-box', padding: 14, paddingBottom: 10, display: 'flex', flexDirection: 'column', borderRadius: 4, color: INK, cursor: 'inherit', boxShadow: '0 1px 1px rgba(30, 20, 10, 0.12), 0 6px 14px rgba(30, 20, 10, 0.12)', outline: {default: 'none', ':focus-visible': '3px solid var(--ink)'}, outlineOffset: 3},
+  noteOn: {outline: '3px solid var(--ink)', outlineOffset: 3},
+  noteLifted: {boxShadow: '0 2px 2px rgba(30, 20, 10, 0.12), 0 18px 34px rgba(30, 20, 10, 0.24)', zIndex: 3},
+  noteText: {flexGrow: 1, minHeight: 0, overflow: 'hidden', fontSize: 17, lineHeight: '22px', fontWeight: 500, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap'},
+  noteEmpty: {opacity: 0.55},
+  noteInput: {flexGrow: 1, minHeight: 0, width: '100%', padding: 0, borderWidth: 0, outline: 'none', resize: 'none', backgroundColor: 'transparent', color: INK, fontFamily: 'inherit', fontSize: 17, lineHeight: '22px', fontWeight: 500, userSelect: 'text'},
+  noteFoot: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: 22, fontSize: 13.5, lineHeight: '22px'},
+  votes: {display: 'inline-flex', alignItems: 'center', gap: 3},
+  dot: {width: 11, height: 11, borderRadius: '50%', backgroundColor: 'rgba(42, 36, 32, 0.42)'},
+  dotMine: {backgroundColor: '#6A2BE8'},
 
-function stickyFill(note: Sticky): string {
-  return `color-mix(in srgb, ${stickyColor(note)} 15%, var(--color-background-primary))`;
-}
+  cursor: {position: 'absolute', top: 0, insetInlineStart: 0, pointerEvents: 'none', zIndex: 4},
+  cursorDrift: {display: 'block', animationName: {default: drift, [CALM]: 'none'}, animationDuration: '3.6s', animationIterationCount: 'infinite', animationDirection: 'alternate', animationTimingFunction: 'ease-in-out'},
+  cursorArt: {display: 'block', width: 26, height: 26},
+  cursorName: {display: 'inline-block', marginInlineStart: 18, marginTop: -4, paddingInline: 10, height: 26, lineHeight: '26px', borderRadius: 13, color: 'var(--board)', fontSize: 14, fontWeight: 600},
+  pin: {position: 'absolute', top: 0, insetInlineStart: 0, padding: 4, borderWidth: 0, borderRadius: '50% 50% 50% 4px', backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-med)', lineHeight: 0, cursor: 'pointer', zIndex: 4, outline: RING, outlineOffset: 2},
+  marquee: {position: 'absolute', borderWidth: 1.5, borderStyle: 'solid', borderColor: 'var(--ink)', backgroundColor: 'var(--ink-soft)', opacity: 0.6, pointerEvents: 'none', zIndex: 5},
 
-function stickyBorder(note: Sticky): string {
-  return `color-mix(in srgb, ${stickyColor(note)} 45%, var(--color-border))`;
-}
+  // ---- islands ----
+  island: {position: 'absolute', display: 'flex', alignItems: 'center', gap: 8, height: 48, paddingInline: 8, borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-med)', zIndex: 10},
+  topStart: {top: 16, insetInlineStart: 16, paddingInlineEnd: 16},
+  topEnd: {top: 16, insetInlineEnd: 16},
+  bottomEnd: {bottom: 16, insetInlineEnd: 16, gap: 2, fontVariantNumeric: 'tabular-nums', display: {default: 'flex', [SMALL]: 'none'}},
+  mark: {display: 'block', width: 32, height: 32, flexShrink: 0},
+  name: {fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: '1.0625rem', whiteSpace: 'nowrap'},
+  zoom: {width: 52, height: 32, padding: 0, borderWidth: 0, borderRadius: 'var(--radius-element)', backgroundColor: HOVER_FILL, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', fontVariantNumeric: 'tabular-nums', cursor: 'pointer', outline: RING},
 
-/** Which fixture cluster contains a board point (new-sticky placement). */
-function clusterAt(point: Point): ClusterId | null {
-  for (const cluster of CLUSTERS) {
-    if (
-      point.x >= cluster.x &&
-      point.x <= cluster.x + cluster.w &&
-      point.y >= cluster.y &&
-      point.y <= cluster.y + cluster.h
-    ) {
-      return cluster.id;
-    }
-  }
-  return null;
-}
+  tray: {position: 'absolute', bottom: 16, insetInlineStart: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'flex-end', height: 64, paddingInline: 8, gap: {default: 4, [SMALL]: 0}, borderRadius: 20, backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-high)', zIndex: 10},
+  tool: {position: 'relative', display: 'grid', placeItems: 'center', alignSelf: 'center', width: {default: 52, [SMALL]: 44}, height: 48, padding: 0, borderWidth: 0, borderRadius: 14, backgroundColor: HOVER_FILL, color: 'inherit', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  toolOn: {backgroundColor: {default: 'var(--ink-soft)', [HOVER]: {default: 'var(--ink-soft)', ':hover': 'var(--ink-soft)'}}, color: 'var(--ink)'},
+  toolArt: {display: 'block', width: 34, height: 34},
+  rule: {alignSelf: 'center', width: 1, height: 32, backgroundColor: 'var(--color-border)', marginInline: 4},
+  hint: {position: 'absolute', bottom: 92, insetInlineStart: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 10, height: 40, paddingInline: 14, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-med)', whiteSpace: 'nowrap', zIndex: 10},
+  swatch: {width: 24, height: 24, padding: 0, borderWidth: 0, borderRadius: 6, cursor: 'pointer', boxShadow: 'inset 0 0 0 1px rgba(30, 20, 10, 0.14)', outline: RING, outlineOffset: 2},
+  swatchOn: {boxShadow: '0 0 0 2px var(--color-background-popover), 0 0 0 4px var(--ink)'},
+  ballot: {display: 'flex', gap: 5},
+  ballotDot: {width: 14, height: 14, borderRadius: '50%', boxSizing: 'border-box', borderWidth: 2, borderStyle: 'solid', borderColor: 'var(--ink)'},
+  ballotFull: {backgroundColor: 'var(--ink)'},
+  noteBar: {position: 'absolute', display: 'flex', alignItems: 'center', gap: 8, height: 44, paddingInline: 10, borderRadius: 14, backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-high)', transform: 'translate(-50%, -100%)', zIndex: 9},
+  at: (x: number, y: number) => ({insetInlineStart: x, top: y}),
 
-// ============= TOOLBAR RAIL =============
+  // ---- map, ranking, thread ----
+  map: {position: 'absolute', bottom: 16, insetInlineStart: 16, width: 184, height: 116, borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-med)', overflow: 'hidden', cursor: 'pointer', zIndex: 10, touchAction: 'none', display: {default: 'block', [SMALL]: 'none'}},
+  mapArt: {display: 'block', width: '100%', height: '100%'},
+  panel: {position: 'absolute', top: 76, insetInlineEnd: 16, width: 320, maxWidth: 'calc(100% - 32px)', maxHeight: 'calc(100% - 180px)', overflowY: 'auto', boxSizing: 'border-box', padding: 16, paddingBottom: 8, borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-high)', zIndex: 11},
+  panelHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4},
+  rank: {display: 'grid', gridTemplateColumns: '12px minmax(0, 1fr) 24px', columnGap: 12, alignItems: 'center', width: '100%', minHeight: 56, paddingBlock: 8, paddingInline: 8, marginInline: -8, boxSizing: 'content-box', borderWidth: 0, borderRadius: 'var(--radius-element)', backgroundColor: HOVER_FILL, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: '20px', textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  rankPaper: {width: 12, height: 32, borderRadius: 3},
+  rankCount: {fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: '1.25rem', textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
+  thread: {position: 'absolute', width: 292, boxSizing: 'border-box', padding: 14, display: 'flex', flexDirection: 'column', gap: 12, borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-high)', zIndex: 11},
+  comment: {display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr)', columnGap: 10},
+  strong: {fontWeight: 600},
+  replyRow: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 6},
+});
 
-interface ToolSpec {
-  id: ToolId;
-  label: string;
-  shortcut: string;
-  icon: typeof MousePointer2Icon;
-}
+// ============= DRAWINGS =============
 
-const TOOLS: ToolSpec[] = [
-  {id: 'select', label: 'Select', shortcut: 'V', icon: MousePointer2Icon},
-  {id: 'sticky', label: 'Sticky note', shortcut: 'S', icon: StickyNoteIcon},
-  {id: 'text', label: 'Text label', shortcut: 'T', icon: TypeIcon},
-  {id: 'connector', label: 'Connector', shortcut: 'C', icon: SplineIcon},
-  {id: 'frame', label: 'Frame', shortcut: 'F', icon: FrameIcon},
-];
-
-function ToolRail({
-  activeTool,
-  onToolChange,
-}: {
-  activeTool: ToolId;
-  onToolChange: (tool: ToolId) => void;
-}) {
+function ScatterMark() {
   return (
-    <div
-      style={styles.toolRail}
-      role="toolbar"
-      aria-label="Board tools"
-      aria-orientation="vertical"
-      data-stage-chrome>
-      {TOOLS.map(tool => (
-        <Tooltip key={tool.id} content={`${tool.label} — ${tool.shortcut}`}>
-          <ToggleButton
-            label={`${tool.label} tool`}
-            isIconOnly
-            size="sm"
-            style={styles.toolButton}
-            icon={<Icon icon={tool.icon} size="sm" color="inherit" />}
-            isPressed={activeTool === tool.id}
-            onPressedChange={pressed => {
-              onToolChange(pressed ? tool.id : 'select');
-            }}
-          />
-        </Tooltip>
-      ))}
-    </div>
-  );
-}
-
-/** One-line hint riding the top center of the stage while a tool is armed. */
-function toolHintText(tool: ToolId, pendingFrom: string | null): string | null {
-  switch (tool) {
-    case 'sticky':
-      return 'Sticky tool — click the canvas to place a note in your color';
-    case 'text':
-      return 'Text tool — click the canvas to drop a label';
-    case 'connector':
-      return pendingFrom == null
-        ? 'Connector tool — click the first sticky to link'
-        : 'Connector tool — now click the second sticky';
-    case 'frame':
-      return 'Frame tool — click the canvas to place a cluster frame';
-    default:
-      return null;
-  }
-}
-
-// ============= LIVE CURSORS =============
-
-function CursorSprite({cursor}: {cursor: LiveCursor}) {
-  const member = MEMBER[cursor.member];
-  return (
-    <div
-      style={{
-        ...styles.cursor,
-        transform: `translate(${cursor.x}px, ${cursor.y}px)`,
-      }}
-      aria-hidden="true">
-      <svg width={20} height={20} viewBox="0 0 20 20">
-        <path
-          d="M2 1 L18 9 L10.5 11 L7 19 Z"
-          fill={member.color}
-          stroke="var(--color-background-primary)"
-          strokeWidth={1.2}
-        />
-      </svg>
-      <div style={{...styles.cursorFlag, backgroundColor: member.color}}>
-        <Text type="supporting" size="sm" weight="semibold" style={{color: FLAG_TEXT}}>
-          {member.short}
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-// ============= CLUSTER FRAMES =============
-
-function ClusterFrame({cluster, count}: {cluster: Cluster; count: number}) {
-  return (
-    <div
-      style={{
-        ...styles.cluster,
-        left: cluster.x,
-        top: cluster.y,
-        width: cluster.w,
-        height: cluster.h,
-        border: `1.5px solid color-mix(in srgb, ${cluster.color} 55%, var(--color-border))`,
-        backgroundColor: `color-mix(in srgb, ${cluster.color} 6%, transparent)`,
-      }}>
-      <div
-        style={{
-          ...styles.clusterLabel,
-          backgroundColor: `color-mix(in srgb, ${cluster.color} 14%, var(--color-background-surface))`,
-          border: `var(--border-width) solid color-mix(in srgb, ${cluster.color} 40%, var(--color-border))`,
-        }}>
-        <Text type="supporting" size="sm" weight="semibold">
-          {cluster.label}
-        </Text>
-        <span
-          style={{
-            ...styles.clusterCount,
-            backgroundColor: `color-mix(in srgb, ${cluster.color} 24%, var(--color-background-surface))`,
-          }}>
-          <Text type="supporting" size="sm" weight="semibold" hasTabularNumbers>
-            {count}
-          </Text>
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/** Neutral frames placed live by the frame tool. */
-function PlacedFrameShape({frame}: {frame: PlacedFrame; }) {
-  return (
-    <div
-      style={{
-        ...styles.cluster,
-        left: frame.x,
-        top: frame.y,
-        width: NEW_FRAME_W,
-        height: NEW_FRAME_H,
-        border: '1.5px dashed color-mix(in srgb, var(--color-accent) 55%, var(--color-border))',
-        backgroundColor: 'color-mix(in srgb, var(--color-accent) 5%, transparent)',
-      }}>
-      <div
-        style={{
-          ...styles.clusterLabel,
-          backgroundColor: 'color-mix(in srgb, var(--color-accent) 12%, var(--color-background-surface))',
-          border: 'var(--border-width) solid color-mix(in srgb, var(--color-accent) 35%, var(--color-border))',
-        }}>
-        <Text type="supporting" size="sm" weight="semibold">
-          {frame.label}
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-// ============= STICKY NOTES =============
-
-function StickyShape({
-  note,
-  isSelected,
-  isConnectorPick,
-  isDraggingThis,
-  isPopIn,
-  isReducedMotion,
-  onPointerDown,
-  onPointerMove,
-  onPointerUp,
-  onKeyDown,
-  onClick,
-}: {
-  note: Sticky;
-  isSelected: boolean;
-  isConnectorPick: boolean;
-  isDraggingThis: boolean;
-  isPopIn: boolean;
-  isReducedMotion: boolean;
-  onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
-  onClick: () => void;
-}) {
-  const isEditing = note.id === EDITING_NOTE_ID;
-  const editor = MEMBER[EDITING_MEMBER_ID];
-
-  // Halo priority: remote edit ring > connector pick > local selection.
-  const halo = isEditing
-    ? `0 0 0 2.5px ${editor.color}, 0 0 0 7px color-mix(in srgb, ${editor.color} 22%, transparent)`
-    : isConnectorPick
-      ? '0 0 0 2px var(--color-accent), 0 0 0 6px color-mix(in srgb, var(--color-accent) 28%, transparent)'
-      : isSelected
-        ? '0 0 0 2px var(--color-accent), 0 0 0 6px color-mix(in srgb, var(--color-accent) 18%, transparent)'
-        : undefined;
-
-  const style: CSSProperties = {
-    ...styles.note,
-    ...(isDraggingThis ? styles.noteDragging : undefined),
-    left: note.x,
-    top: note.y,
-    backgroundColor: stickyFill(note),
-    border: `1.5px solid ${stickyBorder(note)}`,
-    ...(note.rotation !== 0 ? {transform: `rotate(${note.rotation}deg)`} : undefined),
-    ...(halo != null
-      ? {
-          boxShadow: `${halo}, 0 2px 6px color-mix(in srgb, var(--color-text-primary) 16%, transparent)`,
-        }
-      : undefined),
-    ...(isPopIn && !isReducedMotion
-      ? {animation: 'bww-pop 200ms ease-out'}
-      : undefined),
-  };
-
-  const ariaLabel = isEditing
-    ? `Sticky note, ${editor.name} is editing: ${note.text}`
-    : `Sticky note by ${MEMBER[note.owner].name}: ${note.text}. Arrow keys move it.`;
-
-  return (
-    <button
-      type="button"
-      data-board-object
-      style={style}
-      aria-label={ariaLabel}
-      aria-pressed={isSelected}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onKeyDown={onKeyDown}
-      onClick={onClick}>
-      {isEditing && (
-        <span
-          style={{...styles.editFlag, backgroundColor: editor.color, color: FLAG_TEXT}}
-          aria-hidden="true">
-          <Icon icon={PenLineIcon} size="xsm" color="inherit" />
-          <Text type="supporting" size="sm" weight="semibold" style={{color: FLAG_TEXT}}>
-            {editor.short} is editing…
-          </Text>
-        </span>
-      )}
-      <Text type="body" size="sm" maxLines={3}>
-        {note.text}
-        {isEditing && (
-          <span
-            aria-hidden="true"
-            style={{
-              ...styles.caret,
-              backgroundColor: editor.color,
-              // Blink is JS-gated: reduced-motion keeps a steady caret bar.
-              animation: isReducedMotion
-                ? undefined
-                : 'bww-caret 1.1s steps(1) infinite',
-            }}
-          />
-        )}
-      </Text>
-      <span style={styles.noteOwnerRow}>
-        <span
-          style={{...styles.ownerDot, backgroundColor: MEMBER[note.owner].color}}
-        />
-        <Text type="supporting" size="sm" color="secondary">
-          {MEMBER[note.owner].short}
-        </Text>
-      </span>
-    </button>
-  );
-}
-
-// ============= CANVAS ANNOTATIONS =============
-
-function AnnotationLabel({annotation}: {annotation: Annotation}) {
-  return (
-    <div style={{...styles.annotation, left: annotation.x, top: annotation.y}}>
-      <Text type="supporting" weight="semibold" color="secondary">
-        {annotation.text}
-      </Text>
-    </div>
-  );
-}
-
-// ============= CONNECTOR LAYER =============
-// Exactly one SVG layer: the fixture cluster-to-cluster arrow plus any
-// note-to-note links drawn live with the connector tool.
-
-const ARROW_STROKE =
-  'color-mix(in srgb, var(--color-text-secondary) 80%, var(--color-border))';
-
-function ConnectorLayer({
-  connectors,
-  noteById,
-}: {
-  connectors: NoteConnector[];
-  noteById: Map<string, Sticky>;
-}) {
-  return (
-    <svg
-      width={BOARD_W}
-      height={BOARD_H}
-      style={styles.connectorLayer}
-      aria-hidden="true">
-      <defs>
-        <marker
-          id="bww-arrowhead"
-          markerWidth={10}
-          markerHeight={8}
-          refX={8}
-          refY={4}
-          orient="auto">
-          <path d="M 0 0 L 10 4 L 0 8 Z" fill={ARROW_STROKE} />
-        </marker>
-      </defs>
-      {/* Cluster-to-cluster arc, arrowhead at the pricing end. */}
-      <path
-        d={`M ${CLUSTER_ARROW.from.x} ${CLUSTER_ARROW.from.y} C ${CLUSTER_ARROW.c1.x} ${CLUSTER_ARROW.c1.y}, ${CLUSTER_ARROW.c2.x} ${CLUSTER_ARROW.c2.y}, ${CLUSTER_ARROW.to.x} ${CLUSTER_ARROW.to.y}`}
-        fill="none"
-        stroke={ARROW_STROKE}
-        strokeWidth={2}
-        strokeDasharray="7 5"
-        markerEnd="url(#bww-arrowhead)"
-      />
-      <circle
-        cx={CLUSTER_ARROW.from.x}
-        cy={CLUSTER_ARROW.from.y}
-        r={4}
-        fill={ARROW_STROKE}
-      />
-      {/* Live note-to-note links: gentle curves between sticky centers. */}
-      {connectors.map(connector => {
-        const from = noteById.get(connector.from);
-        const to = noteById.get(connector.to);
-        if (from == null || to == null) {
-          return null;
-        }
-        const x1 = from.x + NOTE_W / 2;
-        const y1 = from.y + NOTE_H / 2;
-        const x2 = to.x + NOTE_W / 2;
-        const y2 = to.y + NOTE_H / 2;
-        const midX = (x1 + x2) / 2;
-        const stroke =
-          'color-mix(in srgb, var(--color-accent) 70%, var(--color-border))';
-        return (
-          <g key={connector.id}>
-            <path
-              d={`M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`}
-              fill="none"
-              stroke={stroke}
-              strokeWidth={2}
-            />
-            <circle cx={x1} cy={y1} r={4} fill={stroke} />
-            <circle cx={x2} cy={y2} r={4} fill={stroke} />
-          </g>
-        );
-      })}
+    <svg viewBox="0 0 32 32" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect x="3" y="4" width="14" height="14" rx="2.5" fill="var(--paper-yellow)" />
+      <rect x="15" y="9" width="14" height="14" rx="2.5" fill="var(--paper-pink)" transform="rotate(8 22 16)" />
+      <rect x="6" y="15" width="14" height="14" rx="2.5" fill="var(--ink)" transform="rotate(-8 13 22)" />
     </svg>
   );
 }
 
-// ============= MINIMAP =============
-
-function Minimap({
-  notes,
-  frames,
-  pan,
-  zoom,
-  stage,
-}: {
-  notes: Sticky[];
-  frames: PlacedFrame[];
-  pan: Point;
-  zoom: number;
-  stage: Size;
-}) {
-  const viewX = Math.max(0, (-pan.x / zoom) * MINI_SCALE);
-  const viewY = Math.max(0, (-pan.y / zoom) * MINI_SCALE);
-  const viewW = Math.min(MINI_W - viewX, (stage.width / zoom) * MINI_SCALE);
-  const viewH = Math.min(MINI_H - viewY, (stage.height / zoom) * MINI_SCALE);
-
+/** Tools are drawn as the objects they are. */
+function ToolArt({tool, paper}: {tool: Tool; paper: Paper}) {
   return (
-    <div style={styles.minimap} aria-hidden="true">
-      {CLUSTERS.map(cluster => (
-        <div
-          key={cluster.id}
-          style={{
-            ...styles.minimapRect,
-            left: cluster.x * MINI_SCALE,
-            top: cluster.y * MINI_SCALE,
-            width: cluster.w * MINI_SCALE,
-            height: cluster.h * MINI_SCALE,
-            border: `1px solid color-mix(in srgb, ${cluster.color} 60%, var(--color-border))`,
-          }}
-        />
-      ))}
-      {frames.map(frame => (
-        <div
-          key={frame.id}
-          style={{
-            ...styles.minimapRect,
-            left: frame.x * MINI_SCALE,
-            top: frame.y * MINI_SCALE,
-            width: NEW_FRAME_W * MINI_SCALE,
-            height: NEW_FRAME_H * MINI_SCALE,
-            border: '1px solid color-mix(in srgb, var(--color-accent) 60%, var(--color-border))',
-          }}
-        />
-      ))}
-      {notes.map(note => (
-        <div
-          key={note.id}
-          style={{
-            ...styles.minimapRect,
-            left: note.x * MINI_SCALE,
-            top: note.y * MINI_SCALE,
-            width: NOTE_W * MINI_SCALE,
-            height: NOTE_H * MINI_SCALE,
-            backgroundColor: stickyColor(note),
-          }}
-        />
-      ))}
-      {viewW > 0 && viewH > 0 && (
-        <div
-          style={{
-            ...styles.minimapViewport,
-            left: viewX,
-            top: viewY,
-            width: viewW,
-            height: viewH,
-          }}
-        />
+    <svg viewBox="0 0 34 34" aria-hidden="true" {...stylex.props(s.toolArt)}>
+      {tool === 'select' && <path d="M10 6L26 17.5L18.4 19L22 26.6L18.6 28.2L15 20.6L10 25.8Z" fill="currentColor" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />}
+      {tool === 'hand' && <path d="M11.5 18V9.8A1.9 1.9 0 0 1 15.3 9.8V16V7.4A1.9 1.9 0 0 1 19.1 7.4V16V9A1.9 1.9 0 0 1 22.9 9V17.5V12.4A1.8 1.8 0 0 1 26.5 12.4V20C26.5 25 23.3 28 18.8 28C15 28 13 26.2 11.2 23.2L7.7 17.6A1.9 1.9 0 0 1 10.8 15.6Z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />}
+      {tool === 'note' && (
+        <g>
+          <rect x="7" y="9" width="20" height="20" rx="3" fill="var(--paper-pink)" transform="rotate(-9 17 19)" />
+          <rect x="7" y="6" width="21" height="21" rx="3" fill={`var(--paper-${paper})`} stroke="rgba(30, 20, 10, 0.14)" />
+          <path d="M17.5 12V21M13 16.5H22" stroke={INK} strokeWidth="2.2" strokeLinecap="round" />
+        </g>
       )}
-    </div>
+      {tool === 'pen' && (
+        <g>
+          <path d="M12 34V17L17 6L22 17V34Z" fill="var(--color-background-muted)" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M15 10.5L17 6L19 10.5Z" fill="currentColor" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M12 23H22" stroke="var(--ink)" strokeWidth="4" />
+        </g>
+      )}
+      {tool === 'arrow' && (
+        <g fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M7 25C15 25 14 10 25 10M20.5 5.5L25.5 10L20.5 14.5" />
+          <circle cx="7" cy="25" r="1.4" fill="currentColor" />
+        </g>
+      )}
+      {tool === 'dots' && (
+        <g>
+          <circle cx="12" cy="13" r="5.5" fill="var(--ink)" />
+          <circle cx="22.5" cy="16" r="5.5" fill="var(--ink)" opacity="0.7" />
+          <circle cx="15" cy="23.5" r="5.5" fill="var(--ink)" opacity="0.45" />
+        </g>
+      )}
+    </svg>
   );
 }
 
-// ============= COMMENT THREAD PIN =============
+/** Marker sketches that were on the board when you joined. */
+function Sketches({hasUnderline}: {hasUnderline: boolean}) {
+  return (
+    <g fill="none" stroke="var(--marker)" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M412 372C460 369 520 371 566 370C568 420 566 470 567 520C516 523 460 521 411 522C413 472 410 420 412 372Z" />
+      <path d="M463 372C464 420 462 470 464 521M515 371C514 420 516 470 515 521M412 408C462 406 516 409 566 407" />
+      <path d="M426 437L434 445L448 428M477 437L485 445L499 428M529 437L537 445L551 428M477 482L485 490L499 473M529 482L537 490L551 473M431 481L444 481" stroke="var(--ink)" />
+      <path d="M1372 196C1372 184 1380 178 1392 178C1420 177 1450 177 1474 178C1488 178 1496 186 1496 198C1497 290 1497 390 1496 490C1496 504 1488 511 1476 511C1448 512 1420 512 1394 511C1380 511 1373 503 1373 490C1372 392 1371 294 1372 196Z" />
+      <path d="M1418 196H1450M1392 232H1440M1392 254H1474M1392 274H1462" />
+      <path d="M1394 398C1408 380 1418 392 1430 366C1442 340 1456 356 1474 320" stroke="var(--ink)" />
+      <path d="M1392 424H1476M1392 448H1476M1392 472H1448" />
+      {hasUnderline && <path d="M138 76C210 81 300 70 378 75" stroke="var(--ink)" strokeWidth="5" />}
+    </g>
+  );
+}
 
-function CommentThreadPin({
-  anchor,
-  thread,
-  isOpen,
-  replyDraft,
-  onToggle,
-  onReplyChange,
-  onReplySubmit,
-}: {
-  anchor: Sticky;
-  thread: ThreadComment[];
-  isOpen: boolean;
-  replyDraft: string;
-  onToggle: () => void;
-  onReplyChange: (value: string) => void;
-  onReplySubmit: () => void;
-}) {
-  const opener = MEMBER[thread[0]?.author ?? 'jonah'];
+// ============= PIECES =============
+
+interface NoteCardProps {
+  note: Note;
+  isSelected: boolean;
+  isLifted: boolean;
+  isEditing: boolean;
+  onEdit: () => void;
+  onSelect: () => void;
+  onText: (text: string) => void;
+  onDone: () => void;
+}
+
+function NoteCard({note, isSelected, isLifted, isEditing, onEdit, onSelect, onText, onDone}: NoteCardProps) {
+  const total = totalVotes(note);
   return (
     <div
-      style={{
-        position: 'absolute',
-        left: anchor.x + NOTE_W - 16,
-        top: anchor.y - 18,
-        zIndex: 8,
-      }}>
-      <button
-        type="button"
-        data-board-object
-        style={styles.commentPin}
-        aria-expanded={isOpen}
-        aria-label={`Comment thread on "${anchor.text}", ${thread.length} comments`}
-        onClick={onToggle}>
-        <span style={{...styles.commentDisc, backgroundColor: opener.color, color: FLAG_TEXT}}>
-          <Icon icon={MessageSquareIcon} size="sm" color="inherit" />
-        </span>
-      </button>
-      {isOpen && (
-        <div
-          data-board-object
-          style={styles.commentPopover}
-          role="dialog"
-          aria-label="Comment thread">
-          <VStack gap={2}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Text type="supporting" size="sm" weight="semibold" color="secondary">
-                  Thread · {thread.length}
-                </Text>
-              </StackItem>
-              <Button label="Close" variant="ghost" size="sm" onClick={onToggle} />
-            </HStack>
-            {thread.map(comment => {
-              const author = MEMBER[comment.author];
-              return (
-                <HStack key={comment.id} gap={2} vAlign="start">
-                  <Avatar name={author.name} size="sm" />
-                  <StackItem size="fill">
-                    <VStack gap={0}>
-                      <HStack gap={2} vAlign="center">
-                        <Text type="supporting" size="sm" weight="semibold">
-                          {author.name}
-                        </Text>
-                        <Text type="supporting" size="sm" color="secondary">
-                          {comment.time}
-                        </Text>
-                      </HStack>
-                      <Text type="body" size="sm">
-                        {comment.text}
-                      </Text>
-                    </VStack>
-                  </StackItem>
-                </HStack>
-              );
-            })}
-            <form
-              onSubmit={event => {
-                event.preventDefault();
-                onReplySubmit();
-              }}>
-              <HStack gap={1} vAlign="center">
-                <StackItem size="fill">
-                  <TextInput
-                    label="Reply to thread"
-                    isLabelHidden
-                    placeholder="Reply…"
-                    width="100%"
-                    value={replyDraft}
-                    onChange={onReplyChange}
-                  />
-                </StackItem>
-                <IconButton
-                  label="Post reply"
-                  variant="primary"
-                  size="sm"
-                  icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-                  isDisabled={replyDraft.trim().length === 0}
-                  onClick={onReplySubmit}
-                />
-              </HStack>
-            </form>
-          </VStack>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ============= ZOOM CONTROLS =============
-
-function ZoomBar({
-  zoom,
-  onZoomDelta,
-  onFit,
-}: {
-  zoom: number;
-  onZoomDelta: (delta: number) => void;
-  onFit: () => void;
-}) {
-  return (
-    <div style={styles.zoomBar} data-stage-chrome>
-      <IconButton
-        label="Zoom out"
-        tooltip="Zoom out"
-        icon={<Icon icon={ZoomOutIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={styles.zoomButton}
-        isDisabled={zoom <= ZOOM_MIN + 0.001}
-        onClick={() => onZoomDelta(-ZOOM_STEP)}
-      />
-      <Text
-        type="supporting"
-        size="sm"
-        color="secondary"
-        hasTabularNumbers
-        style={styles.zoomReadout}>
-        {Math.round(zoom * 100)}%
-      </Text>
-      <IconButton
-        label="Zoom in"
-        tooltip="Zoom in"
-        icon={<Icon icon={ZoomInIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={styles.zoomButton}
-        isDisabled={zoom >= ZOOM_MAX - 0.001}
-        onClick={() => onZoomDelta(ZOOM_STEP)}
-      />
-      <IconButton
-        label="Fit board to view"
-        tooltip="Fit board"
-        icon={<Icon icon={MaximizeIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        style={styles.zoomButton}
-        onClick={onFit}
-      />
-    </div>
-  );
-}
-
-// ============= PAGE =============
-
-export default function BrainstormWhiteboardTemplate() {
-  // ---- live board state (first-person edits; no transport, no ticks) ----
-  const [notes, setNotes] = useState<Sticky[]>(INITIAL_NOTES);
-  const [annotations, setAnnotations] = useState<Annotation[]>(INITIAL_ANNOTATIONS);
-  const [placedFrames, setPlacedFrames] = useState<PlacedFrame[]>([]);
-  const [connectors, setConnectors] = useState<NoteConnector[]>([]);
-  const [thread, setThread] = useState<ThreadComment[]>(INITIAL_THREAD);
-  const [replyDraft, setReplyDraft] = useState('');
-  const [isThreadOpen, setIsThreadOpen] = useState(true);
-
-  // ---- tools / selection ----
-  const [activeTool, setActiveTool] = useState<ToolId>('select');
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
-  const [connectorFromId, setConnectorFromId] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState('');
-  const [isShareToastOpen, setIsShareToastOpen] = useState(false);
-
-  // ---- camera ----
-  const [zoom, setZoom] = useState(0.6);
-  const [pan, setPan] = useState<Point>({x: 0, y: 0});
-  const [isPanningStage, setIsPanningStage] = useState(false);
-
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const stageSize = useElementSize(stageRef);
-  const didFitRef = useRef(false);
-  const panDragRef = useRef<{start: Point; base: Point; moved: boolean} | null>(null);
-  const noteDragRef = useRef<{noteId: string; start: Point; base: Point} | null>(null);
-  const [draggingNoteId, setDraggingNoteId] = useState<string | null>(null);
-  const idCounterRef = useRef(0);
-  /** Ids born in this session — they get the pop-in animation once. */
-  const bornIdsRef = useRef<Set<string>>(new Set());
-
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const isRoomy = useMediaQuery('(min-width: 1025px)');
-  const isReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const isFinePointer = useMediaQuery('(hover: hover) and (pointer: fine)');
-
-  const noteById = useMemo(
-    () => new Map(notes.map(note => [note.id, note])),
-    [notes],
-  );
-
-  /** Cluster tallies derive from live sticky state (labels reconcile). */
-  const clusterCounts = useMemo(() => {
-    const counts: Record<ClusterId, number> = {
-      onboarding: 0,
-      performance: 0,
-      pricing: 0,
-    };
-    for (const note of notes) {
-      if (note.cluster != null) {
-        counts[note.cluster] += 1;
-      }
-    }
-    return counts;
-  }, [notes]);
-
-  const commentAnchor = noteById.get(COMMENT_NOTE_ID) ?? null;
-
-  // ---- first measure: fit the whole board and center it ----
-  useEffect(() => {
-    if (didFitRef.current || stageSize.width === 0 || stageSize.height === 0) {
-      return;
-    }
-    didFitRef.current = true;
-    const fitted = fitCamera(stageSize);
-    setZoom(fitted.zoom);
-    setPan(fitted.pan);
-  }, [stageSize]);
-
-  // ---- camera math ----
-  const effectivePan = clampPan(pan, zoom, stageSize);
-
-  const setZoomAroundCenter = useCallback(
-    (delta: number) => {
-      setZoom(previousZoom => {
-        const nextZoom = Math.min(
-          ZOOM_MAX,
-          Math.max(ZOOM_MIN, Math.round((previousZoom + delta) * 100) / 100),
-        );
-        if (nextZoom !== previousZoom) {
-          const centerX = stageSize.width / 2;
-          const centerY = stageSize.height / 2;
-          setPan(previousPan => {
-            const clamped = clampPan(previousPan, previousZoom, stageSize);
-            return clampPan(
-              {
-                x: centerX - ((centerX - clamped.x) / previousZoom) * nextZoom,
-                y: centerY - ((centerY - clamped.y) / previousZoom) * nextZoom,
-              },
-              nextZoom,
-              stageSize,
-            );
-          });
+      data-note={note.id}
+      role="button"
+      tabIndex={0}
+      aria-label={`Note by ${who(note.by)}: ${note.text || 'empty'}. ${total} votes`}
+      aria-pressed={isSelected}
+      onFocus={event => event.target === event.currentTarget && event.currentTarget.matches(':focus-visible') && onSelect()}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && !isEditing) {
+          event.preventDefault();
+          onEdit();
         }
-        return nextZoom;
-      });
-    },
-    [stageSize],
-  );
-
-  const fitToBoard = useCallback(() => {
-    const fitted = fitCamera(stageSize);
-    setZoom(fitted.zoom);
-    setPan(fitted.pan);
-    setAnnouncement('Board fit to view.');
-  }, [stageSize]);
-
-  /** Stage pixels → board units under the current camera. */
-  const toBoardPoint = useCallback(
-    (clientX: number, clientY: number): Point | null => {
-      const stageElement = stageRef.current;
-      if (stageElement == null) {
-        return null;
-      }
-      const rect = stageElement.getBoundingClientRect();
-      return {
-        x: (clientX - rect.left - effectivePan.x) / zoom,
-        y: (clientY - rect.top - effectivePan.y) / zoom,
-      };
-    },
-    [effectivePan.x, effectivePan.y, zoom],
-  );
-
-  // ---- live placement: the sticky / text / frame tools ----
-  const placeObjectAt = useCallback(
-    (point: Point) => {
-      idCounterRef.current += 1;
-      const serial = idCounterRef.current;
-      if (activeTool === 'sticky') {
-        const id = `n-new-${serial}`;
-        const cluster = clusterAt(point);
-        bornIdsRef.current.add(id);
-        setNotes(previous => [
-          ...previous,
-          {
-            id,
-            cluster,
-            owner: 'you',
-            x: Math.round(point.x - NOTE_W / 2),
-            y: Math.round(point.y - NOTE_H / 2),
-            rotation: 0,
-            text: 'New idea — select and nudge me into a cluster',
-          },
-        ]);
-        setSelectedNoteId(id);
-        setActiveTool('select');
-        setAnnouncement(
-          cluster != null
-            ? `Sticky added to ${CLUSTER[cluster].label}.`
-            : 'Sticky added to the open canvas.',
-        );
-      } else if (activeTool === 'text') {
-        const id = `t-new-${serial}`;
-        bornIdsRef.current.add(id);
-        setAnnotations(previous => [
-          ...previous,
-          {id, x: Math.round(point.x), y: Math.round(point.y), text: 'New label'},
-        ]);
-        setActiveTool('select');
-        setAnnouncement('Text label added.');
-      } else if (activeTool === 'frame') {
-        const id = `f-new-${serial}`;
-        bornIdsRef.current.add(id);
-        setPlacedFrames(previous => [
-          ...previous,
-          {
-            id,
-            x: Math.round(point.x - NEW_FRAME_W / 2),
-            y: Math.round(point.y - NEW_FRAME_H / 2),
-            label: `New cluster ${serial}`,
-          },
-        ]);
-        setActiveTool('select');
-        setAnnouncement('Cluster frame added.');
-      }
-    },
-    [activeTool],
-  );
-
-  // ---- background pan (pointer capture); click-through places objects ----
-  const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    // Board objects handle their own pointers; floating chrome (rail, zoom
-    // pill, hint chip) must neither pan the stage nor place objects.
-    const target = event.target as HTMLElement;
-    if (
-      target.closest('[data-board-object], [data-stage-chrome], button, input') != null
-    ) {
-      return;
-    }
-    panDragRef.current = {
-      start: {x: event.clientX, y: event.clientY},
-      base: effectivePan,
-      moved: false,
-    };
-    setPan(effectivePan);
-    setIsPanningStage(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handleStagePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = panDragRef.current;
-    if (drag == null) {
-      return;
-    }
-    const dx = event.clientX - drag.start.x;
-    const dy = event.clientY - drag.start.y;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-      drag.moved = true;
-    }
-    setPan(
-      clampPan({x: drag.base.x + dx, y: drag.base.y + dy}, zoom, stageSize),
-    );
-  };
-
-  const handleStagePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = panDragRef.current;
-    panDragRef.current = null;
-    setIsPanningStage(false);
-    if (drag == null || drag.moved) {
-      return;
-    }
-    // A clean background click: place with an armed tool, or clear state.
-    if (activeTool === 'sticky' || activeTool === 'text' || activeTool === 'frame') {
-      const point = toBoardPoint(event.clientX, event.clientY);
-      if (point != null) {
-        placeObjectAt(point);
-      }
-      return;
-    }
-    setSelectedNoteId(null);
-    setConnectorFromId(null);
-  };
-
-  // ---- sticky move: ONE commit path for pointer drag and arrow keys ----
-  const moveNoteBy = useCallback((noteId: string, dx: number, dy: number) => {
-    setNotes(previous =>
-      previous.map(note =>
-        note.id === noteId
-          ? {
-              ...note,
-              x: Math.min(BOARD_W - NOTE_W, Math.max(0, note.x + dx)),
-              y: Math.min(BOARD_H - NOTE_H, Math.max(0, note.y + dy)),
-            }
-          : note,
-      ),
-    );
-  }, []);
-
-  const handleNotePointerDown = (
-    note: Sticky,
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    if (!isFinePointer || activeTool !== 'select') {
-      return;
-    }
-    noteDragRef.current = {
-      noteId: note.id,
-      start: {x: event.clientX, y: event.clientY},
-      base: {x: note.x, y: note.y},
-    };
-    setDraggingNoteId(note.id);
-    setSelectedNoteId(note.id);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handleNotePointerMove = (
-    note: Sticky,
-    event: ReactPointerEvent<HTMLButtonElement>,
-  ) => {
-    const drag = noteDragRef.current;
-    if (drag == null || drag.noteId !== note.id) {
-      return;
-    }
-    // Divide by zoom so the sticky tracks the pointer 1:1 at any scale.
-    const nextX = drag.base.x + (event.clientX - drag.start.x) / zoom;
-    const nextY = drag.base.y + (event.clientY - drag.start.y) / zoom;
-    setNotes(previous =>
-      previous.map(candidate =>
-        candidate.id === note.id
-          ? {
-              ...candidate,
-              x: Math.min(BOARD_W - NOTE_W, Math.max(0, nextX)),
-              y: Math.min(BOARD_H - NOTE_H, Math.max(0, nextY)),
-            }
-          : candidate,
-      ),
-    );
-  };
-
-  const handleNotePointerUp = () => {
-    noteDragRef.current = null;
-    setDraggingNoteId(null);
-  };
-
-  // ---- note click: select, or run the two-step connector flow ----
-  const handleNoteClick = (note: Sticky) => {
-    if (activeTool === 'connector') {
-      if (connectorFromId == null) {
-        setConnectorFromId(note.id);
-        setAnnouncement('First sticky picked — click the second sticky to link.');
-        return;
-      }
-      if (connectorFromId === note.id) {
-        setConnectorFromId(null);
-        setAnnouncement('Connector cancelled.');
-        return;
-      }
-      idCounterRef.current += 1;
-      setConnectors(previous => [
-        ...previous,
-        {id: `c-new-${idCounterRef.current}`, from: connectorFromId, to: note.id},
-      ]);
-      const fromNote = noteById.get(connectorFromId);
-      setConnectorFromId(null);
-      setActiveTool('select');
-      setAnnouncement(
-        `Connector drawn from "${fromNote?.text ?? 'sticky'}" to "${note.text}".`,
-      );
-      return;
-    }
-    // Select-only (background click / Escape deselect) so the click that
-    // follows a pointer drag never un-selects the sticky just moved.
-    setSelectedNoteId(note.id);
-  };
-
-  const handleNoteKeyDown = (
-    note: Sticky,
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-  ) => {
-    if (event.key === 'Escape') {
-      setSelectedNoteId(null);
-      setConnectorFromId(null);
-      return;
-    }
-    const deltas: Record<string, Point> = {
-      ArrowUp: {x: 0, y: -NUDGE_STEP},
-      ArrowDown: {x: 0, y: NUDGE_STEP},
-      ArrowLeft: {x: -NUDGE_STEP, y: 0},
-      ArrowRight: {x: NUDGE_STEP, y: 0},
-    };
-    const delta = deltas[event.key];
-    if (delta == null) {
-      return;
-    }
-    event.preventDefault();
-    setSelectedNoteId(note.id);
-    // Identical commit path as pointer drag.
-    moveNoteBy(note.id, delta.x, delta.y);
-  };
-
-  // ---- global tool shortcuts (V S T C F, Escape) ----
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target?.closest('input, textarea, select, [contenteditable="true"]') !=
-        null
-      ) {
-        return;
-      }
-      const toolForKey: Record<string, ToolId> = {
-        v: 'select',
-        s: 'sticky',
-        t: 'text',
-        c: 'connector',
-        f: 'frame',
-      };
-      const tool = toolForKey[event.key.toLowerCase()];
-      if (tool != null && !event.repeat) {
-        setActiveTool(tool);
-        setConnectorFromId(null);
-        return;
-      }
-      if (event.key === 'Escape') {
-        setConnectorFromId(null);
-        setSelectedNoteId(null);
-        setActiveTool('select');
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  // ---- thread reply ----
-  const handleReplySubmit = () => {
-    const text = replyDraft.trim();
-    if (text.length === 0) {
-      return;
-    }
-    idCounterRef.current += 1;
-    setThread(previous => [
-      ...previous,
-      {id: `tc-new-${idCounterRef.current}`, author: 'you', time: 'Just now', text},
-    ]);
-    setReplyDraft('');
-    setAnnouncement('Reply posted to the thread.');
-  };
-
-  const handleToolChange = (tool: ToolId) => {
-    setActiveTool(tool);
-    setConnectorFromId(null);
-  };
-
-  const hint = toolHintText(activeTool, connectorFromId);
-  const isPlacingTool =
-    activeTool === 'sticky' || activeTool === 'text' || activeTool === 'frame';
-
-  // ---- stage ----
-  const stage = (
-    <div
-      ref={stageRef}
-      style={{
-        ...styles.stage,
-        ...(isPanningStage ? styles.stagePanning : undefined),
-        ...(isPlacingTool && !isPanningStage ? styles.stagePlacing : undefined),
       }}
-      onPointerDown={handleStagePointerDown}
-      onPointerMove={handleStagePointerMove}
-      onPointerUp={handleStagePointerUp}
-      onPointerCancel={handleStagePointerUp}>
-      <div
-        style={{
-          ...styles.board,
-          transform: `translate(${effectivePan.x}px, ${effectivePan.y}px) scale(${zoom})`,
-        }}>
-        <ConnectorLayer connectors={connectors} noteById={noteById} />
-        {CLUSTERS.map(cluster => (
-          <ClusterFrame
-            key={cluster.id}
-            cluster={cluster}
-            count={clusterCounts[cluster.id]}
-          />
-        ))}
-        {placedFrames.map(frame => (
-          <PlacedFrameShape key={frame.id} frame={frame} />
-        ))}
-        <div
-          style={{
-            ...styles.connectorLabel,
-            left: CLUSTER_ARROW.label.x,
-            top: CLUSTER_ARROW.label.y,
-          }}>
-          <Text type="supporting" size="sm" color="secondary">
-            {CLUSTER_ARROW.label.text}
-          </Text>
-        </div>
-        {annotations.map(annotation => (
-          <AnnotationLabel key={annotation.id} annotation={annotation} />
-        ))}
-        {notes.map(note => (
-          <StickyShape
-            key={note.id}
-            note={note}
-            isSelected={selectedNoteId === note.id}
-            isConnectorPick={connectorFromId === note.id}
-            isDraggingThis={draggingNoteId === note.id}
-            isPopIn={bornIdsRef.current.has(note.id)}
-            isReducedMotion={isReducedMotion}
-            onPointerDown={event => handleNotePointerDown(note, event)}
-            onPointerMove={event => handleNotePointerMove(note, event)}
-            onPointerUp={handleNotePointerUp}
-            onKeyDown={event => handleNoteKeyDown(note, event)}
-            onClick={() => handleNoteClick(note)}
-          />
-        ))}
-        {commentAnchor != null && (
-          <CommentThreadPin
-            anchor={commentAnchor}
-            thread={thread}
-            isOpen={isThreadOpen}
-            replyDraft={replyDraft}
-            onToggle={() => setIsThreadOpen(previous => !previous)}
-            onReplyChange={setReplyDraft}
-            onReplySubmit={handleReplySubmit}
-          />
-        )}
-        {LIVE_CURSORS.map(cursor => (
-          <CursorSprite key={cursor.member} cursor={cursor} />
-        ))}
-      </div>
-
-      <ToolRail activeTool={activeTool} onToolChange={handleToolChange} />
-
-      {!isCompact && (
-        <div style={styles.toolHint} role="status" data-stage-chrome>
-          {hint != null ? (
-            <Text type="supporting" size="sm" color="secondary">
-              {hint}
-            </Text>
-          ) : (
-            <HStack gap={1} vAlign="center">
-              <Text type="supporting" size="sm" color="secondary">
-                Tools
-              </Text>
-              <Kbd keys="v" />
-              <Kbd keys="s" />
-              <Kbd keys="t" />
-              <Kbd keys="c" />
-              <Kbd keys="f" />
-              <Text type="supporting" size="sm" color="secondary">
-                · drag the canvas to pan
-              </Text>
-            </HStack>
-          )}
-        </div>
-      )}
-
-      <ZoomBar zoom={zoom} onZoomDelta={setZoomAroundCenter} onFit={fitToBoard} />
-
-      {!isCompact && (
-        <Minimap
-          notes={notes}
-          frames={placedFrames}
-          pan={effectivePan}
-          zoom={zoom}
-          stage={stageSize}
+      {...stylex.props(s.note, s.fill(`var(--paper-${note.paper})`), s.place(note.x, note.y), isSelected && s.noteOn, isLifted && s.noteLifted)}>
+      {isEditing ? (
+        <textarea
+          autoFocus
+          aria-label="Note text"
+          value={note.text}
+          placeholder="Write something"
+          onFocus={event => event.currentTarget.setSelectionRange(note.text.length, note.text.length)}
+          onChange={event => onText(event.target.value)}
+          onBlur={onDone}
+          onKeyDown={event => {
+            event.stopPropagation();
+            if (event.key === 'Escape' || (event.key === 'Enter' && (event.metaKey || event.ctrlKey))) onDone();
+          }}
+          {...stylex.props(s.noteInput)}
         />
+      ) : (
+        <span {...stylex.props(s.noteText, note.text === '' && s.noteEmpty)}>{note.text || 'Write something'}</span>
       )}
-    </div>
-  );
-
-  // ---- header: identity row + collaboration cluster ----
-  const facepile = isCompact ? (
-    <Token size="sm" color="gray" label="6 people" />
-  ) : (
-    <AvatarGroup size="md" aria-label="Board contributors">
-      <Avatar name="Sofia Ortiz" size="md" />
-      <Avatar name="Jonah Fields" size="md" />
-      <Avatar name="Marcus Webb" size="md" />
-      <Avatar name="Elena Voss" size="md" />
-      <AvatarGroupOverflow count={2} />
-    </AvatarGroup>
-  );
-
-  const handleShare = () => {
-    setIsShareToastOpen(true);
-    setAnnouncement('Board link copied.');
-  };
-
-  return (
-    <div style={styles.root}>
-      <style>{KEYFRAME_CSS}</style>
-      <Layout
-        height="fill"
-        header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center" style={styles.headerRow}>
-              <StackItem size="fill">
-                <HStack gap={2} vAlign="center">
-                  <Icon icon={StickyNoteIcon} size="sm" color="secondary" />
-                  <Heading level={1}>{BOARD_TITLE}</Heading>
-                  <StatusDot
-                    variant="success"
-                    label="Live"
-                    isPulsing={!isReducedMotion}
-                  />
-                  {isRoomy && (
-                    <Text type="supporting" color="secondary">
-                      {BOARD_CAPTION}
-                    </Text>
-                  )}
-                </HStack>
-              </StackItem>
-              <HStack gap={2} vAlign="center">
-                {!isCompact && (
-                  <Text type="supporting" color="secondary">
-                    {ONLINE_IDS.length} online
-                  </Text>
-                )}
-                {facepile}
-                {isCompact ? (
-                  <IconButton
-                    label="Share board"
-                    icon={<Icon icon={Share2Icon} size="sm" color="inherit" />}
-                    variant="primary"
-                    size="sm"
-                    style={styles.toolButton}
-                    onClick={handleShare}
-                  />
-                ) : (
-                  <Button
-                    label="Share"
-                    variant="primary"
-                    size="sm"
-                    icon={<Icon icon={Share2Icon} size="sm" />}
-                    onClick={handleShare}
-                  />
-                )}
-              </HStack>
-            </HStack>
-          </LayoutHeader>
-        }
-        content={<LayoutContent padding={0}>{stage}</LayoutContent>}
-      />
-
-      {/* Live-region for tool and edit announcements (screen readers). */}
-      <div role="status" aria-live="polite" style={styles.srOnly}>
-        {announcement}
-      </div>
-
-      {isShareToastOpen && (
-        <div style={styles.toastWrap}>
-          <Toast
-            type="info"
-            isAutoHide
-            autoHideDuration={4000}
-            onDismiss={() => setIsShareToastOpen(false)}
-            body={
-              <VStack gap={1}>
-                <Text weight="semibold">Board link copied</Text>
-                <Text type="supporting" color="secondary">
-                  Anyone at Kestrel Labs with the link can edit. Sofia and
-                  Jonah are already here.
-                </Text>
-              </VStack>
-            }
-          />
-        </div>
-      )}
+      <span {...stylex.props(s.noteFoot)}>
+        <span>{who(note.by)}</span>
+        <span {...stylex.props(s.votes)}>
+          {Array.from({length: total}, (_, i) => (
+            <span key={i} {...stylex.props(s.dot, note.isMine && i === 0 && s.dotMine)} />
+          ))}
+        </span>
+      </span>
     </div>
   );
 }
 
+function Ranking({notes, onPick, onClose}: {notes: Note[]; onPick: (note: Note) => void; onClose: () => void}) {
+  const ranked = notes.filter(note => totalVotes(note) > 0).sort((a, b) => totalVotes(b) - totalVotes(a));
+  return (
+    <section aria-label="Votes" {...stylex.props(s.panel)}>
+      <div {...stylex.props(s.panelHead)}>
+        <Heading level={2}>Votes</Heading>
+        <IconButton label="Close" variant="ghost" size="sm" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />
+      </div>
+      {ranked.length === 0 && <EmptyState isCompact title="No votes yet" description="Press D, then click a note." />}
+      {ranked.map(note => (
+        <button key={note.id} type="button" onClick={() => onPick(note)} {...stylex.props(s.rank)}>
+          <span {...stylex.props(s.rankPaper, s.fill(`var(--paper-${note.paper})`))} />
+          <span>{note.text || 'Empty note'}</span>
+          <span {...stylex.props(s.rankCount)}>{totalVotes(note)}</span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+function Thread({x, y, onClose}: {x: number; y: number; onClose: () => void}) {
+  const [comments, setComments] = useState(THREAD);
+  const [text, setText] = useState('');
+  const send = () => {
+    if (text.trim() === '') return;
+    setComments(list => [...list, {by: ME, text: text.trim()}]);
+    setText('');
+  };
+  return (
+    <div role="dialog" aria-label="Comments" onKeyDown={event => event.key === 'Escape' && onClose()} {...stylex.props(s.thread, s.at(x, y))}>
+      {comments.map(comment => (
+        <div key={comment.text} {...stylex.props(s.comment)}>
+          <Face id={comment.by} size={24} />
+          <span>
+            <span {...stylex.props(s.strong)}>{who(comment.by)}</span> {comment.text}
+          </span>
+        </div>
+      ))}
+      <div {...stylex.props(s.replyRow)}>
+        <TextInput label="Reply" isLabelHidden placeholder="Reply" value={text} onChange={setText} onEnter={send} width="100%" />
+        <IconButton label="Send" variant="secondary" isDisabled={text.trim() === ''} icon={<Icon icon={SendHorizontalIcon} size="sm" />} onClick={send} />
+      </div>
+    </div>
+  );
+}
+
+// ============= CANVAS =============
+
+type Gesture =
+  | {kind: 'pan'; from: Camera; x: number; y: number}
+  | {kind: 'pinch'; from: Camera; span: number; x: number; y: number}
+  | {kind: 'move'; ids: string[]; before: Board; x: number; y: number; hasMoved: boolean}
+  | {kind: 'marquee'; x: number; y: number}
+  | {kind: 'draw'}
+  | {kind: 'link'; from: string};
+
+const PIN: Point = [838, 156];
+
+function Whiteboard() {
+  const toast = useToast();
+  const isSmall = useMediaQuery('(max-width: 899px)');
+  const stage = useRef<HTMLDivElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const pointers = useRef(new Map<number, Point>());
+  const lastTap = useRef({id: '', at: 0});
+  const nextId = useRef(1);
+
+  const [board, setBoard] = useState<Board>(START);
+  const [past, setPast] = useState<Board[]>([]);
+  const [camera, setCamera] = useState<Camera>({x: 0, y: 0, zoom: 1});
+  const [size, setSize] = useState({w: 0, h: 0});
+  const [tool, setTool] = useState<Tool>('select');
+  const [paper, setPaper] = useState<Paper>('yellow');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [lifted, setLifted] = useState<string[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [marquee, setMarquee] = useState<Box | null>(null);
+  const [stroke, setStroke] = useState<Point[] | null>(null);
+  const [loose, setLoose] = useState<{from: string; at: Point} | null>(null);
+  const [isRanking, setIsRanking] = useState(false);
+  const [isThreadOpen, setIsThreadOpen] = useState(false);
+
+  const votesLeft = VOTES - board.notes.filter(note => note.isMine).length;
+
+  useLayoutEffect(() => {
+    const element = stage.current;
+    if (!element) return undefined;
+    let hasFramed = false;
+    const measure = () => {
+      const {width, height} = element.getBoundingClientRect();
+      setSize({w: width, h: height});
+      if (!hasFramed && width > 0) {
+        hasFramed = true;
+        setCamera(frame(width < 900 ? FIRST_LOOK : WORLD, width, height));
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const zoomAt = useCallback((x: number, y: number, factor: number) => {
+    setCamera(cam => {
+      const zoom = clamp(cam.zoom * factor, 0.1, 3);
+      const ratio = zoom / cam.zoom;
+      return {zoom, x: x - (x - cam.x) * ratio, y: y - (y - cam.y) * ratio};
+    });
+  }, []);
+
+  // React attaches wheel passively, and the page must not scroll or zoom.
+  useEffect(() => {
+    const element = stage.current;
+    if (!element) return undefined;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const box = element.getBoundingClientRect();
+      if (event.ctrlKey || event.metaKey) zoomAt(event.clientX - box.left, event.clientY - box.top, Math.exp(-event.deltaY * 0.008));
+      else setCamera(cam => ({...cam, x: cam.x - event.deltaX, y: cam.y - event.deltaY}));
+    };
+    element.addEventListener('wheel', onWheel, {passive: false});
+    return () => element.removeEventListener('wheel', onWheel);
+  }, [zoomAt]);
+
+  const change = useCallback(
+    (next: Board) => {
+      setPast(list => [...list.slice(-40), board]);
+      setBoard(next);
+    },
+    [board],
+  );
+
+  const undo = () => {
+    const last = past[past.length - 1];
+    if (!last) return;
+    setBoard(last);
+    setPast(past.slice(0, -1));
+    setSelected([]);
+    setEditing(null);
+  };
+
+  const flyTo = (box: Box) => {
+    const goal = frame(box, size.w, size.h);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setCamera(goal);
+      return;
+    }
+    const from = camera;
+    let start = 0;
+    const step = (now: number) => {
+      if (start === 0) start = now;
+      const t = clamp((now - start) / 380, 0, 1);
+      const eased = 1 - (1 - t) ** 3;
+      setCamera({x: from.x + (goal.x - from.x) * eased, y: from.y + (goal.y - from.y) * eased, zoom: from.zoom + (goal.zoom - from.zoom) * eased});
+      if (t < 1) window.requestAnimationFrame(step);
+    };
+    window.requestAnimationFrame(step);
+  };
+
+  const toWorld = (event: ReactPointerEvent): Point => {
+    const box = stage.current?.getBoundingClientRect();
+    return [(event.clientX - (box?.left ?? 0) - camera.x) / camera.zoom, (event.clientY - (box?.top ?? 0) - camera.y) / camera.zoom];
+  };
+
+  const noteAt = ([x, y]: Point): Note | undefined => [...board.notes].reverse().find(note => x >= note.x && x <= note.x + NOTE && y >= note.y && y <= note.y + NOTE);
+
+  const patchNotes = (ids: string[], patch: Partial<Note>) => change({...board, notes: board.notes.map(note => (ids.includes(note.id) ? {...note, ...patch} : note))});
+
+  const removeSelected = () => {
+    if (selected.length === 0) return;
+    change({...board, notes: board.notes.filter(note => !selected.includes(note.id)), links: board.links.filter(link => !selected.includes(link.from) && !selected.includes(link.to))});
+    setSelected([]);
+  };
+
+  const addNote = (x: number, y: number, text = '', color = paper): string => {
+    const id = `n${nextId.current++}`;
+    change({...board, notes: [...board.notes, {id, x, y, paper: color, by: ME, text, votes: 0, isMine: false}]});
+    setSelected([id]);
+    return id;
+  };
+
+  const toggleVote = (note: Note) => {
+    if (!note.isMine && votesLeft === 0) {
+      toast({body: 'All five votes are placed. Take one back first.', uniqueID: 'votes'});
+      return;
+    }
+    patchNotes([note.id], {isMine: !note.isMine});
+  };
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement;
+    if (target.closest('textarea') || target.closest('[data-pin]')) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
+    setIsThreadOpen(false);
+
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      gesture.current = {kind: 'pinch', from: camera, span: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2};
+      setLifted([]);
+      setMarquee(null);
+      setStroke(null);
+      return;
+    }
+
+    const at = toWorld(event);
+    const note = noteAt(at);
+    if (editing && note?.id !== editing) setEditing(null);
+
+    if (tool === 'hand' || event.button === 1) {
+      gesture.current = {kind: 'pan', from: camera, x: event.clientX, y: event.clientY};
+      return;
+    }
+    if (tool === 'note') {
+      event.preventDefault();
+      setEditing(addNote(at[0] - NOTE / 2, at[1] - NOTE / 2));
+      setTool('select');
+      return;
+    }
+    if (tool === 'pen') {
+      gesture.current = {kind: 'draw'};
+      setStroke([at]);
+      return;
+    }
+    if (tool === 'arrow') {
+      if (!note) return;
+      gesture.current = {kind: 'link', from: note.id};
+      setLoose({from: note.id, at});
+      return;
+    }
+    if (tool === 'dots') {
+      if (note) toggleVote(note);
+      return;
+    }
+    if (note) {
+      const isDouble = lastTap.current.id === note.id && event.timeStamp - lastTap.current.at < 360;
+      lastTap.current = {id: note.id, at: event.timeStamp};
+      if (isDouble) {
+        event.preventDefault();
+        setSelected([note.id]);
+        setEditing(note.id);
+        return;
+      }
+      const ids = event.shiftKey ? [...new Set([...selected, note.id])] : selected.includes(note.id) ? selected : [note.id];
+      setSelected(ids);
+      gesture.current = {kind: 'move', ids, before: board, x: at[0], y: at[1], hasMoved: false};
+      return;
+    }
+    setSelected([]);
+    if (event.pointerType === 'touch') gesture.current = {kind: 'pan', from: camera, x: event.clientX, y: event.clientY};
+    else gesture.current = {kind: 'marquee', x: at[0], y: at[1]};
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, [event.clientX, event.clientY]);
+    const now = gesture.current;
+    if (!now) return;
+    const at = toWorld(event);
+    if (now.kind === 'pan') {
+      setCamera({...now.from, x: now.from.x + event.clientX - now.x, y: now.from.y + event.clientY - now.y});
+    } else if (now.kind === 'pinch' && pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      const zoom = clamp((now.from.zoom * Math.hypot(a[0] - b[0], a[1] - b[1])) / now.span, 0.1, 3);
+      const ratio = zoom / now.from.zoom;
+      setCamera({zoom, x: (a[0] + b[0]) / 2 - (now.x - now.from.x) * ratio, y: (a[1] + b[1]) / 2 - (now.y - now.from.y) * ratio});
+    } else if (now.kind === 'move') {
+      const dx = at[0] - now.x;
+      const dy = at[1] - now.y;
+      if (!now.hasMoved && Math.hypot(dx, dy) * camera.zoom < 4) return;
+      now.hasMoved = true;
+      setLifted(now.ids);
+      setBoard({...now.before, notes: now.before.notes.map(note => (now.ids.includes(note.id) ? {...note, x: note.x + dx, y: note.y + dy} : note))});
+    } else if (now.kind === 'marquee') {
+      const box = {x: Math.min(now.x, at[0]), y: Math.min(now.y, at[1]), w: Math.abs(at[0] - now.x), h: Math.abs(at[1] - now.y)};
+      setMarquee(box);
+      setSelected(board.notes.filter(note => note.x < box.x + box.w && note.x + NOTE > box.x && note.y < box.y + box.h && note.y + NOTE > box.y).map(note => note.id));
+    } else if (now.kind === 'draw') {
+      setStroke(points => (points ? [...points, at] : [at]));
+    } else if (now.kind === 'link') {
+      setLoose({from: now.from, at});
+    }
+  };
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(event.pointerId);
+    const now = gesture.current;
+    gesture.current = null;
+    setLifted([]);
+    setMarquee(null);
+    if (!now) return;
+    if (now.kind === 'move' && now.hasMoved) setPast(list => [...list.slice(-40), now.before]);
+    if (now.kind === 'draw') {
+      if (stroke && stroke.length > 1) change({...board, strokes: [...board.strokes, stroke]});
+      setStroke(null);
+    }
+    if (now.kind === 'link') {
+      const target = noteAt(toWorld(event));
+      const isNew = target && target.id !== now.from && !board.links.some(link => link.from === now.from && link.to === target.id);
+      if (isNew) change({...board, links: [...board.links, {id: `k${nextId.current++}`, from: now.from, to: target.id}]});
+      setLoose(null);
+    }
+  };
+
+  const onKey = (event: KeyboardEvent) => {
+    const target = event.target as HTMLElement;
+    if (target.closest('input, textarea')) return;
+    const key = event.key.toLowerCase();
+    if ((event.metaKey || event.ctrlKey) && key === 'z') {
+      event.preventDefault();
+      undo();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const picked = TOOLS.find(item => item.key.toLowerCase() === key);
+    if (picked) setTool(picked.id);
+    if (key === 'escape') {
+      setTool('select');
+      setSelected([]);
+      setIsRanking(false);
+      setIsThreadOpen(false);
+    }
+    if (key === 'delete' || key === 'backspace') removeSelected();
+    const nudges: Record<string, Point> = {arrowleft: [-8, 0], arrowright: [8, 0], arrowup: [0, -8], arrowdown: [0, 8]};
+    const nudge = nudges[key];
+    if (nudge && selected.length > 0) {
+      event.preventDefault();
+      change({...board, notes: board.notes.map(note => (selected.includes(note.id) ? {...note, x: note.x + nudge[0], y: note.y + nudge[1]} : note))});
+    }
+  };
+  const keyHandler = useRef(onKey);
+  useEffect(() => {
+    keyHandler.current = onKey;
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => keyHandler.current(event);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
+
+  const byId = (id: string) => board.notes.find(note => note.id === id);
+  const only = selected.length > 0 && lifted.length === 0 && marquee === null && editing === null ? board.notes.filter(note => selected.includes(note.id)) : [];
+  const barX = only.length > 0 ? ((Math.min(...only.map(n => n.x)) + Math.max(...only.map(n => n.x)) + NOTE) / 2) * camera.zoom + camera.x : 0;
+  const barY = only.length > 0 ? Math.min(...only.map(n => n.y)) * camera.zoom + camera.y - 14 : 0;
+  const overSection = lifted.length > 0 ? SECTIONS.find(section => board.notes.some(note => lifted.includes(note.id) && isInside(note, section))) : undefined;
+  const looseFrom = loose ? byId(loose.from) : undefined;
+  const loosePath = loose && looseFrom ? linkPath(looseFrom, {...looseFrom, x: loose.at[0] - NOTE / 2, y: loose.at[1] - NOTE / 2}) : null;
+  const looseEnd = loose ? `M${(looseFrom?.x ?? 0) + NOTE / 2} ${(looseFrom?.y ?? 0) + NOTE / 2}L${loose.at[0]} ${loose.at[1]}` : '';
+  const view = {x: -camera.x / camera.zoom, y: -camera.y / camera.zoom, w: size.w / camera.zoom, h: size.h / camera.zoom};
+  const mapLeft = clamp(view.x, -110, WORLD.w + 100);
+  const mapTop = clamp(view.y, -90, WORLD.h + 80);
+  const mapView = {x: mapLeft, y: mapTop, w: Math.max(10, Math.min(view.x + view.w, WORLD.w + 110) - mapLeft), h: Math.max(10, Math.min(view.y + view.h, WORLD.h + 90) - mapTop)};
+  const grid = 28 * camera.zoom * (camera.zoom < 0.45 ? 3 : 1);
+  const threadX = clamp(PIN[0] * camera.zoom + camera.x + 44, 16, Math.max(16, size.w - 308));
+  const threadY = clamp(PIN[1] * camera.zoom + camera.y - 8, 76, Math.max(76, size.h - 320));
+
+  const moveMap = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const scale = Math.max((WORLD.w + 240) / box.width, (WORLD.h + 200) / box.height);
+    const x = WORLD.w / 2 + (event.clientX - box.left - box.width / 2) * scale;
+    const y = WORLD.h / 2 + (event.clientY - box.top - box.height / 2) * scale;
+    setCamera(cam => ({...cam, x: size.w / 2 - x * cam.zoom, y: size.h / 2 - y * cam.zoom}));
+  };
+
+  const share = () => {
+    void navigator.clipboard?.writeText('scatter.example/beta-feedback').catch(() => undefined);
+    toast({body: 'Link copied'});
+  };
+
+  return (
+    <div style={VARS} {...stylex.props(s.root)}>
+      <div
+        ref={stage}
+        role="application"
+        aria-label="Whiteboard"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        style={{backgroundSize: `${grid}px ${grid}px`, backgroundPosition: `${camera.x}px ${camera.y}px`}}
+        {...stylex.props(s.stage, tool === 'hand' && s.grab, (tool === 'note' || tool === 'pen' || tool === 'arrow') && s.cross)}>
+        <div style={{transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, visibility: size.w === 0 ? 'hidden' : 'visible'}} {...stylex.props(s.world)}>
+          <h1 {...stylex.props(s.headline, isSmall && s.headlineSmall)}>What 214 people told us</h1>
+          {SECTIONS.map(section => {
+            const count = board.notes.filter(note => isInside(note, section)).length;
+            return (
+              <section key={section.id} aria-label={section.title} {...stylex.props(s.section, s.fill(section.tint), s.box(section.x, section.y, section.w, section.h), overSection?.id === section.id && s.sectionOver)}>
+                <div {...stylex.props(s.sectionHead)}>
+                  {section.title} <span {...stylex.props(s.sectionCount)}>{count}</span>
+                </div>
+              </section>
+            );
+          })}
+          <svg aria-hidden="true" {...stylex.props(s.ink)}>
+            <Sketches hasUnderline={!isSmall} />
+            <g fill="none" stroke="var(--marker)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+              {board.links.map(link => {
+                const from = byId(link.from);
+                const to = byId(link.to);
+                if (!from || !to) return null;
+                const path = linkPath(from, to);
+                return <path key={link.id} d={path.line + path.head} />;
+              })}
+            </g>
+            <g fill="none" stroke="var(--ink)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+              {board.strokes.map((points, i) => (
+                <path key={i} d={strokePath(points)} />
+              ))}
+              {stroke && <path d={strokePath(stroke)} />}
+            </g>
+          </svg>
+          {board.notes.map(note => (
+            <NoteCard
+              key={note.id}
+              note={note}
+              isSelected={selected.includes(note.id)}
+              isLifted={lifted.includes(note.id)}
+              isEditing={editing === note.id}
+              onEdit={() => setEditing(note.id)}
+              onSelect={() => setSelected([note.id])}
+              onText={text => setBoard(current => ({...current, notes: current.notes.map(item => (item.id === note.id ? {...item, text} : item))}))}
+              onDone={() => setEditing(current => (current === note.id ? null : current))}
+            />
+          ))}
+          {loosePath && (
+            <svg aria-hidden="true" {...stylex.props(s.ink)}>
+              <path d={looseEnd} fill="none" stroke="var(--ink)" strokeWidth="3.5" strokeLinecap="round" strokeDasharray="2 9" />
+            </svg>
+          )}
+          <button type="button" data-pin aria-label="Two comments from Grace and Tom" aria-expanded={isThreadOpen} onClick={() => setIsThreadOpen(!isThreadOpen)} {...stylex.props(s.pin, s.place(PIN[0], PIN[1]))}>
+            <Face id="grace" size={32} />
+          </button>
+          {CURSORS.map(cursor => (
+            <span key={cursor.by} aria-hidden="true" {...stylex.props(s.cursor, s.place(cursor.x, cursor.y))}>
+              <span {...stylex.props(s.cursorDrift)}>
+                <svg viewBox="0 0 26 26" {...stylex.props(s.cursorArt)}>
+                  <path d="M4 3L22 11L14 13.6L10.6 21.6Z" fill={cursor.ink} stroke="var(--board)" strokeWidth="2" strokeLinejoin="round" />
+                </svg>
+                <span {...stylex.props(s.cursorName, s.fill(cursor.ink))}>{PEOPLE[cursor.by].first}</span>
+              </span>
+            </span>
+          ))}
+          {marquee && <span {...stylex.props(s.marquee, s.box(marquee.x, marquee.y, marquee.w, marquee.h))} />}
+        </div>
+      </div>
+
+      <header {...stylex.props(s.island, s.topStart)}>
+        <ScatterMark />
+        <span {...stylex.props(s.name)}>Beta feedback</span>
+      </header>
+      <div {...stylex.props(s.island, s.topEnd)}>
+        {!isSmall && (
+          <AvatarGroup size={28 as AvatarSize} aria-label="On the board now">
+            {(['marcus', 'sofia', 'jonah', 'grace'] as PersonId[]).map(id => (
+              <Face key={id} id={id} size={32} />
+            ))}
+          </AvatarGroup>
+        )}
+        <Button label="Votes" variant={isRanking ? 'secondary' : 'ghost'} onClick={() => setIsRanking(!isRanking)} />
+        {isSmall ? <IconButton label="Share" variant="primary" icon={<Icon icon={Share2Icon} size="sm" color="inherit" />} onClick={share} /> : <Button label="Share" variant="primary" onClick={share} />}
+      </div>
+
+      {only.length > 0 && tool === 'select' && (
+        <div role="toolbar" aria-label="Selected notes" {...stylex.props(s.noteBar, s.at(clamp(barX, 150, Math.max(150, size.w - 150)), Math.max(124, barY)))}>
+          {PAPERS.map(color => (
+            <button key={color} type="button" aria-label={`Make ${color}`} aria-pressed={only.every(note => note.paper === color)} onClick={() => patchNotes(selected, {paper: color})} {...stylex.props(s.swatch, s.fill(`var(--paper-${color})`), only.every(note => note.paper === color) && s.swatchOn)} />
+          ))}
+          {only.length === 1 && <IconButton label="Duplicate" variant="ghost" size="sm" icon={<Icon icon={CopyIcon} size="sm" />} onClick={() => addNote(only[0].x + 28, only[0].y + 28, only[0].text, only[0].paper)} />}
+          <IconButton label="Delete" variant="ghost" size="sm" icon={<Icon icon={Trash2Icon} size="sm" />} onClick={removeSelected} />
+        </div>
+      )}
+
+      {isRanking && (
+        <Ranking
+          notes={board.notes}
+          onClose={() => setIsRanking(false)}
+          onPick={note => {
+            setSelected([note.id]);
+            setTool('select');
+            if (isSmall) setIsRanking(false);
+            flyTo({x: note.x - 260, y: note.y - 160, w: NOTE + 520, h: NOTE + 320});
+          }}
+        />
+      )}
+      {isThreadOpen && <Thread x={threadX} y={threadY} onClose={() => setIsThreadOpen(false)} />}
+
+      {tool === 'dots' && (
+        <div role="status" {...stylex.props(s.hint)}>
+          <span aria-hidden="true" {...stylex.props(s.ballot)}>
+            {Array.from({length: VOTES}, (_, i) => (
+              <span key={i} {...stylex.props(s.ballotDot, i < votesLeft && s.ballotFull)} />
+            ))}
+          </span>
+          {votesLeft === 0 ? 'No votes left' : `${votesLeft} ${votesLeft === 1 ? 'vote' : 'votes'} left`}
+        </div>
+      )}
+      {HINTS[tool] && (
+        <div {...stylex.props(s.hint)}>
+          {tool === 'note' &&
+            PAPERS.map(color => (
+              <button key={color} type="button" aria-label={`Use ${color}`} aria-pressed={paper === color} onClick={() => setPaper(color)} {...stylex.props(s.swatch, s.fill(`var(--paper-${color})`), paper === color && s.swatchOn)} />
+            ))}
+          <span role="status">{HINTS[tool]}</span>
+        </div>
+      )}
+
+      <div role="toolbar" aria-label="Tools" {...stylex.props(s.tray)}>
+        {TOOLS.map(item => (
+          <Tooltip key={item.id} content={`${item.label}, ${item.key}`}>
+            <button type="button" aria-label={item.label} aria-pressed={tool === item.id} onClick={() => setTool(item.id)} {...stylex.props(s.tool, tool === item.id && s.toolOn)}>
+              <ToolArt tool={item.id} paper={paper} />
+            </button>
+          </Tooltip>
+        ))}
+        <span aria-hidden="true" {...stylex.props(s.rule)} />
+        <span style={{alignSelf: 'center'}}>
+          <IconButton label="Undo" tooltip="Undo" variant="ghost" isDisabled={past.length === 0} icon={<Icon icon={Undo2Icon} size="sm" />} onClick={undo} />
+        </span>
+      </div>
+
+      <div {...stylex.props(s.map)}>
+        <svg
+          viewBox={`-120 -100 ${WORLD.w + 240} ${WORLD.h + 200}`}
+          role="img"
+          aria-label="Map of the board. Click to move."
+          onPointerDown={event => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            moveMap(event);
+          }}
+          onPointerMove={event => event.currentTarget.hasPointerCapture(event.pointerId) && moveMap(event)}
+          {...stylex.props(s.mapArt)}>
+          {SECTIONS.map(section => (
+            <rect key={section.id} x={section.x} y={section.y} width={section.w} height={section.h} rx="24" fill={section.tint} />
+          ))}
+          {board.notes.map(note => (
+            <rect key={note.id} x={note.x} y={note.y} width={NOTE} height={NOTE} rx="10" fill={`var(--paper-${note.paper})`} />
+          ))}
+          <rect x={mapView.x} y={mapView.y} width={mapView.w} height={mapView.h} rx="90" fill="none" stroke="var(--ink)" strokeWidth="16" />
+        </svg>
+      </div>
+      <div {...stylex.props(s.island, s.bottomEnd)}>
+        <IconButton label="Zoom out" variant="ghost" icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => zoomAt(size.w / 2, size.h / 2, 0.8)} />
+        <button type="button" aria-label="Zoom to 100%" onClick={() => zoomAt(size.w / 2, size.h / 2, 1 / camera.zoom)} {...stylex.props(s.zoom)}>
+          {Math.round(camera.zoom * 100)}%
+        </button>
+        <IconButton label="Zoom in" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => zoomAt(size.w / 2, size.h / 2, 1.25)} />
+        <IconButton label="See everything" tooltip="See everything" variant="ghost" icon={<Icon icon={MaximizeIcon} size="sm" />} onClick={() => flyTo(WORLD)} />
+      </div>
+    </div>
+  );
+}
+
+export default function BrainstormWhiteboard() {
+  return (
+    <ToastViewport position="bottomStart" inset={{bottom: 148}}>
+      <Whiteboard />
+    </ToastViewport>
+  );
+}
