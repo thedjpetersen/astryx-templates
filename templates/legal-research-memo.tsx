@@ -3,1465 +3,1226 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one Casewright research memo for
- *   M-2417 · "Kestrel Labs — Series C Financing": Question Presented,
- *   Brief Answer, and a three-part Discussion authored as text/citation
- *   segment runs; 9 inline authority citations across 6 FICTIONAL
- *   authorities — Hollis, Calder Point, Renwick, Quillan, Marden,
- *   Tallgrass — each with a treatment (good law / caution), pin cites,
- *   and a verification record (7 verified by Ruth Vega / Priya Khanna
- *   with fixed Jul 14–15 2026 provenance, 2 not yet checked); one
- *   low-confidence Discussion section with a fixed reviewer note from
- *   Priya Khanna). No clocks, no Math.random, no network assets; all
- *   cases are invented but plausibly formatted.
- * @output AI Research Memo — the generated-memo reading & verification
- *   surface for Casewright at Marlow & Voss LLP: a privilege strip and a
- *   toolbar header (memo title + matter Token + "AI-generated · verify
- *   before relying" disclosure + a Draft → Cite-checked → Reviewed
- *   status stepper pinned at Cite-checked + a citation meter
- *   "9 citations · 7 verified · 2 unverified" + Export/Share actions
- *   gated behind an "unreviewed sections remain" Tooltip note), a WIDE
- *   light-locked serif memo canvas (MEMORANDUM head block — TO Julian
- *   Voss / FROM Casewright AI · reviewed by Priya Khanna / RE the
- *   question presented — then Question Presented, Brief Answer, and
- *   Discussion I–III as static editorial prose) where every authority
- *   citation renders as an inline chip with a treatment glyph (good-law
- *   green / caution amber) and Discussion III carries a "Low confidence
- *   — thin authority" amber wash, a margin verification rail aligned
- *   block-by-block to the citations (verify state + checker Avatar +
- *   provenance, amber entries expose a Verify action, plus Priya's
- *   reviewer note beside the flagged section), and a right 320px
- *   Sources panel listing the 6 authorities with treatment badges,
- *   pin-cite chips, and cited-count Tokens. Clicking a citation chip
- *   selects its margin entry and its source card and vice versa;
- *   verifying an amber entry updates the meter, the margin, and the
- *   export-gate note in lockstep.
- * @position Page template; emitted by `astryx template legal-research-memo`.
- *   The memo body is a STATIC styled preview by design (live-editor
- *   collision rule) — no caret, no editing chrome; all interactivity
- *   lives in the chrome (margin rail, sources panel, header meter and
- *   gated actions).
+ * AI Research Memo — a finished legal memorandum, read and checked by the
+ * lawyer who has to sign it.
  *
- * Frame: root div 100dvh (flex column) — privilege strip, then Layout
- * height="fill". LayoutHeader carries the memo toolbar (title + matter
- * Token + disclosure + stepper + meter + gated Export/Share).
- * LayoutContent (padding 0) is a muted backdrop scrolling a centered
- * 1080px-max composition: a CSS grid of memo blocks, column 1 the
- * continuous paper sheet (rowGap 0, per-cell borders, first/last cells
- * carry the sheet radii), column 2 the 264px margin verification rail
- * whose entries top-align to their block. LayoutPanel end 320 hosts the
- * Sources panel (pinned header + scrolling authority rows).
+ * Frame: LayoutHeader (mark, title, checked count, export) | LayoutPanel start
+ * 256: outline with the strength of each conclusion, then the authorities |
+ * LayoutContent: the memo in a 600px measure with notes in the margin beside
+ * the paragraph that cites them, then a map of how the cases connect.
+ *
+ * Every citation carries its page and the words it rests on. Confirming one
+ * updates its mark in the text, the margin, and the count. Taking one out
+ * strikes the sentence, and the strength of that conclusion is worked out again
+ * from the authorities that remain.
  *
  * Responsive contract:
- * - >1280px: header | memo grid (paper + 264 margin) | sources 320.
- *   Only the backdrop and the sources list scroll internally.
- * - <=1280px: the Sources panel leaves the right edge and stacks below
- *   the memo as a full-width section; the page scrolls as one column.
- * - <=980px: the margin column collapses — the sheet splits into
- *   per-block slabs and each block's verification entries render as a
- *   full-width chrome strip directly beneath it, so citation ↔ entry
- *   adjacency survives.
- * - <=640px: the header drops the meter and stepper date sublabels,
- *   action buttons wrap onto their own row (wrap="wrap" everywhere —
- *   nothing clips at 375px), and paper padding tightens via clamp().
+ * - >=1180px: outline, memo, margin notes.
+ * - 860 to 1179px: notes fold under the paragraph, one at a time.
+ * - <860px: the outline moves into a drawer behind the menu button.
  *
- * Container policy (paper-canvas + margin-rail archetype): page chrome
- * is frame-first rows and panels — sources are styled rows, margin
- * entries are styled rows, the reviewer note is a styled tinted block;
- * no design-system Cards on this surface (nothing here is a dashboard
- * summary widget).
+ * Container policy: no cards. The memo is type on a page.
  *
- * Color policy: the memo sheet is deliberately scheme-locked light
- * (colorScheme:'light') so the memo reads as printed paper in both
- * schemes — PAPER_* literals, the citation-chip washes, and the
- * low-confidence amber wash stay raw hex on that locked surface.
- * Good-law/verified green and caution/unverified amber are light-dark()
- * pairs: on locked paper they resolve to their light halves; on app
- * chrome (margin entries, source badges, meter) they brighten for dark
- * backgrounds. The single product accent is the Casewright AI purple
- * (var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF)))
- * used for the sparkle disclosure and the current stepper step;
- * selection rings ride var(--color-accent). Everything else is
- * token-pure.
+ * Fixture policy: six fictional authorities, nine citations. Fixed dates, no
+ * clocks or randomness.
  */
 
-import {Fragment, useState, type CSSProperties, type ReactNode} from 'react';
+import {useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  CheckIcon,
-  CircleDashedIcon,
-  DownloadIcon,
-  LockIcon,
-  ScaleIcon,
-  Share2Icon,
-  ShieldIcon,
-  SparklesIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-
-// ============= PAINT CONSTANTS =============
-// Scheme-locked paper (see Color policy): literals only on the sheet.
-
-const PAPER_BG = '#FFFFFF';
-const PAPER_TEXT = '#1F2A37';
-const PAPER_MUTED = '#6B7280';
-const PAPER_RULE = '#E5E7EB';
-const SERIF = "Georgia, 'Times New Roman', Times, serif";
-
-// Treatment / verification inks — pairs brighten on dark app chrome and
-// resolve to their light halves on the locked paper.
-const GOOD_INK = 'light-dark(#0B7A2B, #4ADE80)';
-const CAUTION_INK = 'light-dark(#B45309, #FBBF24)';
-const FLAG_WASH = '#FDF3D0'; // paper-only literal (low-confidence wash)
-const FLAG_EDGE = '#D4A72C'; // paper-only literal (wash left rule)
-const CHIP_GOOD_BG = '#E4F5E8'; // paper-only literal (chip wash)
-const CHIP_CAUTION_BG = '#FBEFD4'; // paper-only literal (chip wash)
-const AI_PURPLE = 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))';
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  root: {
-    height: '100dvh',
-    width: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  layoutSlot: {flex: 1, minHeight: 0},
-  fill: {height: '100%', minHeight: 0},
-  // Persistent privilege strip — chrome, token-tinted, never dismissible.
-  privilegeStrip: {
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-1)',
-    paddingInline: 'var(--spacing-3)',
-    backgroundColor: 'light-dark(#FBE8EA, #451A1E)',
-    color: 'light-dark(#8A1C28, #F4A9B0)',
-    fontSize: 12,
-    fontWeight: 600,
-    letterSpacing: '0.02em',
-    textAlign: 'center',
-  },
-  // Header stepper: Draft -> Cite-checked -> Reviewed.
-  stepper: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-full)',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-1)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  stepDot: {
-    width: 18,
-    height: 18,
-    borderRadius: '50%',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  stepConnector: {
-    width: 20,
-    height: 1,
-    backgroundColor: 'var(--color-border)',
-    flexShrink: 0,
-  },
-  stepLabel: {fontSize: 12, whiteSpace: 'nowrap'},
-  meterRow: {whiteSpace: 'nowrap'},
-  // Export-blocked note (appears when a gated action is clicked).
-  blockedNote: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-1)',
-    borderRadius: 'var(--radius-container)',
-    border: `var(--border-width) solid ${CAUTION_INK}`,
-    backgroundColor: 'light-dark(#FBEFD4, #3B2F12)',
-    color: CAUTION_INK,
-    fontSize: 12,
-  },
-  // Muted backdrop scrolls; the memo composition centers inside it.
-  backdrop: {
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-6) var(--spacing-4)',
-  },
-  composition: {width: '100%', maxWidth: 1080, marginInline: 'auto'},
-  // WIDE memo grid: continuous paper column + 264px margin rail.
-  memoGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) 264px',
-    columnGap: 'var(--spacing-4)',
-    rowGap: 0,
-    alignItems: 'stretch',
-  },
-  memoGridStacked: {display: 'flex', flexDirection: 'column', gap: 0},
-  // Paper cells: the sheet is built from per-block cells with rowGap 0;
-  // first/last cells carry the sheet radii (see paperCellFirst/Last).
-  paperCell: {
-    backgroundColor: PAPER_BG,
-    color: PAPER_TEXT,
-    colorScheme: 'light',
-    borderInline: `1px solid ${PAPER_RULE}`,
-    // Percentage (not vw) so the gutter scales with the paper cell itself:
-    // narrow preview panes keep a readable prose measure, wide windows get
-    // the full document gutter.
-    paddingInline: 'clamp(24px, 9%, 56px)',
-  },
-  paperCellFirst: {
-    borderTop: `1px solid ${PAPER_RULE}`,
-    borderTopLeftRadius: 'var(--radius-container)',
-    borderTopRightRadius: 'var(--radius-container)',
-    paddingTop: 'clamp(24px, 5vw, 48px)',
-  },
-  paperCellLast: {
-    borderBottom: `1px solid ${PAPER_RULE}`,
-    borderBottomLeftRadius: 'var(--radius-container)',
-    borderBottomRightRadius: 'var(--radius-container)',
-    paddingBottom: 'clamp(24px, 5vw, 48px)',
-    marginBottom: 'var(--spacing-4)',
-  },
-  // <=980px slab mode: every block is its own bordered slab and the
-  // margin entries strip beneath it (adjacency survives the collapse).
-  paperSlab: {
-    border: `1px solid ${PAPER_RULE}`,
-    borderRadius: 'var(--radius-container)',
-    paddingTop: 'var(--spacing-4)',
-    paddingBottom: 'var(--spacing-4)',
-  },
-  marginCell: {paddingBottom: 'var(--spacing-4)', minWidth: 0},
-  marginCellStacked: {
-    paddingBlock: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  marginGroupLabel: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-    marginBottom: 'var(--spacing-1)',
-  },
-  // Margin verification entries: chrome rows, not Cards.
-  marginEntry: {
-    width: '100%',
-    textAlign: 'start',
-    font: 'inherit',
-    cursor: 'pointer',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    color: 'var(--color-text-primary)',
-  },
-  marginEntryActive: {
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    borderColor: 'var(--color-accent)',
-  },
-  marginEntryCite: {
-    fontSize: 12,
-    fontWeight: 600,
-    lineHeight: 1.4,
-    overflowWrap: 'anywhere',
-  },
-  marginProvenance: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    flexWrap: 'wrap',
-  },
-  // Reviewer note beside the flagged Discussion III block.
-  reviewerNote: {
-    border: `var(--border-width) solid ${CAUTION_INK}`,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'light-dark(#FBEFD4, #3B2F12)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 6,
-  },
-  reviewerNoteTitle: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 12,
-    fontWeight: 700,
-    color: CAUTION_INK,
-  },
-  reviewerNoteBody: {fontSize: 12, lineHeight: 1.5},
-  // ---- Paper typography (serif document voice; literals only) ----
-  memoKicker: {
-    fontFamily: SERIF,
-    fontSize: 13,
-    letterSpacing: '0.28em',
-    textTransform: 'uppercase',
-    color: PAPER_MUTED,
-    margin: 0,
-  },
-  memoTitle: {
-    fontFamily: SERIF,
-    fontSize: 30,
-    fontWeight: 700,
-    lineHeight: 1.25,
-    letterSpacing: '-0.01em',
-    margin: '6px 0 0',
-  },
-  memoPrivLine: {
-    fontFamily: SERIF,
-    fontSize: 12.5,
-    fontStyle: 'italic',
-    color: '#8A1C28',
-    margin: '10px 0 0',
-  },
-  memoHeadTable: {
-    margin: '18px 0 0',
-    display: 'grid',
-    gridTemplateColumns: 'auto minmax(0, 1fr)',
-    columnGap: 18,
-    rowGap: 6,
-    fontFamily: SERIF,
-    fontSize: 15,
-    lineHeight: 1.5,
-  },
-  memoHeadKey: {
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    fontSize: 12.5,
-    textTransform: 'uppercase',
-    color: PAPER_MUTED,
-    paddingTop: 2,
-    whiteSpace: 'nowrap',
-  },
-  memoRule: {
-    border: 'none',
-    borderTop: `1px solid ${PAPER_RULE}`,
-    margin: '22px 0 0',
-  },
-  sectionHeading: {
-    fontFamily: SERIF,
-    fontSize: 16,
-    fontWeight: 700,
-    letterSpacing: '0.12em',
-    textTransform: 'uppercase',
-    margin: '26px 0 12px',
-  },
-  subHeading: {
-    fontFamily: SERIF,
-    fontSize: 16.5,
-    fontWeight: 700,
-    fontStyle: 'italic',
-    margin: '18px 0 10px',
-  },
-  paragraph: {
-    fontFamily: SERIF,
-    fontSize: 16.5,
-    lineHeight: 1.9,
-    margin: '0 0 14px',
-    overflowWrap: 'break-word',
-  },
-  // Low-confidence wash (paper-only literals) around Discussion III prose.
-  flagWash: {
-    backgroundColor: FLAG_WASH,
-    borderLeft: `3px solid ${FLAG_EDGE}`,
-    borderRadius: 4,
-    padding: '10px 14px 2px',
-    margin: '0 0 14px',
-  },
-  flagWashLabel: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    fontFamily: 'inherit',
-    fontSize: 12,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-    textTransform: 'uppercase',
-    color: '#8A5A0B',
-    marginBottom: 8,
-  },
-  // Inline citation chips: real buttons flowing inside serif prose.
-  citeChip: {
-    display: 'inline-flex',
-    alignItems: 'baseline',
-    gap: 5,
-    padding: '0 7px',
-    border: `1px solid ${PAPER_RULE}`,
-    borderRadius: 'var(--radius-full)',
-    font: 'inherit',
-    fontFamily: SERIF,
-    fontSize: 14,
-    lineHeight: 1.55,
-    color: PAPER_TEXT,
-    cursor: 'pointer',
-    whiteSpace: 'normal',
-    verticalAlign: 'baseline',
-  },
-  citeChipActive: {boxShadow: '0 0 0 2px var(--color-accent)'},
-  citeGlyph: {
-    width: 7,
-    height: 7,
-    borderRadius: '50%',
-    flexShrink: 0,
-    alignSelf: 'center',
-  },
-  // Disclosure footer on the sheet (still paper-locked, so literals).
-  paperDisclosure: {
-    marginTop: 26,
-    paddingTop: 14,
-    borderTop: `1px solid ${PAPER_RULE}`,
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 8,
-    color: PAPER_MUTED,
-    fontSize: 12.5,
-    lineHeight: 1.6,
-  },
-  sparkleChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    color: AI_PURPLE,
-    fontSize: 12,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  // ---- Sources panel (chrome; rows, not Cards) ----
-  sourcesFrame: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  sourcesHeader: {
-    flexShrink: 0,
-    padding: 'var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  sourcesScroll: {
-    minHeight: 0,
-    flex: 1,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  sourcesStacked: {
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  sourceRow: {
-    width: '100%',
-    textAlign: 'start',
-    font: 'inherit',
-    cursor: 'pointer',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 6,
-    color: 'var(--color-text-primary)',
-  },
-  sourceRowActive: {
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    borderColor: 'var(--color-accent)',
-  },
-  sourceCaseName: {
-    fontStyle: 'italic',
-    fontWeight: 600,
-    fontSize: 13.5,
-    lineHeight: 1.45,
-    overflowWrap: 'anywhere',
-  },
-  sourceCite: {
-    fontSize: 12.5,
-    color: 'var(--color-text-secondary)',
-    overflowWrap: 'anywhere',
-  },
-  sourceNote: {
-    fontSize: 12,
-    lineHeight: 1.5,
-    color: 'var(--color-text-secondary)',
-  },
-  pinChip: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 11.5,
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-full)',
-    paddingInline: 8,
-    paddingBlock: 1,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  treatmentBadge: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 5,
-    fontSize: 11.5,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-    textTransform: 'uppercase',
-    whiteSpace: 'nowrap',
-  },
-};
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Switch} from '@astryxdesign/core/Switch';
+import {CheckIcon, DownloadIcon, MenuIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
-// All authorities are FICTIONAL but plausibly formatted (suite rule).
 
-type Treatment = 'good' | 'caution';
+type AuthorityId = 'quillan' | 'aldous' | 'renwick' | 'calder' | 'marden' | 'tallgrass';
 
-type Authority = {
-  id: string;
-  caseName: string;
+interface Authority {
+  id: AuthorityId;
+  short: string;
+  full: string;
+  cite: string;
+  /** Reporter volume and name, used in short-form citations. */
   reporter: string;
-  treatment: Treatment;
-  treatmentNote: string;
-  summary: string;
-};
+  year: number;
+  court: string;
+  /** Whether a Delaware court is bound by, or regularly follows, this one. */
+  isDelaware: boolean;
+  isGood: boolean;
+  standing: string;
+}
 
 const AUTHORITIES: Authority[] = [
   {
     id: 'quillan',
-    caseName: "In re Quillan Holdings S'holder Litig.",
-    reporter: '176 A.3d 331 (Del. 2018)',
-    treatment: 'good',
-    treatmentNote: 'Good law · followed 6× in Chancery',
-    summary:
-      'Special voting rights must be expressed clearly in the charter and will not be implied; ambiguity resolves against the blocking right.',
+    short: 'Quillan',
+    full: 'In re Quillan Holdings Stockholder Litigation',
+    cite: '196 A.3d 702 (Del. 2018)',
+    reporter: '196 A.3d',
+    year: 2018,
+    court: 'Del. Supreme Court',
+    isDelaware: true,
+    isGood: true,
+    standing: 'Binding, never questioned',
   },
   {
-    id: 'calder',
-    caseName: 'Calder Point Capital, L.P. v. Ostrand Sys., Inc.',
-    reporter: '214 A.3d 887 (Del. Ch. 2021)',
-    treatment: 'good',
-    treatmentNote: 'Good law · no negative history',
-    summary:
-      'Enforced a 30% retained-ownership condition on preferred protective provisions exactly as written; lapse requires no further corporate act.',
-  },
-  {
-    id: 'tallgrass',
-    caseName: 'Tallgrass Analytics, Inc. v. Veery Cap. Partners, L.P.',
-    reporter: '301 A.3d 118 (Del. Ch. 2023)',
-    treatment: 'good',
-    treatmentNote: 'Good law · recent Chancery',
-    summary:
-      'Ownership thresholds in charter protective provisions are measured as of the record date fixed for the consent, not at issuance.',
-  },
-  {
-    id: 'hollis',
-    caseName: 'Hollis v. Merton Indus.',
-    reporter: '512 F.3d 204 (2d Cir. 2019)',
-    treatment: 'good',
-    treatmentNote: 'Good law · persuasive (2d Cir.)',
-    summary:
-      'A consent solicitation that tracks the operative agreement’s notice mechanics is effective even where holders dispute its commercial wisdom.',
+    id: 'aldous',
+    short: 'Aldous',
+    full: 'Aldous Partners v. Meriwether Steel Corp.',
+    cite: '912 F.3d 204 (2d Cir. 2019)',
+    reporter: '912 F.3d',
+    year: 2019,
+    court: 'Second Circuit',
+    isDelaware: false,
+    isGood: true,
+    standing: 'Persuasive, still good law',
   },
   {
     id: 'renwick',
-    caseName: 'Renwick Data Grp. v. Talvace, Inc.',
-    reporter: '388 F. Supp. 3d 512 (S.D.N.Y. 2020)',
-    treatment: 'caution',
-    treatmentNote: 'Caution · criticized in later Chancery dicta',
-    summary:
-      'Read a lapsed protective provision as surviving for consents solicited before the lapse date; later Delaware dicta declined to follow.',
+    short: 'Renwick',
+    full: 'Renwick Data Group v. Talvace, Inc.',
+    cite: '488 F. Supp. 3d 512 (S.D.N.Y. 2020)',
+    reporter: '488 F. Supp. 3d',
+    year: 2020,
+    court: 'S.D. New York',
+    isDelaware: false,
+    isGood: false,
+    standing: 'Tallgrass declined to follow it',
+  },
+  {
+    id: 'calder',
+    short: 'Calder Point',
+    full: 'Calder Point Capital, L.P. v. Ostrand Systems, Inc.',
+    cite: '214 A.3d 887 (Del. Ch. 2021)',
+    reporter: '214 A.3d',
+    year: 2021,
+    court: 'Court of Chancery',
+    isDelaware: true,
+    isGood: true,
+    standing: 'Followed twice',
   },
   {
     id: 'marden',
-    caseName: 'Marden v. Copley Sq. Ventures LLC',
-    reporter: '97 N.E.3d 1044 (Mass. App. Ct. 2022)',
-    treatment: 'caution',
-    treatmentNote: 'Caution · out of jurisdiction, intermediate court',
-    summary:
-      'Declined to use the implied covenant to restore a bargained-away class vote; the only decision squarely addressing the fiduciary backstop.',
+    short: 'Marden',
+    full: 'Marden v. Copley Square Ventures LLC',
+    cite: '197 N.E.3d 1044 (Mass. App. Ct. 2022)',
+    reporter: '197 N.E.3d',
+    year: 2022,
+    court: 'Mass. Appeals Court',
+    isDelaware: false,
+    isGood: false,
+    standing: 'Out of state, lower court',
+  },
+  {
+    id: 'tallgrass',
+    short: 'Tallgrass',
+    full: 'Tallgrass Analytics, Inc. v. Veery Capital Partners, L.P.',
+    cite: '301 A.3d 118 (Del. Ch. 2023)',
+    reporter: '301 A.3d',
+    year: 2023,
+    court: 'Court of Chancery',
+    isDelaware: true,
+    isGood: true,
+    standing: 'Recent, not yet cited against',
   },
 ];
+const authorityOf = (id: AuthorityId) => AUTHORITIES.find(item => item.id === id) as Authority;
 
-type VerifyState = 'verified' | 'unverified';
-
-type CitationFixture = {
-  id: string;
-  authorityId: string;
-  /** Short cite string rendered inside the inline chip. */
-  label: string;
-  pin: string;
-  initialState: VerifyState;
-  checker?: string;
-  checkedOn?: string;
-};
-
-const CITATIONS: CitationFixture[] = [
-  {id: 'c1', authorityId: 'quillan', label: 'Quillan, 176 A.3d at 340', pin: 'at 340', initialState: 'verified', checker: 'Ruth Vega', checkedOn: 'Jul 14'},
-  {id: 'c2', authorityId: 'calder', label: 'Calder Point, 214 A.3d at 894', pin: 'at 894', initialState: 'verified', checker: 'Ruth Vega', checkedOn: 'Jul 14'},
-  {id: 'c3', authorityId: 'quillan', label: 'Quillan, 176 A.3d at 344', pin: 'at 344', initialState: 'verified', checker: 'Ruth Vega', checkedOn: 'Jul 14'},
-  {id: 'c4', authorityId: 'calder', label: 'Calder Point, 214 A.3d at 894', pin: 'at 894', initialState: 'verified', checker: 'Priya Khanna', checkedOn: 'Jul 15'},
-  {id: 'c5', authorityId: 'tallgrass', label: 'Tallgrass, 301 A.3d at 127', pin: 'at 127', initialState: 'verified', checker: 'Ruth Vega', checkedOn: 'Jul 14'},
-  {id: 'c6', authorityId: 'hollis', label: 'Hollis, 512 F.3d at 211', pin: 'at 211', initialState: 'verified', checker: 'Priya Khanna', checkedOn: 'Jul 15'},
-  {id: 'c7', authorityId: 'calder', label: 'Calder Point, 214 A.3d at 901', pin: 'at 901', initialState: 'verified', checker: 'Ruth Vega', checkedOn: 'Jul 14'},
-  {id: 'c8', authorityId: 'renwick', label: 'Renwick, 388 F. Supp. 3d at 519', pin: 'at 519', initialState: 'unverified'},
-  {id: 'c9', authorityId: 'marden', label: 'Marden, 97 N.E.3d at 1049', pin: 'at 1049', initialState: 'unverified'},
+/** How later cases treat earlier ones. */
+const LINKS: Array<{from: AuthorityId; to: AuthorityId; isAgainst: boolean}> = [
+  {from: 'renwick', to: 'quillan', isAgainst: true},
+  {from: 'calder', to: 'quillan', isAgainst: false},
+  {from: 'marden', to: 'calder', isAgainst: false},
+  {from: 'tallgrass', to: 'calder', isAgainst: false},
+  {from: 'tallgrass', to: 'renwick', isAgainst: true},
 ];
 
-const AUTHORITY_BY_ID = new Map(AUTHORITIES.map(a => [a.id, a]));
-const CITATION_BY_ID = new Map(CITATIONS.map(c => [c.id, c]));
+interface Cite {
+  authority: AuthorityId;
+  pin: number;
+  quote: string;
+}
+const CITES: Record<string, Cite> = {
+  c1: {
+    authority: 'quillan',
+    pin: 711,
+    quote:
+      'Special voting rights must be expressed clearly in the certificate. They will not be implied.',
+  },
+  c2: {
+    authority: 'calder',
+    pin: 894,
+    quote:
+      'The holders bargained for a vote that would end when their stake fell. It fell, and the vote ended.',
+  },
+  c3: {
+    authority: 'quillan',
+    pin: 713,
+    quote:
+      'Where the certificate is ambiguous, we resolve the doubt against the party claiming the power to block.',
+  },
+  c4: {
+    authority: 'calder',
+    pin: 896,
+    quote:
+      'The lapse takes effect when the threshold is crossed and requires no further corporate act.',
+  },
+  c5: {
+    authority: 'tallgrass',
+    pin: 127,
+    quote:
+      'Ownership is measured on the record date fixed for the consent, not on the date the shares were issued.',
+  },
+  c6: {
+    authority: 'aldous',
+    pin: 219,
+    quote: 'A solicitation that follows the notice terms of the governing agreement is effective.',
+  },
+  c7: {
+    authority: 'renwick',
+    pin: 519,
+    quote:
+      'The provision continued to govern consents solicited before the holders fell below the threshold.',
+  },
+  c8: {
+    authority: 'tallgrass',
+    pin: 131,
+    quote: 'We decline to follow Renwick, which did not consider the record date.',
+  },
+  c9: {
+    authority: 'marden',
+    pin: 1049,
+    quote: 'Sophisticated investors purchased precisely the lapse they now protest.',
+  },
+};
 
-// --- Memo body as text/citation segment runs (static preview) ---
-
-type Seg = {t: 'text'; s: string} | {t: 'cite'; id: string};
-
-type Paragraph = {id: string; segs: Seg[]};
-
-type MemoBlock = {
+interface Paragraph {
   id: string;
-  heading?: string;
-  subHeading?: string;
-  flagged?: boolean;
+  /** Prose with citations written as [[cite]]. */
+  text: string;
+}
+interface Section {
+  id: string;
+  nav: string;
+  heading: string;
   paragraphs: Paragraph[];
-  /** Margin-rail annotation for blocks without citations. */
-  marginNote?: string;
-};
+  isConclusion?: boolean;
+}
 
-const QUESTION_PRESENTED =
-  'Under Delaware law, may the Series C financing close without a separate class vote of Kestrel Labs’ junior preferred stock, where Article IV.C(6) of the charter conditions the junior preferred protective provisions on the holders retaining at least 30% of their originally issued shares and the holders now retain 24.6%?';
-
-const MEMO_BLOCKS: MemoBlock[] = [
+const SECTIONS: Section[] = [
   {
-    id: 'qp',
-    heading: 'Question Presented',
-    paragraphs: [{id: 'qp-1', segs: [{t: 'text', s: QUESTION_PRESENTED}]}],
-    marginNote: 'Framing only — no authority cited in this section.',
-  },
-  {
-    id: 'ba',
-    heading: 'Brief Answer',
+    id: 'question',
+    nav: 'Question',
+    heading: 'Question',
     paragraphs: [
       {
-        id: 'ba-1',
-        segs: [
-          {t: 'text', s: 'Probably yes. Delaware courts construe protective provisions strictly and will not imply a blocking right the charter does not clearly express, '},
-          {t: 'cite', id: 'c1'},
-          {t: 'text', s: ', and the Court of Chancery has enforced a retained-ownership condition materially identical to Article IV.C(6) exactly as written, '},
-          {t: 'cite', id: 'c2'},
-          {t: 'text', s: '. Because the junior preferred holders collectively retain 24.6% of their originally issued shares — below the 30% floor — the protective provisions have lapsed by their terms, and no separate class vote is required to close the Meridian-led round. The conclusion in Part III, that fiduciary review would not restore the lapsed vote, rests on thinner authority and is flagged accordingly.'},
-        ],
+        id: 'q',
+        text: 'Can the Series C close without a separate vote of the junior preferred? Article IV of the charter gives those holders a veto only while they keep at least 30% of the shares they were first issued. They now hold 24.6%.',
       },
     ],
   },
   {
-    id: 'd1',
-    heading: 'Discussion',
-    subHeading: 'I. The protective provisions lapsed by their own terms.',
+    id: 'answer',
+    nav: 'Short answer',
+    heading: 'Short answer',
     paragraphs: [
       {
-        id: 'd1-1',
-        segs: [
-          {t: 'text', s: 'The Delaware Supreme Court requires that special voting rights “be expressed clearly” in the certificate of incorporation and holds that they “will not be implied” from structure or expectation. '},
-          {t: 'cite', id: 'c3'},
-          {t: 'text', s: '. Article IV.C(6) states the condition without qualification: the junior preferred protective provisions “shall be of no further force or effect” once the holders cease to hold 30% of their originally issued shares. In Calder Point, the Court of Chancery enforced the same mechanic against holders at 27.1%, holding that lapse “requires no further corporate act” and takes effect the moment the threshold is crossed. '},
-          {t: 'cite', id: 'c4'},
-          {t: 'text', s: '.'},
-        ],
-      },
-      {
-        id: 'd1-2',
-        segs: [
-          {t: 'text', s: 'Measurement timing favors the same result. Tallgrass fixes the measurement date at the record date set for the consent, not at original issuance, '},
-          {t: 'cite', id: 'c5'},
-          {t: 'text', s: ' — and on the June 30 record date the junior preferred stood at 24.6% after the secondary sales to Meridian Growth Partners. The transfer agent’s certified capitalization table (Disclosure Schedules, Ex. B-4) is the operative proof.'},
-        ],
+        id: 'a',
+        text: 'Probably yes. Delaware courts will not find a blocking right that a charter does not state clearly.[[c1]] The Court of Chancery has enforced an ownership condition like this one exactly as written.[[c2]] The weakest part of this advice is Part 3, on fiduciary review.',
       },
     ],
   },
   {
-    id: 'd2',
-    subHeading: 'II. The consent mechanics for the related charter amendment were validly run.',
+    id: 'lapse',
+    nav: 'The veto has lapsed',
+    heading: '1. The veto lapsed on its own terms',
+    isConclusion: true,
     paragraphs: [
       {
-        id: 'd2-1',
-        segs: [
-          {t: 'text', s: 'The Series C amendment itself proceeds by written consent of the common and senior preferred under the Investor Rights Agreement’s notice mechanics. The Second Circuit has enforced a consent solicitation that tracked the operative agreement’s notice provisions even where holders disputed its commercial wisdom, '},
-          {t: 'cite', id: 'c6'},
-          {t: 'text', s: ', and Calder Point applies the same contract-first discipline to charter consents. '},
-          {t: 'cite', id: 'c7'},
-          {t: 'text', s: '.'},
-        ],
+        id: 'l1',
+        text: 'The charter says the junior preferred’s protections “shall be of no further force” once the holders fall below 30%. Any doubt about that wording is resolved against the holders.[[c3]] No board action or notice is needed for the veto to end.[[c4]]',
       },
       {
-        id: 'd2-2',
-        segs: [
-          {t: 'text', s: 'One district court has read a lapsed protective provision as surviving for consents solicited before the lapse date, '},
-          {t: 'cite', id: 'c8'},
-          {t: 'text', s: ', but later Chancery dicta declined to follow that reading, and the June 30 record date postdates the lapse here in any event. The citation remains to be checked against the slip opinion.'},
-        ],
+        id: 'l2',
+        text: 'Timing points the same way. Ownership is measured on the record date for the vote.[[c5]] On June 30 the holders stood at 24.6%, after their sales to Meridian Growth Partners in the spring.',
       },
     ],
   },
   {
-    id: 'd3',
-    subHeading: 'III. Fiduciary review is unlikely to restore the lapsed class vote.',
-    flagged: true,
+    id: 'consent',
+    nav: 'The consent was valid',
+    heading: '2. The written consent was properly run',
+    isConclusion: true,
     paragraphs: [
       {
-        id: 'd3-1',
-        segs: [
-          {t: 'text', s: 'The only decision squarely addressing whether the implied covenant or fiduciary principles can revive a bargained-away class vote declined to do so, reasoning that sophisticated preferred investors “purchased precisely the lapse they now protest.” '},
-          {t: 'cite', id: 'c9'},
-          {t: 'text', s: '. That decision is an intermediate appellate ruling from another jurisdiction; no Delaware court has reached the question on these facts. Kestrel should treat this conclusion as directional rather than settled.'},
-        ],
+        id: 'v1',
+        text: 'Common and senior preferred holders approved the charter amendment by written consent. A consent that follows the notice terms of the governing agreement stands, even if some holders dislike the deal.[[c6]]',
+      },
+      {
+        id: 'v2',
+        text: 'One federal court let a lapsed veto survive for a consent that began before the lapse.[[c7]] Chancery has since declined to follow that decision.[[c8]] Our record date also came after the lapse.',
+      },
+    ],
+  },
+  {
+    id: 'fiduciary',
+    nav: 'No fiduciary rescue',
+    heading: '3. A court is unlikely to restore the vote',
+    isConclusion: true,
+    paragraphs: [
+      {
+        id: 'f1',
+        text: 'The holders may argue that the implied covenant or fiduciary duty brings the vote back. The one court to face that argument rejected it.[[c9]] It was an intermediate court in Massachusetts, and no Delaware court has ruled on the point. Treat this part as direction, not as settled law.',
       },
     ],
   },
 ];
 
-// Reconciled fixture facts: the header meter, margin rail, sources
-// panel, and export gate all DERIVE from CITATIONS at render time —
-// never restate the counts by hand.
-const REVIEWER_NOTE = {
-  author: 'Priya Khanna',
-  when: 'Jul 15, 4:32 PM',
-  title: 'Low confidence — thin authority',
-  body: 'Only Marden supports Part III, and it is an out-of-jurisdiction intermediate decision. Recommend hedging the Brief Answer’s last sentence and pulling a Chancery docket search before this goes to Julian.',
+const citesIn = (text: string) => [...text.matchAll(/\[\[(\w+)\]\]/g)].map(match => match[1]);
+const ORDER = SECTIONS.flatMap(section =>
+  section.paragraphs.flatMap(paragraph => citesIn(paragraph.text)),
+);
+
+type State = 'checked' | 'removed';
+type States = Record<string, State | undefined>;
+
+const START: States = {
+  c1: 'checked',
+  c2: 'checked',
+  c3: 'checked',
+  c4: 'checked',
+  c5: 'checked',
+  c6: 'checked',
+  c8: 'checked',
 };
 
-// ============= HELPERS & SUBCOMPONENTS =============
+type Strength = 'Strong' | 'Fair' | 'Thin';
+/** Two good Delaware authorities make a conclusion strong. One good authority makes it fair. */
+function strengthOf(section: Section, states: States): Strength {
+  const live = section.paragraphs
+    .flatMap(paragraph => citesIn(paragraph.text))
+    .filter(id => states[id] !== 'removed');
+  const good = new Set(live.map(id => CITES[id].authority).filter(id => authorityOf(id).isGood));
+  const delaware = [...good].filter(id => authorityOf(id).isDelaware);
+  if (delaware.length >= 2) return 'Strong';
+  return good.size >= 1 ? 'Fair' : 'Thin';
+}
 
-const TREATMENT_INK: Record<Treatment, string> = {
-  good: GOOD_INK,
-  caution: CAUTION_INK,
+const shortForm = (id: string) => {
+  const cite = CITES[id];
+  const authority = authorityOf(cite.authority);
+  return {name: authority.short, rest: `${authority.reporter} at ${cite.pin}`};
 };
 
-const TREATMENT_CHIP_BG: Record<Treatment, string> = {
-  good: CHIP_GOOD_BG,
-  caution: CHIP_CAUTION_BG,
-};
+// ============= STYLES =============
 
-/** Small treatment badge used in the sources panel. */
-function TreatmentBadge({treatment}: {treatment: Treatment}) {
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 640px)';
+const SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-text-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-icon-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2B1027)',
+  '--color-accent-muted': 'light-dark(rgba(90, 42, 84, 0.09), rgba(221, 179, 214, 0.14))',
+  '--color-background-body': 'light-dark(#F6F4F1, #131214)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-text-secondary': 'light-dark(#625C61, #ADA7AE)',
+  '--color-border': 'light-dark(#E5E1DC, #343138)',
+  '--color-border-emphasized': 'light-dark(#CFC9C2, #4C4851)',
+  '--color-neutral': 'light-dark(rgba(66, 48, 34, 0.085), rgba(238, 228, 238, 0.13))',
+  '--color-overlay-hover': 'light-dark(rgba(66, 48, 34, 0.05), rgba(255, 255, 255, 0.055))',
+  '--color-overlay-pressed': 'light-dark(rgba(66, 48, 34, 0.1), rgba(255, 255, 255, 0.1))',
+  '--color-track': 'light-dark(#DBD5CE, #48444D)',
+  '--rm-ok': 'light-dark(#22683F, #88D5A5)',
+  '--rm-ok-fill': 'light-dark(#3E8C5D, #5FB681)',
+  '--rm-warn': 'light-dark(#845000, #EFBC6E)',
+  '--rm-warn-fill': 'light-dark(#D28A1C, #DDA548)',
+  '--rm-warn-wash': 'light-dark(#FCEFD3, #3D2F13)',
+  '--rm-bad': 'light-dark(#AE2A22, #FF9F95)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  sub: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  meter: {
+    display: {default: 'inline-flex', [PHONE]: 'none'},
+    alignItems: 'center',
+    gap: 10,
+    fontSize: 14,
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  ticks: {display: 'inline-flex', gap: 3},
+  tick: {
+    width: 8,
+    height: 16,
+    borderRadius: 3,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'var(--color-track)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  tickOk: {backgroundColor: 'var(--rm-ok-fill)'},
+  tickOut: {backgroundColor: 'var(--rm-bad)'},
+
+  // ---- outline ----
+  side: {display: 'flex', flexDirection: 'column', gap: 28, padding: 'var(--spacing-4)'},
+  drawerHead: {padding: 'var(--spacing-4)', paddingBlockEnd: 0},
+  sideHead: {
+    margin: 0,
+    marginBlockEnd: 'var(--spacing-1)',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+  },
+  plain: {listStyle: 'none', margin: 0, padding: 0},
+  navRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-2)',
+    width: 'calc(100% + 16px)',
+    minHeight: 36,
+    marginInline: -8,
+    paddingInline: 8,
+    paddingBlock: 6,
+    boxSizing: 'border-box',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  navOn: {backgroundColor: 'var(--color-accent-muted)'},
+  strength: {fontSize: 13, color: 'var(--rm-ok)', whiteSpace: 'nowrap'},
+  fair: {color: 'var(--color-text-secondary)'},
+  thin: {color: 'var(--rm-warn)', fontWeight: 600},
+  authName: {display: 'block', fontWeight: 600},
+  glyph: {width: 14, height: 14, flexShrink: 0},
+  authRow: {
+    display: 'grid',
+    gridTemplateColumns: '14px minmax(0, 1fr) auto',
+    columnGap: 10,
+    alignItems: 'start',
+    paddingBlock: 8,
+  },
+  authGlyph: {display: 'inline-flex', height: 20, alignItems: 'center'},
+  count: {fontSize: 13, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+
+  // ---- memo ----
+  sheet: {backgroundColor: 'var(--color-background-surface)', minHeight: '100%'},
+  memo: {
+    maxWidth: 1000,
+    marginInline: 'auto',
+    paddingBlock: {default: 48, [PHONE]: 28},
+    paddingInline: {default: 40, [PHONE]: 20},
+    boxSizing: 'border-box',
+  },
+  memoNarrow: {maxWidth: 680},
+  title: {
+    margin: 0,
+    maxWidth: 600,
+    fontFamily: SERIF,
+    fontSize: {default: 36, [PHONE]: 27},
+    lineHeight: {default: '44px', [PHONE]: '35px'},
+    fontWeight: 700,
+    letterSpacing: '-0.016em',
+    textWrap: 'balance',
+  },
+  facts: {
+    display: 'grid',
+    gridTemplateColumns: 'auto minmax(0, 1fr)',
+    columnGap: 'var(--spacing-5)',
+    rowGap: 4,
+    margin: 0,
+    marginBlockStart: 'var(--spacing-5)',
+    paddingBlockEnd: 'var(--spacing-5)',
+    maxWidth: 600,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-text-primary)',
+    fontSize: 15,
+    lineHeight: '23px',
+  },
+  factName: {color: 'var(--color-text-secondary)'},
+  factValue: {margin: 0},
+  section: {scrollMarginBlockStart: 16},
+  h2: {
+    margin: 0,
+    marginBlockStart: 36,
+    marginBlockEnd: 8,
+    maxWidth: 600,
+    fontFamily: SERIF,
+    fontSize: 21,
+    lineHeight: '29px',
+    fontWeight: 700,
+    letterSpacing: '-0.006em',
+  },
+  thinNote: {
+    display: 'inline-block',
+    marginBlockEnd: 10,
+    paddingBlock: 3,
+    paddingInline: 9,
+    borderRadius: 7,
+    backgroundColor: 'var(--rm-warn-wash)',
+    color: 'var(--rm-warn)',
+    fontSize: 13,
+    lineHeight: '19px',
+    fontWeight: 600,
+  },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 600px) 264px',
+    columnGap: 56,
+    alignItems: 'start',
+  },
+  rowNarrow: {gridTemplateColumns: 'minmax(0, 1fr)'},
+  p: {
+    margin: 0,
+    marginBlockEnd: 16,
+    fontFamily: SERIF,
+    fontSize: {default: 18, [PHONE]: 17},
+    lineHeight: {default: '30px', [PHONE]: '28px'},
+    textWrap: 'pretty',
+  },
+  struck: {
+    textDecoration: 'line-through',
+    textDecorationThickness: 1.5,
+    textDecorationColor: 'var(--rm-bad)',
+    color: 'var(--color-text-secondary)',
+  },
+  cite: {
+    display: 'inline',
+    paddingBlock: 1,
+    paddingInline: 5,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: {
+      default: 'var(--color-accent-muted)',
+      ':hover': {default: 'var(--color-accent-muted)', [HOVER]: 'var(--color-overlay-pressed)'},
+    },
+    color: 'var(--color-text-accent)',
+    fontFamily: 'inherit',
+    fontSize: '0.86em',
+    lineHeight: '22px',
+    textAlign: 'start',
+    fontVariantNumeric: 'tabular-nums',
+    boxDecorationBreak: 'clone',
+    WebkitBoxDecorationBreak: 'clone',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+  },
+  citeOpen: {backgroundColor: 'var(--rm-warn-wash)', color: 'var(--rm-warn)'},
+  citeOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+
+  // ---- margin notes ----
+  notes: {display: 'grid', gap: 14, paddingBlockStart: 5, paddingBlockEnd: 16},
+  notesNarrow: {paddingBlockStart: 0, paddingBlockEnd: 20},
+  note: {
+    paddingInlineStart: 14,
+    borderInlineStartWidth: 2,
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border-emphasized)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  noteOn: {borderInlineStartColor: 'var(--color-accent)'},
+  noteButton: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    columnGap: 8,
+    width: '100%',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 4,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  noteName: {fontWeight: 600},
+  noteWhere: {
+    gridColumn: '1 / -1',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  noteBody: {marginBlockStart: 8},
+  quote: {margin: 0, fontFamily: SERIF, fontSize: 15.5, lineHeight: '23px', textWrap: 'pretty'},
+  noteMeta: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBlockStart: 8,
+    color: 'var(--color-text-secondary)',
+  },
+  noteMetaGlyph: {display: 'inline-flex', alignItems: 'center', height: 20},
+  noteActions: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-1)', marginBlockStart: 10},
+  ok: {display: 'inline-flex', color: 'var(--rm-ok)'},
+  todo: {color: 'var(--rm-warn)', fontWeight: 600, fontSize: 13},
+  out: {color: 'var(--rm-bad)', fontWeight: 600, fontSize: 13},
+
+  // ---- case map ----
+  map: {maxWidth: 600, marginBlockStart: 8},
+  mapSvg: {display: 'block', width: '100%', height: 'auto', overflow: 'visible'},
+  arc: {fill: 'none', stroke: 'var(--rm-ok-fill)', strokeWidth: 2, strokeLinecap: 'round'},
+  arcAgainst: {stroke: 'var(--rm-warn-fill)', strokeDasharray: '1 5'},
+  arcFaint: {opacity: 0.18},
+  axis: {stroke: 'var(--color-border-emphasized)', strokeWidth: 1.5},
+  mapLabels: {display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))'},
+  mapButton: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 2,
+    marginBlockStart: -20,
+    paddingBlockEnd: 6,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: {default: 14, [PHONE]: 12},
+    lineHeight: '18px',
+    fontWeight: 600,
+    textAlign: 'center',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  node: {
+    display: 'block',
+    boxSizing: 'border-box',
+    width: 22,
+    height: 22,
+    marginBlock: 9,
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 4,
+    borderStyle: 'solid',
+    borderColor: 'var(--rm-ok-fill)',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  nodeWarn: {borderColor: 'var(--rm-warn-fill)'},
+  nodeOn: {backgroundColor: 'var(--color-accent)', borderColor: 'var(--color-accent)'},
+  year: {
+    fontWeight: 400,
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  key: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: 'var(--spacing-5)',
+    rowGap: 4,
+    marginBlockStart: 'var(--spacing-3)',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  keyItem: {display: 'inline-flex', alignItems: 'center', gap: 8},
+
+  // ---- export ----
+  form: {display: 'grid', gap: 'var(--spacing-5)', padding: 'var(--spacing-4)'},
+  warnLine: {margin: 0, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)'},
+  formEnd: {display: 'flex', justifyContent: 'flex-end', gap: 'var(--spacing-2)'},
+});
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <span
-      style={{...styles.treatmentBadge, color: TREATMENT_INK[treatment]}}>
-      <Icon
-        icon={treatment === 'good' ? CheckIcon : TriangleAlertIcon}
-        size="xsm"
-        color="inherit"
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="9" fill="var(--color-accent)" />
+      <path
+        d="M20.6 10.4A7.3 7.3 0 1 0 20.6 19.6"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2.6"
+        strokeLinecap="round"
       />
-      {treatment === 'good' ? 'Good law' : 'Caution'}
-    </span>
+      <circle cx="15.2" cy="15" r="2" fill="var(--color-on-accent)" />
+    </svg>
   );
 }
 
-/** Draft -> Cite-checked -> Reviewed status stepper (pinned state). */
-function ReviewStepper({showDates}: {showDates: boolean}) {
-  const steps = [
-    {id: 'draft', label: 'Draft', sub: 'Jul 14', state: 'done' as const},
-    {id: 'cite', label: 'Cite-checked', sub: 'Jul 15', state: 'current' as const},
-    {id: 'rev', label: 'Reviewed', sub: 'P. Khanna', state: 'todo' as const},
-  ];
-  return (
-    <div style={styles.stepper} aria-label="Review status: cite-checked">
-      {steps.map((step, i) => (
-        <HStack key={step.id} gap={2} vAlign="center">
-          {i > 0 ? <span style={styles.stepConnector} /> : null}
-          <span
-            style={{
-              ...styles.stepDot,
-              backgroundColor:
-                step.state === 'done'
-                  ? GOOD_INK
-                  : step.state === 'current'
-                    ? AI_PURPLE
-                    : 'transparent',
-              border:
-                step.state === 'todo'
-                  ? 'var(--border-width) solid var(--color-border)'
-                  : 'none',
-              color: 'light-dark(#FFFFFF, #101014)',
-            }}>
-            {step.state === 'done' ? (
-              <Icon icon={CheckIcon} size="xsm" color="inherit" />
-            ) : step.state === 'current' ? (
-              <span
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: '50%',
-                  backgroundColor: 'light-dark(#FFFFFF, #101014)',
-                }}
-              />
-            ) : null}
-          </span>
-          <span style={styles.stepLabel}>
-            <Text
-              type="supporting"
-              weight={step.state === 'current' ? 'bold' : 'normal'}
-              color={step.state === 'todo' ? 'secondary' : 'primary'}>
-              {step.label}
-            </Text>
-            {showDates ? (
-              <Text type="supporting" color="secondary">
-                {' · '}
-                {step.sub}
-              </Text>
-            ) : null}
-          </span>
-        </HStack>
-      ))}
-    </div>
-  );
-}
-
-/** Inline citation chip flowing inside the serif prose (paper-locked). */
-function CiteChip({
-  citation,
-  isActive,
-  onSelect,
-}: {
-  citation: CitationFixture;
-  isActive: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const authority = AUTHORITY_BY_ID.get(citation.authorityId);
-  if (!authority) {
-    return null;
+/** A green disc for good law, an amber flag for a case to be careful with. */
+function Standing({isGood}: {isGood: boolean}) {
+  if (isGood) {
+    return (
+      <svg viewBox="0 0 14 14" role="img" aria-label="Good law" {...stylex.props(s.glyph)}>
+        <circle cx="7" cy="7" r="5.5" fill="var(--rm-ok-fill)" />
+      </svg>
+    );
   }
   return (
-    <Tooltip
-      content={`${authority.caseName}, ${authority.reporter} — ${authority.treatmentNote}`}>
-      <button
-        type="button"
-        onClick={() => onSelect(citation.id)}
-        aria-label={`Citation: ${citation.label} (${
-          authority.treatment === 'good' ? 'good law' : 'caution'
-        })`}
-        style={{
-          ...styles.citeChip,
-          backgroundColor: TREATMENT_CHIP_BG[authority.treatment],
-          ...(isActive ? styles.citeChipActive : null),
-        }}>
-        <span
-          style={{
-            ...styles.citeGlyph,
-            backgroundColor: TREATMENT_INK[authority.treatment],
-          }}
-        />
-        <span style={{fontStyle: 'italic'}}>{citation.label}</span>
-      </button>
-    </Tooltip>
+    <svg viewBox="0 0 14 14" role="img" aria-label="Use with care" {...stylex.props(s.glyph)}>
+      <path d="M2.5 1v12" stroke="var(--rm-warn-fill)" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M3 1.8h9.2L9.6 5l2.6 3.2H3z" fill="var(--rm-warn-fill)" />
+    </svg>
   );
 }
 
-type VerifyRecord = {
-  state: VerifyState;
-  checker?: string;
-  checkedOn?: string;
-};
+interface NoteProps {
+  id: string;
+  state: State | undefined;
+  isOpen: boolean;
+  onOpen: () => void;
+  onState: (state: State | undefined) => void;
+}
 
-/** One margin-rail verification entry, aligned to its memo block. */
-function MarginEntry({
-  citation,
-  record,
-  isActive,
-  onSelect,
-  onVerify,
-}: {
-  citation: CitationFixture;
-  record: VerifyRecord;
-  isActive: boolean;
-  onSelect: (id: string) => void;
-  onVerify: (id: string) => void;
-}) {
-  const authority = AUTHORITY_BY_ID.get(citation.authorityId);
-  if (!authority) {
-    return null;
-  }
-  const verified = record.state === 'verified';
+function MarginNote({id, state, isOpen, onOpen, onState}: NoteProps) {
+  const cite = CITES[id];
+  const authority = authorityOf(cite.authority);
   return (
-    <div
-      style={{
-        ...styles.marginEntry,
-        cursor: 'default',
-        ...(isActive ? styles.marginEntryActive : null),
-      }}>
-      <button
-        type="button"
-        onClick={() => onSelect(citation.id)}
-        aria-label={`Jump to citation ${citation.label}`}
-        style={{
-          all: 'unset',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          minWidth: 0,
-        }}>
-        <span style={{color: verified ? GOOD_INK : CAUTION_INK, display: 'inline-flex', flexShrink: 0}}>
-          <Icon
-            icon={verified ? CheckIcon : CircleDashedIcon}
-            size="xsm"
-            color="inherit"
-          />
-        </span>
-        <span style={{...styles.marginEntryCite, fontStyle: 'italic'}}>
-          {citation.label}
+    <li {...stylex.props(s.note, isOpen && s.noteOn)}>
+      <button type="button" aria-expanded={isOpen} onClick={onOpen} {...stylex.props(s.noteButton)}>
+        <span {...stylex.props(s.noteName)}>{authority.short}</span>
+        {state === 'checked' && (
+          <span {...stylex.props(s.ok)}>
+            <Icon icon={CheckIcon} size="sm" label="Checked" />
+          </span>
+        )}
+        {state === undefined && <span {...stylex.props(s.todo)}>To check</span>}
+        {state === 'removed' && <span {...stylex.props(s.out)}>Taken out</span>}
+        <span {...stylex.props(s.noteWhere)}>
+          {authority.court}, page {cite.pin}
         </span>
       </button>
-      {verified ? (
-        <div style={styles.marginProvenance}>
-          <Avatar name={record.checker ?? ''} size="sm" />
-          <span style={{whiteSpace: 'nowrap'}}>
-            Verified · {record.checker} · {record.checkedOn}
-          </span>
-        </div>
-      ) : (
-        <div style={styles.marginProvenance}>
-          <span style={{color: CAUTION_INK, flex: '1 1 auto', minWidth: 0}}>
-            Not yet checked against source
-          </span>
-          <Button
-            label="Verify"
-            size="sm"
-            variant="secondary"
-            onClick={() => onVerify(citation.id)}
-          />
+      {isOpen && (
+        <div {...stylex.props(s.noteBody)}>
+          <p {...stylex.props(s.quote)}>“{cite.quote}”</p>
+          <div {...stylex.props(s.noteMeta)}>
+            <span {...stylex.props(s.noteMetaGlyph)}>
+              <Standing isGood={authority.isGood} />
+            </span>
+            {authority.standing}
+          </div>
+          <div {...stylex.props(s.noteActions)}>
+            {state === undefined && (
+              <>
+                <Button
+                  label="It says this"
+                  size="sm"
+                  variant="primary"
+                  onClick={() => onState('checked')}
+                />
+                <Button label="Take it out" size="sm" onClick={() => onState('removed')} />
+              </>
+            )}
+            {state === 'removed' && (
+              <Button label="Put it back" size="sm" onClick={() => onState(undefined)} />
+            )}
+            {state === 'checked' && (
+              <Button label="Take it out" size="sm" onClick={() => onState('removed')} />
+            )}
+          </div>
         </div>
       )}
-    </div>
+    </li>
   );
 }
 
-/** Reviewer note beside the flagged Discussion III block. */
-function ReviewerNoteBlock() {
+const COLUMN = 100;
+const columnOf = (id: AuthorityId) =>
+  AUTHORITIES.findIndex(item => item.id === id) * COLUMN + COLUMN / 2;
+
+function CaseMap({
+  selected,
+  onSelect,
+}: {
+  selected: AuthorityId | null;
+  onSelect: (id: AuthorityId) => void;
+}) {
   return (
-    <div style={styles.reviewerNote}>
-      <span style={styles.reviewerNoteTitle}>
-        <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-        {REVIEWER_NOTE.title}
-      </span>
-      <Text type="supporting">
-        <span style={styles.reviewerNoteBody}>{REVIEWER_NOTE.body}</span>
-      </Text>
-      <div style={styles.marginProvenance}>
-        <Avatar name={REVIEWER_NOTE.author} size="sm" />
-        <span style={{whiteSpace: 'nowrap'}}>
-          {REVIEWER_NOTE.author} · {REVIEWER_NOTE.when}
+    <div {...stylex.props(s.map)}>
+      <svg viewBox="0 0 600 130" aria-hidden="true" {...stylex.props(s.mapSvg)}>
+        <path d="M50 130H550" {...stylex.props(s.axis)} />
+        {LINKS.map(link => {
+          const from = columnOf(link.from);
+          const to = columnOf(link.to);
+          const height = Math.min(118, Math.abs(from - to) * 0.42 + 24);
+          const isFaint = selected !== null && link.from !== selected && link.to !== selected;
+          return (
+            <path
+              key={`${link.from}-${link.to}`}
+              d={`M${from} 116C${from} ${116 - height} ${to} ${116 - height} ${to} 116`}
+              {...stylex.props(s.arc, link.isAgainst && s.arcAgainst, isFaint && s.arcFaint)}
+            />
+          );
+        })}
+      </svg>
+      <div {...stylex.props(s.mapLabels)}>
+        {AUTHORITIES.map(authority => (
+          <button
+            key={authority.id}
+            type="button"
+            aria-pressed={selected === authority.id}
+            aria-label={`${authority.full}, ${authority.year}`}
+            onClick={() => onSelect(authority.id)}
+            {...stylex.props(s.mapButton)}>
+            <span
+              {...stylex.props(
+                s.node,
+                !authority.isGood && s.nodeWarn,
+                selected === authority.id && s.nodeOn,
+              )}
+            />
+            {authority.short}
+            <span {...stylex.props(s.year)}>{authority.year}</span>
+          </button>
+        ))}
+      </div>
+      <div {...stylex.props(s.key)}>
+        <span {...stylex.props(s.keyItem)}>
+          <svg width="28" height="10" aria-hidden="true">
+            <path d="M2 5h24" {...stylex.props(s.arc)} />
+          </svg>
+          Follows
+        </span>
+        <span {...stylex.props(s.keyItem)}>
+          <svg width="28" height="10" aria-hidden="true">
+            <path d="M2 5h24" {...stylex.props(s.arc, s.arcAgainst)} />
+          </svg>
+          Disagrees with
         </span>
       </div>
     </div>
   );
 }
 
-/** One authority row in the Sources panel (styled row, not a Card). */
-function SourceRow({
-  authority,
-  citedCount,
-  pins,
-  isActive,
-  onSelect,
-}: {
-  authority: Authority;
-  citedCount: number;
-  pins: string[];
-  isActive: boolean;
-  onSelect: (id: string) => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(authority.id)}
-      aria-label={`Source: ${authority.caseName}, cited ${citedCount} times`}
-      style={{
-        ...styles.sourceRow,
-        ...(isActive ? styles.sourceRowActive : null),
-      }}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <TreatmentBadge treatment={authority.treatment} />
-        <StackItem size="fill" />
-        <Token
-          label={`Cited ${citedCount}×`}
-          size="sm"
-          color={authority.treatment === 'good' ? 'green' : 'orange'}
-          style={{flexShrink: 0}}
-        />
-      </HStack>
-      <span style={styles.sourceCaseName}>{authority.caseName}</span>
-      <span style={styles.sourceCite}>{authority.reporter}</span>
-      <span style={styles.sourceNote}>{authority.summary}</span>
-      <HStack gap={1} wrap="wrap">
-        {pins.map(pin => (
-          <span key={pin} style={styles.pinChip}>
-            {pin}
-          </span>
-        ))}
-      </HStack>
-      <span style={styles.sourceNote}>{authority.treatmentNote}</span>
-    </button>
+/** The memo as plain text, or as HTML that Word opens. */
+function exportText(
+  states: States,
+  isWord: boolean,
+  hasMarks: boolean,
+  hasQuotes: boolean,
+): string {
+  const line = (tag: string, text: string) => (isWord ? `<${tag}>${text}</${tag}>` : `${text}\n`);
+  const out: string[] = [line('h1', 'Can the Series C close without a junior preferred vote?')];
+  out.push(
+    line('p', 'To: Julian Voss. From: Priya Khanna. July 15, 2026. Kestrel Labs, Series C.'),
   );
+  SECTIONS.forEach(section => {
+    out.push(line('h2', section.heading));
+    section.paragraphs.forEach(paragraph => {
+      const parts = paragraph.text.split(/\[\[(\w+)\]\]/);
+      let text = '';
+      for (let i = 0; i < parts.length; i += 2) {
+        const id = parts[i + 1];
+        if (id && states[id] === 'removed') continue;
+        text += parts[i];
+        if (id) {
+          const form = shortForm(id);
+          const flag = hasMarks && states[id] === undefined ? ' [not checked]' : '';
+          text += ` ${isWord ? `<i>${form.name}</i>` : form.name}, ${form.rest}${flag}.`;
+        }
+      }
+      out.push(line('p', text));
+    });
+  });
+  out.push(line('h2', 'Authorities'));
+  AUTHORITIES.filter(item =>
+    ORDER.some(id => CITES[id].authority === item.id && states[id] !== 'removed'),
+  ).forEach(item => out.push(line('p', `${item.full}, ${item.cite}`)));
+  if (hasQuotes) {
+    out.push(line('h2', 'Quoted passages'));
+    ORDER.filter(id => states[id] !== 'removed').forEach(id => {
+      const form = shortForm(id);
+      out.push(line('p', `${form.name}, ${form.rest}: “${CITES[id].quote}”`));
+    });
+  }
+  return isWord
+    ? `<html><meta charset="utf-8"><body>${out.join('')}</body></html>`
+    : out.join('\n');
 }
-
-// Block id -> citation ids, in prose order (static derivation).
-const BLOCK_CITATION_IDS = new Map<string, string[]>(
-  MEMO_BLOCKS.map(block => [
-    block.id,
-    block.paragraphs.flatMap(paragraph =>
-      paragraph.segs.flatMap(seg => (seg.t === 'cite' ? [seg.id] : [])),
-    ),
-  ]),
-);
-
-// Authority id -> unique pin chips, in citation order (static derivation).
-const AUTHORITY_PINS = new Map<string, string[]>(
-  AUTHORITIES.map(authority => [
-    authority.id,
-    [...new Set(
-      CITATIONS.filter(c => c.authorityId === authority.id).map(c => c.pin),
-    )],
-  ]),
-);
 
 // ============= PAGE =============
 
-export default function LegalResearchMemoTemplate() {
-  // <=1280px: Sources panel stacks under the memo; <=980px: the margin
-  // rail collapses into per-block strips; <=640px: header condenses.
-  const isPanelStacked = useMediaQuery('(max-width: 1280px)');
-  const isMarginStacked = useMediaQuery('(max-width: 980px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
+export default function LegalResearchMemo() {
+  const hasMargin = useMediaQuery('(min-width: 1180px)', true);
+  const hasSide = useMediaQuery('(min-width: 860px)', true);
+  const [states, setStates] = useState<States>(START);
+  const [active, setActive] = useState<string | null>('c2');
+  const [authority, setAuthority] = useState<AuthorityId | null>(null);
+  const [isSideOpen, setIsSideOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [format, setFormat] = useState('word');
+  const [hasMarks, setHasMarks] = useState(true);
+  const [hasQuotes, setHasQuotes] = useState(false);
+  const linkRef = useRef<HTMLAnchorElement>(null);
 
-  const [records, setRecords] = useState<Record<string, VerifyRecord>>(() =>
-    Object.fromEntries(
-      CITATIONS.map(c => [
-        c.id,
-        {state: c.initialState, checker: c.checker, checkedOn: c.checkedOn},
-      ]),
-    ),
-  );
-  const [activeCitationId, setActiveCitationId] = useState<string | null>(
-    null,
-  );
-  const [activeAuthorityId, setActiveAuthorityId] = useState<string | null>(
-    null,
-  );
-  const [blockedAction, setBlockedAction] = useState<string | null>(null);
+  const live = ORDER.filter(id => states[id] !== 'removed');
+  const checked = live.filter(id => states[id] === 'checked').length;
+  const left = live.length - checked;
 
-  // Derived counts — the single source for meter, margin, and gate.
-  const verifiedCount = CITATIONS.filter(
-    c => records[c.id]?.state === 'verified',
-  ).length;
-  const unverifiedCount = CITATIONS.length - verifiedCount;
-  const meterLabel = `${CITATIONS.length} citations · ${verifiedCount} verified · ${unverifiedCount} unverified`;
-  const gateNote =
-    unverifiedCount > 0
-      ? `Unreviewed sections remain — ${unverifiedCount} citation${
-          unverifiedCount === 1 ? '' : 's'
-        } not yet checked against source and one low-confidence section in Part III. Export and Share unlock when the memo reaches Reviewed.`
-      : 'Unreviewed sections remain — the low-confidence section in Part III awaits Priya Khanna’s sign-off. Export and Share unlock when the memo reaches Reviewed.';
-
-  const selectCitation = (citationId: string) => {
-    setActiveCitationId(citationId);
-    const citation = CITATION_BY_ID.get(citationId);
-    setActiveAuthorityId(citation ? citation.authorityId : null);
-  };
-
-  const selectAuthority = (authorityId: string) => {
-    setActiveAuthorityId(authorityId);
-    const first = CITATIONS.find(c => c.authorityId === authorityId);
-    setActiveCitationId(first ? first.id : null);
-  };
-
-  const verifyCitation = (citationId: string) => {
-    setRecords(prev => ({
-      ...prev,
-      [citationId]: {
-        state: 'verified',
-        checker: 'Priya Khanna',
-        checkedOn: 'Jul 15',
-      },
-    }));
-  };
-
-  // ---- Paper renderers (static preview; interactivity = chips only) ----
-
-  const renderParagraph = (paragraph: Paragraph) => (
-    <p key={paragraph.id} style={styles.paragraph}>
-      {paragraph.segs.map((seg, i) =>
-        seg.t === 'text' ? (
-          <span key={`${paragraph.id}-t${i}`}>{seg.s}</span>
-        ) : (
-          <CiteChip
-            key={seg.id}
-            citation={CITATION_BY_ID.get(seg.id) as CitationFixture}
-            isActive={activeCitationId === seg.id}
-            onSelect={selectCitation}
-          />
-        ),
-      )}
-    </p>
-  );
-
-  const memoHeadPaper = (
-    <div>
-      <p style={styles.memoKicker}>Marlow &amp; Voss LLP</p>
-      <h1 style={styles.memoTitle}>Memorandum</h1>
-      <p style={styles.memoPrivLine}>
-        Attorney-Client Privileged · Attorney Work Product — prepared in
-        anticipation of the Series C closing.
-      </p>
-      <div style={styles.memoHeadTable}>
-        <span style={styles.memoHeadKey}>To</span>
-        <span>Julian Voss (Partner, Commercial &amp; Technology)</span>
-        <span style={styles.memoHeadKey}>From</span>
-        <span>Casewright AI · reviewed by Priya Khanna</span>
-        <span style={styles.memoHeadKey}>Date</span>
-        <span>July 15, 2026</span>
-        <span style={styles.memoHeadKey}>Matter</span>
-        <span>M-2417 · Kestrel Labs — Series C Financing</span>
-        <span style={styles.memoHeadKey}>Re</span>
-        <span>
-          Junior preferred class vote — lapse of Article IV.C(6) protective
-          provisions
-        </span>
-      </div>
-      <hr style={styles.memoRule} />
-    </div>
-  );
-
-  const memoHeadMargin = (
-    <div style={styles.marginCellStacked}>
-      <div style={{...styles.marginEntry, cursor: 'default'}}>
-        <span style={styles.sparkleChip}>
-          <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-          AI-generated · verify before relying
-        </span>
-        <span style={{fontSize: 12, color: 'var(--color-text-secondary)', lineHeight: 1.5}}>
-          Drafted by Casewright Jul 14, 11:08 PM from the firm research
-          library. Cite-check pass completed Jul 15.
-        </span>
-      </div>
-    </div>
-  );
-
-  const renderBlockPaper = (block: MemoBlock) => (
-    <div key={`${block.id}-paper`}>
-      {block.heading ? (
-        <h2 style={styles.sectionHeading}>{block.heading}</h2>
-      ) : null}
-      {block.subHeading ? (
-        <h3 style={styles.subHeading}>{block.subHeading}</h3>
-      ) : null}
-      {block.flagged ? (
-        <div style={styles.flagWash}>
-          <span style={styles.flagWashLabel}>
-            <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-            Low confidence — thin authority
-          </span>
-          {block.paragraphs.map(renderParagraph)}
-        </div>
-      ) : (
-        block.paragraphs.map(renderParagraph)
-      )}
-    </div>
-  );
-
-  const renderBlockMargin = (block: MemoBlock) => {
-    const citationIds = BLOCK_CITATION_IDS.get(block.id) ?? [];
-    return (
-      <VStack gap={2}>
-        {citationIds.length > 0 ? (
-          <div style={styles.marginGroupLabel}>
-            {block.subHeading
-              ? `Part ${block.subHeading.split('.')[0]}`
-              : (block.heading ?? block.id)}{' '}
-            · {citationIds.length}{' '}
-            {citationIds.length === 1 ? 'citation' : 'citations'}
-          </div>
-        ) : null}
-        {citationIds.map(citationId => {
-          const citation = CITATION_BY_ID.get(citationId);
-          const record = records[citationId];
-          return citation && record ? (
-            <MarginEntry
-              key={citationId}
-              citation={citation}
-              record={record}
-              isActive={activeCitationId === citationId}
-              onSelect={selectCitation}
-              onVerify={verifyCitation}
-            />
-          ) : null;
-        })}
-        {block.marginNote ? (
-          <Text type="supporting" color="secondary">
-            {block.marginNote}
-          </Text>
-        ) : null}
-        {block.flagged ? <ReviewerNoteBlock /> : null}
-      </VStack>
+  const setState = (id: string, state: State | undefined) =>
+    setStates(map => ({...map, [id]: state}));
+  const go = (id: string) =>
+    window.setTimeout(
+      () => document.getElementById(id)?.scrollIntoView({block: 'start', behavior: 'smooth'}),
+      30,
+    );
+  const reveal = (id: string) => {
+    setActive(id);
+    window.setTimeout(
+      () =>
+        document
+          .getElementById(`cite-${id}`)
+          ?.scrollIntoView({block: 'center', behavior: 'smooth'}),
+      30,
     );
   };
+  const pickAuthority = (id: AuthorityId) => {
+    const next = authority === id ? null : id;
+    setAuthority(next);
+    setIsSideOpen(false);
+    return next;
+  };
 
-  const disclosureFootPaper = (
-    <div style={styles.paperDisclosure}>
-      <span style={{color: AI_PURPLE, display: 'inline-flex', flexShrink: 0, marginTop: 2}}>
-        <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-      </span>
-      <span>
-        AI-generated · verify before relying. Casewright drafted this memo
-        from the sources in the panel; every citation above carries its
-        verification state in the margin. Nothing here is legal advice until
-        a reviewing attorney signs off.
-      </span>
+  const download = () => {
+    const link = linkRef.current;
+    if (!link) return;
+    const isWord = format === 'word';
+    link.download = isWord ? 'junior-preferred-memo.doc' : 'junior-preferred-memo.txt';
+    link.href = `data:${isWord ? 'application/msword' : 'text/plain'};charset=utf-8,${encodeURIComponent(exportText(states, isWord, hasMarks, hasQuotes))}`;
+    link.click();
+    setIsExporting(false);
+  };
+
+  const renderParagraph = (paragraph: Paragraph): ReactNode[] => {
+    const parts = paragraph.text.split(/\[\[(\w+)\]\]/);
+    const out: ReactNode[] = [];
+    for (let i = 0; i < parts.length; i += 2) {
+      const id = parts[i + 1];
+      const isOut = id !== undefined && states[id] === 'removed';
+      // Only the sentence that leaned on the citation is struck.
+      const cut = isOut ? parts[i].trimEnd().slice(0, -1).lastIndexOf('. ') + 1 : 0;
+      if (cut > 0) out.push(parts[i].slice(0, cut + 1));
+      out.push(
+        <span key={i} {...stylex.props(isOut && s.struck)}>
+          {parts[i].slice(cut > 0 ? cut + 1 : 0)}
+        </span>,
+      );
+      if (!id) continue;
+      const form = shortForm(id);
+      const isOn = active === id || CITES[id].authority === authority;
+      out.push(' ');
+      out.push(
+        <button
+          key={id}
+          id={`cite-${id}`}
+          type="button"
+          aria-pressed={active === id}
+          onClick={() => setActive(active === id ? null : id)}
+          {...stylex.props(
+            s.cite,
+            states[id] === undefined && s.citeOpen,
+            isOut && s.struck,
+            isOn && s.citeOn,
+          )}>
+          <i>{form.name}</i>, {form.rest}
+        </button>,
+      );
+    }
+    return out;
+  };
+
+  const side = (
+    <div {...stylex.props(s.side)}>
+      <nav aria-label="Outline">
+        <h2 {...stylex.props(s.sideHead)}>Outline</h2>
+        <ul {...stylex.props(s.plain)}>
+          {SECTIONS.map(section => {
+            const strength = strengthOf(section, states);
+            return (
+              <li key={section.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSideOpen(false);
+                    go(section.id);
+                  }}
+                  {...stylex.props(s.navRow)}>
+                  {section.nav}
+                  {section.isConclusion && (
+                    <span
+                      {...stylex.props(
+                        s.strength,
+                        strength === 'Fair' && s.fair,
+                        strength === 'Thin' && s.thin,
+                      )}>
+                      {strength}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      <section aria-label="Authorities">
+        <h2 {...stylex.props(s.sideHead)}>Authorities</h2>
+        <ul {...stylex.props(s.plain)}>
+          {AUTHORITIES.map(item => {
+            const uses = live.filter(id => CITES[id].authority === item.id);
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  aria-pressed={authority === item.id}
+                  onClick={() => {
+                    const next = pickAuthority(item.id);
+                    if (next && uses[0]) reveal(uses[0]);
+                  }}
+                  {...stylex.props(s.navRow, s.authRow, authority === item.id && s.navOn)}>
+                  <span {...stylex.props(s.authGlyph)}>
+                    <Standing isGood={item.isGood} />
+                  </span>
+                  <span style={{minWidth: 0}}>
+                    <span {...stylex.props(s.authName)}>{item.short}</span>
+                    <span {...stylex.props(s.sub)}>
+                      {item.court}, {item.year}
+                    </span>
+                  </span>
+                  <span {...stylex.props(s.count)}>{uses.length}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
     </div>
   );
-
-  const disclosureFootMargin = (
-    <div style={{...styles.marginEntry, cursor: 'default'}}>
-      <span style={{fontSize: 12, fontWeight: 600}}>Cite-check status</span>
-      <span style={{fontSize: 12, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'}}>
-        {meterLabel}
-      </span>
-      <span style={{fontSize: 12, color: CAUTION_INK}}>
-        1 low-confidence section (Part III)
-      </span>
-    </div>
-  );
-
-  // ---- Composition: paper column + margin rail ----
-
-  type BlockPair = {id: string; paper: ReactNode; margin: ReactNode};
-
-  const blockPairs: BlockPair[] = [
-    {id: 'head', paper: memoHeadPaper, margin: memoHeadMargin},
-    ...MEMO_BLOCKS.map(block => ({
-      id: block.id,
-      paper: renderBlockPaper(block),
-      margin: renderBlockMargin(block),
-    })),
-    {id: 'foot', paper: disclosureFootPaper, margin: disclosureFootMargin},
-  ];
-
-  const lastIndex = blockPairs.length - 1;
-
-  const memoComposition = isMarginStacked ? (
-    <div style={styles.memoGridStacked}>
-      {blockPairs.map(pair => (
-        <div key={pair.id} style={{marginBottom: 'var(--spacing-3)'}}>
-          <div style={{...styles.paperCell, ...styles.paperSlab}}>
-            {pair.paper}
-          </div>
-          <div style={styles.marginCellStacked}>{pair.margin}</div>
-        </div>
-      ))}
-    </div>
-  ) : (
-    <div style={styles.memoGrid}>
-      {blockPairs.map((pair, i) => (
-        <Fragment key={pair.id}>
-          <div
-            style={{
-              ...styles.paperCell,
-              ...(i === 0 ? styles.paperCellFirst : null),
-              ...(i === lastIndex ? styles.paperCellLast : null),
-            }}>
-            {pair.paper}
-          </div>
-          <div style={styles.marginCell}>{pair.margin}</div>
-        </Fragment>
-      ))}
-    </div>
-  );
-
-  // ---- Sources panel ----
-
-  const sourcesPanel = (
-    <div style={isPanelStacked ? undefined : styles.sourcesFrame}>
-      <div style={styles.sourcesHeader}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Heading level={2}>Sources</Heading>
-          <Token
-            label={`${AUTHORITIES.length} authorities`}
-            size="sm"
-            style={{flexShrink: 0}}
-          />
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Casewright research library · treatment current as of Jul 15
-        </Text>
-      </div>
-      <div style={isPanelStacked ? styles.sourcesStacked : styles.sourcesScroll}>
-        {AUTHORITIES.map(authority => (
-          <SourceRow
-            key={authority.id}
-            authority={authority}
-            citedCount={
-              CITATIONS.filter(c => c.authorityId === authority.id).length
-            }
-            pins={AUTHORITY_PINS.get(authority.id) ?? []}
-            isActive={activeAuthorityId === authority.id}
-            onSelect={selectAuthority}
-          />
-        ))}
-      </div>
-    </div>
-  );
-
-  // ---- Header: title, disclosure, stepper, meter, gated actions ----
-
-  const gatedActions = (
-    <HStack gap={2} vAlign="center">
-      <Tooltip content={gateNote} placement="below" alignment="end">
-        <Button
-          label="Export PDF"
-          size="sm"
-          variant="secondary"
-          icon={<Icon icon={DownloadIcon} size="sm" color="inherit" />}
-          onClick={() => setBlockedAction('Export')}
-        />
-      </Tooltip>
-      <Tooltip content={gateNote} placement="below" alignment="end">
-        <Button
-          label="Share"
-          size="sm"
-          variant="secondary"
-          icon={<Icon icon={Share2Icon} size="sm" color="inherit" />}
-          onClick={() => setBlockedAction('Share')}
-        />
-      </Tooltip>
-    </HStack>
-  );
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <VStack gap={2}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <HStack gap={2} vAlign="center" wrap="wrap" style={{minWidth: 0}}>
-            <Icon icon={ScaleIcon} size="md" color="secondary" />
-            <Heading level={1}>Research Memo</Heading>
-            <Token
-              label="M-2417 · Kestrel Labs — Series C Financing"
-              size="sm"
-              style={{flexShrink: 0}}
-            />
-            {!isPhone ? (
-              <span style={styles.sparkleChip}>
-                <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-                AI-generated · verify before relying
-              </span>
-            ) : null}
-          </HStack>
-          <StackItem size="fill" />
-          {!isPhone ? (
-            <Text
-              type="supporting"
-              color="secondary"
-              hasTabularNumbers
-              style={styles.meterRow}>
-              {meterLabel}
-            </Text>
-          ) : null}
-          <ReviewStepper showDates={!isPhone} />
-          {gatedActions}
-        </HStack>
-        {blockedAction !== null ? (
-          <div style={styles.blockedNote} role="status">
-            <Icon icon={LockIcon} size="xsm" color="inherit" />
-            <span style={{flex: '1 1 auto', minWidth: 0}}>
-              {blockedAction} blocked — {gateNote}
-            </span>
-            <IconButton
-              label="Dismiss"
-              size="sm"
-              variant="ghost"
-              icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-              onClick={() => setBlockedAction(null)}
-            />
-          </div>
-        ) : null}
-      </VStack>
-    </LayoutHeader>
-  );
-
-  // ---- Frame ----
 
   return (
-    <div style={styles.root}>
-      <div style={styles.privilegeStrip}>
-        <Icon icon={ShieldIcon} size="xsm" color="inherit" />
-        <span>
-          Attorney-Client Privileged · Attorney Work Product — do not forward
-        </span>
-      </div>
-      <div style={styles.layoutSlot}>
-        <Layout
-          height="fill"
-          header={header}
-          end={
-            !isPanelStacked ? (
-              <LayoutPanel width={320} padding={0} label="Sources">
-                {sourcesPanel}
-              </LayoutPanel>
-            ) : undefined
-          }
-          content={
-            <LayoutContent padding={0}>
-              {isPanelStacked ? (
-                // Single scrolling column: memo, then stacked sources.
-                <div style={styles.backdrop}>
-                  <div style={styles.composition}>
-                    {memoComposition}
-                    <Divider />
-                    {sourcesPanel}
-                  </div>
-                </div>
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              {hasSide ? (
+                <Mark />
               ) : (
-                <div style={styles.fill}>
-                  <div style={styles.backdrop}>
-                    <div style={styles.composition}>{memoComposition}</div>
-                  </div>
-                </div>
+                <IconButton
+                  label="Outline and authorities"
+                  variant="ghost"
+                  icon={<Icon icon={MenuIcon} size="sm" />}
+                  onClick={() => setIsSideOpen(true)}
+                />
               )}
-            </LayoutContent>
-          }
-        />
-      </div>
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  Junior preferred memo
+                </Heading>
+                <span {...stylex.props(s.sub)}>
+                  {left === 0
+                    ? 'Every citation checked'
+                    : `${checked} of ${live.length} citations checked`}
+                </span>
+              </div>
+              <span {...stylex.props(s.meter)}>
+                <span role="group" aria-label="Citations in order" {...stylex.props(s.ticks)}>
+                  {ORDER.map(id => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-label={`${shortForm(id).name}, ${states[id] === 'checked' ? 'checked' : states[id] === 'removed' ? 'taken out' : 'to check'}`}
+                      onClick={() => reveal(id)}
+                      {...stylex.props(
+                        s.tick,
+                        states[id] === 'checked' && s.tickOk,
+                        states[id] === 'removed' && s.tickOut,
+                      )}
+                    />
+                  ))}
+                </span>
+              </span>
+              {left > 0 && hasSide && (
+                <Button
+                  label="Next to check"
+                  onClick={() =>
+                    reveal(
+                      live.find(id => states[id] === undefined && id !== active) ??
+                        live.find(id => states[id] === undefined) ??
+                        '',
+                    )
+                  }
+                />
+              )}
+              <Button
+                label="Export"
+                variant="primary"
+                icon={<Icon icon={DownloadIcon} size="sm" />}
+                onClick={() => setIsExporting(true)}
+              />
+              <a ref={linkRef} href="#export" hidden>
+                Download
+              </a>
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          hasSide ? (
+            <LayoutPanel hasDivider width={256} padding={0} label="Outline and authorities">
+              {side}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Memo">
+            <div {...stylex.props(s.sheet)}>
+              <article {...stylex.props(s.memo, !hasMargin && s.memoNarrow)}>
+                <h2 {...stylex.props(s.title)}>
+                  Can the Series C close without a junior preferred vote?
+                </h2>
+                <dl {...stylex.props(s.facts)}>
+                  <dt {...stylex.props(s.factName)}>To</dt>
+                  <dd {...stylex.props(s.factValue)}>Julian Voss</dd>
+                  <dt {...stylex.props(s.factName)}>From</dt>
+                  <dd {...stylex.props(s.factValue)}>Priya Khanna, drafted with Casewright</dd>
+                  <dt {...stylex.props(s.factName)}>Matter</dt>
+                  <dd {...stylex.props(s.factValue)}>Kestrel Labs, Series C</dd>
+                  <dt {...stylex.props(s.factName)}>Date</dt>
+                  <dd {...stylex.props(s.factValue)}>
+                    July 15, 2026. Privileged and confidential.
+                  </dd>
+                </dl>
+                {SECTIONS.map(section => (
+                  <section
+                    key={section.id}
+                    id={section.id}
+                    aria-label={section.nav}
+                    {...stylex.props(s.section)}>
+                    <h3 {...stylex.props(s.h2)}>{section.heading}</h3>
+                    {section.isConclusion && strengthOf(section, states) === 'Thin' && (
+                      <span {...stylex.props(s.thinNote)}>No good authority supports this yet</span>
+                    )}
+                    {section.paragraphs.map(paragraph => {
+                      const ids = citesIn(paragraph.text).filter(id => hasMargin || id === active);
+                      return (
+                        <div key={paragraph.id} {...stylex.props(s.row, !hasMargin && s.rowNarrow)}>
+                          <p {...stylex.props(s.p)}>{renderParagraph(paragraph)}</p>
+                          {ids.length > 0 && (
+                            <ul
+                              aria-label="Citations"
+                              {...stylex.props(s.plain, s.notes, !hasMargin && s.notesNarrow)}>
+                              {ids.map(id => (
+                                <MarginNote
+                                  key={id}
+                                  id={id}
+                                  state={states[id]}
+                                  isOpen={active === id}
+                                  onOpen={() => setActive(active === id ? null : id)}
+                                  onState={state => setState(id, state)}
+                                />
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </section>
+                ))}
+                <section aria-label="How the cases connect">
+                  <h3 {...stylex.props(s.h2)}>How the cases connect</h3>
+                  <CaseMap selected={authority} onSelect={pickAuthority} />
+                </section>
+              </article>
+            </div>
+          </LayoutContent>
+        }
+      />
+      {!hasSide && (
+        <Drawer
+          isOpen={isSideOpen}
+          onOpenChange={setIsSideOpen}
+          side="start"
+          width={300}
+          label="Outline and authorities"
+          padding={0}>
+          <div {...stylex.props(s.drawerHead)}>
+            <DrawerHeader title="In this memo" onOpenChange={setIsSideOpen} />
+          </div>
+          {side}
+        </Drawer>
+      )}
+      <Dialog isOpen={isExporting} onOpenChange={setIsExporting} width={460}>
+        <DialogHeader title="Export memo" onOpenChange={setIsExporting} />
+        <div {...stylex.props(s.form)}>
+          <SegmentedControl label="Format" layout="fill" value={format} onChange={setFormat}>
+            <SegmentedControlItem value="word" label="Word" />
+            <SegmentedControlItem value="text" label="Plain text" />
+          </SegmentedControl>
+          <Switch
+            label="Mark citations nobody has checked"
+            value={hasMarks}
+            onChange={setHasMarks}
+          />
+          <Switch
+            label="Add the quoted passages at the end"
+            value={hasQuotes}
+            onChange={setHasQuotes}
+          />
+          <p {...stylex.props(s.warnLine)}>
+            {left === 0
+              ? 'Every citation has been checked.'
+              : `${left === 1 ? '1 citation is' : `${left} citations are`} not checked. ${hasMarks ? 'The reader will see which.' : 'The reader will not be told.'}`}
+          </p>
+          <div {...stylex.props(s.formEnd)}>
+            <Button label="Cancel" variant="ghost" onClick={() => setIsExporting(false)} />
+            <Button label="Download" variant="primary" onClick={download} />
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

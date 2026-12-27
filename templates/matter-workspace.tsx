@@ -3,1456 +3,1263 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Casewright matter home for
- *   M-2417 "Kestrel Labs — Series C Financing" at Marlow & Voss LLP: fixed
- *   key dates (suite "now" anchor Wed Jul 15, 2026 — every countdown is a
- *   pre-computed string, never clock math), a four-item workstream
- *   checklist, six matter documents with AI summaries and version counts,
- *   the firm + client contact roster, July-to-date hours and budget
- *   figures, and a Casewright activity digest. No clocks, no randomness,
- *   no network media.
- * @output Matter Workspace — the matter home a deal lawyer opens every
- *   morning: privilege banner + matter header (number, client chip,
- *   responsible partner, status, confidentiality tier), a key-dates strip
- *   with countdown chips (one urgent), a workstream checklist with owner
- *   avatars and a doc link, a six-row documents panel with status Tokens,
- *   expandable AI-summary chips and version counts, a signature-status
- *   strip that links out, a Casewright activity feed (research queries,
- *   doc reviews, a conflicts clearance — each AI row carrying disclosure,
- *   citation chips, and a verification Token), and an end panel with the
- *   matter team and a time & billing snapshot (hours-by-person bars,
- *   62% budget meter).
- * @position Page template; emitted by `astryx template matter-workspace`
+ * Matter Workspace — the home page of one legal matter: what has to happen
+ * before closing, whose move each document is, and what the work has cost.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (privilege strip, matter header row, key-dates strip)
- *   | content (workstreams, documents, activity — one scroll column)
- *   | end panel 320 (matter team + time & billing, sticky, own scroll).
- * Container policy: app-shell archetype — frame rows and panels only; no
- *   Cards. Workstream rows, document rows, and activity rows are styled
- *   divs on the content surface; the end panel is a LayoutPanel.
- * Color policy: token-pure chrome; ONE accent (the theme accent) for
- *   selection and links. Intentional literals: the Casewright AI-purple
- *   mark/wash, the urgent-date red wash, and the verification traffic
- *   colors — all `light-dark()` pairs; data-viz
- *   categorical tokens carry the repo-standard fallback pairs (the demo
- *   does not inject them). No scheme-locked surfaces on this page (the
- *   paper canvases live in the sibling document templates).
+ * Frame: LayoutHeader (mark, matter, log time) | LayoutContent: the road to
+ * closing as five bars on one calendar, then documents grouped by whose move it
+ * is | LayoutPanel end 368: fees against the estimate, and hours by person.
+ *
+ * Moving a document forward fills its bar and changes its group. Choosing a bar
+ * narrows the documents to that work. Logged time is priced at that person’s
+ * rate and moves the fee line and its forecast.
  *
  * Responsive contract:
- * - > 1200px: full frame with the sticky end panel.
- * - <= 1200px: the end panel drops; Team and Time & billing reflow into
- *   the main scroll column after Activity.
- * - <= 860px: the header rows and key-dates strip wrap (never clip);
- *   document rows swap from the 5-column grid to stacked two-line rows;
- *   version/updated columns fold into the meta line.
- * - Content column and end panel scroll independently (`minHeight: 0`
- *   down the flex chains); the privilege strip, matter header, and
- *   key-dates strip are pinned in the LayoutHeader.
+ * - >=1140px: work and money side by side.
+ * - <1140px: fees and hours follow the documents in one column.
+ * - <=680px: each bar sits under its own label, and document rows drop the
+ *   holder column.
+ *
+ * Container policy: rows and one calendar on the page. No cards.
+ *
+ * Fixture policy: Wednesday, July 15, 2026. Whole dollars. No clocks or
+ * randomness.
  */
 
 import {useState, type CSSProperties} from 'react';
 
-import {
-  ArrowUpRightIcon,
-  Building2Icon,
-  CalendarClockIcon,
-  CheckIcon,
-  CircleCheckBigIcon,
-  CircleDashedIcon,
-  FileTextIcon,
-  FlagIcon,
-  LandmarkIcon,
-  LockIcon,
-  PenLineIcon,
-  ScaleIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-  SparklesIcon,
-  TriangleAlertIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Link} from '@astryxdesign/core/Link';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {CheckIcon, ChevronDownIcon, ClockIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color on the page, each a light-dark pair
-// (dark side shifted to the lighter 300–400-weight hue). Data-viz categorical
-// tokens are NOT injected by the demo, so each carries the repo-standard
-// fallback.
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const AI_ACCENT = 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))';
-const AI_SOFT = 'light-dark(rgba(107, 30, 253, 0.08), rgba(157, 107, 255, 0.16))';
-const URGENT = 'light-dark(#DC2626, #F87171)';
-const URGENT_SOFT = 'light-dark(rgba(220, 38, 38, 0.08), rgba(248, 113, 113, 0.14))';
-const OK_GREEN = 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))';
-const BAR_BLUE = 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))';
-const BAR_PURPLE = AI_ACCENT;
-const BAR_TEAL = 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))';
+type PersonId = 'marlow' | 'voss' | 'khanna' | 'chen' | 'vega';
+const PEOPLE: Record<PersonId, {name: string; role: string; rate: number; hours: number}> = {
+  khanna: {name: 'Priya Khanna', role: 'Senior associate', rate: 690, hours: 42},
+  chen: {name: 'Dana Chen', role: 'Associate', rate: 520, hours: 36},
+  vega: {name: 'Ruth Vega', role: 'Paralegal', rate: 260, hours: 19},
+  marlow: {name: 'Eleanor Marlow', role: 'Lead partner', rate: 1150, hours: 14},
+  voss: {name: 'Julian Voss', role: 'Partner', rate: 980, hours: 11},
+};
+const PERSON_IDS = Object.keys(PEOPLE) as PersonId[];
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+/** July dates. The calendar runs from Monday the 13th to Friday the 31st. */
+const FIRST = 13;
+const LAST = 31;
+const TODAY = 15;
+const SPAN = LAST - FIRST + 1;
+const WEEKENDS = [18, 25];
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  // Privilege strip: pinned above the matter header, muted wash, never a
-  // shouting Banner — persistent legal furniture, not an alert.
-  privilegeStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    padding: 'var(--spacing-1) var(--spacing-4)',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
+type StreamId = 'board' | 'schedules' | 'purchase' | 'charter' | 'closing';
+interface Stream {
+  id: StreamId;
+  name: string;
+  owner: PersonId;
+  from: number;
+  due: number;
+  goal: string;
+  risk?: string;
+}
+const STREAMS: Stream[] = [
+  {id: 'board', name: 'Board approval', owner: 'voss', from: 13, due: 17, goal: 'Board approves'},
+  {
+    id: 'schedules',
+    name: 'Disclosure schedules',
+    owner: 'chen',
+    from: 13,
+    due: 20,
+    goal: 'Schedules final',
+    risk: '8 of 11 sections are still with the client',
   },
-  headerBlock: {padding: 'var(--spacing-3) var(--spacing-4) 0'},
-  matterGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 40,
-    height: 40,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
+  {
+    id: 'purchase',
+    name: 'Purchase agreement',
+    owner: 'khanna',
+    from: 13,
+    due: 24,
+    goal: 'Both sides sign',
+  },
+  {
+    id: 'charter',
+    name: 'Charter filing',
+    owner: 'voss',
+    from: 20,
+    due: 30,
+    goal: 'Filed in Delaware',
+  },
+  {id: 'closing', name: 'Closing', owner: 'marlow', from: 24, due: 31, goal: 'Money moves'},
+];
+const streamOf = (id: StreamId) => STREAMS.find(stream => stream.id === id) as Stream;
+
+type Court = 'us' | 'them' | 'done';
+interface Step {
+  court: Court;
+  /** Who holds it while it is at this step. */
+  holder: PersonId | string;
+  note: string;
+  action?: string;
+}
+interface Doc {
+  id: string;
+  name: string;
+  stream: StreamId;
+  steps: Step[];
+  at: number;
+  latest: string;
+}
+
+const DOCS: Doc[] = [
+  {
+    id: 'spa',
+    name: 'Stock purchase agreement, version 3',
+    stream: 'purchase',
+    at: 2,
+    latest:
+      'Meridian added a pay-to-play clause in section 2.3 and lowered the indemnity basket to 0.75% of the round. Everything else is wording.',
+    steps: [
+      {court: 'us', holder: 'khanna', note: 'Being drafted', action: 'Send to Meridian'},
+      {court: 'them', holder: 'Meridian', note: 'Being read', action: 'Mark as returned'},
+      {
+        court: 'us',
+        holder: 'khanna',
+        note: '9 comments came back Tuesday',
+        action: 'Send version 4',
+      },
+      {
+        court: 'them',
+        holder: 'Meridian',
+        note: 'Final read before signing',
+        action: 'Mark as signed',
+      },
+      {court: 'done', holder: 'Meridian', note: 'Signed'},
+    ],
+  },
+  {
+    id: 'schedules',
+    name: 'Disclosure schedules',
+    stream: 'schedules',
+    at: 1,
+    latest:
+      'Corporate, employees, and leases are in. Contracts, IP, and litigation are the ones Meridian asked about.',
+    steps: [
+      {court: 'us', holder: 'chen', note: 'Request being drafted', action: 'Send to Kestrel'},
+      {
+        court: 'them',
+        holder: 'Kestrel Labs',
+        note: '3 of 11 sections in',
+        action: 'Mark the rest in',
+      },
+      {court: 'us', holder: 'chen', note: 'All 11 sections in', action: 'Send to Meridian'},
+      {court: 'them', holder: 'Meridian', note: 'Being read', action: 'Mark as final'},
+      {court: 'done', holder: 'Meridian', note: 'Final'},
+    ],
+  },
+  {
+    id: 'opinion',
+    name: 'Legal opinion',
+    stream: 'closing',
+    at: 0,
+    latest: 'Starts from the opinion we gave for the Series B. Eleanor signs it for the firm.',
+    steps: [
+      {court: 'us', holder: 'marlow', note: 'Not started', action: 'Start draft'},
+      {court: 'us', holder: 'marlow', note: 'Being drafted', action: 'Send to Meridian'},
+      {court: 'them', holder: 'Meridian', note: 'Form being agreed', action: 'Mark as agreed'},
+      {court: 'done', holder: 'marlow', note: 'Agreed'},
+    ],
+  },
+  {
+    id: 'consent',
+    name: 'Board consent',
+    stream: 'board',
+    at: 1,
+    latest:
+      'Approves the financing, the new charter, and a larger option pool. Two directors have not signed.',
+    steps: [
+      {court: 'us', holder: 'voss', note: 'Being drafted', action: 'Send for signature'},
+      {
+        court: 'them',
+        holder: 'Kestrel Labs',
+        note: '3 of 5 directors signed',
+        action: 'Mark as signed',
+      },
+      {court: 'done', holder: 'Kestrel Labs', note: 'Signed by all directors'},
+    ],
+  },
+  {
+    id: 'rights',
+    name: 'Investor rights agreement, version 2',
+    stream: 'purchase',
+    at: 1,
+    latest:
+      'Registration rights now follow Meridian’s form. Information rights start at 25% of the Series C.',
+    steps: [
+      {court: 'us', holder: 'khanna', note: 'Being drafted', action: 'Send to Meridian'},
+      {court: 'them', holder: 'Meridian', note: 'Sent Monday', action: 'Mark as signed'},
+      {court: 'done', holder: 'Meridian', note: 'Signed'},
+    ],
+  },
+  {
+    id: 'charter',
+    name: 'Restated charter',
+    stream: 'charter',
+    at: 1,
+    latest:
+      'Sent to Delaware early to catch problems with the form. A cleared draft can be filed the same day.',
+    steps: [
+      {court: 'us', holder: 'vega', note: 'Being drafted', action: 'Send to Delaware'},
+      {court: 'them', holder: 'Delaware', note: 'In early review', action: 'Mark as cleared'},
+      {court: 'us', holder: 'vega', note: 'Cleared, ready to file', action: 'Mark as filed'},
+      {court: 'done', holder: 'Delaware', note: 'Filed'},
+    ],
+  },
+  {
+    id: 'terms',
+    name: 'Term sheet',
+    stream: 'purchase',
+    at: 1,
+    latest: '$85 million at $520 million before the money. One times preference, no participation.',
+    steps: [
+      {court: 'them', holder: 'Meridian', note: 'Out for signature', action: 'Mark as signed'},
+      {court: 'done', holder: 'Meridian', note: 'Signed June 22'},
+    ],
+  },
+];
+
+const GROUPS: Array<{court: Court; title: string; empty: string}> = [
+  {court: 'us', title: 'Our move', empty: 'Nothing is waiting on us'},
+  {court: 'them', title: 'Their move', empty: 'Nothing is out with anyone'},
+  {court: 'done', title: 'Done', empty: 'Nothing finished yet'},
+];
+
+/** Fees at the end of each week since June 1, in dollars. July is added live. */
+const PAST: Array<{day: number; total: number}> = [
+  {day: 0, total: 0},
+  {day: 5, total: 17400},
+  {day: 12, total: 40900},
+  {day: 19, total: 66200},
+  {day: 26, total: 98700},
+  {day: 30, total: 131280},
+];
+const JUNE_FEES = 131280;
+const ESTIMATE = 340000;
+const DAYS_TOTAL = 61;
+
+interface Entry {
+  id: number;
+  person: PersonId;
+  hours: number;
+  stream: StreamId;
+}
+const ENTRIES: Entry[] = [
+  {id: 1, person: 'khanna', hours: 3.5, stream: 'purchase'},
+  {id: 2, person: 'chen', hours: 2, stream: 'schedules'},
+  {id: 3, person: 'vega', hours: 1.5, stream: 'charter'},
+];
+
+const money = (value: number) => `$${Math.round(value).toLocaleString('en-US')}`;
+const roundMoney = (value: number) =>
+  `$${(Math.round(value / 1000) * 1000).toLocaleString('en-US')}`;
+const isPerson = (holder: string): holder is PersonId => holder in PEOPLE;
+const holderName = (holder: string) => (isPerson(holder) ? PEOPLE[holder].name : holder);
+
+function daysLeft(due: number): string {
+  const days = due - TODAY;
+  if (days === 0) return 'Today';
+  return days === 1 ? '1 day' : `${days} days`;
+}
+function weekday(date: number): string {
+  return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][(date + 2) % 7]}, Jul ${date}`;
+}
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const NARROW = '@media (max-width: 960px)';
+const PHONE = '@media (max-width: 680px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-text-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-icon-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2B1027)',
+  '--color-accent-muted': 'light-dark(rgba(90, 42, 84, 0.09), rgba(221, 179, 214, 0.14))',
+  '--color-background-body': 'light-dark(#F6F4F1, #131214)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-text-secondary': 'light-dark(#625C61, #ADA7AE)',
+  '--color-border': 'light-dark(#E5E1DC, #343138)',
+  '--color-border-emphasized': 'light-dark(#CFC9C2, #4C4851)',
+  '--color-neutral': 'light-dark(rgba(66, 48, 34, 0.085), rgba(238, 228, 238, 0.13))',
+  '--color-overlay-hover': 'light-dark(rgba(66, 48, 34, 0.05), rgba(255, 255, 255, 0.055))',
+  '--color-overlay-pressed': 'light-dark(rgba(66, 48, 34, 0.1), rgba(255, 255, 255, 0.1))',
+  '--color-track': 'light-dark(#DBD5CE, #48444D)',
+  '--mw-bar': 'light-dark(#DCCBD9, #4A3547)',
+  '--mw-weekend': 'light-dark(#F4F1ED, #211F24)',
+  '--mw-risk': 'light-dark(#AE2A22, #FF9F95)',
+  '--mw-risk-bar': 'light-dark(#F5CEC8, #5E2A26)',
+  '--mw-risk-fill': 'light-dark(#C2453B, #E9796E)',
+  '--mw-ok': 'light-dark(#22683F, #88D5A5)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  sub: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
     color: 'var(--color-text-secondary)',
-  },
-  matterNumber: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
     whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   },
-  // Header chip rows wrap instead of clipping (visual bar).
-  chipRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  partnerChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInlineEnd: 4,
-    whiteSpace: 'nowrap',
-  },
-  // Key-dates strip: one shared chip geometry so the five dates align on a
-  // single baseline; wraps to extra rows below 860px instead of clipping.
-  datesStrip: {
-    display: 'flex',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-  },
-  dateChip: {
+  main: {backgroundColor: 'var(--color-background-surface)', minHeight: '100%'},
+  column: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 2,
-    minWidth: 148,
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
+    gap: 40,
+    maxWidth: 1000,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingBlock: {default: 28, [PHONE]: 20},
+    paddingInline: {default: 'var(--spacing-8)', [PHONE]: 'var(--spacing-4)'},
   },
-  dateChipUrgent: {
-    borderColor: URGENT,
-    backgroundColor: URGENT_SOFT,
+  h2: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 26, [PHONE]: 22},
+    lineHeight: {default: '34px', [PHONE]: '28px'},
+    fontWeight: 650,
+    letterSpacing: '-0.015em',
   },
-  dateChipLabel: {
+  lead: {
+    margin: 0,
+    marginBlockStart: 2,
+    fontSize: 15,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+  },
+  risk: {color: 'var(--mw-risk)', fontWeight: 600},
+
+  // ---- calendar ----
+  calendar: {position: 'relative', marginBlockStart: 'var(--spacing-5)'},
+  gridRow: {
+    display: 'grid',
+    gridTemplateColumns: {default: '204px minmax(0, 1fr) 64px', [PHONE]: 'minmax(0, 1fr) auto'},
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+  },
+  dates: {
+    position: 'relative',
+    height: 24,
+    gridColumn: {default: '2', [PHONE]: '1 / -1'},
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  date: {position: 'absolute', insetBlockStart: 0, whiteSpace: 'nowrap'},
+  dateToday: {color: 'var(--color-text-accent)', fontWeight: 650},
+  stream: {
+    width: 'calc(100% + 16px)',
+    marginInline: -8,
+    paddingInline: 8,
+    paddingBlock: {default: 0, [PHONE]: 5},
+    minHeight: 46,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  streamOn: {backgroundColor: 'var(--color-accent-muted)'},
+  streamFaded: {opacity: 0.45},
+  streamName: {display: 'flex', alignItems: 'center', gap: 10, fontWeight: 600, minWidth: 0},
+  track: {
+    position: 'relative',
+    height: {default: 46, [PHONE]: 26},
+    gridColumn: {default: 'auto', [PHONE]: '1 / -1'},
+    gridRow: {default: 'auto', [PHONE]: '2'},
+  },
+  weekend: {position: 'absolute', insetBlock: 0, backgroundColor: 'var(--mw-weekend)'},
+  today: {
+    position: 'absolute',
+    insetBlock: 0,
+    width: 2,
+    marginInlineStart: -1,
+    backgroundColor: 'var(--color-accent)',
+    opacity: 0.55,
+  },
+  bar: {
+    position: 'absolute',
+    insetBlockStart: {default: 13, [PHONE]: 3},
+    height: 20,
+    borderRadius: 6,
+    backgroundColor: 'var(--mw-bar)',
+    overflow: 'hidden',
+  },
+  barRisk: {backgroundColor: 'var(--mw-risk-bar)'},
+  fill: {
+    display: 'block',
+    height: '100%',
+    backgroundColor: 'var(--color-accent)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '320ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)',
+  },
+  fillRisk: {backgroundColor: 'var(--mw-risk-fill)'},
+  goal: {
+    position: 'absolute',
+    insetBlockStart: 14,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    paddingInline: 8,
+    display: {default: 'block', [NARROW]: 'none'},
+  },
+  left: {textAlign: 'end', fontSize: 14, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  done: {display: 'inline-flex', color: 'var(--mw-ok)'},
+
+  // ---- documents ----
+  docsHead: {
     display: 'flex',
     alignItems: 'center',
-    gap: 6,
-    minWidth: 0,
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-3)',
+    minHeight: 34,
   },
-  dateValueRow: {
+  group: {marginBlockStart: 'var(--spacing-5)'},
+  groupHead: {
     display: 'flex',
     alignItems: 'baseline',
     gap: 'var(--spacing-2)',
-    whiteSpace: 'nowrap',
+    margin: 0,
+    paddingBlockEnd: 'var(--spacing-2)',
+    fontSize: 15,
+    lineHeight: '22px',
+    fontWeight: 650,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
   },
-  urgentText: {color: URGENT},
-  // Content column -------------------------------------------------------
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  contentScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: '0 var(--spacing-4) var(--spacing-6)',
-  },
-  section: {paddingBlock: 'var(--spacing-4)'},
-  sectionHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    marginBottom: 'var(--spacing-3)',
-  },
-  // Workstream checklist rows.
-  workRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-2) var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-  },
-  workGlyph: {display: 'inline-flex', flexShrink: 0, marginTop: 2},
-  workDone: {color: OK_GREEN},
-  workActive: {color: 'var(--color-accent)'},
-  workRisk: {color: URGENT},
-  workPending: {color: 'var(--color-text-secondary)'},
-  // Documents grid: header row + six rows share one template so every
-  // column lands on the same gridline. Compact swaps to stacked rows.
-  docsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(200px, 1fr) 132px 120px 76px 104px',
-    columnGap: 'var(--spacing-3)',
-    alignItems: 'center',
-  },
-  docsHeaderCell: {paddingBlock: 'var(--spacing-1)'},
-  docCell: {minWidth: 0, paddingBlock: 'var(--spacing-2)'},
-  docCellNum: {
-    paddingBlock: 'var(--spacing-2)',
-    textAlign: 'end',
+  groupCount: {
+    fontWeight: 400,
+    color: 'var(--color-text-secondary)',
     fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
   },
-  docName: {display: 'flex', alignItems: 'center', gap: 6, minWidth: 0},
-  docRowRule: {gridColumn: '1 / -1'},
-  // Expanded AI-summary strip under a document row: AI wash, disclosure
-  // line, citation chips.
-  docSummary: {
-    gridColumn: '1 / -1',
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    marginBottom: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: AI_SOFT,
+  plain: {listStyle: 'none', margin: 0, padding: 0},
+  doc: {
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
   },
-  docCompactRow: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    paddingBlock: 'var(--spacing-2)',
+  docRow: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 168px 176px', [PHONE]: 'minmax(0, 1fr) auto'},
+    alignItems: 'center',
+    columnGap: 'var(--spacing-4)',
+    minHeight: 60,
   },
-  docSummaryCompact: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    marginBlock: 'var(--spacing-1)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: AI_SOFT,
+  docOpen: {
+    display: 'grid',
+    gridTemplateColumns: '16px minmax(0, 1fr)',
+    columnGap: 10,
+    alignItems: 'center',
+    paddingBlock: 8,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 'var(--radius-inner)',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  // Casewright sparkle mark — the suite's shared AI-disclosure treatment
-  // (same soft-purple chip as meeting-notes-ai-card).
-  aiMark: {
+  chevron: {
+    display: 'inline-flex',
+    color: 'var(--color-text-secondary)',
+    transform: 'rotate(-90deg)',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '160ms', [REDUCED]: '0ms'},
+  },
+  chevronOpen: {transform: 'rotate(0deg)'},
+  docName: {
+    display: 'block',
+    fontSize: 15,
+    lineHeight: '21px',
+    fontWeight: 600,
+    textWrap: 'pretty',
+  },
+  docNote: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  holder: {
+    display: {default: 'flex', [PHONE]: 'none'},
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  holderText: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  outsideMark: {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 22,
-    height: 22,
     flexShrink: 0,
+    width: 24,
+    height: 24,
     borderRadius: 7,
-    backgroundColor: AI_SOFT,
-    color: AI_ACCENT,
+    backgroundColor: 'var(--color-neutral)',
+    fontSize: 12,
+    fontWeight: 650,
   },
-  disclosureRow: {
+  docAct: {display: 'flex', justifyContent: 'flex-end'},
+  docBody: {paddingInlineStart: 26, paddingBlockEnd: 18, maxWidth: 620},
+  docText: {margin: 0, fontSize: 15, lineHeight: '23px', textWrap: 'pretty'},
+  path: {
     display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    color: AI_ACCENT,
-    whiteSpace: 'nowrap',
-  },
-  // Signature-status strip: chips LINK OUT to the signature tracker —
-  // never an envelope builder on this surface.
-  sigStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
     flexWrap: 'wrap',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Activity feed rows.
-  activityRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-3)',
-  },
-  activityBody: {minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6},
-  activityMeta: {
-    display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
+    rowGap: 6,
+    marginBlockStart: 'var(--spacing-3)',
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
   },
-  activityTime: {
+  pathStep: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  pathDot: {
+    width: 9,
+    height: 9,
+    boxSizing: 'border-box',
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+  },
+  pathPast: {borderColor: 'var(--color-accent)', backgroundColor: 'var(--color-accent)'},
+  pathNow: {color: 'var(--color-text-primary)', fontWeight: 600},
+  pathLine: {
+    width: 18,
+    height: 1.5,
+    marginInline: 8,
+    backgroundColor: 'var(--color-border-emphasized)',
+  },
+  docTools: {marginBlockStart: 'var(--spacing-2)', marginInlineStart: -10},
+
+  // ---- money ----
+  panel: {display: 'flex', flexDirection: 'column', gap: 36, padding: 'var(--spacing-5)'},
+  panelInline: {padding: 0},
+  h3: {margin: 0, fontSize: 15, lineHeight: '22px', fontWeight: 650},
+  total: {
+    margin: 0,
+    marginBlockStart: 2,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 34,
+    lineHeight: '42px',
+    fontWeight: 650,
+    letterSpacing: '-0.022em',
     fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
   },
-  // Verification chips share a flex row with wrapping prose — pin them
-  // (footgun 18) so they never truncate against the note text.
-  noShrink: {flexShrink: 0, whiteSpace: 'nowrap'},
-  citeRow: {
+  small: {
+    margin: 0,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  chart: {position: 'relative', marginBlockStart: 'var(--spacing-4)'},
+  chartSvg: {display: 'block', width: '100%', height: 148, overflow: 'visible'},
+  area: {fill: 'var(--color-accent)', fillOpacity: 0.12},
+  spend: {
+    fill: 'none',
+    stroke: 'var(--color-accent)',
+    strokeWidth: 2.5,
+    strokeLinejoin: 'round',
+    vectorEffect: 'non-scaling-stroke',
+  },
+  forecast: {
+    fill: 'none',
+    stroke: 'var(--color-accent)',
+    strokeWidth: 2,
+    strokeDasharray: '2 5',
+    strokeLinecap: 'round',
+    vectorEffect: 'non-scaling-stroke',
+  },
+  limit: {
+    stroke: 'var(--color-text-secondary)',
+    strokeWidth: 1,
+    vectorEffect: 'non-scaling-stroke',
+  },
+  floor: {
+    stroke: 'var(--color-border-emphasized)',
+    strokeWidth: 1,
+    vectorEffect: 'non-scaling-stroke',
+  },
+  chartDot: {
+    position: 'absolute',
+    width: 11,
+    height: 11,
+    boxSizing: 'border-box',
+    marginInlineStart: -5.5,
+    marginBlockStart: -5.5,
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 2.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-accent)',
+    backgroundColor: 'var(--color-background-body)',
+  },
+  chartLabel: {
+    position: 'absolute',
+    insetInlineStart: 0,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  chartAxis: {
     display: 'flex',
+    justifyContent: 'space-between',
+    marginBlockStart: 6,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  person: {
+    display: 'grid',
+    gridTemplateColumns: '32px minmax(0, 1fr) auto',
+    columnGap: 'var(--spacing-3)',
     alignItems: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
+    paddingBlock: 9,
   },
-  flagNote: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 6,
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: URGENT_SOFT,
+  personName: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  personHours: {
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
   },
-  // End panel: sticky against the Layout's scroll context so team and
-  // billing stay visible while the content column scrolls.
-  panelSticky: {
-    position: 'sticky',
-    insetBlockStart: 0,
-    maxHeight: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  panelSection: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)'},
-  personRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', minWidth: 0},
-  // Hours-by-person bars: one shared px scale (fill = hours / max), labels
-  // outside the track, right-aligned tabular figures.
-  barTrack: {
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-muted)',
+  hoursBar: {
+    gridColumn: '2 / -1',
+    height: 5,
+    marginBlockStart: 5,
+    borderRadius: 3,
+    backgroundColor: 'var(--color-track)',
     overflow: 'hidden',
   },
-  barFill: {height: '100%', borderRadius: 999},
-  hoursValue: {
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    textAlign: 'end',
+  hoursFill: {
+    display: 'block',
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: 'var(--color-accent)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '320ms', [REDUCED]: '0ms'},
   },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — one shared fictional world: Casewright (legal AI platform) at
-// Marlow & Voss LLP, matter M-2417 "Kestrel Labs — Series C Financing".
-// Suite "now" anchor: Wednesday, July 15, 2026 — countdowns are fixed
-// strings computed against that anchor, never against a clock. Signed-in
-// user: Priya Khanna (senior associate, day-to-day on M-2417).
-// ---------------------------------------------------------------------------
-
-type VerificationState = 'verified' | 'unverified' | 'flagged';
-
-interface Verification {
-  state: VerificationState;
-  label: string; // e.g. "Verified · R. Vega · Jul 15"
-}
-
-interface KeyDate {
-  id: string;
-  label: string;
-  date: string;
-  countdown: string;
-  isUrgent?: boolean;
-  note?: string;
-}
-
-const KEY_DATES: KeyDate[] = [
-  {id: 'board', label: 'Board approval', date: 'Sat Jul 18', countdown: 'in 3 days'},
-  {
-    id: 'schedules',
-    label: 'Disclosure schedules due',
-    date: 'Mon Jul 20',
-    countdown: 'in 5 days',
-    isUrgent: true,
-    note: 'At risk — client inputs outstanding',
+  rowHead: {
+    display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    marginBlockEnd: 'var(--spacing-1)',
   },
-  {id: 'signing', label: 'SPA signing target', date: 'Fri Jul 24', countdown: 'in 9 days'},
-  {id: 'charter', label: 'A&R Charter filing · Del. SoS', date: 'Thu Jul 30', countdown: 'in 15 days'},
-  {id: 'close', label: 'First close', date: 'Fri Jul 31', countdown: 'in 16 days'},
-];
-
-type WorkStatus = 'done' | 'in-progress' | 'at-risk' | 'pending';
-
-interface Workstream {
-  id: string;
-  title: string;
-  status: WorkStatus;
-  owners: string[];
-  meta: string;
-  docLink?: string;
-}
-
-const WORKSTREAMS: Workstream[] = [
-  {
-    id: 'term-sheet',
-    title: 'Term sheet',
-    status: 'done',
-    owners: ['Eleanor Marlow'],
-    meta: 'Signed with Meridian Growth Partners · Mon Jun 22',
+  entry: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-3)',
+    paddingBlock: 7,
+    fontSize: 14,
+    lineHeight: '20px',
   },
-  {
-    id: 'spa',
-    title: 'SPA drafting',
-    status: 'in-progress',
-    owners: ['Priya Khanna'],
-    meta: 'v3 circulated Mon Jul 13 · Meridian comments received Jul 14',
-    docLink: 'Series C Preferred Stock Purchase Agreement — v3',
-  },
-  {
-    id: 'schedules',
-    title: 'Disclosure schedules',
-    status: 'at-risk',
-    owners: ['Priya Khanna', 'Elena Voss'],
-    meta: 'Due Mon Jul 20 · 3 of 11 sections returned from the client data room',
-  },
-  {
-    id: 'closing',
-    title: 'Closing checklist',
-    status: 'pending',
-    owners: ['Eleanor Marlow', 'Priya Khanna'],
-    meta: 'Opens after signing · officer certificates, secretary certificate, cross-receipts',
-  },
-];
+  entryWhat: {color: 'var(--color-text-secondary)'},
 
-const WORK_STATUS_META: Record<
-  WorkStatus,
-  {label: string; tokenColor: 'green' | 'blue' | 'red' | 'gray'}
-> = {
-  done: {label: 'Done', tokenColor: 'green'},
-  'in-progress': {label: 'In progress', tokenColor: 'blue'},
-  'at-risk': {label: 'At risk', tokenColor: 'red'},
-  pending: {label: 'Pending', tokenColor: 'gray'},
-};
-type DocStatus = 'Draft' | 'With counterparty' | 'Out for signature' | 'Executed';
-
-const DOC_STATUS_COLOR: Record<DocStatus, 'gray' | 'blue' | 'orange' | 'green'> = {
-  Draft: 'gray',
-  'With counterparty': 'blue',
-  'Out for signature': 'orange',
-  Executed: 'green',
-};
-
-interface MatterDoc {
-  id: string;
-  name: string;
-  status: DocStatus;
-  turn: string; // counterparty-turn number, e.g. "v3"
-  versions: number; // saved versions in the doc store
-  updated: string;
-  owner: string;
-  summary: string;
-  cites: string[];
-  verification: Verification;
-}
-
-const DOCUMENTS: MatterDoc[] = [
-  {
-    id: 'spa',
-    name: 'Series C Preferred Stock Purchase Agreement',
-    status: 'With counterparty',
-    turn: 'v3',
-    versions: 12,
-    updated: 'Jul 14 · 4:41 PM',
-    owner: 'Priya Khanna',
-    summary:
-      'Meridian turn adds a pay-to-play conversion trigger at § 2.3(b) and tightens the indemnity basket to 0.75% of the round.',
-    cites: ['SPA v3 · § 2.3(b)', 'SPA v3 · p. 41'],
-    verification: {state: 'unverified', label: 'Not yet checked against source'},
+  // ---- form ----
+  form: {display: 'grid', gap: 'var(--spacing-4)', padding: 'var(--spacing-4)'},
+  formEnd: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 'var(--spacing-2)',
   },
-  {
-    id: 'schedules',
-    name: 'Disclosure Schedules',
-    status: 'Draft',
-    turn: 'v1',
-    versions: 4,
-    updated: 'Jul 14 · 11:18 AM',
-    owner: 'Priya Khanna',
-    summary:
-      'Request list drafted from SPA v3 Article III reps — 11 sections; 3 returned, IP and litigation sections outstanding.',
-    cites: ['SPA v3 · Art. III'],
-    verification: {state: 'unverified', label: 'Not yet checked against source'},
-  },
-  {
-    id: 'coi',
-    name: 'Amended & Restated Certificate of Incorporation',
-    status: 'Draft',
-    turn: 'v2',
-    versions: 6,
-    updated: 'Jul 13 · 5:02 PM',
-    owner: 'Priya Khanna',
-    summary:
-      'Adds Series C preferences: 1x non-participating liquidation preference and broad-based weighted-average anti-dilution.',
-    cites: ['A&R COI v2 · Art. IV(B)'],
-    verification: {state: 'verified', label: 'Verified · R. Vega · Jul 14'},
-  },
-  {
-    id: 'ira',
-    name: 'Investor Rights Agreement',
-    status: 'Draft',
-    turn: 'v2',
-    versions: 5,
-    updated: 'Jul 13 · 3:37 PM',
-    owner: 'Eleanor Marlow',
-    summary:
-      'Registration rights conformed to the Meridian form; information rights extend to holders of 25%+ of Series C.',
-    cites: ['IRA v2 · § 3.1'],
-    verification: {state: 'unverified', label: 'Not yet checked against source'},
-  },
-  {
-    id: 'board-consent',
-    name: 'Board Consent — Series C Approval',
-    status: 'Out for signature',
-    turn: 'v1',
-    versions: 2,
-    updated: 'Jul 12 · 9:20 AM',
-    owner: 'Eleanor Marlow',
-    summary:
-      'Approves the financing, the A&R Charter filing, and an option-pool increase to 12% of fully diluted capital.',
-    cites: ['Board consent v1 · p. 2'],
-    verification: {state: 'unverified', label: 'Not yet checked against source'},
-  },
-  {
-    id: 'term-sheet',
-    name: 'Term Sheet — Meridian Growth Partners',
-    status: 'Executed',
-    turn: 'v4',
-    versions: 9,
-    updated: 'Jun 22 · 6:11 PM',
-    owner: 'Eleanor Marlow',
-    summary:
-      '$85M at a $520M pre-money valuation; 1x preference, no participation; drag-along binds all preferred holders.',
-    cites: ['Term sheet · § 6'],
-    verification: {state: 'verified', label: 'Verified · R. Vega · Jun 23'},
-  },
-];
+});
 
-interface SignatureChip {
-  id: string;
-  label: string;
-  detail: string;
-}
+// ============= PIECES =============
 
-// Signature STATUS only — chips deep-link to the signature tracker; the
-// envelope wizard lives in `esignature-envelope-flow`, not here.
-const SIGNATURE_CHIPS: SignatureChip[] = [
-  {id: 'board', label: 'Board Consent — Series C Approval', detail: '3 of 5 signed'},
-  {id: 'ts', label: 'Term Sheet — Meridian Growth Partners', detail: 'Completed Jun 22'},
-];
-interface ActivityEvent {
-  id: string;
-  time: string;
-  kind: string;
-  isAi: boolean;
-  actor: string; // human actor (row author for human events; requesting lawyer for AI runs)
-  text: string;
-  cites: string[];
-  confidence?: 'High confidence' | 'Medium confidence' | 'Low confidence';
-  verification?: Verification;
-  flagNote?: string;
-  canVerify?: boolean;
-}
-
-// Cross-template continuity (§5.1): the retracted Renwick citation is the
-// research copilot's flagged specimen; the Skylark § 9.2 flag is the
-// contract review's top issue (9 · 4 · 1 counts match that surface); the
-// Meridian conflicts hit is the intake queue's cleared candidate.
-const ACTIVITY: ActivityEvent[] = [
-  {
-    id: 'research',
-    time: 'Jul 15 · 9:42 AM',
-    kind: 'Research query',
-    isAi: true,
-    actor: 'Priya Khanna',
-    text:
-      'Drafted a research memo for “Are drag-along provisions enforceable against non-signing junior preferred?” — 6 authorities cited.',
-    cites: ['Calder Point Capital v. Ostrand Sys., 214 A.3d 887 (Del. Ch. 2021)'],
-    confidence: 'Medium confidence',
-    verification: {state: 'flagged', label: 'Flagged · 1 citation retracted'},
-    flagNote:
-      'Quoted language not found in Renwick Data Grp. v. Talvace, Inc., 388 F. Supp. 3d 512 — Casewright retracted the citation from the draft memo.',
-  },
-  {
-    id: 'spa-review',
-    time: 'Jul 15 · 8:55 AM',
-    kind: 'Doc review',
-    isAi: true,
-    actor: 'Priya Khanna',
-    text:
-      'Triaged 9 Meridian comments on SPA v3 — 2 high materiality: the pay-to-play trigger and the indemnity basket.',
-    cites: ['SPA v3 · § 2.3(b)', 'SPA v3 · § 8.2'],
-    confidence: 'High confidence',
-    verification: {state: 'unverified', label: 'Not yet checked against source'},
-    canVerify: true,
-  },
-  {
-    id: 'skylark',
-    time: 'Jul 14 · 5:20 PM',
-    kind: 'Contract review · M-2431',
-    isAi: true,
-    actor: 'David Chen',
-    text:
-      'Skylark Cloud MSA v4 review run — 9 issues · 4 verified · 1 flagged. Top issue: § 9.2 liability cap below the firm-playbook floor.',
-    cites: ['Skylark MSA v4 · § 9.2 · Limitation of Liability'],
-    confidence: 'High confidence',
-    verification: {state: 'flagged', label: 'Flagged · below playbook floor'},
-  },
-  {
-    id: 'conflicts',
-    time: 'Jul 14 · 4:05 PM',
-    kind: 'Conflicts search',
-    isAi: true,
-    actor: 'Ruth Vega',
-    text:
-      'Conflicts search for “Meridian Growth Partners” — 1 candidate from a prior adverse matter surfaced for human clearance.',
-    cites: ['Intake C-0871 · match basis'],
-    confidence: 'High confidence',
-    verification: {state: 'verified', label: 'Cleared · R. Vega · Jul 14 · memo on file'},
-  },
-  {
-    id: 'circulated',
-    time: 'Jul 13 · 6:30 PM',
-    kind: 'Document sent',
-    isAi: false,
-    actor: 'Priya Khanna',
-    text: 'Circulated SPA v3 to Meridian Growth Partners and the Kestrel deal team.',
-    cites: [],
-  },
-  {
-    id: 'request-list',
-    time: 'Jul 13 · 11:02 AM',
-    kind: 'Drafting',
-    isAi: true,
-    actor: 'Priya Khanna',
-    text:
-      'Generated the disclosure-schedules request list from SPA v3 Article III representations — 11 sections.',
-    cites: ['SPA v3 · Art. III'],
-    confidence: 'High confidence',
-    verification: {state: 'unverified', label: 'Not yet checked against source'},
-    canVerify: true,
-  },
-];
-
-interface Person {
-  name: string;
-  role: string;
-  detail: string;
-}
-
-const FIRM_TEAM: Person[] = [
-  {name: 'Eleanor Marlow', role: 'Partner', detail: 'Responsible partner'},
-  {name: 'Priya Khanna', role: 'Senior associate', detail: 'Day-to-day'},
-  {name: 'Ruth Vega', role: 'Knowledge lawyer', detail: 'Citations · conflicts'},
-];
-
-// Company omitted — these render under the "Client contacts" header and the
-// 320 panel truncates longer role lines.
-const CLIENT_TEAM: Person[] = [
-  {name: 'Elena Voss', role: 'Finance lead', detail: 'Primary client contact'},
-  {name: 'Tom Okonkwo', role: 'IT admin', detail: 'Data-room access'},
-];
-
-interface HoursRow {
-  name: string;
-  hours: number;
-  color: string;
-}
-
-// Jul 1 – Jul 14 recorded time; 61.8 + 24.2 + 11.6 = 97.6 h. Budget meter:
-// $210,800 of $340,000 fee estimate = 62%.
-const HOURS: HoursRow[] = [
-  {name: 'Priya Khanna', hours: 61.8, color: BAR_BLUE},
-  {name: 'Eleanor Marlow', hours: 24.2, color: BAR_PURPLE},
-  {name: 'Ruth Vega', hours: 11.6, color: BAR_TEAL},
-];
-const HOURS_MAX = 61.8;
-const HOURS_TOTAL = '97.6';
-const BUDGET_PCT = 62;
-const BUDGET_LINE = '$210,800 of $340,000 fee estimate';
-// ---------------------------------------------------------------------------
-// SHARED TRUST-PATTERN PRIMITIVES — one visual vocabulary across the suite:
-// sparkle disclosure, citation chips, and the verified/unverified/flagged
-// traffic states (§5.2). AI output never self-verifies; verification labels
-// always carry a human actor + date.
-// ---------------------------------------------------------------------------
-
-function AiMark() {
+function Mark() {
   return (
-    <span style={styles.aiMark} aria-hidden>
-      <Icon icon={SparklesIcon} size="sm" color="inherit" />
-    </span>
-  );
-}
-
-/** The suite-wide AI disclosure line — small, consistent, never buried. */
-function DisclosureLine() {
-  return (
-    <span style={{...styles.disclosureRow, ...styles.noShrink}}>
-      <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-      <Text type="supporting" size="xsm" color="inherit">
-        AI-generated · verify before relying
-      </Text>
-    </span>
-  );
-}
-
-const VERIFY_TOKEN: Record<
-  VerificationState,
-  {color: 'green' | 'yellow' | 'red'; icon: typeof CheckIcon}
-> = {
-  verified: {color: 'green', icon: CheckIcon},
-  unverified: {color: 'yellow', icon: CircleDashedIcon},
-  flagged: {color: 'red', icon: FlagIcon},
-};
-
-function VerificationChip({verification}: {verification: Verification}) {
-  const meta = VERIFY_TOKEN[verification.state];
-  return (
-    <span style={styles.noShrink}>
-      <Token
-        size="sm"
-        color={meta.color}
-        icon={<Icon icon={meta.icon} size="xsm" color="inherit" />}
-        label={verification.label}
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="9" fill="var(--color-accent)" />
+      <path
+        d="M20.6 10.4A7.3 7.3 0 1 0 20.6 19.6"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2.6"
+        strokeLinecap="round"
       />
-    </span>
+      <circle cx="15.2" cy="15" r="2" fill="var(--color-on-accent)" />
+    </svg>
   );
 }
 
-/** Compact source-citation chip — every AI assertion carries at least one. */
-function CitationChip({label}: {label: string}) {
-  return (
-    <span style={styles.noShrink}>
-      <Token
-        size="sm"
-        color="gray"
-        icon={<Icon icon={FileTextIcon} size="xsm" color="inherit" />}
-        label={label}
-      />
-    </span>
-  );
+/** Left edge of a July date on the calendar, as a percentage. */
+const dayAt = (date: number) => ((date - FIRST) / SPAN) * 100;
+
+/** Share of the steps already behind the documents in one stream. */
+function progressOf(stream: StreamId, docs: Doc[]): number {
+  const own = docs.filter(doc => doc.stream === stream);
+  if (own.length === 0) return 0;
+  return own.reduce((sum, doc) => sum + doc.at / (doc.steps.length - 1), 0) / own.length;
 }
 
-// ---------------------------------------------------------------------------
-// HEADER — privilege strip, matter identity row, key-dates strip
-// ---------------------------------------------------------------------------
-
-function PrivilegeStrip() {
-  return (
-    <div style={styles.privilegeStrip}>
-      <Icon icon={LockIcon} size="xsm" color="secondary" />
-      <Text type="supporting" size="xsm" color="secondary">
-        Attorney-Client Privileged · Attorney Work Product — do not forward
-      </Text>
-      <span style={{flex: 1}} aria-hidden />
-      <Text type="supporting" size="xsm" color="secondary">
-        Access limited to the M-2417 matter team
-      </Text>
-    </div>
-  );
+interface CalendarProps {
+  docs: Doc[];
+  selected: StreamId | null;
+  onSelect: (id: StreamId | null) => void;
 }
-function MatterHeader() {
+
+function Calendar({docs, selected, onSelect}: CalendarProps) {
   return (
-    <div style={styles.headerBlock}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <span style={styles.matterGlyph} aria-hidden>
-          <Icon icon={ScaleIcon} size="md" color="inherit" />
-        </span>
-        <StackItem size="fill">
-          <VStack gap={1}>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Text type="supporting" size="sm" color="secondary" style={styles.matterNumber}>
-                M-2417
-              </Text>
-              <Heading level={1}>Kestrel Labs — Series C Financing</Heading>
-            </HStack>
-            <div style={styles.chipRow}>
-              <Token
-                size="sm"
-                color="default"
-                icon={<Icon icon={Building2Icon} size="xsm" color="inherit" />}
-                label="Kestrel Labs"
+    <div {...stylex.props(s.calendar)}>
+      <div {...stylex.props(s.gridRow)}>
+        <div aria-hidden="true" {...stylex.props(s.dates)}>
+          <span
+            {...stylex.props(s.date, s.dateToday)}
+            style={{insetInlineStart: `${dayAt(TODAY + 0.5)}%`, transform: 'translateX(-50%)'}}>
+            Today
+          </span>
+          {[20, 27].map(date => (
+            <span
+              key={date}
+              {...stylex.props(s.date)}
+              style={{insetInlineStart: `${dayAt(date)}%`}}>
+              Jul {date}
+            </span>
+          ))}
+          <span {...stylex.props(s.date)} style={{insetInlineEnd: 0}}>
+            Jul 31
+          </span>
+        </div>
+      </div>
+      {STREAMS.map(stream => {
+        const progress = progressOf(stream.id, docs);
+        const isDone = progress === 1;
+        const isAtRisk = stream.risk !== undefined && progress < 0.5;
+        const isOn = selected === stream.id;
+        // The goal sits after the bar, or before it when the bar ends the month.
+        const goesBefore = stream.due > 25;
+        return (
+          <button
+            key={stream.id}
+            type="button"
+            aria-pressed={isOn}
+            aria-label={`${stream.name}, due ${weekday(stream.due)}, ${Math.round(progress * 100)}% done${isAtRisk ? ', at risk' : ''}. Show its documents`}
+            onClick={() => onSelect(isOn ? null : stream.id)}
+            {...stylex.props(
+              s.gridRow,
+              s.stream,
+              isOn && s.streamOn,
+              selected !== null && !isOn && s.streamFaded,
+            )}>
+            <span {...stylex.props(s.streamName)}>
+              <Avatar name={PEOPLE[stream.owner].name} size={24} />
+              {stream.name}
+            </span>
+            <span {...stylex.props(s.track)}>
+              {WEEKENDS.map(date => (
+                <span
+                  key={date}
+                  {...stylex.props(s.weekend)}
+                  style={{insetInlineStart: `${dayAt(date)}%`, width: `${(2 / SPAN) * 100}%`}}
+                />
+              ))}
+              <span
+                {...stylex.props(s.today)}
+                style={{insetInlineStart: `${dayAt(TODAY + 0.5)}%`}}
               />
-              <span style={styles.partnerChip}>
-                <Avatar name="Eleanor Marlow" size="xsm" />
-                <Text type="supporting" size="xsm" color="secondary">
-                  Eleanor Marlow · Responsible partner
-                </Text>
-              </span>
-              <span style={styles.noShrink}>
-                <StatusDot variant="success" label="Matter status: active" />
-              </span>
-              <Text type="supporting" size="xsm" color="secondary">
-                Active
-              </Text>
-              <Token
-                size="sm"
-                color="purple"
-                icon={<Icon icon={LockIcon} size="xsm" color="inherit" />}
-                label="Confidentiality · Tier 2 — deal team only"
-              />
-            </div>
-          </VStack>
-        </StackItem>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Button
-            label="Ask Casewright"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={SparklesIcon} size="sm" />}
-          />
-          <Button
-            label="Open matter files"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={ArrowUpRightIcon} size="sm" />}
-          />
-        </HStack>
-      </HStack>
-    </div>
-  );
-}
-
-function KeyDatesStrip() {
-  return (
-    <div style={styles.datesStrip} role="list" aria-label="Key dates">
-      {KEY_DATES.map(d => (
-        <div
-          key={d.id}
-          role="listitem"
-          style={d.isUrgent ? {...styles.dateChip, ...styles.dateChipUrgent} : styles.dateChip}>
-          <span style={styles.dateChipLabel}>
-            <Icon
-              icon={d.id === 'board' ? LandmarkIcon : d.id === 'signing' ? PenLineIcon : CalendarClockIcon}
-              size="xsm"
-              color={d.isUrgent ? 'inherit' : 'secondary'}
-              style={d.isUrgent ? styles.urgentText : undefined}
-            />
-            <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-              {d.label}
-            </Text>
-          </span>
-          <span style={styles.dateValueRow}>
-            <Text type="label" size="sm" hasTabularNumbers>
-              {d.date}
-            </Text>
-            <Text
-              type="supporting"
-              size="xsm"
-              color={d.isUrgent ? 'inherit' : 'secondary'}
-              style={d.isUrgent ? styles.urgentText : undefined}
-              hasTabularNumbers>
-              {d.countdown}
-            </Text>
-          </span>
-          {d.note != null ? (
-            <span style={{...styles.dateChipLabel, ...styles.urgentText}}>
-              <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-              <Text type="supporting" size="xsm" color="inherit" maxLines={1}>
-                {d.note}
-              </Text>
-            </span>
-          ) : null}
-        </div>
-      ))}
-    </div>
-  );
-}
-// ---------------------------------------------------------------------------
-// WORKSTREAMS — checklist rows with owner avatars; 1 of 4 complete
-// ---------------------------------------------------------------------------
-
-const WORK_GLYPH: Record<WorkStatus, {icon: typeof CheckIcon; style: CSSProperties}> = {
-  done: {icon: CircleCheckBigIcon, style: styles.workDone},
-  'in-progress': {icon: CircleDashedIcon, style: styles.workActive},
-  'at-risk': {icon: TriangleAlertIcon, style: styles.workRisk},
-  pending: {icon: CircleDashedIcon, style: styles.workPending},
-};
-
-function WorkstreamRow({stream}: {stream: Workstream}) {
-  const glyph = WORK_GLYPH[stream.status];
-  const meta = WORK_STATUS_META[stream.status];
-  return (
-    <div style={styles.workRow}>
-      <span style={{...styles.workGlyph, ...glyph.style}} aria-hidden>
-        <Icon icon={glyph.icon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill">
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Text type="label" size="sm">
-              {stream.title}
-            </Text>
-            <span style={styles.noShrink}>
-              <Token size="sm" color={meta.tokenColor} label={meta.label} />
-            </span>
-          </HStack>
-          <Text type="supporting" size="xsm" color="secondary">
-            {stream.meta}
-          </Text>
-          {stream.docLink != null ? (
-            <span style={styles.docName}>
-              <Icon icon={FileTextIcon} size="xsm" color="secondary" />
-              <Link onClick={() => {}} size="xsm">
-                {stream.docLink}
-              </Link>
-            </span>
-          ) : null}
-        </VStack>
-      </StackItem>
-      <Tooltip content={stream.owners.join(' · ')}>
-        <span style={styles.noShrink}>
-          <AvatarGroup size="md" aria-label={`Owners: ${stream.owners.join(', ')}`}>
-            {stream.owners.map(name => (
-              <Avatar key={name} name={name} />
-            ))}
-          </AvatarGroup>
-        </span>
-      </Tooltip>
-    </div>
-  );
-}
-
-function WorkstreamsSection() {
-  return (
-    <section style={styles.section} aria-label="Workstreams">
-      <div style={styles.sectionHeader}>
-        <Heading level={2}>Workstreams</Heading>
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          1 of 4 complete · signing target Fri Jul 24
-        </Text>
-      </div>
-      <VStack gap={1}>
-        {WORKSTREAMS.map((stream, i) => (
-          <VStack key={stream.id} gap={1}>
-            {i > 0 ? <Divider /> : null}
-            <WorkstreamRow stream={stream} />
-          </VStack>
-        ))}
-      </VStack>
-    </section>
-  );
-}
-// ---------------------------------------------------------------------------
-// DOCUMENTS — six recent matter documents; AI-summary chips expand an
-// AI-washed strip with the summary, citation chips, verification state,
-// and the disclosure line. Signature chips LINK OUT to the tracker.
-// ---------------------------------------------------------------------------
-
-function DocSummaryStrip({doc, isCompact}: {doc: MatterDoc; isCompact: boolean}) {
-  return (
-    <div style={isCompact ? styles.docSummaryCompact : styles.docSummary}>
-      <AiMark />
-      <VStack gap={1}>
-        <Text type="supporting" size="sm">
-          {doc.summary}
-        </Text>
-        <div style={styles.citeRow}>
-          {doc.cites.map(cite => (
-            <CitationChip key={cite} label={cite} />
-          ))}
-          <VerificationChip verification={doc.verification} />
-          <DisclosureLine />
-        </div>
-      </VStack>
-    </div>
-  );
-}
-
-interface DocumentsSectionProps {
-  isCompact: boolean;
-  openId: string | null;
-  onToggle: (id: string) => void;
-}
-
-function DocumentsSection({isCompact, openId, onToggle}: DocumentsSectionProps) {
-  return (
-    <section style={styles.section} aria-label="Documents">
-      <div style={styles.sectionHeader}>
-        <Heading level={2}>Documents</Heading>
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          6 recent · 38 saved versions across the docket
-        </Text>
-      </div>
-      {isCompact ? (
-        <VStack gap={0}>
-          {DOCUMENTS.map((doc, i) => (
-            <VStack key={doc.id} gap={0}>
-              {i > 0 ? <Divider /> : null}
-              <div style={styles.docCompactRow}>
-                <span style={styles.docName}>
-                  <Icon icon={FileTextIcon} size="xsm" color="secondary" />
-                  <Text type="label" size="sm" maxLines={1}>
-                    {doc.name}
-                  </Text>
-                </span>
-                <div style={styles.chipRow}>
-                  <Token size="sm" color={DOC_STATUS_COLOR[doc.status]} label={doc.status} />
-                  <Token
-                    size="sm"
-                    color="purple"
-                    icon={<Icon icon={SparklesIcon} size="xsm" color="inherit" />}
-                    label="AI summary"
-                    onClick={() => onToggle(doc.id)}
-                  />
-                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                    {doc.turn} · {doc.versions} versions · {doc.updated} · {doc.owner}
-                  </Text>
-                </div>
-                {openId === doc.id ? <DocSummaryStrip doc={doc} isCompact /> : null}
-              </div>
-            </VStack>
-          ))}
-        </VStack>
-      ) : (
-        <div style={styles.docsGrid}>
-          <div style={styles.docsHeaderCell}>
-            <Text type="supporting" size="xsm" color="secondary">Document</Text>
-          </div>
-          <div style={styles.docsHeaderCell}>
-            <Text type="supporting" size="xsm" color="secondary">Status</Text>
-          </div>
-          <div style={styles.docsHeaderCell}>
-            <Text type="supporting" size="xsm" color="secondary">Casewright</Text>
-          </div>
-          <div style={{...styles.docsHeaderCell, textAlign: 'end'}}>
-            <Text type="supporting" size="xsm" color="secondary">Versions</Text>
-          </div>
-          <div style={{...styles.docsHeaderCell, textAlign: 'end'}}>
-            <Text type="supporting" size="xsm" color="secondary">Updated</Text>
-          </div>
-          {DOCUMENTS.map(doc => (
-            <DocGridRow
-              key={doc.id}
-              doc={doc}
-              isOpen={openId === doc.id}
-              onToggle={() => onToggle(doc.id)}
-            />
-          ))}
-        </div>
-      )}
-      <div style={{...styles.sigStrip, marginTop: 'var(--spacing-3)'}}>
-        <Icon icon={PenLineIcon} size="xsm" color="secondary" />
-        <Text type="supporting" size="xsm" color="secondary">
-          Signatures
-        </Text>
-        {SIGNATURE_CHIPS.map(chip => (
-          <span key={chip.id} style={styles.noShrink}>
-            <Token
-              size="sm"
-              color={chip.detail.startsWith('Completed') ? 'green' : 'orange'}
-              icon={<Icon icon={ArrowUpRightIcon} size="xsm" color="inherit" />}
-              label={`${chip.label} · ${chip.detail}`}
-              onClick={() => {}}
-            />
-          </span>
-        ))}
-        <Text type="supporting" size="xsm" color="secondary">
-          Opens the signature tracker
-        </Text>
-      </div>
-    </section>
-  );
-}
-interface DocGridRowProps {
-  doc: MatterDoc;
-  isOpen: boolean;
-  onToggle: () => void;
-}
-
-function DocGridRow({doc, isOpen, onToggle}: DocGridRowProps) {
-  return (
-    <>
-      <div style={styles.docRowRule}>
-        <Divider />
-      </div>
-      <div style={{...styles.docCell, ...styles.docName}}>
-        <Icon icon={FileTextIcon} size="xsm" color="secondary" />
-        <Text type="label" size="sm" maxLines={1}>
-          {doc.name}
-        </Text>
-      </div>
-      <div style={styles.docCell}>
-        <Token size="sm" color={DOC_STATUS_COLOR[doc.status]} label={doc.status} />
-      </div>
-      <div style={styles.docCell}>
-        <Token
-          size="sm"
-          color="purple"
-          icon={<Icon icon={SparklesIcon} size="xsm" color="inherit" />}
-          label={isOpen ? 'Hide summary' : 'AI summary'}
-          onClick={onToggle}
-        />
-      </div>
-      <div style={styles.docCellNum}>
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          {doc.turn} · {doc.versions}
-        </Text>
-      </div>
-      <div style={styles.docCellNum}>
-        <Tooltip content={`Last edited by ${doc.owner}`}>
-          <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-            {doc.updated}
-          </Text>
-        </Tooltip>
-      </div>
-      {isOpen ? <DocSummaryStrip doc={doc} isCompact={false} /> : null}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ACTIVITY — the Casewright digest: research queries, doc reviews, the
-// cross-matter Skylark flag, and the Meridian conflicts clearance. Human
-// verification is an explicit action (actor + fixed date); AI rows always
-// carry the disclosure line and at least one citation chip.
-// ---------------------------------------------------------------------------
-
-const ACTIVITY_GLYPH: Record<string, typeof SearchIcon> = {
-  research: SearchIcon,
-  'spa-review': FileTextIcon,
-  skylark: ScaleIcon,
-  conflicts: ShieldCheckIcon,
-  'request-list': FileTextIcon,
-};
-
-interface ActivityRowProps {
-  event: ActivityEvent;
-  isVerifiedByUser: boolean;
-  onVerify: (id: string) => void;
-}
-
-function ActivityRow({event, isVerifiedByUser, onVerify}: ActivityRowProps) {
-  const verification: Verification | undefined = isVerifiedByUser
-    ? {state: 'verified', label: 'Verified · P. Khanna · Jul 15'}
-    : event.verification;
-  const GlyphIcon = ACTIVITY_GLYPH[event.id] ?? SparklesIcon;
-  return (
-    <div style={styles.activityRow}>
-      {event.isAi ? (
-        <span style={styles.aiMark} aria-hidden>
-          <Icon icon={GlyphIcon} size="sm" color="inherit" />
-        </span>
-      ) : (
-        <Avatar name={event.actor} size="sm" />
-      )}
-      <div style={styles.activityBody}>
-        <div style={styles.activityMeta}>
-          <Text type="supporting" size="xsm" color="secondary" style={styles.activityTime}>
-            {event.time}
-          </Text>
-          <span style={styles.noShrink}>
-            <Token size="sm" color="gray" label={event.kind} />
-          </span>
-          <Text type="supporting" size="xsm" color="secondary">
-            {event.isAi ? `Casewright · run for ${event.actor}` : event.actor}
-          </Text>
-          {event.confidence != null ? (
-            <Text type="supporting" size="xsm" color="secondary">
-              {event.confidence}
-            </Text>
-          ) : null}
-        </div>
-        <Text type="body" size="sm">
-          {event.text}
-        </Text>
-        {event.flagNote != null ? (
-          <div style={styles.flagNote}>
-            <Icon icon={FlagIcon} size="xsm" color="inherit" style={styles.urgentText} />
-            <Text type="supporting" size="xsm">
-              {event.flagNote}
-            </Text>
-          </div>
-        ) : null}
-        {event.isAi ? (
-          <div style={styles.citeRow}>
-            {event.cites.map(cite => (
-              <CitationChip key={cite} label={cite} />
-            ))}
-            {verification != null ? <VerificationChip verification={verification} /> : null}
-            {event.canVerify && !isVerifiedByUser ? (
-              // Clickable Token, not a Button — matches the chip scale of the
-              // row (a ghost sm Button reads as bare oversized text here).
-              <span style={styles.noShrink}>
-                <Token
-                  size="sm"
-                  color="default"
-                  icon={<Icon icon={CheckIcon} size="xsm" color="inherit" />}
-                  label="Mark verified"
-                  onClick={() => onVerify(event.id)}
+              <span
+                {...stylex.props(s.bar, isAtRisk && s.barRisk)}
+                style={{
+                  insetInlineStart: `${dayAt(stream.from)}%`,
+                  width: `${((stream.due - stream.from + 1) / SPAN) * 100}%`,
+                }}>
+                <span
+                  {...stylex.props(s.fill, isAtRisk && s.fillRisk)}
+                  style={{width: `${progress * 100}%`}}
                 />
               </span>
-            ) : null}
-            <DisclosureLine />
+              <span
+                {...stylex.props(s.goal)}
+                style={
+                  goesBefore
+                    ? {insetInlineEnd: `${100 - dayAt(stream.from)}%`}
+                    : {insetInlineStart: `${dayAt(stream.due + 1)}%`}
+                }>
+                {stream.goal}
+              </span>
+            </span>
+            <span {...stylex.props(s.left, isAtRisk && s.risk)}>
+              {isDone ? (
+                <span {...stylex.props(s.done)}>
+                  <Icon icon={CheckIcon} size="sm" label="Done" />
+                </span>
+              ) : (
+                daysLeft(stream.due)
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Holder({holder}: {holder: string}) {
+  return (
+    <span {...stylex.props(s.holder)}>
+      {isPerson(holder) ? (
+        <Avatar name={PEOPLE[holder].name} size={24} />
+      ) : (
+        <span aria-hidden="true" {...stylex.props(s.outsideMark)}>
+          {holder[0]}
+        </span>
+      )}
+      <span {...stylex.props(s.holderText)}>{holderName(holder)}</span>
+    </span>
+  );
+}
+
+interface DocRowProps {
+  doc: Doc;
+  isOpen: boolean;
+  isPhone: boolean;
+  onToggle: () => void;
+  onMove: (by: 1 | -1) => void;
+}
+
+function DocRow({doc, isOpen, isPhone, onToggle, onMove}: DocRowProps) {
+  const step = doc.steps[doc.at];
+  const action = step.action && (
+    <Button
+      label={`${step.action}: ${doc.name}`}
+      size="sm"
+      variant={step.court === 'us' ? 'secondary' : 'ghost'}
+      onClick={() => onMove(1)}>
+      {step.action}
+    </Button>
+  );
+  return (
+    <li {...stylex.props(s.doc)}>
+      <div {...stylex.props(s.docRow)}>
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          onClick={onToggle}
+          {...stylex.props(s.docOpen)}>
+          <span {...stylex.props(s.chevron, isOpen && s.chevronOpen)}>
+            <Icon icon={ChevronDownIcon} size="sm" />
+          </span>
+          <span style={{minWidth: 0}}>
+            <span {...stylex.props(s.docName)}>{doc.name}</span>
+            <span {...stylex.props(s.docNote)}>
+              {isPhone
+                ? `${holderName(step.holder)}: ${step.note[0].toLowerCase()}${step.note.slice(1)}`
+                : step.note}
+            </span>
+          </span>
+        </button>
+        <Holder holder={step.holder} />
+        {!isPhone && <span {...stylex.props(s.docAct)}>{action}</span>}
+      </div>
+      {isOpen && (
+        <div {...stylex.props(s.docBody)}>
+          <p {...stylex.props(s.docText)}>{doc.latest}</p>
+          <div {...stylex.props(s.path)}>
+            {doc.steps.map((item, index) => (
+              <span key={index} {...stylex.props(s.pathStep, index === doc.at && s.pathNow)}>
+                {index > 0 && (
+                  <span
+                    aria-hidden="true"
+                    {...stylex.props(s.pathLine)}
+                    style={{marginInline: 2}}
+                  />
+                )}
+                <span
+                  aria-hidden="true"
+                  {...stylex.props(s.pathDot, index <= doc.at && s.pathPast)}
+                />
+                {item.court === 'done' ? item.note : item.court === 'us' ? 'Us' : item.holder}
+                {index < doc.steps.length - 1 && <span style={{width: 4}} />}
+              </span>
+            ))}
           </div>
-        ) : null}
+          <div {...stylex.props(s.docTools)}>
+            {isPhone && action}
+            {doc.at > 0 && (
+              <Button
+                label="Move back a step"
+                size="sm"
+                variant="ghost"
+                onClick={() => onMove(-1)}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function FeeChart({spent, forecast}: {spent: number; forecast: number}) {
+  const top = Math.max(ESTIMATE, forecast) * 1.08;
+  const x = (day: number) => (day / (DAYS_TOTAL - 1)) * 100;
+  const y = (value: number) => 100 - (value / top) * 100;
+  const today = 30 + TODAY - 1;
+  const points = [...PAST, {day: today, total: spent}];
+  const line = points
+    .map(
+      (point, index) =>
+        `${index === 0 ? 'M' : 'L'}${x(point.day).toFixed(2)} ${y(point.total).toFixed(2)}`,
+    )
+    .join('');
+  const isOver = forecast > ESTIMATE;
+  return (
+    <div {...stylex.props(s.chart)}>
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={`Fees reached ${money(spent)} by July 15 and are heading for ${roundMoney(forecast)} by July 31, against an estimate of ${money(ESTIMATE)}`}
+        {...stylex.props(s.chartSvg)}>
+        <path d={`M0 ${y(ESTIMATE)}H100`} {...stylex.props(s.limit)} />
+        <path d="M0 100H100" {...stylex.props(s.floor)} />
+        <path d={`${line}V100H0Z`} {...stylex.props(s.area)} />
+        <path d={line} {...stylex.props(s.spend)} />
+        <path d={`M${x(today)} ${y(spent)}L100 ${y(forecast)}`} {...stylex.props(s.forecast)} />
+      </svg>
+      <span
+        aria-hidden="true"
+        {...stylex.props(s.chartDot)}
+        style={{insetInlineStart: `${x(today)}%`, insetBlockStart: `${(y(spent) / 100) * 148}px`}}
+      />
+      <span
+        {...stylex.props(s.chartLabel, isOver && s.risk)}
+        style={{insetBlockStart: `${(y(ESTIMATE) / 100) * 148 + 4}px`}}>
+        Estimate {money(ESTIMATE)}
+      </span>
+      <div aria-hidden="true" {...stylex.props(s.chartAxis)}>
+        <span>Jun 1</span>
+        <span>Jul 1</span>
+        <span>Jul 31</span>
       </div>
     </div>
   );
 }
-interface ActivitySectionProps {
-  verifiedIds: ReadonlySet<string>;
-  onVerify: (id: string) => void;
-}
 
-function ActivitySection({verifiedIds, onVerify}: ActivitySectionProps) {
-  // Counts derive from the same rows they summarize (fixture-realism rule:
-  // numbers that repeat must agree) and track Mark-verified clicks.
-  const aiRuns = ACTIVITY.filter(event => event.isAi);
-  const flaggedCount = aiRuns.filter(
-    event => event.verification?.state === 'flagged',
-  ).length;
-  const verifiedCount = aiRuns.filter(
-    event => event.verification?.state === 'verified' || verifiedIds.has(event.id),
-  ).length;
-  const pendingCount = aiRuns.length - flaggedCount - verifiedCount;
+function Fees({spent, forecast}: {spent: number; forecast: number}) {
+  const isOver = forecast > ESTIMATE;
   return (
-    <section style={styles.section} aria-label="Casewright activity">
-      <div style={styles.sectionHeader}>
-        <Heading level={2}>Activity</Heading>
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          {aiRuns.length} Casewright runs · {verifiedCount} verified ·{' '}
-          {flaggedCount} flagged · {pendingCount} awaiting verification · Jul 13 – Jul 15
-        </Text>
-      </div>
-      <VStack gap={0}>
-        {ACTIVITY.map((event, i) => (
-          <VStack key={event.id} gap={0}>
-            {i > 0 ? <Divider /> : null}
-            <ActivityRow
-              event={event}
-              isVerifiedByUser={verifiedIds.has(event.id)}
-              onVerify={onVerify}
-            />
-          </VStack>
-        ))}
-      </VStack>
+    <section aria-label="Fees">
+      <h2 {...stylex.props(s.h3)}>Fees so far</h2>
+      <p {...stylex.props(s.total)}>{money(spent)}</p>
+      <p {...stylex.props(s.small, isOver && s.risk)}>
+        {isOver
+          ? `Heading ${roundMoney(forecast - ESTIMATE)} over the estimate`
+          : `Heading for ${roundMoney(forecast)} by closing`}
+      </p>
+      <FeeChart spent={spent} forecast={forecast} />
     </section>
   );
 }
 
-// ---------------------------------------------------------------------------
-// END PANEL — matter team, then the time & billing snapshot
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-function PersonRow({person}: {person: Person}) {
-  return (
-    <div style={styles.personRow}>
-      <Avatar name={person.name} size="md" />
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="label" size="sm" maxLines={1}>
-            {person.name}
-          </Text>
-          <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-            {person.role} · {person.detail}
-          </Text>
-        </VStack>
-      </StackItem>
+export default function MatterWorkspace() {
+  const isWide = useMediaQuery('(min-width: 1140px)', true);
+  const isPhone = useMediaQuery('(max-width: 680px)');
+  const [docs, setDocs] = useState(DOCS);
+  const [openDoc, setOpenDoc] = useState<string | null>('spa');
+  const [stream, setStream] = useState<StreamId | null>(null);
+  const [entries, setEntries] = useState(ENTRIES);
+  const [extra, setExtra] = useState<Record<PersonId, number>>({
+    marlow: 0,
+    voss: 0,
+    khanna: 0,
+    chen: 0,
+    vega: 0,
+  });
+  const [isLogging, setIsLogging] = useState(false);
+  const [person, setPerson] = useState<PersonId>('chen');
+  const [hours, setHours] = useState('');
+  const [work, setWork] = useState<StreamId>('schedules');
+  const [wasSent, setWasSent] = useState(false);
+
+  const hoursOf = (id: PersonId) => PEOPLE[id].hours + extra[id];
+  const totalHours = PERSON_IDS.reduce((sum, id) => sum + hoursOf(id), 0);
+  const julyFees = PERSON_IDS.reduce((sum, id) => sum + hoursOf(id) * PEOPLE[id].rate, 0);
+  const spent = JUNE_FEES + julyFees;
+  // The rest of the month runs at July’s daily pace so far.
+  const forecast = spent + (julyFees / TODAY) * (LAST - TODAY);
+  const mostHours = Math.max(...PERSON_IDS.map(hoursOf));
+
+  const shown = stream === null ? docs : docs.filter(doc => doc.stream === stream);
+  const atRisk = STREAMS.find(item => item.risk !== undefined && progressOf(item.id, docs) < 0.5);
+
+  const move = (id: string, by: 1 | -1) =>
+    setDocs(list =>
+      list.map(doc =>
+        doc.id === id
+          ? {...doc, at: Math.min(Math.max(doc.at + by, 0), doc.steps.length - 1)}
+          : doc,
+      ),
+    );
+
+  const amount = Number(hours);
+  const isAmountOk = hours.trim() !== '' && Number.isFinite(amount) && amount > 0 && amount <= 24;
+  const log = () => {
+    setWasSent(true);
+    if (!isAmountOk) return;
+    setExtra(map => ({...map, [person]: map[person] + amount}));
+    setEntries(list =>
+      [{id: list.length + 1, person, hours: amount, stream: work}, ...list].slice(0, 4),
+    );
+    setIsLogging(false);
+    setHours('');
+    setWasSent(false);
+  };
+
+  const panel = (
+    <div {...stylex.props(s.panel, !isWide && s.panelInline)}>
+      <Fees spent={spent} forecast={forecast} />
+      <section aria-label="Hours in July">
+        <div {...stylex.props(s.rowHead)}>
+          <h2 {...stylex.props(s.h3)}>Hours in July</h2>
+          <span {...stylex.props(s.small)}>{totalHours} total</span>
+        </div>
+        <ul {...stylex.props(s.plain)}>
+          {PERSON_IDS.map(id => (
+            <li key={id} {...stylex.props(s.person)}>
+              <Avatar name={PEOPLE[id].name} size={32} />
+              <span style={{minWidth: 0}}>
+                <span {...stylex.props(s.personName)}>{PEOPLE[id].name}</span>
+                <span {...stylex.props(s.sub)}>{PEOPLE[id].role}</span>
+              </span>
+              <span {...stylex.props(s.personHours)}>{hoursOf(id)}</span>
+              <span aria-hidden="true" {...stylex.props(s.hoursBar)}>
+                <span
+                  {...stylex.props(s.hoursFill)}
+                  style={{width: `${(hoursOf(id) / mostHours) * 100}%`}}
+                />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section aria-label="Logged today">
+        <h2 {...stylex.props(s.h3)}>Logged today</h2>
+        <ul {...stylex.props(s.plain)}>
+          {entries.map(entry => (
+            <li key={entry.id} {...stylex.props(s.entry)}>
+              <span>
+                {PEOPLE[entry.person].name}
+                <span {...stylex.props(s.entryWhat)}>
+                  , {streamOf(entry.stream).name.toLowerCase()}
+                </span>
+              </span>
+              <span {...stylex.props(s.personHours)}>{entry.hours}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
-}
-
-function TeamPanel() {
-  return (
-    <div style={styles.panelSection}>
-      <Heading level={3}>Matter team</Heading>
-      <Text type="supporting" size="xsm" color="secondary">
-        Marlow &amp; Voss LLP
-      </Text>
-      {FIRM_TEAM.map(person => (
-        <PersonRow key={person.name} person={person} />
-      ))}
-      <Divider />
-      <Text type="supporting" size="xsm" color="secondary">
-        Client contacts
-      </Text>
-      {CLIENT_TEAM.map(person => (
-        <PersonRow key={person.name} person={person} />
-      ))}
-    </div>
-  );
-}
-
-function BillingPanel() {
-  return (
-    <div style={styles.panelSection}>
-      <Heading level={3}>Time &amp; billing</Heading>
-      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-        Jul 1 – Jul 14 · {HOURS_TOTAL} h recorded
-      </Text>
-      <VStack gap={2}>
-        {HOURS.map(row => (
-          <VStack key={row.name} gap={1}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-                  {row.name}
-                </Text>
-              </StackItem>
-              <Text
-                type="supporting"
-                size="xsm"
-                color="secondary"
-                hasTabularNumbers
-                style={styles.hoursValue}>
-                {row.hours.toFixed(1)} h
-              </Text>
-            </HStack>
-            <div style={styles.barTrack} aria-hidden>
-              <div
-                style={{
-                  ...styles.barFill,
-                  width: `${Math.round((row.hours / HOURS_MAX) * 100)}%`,
-                  backgroundColor: row.color,
-                }}
-              />
-            </div>
-          </VStack>
-        ))}
-      </VStack>
-      <Divider />
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="label" size="sm">
-            Budget
-          </Text>
-        </StackItem>
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          {BUDGET_PCT}% used
-        </Text>
-      </HStack>
-      <ProgressBar
-        value={BUDGET_PCT}
-        max={100}
-        label={`Budget: ${BUDGET_PCT}% used`}
-        isLabelHidden
-      />
-      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-        {BUDGET_LINE}
-      </Text>
-      <Text type="supporting" size="xsm" color="secondary">
-        WIP through Jul 14 · next invoice drafts Aug 1
-      </Text>
-    </div>
-  );
-}
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function MatterWorkspaceTemplate() {
-  // <=1200px the end panel drops and its sections reflow into the content
-  // column; <=860px document rows stack and header rows wrap.
-  const isPanelHidden = useMediaQuery('(max-width: 1200px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
-
-  // The SPA summary starts open — the row the deal team checks first.
-  const [openDocId, setOpenDocId] = useState<string | null>('spa');
-  // Explicit human verification (footnote: actor + fixed date, §5.2.3);
-  // fixture strings only — "Jul 15" is the suite's anchored today.
-  const [verifiedIds, setVerifiedIds] = useState<ReadonlySet<string>>(() => new Set());
-
-  const toggleDoc = (id: string) =>
-    setOpenDocId(prev => (prev === id ? null : id));
-  const markVerified = (id: string) =>
-    setVerifiedIds(prev => new Set(prev).add(id));
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader padding={0} hasDivider>
-            <VStack gap={0}>
-              <PrivilegeStrip />
-              <MatterHeader />
-              <KeyDatesStrip />
-            </VStack>
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  Kestrel Labs, Series C
+                </Heading>
+                <span {...stylex.props(s.sub)}>Matter 2417, privileged</span>
+              </div>
+              <Button
+                label="Log time"
+                variant="primary"
+                icon={<Icon icon={ClockIcon} size="sm" />}
+                onClick={() => setIsLogging(true)}
+              />
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div style={styles.contentScroll}>
-                <WorkstreamsSection />
-                <Divider />
-                <DocumentsSection
-                  isCompact={isCompact}
-                  openId={openDocId}
-                  onToggle={toggleDoc}
-                />
-                <Divider />
-                <ActivitySection verifiedIds={verifiedIds} onVerify={markVerified} />
-                {isPanelHidden ? (
-                  <VStack gap={0}>
-                    <Divider />
-                    <div style={styles.section}>
-                      <TeamPanel />
-                    </div>
-                    <Divider />
-                    <div style={styles.section}>
-                      <BillingPanel />
-                    </div>
-                  </VStack>
-                ) : null}
+          <LayoutContent padding={0} role="main" label="Matter">
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.column)}>
+                <section aria-label="Road to closing">
+                  <h2 {...stylex.props(s.h2)}>16 days to closing</h2>
+                  <p {...stylex.props(s.lead)}>
+                    {atRisk ? (
+                      <>
+                        <span {...stylex.props(s.risk)}>{atRisk.name} may slip.</span> {atRisk.risk}
+                        .
+                      </>
+                    ) : (
+                      'Everything is on track for Friday, July 31.'
+                    )}
+                  </p>
+                  <Calendar docs={docs} selected={stream} onSelect={setStream} />
+                </section>
+                <section aria-label="Documents">
+                  <div {...stylex.props(s.docsHead)}>
+                    <h2 {...stylex.props(s.h2)}>
+                      {stream === null ? 'Documents' : streamOf(stream).name}
+                    </h2>
+                    {stream !== null && (
+                      <Button
+                        label="Show all documents"
+                        size="sm"
+                        icon={<Icon icon={XIcon} size="sm" />}
+                        onClick={() => setStream(null)}
+                      />
+                    )}
+                  </div>
+                  {shown.length === 0 && (
+                    <EmptyState
+                      isCompact
+                      title="No documents yet"
+                      description="Documents for this work will appear here."
+                    />
+                  )}
+                  {GROUPS.map(group => {
+                    const own = shown.filter(doc => doc.steps[doc.at].court === group.court);
+                    if (own.length === 0 && stream !== null) return null;
+                    return (
+                      <section
+                        key={group.court}
+                        aria-label={group.title}
+                        {...stylex.props(s.group)}>
+                        <h3 {...stylex.props(s.groupHead)}>
+                          {group.title}
+                          <span {...stylex.props(s.groupCount)}>
+                            {own.length === 0 ? group.empty : own.length}
+                          </span>
+                        </h3>
+                        <ul {...stylex.props(s.plain)}>
+                          {own.map(doc => (
+                            <DocRow
+                              key={doc.id}
+                              doc={doc}
+                              isPhone={isPhone}
+                              isOpen={openDoc === doc.id}
+                              onToggle={() => setOpenDoc(openDoc === doc.id ? null : doc.id)}
+                              onMove={by => move(doc.id, by)}
+                            />
+                          ))}
+                        </ul>
+                      </section>
+                    );
+                  })}
+                </section>
+                {!isWide && panel}
               </div>
             </div>
           </LayoutContent>
         }
         end={
-          isPanelHidden ? undefined : (
+          isWide ? (
             <LayoutPanel
-              width={320}
-              padding={0}
               hasDivider
-              isScrollable={false}
-              label="Matter team and time and billing">
-              <div style={styles.panelSticky}>
-                <VStack gap={4}>
-                  <TeamPanel />
-                  <Divider />
-                  <BillingPanel />
-                </VStack>
-              </div>
+              width={368}
+              padding={0}
+              role="complementary"
+              label="Fees and hours">
+              {panel}
             </LayoutPanel>
-          )
+          ) : undefined
         }
       />
+      <Dialog isOpen={isLogging} onOpenChange={setIsLogging} width={440} purpose="form">
+        <DialogHeader title="Log time" onOpenChange={setIsLogging} />
+        <form
+          {...stylex.props(s.form)}
+          onSubmit={event => {
+            event.preventDefault();
+            log();
+          }}>
+          <Selector
+            label="Who"
+            width="100%"
+            value={person}
+            onChange={value => setPerson(value as PersonId)}
+            options={PERSON_IDS.map(id => ({value: id, label: PEOPLE[id].name}))}
+          />
+          <Selector
+            label="Work"
+            width="100%"
+            value={work}
+            onChange={value => setWork(value as StreamId)}
+            options={STREAMS.map(item => ({value: item.id, label: item.name}))}
+          />
+          <TextInput
+            label="Hours"
+            width="100%"
+            placeholder="1.5"
+            value={hours}
+            onChange={setHours}
+            status={
+              wasSent && !isAmountOk
+                ? {type: 'error', message: 'Enter a number of hours up to 24.'}
+                : undefined
+            }
+          />
+          <div {...stylex.props(s.formEnd)}>
+            <span {...stylex.props(s.small, s.grow)}>
+              {isAmountOk
+                ? `${money(amount * PEOPLE[person].rate)} at ${money(PEOPLE[person].rate)} an hour`
+                : `${money(PEOPLE[person].rate)} an hour`}
+            </span>
+            <Button label="Cancel" variant="ghost" onClick={() => setIsLogging(false)} />
+            <Button label="Log time" variant="primary" type="submit" />
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }
-

@@ -3,901 +3,1033 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only: three frozen hover moments over the
- *   M-2417 research memo (Kestrel Labs — Series C Financing, Marlow & Voss
- *   LLP, suite "now" Wed Jul 15 2026). Specimen 01 anchors on the canonical
- *   Calder Point Capital, L.P. v. Ostrand Sys., Inc., 214 A.3d 887 (Del. Ch.
- *   2021) cite at a fresh pin (at 896), verified by Priya Khanna Jul 14;
- *   specimen 02 anchors on Renwick Data Grp. v. Talvace, Inc., 388 F. Supp.
- *   3d 512 (S.D.N.Y. 2020) at 519 — the same cite the research memo leaves
- *   unverified — with two fictional later Chancery cases distinguishing it;
- *   specimen 03 anchors on a phantom transcript ruling (Delmore v. Ashwick
- *   Labs, Inc.) that Casewright cited but cannot locate in the matter
- *   corpus. All authorities are FICTIONAL but plausibly formatted. No
- *   clocks, no randomness, no network assets; avatars are initials-only.
- * @output Source Citation Popover — three side-by-side specimens of the
- *   Casewright citation-chip hover popover, each frozen open over a dimmed
- *   serif memo excerpt: 01 verified/good-law (authority + reporter,
- *   green treatment badge, quoted source passage with the relied-upon
- *   sentence highlighted, mono pin-cite chip, "Verified · Priya Khanna ·
- *   Jul 14" provenance row, open-full-source affordance); 02 caution
- *   (amber "distinguished by 2 later cases" treatment with the mini list
- *   of distinguishing decisions, amber-underlined unverified quote, and a
- *   Verify-now action that flips the row to verified provenance); 03
- *   unverifiable (red "Source not found in matter corpus" with the search
- *   scope line, a Report-issue affordance routing to Ruth Vega, and the
- *   AI-disclosure note). Mono caption rows sit ABOVE each specimen.
- * @position Block template; emitted by `astryx template source-citation-popover`
+ * Source Citation Popover — every sentence in an AI summary opens the exact
+ * paragraph it came from, says whether the two agree, and lets the reader
+ * settle it without leaving the line.
  *
- * Frame: no app shell — this is an INDIVIDUAL SMALL EXPERIENCE. A full-bleed
- * stage div (minHeight 100dvh, token muted wash with one soft Casewright-
- * purple radial tint) centers a small header and a wrapping specimen row;
- * each specimen is width:min(420px, 100%) — the popover's natural anchored
- * width — with its caption row (mono state-id Token + one-line note) ABOVE
- * the paper, per the composer-state-gallery idiom. Every specimen renders
- * one shared paper-backdrop component (privilege microline, memo meta line,
- * dimmed lead prose, the bright anchor citation chip on its own citation-
- * sentence line, then a position:relative region where the popover floats
- * absolutely over dimmed continuation prose), so geometry stays registered
- * across specimens.
+ * Frame: LayoutHeader (mark, title, settled count, copy) | one page of prose in
+ * a 660px measure | a popover on the open claim | a drawer 560 wide with the
+ * whole source page.
+ *
+ * Three outcomes, three marks: words that agree get a quiet underline, words
+ * that differ get an amber wash, and a claim with no source gets a red dashed
+ * line. Correcting a claim rewrites the sentence. Removing one strikes it. The
+ * summary can be copied once every claim is settled.
  *
  * Responsive contract:
- * - >=1360px: the three specimens sit side by side, top-aligned, centered.
- * - <1360px: the specimen row flex-wraps (2+1, then a single stacked
- *   column); each paper keeps width:min(420px, 100%) so nothing clips at
- *   375px. Popovers span the paper width minus fixed insets, so they never
- *   overflow; badge/chip rows and footer rows use flexWrap.
- * - Interactivity is local to each specimen: 02's Verify-now flips its
- *   verification row to verified provenance; 03's Report-issue resolves to
- *   a "Reported to Ruth Vega" confirmation. All controls are real buttons
- *   with aria labels; nothing depends on live hover — the hover moment is
- *   statically pinned open.
+ * - >=641px: popover beside the claim, drawer from the end edge.
+ * - <=640px: the popover spans the screen, or becomes a bottom sheet on touch,
+ *   and the drawer takes the full width.
  *
- * Container policy (specimen-gallery archetype): no Cards — the memo paper
- * is a hand-rolled light-locked sheet div and the popover is a hand-rolled
- * floating panel (surface background, border, --shadow-high, caret), since
- * neither is a summary widget. Captions and treatment badges use Token;
- * rows are plain flex divs in the repo style-object idiom.
+ * Container policy: prose on the page. The popover and the source page are the
+ * only raised objects.
  *
- * Color policy: ONE accent — Casewright purple,
- * var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF)) — for
- * the sparkle marks, the anchor-chip ring/wash, and the stage tint.
- * SCHEME-LOCK EXCEPTION (documented per the paper-canvas rule): the memo
- * sheet is locked light (colorScheme:'light' + explicit literals only —
- * ink #1F2937, dimmed rgba washes, paper #FDFCF8) so the excerpt reads as
- * printed paper in both schemes. The popover itself is Casewright CHROME,
- * not paper: it re-anchors to the page scheme via MediaTheme mode={mode}
- * (the footgun-5 idiom), so it renders token-pure — dark panel over light
- * paper in dark mode, exactly like real overlay chrome. Verification
- * semantics use light-dark() pairs: green light-dark(#0B991F, #34C759),
- * amber light-dark(#B45309, #FBBF24), red light-dark(#DC2626, #F87171).
- * Everything outside the locked sheet stays token-pure so both schemes
- * pass AA.
+ * Fixture policy: six claims about one fictional agreement. No clocks or
+ * randomness.
  */
 
 import {useState, type CSSProperties, type ReactNode} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {Popover} from '@astryxdesign/core/Popover';
 import {
-  ArrowUpRightIcon,
-  CheckCircle2Icon,
-  FlagIcon,
-  QuoteIcon,
-  ScaleIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CopyIcon,
   SearchXIcon,
-  SparklesIcon,
   TriangleAlertIcon,
+  XIcon,
 } from 'lucide-react';
 
-import {VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Token} from '@astryxdesign/core/Token';
-import {MediaTheme, useTheme} from '@astryxdesign/core/theme';
-
-// ============= ACCENT + SEMANTIC CONSTANTS =============
-// ONE Casewright-purple accent (categorical token with the repo-standard
-// fallback pair); green/amber/red are verification semantics, not accents.
-
-const CASEWRIGHT_ACCENT =
-  'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))';
-const CASEWRIGHT_SOFT = 'light-dark(rgba(107,30,253,0.08), rgba(157,107,255,0.14))';
-
-const VERIFIED_GREEN = 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))';
-const VERIFIED_WASH = 'light-dark(rgba(11,153,31,0.13), rgba(52,199,89,0.18))';
-const CAUTION_AMBER = 'light-dark(#B45309, #FBBF24)';
-const FLAG_RED = 'light-dark(#DC2626, #F87171)';
-const FLAG_RED_WASH = 'light-dark(rgba(220,38,38,0.07), rgba(248,113,113,0.12))';
-
-// Scheme-locked paper literals (see Color policy): used ONLY on the sheet.
-const PAPER_BG = '#FDFCF8';
-const PAPER_EDGE = '#E3E0D7';
-const PAPER_INK = '#1F2937';
-const PAPER_DIM = 'rgba(31,41,55,0.46)';
-const PAPER_FAINT = 'rgba(31,41,55,0.58)';
-const ANCHOR_INK = '#4B1EAE';
-const ANCHOR_WASH = 'rgba(107,30,253,0.08)';
-const ANCHOR_RING = 'rgba(107,30,253,0.42)';
-
-const SERIF_STACK = "Georgia, 'Times New Roman', Times, serif";
-
-const DISCLOSURE = 'AI-generated · verify before relying';
-
 // ============= FIXTURES =============
-// One shared world (suite "now": Wed Jul 15, 2026). The memo excerpts echo
-// the M-2417 research memo's Discussion sections; Renwick at 519 is the
-// SAME cite that memo leaves unverified, and Calder Point's treatment note
-// reuses its canonical string. All authorities are fictional.
 
-const MATTER_LINE = 'Research memo · M-2417 · Kestrel Labs — Series C Financing';
-const PRIVILEGE_LINE =
-  'Attorney-Client Privileged · Attorney Work Product — do not forward';
+type Match = 'agrees' | 'differs' | 'missing';
+type Outcome = 'confirmed' | 'corrected' | 'removed';
 
-interface ExcerptFixture {
-  /** Dimmed lead prose above the anchor citation sentence. */
-  lead: string;
-  /** The bright anchor chip's short-cite label (a citation sentence). */
-  chipLabel: string;
-  /** Dimmed continuation prose the popover floats over. */
-  tail: string;
-  /** Fixed px height of the popover-hosting region (fits the popover). */
-  regionMinHeight: number;
+interface Claim {
+  id: string;
+  text: string;
+  match: Match;
+  /** What the check found, in one line. */
+  finding: string;
+  doc: string;
+  section: string;
+  heading: string;
+  page: number;
+  pages: number;
+  /** Paragraphs on the page. The cited one is at `at`; {braces} mark the words that matter. */
+  lines: string[];
+  at: number;
+  /** The disagreement, side by side. */
+  summarySays?: string;
+  pageSays?: string;
+  /** The sentence that would be true. */
+  fix?: string;
 }
 
-const VERIFIED_EXCERPT: ExcerptFixture = {
-  lead:
-    'Article IV.C(6) states the condition without qualification: the junior preferred protective provisions “shall be of no further force or effect” once the holders cease to hold 30% of their originally issued shares. In Calder Point, the Court of Chancery enforced the same mechanic against holders at 27.1%.',
-  chipLabel: 'Calder Point, 214 A.3d at 896',
-  tail:
-    'Measurement timing favors the same result: the record date fixed for the consent controls, and on the June 30 record date the junior preferred stood at 24.6% after the secondary sales to Meridian Growth Partners. The transfer agent’s certified capitalization table (Disclosure Schedules, Ex. B-4) is the operative proof.',
-  regionMinHeight: 412,
-};
+const MSA = 'Skylark MSA, version 4';
 
-const VERIFIED_POPOVER = {
-  caseName: 'Calder Point Capital, L.P. v. Ostrand Sys., Inc.',
-  reporter: '214 A.3d 887 (Del. Ch. 2021)',
-  treatment: 'Good law · no negative history',
-  pin: 'at 896',
-  quoteBefore: 'The certificate fixes the moment of lapse; equity does not extend it.',
-  quoteRelied:
-    'Once the holders’ retained ownership falls below the stated floor, the protective provisions lapse by their own terms, and no further corporate act — no notice, no amendment, no board resolution — is required to give that lapse effect.',
-  quoteAfter: 'Sophisticated parties are held to the thresholds they negotiate.',
-  quoteNote: 'Relied-upon sentence highlighted · quote matches the reported opinion',
-  verifiedBy: 'Priya Khanna',
-  verifiedOn: 'Jul 14',
-  sourceLabel: 'Open full source · Del. Ch. opinions',
-};
+const CLAIMS: Claim[] = [
+  {
+    id: 'price',
+    text: 'Skylark can raise its price once a year, by no more than 7%.',
+    match: 'agrees',
+    finding: 'The page says the same thing.',
+    doc: MSA,
+    section: '§ 4.3',
+    heading: '4 Fees',
+    page: 8,
+    pages: 31,
+    lines: [
+      '4.2 Customer will pay each undisputed invoice within forty-five days after the invoice date.',
+      '4.3 Vendor may increase the fees {once in any twelve-month period} by {no more than seven percent}, on ninety days’ notice.',
+      '4.4 Fees do not include taxes. Customer will pay any sales or use tax that applies to the Services.',
+      '4.5 If Customer disputes part of an invoice in good faith, it may withhold that part until the dispute is resolved.',
+    ],
+    at: 1,
+  },
+  {
+    id: 'delete',
+    text: 'Skylark must delete Kestrel’s data within 30 days after the contract ends.',
+    match: 'differs',
+    finding: 'The number is different.',
+    doc: MSA,
+    section: '§ 13.5',
+    heading: '13 End of the agreement',
+    page: 25,
+    pages: 31,
+    lines: [
+      '13.4 On request, Vendor will make Customer Data available for export for thirty days after this Agreement ends.',
+      '13.5 Vendor will delete all Customer Data {within sixty days} after this Agreement ends, and will confirm the deletion in writing.',
+      '13.6 Vendor may keep copies in routine backups until they expire, and Section 8 continues to apply to them.',
+      '13.7 Sections 8, 9, 11, and 16 survive the end of this Agreement.',
+    ],
+    at: 1,
+    summarySays: '30 days',
+    pageSays: '60 days',
+    fix: 'Skylark must delete Kestrel’s data within 60 days after the contract ends.',
+  },
+  {
+    id: 'leave',
+    text: 'Kestrel can leave without a fee if uptime drops below 99.5% two months in a row.',
+    match: 'agrees',
+    finding: 'The page says the same thing.',
+    doc: 'Skylark order form',
+    section: '§ 5.4',
+    heading: '5 Availability',
+    page: 4,
+    pages: 6,
+    lines: [
+      '5.3 Service credits are applied to the next invoice and are not paid in cash.',
+      '5.4 If monthly uptime is {below 99.5% in two consecutive months}, Customer may end this Order Form {without penalty} on ten days’ notice.',
+      '5.5 Scheduled maintenance does not count toward uptime if Vendor gives five days’ notice.',
+    ],
+    at: 1,
+  },
+  {
+    id: 'region',
+    text: 'Customer data stays in the United States and the European Union.',
+    match: 'agrees',
+    finding: 'The page says the same thing.',
+    doc: 'Skylark data addendum',
+    section: '§ 3.1',
+    heading: '3 Location of data',
+    page: 3,
+    pages: 11,
+    lines: [
+      '3.1 Vendor will store and process Customer Data {only in the United States and the European Union}.',
+      '3.2 Vendor will give Customer thirty days’ notice before it adds a region, and Customer may object.',
+      '3.3 Support staff outside these regions may view Customer Data only with Customer’s approval.',
+    ],
+    at: 0,
+  },
+  {
+    id: 'notice',
+    text: 'Skylark will tell Kestrel about any security incident within 48 hours.',
+    match: 'differs',
+    finding: 'The page is narrower. It covers confirmed incidents only.',
+    doc: MSA,
+    section: '§ 10.4',
+    heading: '10 Security',
+    page: 20,
+    pages: 31,
+    lines: [
+      '10.3 Vendor will have an independent firm test the Services every year and will share a summary.',
+      '10.4 Vendor will notify Customer of a {confirmed security incident} affecting Customer Data within forty-eight hours after it is confirmed.',
+      '10.5 Vendor will cooperate with Customer’s investigation and will bear its own costs of doing so.',
+    ],
+    at: 1,
+    summarySays: 'any incident',
+    pageSays: 'confirmed incidents',
+    fix: 'Skylark will tell Kestrel about a confirmed security incident within 48 hours.',
+  },
+  {
+    id: 'insurance',
+    text: 'Skylark carries $10 million of cyber insurance.',
+    match: 'missing',
+    finding: 'No amount appears in any of the 42 documents.',
+    doc: MSA,
+    section: '§ 15.2',
+    heading: '15 Insurance',
+    page: 28,
+    pages: 31,
+    lines: [
+      '15.1 Each party will comply with the workers’ compensation laws that apply to it.',
+      '15.2 Vendor will maintain insurance of the kinds and in the amounts that are {customary in its industry}.',
+      '15.3 On request, Vendor will provide a certificate of insurance once a year.',
+    ],
+    at: 1,
+    fix: 'Skylark promises only the insurance that is customary in its industry.',
+  },
+];
 
-const CAUTION_EXCERPT: ExcerptFixture = {
-  lead:
-    'One reading cuts the other way. A single district court has treated a lapsed protective provision as surviving for consents solicited before the lapse date — which, if followed, would put the June consents back in play.',
-  chipLabel: 'Renwick, 388 F. Supp. 3d at 519',
-  tail:
-    'Later Delaware dicta declined to follow that reading, and the June 30 record date postdates the lapse here in any event, so the exposure is framing risk rather than outcome risk. The draft flags the point for Julian Voss’s read before the markup goes to Meridian’s counsel.',
-  regionMinHeight: 478,
-};
+const PARAGRAPHS: Array<{heading: string; before: string; claims: string[]; after: string}> = [
+  {
+    heading: 'Cost',
+    before: 'The first year costs $412,000 and the term is three years.',
+    claims: ['price'],
+    after: 'There is no discount for paying early.',
+  },
+  {
+    heading: 'Leaving',
+    before: 'Kestrel cannot end the contract early just because it wants to.',
+    claims: ['leave', 'delete'],
+    after: '',
+  },
+  {
+    heading: 'Data and security',
+    before: '',
+    claims: ['region', 'notice', 'insurance'],
+    after: 'We recommend asking for a named amount before signing.',
+  },
+];
+/** Claims in reading order, which is also their number on the page. */
+const ORDER = PARAGRAPHS.flatMap(paragraph => paragraph.claims);
+const claimOf = (id: string) => CLAIMS.find(claim => claim.id === id) as Claim;
 
-const CAUTION_POPOVER = {
-  caseName: 'Renwick Data Grp. v. Talvace, Inc.',
-  reporter: '388 F. Supp. 3d 512 (S.D.N.Y. 2020)',
-  treatment: 'Caution · distinguished by 2 later cases',
-  pin: 'at 519',
-  distinguishedBy: [
-    {
-      caseName: 'Tallgrass Analytics, Inc. v. Veery Cap. Partners, L.P.',
-      cite: '301 A.3d 118, 131 (Del. Ch. 2023)',
-      note: 'Declined to follow the survival reading in dicta',
-    },
-    {
-      caseName: 'Averline Sys. Corp. v. Corvid Partners LLC',
-      cite: '322 A.3d 209, 217 (Del. Ch. 2024)',
-      note: 'Limited Renwick to consents completed before lapse',
-    },
-  ],
-  quoteRelied:
-    'A protective provision that has lapsed by its terms may nonetheless govern a consent solicited while it remained in force.',
-  quoteNote: 'Quote not yet checked against the slip opinion',
-  unverifiedLabel: 'Not yet checked against source',
-  /** What the row flips to after Verify now (suite "now": Jul 15). */
-  verifiedBy: 'Priya Khanna',
-  verifiedOn: 'Jul 15',
-  sourceLabel: 'Open full source · S.D.N.Y. opinions',
-};
-
-const NOT_FOUND_EXCERPT: ExcerptFixture = {
-  lead:
-    'No Delaware court has reached the fiduciary question on these facts. The draft nonetheless attributes a materially similar lapse holding to a recent Chancery transcript ruling said to have approved the mechanic outright.',
-  chipLabel: 'Delmore, C.A. No. 2024-0512 (Del. Ch.)',
-  tail:
-    'If the ruling exists, it would be the closest authority on the fiduciary backstop; if it does not, Part III rests on Marden alone and the Brief Answer should hedge accordingly. Ruth Vega’s cite-check pass is scheduled ahead of Friday’s partner read.',
-  regionMinHeight: 464,
-};
-
-const NOT_FOUND_POPOVER = {
-  caseName: 'Delmore v. Ashwick Labs, Inc.',
-  reporter: 'C.A. No. 2024-0512-LTZ (Del. Ch. Sept. 9, 2024) (transcript)',
-  treatment: 'Source not found',
-  headline: 'Source not found in matter corpus',
-  body:
-    'No transcript or opinion matching this citation exists in the M-2417 corpus or the firm research library. Casewright drafted this sentence — the authority may be misremembered or misattributed.',
-  scopeLine: 'Searched Jul 15 · 238 matter documents · 3,120 library authorities · 0 matches',
-  reportTarget: 'Ruth Vega',
-  disclosureNote:
-    'Do not cite until a human locates the source or removes the sentence.',
-};
+const stripBraces = (text: string) => text.replace(/[{}]/g, '');
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Muted token stage with one soft Casewright-purple radial tint.
-  stage: {
-    minHeight: '100dvh',
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 640px)';
+const SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-text-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-icon-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2B1027)',
+  '--color-accent-muted': 'light-dark(rgba(90, 42, 84, 0.09), rgba(221, 179, 214, 0.14))',
+  '--color-background-body': 'light-dark(#F6F4F1, #131214)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #28252B)',
+  '--color-text-secondary': 'light-dark(#625C61, #ADA7AE)',
+  '--color-border': 'light-dark(#E5E1DC, #343138)',
+  '--color-border-emphasized': 'light-dark(#CFC9C2, #4C4851)',
+  '--color-neutral': 'light-dark(rgba(66, 48, 34, 0.085), rgba(238, 228, 238, 0.13))',
+  '--color-overlay-hover': 'light-dark(rgba(66, 48, 34, 0.05), rgba(255, 255, 255, 0.055))',
+  '--color-overlay-pressed': 'light-dark(rgba(66, 48, 34, 0.1), rgba(255, 255, 255, 0.1))',
+  '--color-track': 'light-dark(#DBD5CE, #48444D)',
+  '--sc-stage': 'light-dark(#EEEBE6, #131214)',
+  '--sc-paper': 'light-dark(#FFFFFF, #232126)',
+  '--sc-mark': 'light-dark(#FBE7A1, #66531A)',
+  '--sc-ok': 'light-dark(#22683F, #88D5A5)',
+  '--sc-ok-wash': 'light-dark(#DDF0E4, #1D3827)',
+  '--sc-ok-line': 'light-dark(#8FC3A5, #3F7A57)',
+  '--sc-warn': 'light-dark(#7E4B00, #F2C27A)',
+  '--sc-warn-wash': 'light-dark(#FDEBC9, #46330F)',
+  '--sc-warn-line': 'light-dark(#D4861A, #E3A94A)',
+  '--sc-bad': 'light-dark(#A32219, #FFA79D)',
+  '--sc-bad-wash': 'light-dark(#FBE3DF, #4C2220)',
+  '--sc-bad-line': 'light-dark(#C2352B, #FF8F84)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
     width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  sub: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+
+  // ---- summary ----
+  sheet: {
+    minHeight: '100%',
     boxSizing: 'border-box',
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage: `radial-gradient(1100px 460px at 50% -80px, ${CASEWRIGHT_SOFT}, transparent 70%)`,
-    display: 'flex',
-    flexDirection: 'column',
+    backgroundColor: 'var(--color-background-surface)',
+    paddingBlock: {default: 56, [PHONE]: 28},
+    paddingInline: {default: 32, [PHONE]: 20},
+  },
+  column: {maxWidth: 660, marginInline: 'auto'},
+  title: {
+    margin: 0,
+    fontFamily: SERIF,
+    fontSize: {default: 36, [PHONE]: 28},
+    lineHeight: {default: '44px', [PHONE]: '36px'},
+    fontWeight: 700,
+    letterSpacing: '-0.016em',
+    textWrap: 'balance',
+  },
+  by: {
+    margin: 0,
+    marginBlockStart: 10,
+    fontSize: 15,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+  },
+  h2: {
+    margin: 0,
+    marginBlockStart: 34,
+    marginBlockEnd: 6,
+    fontFamily: SERIF,
+    fontSize: 22,
+    lineHeight: '30px',
+    fontWeight: 700,
+    letterSpacing: '-0.006em',
+  },
+  p: {
+    margin: 0,
+    fontFamily: SERIF,
+    fontSize: {default: 19, [PHONE]: 17.5},
+    lineHeight: {default: '33px', [PHONE]: '31px'},
+    textWrap: 'pretty',
+  },
+  claim: {
+    paddingBlock: 2,
+    cursor: 'pointer',
+    boxDecorationBreak: 'clone',
+    WebkitBoxDecorationBreak: 'clone',
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+  },
+  agrees: {boxShadow: '0 1.5px 0 var(--sc-ok-line)'},
+  differs: {backgroundColor: 'var(--sc-warn-wash)', boxShadow: '0 2px 0 var(--sc-warn-line)'},
+  missing: {
+    textDecorationLine: 'underline',
+    textDecorationStyle: 'dashed',
+    textDecorationColor: 'var(--sc-bad-line)',
+    textDecorationThickness: 2,
+    textUnderlineOffset: 6,
+  },
+  open: {backgroundColor: 'var(--color-accent-muted)'},
+  openWarn: {backgroundColor: 'var(--sc-warn-wash)'},
+  struck: {
+    textDecoration: 'line-through',
+    textDecorationThickness: 1.5,
+    color: 'var(--color-text-secondary)',
+  },
+  glue: {whiteSpace: 'nowrap'},
+  chip: {
+    position: 'relative',
+    display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 'var(--spacing-6)',
-    paddingBlock: 'var(--spacing-8)',
-    paddingInline: 'var(--spacing-4)',
+    minWidth: 22,
+    height: 21,
+    marginInlineStart: 6,
+    paddingInline: 6,
+    borderWidth: 0,
+    borderRadius: 7,
+    backgroundColor: 'var(--color-accent-muted)',
+    color: 'var(--color-text-accent)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 13,
+    lineHeight: '21px',
+    fontWeight: 650,
+    fontVariantNumeric: 'tabular-nums',
+    verticalAlign: '1.5px',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    '::after': {content: '""', position: 'absolute', inset: -6},
   },
-  stageHeader: {textAlign: 'center', maxWidth: 640},
-  specimenRow: {
+  chipOk: {backgroundColor: 'var(--sc-ok-wash)', color: 'var(--sc-ok)'},
+  chipOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+
+  // ---- popover ----
+  pop: {
+    display: 'flex',
+    flexDirection: 'column',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    textAlign: 'start',
+    whiteSpace: 'normal',
+  },
+  popTop: {
+    display: 'grid',
+    gridTemplateColumns: '58px minmax(0, 1fr) auto',
+    columnGap: 14,
+    alignItems: 'center',
+    paddingBlock: 14,
+    paddingInline: 16,
+  },
+  thumbButton: {
+    display: 'block',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 4,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  thumb: {
+    display: 'block',
+    width: 58,
+    height: 74,
+    borderRadius: 3,
+    boxShadow: '0 0 0 1px var(--color-border-emphasized)',
+  },
+  popDoc: {display: 'block', fontSize: 15, lineHeight: '21px', fontWeight: 650},
+  popWhere: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  quote: {
+    margin: 0,
+    paddingInline: 16,
+    fontFamily: SERIF,
+    fontSize: 16.5,
+    lineHeight: '26px',
+    textWrap: 'pretty',
+  },
+  words: {
+    backgroundColor: 'var(--sc-mark)',
+    color: 'inherit',
+    paddingBlock: 2,
+    boxDecorationBreak: 'clone',
+    WebkitBoxDecorationBreak: 'clone',
+  },
+  finding: {
+    display: 'grid',
+    gridTemplateColumns: '16px minmax(0, 1fr)',
+    columnGap: 8,
+    marginBlockStart: 14,
+    marginInline: 16,
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+  },
+  findingIcon: {display: 'inline-flex', height: 20, alignItems: 'center'},
+  ok: {color: 'var(--sc-ok)'},
+  warn: {color: 'var(--sc-warn)'},
+  bad: {color: 'var(--sc-bad)'},
+  compare: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    gap: 2,
+    marginBlockStart: 10,
+    marginInline: 16,
+  },
+  compareSide: {
+    paddingBlock: 9,
+    paddingInline: 12,
+    backgroundColor: 'var(--sc-bad-wash)',
+    borderStartStartRadius: 10,
+    borderEndStartRadius: 10,
+  },
+  compareEnd: {
+    backgroundColor: 'var(--sc-ok-wash)',
+    borderRadius: 0,
+    borderStartEndRadius: 10,
+    borderEndEndRadius: 10,
+  },
+  compareLabel: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  compareValue: {display: 'block', fontSize: 15, lineHeight: '21px', fontWeight: 650},
+  foot: {
     display: 'flex',
     flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-6)',
-  },
-  specimen: {
-    width: 'min(420px, 100%)',
-    display: 'flex',
-    flexDirection: 'column',
+    alignItems: 'center',
     gap: 'var(--spacing-2)',
+    paddingBlock: 14,
+    paddingInline: 16,
   },
-  // Caption row: mono state-id Token pinned (footgun 18 — flexShrink 0,
-  // nowrap); the one-line note wraps instead.
-  captionRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-  },
-  captionToken: {flexShrink: 0, whiteSpace: 'nowrap'},
-  captionNote: {minWidth: 0},
-  // ---- Scheme-locked memo sheet (paper literals ONLY; see Color policy).
-  paper: {
-    colorScheme: 'light',
-    backgroundColor: PAPER_BG,
-    color: PAPER_INK,
-    border: `var(--border-width) solid ${PAPER_EDGE}`,
-    borderRadius: 'var(--radius-container)',
-    boxShadow: 'var(--shadow-low)',
-    padding: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    overflow: 'hidden',
-  },
-  privilegeLine: {
-    fontSize: 10, fontWeight: 700, letterSpacing: '0.08em',
-    textTransform: 'uppercase', color: PAPER_FAINT, textAlign: 'center',
-  },
-  paperMeta: {
-    fontSize: 11, color: PAPER_DIM, fontVariantNumeric: 'tabular-nums',
-    borderBottom: `var(--border-width) solid ${PAPER_EDGE}`,
-    paddingBottom: 'var(--spacing-2)',
-  },
-  // Dimmed serif memo prose — the backdrop the popover hovers over.
-  proseDim: {
-    fontFamily: SERIF_STACK,
-    fontSize: 13.5,
-    lineHeight: 1.62,
-    color: PAPER_DIM,
-    margin: 0,
-  },
-  // The anchor citation sentence: bright chip + dimmed period.
-  anchorLine: {display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap'},
-  // Hand-rolled citation chip frozen in its hovered state (accent ring).
-  anchorChip: {
-    appearance: 'none',
-    cursor: 'pointer',
+  footEnd: {marginInlineStart: 'auto', marginInlineEnd: -10},
+  settled: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
-    fontFamily: 'inherit',
-    fontSize: 12,
+    fontSize: 14,
+    lineHeight: '20px',
     fontWeight: 600,
-    color: ANCHOR_INK,
-    backgroundColor: ANCHOR_WASH,
-    border: 'none',
-    boxShadow: `0 0 0 2px ${ANCHOR_RING}`,
-    borderRadius: 'var(--radius-full)',
-    paddingInline: 10,
-    paddingBlock: 3,
-    whiteSpace: 'nowrap',
   },
-  anchorGlyph: {width: 7, height: 7, borderRadius: '50%', flexShrink: 0},
-  anchorPeriod: {fontFamily: SERIF_STACK, fontSize: 13.5, color: PAPER_DIM},
-  // Popover-hosting region: relative, fixed min-height per specimen so the
-  // absolutely-positioned popover always fits inside the sheet.
-  anchorRegion: {position: 'relative'},
-  // ---- Casewright chrome popover (token-pure; re-anchored via MediaTheme).
-  popover: {
-    position: 'absolute',
-    top: 10,
-    left: 6,
-    right: 6,
-    backgroundColor: 'var(--color-background-surface)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    boxShadow: 'var(--shadow-high)',
-    padding: 'var(--spacing-3)',
+
+  // ---- drawer ----
+  drawer: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 'var(--spacing-2)',
+    minHeight: '100%',
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--sc-stage)',
   },
-  caret: {
-    position: 'absolute', top: -7, left: 22, width: 12, height: 12,
-    transform: 'rotate(45deg)',
-    backgroundColor: 'var(--color-background-surface)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    borderLeft: 'var(--border-width) solid var(--color-border)',
-  },
-  eyebrowRow: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-1)',
-    color: CASEWRIGHT_ACCENT,
-  },
-  // Treatment badge + pin-cite chips share a wrapping row; each chip is
-  // atomic (nowrap) so the ROW wraps, never a chip mid-token (footgun 18).
-  chipRow: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  chipNoShrink: {flexShrink: 0},
-  pinChip: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 11.5,
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-full)',
-    paddingInline: 8,
-    paddingBlock: 1,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  // Quoted source passage: serif document voice inside the chrome panel.
-  quoteBlock: {
-    borderLeft: `3px solid var(--color-border)`,
-    paddingInlineStart: 'var(--spacing-2)',
+  drawerHead: {
     display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-  },
-  quoteText: {
-    fontFamily: SERIF_STACK,
-    fontSize: 12.5,
-    lineHeight: 1.58,
-    color: 'var(--color-text-primary)',
-    margin: 0,
-  },
-  reliedVerified: {
-    backgroundColor: VERIFIED_WASH,
-    borderRadius: 2,
-    boxDecorationBreak: 'clone',
-    WebkitBoxDecorationBreak: 'clone',
-    paddingInline: 2,
-  },
-  reliedUnverified: {
-    textDecorationLine: 'underline',
-    textDecorationStyle: 'dotted',
-    textDecorationColor: CAUTION_AMBER,
-    textDecorationThickness: 1.5,
-    textUnderlineOffset: 3,
-  },
-  // Note rows under quotes: icon pinned to the FIRST text line (flex-start
-  // + optical nudge) so it never floats between wrapped lines.
-  quoteNoteRow: {display: 'flex', alignItems: 'flex-start', gap: 4},
-  quoteNoteIcon: {display: 'inline-flex', flexShrink: 0, marginTop: 2},
-  // Mini list of distinguishing decisions (caution state).
-  miniList: {
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)',
-    borderLeft: `3px solid ${CAUTION_AMBER}`,
-    paddingInlineStart: 'var(--spacing-2)',
-  },
-  miniListRow: {display: 'flex', flexDirection: 'column', gap: 0},
-  // Verification / status rows: icon pinned, prose wraps.
-  verifyRow: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  verifyIcon: {display: 'inline-flex', flexShrink: 0},
-  verifyText: {minWidth: 0, flex: '1 1 160px'},
-  // Red not-found notice panel.
-  notFoundPanel: {
-    backgroundColor: FLAG_RED_WASH,
-    border: `var(--border-width) solid ${FLAG_RED}`,
-    borderRadius: 'var(--radius-control, 8px)', padding: 'var(--spacing-2)',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)',
-  },
-  scopeLine: {
-    fontFamily: 'var(--font-family-code, monospace)', fontSize: 10.5,
-    fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)',
-  },
-  // Footer: disclosure line ABOVE the open-full-source affordance — always
-  // stacked so all three specimens render the identical footer shape.
-  footerRow: {
-    display: 'flex', flexDirection: 'column', alignItems: 'flex-start',
-    gap: 'var(--spacing-1)',
-  },
-  disclosureText: {
-    minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 5,
-  },
-  // Hand-rolled link-styled real button (open full source).
-  linkButton: {
-    appearance: 'none',
-    border: 'none',
-    background: 'none',
-    cursor: 'pointer',
-    padding: 0,
-    font: 'inherit',
-    fontSize: 12,
-    display: 'inline-flex',
     alignItems: 'center',
-    gap: 4,
-    color: 'var(--color-accent)',
-    textDecoration: 'underline',
-    textUnderlineOffset: 2,
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
+    gap: 'var(--spacing-1)',
+    paddingBlock: 14,
+    paddingInlineStart: 24,
+    paddingInlineEnd: 14,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
   },
-  linkButtonDisabled: {
-    color: 'var(--color-text-secondary)', textDecoration: 'none',
-    cursor: 'default',
+  drawerBody: {flexGrow: 1, padding: {default: 24, [PHONE]: 16}},
+  claimBox: {margin: 0, marginBlockEnd: 20, fontSize: 15, lineHeight: '23px'},
+  claimLabel: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
   },
+  paper: {
+    boxSizing: 'border-box',
+    minHeight: 520,
+    paddingBlock: 36,
+    paddingInlineStart: {default: 28, [PHONE]: 14},
+    paddingInlineEnd: {default: 44, [PHONE]: 22},
+    backgroundColor: 'var(--sc-paper)',
+    borderRadius: 3,
+    boxShadow: 'var(--shadow-med)',
+  },
+  paperRun: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    paddingInlineStart: 24,
+    marginBlockEnd: 22,
+    fontFamily: SERIF,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  paperHead: {
+    margin: 0,
+    marginBlockEnd: 12,
+    paddingInlineStart: 24,
+    fontFamily: SERIF,
+    fontSize: 18,
+    lineHeight: '26px',
+    fontWeight: 700,
+  },
+  para: {
+    display: 'grid',
+    gridTemplateColumns: '14px minmax(0, 1fr)',
+    columnGap: 10,
+    marginBlockEnd: 14,
+  },
+  paraNumber: {
+    fontSize: 12,
+    lineHeight: '26px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'end',
+  },
+  paraText: {
+    margin: 0,
+    fontFamily: SERIF,
+    fontSize: 16,
+    lineHeight: '26px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  paraOn: {color: 'var(--color-text-primary)'},
+  paraNumberOn: {color: 'var(--color-text-accent)', fontWeight: 700},
+  drawerFoot: {
+    position: 'sticky',
+    insetBlockEnd: 0,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    paddingInline: 8,
+  },
+});
+
+// ============= PIECES =============
+
+function Mark() {
+  return (
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="9" fill="var(--color-accent)" />
+      <path
+        d="M20.6 10.4A7.3 7.3 0 1 0 20.6 19.6"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <circle cx="15.2" cy="15" r="2" fill="var(--color-on-accent)" />
+    </svg>
+  );
+}
+
+/** The source page in miniature. Line lengths follow the real paragraphs. */
+function PageThumb({claim}: {claim: Claim}) {
+  const lines: Array<{width: number; isCited: boolean; isFirst: boolean}> = [];
+  claim.lines.forEach((text, index) => {
+    const count = Math.max(2, Math.round(text.length / 42));
+    for (let i = 0; i < count; i++)
+      lines.push({width: i === count - 1 ? 26 : 42, isCited: index === claim.at, isFirst: i === 0});
+  });
+  let y = 14;
+  return (
+    <svg viewBox="0 0 58 74" aria-hidden="true" {...stylex.props(s.thumb)}>
+      <rect width="58" height="74" rx="3" fill="var(--sc-paper)" />
+      <rect x="8" y="7" width="22" height="2.5" rx="1.25" fill="var(--color-text-secondary)" />
+      {lines.map((line, index) => {
+        if (index > 0) y += line.isFirst ? 6.4 : 4.2;
+        return (
+          <g key={index}>
+            {line.isCited && (
+              <rect
+                x="5.5"
+                y={y - 1.4}
+                width={line.width + 5}
+                height="4.6"
+                rx="1"
+                fill="var(--sc-mark)"
+              />
+            )}
+            <rect
+              x="8"
+              y={y}
+              width={line.width}
+              height="1.8"
+              rx="0.9"
+              fill={line.isCited ? 'var(--color-text-primary)' : 'var(--color-border-emphasized)'}
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** Source text with the words that decide the claim highlighted. */
+function Quoted({text}: {text: string}) {
+  const parts = text.split(/[{}]/);
+  return (
+    <>
+      {parts.map((part, index) =>
+        index % 2 === 1 ? (
+          <mark key={index} {...stylex.props(s.words)}>
+            {part}
+          </mark>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
+function Finding({claim}: {claim: Claim}) {
+  const icon = {agrees: CheckIcon, differs: TriangleAlertIcon, missing: SearchXIcon}[claim.match];
+  return (
+    <div
+      {...stylex.props(
+        s.finding,
+        claim.match === 'agrees' && s.ok,
+        claim.match === 'differs' && s.warn,
+        claim.match === 'missing' && s.bad,
+      )}>
+      <span {...stylex.props(s.findingIcon)}>
+        <Icon icon={icon} size="sm" />
+      </span>
+      {claim.finding}
+    </div>
+  );
+}
+
+function Compare({claim}: {claim: Claim}) {
+  if (!claim.summarySays) return null;
+  return (
+    <div {...stylex.props(s.compare)}>
+      <span {...stylex.props(s.compareSide)}>
+        <span {...stylex.props(s.compareLabel)}>Summary</span>
+        <span {...stylex.props(s.compareValue)}>{claim.summarySays}</span>
+      </span>
+      <span {...stylex.props(s.compareSide, s.compareEnd)}>
+        <span {...stylex.props(s.compareLabel)}>Page {claim.page}</span>
+        <span {...stylex.props(s.compareValue)}>{claim.pageSays}</span>
+      </span>
+    </div>
+  );
+}
+
+const OUTCOME_WORD: Record<Outcome, string> = {
+  confirmed: 'Confirmed',
+  corrected: 'Corrected',
+  removed: 'Removed',
 };
 
-// ============= SHARED SPECIMEN BITS =============
-
-/**
- * Specimen wrapper: mono state-id Token + one-line note ABOVE the paper,
- * per the composer-state-gallery caption idiom (footgun 18: token pinned).
- */
-function Specimen({
-  stateId,
-  note,
-  children,
-}: {
-  stateId: string;
-  note: string;
-  children: ReactNode;
-}) {
-  return (
-    <section style={styles.specimen} aria-label={stateId}>
-      <div style={styles.captionRow}>
-        <span style={styles.captionToken}>
-          <Token label={stateId} size="sm" color="gray" />
-        </span>
-        <div style={styles.captionNote}>
-          <Text type="supporting" size="xsm" color="secondary">
-            {note}
-          </Text>
-        </div>
-      </div>
-      {children}
-    </section>
-  );
+interface ActionsProps {
+  claim: Claim;
+  outcome: Outcome | undefined;
+  onSettle: (outcome: Outcome | undefined) => void;
+  end?: ReactNode;
 }
 
-/**
- * Light-locked memo sheet: privilege microline, matter meta line, dimmed
- * lead prose, the bright anchor citation chip on its own citation-sentence
- * line (frozen in its hovered state), then the relative region where the
- * popover floats absolutely over dimmed continuation prose.
- */
-function PaperBackdrop({
-  excerpt,
-  glyphColor,
-  popover,
-}: {
-  excerpt: ExcerptFixture;
-  /** Paper-literal treatment glyph color inside the anchor chip. */
-  glyphColor: string;
-  popover: ReactNode;
-}) {
+function Actions({claim, outcome, onSettle, end}: ActionsProps) {
   return (
-    <div style={styles.paper}>
-      <div style={styles.privilegeLine}>{PRIVILEGE_LINE}</div>
-      <div style={styles.paperMeta}>{MATTER_LINE}</div>
-      <p style={styles.proseDim}>{excerpt.lead}</p>
-      <div style={styles.anchorLine}>
-        <button
-          type="button"
-          style={styles.anchorChip}
-          aria-expanded
-          aria-label={`Citation ${excerpt.chipLabel} — source popover open`}>
-          <span
-            style={{...styles.anchorGlyph, backgroundColor: glyphColor}}
-            aria-hidden
-          />
-          {excerpt.chipLabel}
-        </button>
-        <span style={styles.anchorPeriod} aria-hidden>
-          .
-        </span>
-      </div>
-      <div style={{...styles.anchorRegion, minHeight: excerpt.regionMinHeight}}>
-        <p style={styles.proseDim}>{excerpt.tail}</p>
-        {popover}
-      </div>
-    </div>
-  );
-}
-
-/**
- * The floating Casewright panel. The sheet is locked light, but the popover
- * is app CHROME — re-anchor it to the page scheme via MediaTheme (footgun 5)
- * so it renders token-pure: a dark panel over light paper in dark mode.
- */
-function PopoverShell({
-  ariaLabel,
-  children,
-}: {
-  ariaLabel: string;
-  children: ReactNode;
-}) {
-  const {mode: colorMode} = useTheme();
-  return (
-    <MediaTheme mode={colorMode}>
-      <div role="dialog" aria-label={ariaLabel} style={styles.popover}>
-        <span style={styles.caret} aria-hidden />
-        {children}
-      </div>
-    </MediaTheme>
-  );
-}
-
-/** Eyebrow + authority name + reporter — shared popover header. */
-function AuthorityHeader({
-  caseName,
-  reporter,
-}: {
-  caseName: string;
-  reporter: string;
-}) {
-  return (
-    <VStack gap={1}>
-      <div style={styles.eyebrowRow}>
-        <Icon icon={ScaleIcon} size="xsm" color="inherit" />
-        <Text type="supporting" size="xsm" color="secondary">
-          Casewright · Source check
-        </Text>
-      </div>
-      <Text type="body" size="sm" weight="bold">
-        <em>{caseName}</em>
-      </Text>
-      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-        {reporter}
-      </Text>
-    </VStack>
-  );
-}
-
-/**
- * Green provenance row — the suite's one verification vocabulary:
- * check glyph + checker Avatar + "Verified · <name> · <date>".
- */
-function VerifiedProvenanceRow({name, date}: {name: string; date: string}) {
-  return (
-    <div style={styles.verifyRow}>
-      <span style={{...styles.verifyIcon, color: VERIFIED_GREEN}}>
-        <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-      </span>
-      <Avatar name={name} size="xsm" />
-      <div style={styles.verifyText}>
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          Verified · {name} · {date}
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Shared footer: the suite disclosure line (sparkle + "AI-generated ·
- * verify before relying") beside the open-full-source affordance. The
- * unverifiable state disables the link — there is no source to open.
- */
-function PopoverFooter({
-  sourceLabel,
-  isSourceMissing,
-}: {
-  sourceLabel: string;
-  isSourceMissing?: boolean;
-}) {
-  return (
-    <VStack gap={2}>
-      <Divider />
-      <div style={styles.footerRow}>
-        <span style={styles.disclosureText}>
-          <span style={{color: CASEWRIGHT_ACCENT, display: 'inline-flex'}}>
-            <Icon icon={SparklesIcon} size="xsm" color="inherit" />
+    <div {...stylex.props(s.foot)}>
+      {outcome !== undefined && (
+        <>
+          <span role="status" {...stylex.props(s.settled, s.ok)}>
+            <Icon icon={CheckIcon} size="sm" />
+            {OUTCOME_WORD[outcome]}
           </span>
-          <Text type="supporting" size="xsm" color="secondary">
-            {DISCLOSURE}
-          </Text>
-        </span>
-        <button
-          type="button"
-          style={
-            isSourceMissing
-              ? {...styles.linkButton, ...styles.linkButtonDisabled}
-              : styles.linkButton
-          }
-          disabled={isSourceMissing}
-          aria-label={sourceLabel}>
-          {sourceLabel}
-          {isSourceMissing ? null : (
-            <Icon icon={ArrowUpRightIcon} size="xsm" color="inherit" />
-          )}
-        </button>
-      </div>
-    </VStack>
-  );
-}
-
-// ============= SPECIMEN 01 — VERIFIED / GOOD LAW =============
-
-function VerifiedPopover() {
-  const fx = VERIFIED_POPOVER;
-  return (
-    <PopoverShell ariaLabel={`Source check — ${fx.caseName}`}>
-      <AuthorityHeader caseName={fx.caseName} reporter={fx.reporter} />
-      <div style={styles.chipRow}>
-        <span style={styles.chipNoShrink}>
-          <Token
-            label={fx.treatment}
-            size="sm"
-            color="green"
-            icon={<Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />}
-          />
-        </span>
-        <span style={styles.pinChip}>pin · {fx.pin}</span>
-      </div>
-      <div style={styles.quoteBlock}>
-        <p style={styles.quoteText}>
-          “{fx.quoteBefore}{' '}
-          <span style={styles.reliedVerified}>{fx.quoteRelied}</span>{' '}
-          {fx.quoteAfter}”
-        </p>
-        <div style={styles.quoteNoteRow}>
-          <span style={{...styles.quoteNoteIcon, color: VERIFIED_GREEN}}>
-            <Icon icon={QuoteIcon} size="xsm" color="inherit" />
-          </span>
-          <Text type="supporting" size="xsm" color="secondary">
-            {fx.quoteNote}
-          </Text>
-        </div>
-      </div>
-      <VerifiedProvenanceRow name={fx.verifiedBy} date={fx.verifiedOn} />
-      <PopoverFooter sourceLabel={fx.sourceLabel} />
-    </PopoverShell>
-  );
-}
-
-function VerifiedSpecimen() {
-  return (
-    <Specimen
-      stateId="01 · verified"
-      note="Hover on a good-law cite: quoted passage with the relied-upon sentence highlighted, verified by Priya Khanna Jul 14.">
-      <PaperBackdrop
-        excerpt={VERIFIED_EXCERPT}
-        glyphColor="#0B7A1C"
-        popover={<VerifiedPopover />}
-      />
-    </Specimen>
-  );
-}
-
-// ============= SPECIMEN 02 — CAUTION / DISTINGUISHED =============
-
-function CautionPopover() {
-  const fx = CAUTION_POPOVER;
-  const [isVerified, setIsVerified] = useState(false);
-  return (
-    <PopoverShell ariaLabel={`Source check — ${fx.caseName}`}>
-      <AuthorityHeader caseName={fx.caseName} reporter={fx.reporter} />
-      <div style={styles.chipRow}>
-        <span style={styles.chipNoShrink}>
-          <Token
-            label={fx.treatment}
-            size="sm"
-            color="orange"
-            icon={<Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />}
-          />
-        </span>
-        <span style={styles.pinChip}>pin · {fx.pin}</span>
-      </div>
-      <div style={styles.miniList}>
-        {fx.distinguishedBy.map(d => (
-          <div key={d.caseName} style={styles.miniListRow}>
-            <Text type="supporting" size="xsm">
-              <em>{d.caseName}</em>, {d.cite}
-            </Text>
-            <Text type="supporting" size="xsm" color="secondary">
-              {d.note}
-            </Text>
-          </div>
-        ))}
-      </div>
-      <div style={styles.quoteBlock}>
-        <p style={styles.quoteText}>
-          “<span style={isVerified ? styles.reliedVerified : styles.reliedUnverified}>
-            {fx.quoteRelied}
-          </span>”
-        </p>
-        {isVerified ? null : (
-          <div style={styles.quoteNoteRow}>
-            <span style={{...styles.quoteNoteIcon, color: CAUTION_AMBER}}>
-              <Icon icon={QuoteIcon} size="xsm" color="inherit" />
-            </span>
-            <Text type="supporting" size="xsm" color="secondary">
-              {fx.quoteNote}
-            </Text>
-          </div>
-        )}
-      </div>
-      {isVerified ? (
-        <VerifiedProvenanceRow name={fx.verifiedBy} date={fx.verifiedOn} />
-      ) : (
-        <div style={styles.verifyRow}>
-          <span style={{...styles.verifyIcon, color: CAUTION_AMBER}}>
-            <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
-          </span>
-          <div style={styles.verifyText}>
-            <Text type="supporting" size="xsm" color="secondary">
-              {fx.unverifiedLabel}
-            </Text>
-          </div>
-          <Button
-            label="Verify now"
-            size="sm"
-            variant="secondary"
-            icon={<Icon icon={CheckCircle2Icon} size="sm" color="inherit" />}
-            onClick={() => setIsVerified(true)}
-          />
-        </div>
+          <Button label="Undo" size="sm" variant="ghost" onClick={() => onSettle(undefined)} />
+        </>
       )}
-      <PopoverFooter sourceLabel={fx.sourceLabel} />
-    </PopoverShell>
+      {outcome === undefined && claim.match === 'agrees' && (
+        <>
+          <Button label="Confirm" variant="primary" onClick={() => onSettle('confirmed')} />
+          <Button label="Remove" onClick={() => onSettle('removed')} />
+        </>
+      )}
+      {outcome === undefined && claim.match === 'differs' && (
+        <>
+          <Button label="Correct it" variant="primary" onClick={() => onSettle('corrected')} />
+          <Button label="Keep as is" onClick={() => onSettle('confirmed')} />
+        </>
+      )}
+      {outcome === undefined && claim.match === 'missing' && (
+        <>
+          <Button label="Remove" variant="primary" onClick={() => onSettle('removed')} />
+          <Button label="Use this wording" onClick={() => onSettle('corrected')} />
+        </>
+      )}
+      {end && <span {...stylex.props(s.footEnd)}>{end}</span>}
+    </div>
   );
 }
 
-function CautionSpecimen() {
-  return (
-    <Specimen
-      stateId="02 · caution"
-      note="Amber treatment — distinguished by 2 later Chancery cases; the unverified quote keeps Verify now pinned beside it.">
-      <PaperBackdrop
-        excerpt={CAUTION_EXCERPT}
-        glyphColor="#B45309"
-        popover={<CautionPopover />}
-      />
-    </Specimen>
-  );
+interface CitationProps {
+  claim: Claim;
+  number: number;
+  outcome: Outcome | undefined;
+  isOpen: boolean;
+  onOpenChange: (isOpen: boolean) => void;
+  onSettle: (outcome: Outcome | undefined) => void;
+  onOpenPage: () => void;
 }
 
-// ============= SPECIMEN 03 — UNVERIFIABLE / NOT FOUND =============
-
-function NotFoundPopover() {
-  const fx = NOT_FOUND_POPOVER;
-  const [isReported, setIsReported] = useState(false);
-  return (
-    <PopoverShell ariaLabel={`Source check — ${fx.caseName}`}>
-      <AuthorityHeader caseName={fx.caseName} reporter={fx.reporter} />
-      <div style={styles.chipRow}>
-        <span style={styles.chipNoShrink}>
-          <Token
-            label={fx.treatment}
-            size="sm"
-            color="red"
-            icon={<Icon icon={SearchXIcon} size="xsm" color="inherit" />}
-          />
-        </span>
-        <span style={styles.pinChip}>pin · none</span>
-      </div>
-      <div style={styles.notFoundPanel}>
-        <div style={styles.verifyRow}>
-          <span style={{...styles.verifyIcon, color: FLAG_RED}}>
-            <Icon icon={SearchXIcon} size="sm" color="inherit" />
+/** One claim, its number, and the popover that hangs from it. */
+function Citation({
+  claim,
+  number,
+  outcome,
+  isOpen,
+  onOpenChange,
+  onSettle,
+  onOpenPage,
+}: CitationProps) {
+  const text = outcome === 'corrected' && claim.fix ? claim.fix : claim.text;
+  const cut = text.lastIndexOf(' ') + 1;
+  const isLive = outcome === undefined;
+  const look = stylex.props(
+    s.claim,
+    isLive && claim.match === 'agrees' && s.agrees,
+    isLive && claim.match === 'differs' && s.differs,
+    isLive && claim.match === 'missing' && s.missing,
+    outcome === 'removed' && s.struck,
+    isOpen && s.open,
+    isOpen && isLive && claim.match === 'differs' && s.openWarn,
+  );
+  const content = (
+    <div {...stylex.props(s.pop)}>
+      <div {...stylex.props(s.popTop)}>
+        <button
+          type="button"
+          aria-label={`Open page ${claim.page}`}
+          onClick={onOpenPage}
+          {...stylex.props(s.thumbButton)}>
+          <PageThumb claim={claim} />
+        </button>
+        <div>
+          <span {...stylex.props(s.popDoc)}>
+            {claim.match === 'missing' ? 'Closest passage' : claim.doc}
           </span>
-          <div style={styles.verifyText}>
-            <Text type="body" size="sm" weight="bold">
-              {fx.headline}
-            </Text>
-          </div>
+          {claim.match === 'missing' && <span {...stylex.props(s.popWhere)}>{claim.doc}</span>}
+          <span {...stylex.props(s.popWhere)}>
+            {claim.section}, page {claim.page}, paragraph {claim.at + 1}
+          </span>
         </div>
-        <Text type="supporting" size="xsm" color="secondary">
-          {fx.body}
-        </Text>
-        <span style={styles.scopeLine}>{fx.scopeLine}</span>
       </div>
-      <div style={styles.verifyRow}>
-        <div style={styles.verifyText}>
-          <Text type="supporting" size="xsm" color="secondary">
-            {isReported
-              ? `Reported to ${fx.reportTarget} · Jul 15`
-              : `Route to ${fx.reportTarget} for the cite-check pass.`}
-          </Text>
-        </div>
-        <Button
-          label={isReported ? 'Issue reported' : 'Report issue'}
-          size="sm"
-          variant="secondary"
-          isDisabled={isReported}
-          icon={
-            <Icon
-              icon={isReported ? CheckCircle2Icon : FlagIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          onClick={() => setIsReported(true)}
-        />
-      </div>
-      <div style={styles.quoteNoteRow}>
-        <span style={{...styles.quoteNoteIcon, color: CASEWRIGHT_ACCENT}}>
-          <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-        </span>
-        <Text type="supporting" size="xsm" color="secondary">
-          {fx.disclosureNote}
-        </Text>
-      </div>
-      <PopoverFooter sourceLabel="No source to open" isSourceMissing />
-    </PopoverShell>
-  );
-}
-
-function NotFoundSpecimen() {
-  return (
-    <Specimen
-      stateId="03 · unverifiable"
-      note="Red state — the cited transcript ruling does not exist in the matter corpus; report the issue before relying.">
-      <PaperBackdrop
-        excerpt={NOT_FOUND_EXCERPT}
-        glyphColor="#C93030"
-        popover={<NotFoundPopover />}
+      <blockquote {...stylex.props(s.quote)}>
+        <Quoted text={claim.lines[claim.at].replace(/^[\d.]+ /, '')} />
+      </blockquote>
+      <Finding claim={claim} />
+      <Compare claim={claim} />
+      <Actions
+        claim={claim}
+        outcome={outcome}
+        onSettle={onSettle}
+        end={<Button label="Open page" variant="ghost" onClick={onOpenPage} />}
       />
-    </Specimen>
+    </div>
+  );
+  return (
+    <>
+      <span {...look} onClick={() => onOpenChange(true)}>
+        {text.slice(0, cut)}
+      </span>
+      <span {...stylex.props(s.glue)}>
+        <span {...look} onClick={() => onOpenChange(true)}>
+          {text.slice(cut)}
+        </span>
+        <Popover
+          isOpen={isOpen}
+          onOpenChange={onOpenChange}
+          placement="below"
+          alignment="center"
+          width={404}
+          padding={0}
+          hasAutoFocus={false}
+          presentation="adaptive"
+          label={`Source ${number}`}
+          content={content}>
+          <button
+            type="button"
+            id={`claim-${claim.id}`}
+            aria-label={`Source ${number}: ${claim.finding}${outcome ? ` ${OUTCOME_WORD[outcome]}.` : ''}`}
+            {...stylex.props(s.chip, !isLive && s.chipOk, isOpen && s.chipOn)}>
+            {outcome === 'removed' ? (
+              <Icon icon={XIcon} size="xsm" />
+            ) : outcome !== undefined ? (
+              <Icon icon={CheckIcon} size="xsm" />
+            ) : (
+              number
+            )}
+          </button>
+        </Popover>
+      </span>{' '}
+    </>
   );
 }
 
 // ============= PAGE =============
 
-export default function SourceCitationPopoverTemplate() {
+export default function SourceCitationPopover() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome | undefined>>({
+    price: 'confirmed',
+  });
+  const [openId, setOpenId] = useState<string | null>(isPhone ? null : 'delete');
+  const [pageId, setPageId] = useState<string>('delete');
+  const [isPageOpen, setIsPageOpen] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
+
+  const left = ORDER.filter(id => outcomes[id] === undefined);
+  const claim = claimOf(pageId);
+  const pageIndex = ORDER.indexOf(pageId);
+
+  const settle = (id: string, outcome: Outcome | undefined) => {
+    setOutcomes(map => ({...map, [id]: outcome}));
+    setIsCopied(false);
+  };
+  const next = () => {
+    const id = left.find(item => item !== openId) ?? left[0];
+    if (!id) return;
+    document.getElementById(`claim-${id}`)?.scrollIntoView({block: 'center'});
+    setOpenId(id);
+  };
+
+  const copy = () => {
+    const text = PARAGRAPHS.map(paragraph => {
+      const kept = paragraph.claims
+        .filter(id => outcomes[id] !== 'removed')
+        .map(id => {
+          const item = claimOf(id);
+          return `${outcomes[id] === 'corrected' && item.fix ? item.fix : item.text} (${item.doc}, ${item.section})`;
+        });
+      return `${paragraph.heading}\n${[paragraph.before, ...kept, paragraph.after].filter(Boolean).join(' ')}`;
+    }).join('\n\n');
+    void navigator.clipboard?.writeText(text);
+    setIsCopied(true);
+  };
+
   return (
-    <div style={styles.stage}>
-      <header style={styles.stageHeader}>
-        <VStack gap={1}>
-          <Heading level={1}>Source citation popover</Heading>
-          <Text type="supporting" color="secondary">
-            The Casewright hover popover behind every citation chip — good-law
-            verified, caution, and source-not-found states, frozen open over
-            dimmed excerpts of the M-2417 research memo.
-          </Text>
-        </VStack>
-      </header>
-      <div style={styles.specimenRow}>
-        <VerifiedSpecimen />
-        <CautionSpecimen />
-        <NotFoundSpecimen />
-      </div>
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  Skylark summary
+                </Heading>
+                <span {...stylex.props(s.sub)}>
+                  {left.length === 0
+                    ? 'Every claim is settled'
+                    : left.length === 1
+                      ? '1 claim to check'
+                      : `${left.length} claims to check`}
+                </span>
+              </div>
+              {left.length > 0 ? (
+                <Button label="Check next" variant="primary" onClick={next} />
+              ) : (
+                <Button
+                  label={isCopied ? 'Copied' : 'Copy summary'}
+                  variant="primary"
+                  icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
+                  onClick={copy}
+                />
+              )}
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Summary">
+            <div {...stylex.props(s.sheet)}>
+              <article {...stylex.props(s.column)}>
+                <h2 {...stylex.props(s.title)}>What Kestrel is agreeing to with Skylark</h2>
+                <p {...stylex.props(s.by)}>
+                  For the Kestrel board, July 15. Written by Casewright from 42 documents.
+                </p>
+                {PARAGRAPHS.map(paragraph => (
+                  <section key={paragraph.heading} aria-label={paragraph.heading}>
+                    <h3 {...stylex.props(s.h2)}>{paragraph.heading}</h3>
+                    <div {...stylex.props(s.p)}>
+                      {paragraph.before && `${paragraph.before} `}
+                      {paragraph.claims.map(id => (
+                        <Citation
+                          key={id}
+                          claim={claimOf(id)}
+                          number={ORDER.indexOf(id) + 1}
+                          outcome={outcomes[id]}
+                          isOpen={openId === id}
+                          onOpenChange={isOpen =>
+                            setOpenId(current => (isOpen ? id : current === id ? null : current))
+                          }
+                          onSettle={outcome => settle(id, outcome)}
+                          onOpenPage={() => {
+                            setOpenId(null);
+                            setPageId(id);
+                            setIsPageOpen(true);
+                          }}
+                        />
+                      ))}
+                      {paragraph.after}
+                    </div>
+                  </section>
+                ))}
+              </article>
+            </div>
+          </LayoutContent>
+        }
+      />
+      <Drawer
+        isOpen={isPageOpen}
+        onOpenChange={setIsPageOpen}
+        side="end"
+        width={560}
+        experimental={{isFullWidthOnMobile: true}}
+        label={`${claim.doc}, page ${claim.page}`}
+        padding={0}>
+        <div {...stylex.props(s.drawer)}>
+          <div {...stylex.props(s.drawerHead)}>
+            <div {...stylex.props(s.grow)}>
+              <span {...stylex.props(s.popDoc)}>{claim.doc}</span>
+              <span {...stylex.props(s.popWhere)}>
+                Page {claim.page} of {claim.pages}
+              </span>
+            </div>
+            <IconButton
+              label="Previous claim"
+              variant="ghost"
+              icon={<Icon icon={ChevronLeftIcon} size="sm" />}
+              isDisabled={pageIndex <= 0}
+              onClick={() => setPageId(ORDER[pageIndex - 1])}
+            />
+            <IconButton
+              label="Next claim"
+              variant="ghost"
+              icon={<Icon icon={ChevronRightIcon} size="sm" />}
+              isDisabled={pageIndex >= ORDER.length - 1}
+              onClick={() => setPageId(ORDER[pageIndex + 1])}
+            />
+            <IconButton
+              label="Close"
+              variant="ghost"
+              icon={<Icon icon={XIcon} size="sm" />}
+              onClick={() => setIsPageOpen(false)}
+            />
+          </div>
+          <div {...stylex.props(s.drawerBody)}>
+            <p {...stylex.props(s.claimBox)}>
+              <span {...stylex.props(s.claimLabel)}>The summary says</span>
+              {outcomes[pageId] === 'corrected' && claim.fix ? claim.fix : claim.text}
+            </p>
+            <article aria-label={`Page ${claim.page}`} {...stylex.props(s.paper)}>
+              <div {...stylex.props(s.paperRun)}>
+                <span>{claim.doc}</span>
+                <span>{claim.page}</span>
+              </div>
+              <h3 {...stylex.props(s.paperHead)}>{claim.heading}</h3>
+              {claim.lines.map((text, index) => (
+                <div key={text} {...stylex.props(s.para)}>
+                  <span
+                    aria-hidden="true"
+                    {...stylex.props(s.paraNumber, index === claim.at && s.paraNumberOn)}>
+                    {index + 1}
+                  </span>
+                  <p {...stylex.props(s.paraText, index === claim.at && s.paraOn)}>
+                    {index === claim.at ? <Quoted text={text} /> : stripBraces(text)}
+                  </p>
+                </div>
+              ))}
+            </article>
+          </div>
+          <div {...stylex.props(s.drawerFoot)}>
+            <Finding claim={claim} />
+            <Actions
+              claim={claim}
+              outcome={outcomes[pageId]}
+              onSettle={outcome => settle(pageId, outcome)}
+            />
+          </div>
+        </div>
+      </Drawer>
     </div>
   );
 }

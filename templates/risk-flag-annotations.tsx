@@ -3,821 +3,1078 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only: one contract paragraph (Skylark Cloud
- *   MSA § 9.2 — Limitation of Liability, counterparty draft v4, matter
- *   M-2431 "Kestrel Labs — Atlas Launch Vendor Agreements"), one Casewright
- *   risk flag ("Uncapped liability", high severity, playbook LL-4) rendered
- *   in three frozen lifecycle states, a fixed resolution note ("Redline
- *   accepted in v5 · Jul 13"), and a fixed dismissal audit line (Julian
- *   Voss · client-approved exception · Jul 15). No clocks, no Math.random,
- *   no network assets; avatars are initials-only.
- * @output Inline Risk Flag Annotations — three side-by-side specimens of
- *   the clause-anchored Casewright risk annotation: specimen 01 is the
- *   high-risk state (red-washed carve-out span on the serif paper snippet
- *   beside the full margin flag card — "High risk" severity pill, the
- *   "Uncapped liability" title, a two-line AI rationale, clause + document
- *   citation chips, a playbook-reference chip, an honest confidence band,
- *   the unverified provenance row, the AI-disclosure line, and Acknowledge
- *   / Escalate actions); specimen 02 is the resolved state (the accepted
- *   v5 redline green-washed in the same clause, with a collapsed flag chip
- *   carrying the resolution note "Redline accepted in v5 · Jul 13" that
- *   expands to the retired flag's summary and verification provenance);
- *   specimen 03 is the suppressed state (the clause back to neutral with a
- *   dotted anchor underline, a "Flag dismissed by Julian Voss · reason:
- *   client-approved exception" audit chip, and a Reopen affordance that
- *   flips the chip to an amber pending-re-review row). Mono caption rows
- *   sit ABOVE each specimen. The three states are mutually exclusive
- *   lifecycle moments of ONE flag, shown side by side for anatomy — not a
- *   single timeline.
- * @position Block template; emitted by `astryx template risk-flag-annotations`
+ * Inline Risk Flag Annotations — risky wording marked where it sits in a
+ * contract, with the firm’s playbook ready to replace it.
  *
- * Frame: no app shell — this is an INDIVIDUAL SMALL EXPERIENCE. A
- * full-bleed stage div (minHeight 100dvh, token muted wash with one soft
- * Casewright-purple radial tint) centers a small header and a vertical
- * column of three specimens; each specimen is min(720px, 100%) wide with
- * its caption row (mono state-id Token + one-line note) ABOVE it, per the
- * composer-state-gallery idiom. Inside a specimen, the light-locked serif
- * paper snippet (flex 1 1 340px) and the token-pure margin annotation rail
- * (flex 1 1 240px) sit side by side and wrap to stacked below ~620px. All
- * three specimens render one shared PaperSnippet component seeded with a
- * different span treatment, so the clause geometry stays registered.
+ * Frame: LayoutHeader (mark, document, risk left, copy redlines) | page strip
+ * 64 with a tick per flag | the contract page in a 640px measure | a margin of
+ * flags 384 wide. The open flag lines up with its words and the others make
+ * room for it.
+ *
+ * Each flag shows a ladder: what we ask for, what we settle for, our limit, and
+ * where their wording falls. Using a rung rewrites the clause as a redline,
+ * settles the flag, and shortens the risk bar. Keeping their wording asks why.
  *
  * Responsive contract:
- * - >=720px: paper snippet | margin rail side by side in every specimen;
- *   the specimen column centers on the stage.
- * - <720px: each specimen's body flex-wraps — the margin rail drops below
- *   its paper snippet at full width; chip rows and action rows use
- *   flexWrap so nothing clips at 375px.
- * - Interactivity is local to each specimen: Acknowledge/Escalate resolve
- *   to a provenance status row, the resolved chip expands/collapses, and
- *   Reopen flips the audit chip to an amber pending row. All controls are
- *   real buttons with aria labels; nothing depends on hover.
+ * - >=1210px: strip, page, and margin.
+ * - <1210px: the open flag unfolds under its clause. The strip and margin go.
+ * - <=640px: the page loses its side edges and type drops one step.
  *
- * Container policy (specimen-gallery archetype): the margin flag card is a
- * design-system Card — a genuine annotation widget, the one container
- * Cards are for. The collapsed resolution chip and the dismissal audit
- * chip are styled rows (hand-rolled, token-pure), not Cards; the paper
- * snippet is a styled div, never an editable surface (live-editor
- * collision rule — no caret, no editing chrome).
+ * Container policy: the contract is a page with a shadow. Closed flags are
+ * plain rows. Only the open flag is a card.
  *
- * Color policy: ONE accent — the suite's Casewright AI purple
- * (light-dark(#6B1EFD, #C4A8FF) ink on light-dark(#F1EBFE, #322350) tint)
- * for the sparkle mark, the playbook chip, and the stage tint. The paper
- * snippet is deliberately scheme-locked light (colorScheme:'light') so the
- * contract reads as printed paper in both schemes — PAPER_* literals and
- * the risk washes stay raw hex on that locked surface. Severity inks are
- * light-dark() pairs (locked paper resolves the light half; app-chrome
- * chips brighten for dark backgrounds): red high-risk pair, green resolved
- * pair, amber reopened pair, plus the suite privilege-amber literals on
- * the paper's privilege microstrip. Everything else is token-pure so both
- * schemes pass AA.
+ * Fixture policy: one fictional agreement, five flags. No clocks or randomness.
  */
-
-import {useState, type CSSProperties, type ReactNode} from 'react';
 
 import {
-  ArrowUpRightIcon,
-  BookMarkedIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CircleAlertIcon,
-  CircleCheckIcon,
-  FileTextIcon,
-  HistoryIcon,
-  LockIcon,
-  PinIcon,
-  RotateCcwIcon,
-  SparklesIcon,
-  TriangleAlertIcon,
-} from 'lucide-react';
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 
-import {StackItem, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Token} from '@astryxdesign/core/Token';
-
-// ============= PAPER + RISK PAINT CONSTANTS =============
-// Scheme-locked paper (see "Color policy" above): literal light values,
-// locked with colorScheme:'light' so the washes hold in dark mode. Do not
-// tokenize the PAPER_* values or the *_WASH literals.
-
-const PAPER_BG = '#FFFFFF';
-const PAPER_TEXT = '#1F2A37';
-const PAPER_MUTED = '#6B7280';
-const PAPER_RULE = '#E5E7EB';
-/** Serif voice for contract content ONLY — chrome stays on tokens. */
-const SERIF = "Georgia, 'Times New Roman', Times, serif";
-
-// Severity vocabulary — same pairs as the Legal AI review surfaces:
-// inks are light-dark() (locked paper resolves the light half, app chrome
-// brightens for dark), washes paint only on the locked paper so they stay
-// literal light hex.
-const HIGH_INK = 'light-dark(#C0212F, #F87171)';
-const HIGH_WASH = '#FBE3E4';
-const RESOLVED_INK = 'light-dark(#0B7A2B, #4ADE80)';
-const RESOLVED_WASH = '#E4F5E8';
-const REOPEN_INK = 'light-dark(#96620D, #E0BB55)';
-
-// Privilege microstrip — restrained amber wash, consistent suite treatment.
-const PRIVILEGE_BG = 'light-dark(#FBF4DF, #3A3115)';
-const PRIVILEGE_INK = 'light-dark(#6B4E0B, #E7CE82)';
-
-// Casewright sparkle — the suite's single AI-attribution tint.
-const AI_TINT_BG = 'light-dark(#F1EBFE, #322350)';
-const AI_TINT_INK = 'light-dark(#6B1EFD, #C4A8FF)';
-const AI_STAGE_TINT = 'light-dark(rgba(107,30,253,0.06), rgba(157,107,255,0.10))';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {CheckIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
-// Casewright at Marlow & Voss LLP, matter M-2431 "Kestrel Labs — Atlas
-// Launch Vendor Agreements". The annotated clause is the canonical Skylark
-// Cloud MSA § 9.2 liability-cap issue: the v4 counterparty turn added a
-// "Customer Configuration Event" carve-out that swallows the cap (the same
-// flag the contract review and the negotiation diff surface). Lead: Julian
-// Voss; day-to-day: David Chen; playbook owner: Ruth Vega. Suite "now":
-// Wednesday, July 15, 2026 — all timestamps are fixed strings. The three
-// specimens are mutually exclusive lifecycle states of this ONE flag.
 
-const DOC_LINE = 'SKYLARK CLOUD — MASTER SERVICES AGREEMENT · DRAFT v4 · p. 18';
-const MATTER_LINE = 'M-2431 · Kestrel Labs — Atlas Launch Vendor Agreements';
-const PRIVILEGE_TEXT = 'Attorney-Client Privileged · Attorney Work Product';
-const DISCLOSURE = 'AI-generated · verify before relying';
+type Level = 'high' | 'medium' | 'low';
+const WEIGHT: Record<Level, number> = {high: 5, medium: 3, low: 1};
+const LEVEL_WORD: Record<Level, string> = {
+  high: 'High risk',
+  medium: 'Medium risk',
+  low: 'Low risk',
+};
 
-/**
- * The clause renders as lead + variable span + tail so all three specimens
- * share registered geometry. The high-risk and suppressed states carry the
- * v4 carve-out; the resolved state carries the accepted v5 redline (the
- * firm's equal-cap sentence) in its place.
- */
-const CLAUSE = {
-  heading: 'Section 9 — Limitation of Liability',
-  label: '9.2 Cap on Liability.',
-  lead: ' Except for the Excluded Claims, neither party’s aggregate liability arising out of or relating to this Agreement will exceed the fees paid or payable by Kestrel in the twelve (12) months preceding the event giving rise to the claim.',
-  carveOut:
-    ' Notwithstanding the foregoing, Skylark Cloud will have no liability for any incident affecting Customer Data to the extent caused by configurations, scripts, or access controls implemented by or on behalf of Kestrel (a “Customer Configuration Event”).',
-  acceptedRedline:
-    ' The cap in this Section 9.2 applies to Skylark Cloud and Kestrel equally, and nothing in this Section limits Skylark Cloud’s obligations under Section 11 (Data Protection).',
-  tail: ' “Excluded Claims” means liability arising from a party’s fraud, willful misconduct, or breach of Section 12 (Confidentiality).',
-} as const;
+interface Rung {
+  /** Short form shown on the ladder. */
+  name: string;
+  /** Wording that goes into the clause. Empty deletes the sentence. */
+  text: string;
+}
+interface Flag {
+  id: string;
+  level: Level;
+  title: string;
+  why: string;
+  section: string;
+  theirs: string;
+  theirsName: string;
+  /** Best first: what we ask for, then what we settle for. */
+  rungs: [Rung, Rung];
+  limit: string;
+}
 
-/** The one Casewright risk flag, as it appears when first raised. */
-const FLAG = {
-  title: 'Uncapped liability',
-  severity: 'High risk',
-  rationale:
-    'The v4 carve-out lets Skylark Cloud call almost any Customer Data incident a “Customer Configuration Event” and step outside the § 9.2 cap entirely. Kestrel would carry unlimited exposure for exactly the incidents the cap exists to contain.',
-  clauseChip: '§ 9.2 · Limitation of Liability',
-  docChip: 'Skylark Cloud MSA v4 · p. 18',
-  playbookChip: 'Playbook LL-4 · R. Vega',
-  confidence: 'High confidence',
-  unverifiedNote: 'Not yet verified against source',
-} as const;
-
-/** Where the flag can land once a reviewer acts on it (specimen 01). */
-const ACTION_OUTCOME = {
-  acknowledged: 'Acknowledged · D. Chen · Jul 15',
-  escalated: 'Escalated to J. Voss · Jul 15',
-} as const;
-
-/** Resolved state (specimen 02): the redline went into working draft v5. */
-const RESOLUTION = {
-  chipLabel: 'Resolved',
-  // Non-breaking spaces keep the "v5 · Jul 13" stamp together when the
-  // narrow chip head forces a wrap (no orphaned "13" line).
-  note: 'Redline accepted in v5 · Jul 13',
-  wasLine: 'Was: High risk · Uncapped liability',
-  detail:
-    'The equal-cap sentence replaced Skylark’s configuration carve-out, per playbook LL-4.',
-  verifiedLine: 'Verified · R. Vega · Jul 13',
-} as const;
-
-/** Suppressed state (specimen 03): partner dismissal with audit trail. */
-const SUPPRESSION = {
-  actor: 'Julian Voss',
-  line: 'Flag dismissed by Julian Voss',
-  reason: 'reason: client-approved exception',
-  when: 'Jul 15, 2026 · 8:56 AM',
-  reopenedLine: 'Reopened · pending re-review by D. Chen',
-} as const;
-
-/** Caption rows — mono state-id Token + one-line note, above each specimen. */
-const CAPTIONS = {
-  high: {
-    stateId: '01 · high-risk',
-    note: 'Red-washed carve-out with the full margin flag card — severity, rationale, citations, playbook position, acknowledge / escalate.',
+const FLAGS: Flag[] = [
+  {
+    id: 'cap',
+    level: 'high',
+    title: 'Low liability cap',
+    why: 'One year of fees is $412,000. A day of lost checkout during the Atlas launch would cost more.',
+    section: '9.2',
+    theirs: 'the fees paid in the twelve months before the claim',
+    theirsName: '1× yearly fees',
+    rungs: [
+      {
+        name: '3× yearly fees',
+        text: 'three times the fees paid in the twelve months before the claim',
+      },
+      {
+        name: '2× yearly fees',
+        text: 'two times the fees paid in the twelve months before the claim',
+      },
+    ],
+    limit: 'Never below 2×',
   },
-  resolved: {
-    stateId: '02 · resolved',
-    note: 'Accepted v5 redline green-washed; the flag collapses to a resolution chip that expands to the retired summary.',
+  {
+    id: 'config',
+    level: 'high',
+    title: 'Our mistakes are uncapped',
+    why: 'New in version 4. Almost any outage can be called a configuration mistake, and then our liability has no limit.',
+    section: '9.3',
+    theirs: 'losses arising from a Customer Configuration Event',
+    theirsName: 'Any configuration mistake',
+    rungs: [
+      {name: 'Fraud only', text: 'losses arising from fraud'},
+      {
+        name: 'Fraud or willful misconduct',
+        text: 'losses arising from fraud or willful misconduct',
+      },
+    ],
+    limit: 'Never for ordinary mistakes',
   },
-  suppressed: {
-    stateId: '03 · suppressed',
-    note: 'Clause back to neutral with a dotted anchor, the dismissal audit chip, and a reopen affordance.',
+  {
+    id: 'notice',
+    level: 'medium',
+    title: 'No deadline for breach notice',
+    why: 'European regulators give Kestrel 72 hours. “Undue delay” could use all of it.',
+    section: '10.4',
+    theirs: 'without undue delay',
+    theirsName: 'No deadline',
+    rungs: [
+      {name: '24 hours', text: 'within twenty-four hours'},
+      {name: '48 hours', text: 'within forty-eight hours'},
+    ],
+    limit: 'Never past 72 hours',
   },
-} as const;
+  {
+    id: 'price',
+    level: 'medium',
+    title: 'Open-ended price rises',
+    why: 'Skylark can raise the price at any time. Moving off the platform would take about two quarters.',
+    section: '12.1',
+    theirs: 'at any time on thirty days’ notice',
+    theirsName: 'Any time, any amount',
+    rungs: [
+      {
+        name: 'Once a year, up to 3%',
+        text: 'once in any twelve-month period, by no more than three percent',
+      },
+      {
+        name: 'Once a year, up to 7%',
+        text: 'once in any twelve-month period, by no more than seven percent',
+      },
+    ],
+    limit: 'Never without a ceiling',
+  },
+  {
+    id: 'assign',
+    level: 'low',
+    title: 'Consent needed if we are sold',
+    why: 'A buyer of Kestrel would ask Skylark for permission. It is rarely refused, but it slows a deal.',
+    section: '16.5',
+    theirs: 'without Vendor’s prior written consent',
+    theirsName: 'Always needs consent',
+    rungs: [
+      {
+        name: 'No consent for a sale',
+        text: 'without Vendor’s prior written consent, except to a buyer of its business',
+      },
+      {
+        name: 'Consent can’t be unreasonable',
+        text: 'without Vendor’s prior written consent, which will not be unreasonably withheld',
+      },
+    ],
+    limit: 'Never a flat ban',
+  },
+];
+const flagOf = (id: string) => FLAGS.find(flag => flag.id === id) as Flag;
+
+interface Clause {
+  number: string;
+  heading: string;
+  /** Contract prose. A flagged phrase is written as [[flag]]. */
+  text: string;
+}
+const CLAUSES: Clause[] = [
+  {
+    number: '9.1',
+    heading: 'Excluded damages',
+    text: 'Neither party is liable for lost profits or for indirect or consequential damages, however they are caused.',
+  },
+  {
+    number: '9.2',
+    heading: 'Limit on liability',
+    text: 'Each party’s total liability under this Agreement will not exceed [[cap]].',
+  },
+  {
+    number: '9.3',
+    heading: 'Exceptions',
+    text: 'The limit in Section 9.2 does not apply to [[config]], or to a party’s obligation to pay fees when due.',
+  },
+  {
+    number: '10.4',
+    heading: 'Security incidents',
+    text: 'Vendor will notify Customer of a confirmed security incident affecting Customer Data [[notice]], and will share what it knows about the cause.',
+  },
+  {
+    number: '12.1',
+    heading: 'Fees',
+    text: 'Customer will pay the fees in each Order Form. Vendor may increase the fees [[price]]. Fees already paid are not affected.',
+  },
+  {
+    number: '12.3',
+    heading: 'Late payment',
+    text: 'Amounts not paid within forty-five days after the invoice date accrue interest at one percent a month.',
+  },
+  {
+    number: '16.5',
+    heading: 'Assignment',
+    text: 'Customer may not assign this Agreement [[assign]]. Any other attempt to assign it has no effect.',
+  },
+];
+
+const REASONS = ['The client accepted this', 'Not worth the fight', 'Covered by another clause'];
+
+type Settled = {kind: 'rung'; index: 0 | 1} | {kind: 'kept'; reason: string};
+type Book = Record<string, Settled | undefined>;
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Muted token stage with one soft Casewright-purple radial tint; centers
-  // the header and the specimen column.
-  stage: {
-    minHeight: '100dvh',
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-text-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-icon-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2B1027)',
+  '--color-accent-muted': 'light-dark(rgba(90, 42, 84, 0.09), rgba(221, 179, 214, 0.14))',
+  '--color-background-body': 'light-dark(#F6F4F1, #131214)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1F1D21)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1F1D21)',
+  '--color-text-secondary': 'light-dark(#625C61, #ADA7AE)',
+  '--color-border': 'light-dark(#E5E1DC, #343138)',
+  '--color-border-emphasized': 'light-dark(#CFC9C2, #4C4851)',
+  '--color-neutral': 'light-dark(rgba(66, 48, 34, 0.085), rgba(238, 228, 238, 0.13))',
+  '--color-overlay-hover': 'light-dark(rgba(66, 48, 34, 0.05), rgba(255, 255, 255, 0.055))',
+  '--color-overlay-pressed': 'light-dark(rgba(66, 48, 34, 0.1), rgba(255, 255, 255, 0.1))',
+  '--color-track': 'light-dark(#DBD5CE, #48444D)',
+  '--rf-stage': 'light-dark(#ECE8E3, #121113)',
+  '--rf-high': 'light-dark(#C2352B, #FF8F84)',
+  '--rf-high-ink': 'light-dark(#A32219, #FFA79D)',
+  '--rf-high-wash': 'light-dark(#FBDDD8, #55231F)',
+  '--rf-medium': 'light-dark(#D4861A, #E3A94A)',
+  '--rf-medium-ink': 'light-dark(#7E4B00, #F2C27A)',
+  '--rf-medium-wash': 'light-dark(#FDEBC9, #46330F)',
+  '--rf-low': 'light-dark(#3E76A8, #86B9E6)',
+  '--rf-low-ink': 'light-dark(#285B89, #A5CEF2)',
+  '--rf-low-wash': 'light-dark(#DCEAF6, #1E3447)',
+  '--rf-ok': 'light-dark(#22683F, #88D5A5)',
+  '--rf-ok-fill': 'light-dark(#3E8C5D, #5FB681)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
     width: '100%',
-    boxSizing: 'border-box',
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage: `radial-gradient(1100px 460px at 50% -80px, ${AI_STAGE_TINT}, transparent 70%)`,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-6)',
-    paddingBlock: 'var(--spacing-8)',
-    paddingInline: 'var(--spacing-4)',
-  },
-  stageHeader: {textAlign: 'center', maxWidth: 640},
-  specimenColumn: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-6)',
-    width: 'min(720px, 100%)',
-  },
-  specimen: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  // Caption row: the mono state-id Token is pinned (footgun 18 —
-  // flexShrink 0) and the note takes the remaining width, wrapping freely.
-  captionRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-  },
-  captionToken: {flexShrink: 0},
-  captionNote: {minWidth: 0},
-  // Specimen body: paper snippet | margin rail, wrapping to stacked.
-  specimenBody: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-3)',
-  },
-  paperWrap: {flex: '1 1 340px', minWidth: 0},
-  marginRail: {
-    flex: '1 1 240px',
-    minWidth: 0,
-    maxWidth: 360,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  // The contract snippet: white paper, light-locked so the washes hold.
-  paper: {
-    backgroundColor: PAPER_BG,
-    color: PAPER_TEXT,
-    colorScheme: 'light',
-    borderRadius: 'var(--radius-container)',
-    boxShadow: 'var(--shadow-high)',
     overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
   },
-  privilegeStrip: {
-    display: 'flex',
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  sub: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  risk: {
+    display: {default: 'inline-flex', [PHONE]: 'none'},
     alignItems: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 4,
-    backgroundColor: PRIVILEGE_BG,
-    color: PRIVILEGE_INK,
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.02em',
-    borderBottom: `1px solid ${PAPER_RULE}`,
-  },
-  paperInner: {
-    padding: 'clamp(16px, 4vw, 28px)',
-    fontFamily: SERIF,
-  },
-  docLine: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 10.5,
-    letterSpacing: '0.04em',
-    color: PAPER_MUTED,
-    margin: 0,
-  },
-  matterLine: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 10.5,
-    letterSpacing: '0.02em',
-    color: PAPER_MUTED,
-    margin: '2px 0 0',
-  },
-  clauseHeading: {
-    fontSize: 15,
-    fontWeight: 700,
-    margin: '14px 0 8px',
-    paddingBottom: 6,
-    borderBottom: `1px solid ${PAPER_RULE}`,
-  },
-  clauseBody: {
+    gap: 10,
     fontSize: 14,
-    lineHeight: 1.7,
-    margin: 0,
-    textAlign: 'justify',
-    hyphens: 'auto',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
   },
-  clauseLabel: {fontWeight: 700},
-  // Span treatments (inline, wrap-safe: background + borderBottom paint on
-  // every line fragment). On the locked paper the light-dark inks resolve
-  // to their light halves.
-  spanHigh: {
-    backgroundColor: HIGH_WASH,
-    borderBottom: `2px solid ${HIGH_INK}`,
-    paddingBlock: 1,
+  riskBar: {display: 'flex', gap: 2, width: 170, height: 8},
+  riskPart: {
+    height: '100%',
+    borderRadius: 3,
+    transitionProperty: 'background-color',
+    transitionDuration: {default: '240ms', [REDUCED]: '0ms'},
   },
-  spanResolved: {
-    backgroundColor: RESOLVED_WASH,
-    borderBottom: `2px solid ${RESOLVED_INK}`,
-    paddingBlock: 1,
+  bgHigh: {backgroundColor: 'var(--rf-high)'},
+  bgMedium: {backgroundColor: 'var(--rf-medium)'},
+  bgLow: {backgroundColor: 'var(--rf-low)'},
+  bgNone: {backgroundColor: 'var(--color-track)'},
+  bgOk: {backgroundColor: 'var(--rf-ok-fill)'},
+  steps: {display: 'inline-flex', alignItems: 'center'},
+
+  // ---- stage ----
+  stage: {
+    minHeight: '100%',
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--rf-stage)',
+    paddingBlock: {default: 32, [PHONE]: 0},
+    paddingInline: {default: 32, [PHONE]: 0},
   },
-  spanSuppressed: {
-    // The neutral state renders in a <mark> like its siblings for shared
-    // geometry — kill the UA's default yellow mark background.
-    backgroundColor: 'transparent',
-    textDecorationLine: 'underline',
-    textDecorationStyle: 'dotted',
-    textDecorationColor: PAPER_MUTED,
-    textDecorationThickness: 1,
-    textUnderlineOffset: 3,
-  },
-  // Casewright sparkle mark — the one accent surface on chrome.
-  aiMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
+  desk: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: '64px 640px 384px',
+    columnGap: 40,
     justifyContent: 'center',
-    width: 22,
-    height: 22,
-    borderRadius: 7,
-    backgroundColor: AI_TINT_BG,
-    color: AI_TINT_INK,
-    flexShrink: 0,
+    alignItems: 'start',
   },
-  disclosureRow: {
-    display: 'flex',
+  deskNarrow: {display: 'block', maxWidth: 680, marginInline: 'auto'},
+
+  strip: {position: 'sticky', insetBlockStart: 32, display: 'block', width: 64},
+  stripPage: {
+    position: 'relative',
+    height: 268,
+    borderRadius: 3,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-low)',
+    paddingInline: 9,
+    paddingBlock: 12,
+    boxSizing: 'border-box',
+  },
+  stripLine: {
+    height: 3,
+    marginBlockEnd: 5,
+    borderRadius: 2,
+    backgroundColor: 'var(--color-border)',
+  },
+  stripTick: {
+    position: 'absolute',
+    insetInline: 5,
+    height: 10,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 3,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    '::after': {content: '""', position: 'absolute', insetBlock: -7, insetInline: 0},
+  },
+  stripOn: {
+    boxShadow: '0 0 0 2px var(--color-background-surface), 0 0 0 3.5px var(--color-accent)',
+  },
+
+  paper: {
+    boxSizing: 'border-box',
+    paddingBlock: {default: 56, [PHONE]: 28},
+    paddingInline: {default: 60, [PHONE]: 20},
+    backgroundColor: 'var(--color-background-surface)',
+    borderRadius: {default: 3, [PHONE]: 0},
+    boxShadow: {default: 'var(--shadow-med)', [PHONE]: 'none'},
+    fontFamily: SERIF,
+    fontSize: {default: 17, [PHONE]: 16.5},
+    lineHeight: {default: '29px', [PHONE]: '27px'},
+  },
+  docTitle: {
+    margin: 0,
+    fontFamily: SERIF,
+    marginBlockEnd: 6,
+    fontSize: {default: 27, [PHONE]: 23},
+    lineHeight: {default: '35px', [PHONE]: '31px'},
+    fontWeight: 700,
+    letterSpacing: '-0.012em',
+    textWrap: 'balance',
+  },
+  docSub: {
+    margin: 0,
+    fontFamily: SERIF,
+    marginBlockEnd: 28,
+    fontSize: 15,
+    lineHeight: '23px',
+    color: 'var(--color-text-secondary)',
+  },
+  clause: {marginBlockEnd: 20},
+  clauseText: {
+    margin: 0,
+    fontFamily: SERIF,
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    textWrap: 'pretty',
+  },
+  clauseHead: {fontWeight: 700},
+  phrase: {
+    display: 'inline',
+    padding: 0,
+    paddingBlock: 2,
+    borderWidth: 0,
+    borderRadius: 2,
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    textAlign: 'start',
+    boxDecorationBreak: 'clone',
+    WebkitBoxDecorationBreak: 'clone',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  phraseHigh: {backgroundColor: 'var(--rf-high-wash)', boxShadow: '0 2.5px 0 var(--rf-high)'},
+  phraseMedium: {backgroundColor: 'var(--rf-medium-wash)', boxShadow: '0 2px 0 var(--rf-medium)'},
+  phraseLow: {backgroundColor: 'var(--rf-low-wash)', boxShadow: '0 1.5px 0 var(--rf-low)'},
+  phraseSettled: {backgroundColor: 'transparent'},
+  phraseKept: {
+    backgroundColor: 'transparent',
+    textDecoration: 'underline dotted',
+    textDecorationColor: 'var(--color-text-secondary)',
+    textUnderlineOffset: 4,
+  },
+  del: {color: 'var(--rf-high-ink)', textDecoration: 'line-through', textDecorationThickness: 1.5},
+  ins: {
+    color: 'var(--rf-ok)',
+    textDecoration: 'underline',
+    textDecorationThickness: 1.5,
+    textUnderlineOffset: 4,
+  },
+  inlineFlag: {marginBlockStart: 14, marginBlockEnd: 24, fontFamily: 'var(--font-family-body)'},
+
+  // ---- margin ----
+  margin: {position: 'relative', listStyle: 'none', margin: 0, padding: 0},
+  spot: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockStart: 0,
+    transitionProperty: 'transform',
+    transitionDuration: {default: '260ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)',
+  },
+  tie: {
+    position: 'absolute',
+    insetInlineStart: -40,
+    insetBlockStart: 27,
+    width: 40,
+    height: 2,
+    backgroundColor: 'var(--color-accent)',
+  },
+  closed: {
+    display: 'grid',
+    gridTemplateColumns: '20px minmax(0, 1fr) auto',
+    columnGap: 10,
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
+    width: '100%',
+    minHeight: 48,
+    paddingInline: 14,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  chipRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    flexWrap: 'wrap',
-  },
-  severityRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  actionRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  // Provenance / verification rows: colored inline rows, 12px, icon-led.
-  provenanceRow: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 12,
-    fontWeight: 500,
-  },
-  // Collapsed resolution chip + dismissal audit chip: styled rows, not
-  // Cards — token-pure surfaces with a hairline border.
-  marginChip: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)',
+  closedTitle: {fontWeight: 600},
+  closedNote: {fontSize: 14, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  settledNote: {color: 'var(--rf-ok)', fontWeight: 600},
+  glyph: {display: 'block', width: 20, height: 20, flexShrink: 0},
+
+  card: {
     borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-med)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    paddingBlock: 16,
+    paddingInline: 16,
+  },
+  cardFlat: {boxShadow: 'none'},
+  cardHead: {
+    display: 'grid',
+    gridTemplateColumns: '20px minmax(0, 1fr)',
+    columnGap: 10,
+    alignItems: 'start',
+  },
+  cardTitle: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 650},
+  cardLevel: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  inkHigh: {color: 'var(--rf-high-ink)'},
+  inkMedium: {color: 'var(--rf-medium-ink)'},
+  inkLow: {color: 'var(--rf-low-ink)'},
+  why: {margin: 0, marginBlockStart: 10, fontSize: 14.5, lineHeight: '22px', textWrap: 'pretty'},
+
+  // ---- ladder ----
+  ladder: {position: 'relative', listStyle: 'none', margin: 0, marginBlockStart: 14, padding: 0},
+  rail: {
+    position: 'absolute',
+    insetInlineStart: 6,
+    insetBlockStart: 22,
+    insetBlockEnd: 22,
+    width: 2,
+    backgroundColor: 'var(--color-border-emphasized)',
+  },
+  rung: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: '14px minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'center',
+    minHeight: 50,
+  },
+  node: {
+    position: 'relative',
+    width: 14,
+    height: 14,
+    boxSizing: 'border-box',
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 2.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--rf-ok-fill)',
     backgroundColor: 'var(--color-background-surface)',
   },
-  chipHeadRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  chipHeadNote: {minWidth: 0, flex: '1 1 120px'},
-  // Expand/collapse toggle on the resolution chip: a real button, no chrome.
-  bareButton: {
-    appearance: 'none',
-    border: 'none',
-    background: 'none',
-    cursor: 'pointer',
-    padding: 0,
-    font: 'inherit',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
+  nodeOn: {backgroundColor: 'var(--rf-ok-fill)'},
+  nodeTheirs: {borderColor: 'transparent', borderRadius: 3, transform: 'rotate(45deg) scale(0.86)'},
+  rungLabel: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
     color: 'var(--color-text-secondary)',
-    flexShrink: 0,
   },
-  auditActorRow: {
+  rungName: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  limit: {
+    display: 'grid',
+    gridTemplateColumns: 'auto minmax(0, 1fr)',
+    columnGap: 10,
+    alignItems: 'center',
+    paddingInlineStart: 26,
+    minHeight: 26,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  limitLine: {
+    height: 0,
+    borderBlockStartWidth: 1.5,
+    borderBlockStartStyle: 'dashed',
+    borderBlockStartColor: 'var(--color-border-emphasized)',
+  },
+  cardFoot: {
     display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBlockStart: 10,
   },
-  auditBody: {minWidth: 0},
-};
+  footNote: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  menuPull: {marginInlineStart: -10},
+});
 
-// ============= SHARED SPECIMEN BITS =============
+// ============= PIECES =============
 
-/**
- * Specimen wrapper: mono state-id Token + one-line note ABOVE the body,
- * per the composer-state-gallery caption idiom (Token pinned, note wraps).
- */
-function Specimen({
-  stateId,
-  note,
-  children,
-}: {
-  stateId: string;
-  note: string;
-  children: ReactNode;
-}) {
+function Mark() {
   return (
-    <section style={styles.specimen} aria-label={stateId}>
-      <div style={styles.captionRow}>
-        <span style={styles.captionToken}>
-          <Token label={stateId} size="sm" color="gray" />
-        </span>
-        <div style={styles.captionNote}>
-          <Text type="supporting" size="xsm" color="secondary">
-            {note}
-          </Text>
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="9" fill="var(--color-accent)" />
+      <path
+        d="M20.6 10.4A7.3 7.3 0 1 0 20.6 19.6"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <circle cx="15.2" cy="15" r="2" fill="var(--color-on-accent)" />
+    </svg>
+  );
+}
+
+/** Severity by shape as well as color: octagon, triangle, circle, and a check once settled. */
+function Severity({level, isSettled}: {level: Level; isSettled: boolean}) {
+  if (isSettled) {
+    return (
+      <svg viewBox="0 0 20 20" aria-hidden="true" {...stylex.props(s.glyph)}>
+        <circle cx="10" cy="10" r="8" fill="var(--rf-ok-fill)" />
+        <path
+          d="M6.4 10.3l2.4 2.4 4.8-5"
+          fill="none"
+          stroke="var(--color-background-surface)"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  const shape = {
+    high: <path d="M6.7 2h6.6L18 6.7v6.6L13.3 18H6.7L2 13.3V6.7z" fill="var(--rf-high)" />,
+    medium: (
+      <path
+        d="M10 2.4c.6 0 1.1.3 1.4.8l6.6 11.6c.6 1.1-.1 2.4-1.4 2.4H3.4C2.1 17.2 1.4 15.9 2 14.8L8.6 3.2c.3-.5.8-.8 1.4-.8z"
+        fill="var(--rf-medium)"
+      />
+    ),
+    low: <circle cx="10" cy="10" r="8" fill="var(--rf-low)" />,
+  }[level];
+  const top = level === 'medium' ? 7.4 : 5.8;
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true" {...stylex.props(s.glyph)}>
+      {shape}
+      <path
+        d={`M10 ${top}v${level === 'medium' ? 3.9 : 4.8}`}
+        stroke="var(--color-background-surface)"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <circle cx="10" cy="14.1" r="1.15" fill="var(--color-background-surface)" />
+    </svg>
+  );
+}
+
+interface FlagCardProps {
+  flag: Flag;
+  settled: Settled | undefined;
+  isFlat?: boolean;
+  onSettle: (settled: Settled | undefined) => void;
+}
+
+function FlagCard({flag, settled, isFlat = false, onSettle}: FlagCardProps) {
+  const isKept = settled?.kind === 'kept';
+  return (
+    <section
+      aria-label={`${flag.title}, section ${flag.section}`}
+      {...stylex.props(s.card, isFlat && s.cardFlat)}>
+      <div {...stylex.props(s.cardHead)}>
+        <Severity level={flag.level} isSettled={settled !== undefined} />
+        <div>
+          <h3 {...stylex.props(s.cardTitle)}>{flag.title}</h3>
+          <span
+            {...stylex.props(
+              s.cardLevel,
+              settled === undefined && flag.level === 'high' && s.inkHigh,
+              settled === undefined && flag.level === 'medium' && s.inkMedium,
+              settled === undefined && flag.level === 'low' && s.inkLow,
+            )}>
+            {settled === undefined
+              ? LEVEL_WORD[flag.level]
+              : isKept
+                ? 'Kept their wording'
+                : 'Settled'}
+            , section {flag.section}
+          </span>
         </div>
       </div>
-      <div style={styles.specimenBody}>{children}</div>
+      <p {...stylex.props(s.why)}>{flag.why}</p>
+      <ol aria-label="Playbook positions" {...stylex.props(s.ladder)}>
+        <span aria-hidden="true" {...stylex.props(s.rail)} />
+        {flag.rungs.map((rung, index) => {
+          const isOn = settled?.kind === 'rung' && settled.index === index;
+          return (
+            <li key={rung.name} {...stylex.props(s.rung)}>
+              <span aria-hidden="true" {...stylex.props(s.node, isOn && s.nodeOn)} />
+              <span>
+                <span {...stylex.props(s.rungLabel)}>{index === 0 ? 'Ask for' : 'Settle for'}</span>
+                <span {...stylex.props(s.rungName)}>{rung.name}</span>
+              </span>
+              {isOn ? (
+                <span role="status" {...stylex.props(s.closedNote, s.settledNote)}>
+                  In the clause
+                </span>
+              ) : (
+                <Button
+                  label={`Use ${rung.name}`}
+                  size="sm"
+                  variant={index === 0 && settled === undefined ? 'primary' : 'secondary'}
+                  onClick={() => onSettle({kind: 'rung', index: index as 0 | 1})}>
+                  Use this
+                </Button>
+              )}
+            </li>
+          );
+        })}
+        <li {...stylex.props(s.limit)}>
+          {flag.limit}
+          <span aria-hidden="true" {...stylex.props(s.limitLine)} />
+        </li>
+        <li {...stylex.props(s.rung)}>
+          <span
+            aria-hidden="true"
+            {...stylex.props(
+              s.node,
+              s.nodeTheirs,
+              flag.level === 'high' && s.bgHigh,
+              flag.level === 'medium' && s.bgMedium,
+              flag.level === 'low' && s.bgLow,
+            )}
+          />
+          <span>
+            <span {...stylex.props(s.rungLabel)}>They wrote</span>
+            <span {...stylex.props(s.rungName)}>{flag.theirsName}</span>
+          </span>
+        </li>
+      </ol>
+      <div {...stylex.props(s.cardFoot)}>
+        {settled === undefined ? (
+          <span {...stylex.props(s.menuPull)}>
+            <DropdownMenu
+              button={{label: 'Keep their wording', size: 'sm', variant: 'ghost'}}
+              items={REASONS.map(reason => ({
+                label: reason,
+                onClick: () => onSettle({kind: 'kept', reason}),
+              }))}
+            />
+          </span>
+        ) : (
+          <>
+            <span {...stylex.props(s.footNote)}>
+              {settled.kind === 'kept' ? settled.reason : 'Added to the redlines'}
+            </span>
+            <Button label="Undo" size="sm" variant="ghost" onClick={() => onSettle(undefined)} />
+          </>
+        )}
+      </div>
     </section>
   );
 }
 
-/** The suite-wide AI disclosure line: sparkle mark + fixed wording. */
-function DisclosureLine() {
-  return (
-    <div style={styles.disclosureRow}>
-      <span style={styles.aiMark} aria-hidden>
-        <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-      </span>
-      <Text type="supporting" size="xsm" color="secondary">
-        {DISCLOSURE}
-      </Text>
-    </div>
-  );
-}
-
-type SpanTreatment = 'high' | 'resolved' | 'suppressed';
-
-const SPAN_STYLE: Record<SpanTreatment, CSSProperties> = {
-  high: styles.spanHigh,
-  resolved: styles.spanResolved,
-  suppressed: styles.spanSuppressed,
-};
-
-/**
- * The static contract snippet — privilege microstrip, document + matter
- * stamp lines, clause heading, and the § 9.2 paragraph whose variable span
- * carries the state's treatment. The resolved state swaps the v4 carve-out
- * for the accepted v5 equal-cap redline; the other two keep the carve-out.
- * STATIC PREVIEW by design: no caret, no editing chrome.
- */
-function PaperSnippet({treatment}: {treatment: SpanTreatment}) {
-  const spanText =
-    treatment === 'resolved' ? CLAUSE.acceptedRedline : CLAUSE.carveOut;
-  return (
-    <div style={styles.paperWrap}>
-      <figure style={{...styles.paper, margin: 0}}>
-        <div style={styles.privilegeStrip}>
-          <Icon icon={LockIcon} size="xsm" color="inherit" />
-          <span>{PRIVILEGE_TEXT}</span>
-        </div>
-        <div style={styles.paperInner}>
-          <p style={styles.docLine}>{DOC_LINE}</p>
-          <p style={styles.matterLine}>{MATTER_LINE}</p>
-          <h3 style={styles.clauseHeading}>{CLAUSE.heading}</h3>
-          <p style={styles.clauseBody}>
-            <span style={styles.clauseLabel}>{CLAUSE.label}</span>
-            {CLAUSE.lead}
-            <mark style={{...SPAN_STYLE[treatment], color: 'inherit'}}>
-              {spanText}
-            </mark>
-            {CLAUSE.tail}
-          </p>
-        </div>
-      </figure>
-    </div>
-  );
-}
-
-// ============= MARGIN ANNOTATIONS =============
-
-type FlagAction = 'open' | 'acknowledged' | 'escalated';
-
-/**
- * Specimen 01 margin: the full Casewright flag card — severity pill +
- * mono anchor pin, risk title, two-line AI rationale, citation chips
- * (clause + document — an AI claim with no chip is a bug), playbook
- * reference, honest confidence band, unverified provenance, the
- * disclosure line, and Acknowledge / Escalate. Acting replaces the action
- * row with an attributed status row (human action = actor + date).
- */
-function HighRiskFlagCard() {
-  const [action, setAction] = useState<FlagAction>('open');
-  return (
-    <div style={styles.marginRail}>
-      <Card padding={3}>
-        <VStack gap={2}>
-          <div style={styles.severityRow}>
-            <span style={{flexShrink: 0}}>
-              <Token
-                label={FLAG.severity}
-                size="sm"
-                color="red"
-                icon={<Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />}
-              />
-            </span>
-            <StackItem size="fill">
-              <span style={{...styles.provenanceRow, color: 'var(--color-text-secondary)'}}>
-                <Icon icon={PinIcon} size="xsm" color="inherit" />
-                {FLAG.clauseChip}
-              </span>
-            </StackItem>
-          </div>
-          <Heading level={3}>{FLAG.title}</Heading>
-          <Text type="body" size="sm">
-            {FLAG.rationale}
-          </Text>
-          <div style={styles.chipRow}>
-            <Token
-              label={FLAG.docChip}
-              size="sm"
-              color="gray"
-              icon={<Icon icon={FileTextIcon} size="xsm" color="inherit" />}
-            />
-            <Token
-              label={FLAG.playbookChip}
-              size="sm"
-              color="purple"
-              icon={<Icon icon={BookMarkedIcon} size="xsm" color="inherit" />}
-            />
-          </div>
-          <div style={styles.chipRow}>
-            <Token label={FLAG.confidence} size="sm" color="default" />
-            <span style={{...styles.provenanceRow, color: REOPEN_INK}}>
-              <Icon icon={CircleAlertIcon} size="xsm" color="inherit" />
-              {FLAG.unverifiedNote}
-            </span>
-          </div>
-          <Divider />
-          <DisclosureLine />
-          {action === 'open' ? (
-            <div style={styles.actionRow}>
-              <Button
-                label="Acknowledge"
-                size="sm"
-                variant="secondary"
-                icon={<Icon icon={CheckIcon} size="sm" color="inherit" />}
-                onClick={() => setAction('acknowledged')}
-              />
-              <Button
-                label="Escalate to J. Voss"
-                size="sm"
-                variant="ghost"
-                icon={<Icon icon={ArrowUpRightIcon} size="sm" color="inherit" />}
-                onClick={() => setAction('escalated')}
-              />
-            </div>
-          ) : (
-            <span
-              style={{
-                ...styles.provenanceRow,
-                color: action === 'acknowledged' ? RESOLVED_INK : REOPEN_INK,
-              }}>
-              <Icon
-                icon={action === 'acknowledged' ? CircleCheckIcon : ArrowUpRightIcon}
-                size="xsm"
-                color="inherit"
-              />
-              {action === 'acknowledged'
-                ? ACTION_OUTCOME.acknowledged
-                : ACTION_OUTCOME.escalated}
-            </span>
-          )}
-        </VStack>
-      </Card>
-    </div>
-  );
-}
-
-/**
- * Specimen 02 margin: the collapsed resolution chip — green Resolved
- * Token + the resolution note, with an expand toggle revealing the retired
- * flag's summary and human verification provenance.
- */
-function ResolvedFlagChip() {
-  const [isExpanded, setIsExpanded] = useState(false);
-  return (
-    <div style={styles.marginRail}>
-      <div style={styles.marginChip}>
-        <div style={styles.chipHeadRow}>
-          <span style={{flexShrink: 0}}>
-            <Token
-              label={RESOLUTION.chipLabel}
-              size="sm"
-              color="green"
-              icon={<Icon icon={CircleCheckIcon} size="xsm" color="inherit" />}
-            />
-          </span>
-          <div style={styles.chipHeadNote}>
-            <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-              {RESOLUTION.note}
-            </Text>
-          </div>
-          <button
-            type="button"
-            style={styles.bareButton}
-            aria-expanded={isExpanded}
-            aria-label={isExpanded ? 'Collapse resolved flag' : 'Expand resolved flag'}
-            onClick={() => setIsExpanded(prev => !prev)}>
-            <Icon
-              icon={isExpanded ? ChevronUpIcon : ChevronDownIcon}
-              size="sm"
-              color="inherit"
-            />
-          </button>
-        </div>
-        {isExpanded ? (
-          <VStack gap={2}>
-            <Divider />
-            <Text type="supporting" size="xsm" color="secondary">
-              {RESOLUTION.wasLine}
-            </Text>
-            <Text type="body" size="sm">
-              {RESOLUTION.detail}
-            </Text>
-            <div style={styles.chipRow}>
-              <Token
-                label={FLAG.playbookChip}
-                size="sm"
-                color="purple"
-                icon={<Icon icon={BookMarkedIcon} size="xsm" color="inherit" />}
-              />
-            </div>
-            <span style={{...styles.provenanceRow, color: RESOLVED_INK}}>
-              <Icon icon={CircleCheckIcon} size="xsm" color="inherit" />
-              {RESOLUTION.verifiedLine}
-            </span>
-            <DisclosureLine />
-          </VStack>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-// ============= SUPPRESSED ANNOTATION =============
-
-/**
- * Specimen 03 margin: the dismissal audit chip — actor Avatar, the audit
- * line with its recorded reason and timestamp, and a Reopen affordance.
- * Reopening flips the chip footer to an amber pending-re-review row while
- * the audit trail itself stays visible (dismissals are never erased).
- */
-function SuppressedAuditChip() {
-  const [isReopened, setIsReopened] = useState(false);
-  return (
-    <div style={styles.marginRail}>
-      <div style={styles.marginChip}>
-        <div style={styles.chipHeadRow}>
-          <span style={{flexShrink: 0}}>
-            <Token
-              label="Flag dismissed"
-              size="sm"
-              color="gray"
-              icon={<Icon icon={HistoryIcon} size="xsm" color="inherit" />}
-            />
-          </span>
-          <div style={styles.chipHeadNote}>
-            <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-              {SUPPRESSION.when}
-            </Text>
-          </div>
-        </div>
-        <div style={styles.auditActorRow}>
-          <Avatar name={SUPPRESSION.actor} size="xsm" />
-          {/* Text renders inline — each line needs its own block wrapper or
-              the audit line and reason concatenate ("…Vossreason:"). */}
-          <div style={styles.auditBody}>
-            <div>
-              <Text type="body" size="sm">
-                {SUPPRESSION.line}
-              </Text>
-            </div>
-            <div>
-              <Text type="supporting" size="xsm" color="secondary">
-                {SUPPRESSION.reason}
-              </Text>
-            </div>
-          </div>
-        </div>
-        <Divider />
-        {isReopened ? (
-          <span style={{...styles.provenanceRow, color: REOPEN_INK}}>
-            <Icon icon={CircleAlertIcon} size="xsm" color="inherit" />
-            {SUPPRESSION.reopenedLine}
-          </span>
-        ) : (
-          <div style={styles.actionRow}>
-            <Button
-              label="Reopen flag"
-              size="sm"
-              variant="ghost"
-              icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-              onClick={() => setIsReopened(true)}
-            />
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ============= SPECIMENS =============
-
-function HighRiskSpecimen() {
-  return (
-    <Specimen stateId={CAPTIONS.high.stateId} note={CAPTIONS.high.note}>
-      <PaperSnippet treatment="high" />
-      <HighRiskFlagCard />
-    </Specimen>
-  );
-}
-
-function ResolvedSpecimen() {
-  return (
-    <Specimen stateId={CAPTIONS.resolved.stateId} note={CAPTIONS.resolved.note}>
-      <PaperSnippet treatment="resolved" />
-      <ResolvedFlagChip />
-    </Specimen>
-  );
-}
-
-function SuppressedSpecimen() {
-  return (
-    <Specimen
-      stateId={CAPTIONS.suppressed.stateId}
-      note={CAPTIONS.suppressed.note}>
-      <PaperSnippet treatment="suppressed" />
-      <SuppressedAuditChip />
-    </Specimen>
-  );
-}
+const GAP = 6;
 
 // ============= PAGE =============
 
-export default function RiskFlagAnnotationsTemplate() {
+export default function RiskFlagAnnotations() {
+  const hasMargin = useMediaQuery('(min-width: 1210px)', true);
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [book, setBook] = useState<Book>({notice: {kind: 'rung', index: 1}});
+  const [active, setActive] = useState<string | null>('cap');
+  const [isCopied, setIsCopied] = useState(false);
+  const paperRef = useRef<HTMLElement>(null);
+  const spots = useRef(new Map<string, HTMLLIElement>());
+  const [tops, setTops] = useState<Record<string, number>>({});
+  const [marks, setMarks] = useState<Record<string, number>>({});
+  const [height, setHeight] = useState(0);
+
+  /** The open flag sits level with its words. The rest give way, up or down. */
+  const arrange = useCallback(() => {
+    const paper = paperRef.current;
+    if (!paper) return;
+    const paperTop = paper.getBoundingClientRect().top;
+    const want: number[] = [];
+    const tall: number[] = [];
+    const share: Record<string, number> = {};
+    FLAGS.forEach(flag => {
+      const words = document.getElementById(`flag-${flag.id}`);
+      const y = words ? words.getClientRects()[0].top - paperTop : 0;
+      want.push(Math.max(0, y - 14));
+      tall.push(spots.current.get(flag.id)?.offsetHeight ?? 48);
+      share[flag.id] = y / paper.offsetHeight;
+    });
+    const at = [...want];
+    const pinned = Math.max(
+      0,
+      FLAGS.findIndex(flag => flag.id === active),
+    );
+    for (let i = pinned - 1; i >= 0; i--) at[i] = Math.min(want[i], at[i + 1] - tall[i] - GAP);
+    if (at[0] < 0) at[0] = 0;
+    for (let i = 1; i < FLAGS.length; i++)
+      if (i !== pinned || at[i] < at[i - 1] + tall[i - 1] + GAP)
+        at[i] = Math.max(at[i], at[i - 1] + tall[i - 1] + GAP);
+    setTops(Object.fromEntries(FLAGS.map((flag, index) => [flag.id, Math.round(at[index])])));
+    setMarks(share);
+    setHeight(at[FLAGS.length - 1] + tall[FLAGS.length - 1]);
+  }, [active]);
+
+  useLayoutEffect(() => {
+    if (!hasMargin) return undefined;
+    arrange();
+    const observer = new ResizeObserver(arrange);
+    if (paperRef.current) observer.observe(paperRef.current);
+    spots.current.forEach(node => observer.observe(node));
+    return () => observer.disconnect();
+  }, [arrange, hasMargin, book]);
+
+  const settledCount = FLAGS.filter(flag => book[flag.id] !== undefined).length;
+  const highLeft = FLAGS.filter(
+    flag => book[flag.id] === undefined && flag.level === 'high',
+  ).length;
+  const redlines = FLAGS.filter(flag => book[flag.id]?.kind === 'rung');
+
+  const settle = (id: string, settled: Settled | undefined) => {
+    setBook(map => ({...map, [id]: settled}));
+    setIsCopied(false);
+  };
+  const show = (id: string) => {
+    setActive(id);
+    window.setTimeout(
+      () =>
+        document
+          .getElementById(`flag-${id}`)
+          ?.scrollIntoView({block: 'center', behavior: 'smooth'}),
+      30,
+    );
+  };
+  const step = (by: 1 | -1) => {
+    const at = FLAGS.findIndex(flag => flag.id === active);
+    show(FLAGS[(at + by + FLAGS.length) % FLAGS.length].id);
+  };
+
+  const copy = () => {
+    const text = redlines
+      .map(flag => {
+        const settled = book[flag.id];
+        const next = settled?.kind === 'rung' ? flag.rungs[settled.index].text : '';
+        return `Section ${flag.section}\nDelete: ${flag.theirs}\nInsert: ${next}`;
+      })
+      .join('\n\n');
+    void navigator.clipboard?.writeText(text);
+    setIsCopied(true);
+  };
+
+  const renderClause = (clause: Clause): ReactNode => {
+    const parts = clause.text.split(/\[\[(\w+)\]\]/);
+    return parts.map((part, index) => {
+      if (index % 2 === 0) return part;
+      const flag = flagOf(part);
+      const settled = book[part];
+      const isOn = active === part;
+      const isOpenFlag = settled === undefined;
+      const toggle = () => setActive(isOn && !hasMargin ? null : part);
+      return (
+        // A span, because a button would not wrap with the sentence.
+        <span
+          key={part}
+          id={`flag-${part}`}
+          role="button"
+          tabIndex={0}
+          aria-pressed={isOn}
+          onClick={toggle}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            toggle();
+          }}
+          {...stylex.props(
+            s.phrase,
+            isOpenFlag && flag.level === 'high' && s.phraseHigh,
+            isOpenFlag && flag.level === 'medium' && s.phraseMedium,
+            isOpenFlag && flag.level === 'low' && s.phraseLow,
+            settled?.kind === 'rung' && s.phraseSettled,
+            settled?.kind === 'kept' && s.phraseKept,
+          )}>
+          {settled?.kind === 'rung' ? (
+            <>
+              <del {...stylex.props(s.del)}>{flag.theirs}</del>{' '}
+              <ins {...stylex.props(s.ins)}>{flag.rungs[settled.index].text}</ins>
+            </>
+          ) : (
+            flag.theirs
+          )}
+        </span>
+      );
+    });
+  };
+
+  const noteOf = (flag: Flag): string => {
+    const settled = book[flag.id];
+    if (settled === undefined) return '';
+    return settled.kind === 'kept' ? 'Kept' : flag.rungs[settled.index].name;
+  };
+
   return (
-    <div style={styles.stage}>
-      <header style={styles.stageHeader}>
-        <VStack gap={1}>
-          <Heading level={1}>Inline risk flag annotations</Heading>
-          <Text type="supporting" color="secondary">
-            The clause-anchored Casewright risk flag on the Skylark Cloud MSA
-            § 9.2 liability cap — high-risk, resolved, and suppressed states,
-            frozen side by side.
-          </Text>
-        </VStack>
-      </header>
-      <div style={styles.specimenColumn}>
-        <HighRiskSpecimen />
-        <ResolvedSpecimen />
-        <SuppressedSpecimen />
-      </div>
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  Skylark MSA, version 4
+                </Heading>
+                <span {...stylex.props(s.sub)}>
+                  {settledCount === FLAGS.length
+                    ? 'Every flag is settled'
+                    : `${settledCount} of ${FLAGS.length} flags settled`}
+                </span>
+              </div>
+              <span {...stylex.props(s.risk)}>
+                {highLeft === 0
+                  ? 'No high risks left'
+                  : highLeft === 1
+                    ? '1 high risk left'
+                    : `${highLeft} high risks left`}
+                <span aria-hidden="true" {...stylex.props(s.riskBar)}>
+                  {FLAGS.map(flag => {
+                    const isLive = book[flag.id] === undefined;
+                    return (
+                      <span
+                        key={flag.id}
+                        style={{flexGrow: WEIGHT[flag.level]}}
+                        {...stylex.props(
+                          s.riskPart,
+                          s.bgNone,
+                          isLive && flag.level === 'high' && s.bgHigh,
+                          isLive && flag.level === 'medium' && s.bgMedium,
+                          isLive && flag.level === 'low' && s.bgLow,
+                        )}
+                      />
+                    );
+                  })}
+                </span>
+              </span>
+              <span {...stylex.props(s.steps)}>
+                <IconButton
+                  label="Previous flag"
+                  variant="ghost"
+                  icon={<Icon icon={ChevronUpIcon} size="sm" />}
+                  onClick={() => step(-1)}
+                />
+                <IconButton
+                  label="Next flag"
+                  variant="ghost"
+                  icon={<Icon icon={ChevronDownIcon} size="sm" />}
+                  onClick={() => step(1)}
+                />
+              </span>
+              {isPhone ? (
+                <IconButton
+                  label={isCopied ? 'Copied' : 'Copy redlines'}
+                  variant="primary"
+                  isDisabled={redlines.length === 0}
+                  icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
+                  onClick={copy}
+                />
+              ) : (
+                <Button
+                  label={
+                    isCopied
+                      ? 'Copied'
+                      : redlines.length === 1
+                        ? 'Copy 1 redline'
+                        : `Copy ${redlines.length} redlines`
+                  }
+                  variant="primary"
+                  isDisabled={redlines.length === 0}
+                  icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
+                  onClick={copy}
+                />
+              )}
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Contract">
+            <div {...stylex.props(s.stage)}>
+              <div
+                {...stylex.props(s.desk, !hasMargin && s.deskNarrow)}
+                style={hasMargin ? {minHeight: height} : undefined}>
+                {hasMargin && (
+                  <nav aria-label="Flags on this page" {...stylex.props(s.strip)}>
+                    <div {...stylex.props(s.stripPage)}>
+                      {Array.from({length: 30}, (_, index) => (
+                        <div
+                          key={index}
+                          aria-hidden="true"
+                          {...stylex.props(s.stripLine)}
+                          style={{width: index % 5 === 4 ? '58%' : '100%'}}
+                        />
+                      ))}
+                      {FLAGS.map(flag => {
+                        const isLive = book[flag.id] === undefined;
+                        return (
+                          <button
+                            key={flag.id}
+                            type="button"
+                            aria-label={`${flag.title}, ${LEVEL_WORD[flag.level].toLowerCase()}`}
+                            onClick={() => show(flag.id)}
+                            style={{insetBlockStart: `${(marks[flag.id] ?? 0) * 100}%`}}
+                            {...stylex.props(
+                              s.stripTick,
+                              s.bgOk,
+                              isLive && flag.level === 'high' && s.bgHigh,
+                              isLive && flag.level === 'medium' && s.bgMedium,
+                              isLive && flag.level === 'low' && s.bgLow,
+                              active === flag.id && s.stripOn,
+                            )}
+                          />
+                        );
+                      })}
+                    </div>
+                  </nav>
+                )}
+                <article ref={paperRef} aria-label="Agreement" {...stylex.props(s.paper)}>
+                  <h2 {...stylex.props(s.docTitle)}>Cloud Master Services Agreement</h2>
+                  <p {...stylex.props(s.docSub)}>
+                    Skylark Cloud, Inc. (“Vendor”) and Kestrel Labs, Inc. (“Customer”)
+                  </p>
+                  {CLAUSES.map(clause => {
+                    const inline = hasMargin
+                      ? undefined
+                      : FLAGS.find(flag => flag.section === clause.number && flag.id === active);
+                    return (
+                      <div key={clause.number} {...stylex.props(s.clause)}>
+                        <p {...stylex.props(s.clauseText)}>
+                          <span {...stylex.props(s.clauseHead)}>
+                            {clause.number} {clause.heading}.
+                          </span>{' '}
+                          {renderClause(clause)}
+                        </p>
+                        {inline && (
+                          <div {...stylex.props(s.inlineFlag)}>
+                            <FlagCard
+                              isFlat
+                              flag={inline}
+                              settled={book[inline.id]}
+                              onSettle={settled => settle(inline.id, settled)}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </article>
+                {hasMargin && (
+                  <ul aria-label="Flags" {...stylex.props(s.margin)}>
+                    {FLAGS.map(flag => {
+                      const isOn = active === flag.id;
+                      const settled = book[flag.id];
+                      return (
+                        <li
+                          key={flag.id}
+                          ref={node => {
+                            if (node) spots.current.set(flag.id, node);
+                            else spots.current.delete(flag.id);
+                          }}
+                          style={{transform: `translateY(${tops[flag.id] ?? 0}px)`}}
+                          {...stylex.props(s.spot)}>
+                          {isOn ? (
+                            <>
+                              <span aria-hidden="true" {...stylex.props(s.tie)} />
+                              <FlagCard
+                                flag={flag}
+                                settled={settled}
+                                onSettle={next => settle(flag.id, next)}
+                              />
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setActive(flag.id)}
+                              {...stylex.props(s.closed)}>
+                              <Severity level={flag.level} isSettled={settled !== undefined} />
+                              <span {...stylex.props(s.closedTitle)}>{flag.title}</span>
+                              <span
+                                {...stylex.props(
+                                  s.closedNote,
+                                  settled !== undefined && s.settledNote,
+                                )}>
+                                {noteOf(flag)}
+                              </span>
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </LayoutContent>
+        }
+      />
     </div>
   );
 }
-
-
-
-
-

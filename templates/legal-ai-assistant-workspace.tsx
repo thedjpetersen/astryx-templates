@@ -3,1457 +3,1658 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (Casewright matter corpus for Marlow &
- *   Voss LLP — three Kestrel Labs matters with document counts and key
- *   dates, recent assistant threads per matter, one full Q&A exchange with
- *   citation chips and verification fixtures, four retrieved sources with
- *   relevance rankings; fixed ISO timestamps in July 2026, no clocks, no
- *   randomness, no network media).
- * @output Legal AI Assistant Workspace — Casewright's ask-anything surface
- *   for Marlow & Voss LLP. Left matter-context rail (matter switcher with
- *   doc counts, active-matter key dates and team, recent assistant
- *   threads); center assistant thread — Priya Khanna's diligence query on
- *   the Skylark MSA indemnification carve-outs and Casewright's structured
- *   answer: numbered points with citation chips (doc + section), per-point
- *   verification chips (2 verified by P. Khanna, 1 amber unverified with an
- *   explicit Verify action), an inline light-locked quoted-passage card
- *   with an amber highlight wash, honest confidence bands, the
- *   "AI-generated · verify before relying" disclosure footer, and follow-up
- *   suggestion chips; right sources panel listing the 4 cited documents
- *   with labeled retrieval-relevance bars and open affordances; docked
- *   composer with an Ask/Draft/Summarize mode select and a matter-scope
- *   chip.
- * @position Page template; emitted by `astryx template
- *   legal-ai-assistant-workspace`
+ * Legal AI Assistant Workspace — an associate asks about a matter's own
+ * documents, reads the passage behind every sentence, and builds a draft from
+ * the parts that hold up.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (Casewright brand + firm, New thread, user) with the privilege
- *   strip pinned beneath the header row | start rail 280 (matter switcher,
- *   active-matter context, recent threads, pinned AI-usage-log note)
- *   | content (centered ChatLayout <= 840: transcript scrolls, composer
- *   docked) | end panel 320 (cited sources, pinned relevance footnote).
+ * Frame: LayoutHeader (mark, matter, privilege) | LayoutPanel start 272:
+ * questions and the documents an answer may use | LayoutContent: the question,
+ * the answer, a pinned composer | LayoutPanel end 456: the cited page, or the
+ * draft.
  *
- * Container policy: app-shell — frame rows and panels only; Cards appear
- *   solely inside the chat transcript for genuine AI artifacts (the
- *   retrieval trace and the structured answer), matching
- *   ai-chat-tool-stream's tool-pile precedent. Rail and sources rows are
- *   List rows / styled divs, never Cards.
- *
- * Color policy: token-pure chrome. The verification vocabulary rides Token
- *   colors (green verified / orange unverified / red retracted) and the
- *   suite's shared sparkle disclosure treatment. The ONE scheme exception
- *   is the quoted-passage paper chip: light-locked (colorScheme 'light',
- *   explicit literals, serif stack) per the doc-comments-review paper
- *   idiom; its amber highlight wash is a literal pinned to that light lock
- *   and never flips.
+ * Grounding is real state. Turning a document off removes the points that rest
+ * on it from the next answer. Confirming or rejecting a passage changes its
+ * marker in the answer, the count under it, and the warning in the draft.
  *
  * Responsive contract:
- * - > 1180px: full three-region frame.
- * - <= 1180px: the sources panel is dropped — citation chips keep carrying
- *   doc + section so no assertion loses its source.
- * - <= 880px: the matter rail is dropped; the composer's matter-scope chip
- *   remains the thread's scope indicator; the header row wraps instead of
- *   clipping.
- * - The transcript is the only scroller in the center column (ChatLayout
- *   owns it); the rail and the sources panel scroll independently with
- *   `minHeight: 0` down their flex chains; the privilege strip, rail
- *   footer, and sources footnote are pinned.
+ * - >=1240px: all three columns.
+ * - 900 to 1239px: the start panel moves into a drawer behind the menu button.
+ * - <900px: the page and draft panel also becomes a full-width drawer.
+ *
+ * Container policy: rows and prose on the surface. Only the document page and
+ * the composer have an edge, because both are objects.
+ *
+ * Fixture policy: seven documents, four written answers. All parties are
+ * fictional. No clocks or randomness.
  */
 
-import {useState, type CSSProperties} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  BriefcaseIcon,
-  CheckIcon,
-  ClockIcon,
-  ExternalLinkIcon,
-  FileTextIcon,
-  LockIcon,
-  MessageSquareTextIcon,
-  PlusIcon,
-  ScaleIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-  SparklesIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {
-  ChatLayout,
-  ChatMessage,
-  ChatMessageBubble,
-  ChatMessageList,
-  ChatMessageMetadata,
-  ChatSystemMessage,
-} from '@astryxdesign/core/Chat';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Spinner} from '@astryxdesign/core/Spinner';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  FileTextIcon,
+  LockIcon,
+  MenuIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+  XIcon,
+} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun 6: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport. The privilege
-  // strip sits above the Layout, so the root is a flex column and the
-  // Layout fills the remainder.
-  root: {
-    height: '100dvh',
-    width: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  layoutWrap: {flex: 1, minHeight: 0},
+type DocId = 'msa4' | 'msa3' | 'order' | 'playbook' | 'spa' | 'larch' | 'voting';
 
-  // ----- header + privilege strip -----
-  brandMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-accent-light, var(--color-background-muted))',
-    color: 'var(--color-accent)',
-    flexShrink: 0,
-  },
-  headerRow: {flexWrap: 'wrap', rowGap: 'var(--spacing-2)'},
-  privilegeStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-1)',
-    paddingInline: 'var(--spacing-4)',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    flexShrink: 0,
-  },
+const DOCS: Array<{id: DocId; name: string; pages: number}> = [
+  {id: 'msa4', name: 'Skylark MSA, version 4', pages: 31},
+  {id: 'msa3', name: 'Skylark MSA, version 3', pages: 30},
+  {id: 'order', name: 'Skylark order form', pages: 6},
+  {id: 'playbook', name: 'Indemnity playbook', pages: 12},
+  {id: 'spa', name: 'Series C purchase agreement', pages: 64},
+  {id: 'larch', name: 'Larchpay payment agreement', pages: 22},
+  {id: 'voting', name: 'Voting agreement, 2023', pages: 18},
+];
+const docOf = (id: DocId) => DOCS.find(doc => doc.id === id) as (typeof DOCS)[number];
 
-  // ----- matter rail -----
-  railFill: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  railScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-2)',
-  },
-  railSection: {paddingInline: 'var(--spacing-2)', paddingTop: 'var(--spacing-2)'},
-  keyDateRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)'},
-  railFooter: {
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-  },
-  noShrink: {flexShrink: 0},
-
-  // ----- center thread -----
-  // Flex column so ChatLayout's `flex: 1; minHeight: 0` engages and the
-  // transcript (not LayoutContent) is the scroller with the composer docked.
-  chatColumn: {
-    height: '100%',
-    minHeight: 0,
-    width: '100%',
-    maxWidth: 840,
-    marginInline: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  aiAvatar: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-accent)',
-    flexShrink: 0,
-  },
-  retrievalStep: {paddingBlock: 'var(--spacing-1)'},
-  pointRow: {display: 'flex', gap: 'var(--spacing-3)', alignItems: 'flex-start'},
-  pointNum: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 22,
-    height: 22,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 12,
-    fontVariantNumeric: 'tabular-nums',
-    flexShrink: 0,
-    marginTop: 2,
-  },
-  pointBody: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)'},
-  chipRow: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-1)', alignItems: 'center'},
-  // Footgun 18: status/citation Tokens sharing a row with wrapping prose
-  // never shrink — the prose wraps instead.
-  chipNoShrink: {flexShrink: 0, whiteSpace: 'nowrap'},
-
-  // ----- light-locked quoted-passage paper chip (see Color policy) -----
-  paperCard: {
-    colorScheme: 'light',
-    backgroundColor: '#FDFBF7',
-    border: '1px solid #E4DECF',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-4)',
-  },
-  paperClauseHead: {
-    fontFamily: "Georgia, 'Times New Roman', Times, serif",
-    fontSize: 13,
-    fontWeight: 700,
-    color: '#211E18',
-    marginBottom: 'var(--spacing-2)',
-  },
-  paperQuote: {
-    fontFamily: "Georgia, 'Times New Roman', Times, serif",
-    fontSize: 13.5,
-    lineHeight: 1.7,
-    color: '#33302A',
-    margin: 0,
-  },
-  paperHighlight: {
-    backgroundColor: '#FBE7A2',
-    color: '#211E18',
-    padding: '0 2px',
-    borderRadius: 2,
-    boxDecorationBreak: 'clone',
-    WebkitBoxDecorationBreak: 'clone',
-  } as CSSProperties,
-  paperSourceRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    rowGap: 'var(--spacing-1)',
-  },
-
-  // ----- answer footer + follow-ups -----
-  disclosureRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    rowGap: 'var(--spacing-1)',
-  },
-  disclosureText: {minWidth: 0, flex: '1 1 200px'},
-  followUpWrap: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-2)'},
-
-  // ----- sources panel -----
-  sourcesFill: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  sourcesHead: {
-    flexShrink: 0,
-    padding: 'var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  sourcesScroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
-  sourceRow: {
-    width: '100%',
-    textAlign: 'start',
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-3)',
-    border: 'none',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    background: 'transparent',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  // Inset outline so the active ring never bleeds onto neighbors.
-  sourceRowActive: {
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  sourceBody: {
-    minWidth: 0,
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-  },
-  sectionChipRow: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-1)'},
-  relevanceRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)'},
-  // Footgun 12: ProgressBar enforces minWidth 48 — release it for the
-  // compact in-row relevance bar.
-  relevanceBar: {flex: 1, minWidth: 0},
-  relevancePct: {
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  sourcesFootnote: {
-    flexShrink: 0,
-    padding: 'var(--spacing-3)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-  },
-
-  // ----- composer -----
-  composerArea: {paddingTop: 'var(--spacing-2)'},
-  composerCard: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    padding: 'var(--spacing-3)',
-  },
-  composerTopRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    rowGap: 'var(--spacing-2)',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — deterministic fixtures, Casewright at Marlow & Voss LLP.
-// Suite "now" anchor: Wednesday, July 15, 2026.
-// ---------------------------------------------------------------------------
-
-const FIRM_NAME = 'Marlow & Voss LLP';
-const CURRENT_USER = 'Priya Khanna';
-const DISCLOSURE = 'AI-generated · verify before relying';
-
-interface Matter {
-  id: string;
-  number: string;
-  name: string;
-  shortName: string;
-  lead: string;
-  dayToDay: string;
-  docsIndexed: number;
-  threads: number;
-  indexedAt: string; // rendered fixed string
-  keyDates: ReadonlyArray<{id: string; label: string; date: string}>;
+interface Passage {
+  doc: DocId;
+  page: number;
+  section: string;
+  heading: string;
+  before: string;
+  quote: string;
+  after: string;
 }
 
-const MATTERS: Matter[] = [
-  {
-    id: 'm-2417',
-    number: 'M-2417',
-    name: 'Kestrel Labs — Series C Financing',
-    shortName: 'Series C Financing',
-    lead: 'Eleanor Marlow',
-    dayToDay: 'Priya Khanna',
-    docsIndexed: 24,
-    threads: 12,
-    indexedAt: 'Indexed Jul 15 · 8:40 AM',
-    keyDates: [
-      {id: 'kd-1', label: 'Disclosure schedules', date: 'Mon Jul 20'},
-      {id: 'kd-2', label: 'First close (target)', date: 'Fri Jul 31'},
-    ],
+const PASSAGES: Record<string, Passage> = {
+  cap4: {
+    doc: 'msa4',
+    page: 18,
+    section: '§ 9.2',
+    heading: '9.2 Limit on liability',
+    before:
+      'Neither party is liable for lost profits or for indirect or consequential damages, however caused.',
+    quote:
+      'Except for liability arising under Section 11.2 (IP Indemnification), neither party’s aggregate liability will exceed the fees paid or payable in the twelve months before the claim.',
+    after:
+      'The limits in this Section 9 apply even if a remedy fails of its essential purpose. The parties agreed to them in setting the fees.',
   },
-  {
-    id: 'm-2431',
-    number: 'M-2431',
-    name: 'Kestrel Labs — Atlas Launch Vendor Agreements',
-    shortName: 'Atlas Vendor Agreements',
-    lead: 'Julian Voss',
-    dayToDay: 'David Chen',
-    docsIndexed: 18,
-    threads: 9,
-    indexedAt: 'Indexed Jul 15 · 8:40 AM',
-    keyDates: [
-      {id: 'kd-3', label: 'Larchpay agreement (exec.)', date: 'Mon Jul 20'},
-      {id: 'kd-4', label: 'Skylark MSA (exec.)', date: 'Fri Jul 24'},
-    ],
+  combo: {
+    doc: 'msa4',
+    page: 22,
+    section: '§ 11.2(b)',
+    heading: '11.2 IP indemnification',
+    before:
+      '(a) Skylark will defend Customer against any third-party claim that the Services infringe a patent, copyright, or trade secret.',
+    quote:
+      '(b) Section 11.2(a) does not apply to a claim to the extent it arises from the combination of the Services with software, data, or equipment not supplied by Skylark.',
+    after:
+      '(c) If the Services become the subject of a claim, Skylark may modify them, replace them, or end the affected Order Form and refund prepaid fees.',
   },
-  {
-    id: 'm-2402',
-    number: 'M-2402',
-    name: 'Kestrel Labs — HQ Lease, Second Amendment',
-    shortName: 'HQ Lease, 2nd Amendment',
-    lead: 'Julian Voss',
-    dayToDay: 'Amara Osei',
-    docsIndexed: 7,
-    threads: 3,
-    indexedAt: 'Indexed Jul 14 · 6:15 PM',
-    keyDates: [
-      {id: 'kd-5', label: 'Execution (target)', date: 'Wed Jul 29'},
-    ],
+  data3: {
+    doc: 'msa3',
+    page: 17,
+    section: '§ 9.2',
+    heading: '9.2 Limit on liability',
+    before:
+      'Neither party is liable for lost profits or for indirect or consequential damages, however caused.',
+    quote:
+      'The limit in this Section 9.2 does not apply to a party’s obligations under Section 11.2 (IP Indemnification) or Section 11.4 (Data Protection Indemnification).',
+    after: 'The limits in this Section 9 apply even if a remedy fails of its essential purpose.',
   },
-];
-
-type ThreadMode = 'ask' | 'draft' | 'summarize';
-
-const MODE_LABEL: Record<ThreadMode, string> = {
-  ask: 'Ask',
-  draft: 'Draft',
-  summarize: 'Summarize',
+  data4: {
+    doc: 'msa4',
+    page: 19,
+    section: '§ 9.3',
+    heading: '9.3 Data protection claims',
+    before: '',
+    quote:
+      'Liability arising under Section 11.4 (Data Protection Indemnification) will not exceed three times the fees paid or payable in the twelve months before the claim. Amounts paid under this Section 9.3 also count toward the limit in Section 9.2.',
+    after:
+      'This Section 9.3 applies to all claims under Section 11.4 in the aggregate, and not to each claim separately.',
+  },
+  credits: {
+    doc: 'order',
+    page: 4,
+    section: '§ 5',
+    heading: '5 Service credits',
+    before:
+      'If monthly uptime falls below 99.9%, Customer may request a credit of 10% of that month’s fees.',
+    quote:
+      'Service credits are Customer’s sole and exclusive remedy for any failure of the Services to be available.',
+    after:
+      'Customer must request a credit within thirty days after the end of the month in which the failure occurred.',
+  },
+  threshold: {
+    doc: 'spa',
+    page: 27,
+    section: '§ 3.12(a)',
+    heading: '3.12 Material contracts',
+    before:
+      'Section 3.12 of the Disclosure Schedule lists each of the following contracts to which the Company is a party:',
+    quote:
+      '(a) any contract that requires payments by the Company of more than $250,000 in any twelve-month period;',
+    after:
+      '(b) any contract that grants an exclusive license to Company intellectual property; and (c) any contract that restricts the Company from competing in any line of business.',
+  },
+  fees: {
+    doc: 'order',
+    page: 2,
+    section: '§ 2',
+    heading: '2 Fees and commitment',
+    before: 'The initial term is thirty-six months from the Order Effective Date.',
+    quote: 'Customer commits to annual fees of $412,000, invoiced yearly in advance.',
+    after: 'Usage above the committed amount is billed monthly at the rates in Exhibit A.',
+  },
+  indemnRep: {
+    doc: 'spa',
+    page: 28,
+    section: '§ 3.12(d)',
+    heading: '3.12 Material contracts',
+    before: '(c) any contract that restricts the Company from competing in any line of business;',
+    quote:
+      '(d) any contract under which the Company has agreed to indemnify another person without a limit on liability.',
+    after:
+      'The Company has made available to the Purchasers a true and complete copy of each listed contract.',
+  },
+  charge: {
+    doc: 'larch',
+    page: 9,
+    section: '§ 8.2',
+    heading: '8.2 Chargebacks',
+    before:
+      'Chargeback losses up to $50,000 in any calendar quarter are allocated under the Operating Rules.',
+    quote:
+      'Customer will bear all chargeback losses above $50,000 in any calendar quarter, regardless of cause or fault.',
+    after:
+      'Processor will report chargeback losses to Customer within ten business days after the end of each quarter.',
+  },
+  fraud: {
+    doc: 'larch',
+    page: 10,
+    section: '§ 8.3',
+    heading: '8.3 Fraudulent transactions',
+    before: '',
+    quote:
+      'Losses from fraudulent transactions are borne by the party whose act, omission, or system failure caused them.',
+    after: 'If Section 8.2 and this Section 8.3 conflict, Section 8.2 controls.',
+  },
+  drag: {
+    doc: 'voting',
+    page: 6,
+    section: '§ 3.1',
+    heading: '3.1 Sale of the company',
+    before:
+      'This Section 3 applies if the Board and the Requisite Holders approve a Sale of the Company.',
+    quote:
+      'Each Stockholder will vote all Shares in favor of the Sale of the Company and will not exercise any appraisal or dissenters’ rights.',
+    after:
+      '“Stockholder” means each person listed on Schedule A and each person who signs a joinder to this Agreement.',
+  },
+  joinder: {
+    doc: 'voting',
+    page: 11,
+    section: '§ 7.4',
+    heading: '7.4 Additional parties',
+    before: '',
+    quote:
+      'The Company will not issue Preferred Stock to any person unless that person first signs a joinder to this Agreement.',
+    after:
+      'Shares transferred in breach of this Section 7.4 will not be recorded on the books of the Company.',
+  },
 };
 
-interface RecentThread {
+interface Point {
   id: string;
-  matterId: string;
   title: string;
-  mode: ThreadMode;
+  /** Prose with citation markers written as [[passage]]. */
+  body: string;
+  draft: string;
+}
+interface Answer {
+  id: string;
+  question: string;
+  match: RegExp;
+  lead: string;
+  points: Point[];
+  next: string[];
+}
+
+const ANSWERS: Answer[] = [
+  {
+    id: 'indemnity',
+    question:
+      'Which Skylark indemnities sit outside the liability cap, and did version 4 change that?',
+    match: /indemn|liabil|cap\b|carve/i,
+    lead: 'Only the IP indemnity is still uncapped. Version 4 puts a limit on data protection claims that your version 3 left open.',
+    points: [
+      {
+        id: 'ip',
+        title: 'IP claims are uncapped, but cover less',
+        body: 'The cap leaves out Section 11.2 in version 4.[[cap4]] The duty itself is narrower: Skylark no longer covers claims that come from combining its service with other software.[[combo]]',
+        draft:
+          'Skylark’s indemnity for third-party IP claims under Section 11.2 is not subject to the liability cap in Section 9.2. It excludes claims arising from combination with items not supplied by Skylark.',
+      },
+      {
+        id: 'data',
+        title: 'Data protection claims now stop at three times fees',
+        body: 'Your version 3 kept these claims outside the cap.[[data3]] Version 4 limits them to three times the last twelve months of fees, and that amount also counts toward the general cap.[[data4]]',
+        draft:
+          'Liability for data protection claims under Section 11.4 is limited to three times the fees paid or payable in the twelve months before the claim.',
+      },
+      {
+        id: 'credits',
+        title: 'Outage claims may not reach the indemnity at all',
+        body: 'The order form makes service credits the only remedy when the service is down.[[credits]]',
+        draft:
+          'Service credits are the sole remedy for unavailability of the Services under Section 5 of the Order Form.',
+      },
+    ],
+    next: ['material', 'chargeback'],
+  },
+  {
+    id: 'material',
+    question: 'Does the Skylark contract belong on the material contracts schedule?',
+    match: /material|schedule|disclos|threshold/i,
+    lead: 'Yes. It passes the payment test, and the uncapped IP indemnity may be a second reason to list it.',
+    points: [
+      {
+        id: 'pay',
+        title: 'The yearly fee is over the threshold',
+        body: 'The purchase agreement lists any contract that costs Kestrel more than $250,000 in a year.[[threshold]] Skylark’s committed fee is $412,000.[[fees]]',
+        draft:
+          'Skylark Cloud Master Services Agreement and Order Form No. 1, with committed annual fees of $412,000, listed under Section 3.12(a).',
+      },
+      {
+        id: 'uncapped',
+        title: 'Check whether Kestrel gives an uncapped indemnity back',
+        body: 'A contract is also listed if Kestrel indemnifies someone without a limit.[[indemnRep]] The version 4 carve-out runs both ways, so this is worth a second look.[[cap4]]',
+        draft:
+          'The agreement may also be listed under Section 3.12(d), because the exclusion for IP indemnification in Section 9.2 applies to both parties.',
+      },
+    ],
+    next: ['chargeback', 'indemnity'],
+  },
+  {
+    id: 'chargeback',
+    question: 'Who pays for chargebacks under the Larchpay agreement?',
+    match: /charge|larch|fraud|payment/i,
+    lead: 'Kestrel does, once losses pass $50,000 in a quarter, even when Larchpay’s own screening fails.',
+    points: [
+      {
+        id: 'over',
+        title: 'Everything above $50,000 a quarter is Kestrel’s',
+        body: 'The clause applies regardless of cause or fault.[[charge]]',
+        draft:
+          'Kestrel bears all chargeback losses above $50,000 in a calendar quarter, regardless of fault.',
+      },
+      {
+        id: 'conflict',
+        title: 'The fraud clause does not help',
+        body: 'Section 8.3 puts fraud losses on the party that caused them, but it gives way to Section 8.2 when the two conflict.[[fraud]]',
+        draft:
+          'The fault-based allocation of fraud losses in Section 8.3 is subordinate to Section 8.2.',
+      },
+    ],
+    next: ['material', 'indemnity'],
+  },
+  {
+    id: 'drag',
+    question: 'Can we drag junior preferred holders who never signed the voting agreement?',
+    match: /drag|junior|preferred|voting|sign/i,
+    lead: 'Not under the contract alone. The drag-along binds holders who signed, or who later joined.',
+    points: [
+      {
+        id: 'who',
+        title: 'The promise to vote is made by signatories',
+        body: 'Each “Stockholder” agrees to vote for an approved sale, and the term covers only people on Schedule A or a joinder.[[drag]]',
+        draft:
+          'The drag-along in Section 3.1 binds holders listed on Schedule A and those who have signed a joinder.',
+      },
+      {
+        id: 'join',
+        title: 'Kestrel promised to collect joinders',
+        body: 'The company may not issue preferred stock without one.[[joinder]] Any junior holder missing a joinder is therefore a breach by Kestrel to fix before closing.',
+        draft: 'Section 7.4 requires a signed joinder before any issuance of Preferred Stock.',
+      },
+    ],
+    next: ['material', 'indemnity'],
+  },
+];
+const answerOf = (id: string) => ANSWERS.find(answer => answer.id === id) as Answer;
+
+const citesIn = (body: string) => [...body.matchAll(/\[\[(\w+)\]\]/g)].map(match => match[1]);
+
+interface Turn {
+  id: string;
+  question: string;
+  /** Null when nothing in the selected documents answers the question. */
+  answer: string | null;
+  points: string[];
+}
+interface Thread {
+  id: string;
+  title: string;
   when: string;
-  flag?: string; // e.g. a retracted citation marker
+  turns: Turn[];
 }
 
-// The drag-along thread (rq-2) is the research-copilot session whose
-// Renwick citation Casewright retracted — the flag reconciles with the
-// citation-check block and the AI usage log.
-const RECENT_THREADS: RecentThread[] = [
+const wholeTurn = (id: string, answer: string): Turn => ({
+  id,
+  question: answerOf(answer).question,
+  answer,
+  points: answerOf(answer).points.map(point => point.id),
+});
+
+const THREADS: Thread[] = [
   {
-    id: 'rq-1',
-    matterId: 'm-2417',
-    title: 'Indemnification carve-outs — Skylark MSA drafts',
-    mode: 'ask',
-    when: 'Jul 15 · 10:24 AM',
+    id: 't1',
+    title: 'Skylark indemnity and the cap',
+    when: '9:42 AM',
+    turns: [wholeTurn('t1a', 'indemnity')],
   },
   {
-    id: 'rq-2',
-    matterId: 'm-2417',
-    title: 'Drag-along enforceability vs non-signing junior preferred',
-    mode: 'ask',
-    when: 'Jul 14 · 4:12 PM',
-    flag: '1 citation retracted',
+    id: 't2',
+    title: 'Dragging junior preferred',
+    when: 'Yesterday',
+    turns: [wholeTurn('t2a', 'drag')],
   },
   {
-    id: 'rq-3',
-    matterId: 'm-2417',
-    title: 'Summarize Meridian comments on SPA v3',
-    mode: 'summarize',
-    when: 'Jul 14 · 11:05 AM',
-  },
-  {
-    id: 'rq-4',
-    matterId: 'm-2417',
-    title: 'Disclosure-schedule entry — material contracts',
-    mode: 'draft',
-    when: 'Jul 13 · 3:40 PM',
-  },
-  {
-    id: 'rq-5',
-    matterId: 'm-2417',
-    title: 'Registration rights — IRA draft vs firm playbook',
-    mode: 'ask',
-    when: 'Jul 13 · 9:18 AM',
-  },
-  {
-    id: 'rq-6',
-    matterId: 'm-2431',
-    title: 'Chargeback liability shift — Larchpay v2 → v3',
-    mode: 'summarize',
-    when: 'Jul 14 · 2:30 PM',
-  },
-  {
-    id: 'rq-7',
-    matterId: 'm-2431',
-    title: 'Skylark § 9.2 cap — review flags recap',
-    mode: 'ask',
-    when: 'Jul 14 · 9:47 AM',
-  },
-  {
-    id: 'rq-8',
-    matterId: 'm-2402',
-    title: 'Harrow Point draft — expansion premises issues',
-    mode: 'summarize',
-    when: 'Jul 13 · 5:02 PM',
+    id: 't3',
+    title: 'Larchpay chargebacks',
+    when: 'Jul 13',
+    turns: [wholeTurn('t3a', 'chargeback')],
   },
 ];
 
-// ----- cited sources (right panel) -----
-
-interface Source {
-  id: string;
-  name: string;
-  meta: string;
-  scope: string; // matter or corpus the doc is indexed under
-  sections: string[];
-  relevance: number; // retrieval ranking, 0–100 — labeled as such, not legal weight
-}
-
-const SOURCES: Source[] = [
-  {
-    id: 'src-msa-v4',
-    name: 'Skylark Cloud MSA — draft v4',
-    meta: 'Counterparty turn · received Sat Jul 11',
-    scope: 'M-2431',
-    sections: ['§ 9.2', '§ 11.2(b)', '§ 11.3', '§ 11.4'],
-    relevance: 92,
-  },
-  {
-    id: 'src-msa-v3',
-    name: 'Skylark Cloud MSA — draft v3',
-    meta: 'M&V markup · circulated Thu Jul 2',
-    scope: 'M-2431',
-    sections: ['§ 9.2', '§ 11.2'],
-    relevance: 84,
-  },
-  {
-    id: 'src-order-form',
-    name: 'Kestrel–Skylark Order Form — draft v2',
-    meta: 'Exhibit A · pricing & service credits',
-    scope: 'M-2431',
-    sections: ['§ 6'],
-    relevance: 61,
-  },
-  {
-    id: 'src-playbook',
-    name: 'Indemnification playbook — M&V standard positions',
-    meta: 'Ruth Vega · rev. May 2026',
-    scope: 'Firm playbook',
-    sections: ['Fallbacks 3.1–3.4'],
-    relevance: 47,
-  },
-];
-
-// ----- the structured answer -----
-
-type PointVerification =
-  | {state: 'verified'; by: string; when: string}
-  | {state: 'unverified'};
-
-interface CitationRef {
-  id: string;
-  label: string; // doc name + section, e.g. "MSA v4 · § 11.2(b)"
-  sourceId: string;
-}
-
-interface AnswerPoint {
+type Verdict = 'match' | 'wrong';
+interface DraftLine {
   id: string;
   text: string;
-  citations: CitationRef[];
-  confidence: 'High' | 'Medium' | 'Low';
-  verification: PointVerification;
+  cites: string[];
 }
 
-const ANSWER_LEDE =
-  'The Skylark drafts carve indemnification out of the liability cap in ' +
-  'three places, and the counterparty v4 turn narrows two of them. ' +
-  'Point-by-point, with the operative sections:';
+// ============= STYLES =============
 
-const ANSWER_POINTS: AnswerPoint[] = [
-  {
-    id: 'pt-1',
-    text:
-      'IP-infringement indemnity (Skylark → Kestrel) remains fully uncapped ' +
-      'in both drafts, but v4 narrows the duty itself: § 11.2(b) now ' +
-      'excludes claims arising from Kestrel modifications, combination ' +
-      'with non-Skylark systems, or continued use after notice. The ' +
-      'combination exclusion is new in the counterparty turn.',
-    citations: [
-      {id: 'c-1a', label: 'MSA v4 · § 11.2(b)', sourceId: 'src-msa-v4'},
-      {id: 'c-1b', label: 'MSA v3 · § 11.2', sourceId: 'src-msa-v3'},
-    ],
-    confidence: 'High',
-    verification: {state: 'verified', by: 'P. Khanna', when: 'Jul 15 · 10:41 AM'},
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 640px)';
+const SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-text-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-icon-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2B1027)',
+  '--color-accent-muted': 'light-dark(rgba(90, 42, 84, 0.09), rgba(221, 179, 214, 0.14))',
+  '--color-background-body': 'light-dark(#F6F4F1, #131214)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-text-secondary': 'light-dark(#625C61, #ADA7AE)',
+  '--color-border': 'light-dark(#E5E1DC, #343138)',
+  '--color-border-emphasized': 'light-dark(#CFC9C2, #4C4851)',
+  '--color-neutral': 'light-dark(rgba(66, 48, 34, 0.085), rgba(238, 228, 238, 0.13))',
+  '--color-overlay-hover': 'light-dark(rgba(66, 48, 34, 0.05), rgba(255, 255, 255, 0.055))',
+  '--color-overlay-pressed': 'light-dark(rgba(66, 48, 34, 0.1), rgba(255, 255, 255, 0.1))',
+  '--color-track': 'light-dark(#DBD5CE, #48444D)',
+  '--cw-stage': 'light-dark(#EEEBE6, #131214)',
+  '--cw-paper': 'light-dark(#FFFFFF, #232126)',
+  '--cw-mark': 'light-dark(#FBE7A1, #5B4A14)',
+  '--cw-mark-edge': 'light-dark(#D9AE1F, #D0A93A)',
+  '--cw-ok': 'light-dark(#22683F, #88D5A5)',
+  '--cw-ok-wash': 'light-dark(#DDF0E4, #1D3827)',
+  '--cw-bad': 'light-dark(#AE2A22, #FF9F95)',
+  '--cw-bad-wash': 'light-dark(#FBE5E2, #46211E)',
+  '--cw-warn': 'light-dark(#845000, #EFBC6E)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
   },
-  {
-    id: 'pt-2',
-    text:
-      'The M&V v3 markup carved all § 11 indemnification obligations out ' +
-      'of the § 9.2 limitation of liability. Skylark’s v4 turn accepts ' +
-      'the carve-out for IP claims but pulls data-protection indemnity ' +
-      '(§ 11.4) back under a 3× fees super-cap — the same § 9.2 issue the ' +
-      'Casewright review of v4 flagged on Jul 14.',
-    citations: [
-      {id: 'c-2a', label: 'MSA v4 · § 9.2', sourceId: 'src-msa-v4'},
-      {id: 'c-2b', label: 'MSA v4 · § 11.4', sourceId: 'src-msa-v4'},
-      {id: 'c-2c', label: 'Playbook · Fallback 3.2', sourceId: 'src-playbook'},
-    ],
-    confidence: 'High',
-    verification: {state: 'verified', by: 'P. Khanna', when: 'Jul 15 · 10:46 AM'},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  sub: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   },
-  {
-    id: 'pt-3',
-    text:
-      'The mutual indemnity for third-party bodily-injury and property ' +
-      'claims (§ 11.3) appears unchanged across the drafts. Note, however, ' +
-      'that the Order Form states service credits as the exclusive remedy ' +
-      'for availability failures — which may cut against reading § 11.3 to ' +
-      'reach downtime-related third-party losses.',
-    citations: [
-      {id: 'c-3a', label: 'MSA v4 · § 11.3', sourceId: 'src-msa-v4'},
-      {id: 'c-3b', label: 'Order Form v2 · § 6', sourceId: 'src-order-form'},
-    ],
-    confidence: 'Medium',
-    verification: {state: 'unverified'},
+  privileged: {
+    display: {default: 'inline-flex', [PHONE]: 'none'},
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
   },
-];
 
-// Quoted passage rendered on the light-locked paper chip; the highlight
-// span is the v4 proviso that re-caps § 11.4 data-protection indemnity.
-const QUOTE_HEAD = '9.2 Limitation of Liability.';
-const QUOTE_BEFORE =
-  'EXCEPT FOR LIABILITY ARISING UNDER SECTION 11.2 (IP INDEMNIFICATION) ' +
-  'OR A PARTY’S BREACH OF SECTION 8 (CONFIDENTIALITY), NEITHER ' +
-  'PARTY’S AGGREGATE LIABILITY UNDER THIS AGREEMENT SHALL EXCEED THE ' +
-  'FEES PAID OR PAYABLE IN THE TWELVE (12) MONTHS PRECEDING THE CLAIM; ';
-const QUOTE_HIGHLIGHT =
-  'PROVIDED, THAT LIABILITY ARISING UNDER SECTION 11.4 (DATA PROTECTION ' +
-  'INDEMNIFICATION) SHALL NOT EXCEED THREE (3) TIMES SUCH FEES.';
-const QUOTE_SOURCE_LABEL = 'Skylark Cloud MSA — draft v4 · § 9.2, p. 18';
-const QUOTE_NOTE =
-  'Highlighted: new in v4 — the v3 markup carved § 11.4 out of the cap entirely.';
-
-const FOLLOW_UPS: ReadonlyArray<{id: string; label: string}> = [
-  {id: 'fu-1', label: 'Compare § 11.2 carve-outs v3 → v4'},
-  // Button labels never wrap — the longest follow-up sets the answer
-  // card's min-content width, so keep each one compact.
-  {id: 'fu-2', label: 'Draft the disclosure-schedule entry'},
-  {id: 'fu-3', label: 'Where else does indemnity escape § 9.2?'},
-];
-
-const USER_QUERY =
-  'What are the indemnification carve-outs in the Skylark MSA drafts? ' +
-  'I’m building the material-contracts entry for the disclosure ' +
-  'schedules and need to know where indemnity escapes the liability cap.';
-
-// Retrieval trace shown collapsed above the answer — subordinate to the
-// cited answer, never the hero (ai-chat-tool-stream owns tool-story chat).
-const RETRIEVAL_STEPS: ReadonlyArray<{id: string; label: string; detail: string}> = [
-  {
-    id: 'rs-1',
-    label: 'Scoped query',
-    detail: 'M-2417 · Series C Financing + linked matter M-2431 (shared Kestrel corpus)',
+  // ---- start panel ----
+  drawerHead: {padding: 'var(--spacing-4)', paddingBlockEnd: 0},
+  side: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-6)',
+    padding: 'var(--spacing-4)',
   },
-  {
-    id: 'rs-2',
-    label: 'Searched 42 indexed documents',
-    detail:
-      '24 in M-2417 + 18 in linked M-2431 · 14 passages matched “indemnif*”, “carve-out”, “limitation of liability”',
+  sideHead: {
+    display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    margin: 0,
+    marginBlockEnd: 'var(--spacing-2)',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
   },
-  {
-    id: 'rs-3',
-    label: 'Retained 4 sources',
-    detail: 'Ranked by retrieval relevance; below-threshold passages dropped',
+  sideNote: {
+    fontSize: 13,
+    fontWeight: 400,
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-];
+  plain: {listStyle: 'none', margin: 0, padding: 0},
+  thread: {
+    display: 'block',
+    width: 'calc(100% + 16px)',
+    marginInline: -8,
+    paddingBlock: 8,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  threadOn: {backgroundColor: 'var(--color-accent-muted)', fontWeight: 600},
+  docRow: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    alignItems: 'center',
+    minHeight: 36,
+    fontSize: 14,
+  },
 
-// ---------------------------------------------------------------------------
-// SHARED TRUST TREATMENTS
-// ---------------------------------------------------------------------------
+  // ---- conversation ----
+  main: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'thin'},
+  column: {
+    maxWidth: 664,
+    marginInline: 'auto',
+    boxSizing: 'content-box',
+    paddingInline: {default: 'var(--spacing-8)', [PHONE]: 'var(--spacing-5)'},
+  },
+  turn: {paddingBlockStart: {default: 40, [PHONE]: 24}, paddingBlockEnd: 'var(--spacing-6)'},
+  turnLater: {
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  question: {
+    margin: 0,
+    fontFamily: SERIF,
+    fontSize: {default: 28, [PHONE]: 23},
+    lineHeight: {default: '36px', [PHONE]: '31px'},
+    fontWeight: 600,
+    letterSpacing: '-0.012em',
+    textWrap: 'balance',
+  },
+  lead: {
+    margin: 0,
+    marginBlockStart: 'var(--spacing-4)',
+    fontSize: 17,
+    lineHeight: '27px',
+    fontWeight: 500,
+    textWrap: 'pretty',
+  },
+  point: {marginBlockStart: 28},
+  pointTitle: {margin: 0, fontSize: 16, lineHeight: '24px', fontWeight: 600},
+  pointBody: {
+    margin: 0,
+    marginBlockStart: 4,
+    fontSize: 16,
+    lineHeight: '26px',
+    color: 'var(--color-text-primary)',
+    textWrap: 'pretty',
+  },
+  pointAction: {marginBlockStart: 4, marginInlineStart: -10},
+  cite: {
+    position: 'relative',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    minWidth: 21,
+    height: 20,
+    marginInlineStart: 7,
+    marginInlineEnd: 1,
+    paddingInline: 6,
+    borderWidth: 0,
+    borderRadius: 7,
+    backgroundColor: {
+      default: 'var(--color-accent-muted)',
+      ':hover': {default: 'var(--color-accent-muted)', [HOVER]: 'var(--color-overlay-pressed)'},
+    },
+    color: 'var(--color-text-accent)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 12.5,
+    lineHeight: '20px',
+    fontWeight: 650,
+    fontVariantNumeric: 'tabular-nums',
+    verticalAlign: '1px',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+    '::after': {content: '""', position: 'absolute', inset: -6},
+  },
+  citeOk: {backgroundColor: 'var(--cw-ok-wash)', color: 'var(--cw-ok)'},
+  citeBad: {
+    backgroundColor: 'var(--cw-bad-wash)',
+    color: 'var(--cw-bad)',
+    textDecoration: 'line-through',
+  },
+  citeOn: {boxShadow: 'inset 0 0 0 1.5px currentColor'},
+  glue: {whiteSpace: 'nowrap'},
+  rejected: {
+    textDecoration: 'line-through',
+    textDecorationColor: 'var(--cw-bad)',
+    textDecorationThickness: 1.5,
+  },
+  foot: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    marginBlockStart: 28,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  meter: {display: 'inline-flex', gap: 3},
+  tick: {width: 14, height: 5, borderRadius: 3, backgroundColor: 'var(--color-border-emphasized)'},
+  tickOk: {backgroundColor: 'var(--cw-ok)'},
+  tickBad: {backgroundColor: 'var(--cw-bad)'},
+  next: {display: 'flex', flexDirection: 'column', marginBlockStart: 'var(--spacing-5)'},
+  nextRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-3)',
+    minHeight: 44,
+    paddingInline: 0,
+    paddingBlock: 8,
+    borderWidth: 0,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'transparent',
+    color: {
+      default: 'var(--color-text-primary)',
+      ':hover': {default: 'var(--color-text-primary)', [HOVER]: 'var(--color-text-accent)'},
+    },
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '22px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  reading: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    marginBlockStart: 'var(--spacing-5)',
+    fontSize: 15,
+    color: 'var(--color-text-secondary)',
+  },
 
-/**
- * The suite's shared AI-disclosure line: sparkle glyph + small secondary
- * text. Rendered under every AI artifact — never buried, never shouting.
- */
-function DisclosureLine({suffix}: {suffix?: string}) {
+  // ---- composer ----
+  dock: {
+    flexShrink: 0,
+    paddingBlockEnd: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-3)'},
+    paddingBlockStart: 'var(--spacing-2)',
+  },
+  composer: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: {
+      default: 'var(--color-border-emphasized)',
+      ':focus-within': 'var(--color-accent)',
+    },
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-low)',
+    padding: 10,
+  },
+  input: {
+    display: 'block',
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: 44,
+    paddingBlock: 6,
+    paddingInline: 6,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    lineHeight: '24px',
+    resize: 'none',
+    outline: 'none',
+    '::placeholder': {color: 'var(--color-text-secondary)'},
+  },
+  composerRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)'},
+  composerNote: {
+    flexGrow: 1,
+    minWidth: 0,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    textAlign: 'end',
+    fontVariantNumeric: 'tabular-nums',
+  },
+
+  // ---- source ----
+  aside: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    backgroundColor: 'var(--cw-stage)',
+  },
+  asideTabs: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexShrink: 0,
+    paddingInline: 'var(--spacing-4)',
+    paddingBlockStart: 6,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  asideBody: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    scrollbarWidth: 'thin',
+    padding: 'var(--spacing-5)',
+  },
+  sourceBar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-1)',
+    marginBlockEnd: 'var(--spacing-3)',
+  },
+  sourceName: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  paper: {
+    position: 'relative',
+    minHeight: 420,
+    boxSizing: 'border-box',
+    paddingBlock: 32,
+    paddingInline: {default: 36, [PHONE]: 24},
+    backgroundColor: 'var(--cw-paper)',
+    borderRadius: 3,
+    boxShadow: 'var(--shadow-med)',
+    fontFamily: SERIF,
+    fontSize: 15.5,
+    lineHeight: '25px',
+  },
+  paperRun: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    marginBlockEnd: 24,
+    fontSize: 12.5,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  paperHead: {
+    fontFamily: SERIF,
+    margin: 0,
+    marginBlockEnd: 10,
+    fontSize: 16.5,
+    lineHeight: '24px',
+    fontWeight: 700,
+  },
+  paperText: {
+    fontFamily: SERIF,
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    margin: 0,
+    marginBlockEnd: 12,
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  marked: {
+    backgroundColor: 'var(--cw-mark)',
+    color: 'var(--color-text-primary)',
+    boxShadow: '0 1.5px 0 var(--cw-mark-edge)',
+    paddingBlock: 2,
+    boxDecorationBreak: 'clone',
+    WebkitBoxDecorationBreak: 'clone',
+  },
+  markedPara: {
+    fontFamily: SERIF,
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    margin: 0,
+    marginBlockEnd: 14,
+  },
+  ghostLine: {
+    height: 7,
+    marginBlockEnd: 13,
+    borderRadius: 4,
+    backgroundColor: 'var(--color-border)',
+  },
+  ghosts: {marginBlockStart: 26, opacity: 0.7},
+  check: {marginBlockStart: 'var(--spacing-5)'},
+  checkTitle: {margin: 0, fontSize: 15, lineHeight: '22px', fontWeight: 600},
+  checkClaim: {
+    margin: 0,
+    marginBlockStart: 2,
+    marginBlockEnd: 'var(--spacing-3)',
+    fontSize: 14,
+    lineHeight: '21px',
+    color: 'var(--color-text-secondary)',
+  },
+  row: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-2)'},
+  verdict: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 14,
+    fontWeight: 600,
+    lineHeight: '20px',
+  },
+  ok: {color: 'var(--cw-ok)'},
+  bad: {color: 'var(--cw-bad)'},
+  warn: {color: 'var(--cw-warn)'},
+
+  // ---- draft ----
+  draftTitle: {
+    margin: 0,
+    marginBlockEnd: 6,
+    fontFamily: SERIF,
+    fontSize: 21,
+    lineHeight: '28px',
+    fontWeight: 700,
+    letterSpacing: '-0.005em',
+  },
+  draftIntro: {
+    fontFamily: SERIF,
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    margin: 0,
+    marginBlockEnd: 18,
+    color: 'var(--color-text-secondary)',
+  },
+  draftLine: {
+    position: 'relative',
+    paddingBlock: 12,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  draftText: {
+    fontFamily: SERIF,
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    margin: 0,
+    textWrap: 'pretty',
+  },
+  draftFoot: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-1)',
+    marginBlockStart: 6,
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  draftActions: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-3)',
+    marginBlockEnd: 'var(--spacing-3)',
+    fontSize: 14,
+    color: 'var(--color-text-secondary)',
+  },
+});
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <div style={styles.disclosureRow}>
-      <Icon icon={SparklesIcon} size="sm" color="secondary" />
-      <div style={styles.disclosureText}>
-        <Text type="supporting" size="xsm" color="secondary">
-          {suffix != null ? `${DISCLOSURE} · ${suffix}` : DISCLOSURE}
-        </Text>
-      </div>
-    </div>
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="9" fill="var(--color-accent)" />
+      <path
+        d="M20.6 10.4A7.3 7.3 0 1 0 20.6 19.6"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <circle cx="15.2" cy="15" r="2" fill="var(--color-on-accent)" />
+    </svg>
   );
 }
 
-/**
- * Per-point verification chip. Verified points carry actor + timestamp
- * provenance (human verification is an explicit act — AI output never
- * self-verifies); unverified points stay amber and expose the Verify
- * action that flips them.
- */
-function VerificationChip({
-  verification,
-  onVerify,
+interface CiteProps {
+  number: number;
+  id: string;
+  isActive: boolean;
+  verdict?: Verdict;
+  onOpen: () => void;
+}
+
+function Cite({number, id, isActive, verdict, onOpen}: CiteProps) {
+  const passage = PASSAGES[id];
+  const state = verdict === 'match' ? ', confirmed' : verdict === 'wrong' ? ', rejected' : '';
+  return (
+    <button
+      type="button"
+      aria-label={`Source ${number}: ${docOf(passage.doc).name}, ${passage.section}, page ${passage.page}${state}`}
+      aria-pressed={isActive}
+      onClick={onOpen}
+      {...stylex.props(
+        s.cite,
+        verdict === 'match' && s.citeOk,
+        verdict === 'wrong' && s.citeBad,
+        isActive && s.citeOn,
+      )}>
+      {number}
+    </button>
+  );
+}
+
+/** Splits prose on citation markers so each sentence keeps its own source. */
+function Cited({
+  body,
+  renderCite,
+  verdicts,
 }: {
-  verification: PointVerification;
-  onVerify?: () => void;
+  body: string;
+  renderCite: (id: string) => ReactNode;
+  verdicts: Record<string, Verdict>;
 }) {
-  if (verification.state === 'verified') {
+  const parts = body.split(/\[\[(\w+)\]\]/);
+  const out: ReactNode[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const cite = parts[i + 1];
+    const isRejected = cite !== undefined && verdicts[cite] === 'wrong';
+    // The last word and its marker stay on one line.
+    const cut = cite ? parts[i].trimEnd().lastIndexOf(' ') + 1 : parts[i].length;
+    out.push(
+      <span key={i} {...stylex.props(isRejected && s.rejected)}>
+        {parts[i].slice(0, cut)}
+      </span>,
+    );
+    if (cite) {
+      out.push(
+        <span key={`${i}c`} {...stylex.props(s.glue)}>
+          <span {...stylex.props(isRejected && s.rejected)}>{parts[i].slice(cut)}</span>
+          {renderCite(cite)}
+        </span>,
+      );
+    }
+  }
+  return <>{out}</>;
+}
+
+/** The cited page, with the quoted words highlighted where they sit. */
+function SourcePage({id}: {id: string}) {
+  const passage = PASSAGES[id];
+  return (
+    <article
+      aria-label={`${docOf(passage.doc).name}, page ${passage.page}`}
+      {...stylex.props(s.paper)}>
+      <div {...stylex.props(s.paperRun)}>
+        <span>{docOf(passage.doc).name}</span>
+        <span>{passage.page}</span>
+      </div>
+      <h3 {...stylex.props(s.paperHead)}>{passage.heading}</h3>
+      {passage.before && <p {...stylex.props(s.paperText)}>{passage.before}</p>}
+      <p {...stylex.props(s.markedPara)}>
+        <mark {...stylex.props(s.marked)}>{passage.quote}</mark>
+      </p>
+      <p {...stylex.props(s.paperText)}>{passage.after}</p>
+      <div aria-hidden="true" {...stylex.props(s.ghosts)}>
+        {[100, 94, 97, 62].map(width => (
+          <div key={width} style={{width: `${width}%`}} {...stylex.props(s.ghostLine)} />
+        ))}
+      </div>
+    </article>
+  );
+}
+
+interface DraftProps {
+  lines: DraftLine[];
+  verdicts: Record<string, Verdict>;
+  onChange: (id: string, text: string) => void;
+  onRemove: (id: string) => void;
+}
+
+function Draft({lines, verdicts, onChange, onRemove}: DraftProps) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [isCopied, setIsCopied] = useState(false);
+  if (lines.length === 0) {
     return (
-      <span style={styles.chipNoShrink}>
-        <Token
-          size="sm"
-          color="green"
-          icon={<Icon icon={CheckIcon} size="sm" color="inherit" />}
-          label={`Verified · ${verification.by} · ${verification.when}`}
-        />
-      </span>
+      <EmptyState
+        title="Nothing in the draft yet"
+        description="Add a point from the answer. Its sources come with it."
+        icon={<Icon icon={FileTextIcon} size="lg" color="secondary" />}
+      />
     );
   }
+  const copy = () => {
+    const text = lines
+      .map(
+        line =>
+          `${line.text} [${line.cites.map(id => `${docOf(PASSAGES[id].doc).name} ${PASSAGES[id].section}`).join('; ')}]`,
+      )
+      .join('\n\n');
+    void navigator.clipboard?.writeText(text);
+    setIsCopied(true);
+  };
   return (
     <>
-      <span style={styles.chipNoShrink}>
-        <Token
+      <div {...stylex.props(s.draftActions)}>
+        <span>{lines.length === 1 ? '1 paragraph' : `${lines.length} paragraphs`}</span>
+        <Button
+          label={isCopied ? 'Copied' : 'Copy draft'}
           size="sm"
-          color="orange"
-          label="Unverified · not yet checked against source"
+          icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
+          onClick={copy}
         />
-      </span>
-      {onVerify != null && (
-        <Button label="Verify" variant="ghost" size="sm" onClick={onVerify} />
-      )}
+      </div>
+      <article aria-label="Draft" {...stylex.props(s.paper)}>
+        <h3 {...stylex.props(s.draftTitle)}>Schedule 3.12, material contracts</h3>
+        <p {...stylex.props(s.draftIntro)}>Skylark Cloud, Inc. and Larchpay, Inc.</p>
+        {lines.map(line => {
+          const open = line.cites.filter(id => verdicts[id] === undefined).length;
+          const wrong = line.cites.filter(id => verdicts[id] === 'wrong').length;
+          return (
+            <div key={line.id} {...stylex.props(s.draftLine)}>
+              {editing === line.id ? (
+                <TextArea
+                  label="Paragraph"
+                  isLabelHidden
+                  hasAutoFocus
+                  rows={5}
+                  value={line.text}
+                  onChange={value => onChange(line.id, value)}
+                />
+              ) : (
+                <p {...stylex.props(s.draftText)}>{line.text}</p>
+              )}
+              <div {...stylex.props(s.draftFoot)}>
+                <span
+                  {...stylex.props(s.grow, wrong > 0 && s.bad, wrong === 0 && open > 0 && s.warn)}>
+                  {wrong > 0
+                    ? 'You rejected a source for this'
+                    : open > 0
+                      ? open === 1
+                        ? '1 source to check'
+                        : `${open} sources to check`
+                      : 'Sources checked'}
+                </span>
+                <IconButton
+                  label={editing === line.id ? 'Finish editing' : 'Edit paragraph'}
+                  size="sm"
+                  variant="ghost"
+                  icon={<Icon icon={editing === line.id ? CheckIcon : PencilIcon} size="sm" />}
+                  onClick={() => setEditing(editing === line.id ? null : line.id)}
+                />
+                <IconButton
+                  label="Remove paragraph"
+                  size="sm"
+                  variant="ghost"
+                  icon={<Icon icon={Trash2Icon} size="sm" />}
+                  onClick={() => onRemove(line.id)}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </article>
     </>
   );
 }
 
-// ---------------------------------------------------------------------------
-// RETRIEVAL TRACE (collapsed, subordinate to the answer)
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-function RetrievalTrace() {
-  const [isOpen, setIsOpen] = useState(false);
-  return (
-    <Card padding={3}>
-      <Collapsible
-        isOpen={isOpen}
-        onOpenChange={setIsOpen}
-        trigger={
-          <HStack gap={2} vAlign="center">
-            <Icon icon={SearchIcon} size="sm" color="secondary" />
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                Searched 42 documents · 4 sources retained
-              </Text>
-            </StackItem>
-            <StatusDot variant="success" label="Retrieval complete" />
-          </HStack>
-        }>
-        <VStack gap={0}>
-          {RETRIEVAL_STEPS.map((step, index) => (
-            <VStack key={step.id} gap={0}>
-              <VStack gap={0} style={styles.retrievalStep}>
-                <Text type="supporting" size="sm">
-                  {step.label}
-                </Text>
-                <Text type="supporting" size="xsm" color="secondary">
-                  {step.detail}
-                </Text>
-              </VStack>
-              {index < RETRIEVAL_STEPS.length - 1 ? <Divider /> : null}
-            </VStack>
-          ))}
-        </VStack>
-      </Collapsible>
-    </Card>
-  );
-}
+export default function LegalAiAssistantWorkspace() {
+  const hasSide = useMediaQuery('(min-width: 1240px)', true);
+  const hasAside = useMediaQuery('(min-width: 900px)', true);
+  const [threads, setThreads] = useState(THREADS);
+  const [threadId, setThreadId] = useState<string | null>('t1');
+  const [sources, setSources] = useState<DocId[]>(DOCS.map(doc => doc.id));
+  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({
+    cap4: 'match',
+    data3: 'match',
+  });
+  const [cite, setCite] = useState({turn: 't1a', id: 'data4'});
+  const [tab, setTab] = useState('source');
+  const [draft, setDraft] = useState<DraftLine[]>([
+    {id: 'indemnity-ip', text: answerOf('indemnity').points[0].draft, cites: ['cap4', 'combo']},
+  ]);
+  const [mode, setMode] = useState('answer');
+  const [text, setText] = useState('');
+  const [pending, setPending] = useState<string | null>(null);
+  const [isSideOpen, setIsSideOpen] = useState(false);
+  const [isAsideOpen, setIsAsideOpen] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
-// ---------------------------------------------------------------------------
-// QUOTED PASSAGE — light-locked serif paper chip (see Color policy)
-// ---------------------------------------------------------------------------
+  useEffect(() => () => window.clearTimeout(timer.current), []);
 
-function QuotedPassageCard({onOpenSource}: {onOpenSource: () => void}) {
-  return (
-    <VStack gap={2}>
-      <blockquote style={{...styles.paperCard, margin: 0}}>
-        <div style={styles.paperClauseHead}>{QUOTE_HEAD}</div>
-        <p style={styles.paperQuote}>
-          {QUOTE_BEFORE}
-          <mark style={styles.paperHighlight}>{QUOTE_HIGHLIGHT}</mark>
-        </p>
-      </blockquote>
-      <div style={styles.paperSourceRow}>
-        <Icon icon={FileTextIcon} size="sm" color="secondary" />
-        <Text type="supporting" size="xsm" color="secondary">
-          {QUOTE_SOURCE_LABEL}
-        </Text>
-        <span style={styles.chipNoShrink}>
-          <Token size="sm" color="orange" label="Changed in v4" />
-        </span>
-        <StackItem size="fill" />
-        <Button
-          label="Open in document"
-          variant="ghost"
-          size="sm"
-          onClick={onOpenSource}
-        />
-      </div>
-      <Text type="supporting" size="xsm" color="secondary">
-        {QUOTE_NOTE}
-      </Text>
-    </VStack>
-  );
-}
+  const thread = threads.find(item => item.id === threadId) ?? null;
+  const turns = thread?.turns ?? [];
 
-// ---------------------------------------------------------------------------
-// STRUCTURED ANSWER
-// ---------------------------------------------------------------------------
+  const pointsOf = (turn: Turn): Point[] =>
+    turn.answer === null
+      ? []
+      : answerOf(turn.answer).points.filter(point => turn.points.includes(point.id));
+  const orderOf = (turn: Turn): string[] => [
+    ...new Set(pointsOf(turn).flatMap(point => citesIn(point.body))),
+  ];
 
-function AnswerPointRow({
-  point,
-  index,
-  verification,
-  onVerify,
-  onCite,
-}: {
-  point: AnswerPoint;
-  index: number;
-  verification: PointVerification;
-  onVerify: (id: string) => void;
-  onCite: (sourceId: string) => void;
-}) {
-  return (
-    <div style={styles.pointRow}>
-      <span style={styles.pointNum} aria-hidden>
-        {index + 1}
-      </span>
-      <div style={styles.pointBody}>
-        <Text type="body" size="sm">
-          {point.text}
-        </Text>
-        <div style={styles.chipRow}>
-          {point.citations.map(citation => (
-            <span key={citation.id} style={styles.chipNoShrink}>
-              <Token
-                size="sm"
-                color="blue"
-                icon={<Icon icon={FileTextIcon} size="sm" color="inherit" />}
-                label={citation.label}
-                description={`Cited source: ${citation.label}`}
-                onClick={() => onCite(citation.sourceId)}
-              />
-            </span>
-          ))}
-          <Text type="supporting" size="xsm" color="secondary">
-            {point.confidence} confidence
-          </Text>
-        </div>
-        <div style={styles.chipRow}>
-          <VerificationChip
-            verification={verification}
-            onVerify={
-              verification.state === 'unverified'
-                ? () => onVerify(point.id)
-                : undefined
-            }
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
+  const activeTurn = turns.find(turn => turn.id === cite.turn) ?? turns[0];
+  const order = activeTurn ? orderOf(activeTurn) : [];
+  const activeCite = order.includes(cite.id) ? cite.id : order[0];
+  const activeIndex = order.indexOf(activeCite);
 
-/**
- * Casewright's structured answer Card: lede, three numbered points with
- * citation + verification chips, the inline quoted-passage paper chip
- * under point 2, and the disclosure footer. The verified count in the
- * header reconciles with the per-point chips.
- */
-function AnswerCard({
-  verifications,
-  onVerify,
-  onCite,
-  onFollowUp,
-}: {
-  verifications: Record<string, PointVerification>;
-  onVerify: (id: string) => void;
-  onCite: (sourceId: string) => void;
-  onFollowUp: (label: string) => void;
-}) {
-  const verifiedCount = ANSWER_POINTS.filter(
-    point => verifications[point.id]?.state === 'verified',
-  ).length;
-  return (
-    <Card padding={4}>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={SparklesIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Text type="supporting" size="xsm" color="secondary">
-              Casewright · Answer
-            </Text>
-          </StackItem>
-          <Text
-            type="supporting"
-            size="xsm"
-            color="secondary"
-            hasTabularNumbers>
-            {`3 points · ${verifiedCount} verified · 4 sources`}
-          </Text>
-        </HStack>
-        <Text type="body" size="sm">
-          {ANSWER_LEDE}
-        </Text>
-        {ANSWER_POINTS.map((point, index) => (
-          <VStack key={point.id} gap={3}>
-            <AnswerPointRow
-              point={point}
-              index={index}
-              verification={verifications[point.id] ?? point.verification}
-              onVerify={onVerify}
-              onCite={onCite}
-            />
-            {point.id === 'pt-2' ? (
-              <QuotedPassageCard onOpenSource={() => onCite('src-msa-v4')} />
-            ) : null}
-            {index < ANSWER_POINTS.length - 1 ? <Divider /> : null}
-          </VStack>
-        ))}
-        <Divider />
-        <DisclosureLine suffix="Generated Jul 15 · 10:24 AM" />
-        <div style={styles.followUpWrap}>
-          {FOLLOW_UPS.map(followUp => (
-            <Button
-              key={followUp.id}
-              label={followUp.label}
-              variant="secondary"
-              size="sm"
-              onClick={() => onFollowUp(followUp.label)}
-            />
-          ))}
-        </div>
-      </VStack>
-    </Card>
-  );
-}
+  const openCite = (turn: string, id: string) => {
+    setCite({turn, id});
+    setTab('source');
+    if (!hasAside) setIsAsideOpen(true);
+  };
 
-// ---------------------------------------------------------------------------
-// MATTER-CONTEXT RAIL (start panel)
-// ---------------------------------------------------------------------------
+  const addToDraft = (answer: string, point: Point) => {
+    const id = `${answer}-${point.id}`;
+    setDraft(list =>
+      list.some(line => line.id === id)
+        ? list
+        : [...list, {id, text: point.draft, cites: citesIn(point.body)}],
+    );
+  };
 
-function MatterRail({
-  activeMatterId,
-  onSelectMatter,
-  activeThreadId,
-  onSelectThread,
-}: {
-  activeMatterId: string;
-  onSelectMatter: (id: string) => void;
-  activeThreadId: string;
-  onSelectThread: (id: string) => void;
-}) {
-  const activeMatter =
-    MATTERS.find(matter => matter.id === activeMatterId) ?? MATTERS[0];
-  const threads = RECENT_THREADS.filter(
-    thread => thread.matterId === activeMatterId,
-  );
-  return (
-    <div style={styles.railFill}>
-      <div style={styles.railScroll}>
-        <VStack gap={3}>
-          <div style={styles.railSection}>
-            <Text type="label" size="sm" color="secondary">
-              Matters · Kestrel Labs
-            </Text>
-          </div>
-          <List aria-label="Matters">
-            {MATTERS.map(matter => (
-              <ListItem
-                key={matter.id}
-                label={matter.name}
-                description={`${matter.number} · ${matter.docsIndexed} documents · ${matter.threads} threads`}
-                startContent={
-                  <Icon icon={BriefcaseIcon} size="sm" color="secondary" />
-                }
-                isSelected={matter.id === activeMatterId}
-                onClick={() => onSelectMatter(matter.id)}
-              />
-            ))}
-          </List>
-          <Divider />
-          <div style={styles.railSection}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <Text type="label" size="sm" color="secondary">
-                    {activeMatter.number}
-                  </Text>
-                </StackItem>
-                <span style={styles.noShrink}>
-                  <Token
-                    size="sm"
-                    color="red"
-                    icon={<Icon icon={LockIcon} size="sm" color="inherit" />}
-                    label="Privileged"
-                  />
-                </span>
-              </HStack>
-              <HStack gap={2} vAlign="center">
-                <StatusDot variant="success" label="Corpus indexed" />
-                <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                  {`${activeMatter.docsIndexed} documents · ${activeMatter.indexedAt}`}
-                </Text>
-              </HStack>
-              {activeMatter.keyDates.map(keyDate => (
-                <div key={keyDate.id} style={styles.keyDateRow}>
-                  <Icon icon={ClockIcon} size="sm" color="secondary" />
-                  <StackItem size="fill">
-                    <Text type="supporting" size="xsm">
-                      {keyDate.label}
-                    </Text>
-                  </StackItem>
-                  <Text
-                    type="supporting"
-                    size="xsm"
-                    color="secondary"
-                    hasTabularNumbers>
-                    {keyDate.date}
-                  </Text>
-                </div>
-              ))}
-              <Text type="supporting" size="xsm" color="secondary">
-                {`Lead ${activeMatter.lead} · day-to-day ${activeMatter.dayToDay} · client contact Elena Voss (Kestrel finance)`}
-              </Text>
-            </VStack>
-          </div>
-          <Divider />
-          <div style={styles.railSection}>
-            <Text type="label" size="sm" color="secondary">
-              Recent Casewright threads
-            </Text>
-          </div>
-          <List aria-label="Recent Casewright threads">
-            {threads.map(thread => (
-              <ListItem
-                key={thread.id}
-                label={thread.title}
-                description={
-                  thread.flag != null
-                    ? `${MODE_LABEL[thread.mode]} · ${thread.when} · ${thread.flag}`
-                    : `${MODE_LABEL[thread.mode]} · ${thread.when}`
-                }
-                startContent={
-                  <Icon
-                    icon={MessageSquareTextIcon}
-                    size="sm"
-                    color="secondary"
-                  />
-                }
-                endContent={
-                  thread.flag != null ? (
-                    <span style={styles.noShrink}>
-                      <Token size="sm" color="red" label="Retracted" />
-                    </span>
-                  ) : undefined
-                }
-                isSelected={thread.id === activeThreadId}
-                onClick={() => onSelectThread(thread.id)}
-              />
-            ))}
-          </List>
-        </VStack>
-      </div>
-      <div style={styles.railFooter}>
-        <Icon icon={ShieldCheckIcon} size="sm" color="secondary" />
-        <Text type="supporting" size="xsm" color="secondary">
-          All Casewright activity on this matter is recorded to the firm’s
-          AI usage log.
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SOURCES PANEL (end panel)
-// ---------------------------------------------------------------------------
-
-function SourceRow({
-  source,
-  isActive,
-  onSelect,
-}: {
-  source: Source;
-  isActive: boolean;
-  onSelect: (id: string) => void;
-}) {
-  // A div-with-button-semantics row (not a <button>) so the nested
-  // open-document IconButton stays valid HTML.
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      style={
-        isActive
-          ? {...styles.sourceRow, ...styles.sourceRowActive}
-          : styles.sourceRow
-      }
-      aria-pressed={isActive}
-      onClick={() => onSelect(source.id)}
-      onKeyDown={event => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onSelect(source.id);
+  const ask = (question: string) => {
+    const trimmed = question.trim();
+    if (trimmed === '' || pending !== null) return;
+    setText('');
+    setPending(trimmed);
+    window.setTimeout(() => endRef.current?.scrollIntoView({block: 'end', behavior: 'smooth'}), 30);
+    timer.current = window.setTimeout(() => {
+      const found =
+        ANSWERS.find(answer => answer.question === trimmed) ??
+        ANSWERS.find(answer => answer.match.test(trimmed));
+      // A point only survives if every document it rests on is switched on.
+      const kept = (found?.points ?? []).filter(point =>
+        citesIn(point.body).every(id => sources.includes(PASSAGES[id].doc)),
+      );
+      const turn: Turn = {
+        id: `q${threads.reduce((sum, item) => sum + item.turns.length, 0) + 1}`,
+        question: trimmed,
+        answer: found && kept.length > 0 ? found.id : null,
+        points: kept.map(point => point.id),
+      };
+      const target = threadId ?? `n${threads.length + 1}`;
+      setThreads(list =>
+        list.some(item => item.id === target)
+          ? list.map(item =>
+              item.id === target ? {...item, turns: [...item.turns, turn], when: 'Now'} : item,
+            )
+          : [{id: target, title: trimmed, when: 'Now', turns: [turn]}, ...list],
+      );
+      setThreadId(target);
+      setPending(null);
+      if (found && kept.length > 0) {
+        setCite({turn: turn.id, id: citesIn(kept[0].body)[0]});
+        if (mode === 'draft') {
+          kept.forEach(point => addToDraft(found.id, point));
+          setTab('draft');
+        } else {
+          setTab('source');
         }
-      }}>
-      <Icon icon={FileTextIcon} size="sm" color="secondary" />
-      <div style={styles.sourceBody}>
-        <Text type="body" size="sm" weight="bold">
-          {source.name}
-        </Text>
-        <Text type="supporting" size="xsm" color="secondary">
-          {`${source.meta} · ${source.scope}`}
-        </Text>
-        <div style={styles.sectionChipRow}>
-          {source.sections.map(section => (
-            <span key={section} style={styles.chipNoShrink}>
-              <Token size="sm" color="gray" label={section} />
-            </span>
-          ))}
-        </div>
-        <div style={styles.relevanceRow}>
-          <div style={styles.relevanceBar}>
-            <ProgressBar
-              value={source.relevance}
-              max={100}
-              label={`Retrieval relevance for ${source.name}`}
-              isLabelHidden
-              style={{minWidth: 0}}
-            />
-          </div>
-          <Text
-            type="supporting"
-            size="xsm"
-            color="secondary"
-            style={styles.relevancePct}>
-            {`${source.relevance}%`}
-          </Text>
-        </div>
-      </div>
-      <IconButton
-        label={`Open ${source.name}`}
-        tooltip="Open document"
-        icon={<Icon icon={ExternalLinkIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        onClick={event => event.stopPropagation()}
+      }
+      window.setTimeout(
+        () =>
+          document
+            .getElementById(`turn-${turn.id}`)
+            ?.scrollIntoView({block: 'start', behavior: 'smooth'}),
+        30,
+      );
+    }, 900);
+  };
+
+  const pickThread = (id: string | null) => {
+    window.clearTimeout(timer.current);
+    setPending(null);
+    setThreadId(id);
+    setIsSideOpen(false);
+    const next = threads.find(item => item.id === id)?.turns[0];
+    if (next) setCite({turn: next.id, id: orderOf(next)[0] ?? ''});
+    if (id === null) window.setTimeout(() => inputRef.current?.focus(), 30);
+  };
+
+  const side = (
+    <div {...stylex.props(s.side)}>
+      <Button
+        label="New question"
+        width="100%"
+        icon={<Icon icon={PlusIcon} size="sm" />}
+        onClick={() => pickThread(null)}
       />
-    </div>
-  );
-}
-
-function SourcesPanel({
-  activeSourceId,
-  onSelectSource,
-}: {
-  activeSourceId: string | null;
-  onSelectSource: (id: string) => void;
-}) {
-  return (
-    <div style={styles.sourcesFill}>
-      <div style={styles.sourcesHead}>
-        <VStack gap={1}>
-          <Heading level={2}>Sources</Heading>
-          <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-            4 documents cited in this answer
-          </Text>
-        </VStack>
-      </div>
-      <div style={styles.sourcesScroll}>
-        {SOURCES.map(source => (
-          <SourceRow
-            key={source.id}
-            source={source}
-            isActive={source.id === activeSourceId}
-            onSelect={onSelectSource}
-          />
-        ))}
-      </div>
-      <div style={styles.sourcesFootnote}>
-        <Text type="supporting" size="xsm" color="secondary">
-          Relevance reflects retrieval ranking, not legal weight. Open each
-          source before relying on a cited passage.
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-const INITIAL_VERIFICATIONS: Record<string, PointVerification> =
-  Object.fromEntries(
-    ANSWER_POINTS.map(point => [point.id, point.verification]),
-  );
-
-export default function LegalAiAssistantWorkspaceTemplate() {
-  const [activeMatterId, setActiveMatterId] = useState('m-2417');
-  const [activeThreadId, setActiveThreadId] = useState('rq-1');
-  const [verifications, setVerifications] = useState(INITIAL_VERIFICATIONS);
-  const [activeSourceId, setActiveSourceId] = useState<string | null>(null);
-  const [mode, setMode] = useState<ThreadMode>('ask');
-  const [draft, setDraft] = useState('');
-  const [sentMessages, setSentMessages] = useState<string[]>([]);
-
-  const isNarrow = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 880px)');
-
-  // Human verification is an explicit act with actor + timestamp; the
-  // fixture records the signed-in reviewer at a fixed suite-clock time.
-  const verifyPoint = (id: string) => {
-    setVerifications(prev => ({
-      ...prev,
-      [id]: {state: 'verified', by: 'P. Khanna', when: 'Jul 15 · 11:02 AM'},
-    }));
-  };
-
-  // Citation chips point at their source row in the end panel; clicking
-  // the active chip's source again clears the ring.
-  const citeSource = (sourceId: string) => {
-    setActiveSourceId(prev => (prev === sourceId ? null : sourceId));
-  };
-
-  const fillFollowUp = (label: string) => {
-    setDraft(label);
-  };
-
-  const sendDraft = () => {
-    const text = draft.trim();
-    if (text.length === 0) {
-      return;
-    }
-    setSentMessages(prev => [...prev, text]);
-    setDraft('');
-  };
-
-  const composer = (
-    <VStack gap={2} style={styles.composerArea}>
-      <div style={styles.composerCard}>
-        <VStack gap={2}>
-          <div style={styles.composerTopRow}>
-            <SegmentedControl
-              label="Assistant mode"
-              size="sm"
-              value={mode}
-              onChange={value => setMode(value as ThreadMode)}>
-              <SegmentedControlItem label="Ask" value="ask" />
-              <SegmentedControlItem label="Draft" value="draft" />
-              <SegmentedControlItem label="Summarize" value="summarize" />
-            </SegmentedControl>
-            <span style={styles.noShrink}>
-              <Token
+      <section aria-label="Questions">
+        <h2 {...stylex.props(s.sideHead)}>Questions</h2>
+        <ul {...stylex.props(s.plain)}>
+          {threads.map(item => (
+            <li key={item.id}>
+              <button
+                type="button"
+                aria-current={item.id === threadId ? 'true' : undefined}
+                onClick={() => pickThread(item.id)}
+                {...stylex.props(s.thread, item.id === threadId && s.threadOn)}>
+                {item.title}
+                <span {...stylex.props(s.sub)} style={{fontWeight: 400}}>
+                  {item.when}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section aria-label="Documents to use">
+        <h2 {...stylex.props(s.sideHead)}>
+          Answer from
+          <span {...stylex.props(s.sideNote)}>
+            {sources.length} of {DOCS.length}
+          </span>
+        </h2>
+        <ul {...stylex.props(s.plain)}>
+          {DOCS.map(doc => (
+            <li key={doc.id} {...stylex.props(s.docRow)}>
+              <CheckboxInput
+                label={doc.name}
                 size="sm"
-                color="gray"
-                icon={<Icon icon={ScaleIcon} size="sm" color="inherit" />}
-                label="Scope: M-2417 · Series C Financing"
-                description="This thread answers only from documents indexed to M-2417 and its linked matters"
-              />
-            </span>
-            <StackItem size="fill" />
-            {!isCompact && (
-              <Text
-                type="supporting"
-                size="xsm"
-                color="secondary"
-                hasTabularNumbers>
-                42 documents in scope · incl. linked M-2431
-              </Text>
-            )}
-          </div>
-          <TextArea
-            label="Ask Casewright about this matter"
-            isLabelHidden
-            rows={2}
-            placeholder="Ask about this matter’s documents — every answer cites its sources…"
-            value={draft}
-            onChange={setDraft}
-          />
-          <HStack gap={2} vAlign="center">
-            <Icon icon={SparklesIcon} size="sm" color="secondary" />
-            <StackItem size="fill">
-              <Text type="supporting" size="xsm" color="secondary">
-                Casewright can make mistakes — verify citations before
-                relying.
-              </Text>
-            </StackItem>
-            <Button
-              label="Send"
-              size="sm"
-              isDisabled={draft.trim().length === 0}
-              onClick={sendDraft}
-            />
-          </HStack>
-        </VStack>
-      </div>
-    </VStack>
-  );
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" style={styles.headerRow}>
-        <span style={styles.brandMark} aria-hidden>
-          <Icon icon={SparklesIcon} size="sm" color="inherit" />
-        </span>
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center">
-            <Heading level={1}>Casewright</Heading>
-            <Text type="supporting" color="secondary">
-              Assistant · {FIRM_NAME}
-            </Text>
-          </HStack>
-        </StackItem>
-        <IconButton
-          label="New thread"
-          tooltip="New thread"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-          variant="secondary"
-          size="sm"
-          onClick={() => {}}
-        />
-        <Avatar name={CURRENT_USER} size="md" />
-      </HStack>
-    </LayoutHeader>
-  );
-
-  const thread = (
-    <ChatLayout composer={composer}>
-      <ChatMessageList density="balanced">
-        <ChatSystemMessage variant="divider">
-          Wednesday, July 15
-        </ChatSystemMessage>
-        {/* ChatSystemMessage never wraps (nowrap content span) — keep this
-            line short enough for the narrowest center column. */}
-        <ChatSystemMessage>
-          Thread scoped to M-2417 · linked M-2431 in scope
-        </ChatSystemMessage>
-
-        {/* Associate's query. */}
-        <ChatMessage
-          sender="user"
-          avatar={<Avatar name={CURRENT_USER} size="md" />}>
-          <ChatMessageBubble
-            name={CURRENT_USER}
-            metadata={
-              <ChatMessageMetadata
-                timestamp={
-                  <Timestamp value="2026-07-15T10:24:00" format="time" />
+                value={sources.includes(doc.id)}
+                onChange={isOn =>
+                  setSources(list =>
+                    isOn
+                      ? DOCS.map(item => item.id).filter(id => id === doc.id || list.includes(id))
+                      : list.filter(id => id !== doc.id),
+                  )
                 }
               />
-            }>
-            {USER_QUERY}
-          </ChatMessageBubble>
-        </ChatMessage>
-
-        {/* Casewright: retrieval trace (subordinate) + structured answer. */}
-        <ChatMessage
-          sender="assistant"
-          avatar={
-            <span style={styles.aiAvatar} aria-hidden>
-              <Icon icon={SparklesIcon} size="sm" color="inherit" />
-            </span>
-          }>
-          <RetrievalTrace />
-          <AnswerCard
-            verifications={verifications}
-            onVerify={verifyPoint}
-            onCite={citeSource}
-            onFollowUp={fillFollowUp}
-          />
-          <ChatMessageMetadata
-            timestamp={
-              <Timestamp value="2026-07-15T10:24:00" format="time" />
-            }
-          />
-        </ChatMessage>
-
-        {/* Messages sent from the composer this session. */}
-        {sentMessages.map((message, index) => (
-          <ChatMessage
-            key={`sent-${index}`}
-            sender="user"
-            avatar={<Avatar name={CURRENT_USER} size="md" />}>
-            <ChatMessageBubble
-              name={CURRENT_USER}
-              metadata={
-                <ChatMessageMetadata>
-                  <Text type="supporting" size="xsm" color="secondary">
-                    Sent · awaiting Casewright
-                  </Text>
-                </ChatMessageMetadata>
-              }>
-              {message}
-            </ChatMessageBubble>
-          </ChatMessage>
-        ))}
-      </ChatMessageList>
-    </ChatLayout>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
   );
 
-  return (
-    <div style={styles.root}>
-      <div style={styles.privilegeStrip}>
-        <Icon icon={LockIcon} size="sm" color="secondary" />
-        <Text type="supporting" size="xsm" color="secondary">
-          Attorney-Client Privileged · Attorney Work Product — do not
-          forward outside {FIRM_NAME}.
-        </Text>
+  const aside = (
+    <div {...stylex.props(s.aside)}>
+      <div {...stylex.props(s.asideTabs)}>
+        <TabList value={tab} onChange={setTab} aria-label="Source and draft">
+          <Tab value="source" label="Source" />
+          <Tab value="draft" label={draft.length > 0 ? `Draft ${draft.length}` : 'Draft'} />
+        </TabList>
+        {!hasAside && (
+          <IconButton
+            label="Close"
+            variant="ghost"
+            icon={<Icon icon={XIcon} size="sm" />}
+            onClick={() => setIsAsideOpen(false)}
+          />
+        )}
       </div>
-      <div style={styles.layoutWrap}>
-        <Layout
-          height="fill"
-          header={header}
-          start={
-            isCompact ? undefined : (
-              <LayoutPanel
-                width={280}
-                padding={0}
-                hasDivider
-                label="Matter context">
-                <MatterRail
-                  activeMatterId={activeMatterId}
-                  onSelectMatter={setActiveMatterId}
-                  activeThreadId={activeThreadId}
-                  onSelectThread={setActiveThreadId}
-                />
-              </LayoutPanel>
-            )
-          }
-          content={
-            <LayoutContent padding={0}>
-              <div style={styles.chatColumn}>{thread}</div>
-            </LayoutContent>
-          }
-          end={
-            isNarrow ? undefined : (
-              <LayoutPanel
-                width={320}
-                padding={0}
-                hasDivider
-                label="Cited sources">
-                <SourcesPanel
-                  activeSourceId={activeSourceId}
-                  onSelectSource={citeSource}
-                />
-              </LayoutPanel>
-            )
-          }
-        />
+      <div {...stylex.props(s.asideBody)}>
+        {tab === 'draft' && (
+          <Draft
+            lines={draft}
+            verdicts={verdicts}
+            onChange={(id, value) =>
+              setDraft(list => list.map(line => (line.id === id ? {...line, text: value} : line)))
+            }
+            onRemove={id => setDraft(list => list.filter(line => line.id !== id))}
+          />
+        )}
+        {tab === 'source' && !activeCite && (
+          <EmptyState
+            title="No source open"
+            description="Ask a question, then choose a number in the answer to see the page behind it."
+          />
+        )}
+        {tab === 'source' && activeCite && activeTurn && (
+          <>
+            <div {...stylex.props(s.sourceBar)}>
+              <span {...stylex.props(s.grow)}>
+                <span {...stylex.props(s.sourceName)}>{docOf(PASSAGES[activeCite].doc).name}</span>
+                <span {...stylex.props(s.sub)}>
+                  {PASSAGES[activeCite].section}, page {PASSAGES[activeCite].page} of{' '}
+                  {docOf(PASSAGES[activeCite].doc).pages}
+                </span>
+              </span>
+              <IconButton
+                label="Previous source"
+                variant="ghost"
+                icon={<Icon icon={ChevronLeftIcon} size="sm" />}
+                isDisabled={activeIndex <= 0}
+                onClick={() => setCite({turn: activeTurn.id, id: order[activeIndex - 1]})}
+              />
+              <span {...stylex.props(s.sideNote)}>
+                {activeIndex + 1} of {order.length}
+              </span>
+              <IconButton
+                label="Next source"
+                variant="ghost"
+                icon={<Icon icon={ChevronRightIcon} size="sm" />}
+                isDisabled={activeIndex >= order.length - 1}
+                onClick={() => setCite({turn: activeTurn.id, id: order[activeIndex + 1]})}
+              />
+            </div>
+            <SourcePage id={activeCite} />
+            <div aria-live="polite" {...stylex.props(s.check)}>
+              {verdicts[activeCite] === undefined ? (
+                <>
+                  <h3 {...stylex.props(s.checkTitle)}>Does this page support the answer?</h3>
+                  <p {...stylex.props(s.checkClaim)}>
+                    {claimFor(pointsOf(activeTurn), activeCite)}
+                  </p>
+                  <div {...stylex.props(s.row)}>
+                    <Button
+                      label="Yes, it does"
+                      variant="primary"
+                      icon={<Icon icon={CheckIcon} size="sm" />}
+                      onClick={() => setVerdicts(map => ({...map, [activeCite]: 'match'}))}
+                    />
+                    <Button
+                      label="No"
+                      onClick={() => setVerdicts(map => ({...map, [activeCite]: 'wrong'}))}
+                    />
+                  </div>
+                </>
+              ) : (
+                <div {...stylex.props(s.row)}>
+                  <span
+                    {...stylex.props(
+                      s.verdict,
+                      s.grow,
+                      verdicts[activeCite] === 'match' ? s.ok : s.bad,
+                    )}>
+                    <Icon icon={verdicts[activeCite] === 'match' ? CheckIcon : XIcon} size="sm" />
+                    {verdicts[activeCite] === 'match'
+                      ? 'You confirmed this source'
+                      : 'You rejected this source'}
+                  </span>
+                  <Button
+                    label="Undo"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setVerdicts(map => {
+                        const next = {...map};
+                        delete next[activeCite];
+                        return next;
+                      })
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
+
+  return (
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              {hasSide ? (
+                <Mark />
+              ) : (
+                <IconButton
+                  label="Questions and documents"
+                  variant="ghost"
+                  icon={<Icon icon={MenuIcon} size="sm" />}
+                  onClick={() => setIsSideOpen(true)}
+                />
+              )}
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  Kestrel Labs, Series C
+                </Heading>
+                <span {...stylex.props(s.sub)}>Matter 2417</span>
+              </div>
+              <span {...stylex.props(s.privileged)}>
+                <Icon icon={LockIcon} size="xsm" />
+                Privileged
+              </span>
+              {!hasAside && (
+                <Button
+                  label={`Draft ${draft.length}`}
+                  size="sm"
+                  onClick={() => {
+                    setTab('draft');
+                    setIsAsideOpen(true);
+                  }}
+                />
+              )}
+              <Avatar name="Dana Chen" size={32} />
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          hasSide ? (
+            <LayoutPanel
+              hasDivider
+              width={272}
+              padding={0}
+              role="navigation"
+              label="Questions and documents">
+              {side}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Answer" isScrollable={false}>
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.scroll)}>
+                <div {...stylex.props(s.column)}>
+                  {turns.length === 0 && pending === null && (
+                    <section {...stylex.props(s.turn)}>
+                      <h2 {...stylex.props(s.question)}>
+                        What do you need to know about this matter?
+                      </h2>
+                      <div {...stylex.props(s.next)}>
+                        {ANSWERS.map(answer => (
+                          <button
+                            key={answer.id}
+                            type="button"
+                            onClick={() => ask(answer.question)}
+                            {...stylex.props(s.nextRow)}>
+                            {answer.question}
+                            <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+                  {turns.map((turn, index) => {
+                    const cites = orderOf(turn);
+                    const checked = cites.filter(id => verdicts[id] !== undefined).length;
+                    const answer = turn.answer === null ? null : answerOf(turn.answer);
+                    const left = answer === null ? 0 : answer.points.length - turn.points.length;
+                    const isLast = index === turns.length - 1 && pending === null;
+                    return (
+                      <section
+                        key={turn.id}
+                        id={`turn-${turn.id}`}
+                        {...stylex.props(s.turn, index > 0 && s.turnLater)}>
+                        <h2 {...stylex.props(s.question)}>{turn.question}</h2>
+                        {answer === null && (
+                          <p {...stylex.props(s.lead)}>
+                            Nothing in the documents you selected answers this. Turn on more
+                            documents, or ask about a specific agreement.
+                          </p>
+                        )}
+                        {answer !== null && (
+                          <>
+                            {left === 0 && <p {...stylex.props(s.lead)}>{answer.lead}</p>}
+                            {left > 0 && (
+                              <p {...stylex.props(s.lead)}>
+                                This is a partial answer.{' '}
+                                {left === 1 ? 'One point needs' : `${left} points need`} a document
+                                you turned off.
+                              </p>
+                            )}
+                            {pointsOf(turn).map(point => {
+                              const isIn = draft.some(
+                                line => line.id === `${answer.id}-${point.id}`,
+                              );
+                              return (
+                                <div key={point.id} {...stylex.props(s.point)}>
+                                  <h3 {...stylex.props(s.pointTitle)}>{point.title}</h3>
+                                  <p {...stylex.props(s.pointBody)}>
+                                    <Cited
+                                      body={point.body}
+                                      verdicts={verdicts}
+                                      renderCite={id => (
+                                        <Cite
+                                          id={id}
+                                          number={cites.indexOf(id) + 1}
+                                          verdict={verdicts[id]}
+                                          isActive={turn.id === activeTurn?.id && id === activeCite}
+                                          onOpen={() => openCite(turn.id, id)}
+                                        />
+                                      )}
+                                    />
+                                  </p>
+                                  <div {...stylex.props(s.pointAction)}>
+                                    <Button
+                                      label={
+                                        isIn
+                                          ? `${point.title} is in the draft`
+                                          : `Add to draft: ${point.title}`
+                                      }
+                                      size="sm"
+                                      variant="ghost"
+                                      icon={<Icon icon={isIn ? CheckIcon : PlusIcon} size="sm" />}
+                                      onClick={() => {
+                                        addToDraft(answer.id, point);
+                                        setTab('draft');
+                                        if (isIn && !hasAside) setIsAsideOpen(true);
+                                      }}>
+                                      {isIn ? 'In draft' : 'Add to draft'}
+                                    </Button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            <div {...stylex.props(s.foot)}>
+                              <span aria-hidden="true" {...stylex.props(s.meter)}>
+                                {cites.map(id => (
+                                  <span
+                                    key={id}
+                                    {...stylex.props(
+                                      s.tick,
+                                      verdicts[id] === 'match' && s.tickOk,
+                                      verdicts[id] === 'wrong' && s.tickBad,
+                                    )}
+                                  />
+                                ))}
+                              </span>
+                              {checked === cites.length
+                                ? 'You checked every source'
+                                : `You checked ${checked} of ${cites.length} sources`}
+                            </div>
+                            {isLast && (
+                              <div {...stylex.props(s.next)}>
+                                {answer.next
+                                  .filter(id => turns.every(item => item.answer !== id))
+                                  .map(id => (
+                                    <button
+                                      key={id}
+                                      type="button"
+                                      onClick={() => ask(answerOf(id).question)}
+                                      {...stylex.props(s.nextRow)}>
+                                      {answerOf(id).question}
+                                      <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
+                                    </button>
+                                  ))}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </section>
+                    );
+                  })}
+                  {pending !== null && (
+                    <section {...stylex.props(s.turn, turns.length > 0 && s.turnLater)}>
+                      <h2 {...stylex.props(s.question)}>{pending}</h2>
+                      <div role="status" {...stylex.props(s.reading)}>
+                        <Spinner size="sm" />
+                        Reading{' '}
+                        {sources.length === 1 ? '1 document' : `${sources.length} documents`}
+                      </div>
+                    </section>
+                  )}
+                  <div ref={endRef} />
+                </div>
+              </div>
+              <div {...stylex.props(s.dock)}>
+                <div {...stylex.props(s.column)}>
+                  <form
+                    {...stylex.props(s.composer)}
+                    onSubmit={event => {
+                      event.preventDefault();
+                      ask(text);
+                    }}>
+                    <textarea
+                      ref={inputRef}
+                      aria-label="Ask about this matter"
+                      placeholder="Ask about this matter"
+                      rows={1}
+                      value={text}
+                      onChange={event => setText(event.target.value)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' && !event.shiftKey) {
+                          event.preventDefault();
+                          ask(text);
+                        }
+                      }}
+                      {...stylex.props(s.input)}
+                    />
+                    <div {...stylex.props(s.composerRow)}>
+                      <SegmentedControl
+                        label="What to do"
+                        size="sm"
+                        value={mode}
+                        onChange={setMode}>
+                        <SegmentedControlItem value="answer" label="Answer" />
+                        <SegmentedControlItem value="draft" label="Draft" />
+                      </SegmentedControl>
+                      <span {...stylex.props(s.composerNote, sources.length === 0 && s.warn)}>
+                        {sources.length === 0
+                          ? 'No documents selected'
+                          : `${sources.length} documents`}
+                      </span>
+                      <IconButton
+                        type="submit"
+                        label="Ask"
+                        variant="primary"
+                        icon={<Icon icon={ArrowUpIcon} size="sm" />}
+                        isDisabled={text.trim() === '' || pending !== null || sources.length === 0}
+                      />
+                    </div>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </LayoutContent>
+        }
+        end={
+          hasAside ? (
+            <LayoutPanel
+              hasDivider
+              width={456}
+              padding={0}
+              isScrollable={false}
+              role="complementary"
+              label="Source and draft">
+              {aside}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+      {!hasSide && (
+        <Drawer
+          isOpen={isSideOpen}
+          onOpenChange={setIsSideOpen}
+          side="start"
+          width={300}
+          label="Questions and documents"
+          padding={0}>
+          <div {...stylex.props(s.drawerHead)}>
+            <DrawerHeader title="Kestrel Labs, Series C" onOpenChange={setIsSideOpen} />
+          </div>
+          {side}
+        </Drawer>
+      )}
+      {!hasAside && (
+        <Drawer
+          isOpen={isAsideOpen}
+          onOpenChange={setIsAsideOpen}
+          side="end"
+          width={456}
+          experimental={{isFullWidthOnMobile: true}}
+          label="Source and draft"
+          padding={0}>
+          {aside}
+        </Drawer>
+      )}
+    </div>
+  );
+}
+
+/** The sentence in the answer that leans on this passage. */
+function claimFor(points: Point[], id: string): string {
+  for (const point of points) {
+    const parts = point.body.split(/\[\[(\w+)\]\]/);
+    const at = parts.indexOf(id);
+    if (at > 0) return parts[at - 1].trim();
+  }
+  return '';
 }

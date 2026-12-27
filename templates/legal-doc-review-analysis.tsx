@@ -3,1502 +3,1423 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (the Larchpay Payment Processing
- *   Agreement, counterparty draft v3 received Jul 14, 2026 on matter
- *   M-2431 "Kestrel Labs — Atlas Launch Vendor Agreements", rendered as a
- *   STATIC serif contract preview of 6 articles / 12 analyzed clauses;
- *   Casewright's extraction run cw-4187 of Jul 15, 2026 producing 12
- *   clause analyses — 2 high-risk, 3 moderate, 7 standard — with AI
- *   rationale excerpts, market-standard comparisons, playbook references
- *   to Ruth Vega's MV-PAY payments playbook, verification provenance, and
- *   3 suggested redlines). No clocks, no Math.random, no network assets.
- * @output Contract review & risk analysis surface: a summary header (scale
- *   glyph + "Larchpay Payment Processing Agreement" Heading + "Counterparty
- *   draft v3" Badge + matter note + an overall-risk chip reading
- *   "Overall risk: Elevated" beside a "12 clauses analyzed · 3 need
- *   attention" meter + the deal-team AvatarGroup), a persistent privilege
- *   banner strip ("Attorney-Client Privileged · Attorney Work Product — do
- *   not forward"), a centered light-locked serif paper canvas rendering
- *   the static contract preview whose operative clause sentences carry
- *   risk-tinted highlight spans (2 red, 3 amber, 7 green), and a right
- *   400px analysis rail of extracted clauses grouped by type
- *   (indemnification & risk allocation, liability cap, term & termination,
- *   data protection, commercial terms): flagged clauses as Cards with a
- *   risk pill, AI rationale excerpt, market-standard comparison chip
- *   ("Below market — cap at 1x fees vs typical 2x"), clause pin +
- *   playbook chips, verification provenance, a per-card disclosure line,
- *   and a suggested-redline affordance whose expanded body shows
- *   tracked-change serif text (strike + insert) — the § 8.4 indemnity
- *   redline starts expanded; standard clauses settle to compact rows.
- *   Clicking a paper highlight selects and scrolls its rail entry and vice
- *   versa. An AI-disclosure LayoutFooter cites the run and its sources.
- * @position Page template; emitted by `astryx template
- *   legal-doc-review-analysis`. The contract body is a STATIC PREVIEW by
- *   design — the live drafting editor is out of scope for review surfaces.
- *   Do not "upgrade" the paper canvas into an editable word processor; all
- *   interactivity belongs to the analysis rail, header, and highlights.
+ * Contract Review & Risk Analysis — eight vendor contracts read against one
+ * playbook. Every contract is a row, every negotiated term is a column, and
+ * the color of a cell says how far that contract sits from the firm's position.
  *
- * Frame: root div 100dvh wrapping Layout height="fill". LayoutHeader
- * carries the review summary toolbar; LayoutContent (padding 0) stacks the
- * pinned privilege banner over a muted backdrop centering a 760px-max
- * paper column; LayoutPanel end 400 hosts the analysis rail (pinned
- * summary header + independently scrolling grouped clause list);
- * LayoutFooter carries the AI disclosure + source line.
+ * Frame: LayoutHeader (mark, set name, redline count, export) | toolbar with
+ * filter and search | LayoutContent: the matrix | LayoutPanel end 408: the
+ * selected term, its clause, and the wording that would fix it.
+ *
+ * The clause, the redline, and the exported list are built from the same cell.
+ * Using the playbook wording turns the cell green, lowers the column count, and
+ * adds a line to the redline list. Arrow keys move around the matrix.
  *
  * Responsive contract:
- * - >1120px: header | privilege banner + paper canvas (backdrop scrolls) |
- *   analysis rail 400 fixed (summary pinned, list scrolls) | footer. Only
- *   the backdrop and the rail list scroll internally.
- * - <=1120px: the rail leaves the right edge and stacks below the paper as
- *   a full-width section; the column flows at natural height and
- *   LayoutContent scrolls the whole page.
- * - <=640px: the header drops the matter note and deal-team stack and the
- *   overall-risk chip wraps under the title; the privilege banner drops
- *   its right-side matter attribution; highlight spans gain block padding
- *   for ~40px tap targets. Header rows are wrap="wrap" so nothing clips
- *   at 375px.
+ * - >=1200px: matrix and term panel side by side.
+ * - 760 to 1199px: the matrix scrolls sideways under a fixed contract column,
+ *   and the term opens in a drawer.
+ * - <760px: one row per contract with a six-square heat strip. A row opens to
+ *   its terms, and a term opens in a full-width drawer.
  *
- * Container policy (analysis-rail archetype): page chrome is frame-first
- * rows and panels; Cards are reserved for the five flagged-clause analysis
- * widgets in the rail. Standard (green) clauses render as compact rows,
- * and the privilege banner, overall-risk chip, and group headers are
- * styled rows, not Cards.
+ * Container policy: the matrix is flush to the page. No cards.
  *
- * Color policy: ONE accent (the theme accent) for selection outlines and
- * interactive chrome. The contract canvas and the tracked-change redline
- * chips are deliberately scheme-locked light (colorScheme:'light') so the
- * agreement reads as printed paper in both schemes — PAPER_* literals and
- * the risk washes stay raw hex on that locked surface. Risk inks
- * (high red / moderate amber / standard green) and redline insert/strike
- * inks are light-dark() pairs: on locked paper they resolve to their light
- * halves; on app chrome (risk pills, market chips, verification chips)
- * they brighten for dark backgrounds. The privilege banner is a restrained
- * amber light-dark() wash. Everything else is token-pure.
+ * Fixture policy: 48 fixed cells, fictional vendors. No clocks or randomness.
  */
 
-import {useRef, useState, type CSSProperties} from 'react';
+import {useMemo, useRef, useState, type CSSProperties, type KeyboardEvent} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {
+  ArrowDownIcon,
+  CheckIcon,
   ChevronDownIcon,
-  ChevronUpIcon,
-  CircleAlertIcon,
-  CircleCheckIcon,
-  GaugeIcon,
-  LockIcon,
-  MinusIcon,
-  PenLineIcon,
-  ScaleIcon,
-  SparklesIcon,
-  TrendingDownIcon,
+  CopyIcon,
+  DownloadIcon,
+  SearchIcon,
+  XIcon,
 } from 'lucide-react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+// ============= FIXTURES =============
 
-// ============= PAPER + RISK PAINT CONSTANTS =============
-// Scheme-locked surface (see "Color policy" above): the contract canvas is
-// "paper" — literal light colors locked with colorScheme:'light' so the
-// risk washes and redline inks look identical in dark mode. Do not
-// tokenize the PAPER_* values or the *_WASH literals.
+type TermId = 'cap' | 'indemnity' | 'exit' | 'breach' | 'law' | 'assign';
+type Risk = 'ok' | 'minor' | 'major';
 
-const PAPER_BG = '#FFFFFF';
-const PAPER_TEXT = '#1F2A37';
-const PAPER_MUTED = '#6B7280';
-const PAPER_RULE = '#E5E7EB';
-/** Serif voice for contract content ONLY — chrome stays on tokens. */
-const SERIF = "Georgia, 'Times New Roman', Times, serif";
+interface Term {
+  id: TermId;
+  name: string;
+  /** The firm's position, as it reads in a cell and in a clause. */
+  ours: string;
+  oursPhrase: string;
+  /** The sentence around the negotiated phrase. */
+  sentence: [string, string];
+  heading: string;
+}
 
-// Risk vocabulary — one set of inks for paper highlights AND rail chrome.
-// Washes paint only on the locked paper, so they stay literal; inks are
-// light-dark() pairs (locked paper resolves the light half, app chrome
-// brightens for dark backgrounds). Chip tints are chrome-side pairs.
+const TERMS: Term[] = [
+  {
+    id: 'cap',
+    name: 'Liability cap',
+    ours: '2× yearly fees',
+    oursPhrase: 'two times the fees paid in the twelve months before the claim',
+    sentence: ['Each party’s total liability under this agreement will not exceed ', '.'],
+    heading: 'Limit on liability',
+  },
+  {
+    id: 'indemnity',
+    name: 'Indemnity',
+    ours: 'Mutual',
+    oursPhrase: 'Each party',
+    sentence: [
+      '',
+      ' will defend and indemnify the other party against third-party claims arising from this agreement.',
+    ],
+    heading: 'Indemnification',
+  },
+  {
+    id: 'exit',
+    name: 'Exit notice',
+    ours: '90 days',
+    oursPhrase: 'ninety days’',
+    sentence: ['Either party may end this agreement for convenience on ', ' written notice.'],
+    heading: 'Termination',
+  },
+  {
+    id: 'breach',
+    name: 'Breach notice',
+    ours: '48 hours',
+    oursPhrase: 'forty-eight hours',
+    sentence: ['Vendor will notify Customer of a confirmed security incident within ', '.'],
+    heading: 'Security incidents',
+  },
+  {
+    id: 'law',
+    name: 'Governing law',
+    ours: 'Delaware',
+    oursPhrase: 'the State of Delaware',
+    sentence: [
+      'This agreement is governed by the laws of ',
+      ', without regard to its conflict of laws rules.',
+    ],
+    heading: 'Governing law',
+  },
+  {
+    id: 'assign',
+    name: 'If we are sold',
+    ours: 'No consent',
+    oursPhrase: 'no consent is needed for a sale of substantially all of a party’s business',
+    sentence: [
+      'Neither party may assign this agreement without the other’s consent, except that ',
+      '.',
+    ],
+    heading: 'Assignment',
+  },
+];
+const termOf = (id: TermId) => TERMS.find(term => term.id === id) as Term;
 
-type RiskLevel = 'high' | 'moderate' | 'standard';
+interface Cell {
+  value: string;
+  risk: Risk;
+  section: string;
+  page: number;
+  phrase: string;
+  why?: string;
+  /** Casewright was not certain it read the clause correctly. */
+  unsure?: string;
+}
+interface Contract {
+  id: string;
+  vendor: string;
+  kind: string;
+  yearly: string;
+  cells: Record<TermId, Cell>;
+}
 
-const RISK_INK: Record<RiskLevel, string> = {
-  high: 'light-dark(#C0212F, #F87171)',
-  moderate: 'light-dark(#96620D, #E0BB55)',
-  standard: 'light-dark(#0B7A2B, #4ADE80)',
+/** A term that already matches the playbook. */
+const fine = (id: TermId, section: string, page: number): Cell => ({
+  value: termOf(id).ours,
+  risk: 'ok',
+  section,
+  page,
+  phrase: termOf(id).oursPhrase,
+});
+
+const CONTRACTS: Contract[] = [
+  {
+    id: 'larchpay',
+    vendor: 'Larchpay',
+    kind: 'Payments',
+    yearly: '$190,000',
+    cells: {
+      cap: {
+        value: '1× yearly fees',
+        risk: 'major',
+        section: '§ 9.1',
+        page: 14,
+        phrase: 'the fees paid in the twelve months before the claim',
+        why: 'That is about $190,000. A single card data breach would cost more, and data claims are not carved out.',
+      },
+      indemnity: {
+        value: 'Only we pay',
+        risk: 'major',
+        section: '§ 8.4',
+        page: 11,
+        phrase: 'Customer',
+        why: 'Kestrel covers Larchpay for everything, even Larchpay’s own negligence. Nothing runs the other way.',
+      },
+      exit: {
+        value: '30 days',
+        risk: 'minor',
+        section: '§ 12.3',
+        page: 17,
+        phrase: 'thirty days’',
+        why: 'Larchpay could leave in the middle of the Atlas launch. The 90-day wind-down in § 12.5 softens this.',
+      },
+      breach: {
+        value: '72 hours',
+        risk: 'minor',
+        section: '§ 14.3',
+        page: 20,
+        phrase: 'seventy-two hours',
+        why: 'The playbook accepts 72 hours when the vendor holds a current PCI Level 1 report. Larchpay does.',
+      },
+      law: fine('law', '§ 17.1', 22),
+      assign: fine('assign', '§ 17.4', 22),
+    },
+  },
+  {
+    id: 'skylark',
+    vendor: 'Skylark Cloud',
+    kind: 'Hosting',
+    yearly: '$412,000',
+    cells: {
+      cap: {
+        value: '1×, or 3× for data',
+        risk: 'minor',
+        section: '§ 9.2',
+        page: 18,
+        phrase:
+          'the fees paid in the twelve months before the claim, or three times those fees for data protection claims',
+        why: 'The data limit is fair. The general limit is half of what we ask for.',
+      },
+      indemnity: fine('indemnity', '§ 11.1', 21),
+      exit: fine('exit', '§ 13.2', 24),
+      breach: fine('breach', '§ 10.4', 20),
+      law: fine('law', '§ 16.1', 29),
+      assign: {
+        value: 'Needs consent',
+        risk: 'major',
+        section: '§ 16.5',
+        page: 30,
+        phrase: 'an affiliate of Vendor may take over this agreement on notice',
+        why: 'Skylark could block or delay a sale of Kestrel. Buyers will ask about this in diligence.',
+      },
+    },
+  },
+  {
+    id: 'fernbrook',
+    vendor: 'Fernbrook Analytics',
+    kind: 'Product data',
+    yearly: '$48,000',
+    cells: {
+      cap: {
+        value: 'No cap for us',
+        risk: 'major',
+        section: '§ 7',
+        page: 5,
+        phrase: 'the fees paid, although this limit does not apply to Customer',
+        why: 'Only Fernbrook is protected. Kestrel’s own liability has no limit at all.',
+      },
+      indemnity: fine('indemnity', '§ 8', 6),
+      exit: {
+        value: '60 days',
+        risk: 'minor',
+        section: '§ 3.2',
+        page: 2,
+        phrase: 'sixty days’',
+        why: 'The order renews for a year unless Kestrel gives notice in time.',
+        unsure: 'The order form says 60 days and the data addendum says 30.',
+      },
+      breach: fine('breach', 'DPA § 6', 11),
+      law: {
+        value: 'England',
+        risk: 'minor',
+        section: '§ 12',
+        page: 8,
+        phrase: 'England and Wales',
+        why: 'Acceptable under the playbook for contracts below $100,000 a year.',
+      },
+      assign: fine('assign', '§ 11', 8),
+    },
+  },
+  {
+    id: 'corvid',
+    vendor: 'Corvid Metrics',
+    kind: 'Monitoring',
+    yearly: '$36,000',
+    cells: {
+      cap: fine('cap', '§ 10.1', 9),
+      indemnity: fine('indemnity', '§ 9.1', 8),
+      exit: fine('exit', '§ 11.2', 10),
+      breach: {
+        value: '“Promptly”',
+        risk: 'major',
+        section: '§ 6.3',
+        page: 5,
+        phrase: 'a commercially reasonable time',
+        why: 'There is no deadline. Kestrel has 72 hours to tell European regulators once it knows.',
+      },
+      law: fine('law', '§ 14', 12),
+      assign: fine('assign', '§ 15', 12),
+    },
+  },
+  {
+    id: 'northgate',
+    vendor: 'Northgate Systems',
+    kind: 'Integration',
+    yearly: '$74,000',
+    cells: {
+      cap: fine('cap', '§ 8.2', 7),
+      indemnity: {
+        value: 'IP claims only',
+        risk: 'minor',
+        section: '§ 8.1',
+        page: 7,
+        phrase: 'Vendor, for intellectual property claims only,',
+        why: 'IP is the main exposure in an integration. Data claims are left to the general cap.',
+      },
+      exit: fine('exit', '§ 12.1', 10),
+      breach: fine('breach', '§ 7.4', 6),
+      law: {
+        value: 'New York',
+        risk: 'minor',
+        section: '§ 15.2',
+        page: 12,
+        phrase: 'the State of New York',
+        why: 'A neutral choice that the playbook allows without approval.',
+      },
+      assign: fine('assign', '§ 15.4', 12),
+    },
+  },
+  {
+    id: 'vantor',
+    vendor: 'Vantor Security',
+    kind: 'Penetration tests',
+    yearly: '$62,000',
+    cells: {
+      cap: {
+        value: '2× yearly fees',
+        risk: 'ok',
+        section: '§ 6.1',
+        page: 4,
+        phrase: 'two times the fees paid in the twelve months before the claim',
+        unsure: 'The limit is repeated in Exhibit C with a different number.',
+      },
+      indemnity: fine('indemnity', '§ 6.4', 5),
+      exit: fine('exit', '§ 9', 7),
+      breach: fine('breach', '§ 5.2', 4),
+      law: fine('law', '§ 11', 8),
+      assign: fine('assign', '§ 12', 8),
+    },
+  },
+  {
+    id: 'halbrook',
+    vendor: 'Halbrook Media',
+    kind: 'Launch campaign',
+    yearly: '$120,000',
+    cells: {
+      cap: fine('cap', '§ 7.1', 6),
+      indemnity: fine('indemnity', '§ 7.3', 6),
+      exit: {
+        value: '15 days',
+        risk: 'minor',
+        section: '§ 10.1',
+        page: 9,
+        phrase: 'fifteen days’',
+        why: 'Short for a campaign vendor, though it lets Kestrel leave quickly too.',
+      },
+      breach: fine('breach', '§ 9.2', 8),
+      law: fine('law', '§ 13', 11),
+      assign: fine('assign', '§ 13.4', 11),
+    },
+  },
+  {
+    id: 'mapstack',
+    vendor: 'Mapstack',
+    kind: 'Maps',
+    yearly: '$29,000',
+    cells: {
+      cap: fine('cap', '§ 11.2', 8),
+      indemnity: fine('indemnity', '§ 11.5', 9),
+      exit: fine('exit', '§ 4.1', 3),
+      breach: {
+        value: '48 hours',
+        risk: 'ok',
+        section: '§ 8.3',
+        page: 6,
+        phrase: 'forty-eight hours',
+        unsure: 'The page is a scan and the number is hard to read.',
+      },
+      law: fine('law', '§ 14.1', 11),
+      assign: fine('assign', '§ 14.6', 11),
+    },
+  },
+];
+
+const keyOf = (contract: string, term: TermId) => `${contract}.${term}`;
+type Decision = 'fixed' | 'accepted' | 'confirmed';
+type Decisions = Record<string, Decision>;
+type Look = 'ok' | 'minor' | 'major' | 'fixed' | 'accepted';
+
+function lookOf(cell: Cell, decision: Decision | undefined): Look {
+  if (decision === 'fixed') return 'fixed';
+  if (decision === 'accepted') return 'accepted';
+  return cell.risk;
+}
+const isOff = (cell: Cell, decision: Decision | undefined) =>
+  cell.risk !== 'ok' && decision !== 'fixed' && decision !== 'accepted';
+const isUnsure = (cell: Cell, decision: Decision | undefined) =>
+  cell.unsure !== undefined && decision === undefined;
+
+const WEIGHT: Record<Look, number> = {major: 10, minor: 1, ok: 0, fixed: 0, accepted: 0};
+const LOOK_WORD: Record<Look, string> = {
+  major: 'far from our position',
+  minor: 'close to our position',
+  ok: 'matches our position',
+  fixed: 'changed to our wording',
+  accepted: 'accepted as written',
 };
-const RISK_WASH: Record<RiskLevel, string> = {
-  high: '#FBE3E4', moderate: '#FDF3D0', standard: '#E6F5EA',
-};
-const RISK_WASH_ACTIVE: Record<RiskLevel, string> = {
-  high: '#F5C8CB', moderate: '#F9E7A0', standard: '#CDEBD6',
-};
-const RISK_CHIP_TINT: Record<RiskLevel, string> = {
-  high: 'light-dark(#FBE8EA, #4A1D1F)',
-  moderate: 'light-dark(#FDF3D0, #453711)',
-  standard: 'light-dark(#E4F5E8, #143D20)',
-};
-const RISK_LABEL: Record<RiskLevel, string> = {
-  high: 'High risk', moderate: 'Moderate', standard: 'Standard',
-};
-
-// Tracked-change redline inks — the redline chip is light-locked like the
-// paper, so the washes are literals; the inks reuse the risk pairs.
-const INSERT_INK = RISK_INK.standard;
-const INSERT_BG = '#E4F5E8';
-const DELETE_INK = RISK_INK.high;
-const DELETE_BG = '#FBE8EA';
-
-// Privilege banner — restrained amber wash, consistent suite treatment.
-const PRIVILEGE_BG = 'light-dark(#FBF4DF, #3A3115)';
-const PRIVILEGE_INK = 'light-dark(#6B4E0B, #E7CE82)';
-
-// Casewright sparkle — the suite's single AI-attribution tint.
-const AI_TINT_BG = 'light-dark(#F1EBFE, #322350)';
-const AI_TINT_INK = 'light-dark(#6B1EFD, #C4A8FF)';
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  root: {height: '100dvh', width: '100%'},
-  contentColumn: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 759px)';
+const SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-text-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-icon-accent': 'light-dark(#5A2A54, #DDB3D6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2B1027)',
+  '--color-accent-muted': 'light-dark(rgba(90, 42, 84, 0.09), rgba(221, 179, 214, 0.14))',
+  '--color-background-body': 'light-dark(#F6F4F1, #131214)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A191C)',
+  '--color-text-secondary': 'light-dark(#625C61, #ADA7AE)',
+  '--color-border': 'light-dark(#E5E1DC, #343138)',
+  '--color-border-emphasized': 'light-dark(#CFC9C2, #4C4851)',
+  '--color-neutral': 'light-dark(rgba(66, 48, 34, 0.085), rgba(238, 228, 238, 0.13))',
+  '--color-overlay-hover': 'light-dark(rgba(66, 48, 34, 0.05), rgba(255, 255, 255, 0.055))',
+  '--color-overlay-pressed': 'light-dark(rgba(66, 48, 34, 0.1), rgba(255, 255, 255, 0.1))',
+  '--color-track': 'light-dark(#DBD5CE, #48444D)',
+  '--cr-major': 'light-dark(#F7C9C2, #6B2A25)',
+  '--cr-major-text': 'light-dark(#6E1610, #FFD5CF)',
+  '--cr-major-ink': 'light-dark(#AE2A22, #FF9F95)',
+  '--cr-minor': 'light-dark(#FCEBC8, #453412)',
+  '--cr-minor-text': 'light-dark(#5E3B00, #F6D9A4)',
+  '--cr-minor-ink': 'light-dark(#B87A0E, #D79F43)',
+  '--cr-fixed': 'light-dark(#D3ECDC, #1D402B)',
+  '--cr-fixed-text': 'light-dark(#14512E, #B4E8C7)',
+  '--cr-ok-ink': 'light-dark(#22683F, #88D5A5)',
+  '--cr-none': 'light-dark(#E9E5E0, #38353C)',
+  '--cr-mark': 'light-dark(#FBE7A1, #5B4A14)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
   },
-  // Privilege banner: pinned strip above the scrolling backdrop.
-  privilegeBanner: {
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-1)',
-    backgroundColor: PRIVILEGE_BG,
-    color: PRIVILEGE_INK,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    fontSize: 12,
-    letterSpacing: '0.02em',
-  },
-  privilegeLead: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  // Muted backdrop; the paper column centers and the backdrop scrolls.
-  backdrop: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-6) var(--spacing-4)',
-  },
-  backdropStacked: {overflowY: 'visible', flex: 'none'},
-  paperColumn: {width: '100%', maxWidth: 760, marginInline: 'auto'},
-  // The contract surface: white paper, light-locked so risk washes hold.
-  paper: {
-    backgroundColor: PAPER_BG,
-    color: PAPER_TEXT,
-    colorScheme: 'light',
-    borderRadius: 'var(--radius-container)',
-    boxShadow: 'var(--shadow-high)',
-    padding: 'clamp(24px, 6vw, 56px)',
-    fontFamily: SERIF,
-  },
-  docTitle: {
-    fontSize: 24,
-    fontWeight: 700,
-    letterSpacing: '0.06em',
-    textAlign: 'center',
-    margin: 0,
-  },
-  docStamp: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 12,
-    color: PAPER_MUTED,
-    textAlign: 'center',
-    marginTop: 8,
-    letterSpacing: '0.03em',
-  },
-  docRule: {
-    border: 'none',
-    borderTop: `1px solid ${PAPER_RULE}`,
-    margin: '20px 0 24px',
-  },
-  preamble: {fontSize: 15.5, lineHeight: 1.8, margin: '0 0 14px'},
-  articleHeading: {
-    fontSize: 15,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    margin: '30px 0 10px',
-  },
-  sectionPara: {
-    fontSize: 15.5,
-    lineHeight: 1.85,
-    margin: '0 0 14px',
-    overflowWrap: 'break-word',
-  },
-  sectionParaTouch: {lineHeight: 2.15},
-  sectionLead: {fontWeight: 700},
-  // Inline highlight spans render as real <button>s so clause anchors are
-  // keyboard-reachable. Atomic inline boxes need their own line-height or
-  // the wash detaches below the baseline (doc-comments-review idiom).
-  inlineButton: {
-    display: 'inline',
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    font: 'inherit',
-    lineHeight: 1.45,
-    color: 'inherit',
-    textAlign: 'inherit',
-    cursor: 'pointer',
-    borderRadius: 3,
-  },
-  inlineButtonTouch: {paddingBlock: 6},
-  sigNote: {
-    fontSize: 14,
-    fontStyle: 'italic',
-    color: PAPER_MUTED,
-    margin: '26px 0 0',
-    textAlign: 'center',
-  },
-  // Rail: pinned summary header + scrolling grouped clause list.
-  railFrame: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  railHeader: {
-    flexShrink: 0,
-    padding: 'var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  railScroll: {
-    minHeight: 0,
-    flex: 1,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  railStacked: {padding: 'var(--spacing-3)'},
-  groupHeader: {paddingInline: 'var(--spacing-1)', paddingTop: 'var(--spacing-2)'},
-  // Risk pill: dot + label on the matching chip tint. flexShrink 0 so the
-  // pill never truncates against wrapping clause titles (footgun 18).
-  riskPill: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 'var(--radius-full)',
-    paddingInline: 8,
-    paddingBlock: 2,
-    fontSize: 12,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  riskDot: {width: 7, height: 7, borderRadius: '50%', flexShrink: 0},
-  // Market-standard comparison chip: icon + benchmark phrase. The label
-  // may wrap as a block — never mid-token — so the chip is a rounded row.
-  marketChip: {
-    display: 'inline-flex',
-    alignItems: 'flex-start',
-    gap: 6,
-    borderRadius: 'var(--radius-control)',
-    paddingInline: 8,
-    paddingBlock: 3,
-    fontSize: 12,
-    lineHeight: 1.5,
-    maxWidth: '100%',
-  },
-  marketChipIcon: {display: 'inline-flex', flexShrink: 0, marginTop: 2},
-  // Verification provenance line: state glyph + actor + date.
-  verificationRow: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 12,
-    whiteSpace: 'nowrap',
-  },
-  // Per-card AI disclosure line (suite-wide treatment).
-  disclosureRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  sub: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
     color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   },
-  aiMark: {
+  main: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  toolbar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    flexShrink: 0,
+    paddingBlock: 'var(--spacing-4)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  search: {
+    marginInlineStart: {default: 'auto', [PHONE]: 0},
+    width: {default: 216, [PHONE]: '100%'},
+  },
+
+  // ---- matrix ----
+  scroller: {flexGrow: 1, minHeight: 0, overflow: 'auto', scrollbarWidth: 'thin'},
+  table: {
+    width: '100%',
+    minWidth: 900,
+    borderCollapse: 'separate',
+    borderSpacing: 0,
+    tableLayout: 'fixed',
+  },
+  corner: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    insetInlineStart: 0,
+    zIndex: 3,
+    width: 192,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border-emphasized)',
+  },
+  th: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 2,
+    padding: 0,
+    textAlign: 'start',
+    fontWeight: 400,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border-emphasized)',
+  },
+  thButton: {
+    display: 'block',
+    width: '100%',
+    paddingBlock: 10,
+    paddingInline: 12,
+    borderWidth: 0,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  thName: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+  },
+  thOurs: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+  strip: {display: 'flex', gap: 2, marginBlockStart: 8},
+  stripTick: {flexGrow: 1, height: 5, borderRadius: 2, backgroundColor: 'var(--cr-none)'},
+  tickMajor: {backgroundColor: 'var(--cr-major-ink)'},
+  tickMinor: {backgroundColor: 'var(--cr-minor-ink)'},
+  tickFixed: {backgroundColor: 'var(--cr-ok-ink)'},
+  rowHead: {
+    position: 'sticky',
+    insetInlineStart: 0,
+    zIndex: 1,
+    paddingBlock: 8,
+    paddingInlineStart: 'var(--spacing-5)',
+    paddingInlineEnd: 8,
+    textAlign: 'start',
+    fontWeight: 400,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  vendor: {display: 'block', fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  td: {
+    height: 78,
+    paddingBlock: 2,
+    paddingInlineStart: 2,
+    paddingInlineEnd: {default: 2, ':last-child': 14},
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  cell: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    boxSizing: 'border-box',
+    width: '100%',
+    height: 73,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '19px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+  },
+  cellMajor: {backgroundColor: 'var(--cr-major)', color: 'var(--cr-major-text)', fontWeight: 600},
+  cellMinor: {backgroundColor: 'var(--cr-minor)', color: 'var(--cr-minor-text)', fontWeight: 500},
+  cellFixed: {backgroundColor: 'var(--cr-fixed)', color: 'var(--cr-fixed-text)', fontWeight: 500},
+  cellAccepted: {color: 'var(--color-text-primary)'},
+  cellOn: {
+    boxShadow:
+      'inset 0 0 0 2.5px var(--color-accent), inset 0 0 0 4px var(--color-background-surface)',
+  },
+  cellFaded: {opacity: 0.32},
+  unsure: {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
     width: 20,
     height: 20,
-    borderRadius: 'var(--radius-control)',
-    backgroundColor: AI_TINT_BG,
-    color: AI_TINT_INK,
-    flexShrink: 0,
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'currentColor',
+    fontSize: 12,
+    lineHeight: '16px',
+    fontWeight: 700,
   },
-  // Tracked-change redline chip: light-locked serif paper, like the canvas,
-  // so strike/insert inks stay legible on dark app chrome.
-  redlineChip: {
-    backgroundColor: PAPER_BG,
-    color: PAPER_TEXT,
-    colorScheme: 'light',
-    border: `1px solid ${PAPER_RULE}`,
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
+  unsureInk: {color: 'var(--color-text-primary)'},
+
+  // ---- term panel ----
+  panel: {
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: '100%',
+    boxSizing: 'border-box',
+    padding: 'var(--spacing-5)',
+  },
+  panelTop: {display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-2)'},
+  panelTitle: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 21,
+    lineHeight: '28px',
+    fontWeight: 650,
+    letterSpacing: '-0.01em',
+  },
+  versus: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+    gap: 2,
+    marginBlockStart: 'var(--spacing-4)',
+  },
+  side: {paddingBlock: 12, paddingInline: 14, backgroundColor: 'var(--color-neutral)'},
+  sideStart: {
+    borderStartStartRadius: 'var(--radius-element)',
+    borderEndStartRadius: 'var(--radius-element)',
+  },
+  sideEnd: {
+    borderStartEndRadius: 'var(--radius-element)',
+    borderEndEndRadius: 'var(--radius-element)',
+  },
+  sideLabel: {display: 'block', fontSize: 13, lineHeight: '18px', fontWeight: 400},
+  sideValue: {display: 'block', fontSize: 17, lineHeight: '24px', fontWeight: 650},
+  why: {
+    margin: 0,
+    marginBlockStart: 'var(--spacing-4)',
+    fontSize: 15,
+    lineHeight: '23px',
+    textWrap: 'pretty',
+  },
+  clause: {marginBlockStart: 'var(--spacing-5)'},
+  clauseHead: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-3)',
+    margin: 0,
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+  },
+  clauseWhere: {
+    fontWeight: 400,
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  clauseText: {
+    margin: 0,
+    marginBlockStart: 'var(--spacing-2)',
+    paddingBlock: 16,
+    paddingInline: 18,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 4,
+    backgroundColor: 'var(--color-background-surface)',
     fontFamily: SERIF,
-    fontSize: 13.5,
-    lineHeight: 1.7,
-    overflowWrap: 'anywhere',
+    fontSize: 16,
+    lineHeight: '26px',
+    textWrap: 'pretty',
   },
-  redlineStrike: {
-    color: DELETE_INK,
-    backgroundColor: DELETE_BG,
-    textDecoration: 'line-through',
-    textDecorationColor: DELETE_INK,
-    textDecorationThickness: 1.5,
-    borderRadius: 3,
-    paddingInline: 1,
-    marginRight: 4,
+  marked: {
+    backgroundColor: 'var(--cr-mark)',
+    color: 'inherit',
+    paddingBlock: 2,
+    boxDecorationBreak: 'clone',
+    WebkitBoxDecorationBreak: 'clone',
   },
-  redlineInsert: {
-    color: INSERT_INK,
-    backgroundColor: INSERT_BG,
+  del: {color: 'var(--cr-major-ink)', textDecoration: 'line-through', textDecorationThickness: 1.5},
+  ins: {
+    color: 'var(--cr-ok-ink)',
     textDecoration: 'underline',
-    textDecorationColor: INSERT_INK,
     textDecorationThickness: 1.5,
     textUnderlineOffset: 3,
-    fontStyle: 'normal',
-    borderRadius: 3,
-    paddingInline: 1,
   },
-  // Standard (green) clauses settle to compact rows, not Cards.
-  standardRow: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-    backgroundColor: 'var(--color-background-surface)',
-    cursor: 'pointer',
-    width: '100%',
-    textAlign: 'start',
-    font: 'inherit',
-    color: 'inherit',
-    display: 'block',
+  actions: {
+    position: 'sticky',
+    insetBlockEnd: 0,
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 'var(--spacing-2)',
+    marginBlockStart: 'auto',
+    marginInline: 'calc(var(--spacing-5) * -1)',
+    marginBlockEnd: 'calc(var(--spacing-5) * -1)',
+    paddingInline: 'var(--spacing-5)',
+    paddingBlock: 'var(--spacing-4)',
+    backgroundColor: 'var(--color-background-body)',
   },
-  // Header overall-risk chip: gauge glyph + band + drive-note, one pill.
-  riskScoreChip: {
+  actionsGap: {height: 'var(--spacing-5)', flexShrink: 0},
+  done: {
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-full)',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-1)',
-    backgroundColor: 'var(--color-background-surface)',
+    gap: 6,
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    color: 'var(--cr-ok-ink)',
   },
-  headerMeter: {whiteSpace: 'nowrap'},
-  footerRow: {
-    display: 'flex',
+
+  // ---- phone ----
+  plain: {listStyle: 'none', margin: 0, padding: 0},
+  contractRow: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 96px 16px',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
+    columnGap: 'var(--spacing-3)',
     width: '100%',
+    minHeight: 64,
+    paddingInline: 'var(--spacing-4)',
+    borderWidth: 0,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  footerSource: {minWidth: 0, flex: '1 1 260px', textAlign: 'end'},
-};
-
-// ============= MATTER FIXTURES =============
-// Casewright at Marlow & Voss LLP, matter M-2431 "Kestrel Labs — Atlas
-// Launch Vendor Agreements". The Larchpay payment processing agreement is
-// the v2→v3 counterparty turn racing the Jul 21 beta expansion; execution
-// target Mon Jul 20, 2026. Lead: Julian Voss; day-to-day: David Chen.
-// Suite "now": Wednesday, July 15, 2026. All timestamps are fixed strings.
-
-const DOC_TITLE = 'Larchpay Payment Processing Agreement';
-const DOC_BADGE = 'Counterparty draft v3';
-const MATTER_NOTE =
-  'M-2431 · Kestrel Labs — Atlas Launch Vendor Agreements · execution target Mon, Jul 20, 2026';
-const RUN_NOTE = 'Analyzed by Casewright · run cw-4187 · Jul 15, 2026, 9:42 AM';
-const DEAL_TEAM = [
-  {name: 'Julian Voss', role: 'Partner — commercial/technology transactions'},
-  {name: 'David Chen', role: 'Associate — commercial'},
-] as const;
-const PRIVILEGE_TEXT =
-  'Attorney-Client Privileged · Attorney Work Product — do not forward';
-const PRIVILEGE_META = 'Marlow & Voss LLP · M-2431 · prepared for J. Voss';
-const DISCLOSURE = 'AI-generated · verify before relying';
-const FOOTER_SOURCES =
-  'Sources: Larchpay PPA v3 (received Jul 14, 2026) · M&V payments playbook MV-PAY (R. Vega, May 2026 rev.)';
-const OVERALL_RISK_BAND = 'Elevated'; // band, never a fake-precise score
-const OVERALL_RISK_NOTE = 'driven by Art. 8–9 risk allocation';
-
-// ============= CLAUSE FIXTURES =============
-// 12 extracted clauses: 2 high (red), 3 moderate (amber), 7 standard
-// (green). "Need attention" = the 3 clauses carrying suggested redlines
-// (§ 8.1, § 8.4, § 9.2); the other two moderates are acceptable under the
-// MV-PAY playbook fallback. Every count below reconciles with the paper
-// highlights, the rail groups, and the header meter.
-
-type GroupId =
-  | 'risk-allocation'
-  | 'liability-cap'
-  | 'termination'
-  | 'data-protection'
-  | 'commercial';
-
-const GROUPS: Array<{id: GroupId; label: string}> = [
-  {id: 'risk-allocation', label: 'Indemnification & risk allocation'},
-  {id: 'liability-cap', label: 'Liability cap'},
-  {id: 'termination', label: 'Term & termination'},
-  {id: 'data-protection', label: 'Data protection'},
-  {id: 'commercial', label: 'Commercial terms'},
-];
-
-type MarketTone = 'off' | 'below' | 'near' | 'standard';
-
-interface Redline {
-  /** Language struck from the counterparty draft. */
-  strike: string;
-  /** Language inserted in its place. */
-  insert: string;
-  /** Plain-language effect of the change. */
-  note: string;
-  /** MV-PAY playbook position the redline implements. */
-  playbookRef: string;
-}
-
-interface Clause {
-  id: string;
-  section: string; // '§ 8.4'
-  title: string;
-  page: number;
-  group: GroupId;
-  risk: RiskLevel;
-  needsAttention: boolean;
-  /** Casewright's plain-language rationale (AI-generated). */
-  rationale: string;
-  /** Honest confidence band — never fake precision. */
-  confidence: 'High confidence' | 'Medium confidence' | 'Low confidence';
-  market: {tone: MarketTone; label: string};
-  verification:
-    | {state: 'verified'; by: string; on: string}
-    | {state: 'unverified'};
-  redline?: Redline;
-}
-
-const CLAUSES: Clause[] = [
-  {
-    id: 'c-8-1', section: '§ 8.1', title: 'Chargeback allocation', page: 9,
-    group: 'risk-allocation', risk: 'high', needsAttention: true,
-    rationale:
-      'Passes every chargeback dollar above $50,000 per calendar quarter to Kestrel regardless of cause — including chargebacks driven by a failure of Larchpay’s own fraud screening. v2 allocated these losses by fault; the flat pass-through is a v3 insertion.',
-    confidence: 'High confidence',
-    market: {
-      tone: 'off',
-      label: 'Off market — uncapped no-fault pass-through above $50k/qtr',
-    },
-    verification: {state: 'verified', by: 'D. Chen', on: 'Jul 15'},
-    redline: {
-      strike:
-        'Customer shall bear all chargeback Losses in excess of $50,000 in any calendar quarter, regardless of cause or fault,',
-      insert:
-        'Chargeback Losses shall be allocated to Customer only to the extent attributable to Customer’s transactions and not to a failure or degradation of Processor’s fraud-screening services,',
-      note: 'Restores the v2 fault-based allocation; Larchpay keeps losses its own screening causes.',
-      playbookRef: 'MV-PAY-07 · chargeback allocation follows fault',
-    },
+  heat: {display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 2},
+  heatSquare: {height: 14, borderRadius: 3, backgroundColor: 'var(--cr-none)'},
+  chevron: {display: 'inline-flex', color: 'var(--color-text-secondary)'},
+  chevronOpen: {transform: 'rotate(180deg)'},
+  termRows: {
+    paddingInline: 'var(--spacing-4)',
+    paddingBlockEnd: 'var(--spacing-3)',
+    display: 'grid',
+    gap: 4,
   },
-  {
-    id: 'c-8-2', section: '§ 8.2', title: 'Fraud losses', page: 10,
-    group: 'risk-allocation', risk: 'standard', needsAttention: false,
-    rationale:
-      'Fraud losses follow the party at fault — the market allocation and the MV-PAY baseline.',
-    confidence: 'High confidence',
-    market: {tone: 'standard', label: 'Market standard — losses follow fault'},
-    verification: {state: 'unverified'},
+  termRow: {
+    display: 'grid',
+    gridTemplateColumns: '116px minmax(0, 1fr)',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-2)',
+    fontSize: 14,
+    color: 'var(--color-text-secondary)',
   },
-  {
-    id: 'c-8-4', section: '§ 8.4', title: 'Indemnification', page: 11,
-    group: 'risk-allocation', risk: 'high', needsAttention: true,
-    rationale:
-      'Indemnity runs one way: Kestrel indemnifies Larchpay for “any and all Losses arising out of or relating to this Agreement,” expressly including Losses from Larchpay’s own negligence. There is no reciprocal indemnity for a Larchpay data breach or a card-network fine.',
-    confidence: 'High confidence',
-    market: {
-      tone: 'off',
-      label: 'Off market — one-way indemnity; mutual is standard',
-    },
-    verification: {state: 'verified', by: 'J. Voss', on: 'Jul 15'},
-    redline: {
-      strike:
-        'Customer shall indemnify, defend, and hold harmless Processor and its affiliates from and against any and all Losses arising out of or relating to this Agreement, including Losses arising from Processor’s negligence.',
-      insert:
-        'Each party shall indemnify, defend, and hold harmless the other from and against Losses arising out of its breach of this Agreement, its violation of applicable law, or its gross negligence or willful misconduct, including, in the case of Processor, Losses arising from a Security Incident attributable to Processor’s systems.',
-      note: 'Converts to a mutual, fault-based indemnity and adds Larchpay breach coverage.',
-      playbookRef: 'MV-PAY-04 · mutual indemnity required',
-    },
-  },
-  {
-    id: 'c-9-2', section: '§ 9.2', title: 'Limitation of liability', page: 12,
-    group: 'liability-cap', risk: 'moderate', needsAttention: true,
-    rationale:
-      'Aggregate liability is capped at fees paid in the trailing 12 months — roughly $190k at projected Atlas launch volume — with no carve-out for data-protection breaches or the Article 8 indemnities. MV-PAY floor is 2x trailing fees with Article 14 carved out.',
-    confidence: 'High confidence',
-    market: {
-      tone: 'below',
-      label: 'Below market — cap at 1x fees vs typical 2x',
-    },
-    verification: {state: 'unverified'},
-    redline: {
-      strike:
-        'EXCEED THE TOTAL FEES PAID BY CUSTOMER IN THE TWELVE (12) MONTHS PRECEDING THE FIRST EVENT GIVING RISE TO LIABILITY.',
-      insert:
-        'EXCEED TWO (2) TIMES THE TOTAL FEES PAID BY CUSTOMER IN THE TWELVE (12) MONTHS PRECEDING THE FIRST EVENT GIVING RISE TO LIABILITY; PROVIDED THAT THE FOREGOING CAP SHALL NOT APPLY TO PROCESSOR’S OBLIGATIONS UNDER ARTICLE 14 (DATA PROTECTION) OR EITHER PARTY’S INDEMNIFICATION OBLIGATIONS.',
-      note: 'Lifts the cap to the 2x market norm and carves out data protection and indemnities.',
-      playbookRef: 'MV-PAY-11 · cap floor 2x, Art. 14 carve-out',
-    },
-  },
-  {
-    id: 'c-12-1', section: '§ 12.1', title: 'Term & renewal', page: 15,
-    group: 'termination', risk: 'standard', needsAttention: false,
-    rationale:
-      'Two-year initial term with one-year auto-renewals and a 90-day non-renewal window — standard.',
-    confidence: 'High confidence',
-    market: {tone: 'standard', label: 'Market standard — 2-year initial term'},
-    verification: {state: 'unverified'},
-  },
-  {
-    id: 'c-12-3', section: '§ 12.3', page: 15,
-    title: 'Termination for convenience',
-    group: 'termination', risk: 'moderate', needsAttention: false,
-    rationale:
-      'Either party may exit on 30 days’ notice. A mid-quarter Larchpay exit would strand Atlas checkout ahead of the Aug 4 launch; MV-PAY prefers 90 days but accepts 60 with the § 12.5 wind-down covenant, which this draft includes. Business tolerance is a client call.',
-    confidence: 'Medium confidence',
-    market: {
-      tone: 'below',
-      label: 'Below market — 30-day convenience exit vs 90-day typical',
-    },
-    verification: {state: 'unverified'},
-  },
-  {
-    id: 'c-12-5', section: '§ 12.5', title: 'Effect of termination', page: 16,
-    group: 'termination', risk: 'standard', needsAttention: false,
-    rationale:
-      'Pending settlements complete and a 90-day wind-down with transition assistance applies — standard.',
-    confidence: 'High confidence',
-    market: {tone: 'standard', label: 'Market standard — 90-day wind-down'},
-    verification: {state: 'unverified'},
-  },
-  {
-    id: 'c-14-2', section: '§ 14.2', title: 'Security standards', page: 18,
-    group: 'data-protection', risk: 'standard', needsAttention: false,
-    rationale:
-      'PCI DSS Level 1 certification plus the Schedule C safeguards, maintained through the term — standard.',
-    confidence: 'High confidence',
-    market: {tone: 'standard', label: 'Market standard — PCI DSS Level 1'},
-    verification: {state: 'unverified'},
-  },
-  {
-    id: 'c-14-6', section: '§ 14.6', title: 'Breach notification', page: 19,
-    group: 'data-protection', risk: 'moderate', needsAttention: false,
-    rationale:
-      'Notice of a confirmed Security Incident is due within 72 hours. MV-PAY prefers 48 hours but treats 72 as acceptable where PCI DSS Level 1 attestation is current — § 14.2 confirms it is.',
-    confidence: 'Medium confidence',
-    market: {
-      tone: 'near',
-      label: 'Near market — 72-hour notice vs 48-hour preferred',
-    },
-    verification: {state: 'unverified'},
-  },
-  {
-    id: 'c-14-8', section: '§ 14.8', title: 'Data use rights', page: 19,
-    group: 'data-protection', risk: 'standard', needsAttention: false,
-    rationale:
-      'Transaction data may be used only in aggregated, de-identified form; no sale or disclosure — standard.',
-    confidence: 'High confidence',
-    market: {
-      tone: 'standard',
-      label: 'Market standard — aggregated, de-identified only',
-    },
-    verification: {state: 'unverified'},
-  },
-  {
-    id: 'c-4-2', section: '§ 4.2', title: 'Fee changes', page: 4,
-    group: 'commercial', risk: 'standard', needsAttention: false,
-    rationale:
-      'Schedule A fees are locked for 12 months, then adjustable once per year on 60 days’ notice — standard.',
-    confidence: 'High confidence',
-    market: {tone: 'standard', label: 'Market standard — 12-month fee lock'},
-    verification: {state: 'unverified'},
-  },
-  {
-    id: 'c-6-3', section: '§ 6.3', title: 'Settlement timing', page: 6,
-    group: 'commercial', risk: 'standard', needsAttention: false,
-    rationale:
-      'Cleared funds settle T+2 net of fees and permitted reserves — the prevailing PSP norm.',
-    confidence: 'High confidence',
-    market: {tone: 'standard', label: 'Market standard — T+2 settlement'},
-    verification: {state: 'unverified'},
-  },
-];
+  cellPhone: {height: 44},
 
-const CLAUSE_BY_ID = Object.fromEntries(
-  CLAUSES.map(clause => [clause.id, clause]),
-) as Record<string, Clause>;
+  // ---- redlines ----
+  redline: {
+    paddingBlock: 'var(--spacing-3)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  redlineText: {
+    margin: 0,
+    marginBlockStart: 4,
+    fontFamily: SERIF,
+    fontSize: 15.5,
+    lineHeight: '24px',
+  },
+  dialogBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-3)',
+    maxHeight: 460,
+    overflowY: 'auto',
+    paddingBlockStart: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-4)',
+  },
+  dialogFoot: {
+    display: 'flex',
+    justifyContent: 'flex-end',
+    paddingBlock: 'var(--spacing-4)',
+    paddingInline: 'var(--spacing-4)',
+  },
+});
 
-// Derived counts — the single source for the header meter, the rail
-// summary, and the paper highlight tally. 12 · 2 high · 3 moderate ·
-// 7 standard · 3 need attention.
-const TOTAL_CLAUSES = CLAUSES.length;
-const NEED_ATTENTION = CLAUSES.filter(clause => clause.needsAttention).length;
-const RISK_COUNTS: Record<RiskLevel, number> = {
-  high: CLAUSES.filter(clause => clause.risk === 'high').length,
-  moderate: CLAUSES.filter(clause => clause.risk === 'moderate').length,
-  standard: CLAUSES.filter(clause => clause.risk === 'standard').length,
-};
+// ============= PIECES =============
 
-const MARKET_TONE_META: Record<
-  MarketTone,
-  {risk: RiskLevel; icon: typeof MinusIcon}
-> = {
-  off: {risk: 'high', icon: TrendingDownIcon},
-  below: {risk: 'moderate', icon: TrendingDownIcon},
-  near: {risk: 'moderate', icon: MinusIcon},
-  standard: {risk: 'standard', icon: CircleCheckIcon},
-};
-
-// ============= CONTRACT PREVIEW DATA =============
-// The static paper: preamble + 6 articles. Each analyzed section renders
-// its operative sentence as a clause-anchored highlight span tinted by
-// risk; the highlight text is the exact language Casewright extracted.
-// The body is NOT editable — see the @position note.
-
-const DOC_STAMP =
-  'Counterparty draft v3 · received Jul 14, 2026 · Larchpay ref LP-CTR-8841';
-const PREAMBLE =
-  'This Payment Processing Agreement (this “Agreement”) is entered into as of July 20, 2026 (the “Effective Date”), by and between Larchpay, Inc., a Delaware corporation (“Processor”), and Kestrel Labs, Inc., a Delaware corporation (“Customer”). Capitalized terms not defined in context have the meanings given in Schedule B.';
-
-type DocBlock =
-  | {kind: 'article'; id: string; text: string}
-  | {
-      kind: 'section';
-      id: string;
-      num: string;
-      lead: string;
-      before?: string;
-      clauseId?: string;
-      quote?: string;
-      after?: string;
-    };
-
-type SectionBlock = Extract<DocBlock, {kind: 'section'}>;
-const article = (id: string, text: string): DocBlock =>
-  ({kind: 'article', id, text});
-const section = (
-  id: string, num: string, lead: string,
-  rest: Omit<SectionBlock, 'kind' | 'id' | 'num' | 'lead'>,
-): DocBlock => ({kind: 'section', id, num, lead, ...rest});
-
-const DOC_BLOCKS: DocBlock[] = [
-  article('a4', 'ARTICLE 4 — FEES'),
-  section('s-4-2', '4.2', 'Fee Changes.', {
-    clauseId: 'c-4-2',
-    quote:
-      'The fees set forth on Schedule A shall remain fixed for the twelve (12) months following the Effective Date; thereafter Processor may adjust such fees not more than once per contract year upon sixty (60) days’ prior written notice to Customer.',
-  }),
-  article('a6', 'ARTICLE 6 — SETTLEMENT'),
-  section('s-6-3', '6.3', 'Settlement Timing.', {
-    clauseId: 'c-6-3',
-    quote:
-      'Processor shall settle cleared funds to Customer’s designated account within two (2) Business Days of transaction capture, net of fees, chargebacks, and reserves then permitted under Section 7.',
-  }),
-  article('a8', 'ARTICLE 8 — CHARGEBACKS; INDEMNIFICATION'),
-  section('s-8-1', '8.1', 'Chargeback Allocation.', {
-    before:
-      'Chargeback Losses up to $50,000 in any calendar quarter shall be allocated as provided in the Operating Rules. ',
-    clauseId: 'c-8-1',
-    quote:
-      'Customer shall bear all chargeback Losses in excess of $50,000 in any calendar quarter, regardless of cause or fault, including chargebacks arising from the failure or degradation of Processor’s fraud-screening services.',
-  }),
-  section('s-8-2', '8.2', 'Fraud Losses.', {
-    clauseId: 'c-8-2',
-    quote:
-      'Losses arising from fraudulent transactions shall be allocated to the party whose act, omission, or system failure gave rise to such Losses.',
-  }),
-  section('s-8-4', '8.4', 'Indemnification.', {
-    clauseId: 'c-8-4',
-    quote:
-      'Customer shall indemnify, defend, and hold harmless Processor and its affiliates from and against any and all Losses arising out of or relating to this Agreement, including Losses arising from Processor’s negligence.',
-    after:
-      ' Processor’s obligations under this Section 8.4, if any, are as set forth in Schedule D.',
-  }),
-  article('a9', 'ARTICLE 9 — LIMITATION OF LIABILITY'),
-  section('s-9-2', '9.2', 'Cap.', {
-    clauseId: 'c-9-2',
-    quote:
-      'IN NO EVENT SHALL PROCESSOR’S AGGREGATE LIABILITY UNDER THIS AGREEMENT EXCEED THE TOTAL FEES PAID BY CUSTOMER IN THE TWELVE (12) MONTHS PRECEDING THE FIRST EVENT GIVING RISE TO LIABILITY.',
-  }),
-  article('a12', 'ARTICLE 12 — TERM AND TERMINATION'),
-  section('s-12-1', '12.1', 'Term.', {
-    clauseId: 'c-12-1',
-    quote:
-      'The initial term of this Agreement is two (2) years from the Effective Date, renewing automatically for successive one (1) year periods unless either party gives notice of non-renewal at least ninety (90) days before the end of the then-current term.',
-  }),
-  section('s-12-3', '12.3', 'Termination for Convenience.', {
-    clauseId: 'c-12-3',
-    quote:
-      'Either party may terminate this Agreement for convenience upon thirty (30) days’ prior written notice to the other party.',
-  }),
-  section('s-12-5', '12.5', 'Effect of Termination.', {
-    clauseId: 'c-12-5',
-    quote:
-      'Upon termination, Processor shall continue to settle Transactions captured prior to the effective date of termination and shall provide commercially reasonable transition assistance for a wind-down period of ninety (90) days.',
-  }),
-  article('a14', 'ARTICLE 14 — DATA PROTECTION'),
-  section('s-14-2', '14.2', 'Security Standards.', {
-    clauseId: 'c-14-2',
-    quote:
-      'Processor shall maintain PCI DSS Level 1 certification and the administrative, technical, and physical safeguards described in Schedule C throughout the term.',
-  }),
-  section('s-14-6', '14.6', 'Breach Notification.', {
-    clauseId: 'c-14-6',
-    quote:
-      'Processor shall notify Customer of a confirmed Security Incident affecting Customer Data without undue delay, and in no event later than seventy-two (72) hours after confirmation.',
-  }),
-  section('s-14-8', '14.8', 'Data Use.', {
-    clauseId: 'c-14-8',
-    quote:
-      'Processor may use Transaction Data solely in aggregated, de-identified form to improve its fraud models and shall not sell or otherwise disclose Customer Data to any third party.',
-  }),
-];
-const SIG_NOTE =
-  '[Signature pages follow — execution copies release through the firm’s signature workflow once the § 8 and § 9 positions are resolved.]';
-
-// ============= SHARED CHIPS =============
-
-/** Risk pill: colored dot + band label on the matching tint. */
-function RiskPill({risk}: {risk: RiskLevel}) {
+function Mark() {
   return (
-    <span
-      style={{
-        ...styles.riskPill,
-        backgroundColor: RISK_CHIP_TINT[risk],
-        color: RISK_INK[risk],
-      }}>
-      <span
-        style={{...styles.riskDot, backgroundColor: RISK_INK[risk]}}
-        aria-hidden
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="9" fill="var(--color-accent)" />
+      <path
+        d="M20.6 10.4A7.3 7.3 0 1 0 20.6 19.6"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2.6"
+        strokeLinecap="round"
       />
-      {RISK_LABEL[risk]}
-    </span>
+      <circle cx="15.2" cy="15" r="2" fill="var(--color-on-accent)" />
+    </svg>
   );
 }
 
-/** Market-standard comparison chip: benchmark icon + phrase. */
-function MarketChip({market}: {market: Clause['market']}) {
-  const meta = MARKET_TONE_META[market.tone];
-  return (
-    <span
-      style={{
-        ...styles.marketChip,
-        backgroundColor: RISK_CHIP_TINT[meta.risk],
-        color: RISK_INK[meta.risk],
-      }}>
-      <span style={styles.marketChipIcon} aria-hidden>
-        <Icon icon={meta.icon} size="xsm" color="inherit" />
-      </span>
-      {market.label}
-    </span>
-  );
+interface MatrixCellProps {
+  contract: Contract;
+  term: Term;
+  decision: Decision | undefined;
+  isSelected: boolean;
+  isFaded: boolean;
+  isPhone?: boolean;
+  onSelect: () => void;
+  onMove?: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
-/**
- * Verification provenance: human verification is an explicit action with
- * an actor and a date; AI output never self-verifies. Unverified stays
- * amber until a lawyer checks the extraction against the paper.
- */
-function VerificationChip({
-  verification,
-}: {
-  verification: Clause['verification'];
-}) {
-  const isVerified = verification.state === 'verified';
-  return (
-    <span
-      style={{
-        ...styles.verificationRow,
-        color: isVerified ? RISK_INK.standard : RISK_INK.moderate,
-      }}>
-      <Icon
-        icon={isVerified ? CircleCheckIcon : CircleAlertIcon}
-        size="xsm"
-        color="inherit"
-      />
-      {isVerified
-        ? `Verified · ${verification.by} · ${verification.on}`
-        : 'Not yet verified against source'}
-    </span>
-  );
-}
-
-/** The suite-wide AI disclosure line: sparkle mark + fixed wording. */
-function DisclosureLine({note}: {note?: string}) {
-  return (
-    <div style={styles.disclosureRow}>
-      <span style={styles.aiMark} aria-hidden>
-        <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-      </span>
-      <Text type="supporting" size="xsm" color="secondary">
-        {DISCLOSURE}
-        {note != null ? ` · ${note}` : ''}
-      </Text>
-    </div>
-  );
-}
-
-// ============= REDLINE BLOCK =============
-
-/**
- * Suggested redline as tracked-change serif text: struck counterparty
- * language followed by the inserted playbook position, on a light-locked
- * paper chip, with the plain-language effect and playbook reference below.
- */
-function RedlineBlock({redline}: {redline: Redline}) {
-  return (
-    <VStack gap={2}>
-      <div style={styles.redlineChip}>
-        <del style={styles.redlineStrike}>{redline.strike}</del>
-        <ins style={styles.redlineInsert}>{redline.insert}</ins>
-      </div>
-      <HStack gap={2} vAlign="start" wrap="wrap">
-        <StackItem size="fill" style={{minWidth: 160}}>
-          <Text type="supporting" size="xsm" color="secondary">
-            {redline.note}
-          </Text>
-        </StackItem>
-        <span style={{flexShrink: 0}}>
-          <Token
-            label={redline.playbookRef}
-            size="sm"
-            color="purple"
-            description="Firm playbook position implemented by this redline"
-          />
-        </span>
-      </HStack>
-    </VStack>
-  );
-}
-
-// ============= RAIL: CLAUSE ENTRIES =============
-
-interface ClauseEntryProps {
-  clause: Clause;
-  isActive: boolean;
-  onActivate: (id: string) => void;
-  entryRef: (node: HTMLDivElement | null) => void;
-}
-
-/**
- * Flagged clause (high/moderate) analysis Card: risk pill + title + clause
- * pin, AI rationale with an honest confidence band, market comparison,
- * verification provenance, disclosure line, and — where Casewright drafted
- * one — the suggested-redline affordance with the tracked-change body.
- */
-function FlaggedClauseCard({
-  clause,
-  isActive,
-  isRedlineOpen,
-  onActivate,
-  onToggleRedline,
-  entryRef,
-}: ClauseEntryProps & {
-  isRedlineOpen: boolean;
-  onToggleRedline: (id: string) => void;
-}) {
-  return (
-    <div ref={entryRef}>
-      <Card
-        padding={3}
-        style={{
-          boxShadow: isActive
-            ? 'inset 0 0 0 1px var(--color-accent), 0 0 0 1px var(--color-accent)'
-            : undefined,
-        }}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <RiskPill risk={clause.risk} />
-            <StackItem size="fill" style={{minWidth: 0}}>
-              <Heading level={3}>{clause.title}</Heading>
-            </StackItem>
-            <span style={{flexShrink: 0}}>
-              <Token
-                label={`${clause.section} · p. ${clause.page}`}
-                size="sm"
-                color="gray"
-                onClick={() => onActivate(clause.id)}
-                description={`Scroll the contract to ${clause.section}`}
-              />
-            </span>
-          </HStack>
-          <Text type="supporting" size="sm" color="secondary">
-            {clause.rationale}
-          </Text>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <MarketChip market={clause.market} />
-            <Text type="supporting" size="xsm" color="secondary">
-              {clause.confidence}
-            </Text>
-          </HStack>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <VerificationChip verification={clause.verification} />
-            <span style={{flexShrink: 0}}>
-              <Token
-                label={
-                  clause.needsAttention
-                    ? 'Needs attention'
-                    : 'Acceptable · playbook fallback'
-                }
-                size="sm"
-                color={clause.needsAttention ? 'red' : 'gray'}
-                description={
-                  clause.needsAttention
-                    ? 'Carries a suggested redline for the v3 markup'
-                    : 'Within the MV-PAY fallback position — no redline required'
-                }
-              />
-            </span>
-          </HStack>
-          {clause.redline != null ? (
-            <VStack gap={2}>
-              <Button
-                label={
-                  isRedlineOpen ? 'Hide suggested redline' : 'Suggested redline'
-                }
-                variant="secondary"
-                size="sm"
-                icon={<Icon icon={PenLineIcon} size="sm" color="inherit" />}
-                endContent={
-                  <Icon
-                    icon={isRedlineOpen ? ChevronUpIcon : ChevronDownIcon}
-                    size="sm"
-                    color="inherit"
-                  />
-                }
-                onClick={() => onToggleRedline(clause.id)}
-              />
-              {isRedlineOpen ? <RedlineBlock redline={clause.redline} /> : null}
-            </VStack>
-          ) : null}
-          <Divider />
-          <DisclosureLine />
-        </VStack>
-      </Card>
-    </div>
-  );
-}
-
-/**
- * Standard (green) clause: a compact row — extraction + market chip only.
- * Cards stay reserved for the flagged analysis widgets (Container policy).
- */
-function StandardClauseRow({
-  clause,
-  isActive,
-  onActivate,
-  entryRef,
-}: ClauseEntryProps) {
-  return (
-    <div ref={entryRef}>
-      <button
-        type="button"
-        style={{
-          ...styles.standardRow,
-          boxShadow: isActive
-            ? 'inset 0 0 0 1px var(--color-accent)'
-            : undefined,
-        }}
-        aria-label={`${clause.section} ${clause.title} — standard; scroll the contract to it`}
-        onClick={() => onActivate(clause.id)}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <RiskPill risk={clause.risk} />
-            <StackItem size="fill" style={{minWidth: 0}}>
-              <Text size="sm" maxLines={1}>
-                {clause.title}
-              </Text>
-            </StackItem>
-            <Text type="supporting" size="xsm" color="secondary">
-              {clause.section}
-            </Text>
-          </HStack>
-          {/* Hug content — a bare VStack child would stretch the chip into
-              a full-width band, unlike the hugging chips in flagged Cards. */}
-          <span style={{alignSelf: 'flex-start', maxWidth: '100%'}}>
-            <MarketChip market={clause.market} />
-          </span>
-        </VStack>
-      </button>
-    </div>
-  );
-}
-
-// ============= PAPER: HIGHLIGHT SPAN + SECTION =============
-
-/**
- * One clause-anchored highlight in the static preview: the operative
- * sentence washed by risk band, rendered as a real <button> so the anchor
- * is keyboard-reachable. Clicking selects the matching rail entry.
- */
-function ClauseHighlight({
-  clause,
-  text,
-  isActive,
-  hasTouchTarget,
-  onActivate,
-  registerRef,
-}: {
-  clause: Clause;
-  text: string;
-  isActive: boolean;
-  hasTouchTarget: boolean;
-  onActivate: (id: string) => void;
-  registerRef: (id: string, node: HTMLElement | null) => void;
-}) {
+function MatrixCell({
+  contract,
+  term,
+  decision,
+  isSelected,
+  isFaded,
+  isPhone = false,
+  onSelect,
+  onMove,
+}: MatrixCellProps) {
+  const cell = contract.cells[term.id];
+  const look = lookOf(cell, decision);
+  const hasDoubt = isUnsure(cell, decision);
+  const isDone = decision === 'fixed' || decision === 'accepted' || decision === 'confirmed';
   return (
     <button
       type="button"
-      ref={node => registerRef(clause.id, node)}
-      aria-label={`${clause.section} ${clause.title} — ${RISK_LABEL[clause.risk]}; open its analysis`}
-      onClick={() => onActivate(clause.id)}
-      style={{
-        ...styles.inlineButton,
-        ...(hasTouchTarget ? styles.inlineButtonTouch : null),
-        backgroundColor: isActive
-          ? RISK_WASH_ACTIVE[clause.risk]
-          : RISK_WASH[clause.risk],
-        borderBottom: `2px solid ${RISK_INK[clause.risk]}`,
-        outline: isActive ? `2px solid ${RISK_INK[clause.risk]}` : 'none',
-        outlineOffset: 1,
-      }}>
-      {text}
+      id={`cell-${keyOf(contract.id, term.id)}`}
+      aria-pressed={isSelected}
+      aria-label={`${contract.vendor}, ${term.name}: ${look === 'fixed' ? term.ours : cell.value}, ${LOOK_WORD[look]}${hasDoubt ? ', needs a check' : ''}`}
+      onClick={onSelect}
+      onKeyDown={onMove}
+      {...stylex.props(
+        s.cell,
+        look === 'major' && s.cellMajor,
+        look === 'minor' && s.cellMinor,
+        look === 'fixed' && s.cellFixed,
+        look === 'accepted' && s.cellAccepted,
+        isPhone && s.cellPhone,
+        isFaded && s.cellFaded,
+        isSelected && s.cellOn,
+      )}>
+      <span>{look === 'fixed' ? term.ours : cell.value}</span>
+      {hasDoubt && (
+        <span aria-hidden="true" {...stylex.props(s.unsure, cell.risk === 'ok' && s.unsureInk)}>
+          ?
+        </span>
+      )}
+      {isDone && <Icon icon={CheckIcon} size="sm" />}
     </button>
   );
 }
 
-/** One contract section paragraph: number + lead-in + prose run. */
-function SectionView({
-  block,
-  activeId,
-  hasTouchTargets,
-  onActivate,
-  registerRef,
-}: {
-  block: SectionBlock;
-  activeId: string | null;
-  hasTouchTargets: boolean;
-  onActivate: (id: string) => void;
-  registerRef: (id: string, node: HTMLElement | null) => void;
-}) {
-  const clause = block.clauseId != null ? CLAUSE_BY_ID[block.clauseId] : null;
+function Redline({term, cell}: {term: Term; cell: Cell}) {
   return (
-    <p
-      style={{
-        ...styles.sectionPara,
-        ...(hasTouchTargets ? styles.sectionParaTouch : null),
-      }}>
-      <span style={styles.sectionLead}>
-        {block.num} {block.lead}
-      </span>{' '}
-      {block.before != null ? <span>{block.before}</span> : null}
-      {clause != null && block.quote != null ? (
-        <ClauseHighlight
-          clause={clause}
-          text={block.quote}
-          isActive={activeId === clause.id}
-          hasTouchTarget={hasTouchTargets}
-          onActivate={onActivate}
-          registerRef={registerRef}
-        />
-      ) : null}
-      {block.after != null ? <span>{block.after}</span> : null}
-    </p>
+    <>
+      {term.sentence[0]}
+      <del {...stylex.props(s.del)}>{cell.phrase}</del>{' '}
+      <ins {...stylex.props(s.ins)}>{term.oursPhrase}</ins>
+      {term.sentence[1]}
+    </>
   );
 }
 
-// ============= RAIL: GROUPED CLAUSE LIST =============
-
-interface RailListProps {
-  activeId: string | null;
-  openRedlines: ReadonlySet<string>;
-  onActivate: (id: string) => void;
-  onToggleRedline: (id: string) => void;
-  registerEntry: (id: string, node: HTMLDivElement | null) => void;
+interface TermPanelProps {
+  contract: Contract;
+  term: Term;
+  decision: Decision | undefined;
+  onDecide: (decision: Decision | null) => void;
+  onClose?: () => void;
 }
 
-/** The grouped clause list: group header rows + cards/rows in doc order. */
-function ClauseGroupList({
-  activeId,
-  openRedlines,
-  onActivate,
-  onToggleRedline,
-  registerEntry,
-}: RailListProps) {
+function TermPanel({contract, term, decision, onDecide, onClose}: TermPanelProps) {
+  const cell = contract.cells[term.id];
+  const look = lookOf(cell, decision);
+  const off = isOff(cell, decision);
+  const doubt = isUnsure(cell, decision);
   return (
-    <VStack gap={3}>
-      {GROUPS.map(group => {
-        const clauses = CLAUSES.filter(clause => clause.group === group.id);
-        const flaggedCount = clauses.filter(
-          clause => clause.risk !== 'standard',
-        ).length;
-        return (
-          <VStack key={group.id} gap={2}>
-            <div style={styles.groupHeader}>
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill" style={{minWidth: 0}}>
-                  <Text
-                    type="supporting"
-                    size="xsm"
-                    color="secondary"
-                    style={{
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.06em',
-                    }}>
-                    {group.label}
-                  </Text>
-                </StackItem>
-                <Text
-                  type="supporting"
-                  size="xsm"
-                  color="secondary"
-                  hasTabularNumbers>
-                  {clauses.length} {clauses.length === 1 ? 'clause' : 'clauses'}
-                  {flaggedCount > 0 ? ` · ${flaggedCount} flagged` : ''}
-                </Text>
-              </HStack>
-            </div>
-            {clauses.map(clause =>
-              clause.risk === 'standard' ? (
-                <StandardClauseRow
-                  key={clause.id}
-                  clause={clause}
-                  isActive={activeId === clause.id}
-                  onActivate={onActivate}
-                  entryRef={node => registerEntry(clause.id, node)}
-                />
-              ) : (
-                <FlaggedClauseCard
-                  key={clause.id}
-                  clause={clause}
-                  isActive={activeId === clause.id}
-                  isRedlineOpen={openRedlines.has(clause.id)}
-                  onActivate={onActivate}
-                  onToggleRedline={onToggleRedline}
-                  entryRef={node => registerEntry(clause.id, node)}
-                />
-              ),
-            )}
-          </VStack>
-        );
-      })}
-    </VStack>
+    <div {...stylex.props(s.panel)}>
+      <div {...stylex.props(s.panelTop)}>
+        <div {...stylex.props(s.grow)}>
+          <h2 {...stylex.props(s.panelTitle)}>{term.name}</h2>
+          <span {...stylex.props(s.sub)}>
+            {contract.vendor}, {contract.yearly} a year
+          </span>
+        </div>
+        {onClose && (
+          <IconButton
+            label="Close"
+            variant="ghost"
+            icon={<Icon icon={XIcon} size="sm" />}
+            onClick={onClose}
+          />
+        )}
+      </div>
+      <div {...stylex.props(s.versus)}>
+        <div
+          {...stylex.props(
+            s.side,
+            s.sideStart,
+            cell.risk === 'major' && s.cellMajor,
+            cell.risk === 'minor' && s.cellMinor,
+          )}>
+          <span {...stylex.props(s.sideLabel)}>They wrote</span>
+          <span {...stylex.props(s.sideValue)}>{cell.value}</span>
+        </div>
+        <div {...stylex.props(s.side, s.sideEnd, look === 'fixed' && s.cellFixed)}>
+          <span {...stylex.props(s.sideLabel)}>We ask for</span>
+          <span {...stylex.props(s.sideValue)}>{term.ours}</span>
+        </div>
+      </div>
+      {cell.unsure && <p {...stylex.props(s.why)}>{cell.unsure}</p>}
+      <p {...stylex.props(s.why)}>
+        {cell.why ?? 'This matches the playbook, so there is nothing to change.'}
+      </p>
+      <section aria-label="Clause" {...stylex.props(s.clause)}>
+        <h3 {...stylex.props(s.clauseHead)}>
+          {term.heading}
+          <span {...stylex.props(s.clauseWhere)}>
+            {cell.section}, page {cell.page}
+          </span>
+        </h3>
+        <p {...stylex.props(s.clauseText)}>
+          {term.sentence[0]}
+          <mark {...stylex.props(s.marked)}>{cell.phrase}</mark>
+          {term.sentence[1]}
+        </p>
+      </section>
+      {cell.risk !== 'ok' && (
+        <section aria-label="Our wording" {...stylex.props(s.clause)}>
+          <h3 {...stylex.props(s.clauseHead)}>Our wording</h3>
+          <p {...stylex.props(s.clauseText)}>
+            <Redline term={term} cell={cell} />
+          </p>
+        </section>
+      )}
+      <div {...stylex.props(s.actionsGap)} />
+      {(off || doubt || decision !== undefined) && (
+        <div {...stylex.props(s.actions)}>
+          {decision === undefined && off && (
+            <>
+              <Button label="Use our wording" variant="primary" onClick={() => onDecide('fixed')} />
+              <Button label="Accept as written" onClick={() => onDecide('accepted')} />
+            </>
+          )}
+          {decision === undefined && !off && doubt && (
+            <Button
+              label={`Confirm ${cell.value}`}
+              variant="primary"
+              onClick={() => onDecide('confirmed')}
+            />
+          )}
+          {decision !== undefined && (
+            <>
+              <span role="status" {...stylex.props(s.done, s.grow)}>
+                <Icon icon={CheckIcon} size="sm" />
+                {decision === 'fixed'
+                  ? 'Added to redlines'
+                  : decision === 'accepted'
+                    ? 'Accepted as written'
+                    : 'You confirmed this'}
+              </span>
+              <Button label="Undo" size="sm" variant="ghost" onClick={() => onDecide(null)} />
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function LegalDocReviewAnalysisTemplate() {
-  const isRailStacked = useMediaQuery('(max-width: 1120px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
+export default function LegalDocReviewAnalysis() {
+  const isWide = useMediaQuery('(min-width: 1200px)', true);
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const [decisions, setDecisions] = useState<Decisions>({
+    'corvid.breach': 'fixed',
+    'northgate.law': 'accepted',
+  });
+  const [selected, setSelected] = useState<{contract: string; term: TermId}>({
+    contract: 'larchpay',
+    term: 'cap',
+  });
+  const [isTermOpen, setIsTermOpen] = useState(false);
+  const [filter, setFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<TermId | null>(null);
+  const [openRow, setOpenRow] = useState<string | null>('larchpay');
+  const [isListOpen, setIsListOpen] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
+  const linkRef = useRef<HTMLAnchorElement>(null);
 
-  /** Selected clause — the cross-highlight between paper and rail. */
-  const [activeId, setActiveId] = useState<string | null>(null);
-  /** Expanded suggested redlines; § 8.4 starts open per the surface spec. */
-  const [openRedlines, setOpenRedlines] = useState<ReadonlySet<string>>(
-    () => new Set(['c-8-4']),
+  const matches = (contract: Contract, term: TermId) => {
+    const cell = contract.cells[term];
+    const decision = decisions[keyOf(contract.id, term)];
+    if (filter === 'off') return isOff(cell, decision);
+    if (filter === 'check') return isUnsure(cell, decision);
+    return true;
+  };
+
+  const all = CONTRACTS.flatMap(contract =>
+    TERMS.map(term => ({contract, term, decision: decisions[keyOf(contract.id, term.id)]})),
   );
+  const offCount = all.filter(item =>
+    isOff(item.contract.cells[item.term.id], item.decision),
+  ).length;
+  const checkCount = all.filter(item =>
+    isUnsure(item.contract.cells[item.term.id], item.decision),
+  ).length;
+  const redlines = all.filter(item => item.decision === 'fixed');
 
-  const paperSpanRefs = useRef<Record<string, HTMLElement | null>>({});
-  const railEntryRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const rows = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    const list = CONTRACTS.filter(contract =>
+      `${contract.vendor} ${contract.kind}`.toLowerCase().includes(text),
+    );
+    if (sort === null) return list;
+    // Sorting reads the original risk so rows stay put while you work.
+    return [...list].sort((a, b) => WEIGHT[b.cells[sort].risk] - WEIGHT[a.cells[sort].risk]);
+  }, [query, sort]);
+  const visible = rows.filter(contract => TERMS.some(term => matches(contract, term.id)));
 
-  const registerPaperSpan = (id: string, node: HTMLElement | null) => {
-    paperSpanRefs.current[id] = node;
-  };
-  const registerRailEntry = (id: string, node: HTMLDivElement | null) => {
-    railEntryRefs.current[id] = node;
-  };
+  const contract = CONTRACTS.find(item => item.id === selected.contract) as Contract;
+  const term = termOf(selected.term);
 
-  /** Paper highlight click: select and scroll the rail entry into view. */
-  const activateFromPaper = (id: string) => {
-    setActiveId(id);
-    requestAnimationFrame(() => {
-      railEntryRefs.current[id]?.scrollIntoView({
-        block: 'nearest',
-        behavior: 'smooth',
-      });
-    });
-  };
-
-  /** Rail entry / clause pin click: scroll the paper to the highlight. */
-  const activateFromRail = (id: string) => {
-    setActiveId(id);
-    paperSpanRefs.current[id]?.scrollIntoView({
-      block: 'center',
-      behavior: 'smooth',
-    });
+  const select = (contractId: string, termId: TermId) => {
+    setSelected({contract: contractId, term: termId});
+    if (!isWide) setIsTermOpen(true);
   };
 
-  const toggleRedline = (id: string) => {
-    setOpenRedlines(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
+  const move = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step = {ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1]}[
+      event.key
+    ];
+    if (!step) return;
+    event.preventDefault();
+    const row = visible.findIndex(item => item.id === selected.contract) + step[0];
+    const column = TERMS.findIndex(item => item.id === selected.term) + step[1];
+    const nextRow = visible[row];
+    const nextTerm = TERMS[column];
+    if (!nextRow || !nextTerm) return;
+    setSelected({contract: nextRow.id, term: nextTerm.id});
+    document.getElementById(`cell-${keyOf(nextRow.id, nextTerm.id)}`)?.focus();
+  };
+
+  const decide = (decision: Decision | null) =>
+    setDecisions(map => {
+      const next = {...map};
+      const key = keyOf(selected.contract, selected.term);
+      if (decision === null) delete next[key];
+      else next[key] = decision;
       return next;
     });
-    setActiveId(id);
+
+  const exportCsv = () => {
+    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const lines = [
+      ['Contract', ...TERMS.map(item => item.name)].map(quote).join(','),
+      ...CONTRACTS.map(item =>
+        [
+          item.vendor,
+          ...TERMS.map(t =>
+            decisions[keyOf(item.id, t.id)] === 'fixed' ? t.ours : item.cells[t.id].value,
+          ),
+        ]
+          .map(quote)
+          .join(','),
+      ),
+    ];
+    const link = linkRef.current;
+    if (!link) return;
+    link.href = `data:text/csv;charset=utf-8,${encodeURIComponent(lines.join('\n'))}`;
+    link.click();
   };
 
-  // ---- header: title + draft badge + risk chip + meter + deal team ----
-  const riskScoreChip = (
-    <Tooltip
-      content={`${RISK_COUNTS.high} high · ${RISK_COUNTS.moderate} moderate · ${RISK_COUNTS.standard} standard — band, not a score; ${OVERALL_RISK_NOTE}`}>
-      <div style={styles.riskScoreChip} role="status">
-        <Icon icon={GaugeIcon} size="sm" color="secondary" />
-        <Text size="sm" weight="bold">
-          Overall risk:{' '}
-          <span style={{color: RISK_INK.high}}>{OVERALL_RISK_BAND}</span>
-        </Text>
-        {!isPhone && (
-          <Text type="supporting" size="xsm" color="secondary">
-            {OVERALL_RISK_NOTE}
-          </Text>
-        )}
-      </div>
-    </Tooltip>
-  );
+  const copyRedlines = () => {
+    const text = redlines
+      .map(({contract: c, term: t}) => {
+        const cell = c.cells[t.id];
+        return `${c.vendor}, ${cell.section}\nDelete: ${cell.phrase}\nInsert: ${t.oursPhrase}`;
+      })
+      .join('\n\n');
+    void navigator.clipboard?.writeText(text);
+    setIsCopied(true);
+  };
 
-  const headerMeter = (
-    <Text
-      type="supporting"
-      size="sm"
-      color="secondary"
-      hasTabularNumbers
-      style={styles.headerMeter}>
-      {TOTAL_CLAUSES} clauses analyzed · {NEED_ATTENTION} need attention
-    </Text>
-  );
-
-  const dealTeamStack = (
-    <Tooltip
-      content={DEAL_TEAM.map(person => `${person.name} — ${person.role}`).join(
-        ' · ',
-      )}>
-      <AvatarGroup size="sm" aria-label="Deal team">
-        {DEAL_TEAM.map(person => (
-          <Avatar key={person.name} name={person.name} />
-        ))}
-      </AvatarGroup>
-    </Tooltip>
-  );
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Icon icon={ScaleIcon} size="md" color="secondary" />
-            <Heading level={1}>{DOC_TITLE}</Heading>
-            <Tooltip content="Received from Larchpay counsel Jul 14, 2026 — v2→v3 turn">
-              <Badge label={DOC_BADGE} variant="neutral" />
-            </Tooltip>
-            {!isPhone && (
-              <Text type="supporting" color="secondary">
-                {MATTER_NOTE}
-              </Text>
-            )}
-          </HStack>
-        </StackItem>
-        {riskScoreChip}
-        {headerMeter}
-        {!isPhone && dealTeamStack}
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ---- privilege banner: pinned above the scrolling backdrop ----
-  const privilegeBanner = (
-    <div style={styles.privilegeBanner} role="note">
-      <span style={styles.privilegeLead}>
-        <Icon icon={LockIcon} size="xsm" color="inherit" />
-        {PRIVILEGE_TEXT}
-      </span>
-      {!isPhone && (
-        <StackItem size="fill" style={{minWidth: 0, textAlign: 'end'}}>
-          <span>{PRIVILEGE_META}</span>
-        </StackItem>
-      )}
-    </div>
-  );
-
-  // ---- paper canvas (static contract preview — see @position note) ----
-  const paper = (
-    <div
-      style={{
-        ...styles.backdrop,
-        ...(isRailStacked ? styles.backdropStacked : null),
-      }}>
-      <div style={styles.paperColumn}>
-        <div style={styles.paper}>
-          <h2 style={styles.docTitle}>PAYMENT PROCESSING AGREEMENT</h2>
-          <div style={styles.docStamp}>{DOC_STAMP}</div>
-          <hr style={styles.docRule} />
-          <p style={styles.preamble}>{PREAMBLE}</p>
-          {DOC_BLOCKS.map(block =>
-            block.kind === 'article' ? (
-              <h3 key={block.id} style={styles.articleHeading}>
-                {block.text}
-              </h3>
-            ) : (
-              <SectionView
-                key={block.id}
-                block={block}
-                activeId={activeId}
-                hasTouchTargets={isPhone}
-                onActivate={activateFromPaper}
-                registerRef={registerPaperSpan}
-              />
-            ),
-          )}
-          <p style={styles.sigNote}>{SIG_NOTE}</p>
-        </div>
-      </div>
-    </div>
-  );
-
-  // ---- analysis rail: pinned summary + scrolling grouped list ----
-  const railHeader = (
-    <div style={styles.railHeader}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Clause analysis</Heading>
-          </StackItem>
-          <Text
-            type="supporting"
-            size="xsm"
-            color="secondary"
-            hasTabularNumbers
-            style={{whiteSpace: 'nowrap', flexShrink: 0}}>
-            {TOTAL_CLAUSES} clauses · {NEED_ATTENTION} need attention
-          </Text>
-        </HStack>
-        <HStack gap={1} vAlign="center" wrap="wrap">
-          {(['high', 'moderate', 'standard'] as const).map(risk => (
-            <span
-              key={risk}
-              style={{
-                ...styles.riskPill,
-                backgroundColor: RISK_CHIP_TINT[risk],
-                color: RISK_INK[risk],
-              }}>
-              <span
-                style={{...styles.riskDot, backgroundColor: RISK_INK[risk]}}
-                aria-hidden
-              />
-              {RISK_COUNTS[risk]} {RISK_LABEL[risk].toLowerCase()}
-            </span>
-          ))}
-        </HStack>
-        <DisclosureLine note="extraction run cw-4187" />
-      </VStack>
-    </div>
-  );
-
-  const rail = (
-    <div style={isRailStacked ? undefined : styles.railFrame}>
-      {railHeader}
-      <div style={isRailStacked ? styles.railStacked : styles.railScroll}>
-        <ClauseGroupList
-          activeId={activeId}
-          openRedlines={openRedlines}
-          onActivate={activateFromRail}
-          onToggleRedline={toggleRedline}
-          registerEntry={registerRailEntry}
-        />
-      </div>
-    </div>
-  );
-
-  // ---- AI disclosure footer: run provenance + sources ----
-  const footer = (
-    <LayoutFooter hasDivider>
-      <div style={styles.footerRow}>
-        <span style={styles.aiMark} aria-hidden>
-          <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-        </span>
-        <Text type="supporting" size="xsm" color="secondary">
-          {DISCLOSURE} — {RUN_NOTE}
-        </Text>
-        <div style={styles.footerSource}>
-          <Text type="supporting" size="xsm" color="secondary">
-            {FOOTER_SOURCES}
-          </Text>
-        </div>
-      </div>
-    </LayoutFooter>
+  const panel = (
+    <TermPanel
+      contract={contract}
+      term={term}
+      decision={decisions[keyOf(contract.id, term.id)]}
+      onDecide={decide}
+      onClose={isWide ? undefined : () => setIsTermOpen(false)}
+    />
   );
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
-        header={header}
-        footer={footer}
-        end={
-          !isRailStacked ? (
-            <LayoutPanel width={400} padding={0} label="Clause analysis">
-              {rail}
-            </LayoutPanel>
-          ) : undefined
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  Atlas vendor contracts
+                </Heading>
+                <span {...stylex.props(s.sub)}>Kestrel Labs, signing July 20</span>
+              </div>
+              <a ref={linkRef} href="#export" download="atlas-vendor-contracts.csv" hidden>
+                Export
+              </a>
+              {isPhone ? (
+                <IconButton
+                  label="Export table"
+                  variant="ghost"
+                  icon={<Icon icon={DownloadIcon} size="sm" />}
+                  onClick={exportCsv}
+                />
+              ) : (
+                <Button
+                  label="Export table"
+                  icon={<Icon icon={DownloadIcon} size="sm" />}
+                  onClick={exportCsv}
+                />
+              )}
+              <Button
+                label={redlines.length === 1 ? '1 redline' : `${redlines.length} redlines`}
+                variant="primary"
+                isDisabled={redlines.length === 0}
+                onClick={() => {
+                  setIsCopied(false);
+                  setIsListOpen(true);
+                }}
+              />
+            </div>
+          </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0}>
-            {/* When the rail stacks below the paper the column flows at
-                natural height and LayoutContent scrolls the whole page;
-                the height-locked fill frame would otherwise crush the
-                paper to make room for the clause list. */}
-            <div style={isRailStacked ? undefined : styles.contentColumn}>
-              {privilegeBanner}
-              {paper}
-              {isRailStacked ? (
-                <>
-                  <Divider />
-                  {rail}
-                </>
-              ) : null}
+          <LayoutContent padding={0} role="main" label="Contracts" isScrollable={false}>
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.toolbar)}>
+                <SegmentedControl label="Show" value={filter} onChange={setFilter}>
+                  <SegmentedControlItem value="all" label="All terms" />
+                  <SegmentedControlItem value="off" label={`Off playbook ${offCount}`} />
+                  <SegmentedControlItem value="check" label={`To check ${checkCount}`} />
+                </SegmentedControl>
+                <div {...stylex.props(s.search)}>
+                  <TextInput
+                    label="Find a contract"
+                    isLabelHidden
+                    width="100%"
+                    placeholder="Find a contract"
+                    startIcon={SearchIcon}
+                    value={query}
+                    onChange={setQuery}
+                    hasClear
+                  />
+                </div>
+              </div>
+              {visible.length === 0 && (
+                <EmptyState
+                  title={
+                    query.trim() !== ''
+                      ? 'No contract matches'
+                      : filter === 'off'
+                        ? 'Every term is settled'
+                        : 'Nothing left to check'
+                  }
+                  description={
+                    query.trim() !== ''
+                      ? 'Try a vendor name.'
+                      : 'Show all terms to look back over the set.'
+                  }
+                  actions={
+                    <Button
+                      label="Show everything"
+                      onClick={() => {
+                        setQuery('');
+                        setFilter('all');
+                      }}
+                    />
+                  }
+                />
+              )}
+              {visible.length > 0 && !isPhone && (
+                <div {...stylex.props(s.scroller)}>
+                  <table {...stylex.props(s.table)}>
+                    <caption
+                      style={{
+                        position: 'absolute',
+                        width: 1,
+                        height: 1,
+                        overflow: 'hidden',
+                        clipPath: 'inset(50%)',
+                      }}>
+                      Contract terms compared with the playbook
+                    </caption>
+                    <thead>
+                      <tr>
+                        <td {...stylex.props(s.corner)} />
+                        {TERMS.map(item => (
+                          <th
+                            key={item.id}
+                            scope="col"
+                            aria-sort={sort === item.id ? 'descending' : undefined}
+                            {...stylex.props(s.th)}>
+                            <button
+                              type="button"
+                              aria-label={`${item.name}, we ask for ${item.ours}. Sort by risk`}
+                              onClick={() => setSort(sort === item.id ? null : item.id)}
+                              {...stylex.props(s.thButton)}>
+                              <span {...stylex.props(s.thName)}>
+                                {item.name}
+                                {sort === item.id && <Icon icon={ArrowDownIcon} size="xsm" />}
+                              </span>
+                              <span {...stylex.props(s.thOurs)}>{item.ours}</span>
+                              <TermStrip term={item.id} decisions={decisions} />
+                            </button>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visible.map(item => (
+                        <tr key={item.id}>
+                          <th scope="row" {...stylex.props(s.rowHead)}>
+                            <span {...stylex.props(s.vendor)}>{item.vendor}</span>
+                            <span {...stylex.props(s.sub)}>{item.kind}</span>
+                          </th>
+                          {TERMS.map(t => (
+                            <td key={t.id} {...stylex.props(s.td)}>
+                              <MatrixCell
+                                contract={item}
+                                term={t}
+                                decision={decisions[keyOf(item.id, t.id)]}
+                                isSelected={
+                                  isWide && selected.contract === item.id && selected.term === t.id
+                                }
+                                isFaded={!matches(item, t.id)}
+                                onSelect={() => select(item.id, t.id)}
+                                onMove={move}
+                              />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {visible.length > 0 && isPhone && (
+                <ul {...stylex.props(s.plain, s.scroller)}>
+                  {visible.map(item => {
+                    const isOpen = openRow === item.id;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() => setOpenRow(isOpen ? null : item.id)}
+                          {...stylex.props(s.contractRow)}>
+                          <span style={{minWidth: 0}}>
+                            <span {...stylex.props(s.vendor)}>{item.vendor}</span>
+                            <span {...stylex.props(s.sub)}>{item.kind}</span>
+                          </span>
+                          <span aria-hidden="true" {...stylex.props(s.heat)}>
+                            {TERMS.map(t => {
+                              const look = lookOf(
+                                item.cells[t.id],
+                                decisions[keyOf(item.id, t.id)],
+                              );
+                              return (
+                                <span
+                                  key={t.id}
+                                  {...stylex.props(
+                                    s.heatSquare,
+                                    look === 'major' && s.tickMajor,
+                                    look === 'minor' && s.tickMinor,
+                                    look === 'fixed' && s.tickFixed,
+                                  )}
+                                />
+                              );
+                            })}
+                          </span>
+                          <span {...stylex.props(s.chevron, isOpen && s.chevronOpen)}>
+                            <Icon icon={ChevronDownIcon} size="sm" />
+                          </span>
+                        </button>
+                        {isOpen && (
+                          <div {...stylex.props(s.termRows)}>
+                            {TERMS.filter(t => matches(item, t.id)).map(t => (
+                              <div key={t.id} {...stylex.props(s.termRow)}>
+                                {t.name}
+                                <MatrixCell
+                                  isPhone
+                                  contract={item}
+                                  term={t}
+                                  decision={decisions[keyOf(item.id, t.id)]}
+                                  isSelected={false}
+                                  isFaded={false}
+                                  onSelect={() => select(item.id, t.id)}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           </LayoutContent>
         }
+        end={
+          isWide ? (
+            <LayoutPanel
+              hasDivider
+              width={408}
+              padding={0}
+              role="complementary"
+              label="Selected term">
+              {panel}
+            </LayoutPanel>
+          ) : undefined
+        }
       />
+      {!isWide && (
+        <Drawer
+          isOpen={isTermOpen}
+          onOpenChange={setIsTermOpen}
+          side="end"
+          width={440}
+          experimental={{isFullWidthOnMobile: true}}
+          label={`${contract.vendor}, ${term.name}`}
+          padding={0}>
+          {panel}
+        </Drawer>
+      )}
+      <Dialog isOpen={isListOpen} onOpenChange={setIsListOpen} width={600}>
+        <DialogHeader
+          title="Redlines"
+          subtitle="Changes to send back to each vendor"
+          onOpenChange={setIsListOpen}
+        />
+        <div {...stylex.props(s.dialogBody)}>
+          {redlines.map(({contract: c, term: t}) => (
+            <div key={keyOf(c.id, t.id)} {...stylex.props(s.redline)}>
+              <h3 {...stylex.props(s.clauseHead)}>
+                {c.vendor}
+                <span {...stylex.props(s.clauseWhere)}>
+                  {t.name}, {c.cells[t.id].section}
+                </span>
+              </h3>
+              <p {...stylex.props(s.redlineText)}>
+                <Redline term={t} cell={c.cells[t.id]} />
+              </p>
+            </div>
+          ))}
+        </div>
+        <div {...stylex.props(s.dialogFoot)}>
+          <Button
+            label={isCopied ? 'Copied' : 'Copy all'}
+            variant="primary"
+            icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
+            onClick={copyRedlines}
+          />
+        </div>
+      </Dialog>
     </div>
+  );
+}
+
+/** One tick per contract, worst first, so a bad column shows from across the room. */
+function TermStrip({term, decisions}: {term: TermId; decisions: Decisions}) {
+  const order: Look[] = ['major', 'minor', 'fixed', 'accepted', 'ok'];
+  const looks = CONTRACTS.map(contract =>
+    lookOf(contract.cells[term], decisions[keyOf(contract.id, term)]),
+  );
+  looks.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return (
+    <span aria-hidden="true" {...stylex.props(s.strip)}>
+      {looks.map((look, index) => (
+        <span
+          key={index}
+          {...stylex.props(
+            s.stripTick,
+            look === 'major' && s.tickMajor,
+            look === 'minor' && s.tickMinor,
+            look === 'fixed' && s.tickFixed,
+          )}
+        />
+      ))}
+    </span>
   );
 }
