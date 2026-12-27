@@ -4,27 +4,9 @@ const template = {
   type: 'page',
   name: 'Browser Session Replay',
   description:
-    "Timeline playback surface for an agent's remote-browser session: a centered column of Collapsible dock Cards, each with a compact trigger header (chevron, browser icon, bold 'Browser' label, truncated last-action status text, a '7/12' counter Badge, and a trailing state icon — Spinner pending, error StatusDot, success check), and an expanded body with a media-transport Toolbar (skip-back / play / skip-forward IconButtons with disabled end states, a 'Live' ToggleButton) above a 16:9 AspectRatio screenshot frame; the page shows collapsed, live-pending (frame ringed as in-flight), and history-scrub (frame 7 of 12) variants, plus a step list of all 12 frames with per-action StatusDots and one error step. The only template with transport/scrubber controls — choose over timeline for frame-by-frame playback of captured steps, and over ai-chat-tool-stream when the story is what the browser saw, not tool call cards.",
+    "Playback surface for an agent's remote-browser session. A dark media player holds browser chrome, a 16:9 SVG viewport drawn from the current moment (page state, cursor path, target outlines), a time-proportional timeline with hover previews, flags and a moving live edge, and a transport with step, play, speed, and Go live. Beside it, a 12-action step list follows the playhead and opens each action's target, result, and duration, including one failed wait. The only template with transport and scrubber controls. Choose over timeline for frame-by-frame playback, and over ai-chat-tool-stream when the story is what the browser saw, not tool calls.",
   category: 'AI Chat - Browser Session Replay',
-  componentsUsed: [
-    'AspectRatio',
-    'Badge',
-    'Card',
-    'Collapsible',
-    'Divider',
-    'Icon',
-    'IconButton',
-    'Kbd',
-    'Layout',
-    'List',
-    'Spinner',
-    'StatusDot',
-    'Text',
-    'Timestamp',
-    'ToggleButton',
-    'Toolbar',
-    'Tooltip',
-  ],
+  componentsUsed: ['Heading', 'Icon', 'Layout', 'LayoutContent', 'LayoutHeader', 'Switch', 'Tooltip'],
 } satisfies AstryxPageTemplate;
 
 export default template;
