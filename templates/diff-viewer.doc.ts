@@ -4,18 +4,24 @@ const template = {
   type: 'page',
   name: 'Diff Compare Viewer',
   description:
-    'Code-review diff surface for a single changed file: split/unified SegmentedControl toggle, line-number gutters, token-tinted added/removed lines, file header with change-stat Badges and a Viewed collapse Switch, plus one inline comment thread with a reply composer anchored to a line.',
+    'Pull request review across several files: split or unified diff with syntax color, word-level highlights, foldable context and line-number gutters that start a comment, inline threads with replies and one-click suggested changes, a file rail with review progress, per-file Viewed state, and a review form with a verdict.',
   category: 'Tools - Diff Compare Viewer',
   componentsUsed: [
     'Avatar',
-    'Badge',
     'Button',
-    'Code',
+    'CheckboxInput',
+    'Drawer',
     'Icon',
+    'IconButton',
     'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'Popover',
     'SegmentedControl',
-    'Switch',
+    'SegmentedControlItem',
     'TextArea',
+    'Toast',
   ],
 } satisfies AstryxPageTemplate;
 

@@ -4,21 +4,23 @@ const template = {
   type: 'page',
   name: 'Kanban Board',
   description:
-    'Product delivery board with frame-first chrome, fixed-width scrollable columns, ClickableCard task tiles, filter controls, and accessible card movement paths.',
+    'Sprint board with work-in-progress gauges, a live burndown, and columns that drag, fold and change limits. Cards drag to any position, move by keyboard or menu, and show priority, step progress, pull request, age and blockers; an end Drawer edits every property. Phones get one snapping column per screen with a column tab strip.',
   category: 'Tools - Kanban Board',
   componentsUsed: [
     'Avatar',
     'Button',
-    'ClickableCard',
-    'EmptyState',
+    'CheckboxInput',
+    'Drawer',
+    'Icon',
+    'IconButton',
     'Layout',
+    'LayoutContent',
+    'LayoutHeader',
     'MoreMenu',
-    'SegmentedControl',
     'Selector',
-    'StatusDot',
-    'Token',
+    'TextInput',
+    'Toast',
   ],
 } satisfies AstryxPageTemplate;
 
 export default template;
-
