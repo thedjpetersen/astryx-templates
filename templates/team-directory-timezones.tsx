@@ -3,1407 +3,976 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs Atlas-program roster
- *   (12 people across San Francisco, Lisbon, and US-remote), fixed working
- *   hour bands expressed in PT decimal hours, fixed busy blocks for
- *   Wed Jul 15, 2026, and a frozen "now" anchor of 10:30 AM PT. Local times
- *   are derived arithmetically from fixed timezone offsets — no clocks, no
- *   Date.now(), no randomness, no network media.
- * @output Team Directory & Working Hours — a people directory for the Atlas
- *   program at Kestrel Labs: a timezone-overlap strip stacking the SF /
- *   Lisbon / Remote working-hour bands on one shared 24h PT axis with the
- *   highlighted 3-hour golden window (9:00 AM–12:00 PM PT); an out-today
- *   strip (Dana Whitfield, PTO, time-off-ledger citation and coverage chip);
- *   a filter bar (team Selector, office chips, skill chips, search); a
- *   person-card grid (avatar, role, local time with day/night glyph,
- *   working-hours bar on the same 24h axis, status emoji, skill tokens,
- *   compare pin); and a pinned compare tray for two selected people showing
- *   shared hours and the next mutual free slot.
- * @position Page template; emitted by `astryx template team-directory-timezones`
+ * Team directory for people in seven cities, ordered by where the sun is.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (title, fixed now-chip, search) | content (overlap strip,
- *   out-today strip, filter bar, card grid — one scroll column) | footer
- *   compare tray (rendered only while at least one person is pinned).
- * Container policy: app-shell page — the overlap strip, out-today strip, and
- *   compare tray are styled bordered divs (frame rows), not Cards; the
- *   directory tiles are styled bordered divs in a CSS grid (a card GRID is
- *   the directory archetype, but the tiles are hand-rolled so their hour
- *   bars, chips, and pin affordances stay on the shared geometry).
- * Color policy: token-pure chrome; ONE accent (interactive/pinned states).
- *   Literals are limited to (a) the data-viz categorical fallback pairs for
- *   the office bands (the demo does not inject --color-data-categorical-*),
- *   (b) an amber light-dark() pair for the golden-overlap window, and
- *   (c) a red light-dark() pair for the frozen now line.
+ * Frame: Layout with a 60px bar, a scrolling main column (world map, then one
+ * 48px lane per person on a shared 24 hour axis), and a 336px panel that finds
+ * a time for whoever is picked. Lanes run west to east, so working hours form
+ * a staircase and overlap shows up as a vertical band.
+ *
+ * One value drives everything: the minute being looked at. The map's night
+ * shadow, city times, clocks, lanes, and the suggested times all read it.
+ *
+ * Interaction contract:
+ *   time line     drag or arrow keys, on the axis or anywhere on the lanes
+ *   person        click to add to or remove from the meeting
+ *   city          click on the map to show only that city
+ *   suggestions   ranked by who is awake, working, and free; click to look at
+ *                 one, hold it to block that time on everyone's lane
  *
  * Responsive contract:
- * - > 1180px: full frame; the card grid auto-fills 3–4 columns
- *   (minmax(300px, 1fr)).
- * - <= 860px: the overlap strip drops its per-lane local-hours sublabels and
- *   halves the axis tick density (every 6h); the lane label column narrows;
- *   header and filter rows wrap instead of clipping.
- * - <= 640px: the card grid is single column; the compare tray stacks its
- *   two person rows vertically. All rows wrap via flexWrap — nothing clips.
- * - The single content column scrolls; the compare tray sits in the Layout
- *   footer slot (its own layout space, not an overlay), so the last card row
- *   always scrolls fully clear of it without extra clearance.
+ *   >=1080px  main column beside the panel
+ *   <1080px   the panel opens in a bottom sheet from a bar at the bottom
+ *   <720px    a lane moves under its name; city chips on the map show time only
+ *
+ * Fixture policy: it is Wednesday 8 July, 15:00 in Oslo. The sun is computed
+ * from that date. Coastline: Natural Earth 110m (public domain), simplified.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  CalendarClockIcon,
-  Clock3Icon,
-  MapPinIcon,
-  MoonIcon,
-  PinIcon,
-  PinOffIcon,
-  SearchIcon,
-  SunIcon,
-  SunriseIcon,
-  SunsetIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
 import {Avatar} from '@astryxdesign/core/Avatar';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Selector} from '@astryxdesign/core/Selector';
+import {Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Heading} from '@astryxdesign/core/Text';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {CheckIcon, SearchIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= CITIES AND PEOPLE =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  headerBar: {padding: 'var(--spacing-3) var(--spacing-4)'},
-  nowChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '2px 10px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 12,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // No footer clearance needed: the compare tray renders in the Layout
-  // footer SLOT (it takes its own layout space, never overlaying the scroll
-  // column), so the last card row always scrolls fully into view.
-  contentScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  sectionStack: {maxWidth: 1360, marginInline: 'auto', width: '100%'},
-  // Overlap strip -----------------------------------------------------------
-  stripFrame: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-  },
-  laneGrid: {
-    display: 'grid',
-    gridTemplateColumns: '190px 1fr',
-    columnGap: 'var(--spacing-3)',
-    alignItems: 'center',
-  },
-  laneGridCompact: {gridTemplateColumns: '96px 1fr'},
-  laneLabelCell: {minWidth: 0},
-  axisRow: {position: 'relative', height: 16},
-  axisTick: {
-    position: 'absolute',
-    transform: 'translateX(-50%)',
-    fontSize: 10,
-    lineHeight: '16px',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  track: {
-    position: 'relative',
-    height: 16,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-    overflow: 'hidden',
-  },
-  cardTrack: {height: 10},
-  band: {
-    position: 'absolute',
-    insetBlock: 2,
-    borderRadius: 999,
-    opacity: 0.9,
-  },
-  goldenOverlay: {
-    position: 'absolute',
-    insetBlock: 0,
-    backgroundColor: 'light-dark(rgba(235, 110, 0, 0.16), rgba(255, 147, 48, 0.20))',
-    borderInline: '1px dashed light-dark(#B45309, #FBBF24)',
-  },
-  nowLine: {
-    position: 'absolute',
-    insetBlock: 0,
-    width: 2,
-    backgroundColor: 'light-dark(#EF4444, #F87171)',
-  },
-  legendDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  goldenLegendSwatch: {
-    width: 12,
-    height: 12,
-    borderRadius: 3,
-    flexShrink: 0,
-    backgroundColor: 'light-dark(rgba(235, 110, 0, 0.16), rgba(255, 147, 48, 0.20))',
-    border: '1px dashed light-dark(#B45309, #FBBF24)',
-  },
-  nowLegendSwatch: {
-    width: 2,
-    height: 12,
-    flexShrink: 0,
-    backgroundColor: 'light-dark(#EF4444, #F87171)',
-  },
-  // Out-today strip ----------------------------------------------------------
-  outFrame: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  // Filter bar ---------------------------------------------------------------
-  filterBar: {rowGap: 'var(--spacing-2)'},
-  chipButton: {
-    appearance: 'none',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '3px 10px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 12,
-    fontFamily: 'inherit',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  chipButtonActive: {
-    // Selection reads via an inset outline so it never bleeds onto neighbors.
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    borderColor: 'var(--color-accent)',
-    color: 'var(--color-text-primary)',
-    backgroundColor: 'var(--color-background-card)',
-  },
-  chipCount: {color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
-  // Person cards -------------------------------------------------------------
-  grid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  personCard: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    padding: 'var(--spacing-3)',
-    minWidth: 0,
-  },
-  personCardPinned: {
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    borderColor: 'var(--color-accent)',
-  },
-  personCardOut: {opacity: 0.72},
-  statusEmoji: {fontSize: 15, lineHeight: 1, flexShrink: 0},
-  localTime: {
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    color: 'var(--color-text-secondary)',
-    fontSize: 12,
-  },
-  hoursLabel: {
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // Compare tray -------------------------------------------------------------
-  trayBar: {
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-2) var(--spacing-4)',
-  },
-  trayPersonRow: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: '4px 10px 4px 6px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    minWidth: 0,
-  },
-  trayStat: {minWidth: 0},
-  mono: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
+const CITIES = {
+  sf: {name: 'San Francisco', lon: -122.4, lat: 37.8, offset: -420},
+  toronto: {name: 'Toronto', lon: -79.4, lat: 43.7, offset: -240},
+  lisbon: {name: 'Lisbon', lon: -9.1, lat: 38.7, offset: 60},
+  oslo: {name: 'Oslo', lon: 10.7, lat: 59.9, offset: 120},
+  nairobi: {name: 'Nairobi', lon: 36.8, lat: -1.3, offset: 180},
+  bengaluru: {name: 'Bengaluru', lon: 77.6, lat: 13, offset: 330},
+  tokyo: {name: 'Tokyo', lon: 139.7, lat: 35.7, offset: 540},
 };
+type CityId = keyof typeof CITIES;
+const CITY_IDS = Object.keys(CITIES) as CityId[];
+const HOME: CityId = 'oslo';
+const HOME_OFFSET = CITIES[HOME].offset;
 
-// ---------------------------------------------------------------------------
-// FIXTURES — Kestrel Labs · Atlas program, frozen at Wed Jul 15, 2026,
-// 10:30 AM PT. All hours are PT decimal hours on one shared 24h axis;
-// local times derive from fixed per-zone offsets (WEST +8, MT +1, CT +2,
-// ET +3 relative to PT). No clocks — the anchor never moves.
-// ---------------------------------------------------------------------------
-
-/** Frozen "now": 10:30 AM PT on Wed Jul 15, 2026. */
-const NOW_PT = 10.5;
-
-type OfficeId = 'sf' | 'lisbon' | 'remote';
-
-interface Office {
-  id: OfficeId;
-  label: string;
-  shortLabel: string;
-  /** Office core-hours band in PT decimal hours. */
-  corePT: readonly [number, number];
-  coreNote: string;
-  color: string;
-  count: number;
-}
-
-/**
- * Office core bands. Golden window = the intersection of all three:
- * 9:00 AM–12:00 PM PT (= 5:00–8:00 PM WEST), exactly 3 hours.
- */
-const OFFICES: readonly Office[] = [
-  {
-    id: 'sf',
-    label: 'San Francisco',
-    shortLabel: 'SF',
-    corePT: [9, 17],
-    coreNote: 'Core 9:00 AM – 5:00 PM PT',
-    color: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-    count: 5,
-  },
-  {
-    id: 'lisbon',
-    label: 'Lisbon',
-    shortLabel: 'Lisbon',
-    corePT: [4, 12],
-    coreNote: 'Core 12:00 – 8:00 PM WEST',
-    color: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-    count: 4,
-  },
-  {
-    id: 'remote',
-    label: 'Remote (US)',
-    shortLabel: 'Remote',
-    corePT: [6, 15],
-    // Kept short so the 190px lane-label column never truncates it.
-    coreNote: 'Core 6:00 AM – 3:00 PM PT',
-    color: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-    count: 3,
-  },
-];
-
-/** Golden overlap window: SF ∩ Lisbon ∩ Remote, in PT decimal hours. */
-const GOLDEN_PT: readonly [number, number] = [9, 12];
-
-type TeamId =
-  | 'program'
-  | 'platform'
-  | 'product'
-  | 'gtm'
-  | 'pricing'
-  | 'enablement';
-
-const TEAM_LABELS: Record<TeamId, string> = {
-  program: 'Program',
-  platform: 'Platform & Infra',
-  product: 'Product & Beta',
-  gtm: 'GTM & Launch',
-  pricing: 'Pricing & Billing',
-  enablement: 'Enablement & Comms',
-};
-
-interface BusyBlock {
-  /** PT decimal hours. */
-  start: number;
-  end: number;
-  label: string;
+interface Block {
+  from: number;
+  to: number;
+  name: string;
+  isHold?: boolean;
 }
 
 interface Person {
   id: string;
   name: string;
   role: string;
-  team: TeamId;
-  office: OfficeId;
-  /** Timezone short label rendered next to the local clock. */
-  tz: 'PT' | 'MT' | 'CT' | 'ET' | 'WEST';
-  /** Offset relative to PT in hours (WEST +8, MT +1, CT +2, ET +3). */
-  tzOffset: number;
-  city: string;
-  /** Personal working-hours band in PT decimal hours. */
-  hoursPT: readonly [number, number];
-  statusEmoji: string;
-  statusLabel: string;
-  skills: readonly string[];
-  /** Busy blocks for Wed Jul 15, PT decimal hours (compare-tray math). */
-  busy: readonly BusyBlock[];
-  joinedChip?: string;
-  outToday?: {
-    chip: string;
-    citation: string;
-    coverage: string;
-  };
+  city: CityId;
+  /** Working hours in local minutes. */
+  hours: [number, number];
+  /** Meetings in local minutes. */
+  busy: Block[];
+  knows: string;
+  tone: number;
+  away?: string;
 }
 
-/**
- * The Atlas program group — 12 people. Office counts reconcile with the
- * OFFICES fixture and the filter chips: SF 5 · Lisbon 4 · Remote 3.
- */
-const PEOPLE: readonly Person[] = [
-  {
-    id: 'priya',
-    name: 'Priya Raman',
-    role: 'VP Engineering · Atlas program lead',
-    team: 'program',
-    office: 'sf',
-    tz: 'PT',
-    tzOffset: 0,
-    city: 'San Francisco',
-    hoursPT: [8, 16],
-    statusEmoji: '📅',
-    statusLabel: 'In a meeting · Pricing sync, back 11:00 AM',
-    skills: ['Program leadership', 'Systems design', 'Hiring'],
-    busy: [
-      {start: 9, end: 9.5, label: 'Standup review'},
-      {start: 10, end: 11, label: 'Pricing sync'},
-      {start: 14, end: 15, label: 'Workstream 1:1s'},
-    ],
-  },
-  {
-    id: 'marcus',
-    name: 'Marcus Webb',
-    role: 'Platform lead',
-    team: 'platform',
-    office: 'sf',
-    tz: 'PT',
-    tzOffset: 0,
-    city: 'San Francisco',
-    hoursPT: [9, 17],
-    statusEmoji: '🎧',
-    statusLabel: 'Deep work · load-test follow-up, until 11:00 AM',
-    skills: ['Go', 'Kubernetes', 'Load testing'],
-    busy: [
-      {start: 9, end: 9.5, label: 'Standup review'},
-      {start: 10, end: 11, label: 'Load-test debrief'},
-      {start: 13, end: 13.5, label: 'Vendor call'},
-    ],
-  },
-  {
-    id: 'sofia',
-    name: 'Sofia Ortiz',
-    role: 'Design lead',
-    team: 'product',
-    office: 'lisbon',
-    tz: 'WEST',
-    tzOffset: 8,
-    city: 'Lisbon',
-    hoursPT: [4, 12],
-    statusEmoji: '✅',
-    statusLabel: 'Available · in the golden window until 8:00 PM WEST',
-    skills: ['Figma', 'User research', 'Prototyping'],
-    busy: [
-      {start: 9.5, end: 10, label: 'Beta themes readout'},
-      {start: 11, end: 11.5, label: 'Design crit'},
-    ],
-  },
-  {
-    id: 'jonah',
-    name: 'Jonah Fields',
-    role: 'Launch PM',
-    team: 'gtm',
-    office: 'sf',
-    tz: 'PT',
-    tzOffset: 0,
-    city: 'San Francisco',
-    hoursPT: [9, 17],
-    statusEmoji: '☕',
-    statusLabel: 'Away · back at 10:45 AM',
-    skills: ['Launch ops', 'Copywriting', 'Analytics'],
-    busy: [
-      {start: 9, end: 9.5, label: 'Standup review'},
-      {start: 10.25, end: 10.75, label: 'Checklist sweep'},
-      {start: 13, end: 14, label: 'Comms review'},
-    ],
-  },
-  {
-    id: 'dana',
-    name: 'Dana Whitfield',
-    role: 'People Ops',
-    team: 'enablement',
-    office: 'remote',
-    tz: 'MT',
-    tzOffset: 1,
-    city: 'Denver',
-    hoursPT: [7, 15],
-    statusEmoji: '🌴',
-    statusLabel: 'PTO today · back Thu Jul 16',
-    skills: ['Enablement', 'Comms', 'Onboarding'],
-    busy: [],
-    outToday: {
-      chip: 'PTO · back Thu Jul 16',
-      citation: 'Approved Jun 30 · Time-off ledger',
-      coverage: 'Coverage: Jonah Fields',
-    },
-  },
-  {
-    id: 'elena',
-    name: 'Elena Voss',
-    role: 'Finance lead',
-    team: 'pricing',
-    office: 'lisbon',
-    tz: 'WEST',
-    tzOffset: 8,
-    city: 'Lisbon',
-    hoursPT: [3, 11],
-    statusEmoji: '✅',
-    statusLabel: 'Available · wraps at 7:00 PM WEST',
-    skills: ['Pricing', 'FP&A', 'Billing systems'],
-    busy: [{start: 9, end: 10, label: 'Billing dry-run prep'}],
-  },
-  {
-    id: 'tom',
-    name: 'Tom Okonkwo',
-    role: 'IT admin',
-    team: 'platform',
-    office: 'sf',
-    tz: 'PT',
-    tzOffset: 0,
-    city: 'San Francisco',
-    hoursPT: [7.5, 15.5],
-    statusEmoji: '✅',
-    statusLabel: 'Available',
-    skills: ['Okta', 'MDM', 'AV systems'],
-    busy: [
-      {start: 7.5, end: 8, label: 'Access reviews'},
-      {start: 12, end: 13, label: 'AV refresh · Bldg 2'},
-    ],
-  },
-  {
-    id: 'ava',
-    name: 'Ava Lindqvist',
-    role: 'Engineer',
-    team: 'platform',
-    office: 'lisbon',
-    tz: 'WEST',
-    tzOffset: 8,
-    city: 'Lisbon',
-    hoursPT: [4, 12],
-    statusEmoji: '✅',
-    statusLabel: 'Available',
-    skills: ['TypeScript', 'React'],
-    busy: [
-      {start: 9, end: 9.5, label: 'Onboarding sync'},
-      {start: 11.5, end: 12, label: 'Buddy chat'},
-    ],
-    joinedChip: 'Joined Jul 1',
-  },
-  {
-    id: 'ken',
-    name: 'Ken Tanaka',
-    role: 'GTM',
-    team: 'gtm',
-    office: 'remote',
-    tz: 'CT',
-    tzOffset: 2,
-    city: 'Austin',
-    hoursPT: [7, 15],
-    statusEmoji: '🎓',
-    statusLabel: 'Onboarding · GTM track, week 2',
-    skills: ['Field marketing', 'Events'],
-    busy: [
-      {start: 9, end: 10, label: 'GTM onboarding'},
-      {start: 13, end: 14, label: 'Shadowing · launch ops'},
-    ],
-    joinedChip: 'Joined Jul 6',
-  },
-  {
-    id: 'noor',
-    name: 'Noor Haddad',
-    role: 'Platform engineer',
-    team: 'platform',
-    office: 'lisbon',
-    tz: 'WEST',
-    tzOffset: 8,
-    city: 'Lisbon',
-    hoursPT: [4.5, 12.5],
-    statusEmoji: '🎧',
-    statusLabel: 'Deep work · until 7:30 PM WEST',
-    skills: ['Go', 'Terraform', 'Postgres'],
-    busy: [
-      {start: 9, end: 9.5, label: 'Standup review'},
-      {start: 10.5, end: 11.5, label: 'Deep work block'},
-    ],
-  },
-  {
-    id: 'ravi',
-    name: 'Ravi Menon',
-    role: 'Data engineer',
-    team: 'platform',
-    office: 'remote',
-    tz: 'ET',
-    tzOffset: 3,
-    city: 'Toronto',
-    hoursPT: [6, 14],
-    statusEmoji: '📅',
-    statusLabel: 'In a meeting · pipeline review, until 11:00 AM PT',
-    skills: ['SQL', 'dbt', 'TypeScript'],
-    busy: [
-      {start: 10, end: 11, label: 'Pipeline review'},
-      {start: 12, end: 13, label: 'Data QA pairing'},
-    ],
-  },
-  {
-    id: 'grace',
-    name: 'Grace Park',
-    role: 'Product designer',
-    team: 'product',
-    office: 'sf',
-    tz: 'PT',
-    tzOffset: 0,
-    city: 'San Francisco',
-    hoursPT: [9.5, 17.5],
-    statusEmoji: '✅',
-    statusLabel: 'Available',
-    skills: ['Figma', 'Accessibility', 'Motion design'],
-    busy: [
-      {start: 10, end: 10.5, label: 'Design pairing'},
-      {start: 14, end: 15, label: 'Beta usability review'},
-    ],
-  },
+const h = (hours: number) => hours * 60;
+
+const PEOPLE: Person[] = [
+  {id: 'marcus', name: 'Marcus Webb', role: 'Platform lead', city: 'sf', hours: [h(8), h(16)], busy: [{from: h(9), to: h(10), name: 'Tile review'}], knows: 'tiles go postgres', tone: 2},
+  {id: 'grace', name: 'Grace Park', role: 'Product designer', city: 'sf', hours: [h(9), h(17)], busy: [{from: h(11), to: h(12), name: 'Icon crit'}], knows: 'icons figma motion', tone: 1},
+  {id: 'theo', name: 'Theo Brandt', role: 'Support lead', city: 'sf', hours: [h(7), h(15)], busy: [], knows: 'support training', tone: 5},
+  {id: 'noor', name: 'Noor Rahimi', role: 'Platform engineer', city: 'toronto', hours: [h(8.5), h(16.5)], busy: [{from: h(10), to: h(11), name: 'Deploy window'}], knows: 'go terraform sync', tone: 4},
+  {id: 'dana', name: 'Dana Whitfield', role: 'People partner', city: 'toronto', hours: [h(9), h(17)], busy: [], knows: 'hiring onboarding', tone: 3, away: 'Away until Friday'},
+  {id: 'sofia', name: 'Sofia Ortiz', role: 'Design lead', city: 'lisbon', hours: [h(9), h(17.5)], busy: [{from: h(11), to: h(12), name: 'Field research'}], knows: 'figma research icons', tone: 3},
+  {id: 'elena', name: 'Elena Voss', role: 'Finance lead', city: 'lisbon', hours: [h(8), h(16)], busy: [{from: h(14), to: h(15), name: 'Quarter close'}], knows: 'pricing billing', tone: 5},
+  {id: 'nadia', name: 'Nadia Haas', role: 'Field research', city: 'oslo', hours: [h(8.5), h(17)], busy: [{from: h(15.5), to: h(16), name: 'Launch sync'}], knows: 'interviews crews', tone: 0},
+  {id: 'oskar', name: 'Oskar Lind', role: 'Android engineer', city: 'oslo', hours: [h(8), h(16)], busy: [{from: h(13), to: h(14), name: 'Release check'}], knows: 'android kotlin gps', tone: 4},
+  {id: 'jonah', name: 'Jonah Fields', role: 'Launch manager', city: 'nairobi', hours: [h(9), h(18)], busy: [{from: h(16.5), to: h(17), name: 'Launch sync'}], knows: 'launch copy partners', tone: 1},
+  {id: 'amara', name: 'Amara Njeri', role: 'Pilot programme', city: 'nairobi', hours: [h(8), h(16)], busy: [], knows: 'pilots crews training', tone: 2},
+  {id: 'ravi', name: 'Ravi Menon', role: 'Data engineer', city: 'bengaluru', hours: [h(11), h(19.5)], busy: [{from: h(14), to: h(15), name: 'Pipeline review'}], knows: 'sql pipelines python', tone: 0},
+  {id: 'mina', name: 'Mina Sato', role: 'Map rendering', city: 'tokyo', hours: [h(10), h(19)], busy: [{from: h(13), to: h(14.5), name: 'Shader pairing'}], knows: 'webgl shaders tiles', tone: 1},
+  {id: 'ken', name: 'Ken Tanaka', role: 'Partnerships', city: 'tokyo', hours: [h(9), h(17.5)], busy: [], knows: 'partners japan', tone: 5},
+];
+const YOU = 'nadia';
+
+const TONES: [string, string][] = [
+  ['light-dark(#D3E5FB, #234A78)', 'light-dark(#0D3E78, #CDE3FF)'],
+  ['light-dark(#FAD7E5, #6A2C48)', 'light-dark(#7A1745, #FFD0E2)'],
+  ['light-dark(#CDECE7, #1D4F4B)', 'light-dark(#0B4A45, #B5EFE6)'],
+  ['light-dark(#E4DAFB, #4B3B7C)', 'light-dark(#46218C, #E2D7FF)'],
+  ['light-dark(#FBE3B5, #5C4313)', 'light-dark(#6B4400, #FFE0A3)'],
+  ['light-dark(#DCEBC8, #3C5320)', 'light-dark(#35520E, #D9F0B5)'],
 ];
 
-/** id → Person for O(1) pin lookups. */
-const PEOPLE_BY_ID = new Map(PEOPLE.map(p => [p.id, p]));
+// ============= TIME =============
+// The axis is one Oslo day in minutes. Everything else is an offset from it.
 
-const OFFICE_BY_ID = new Map(OFFICES.map(o => [o.id, o]));
+const DAY = 1440;
+const NOW = h(15);
 
-/**
- * Skill filter chips — counts reconcile with the PEOPLE skills arrays
- * (Figma: Sofia + Grace; Go: Marcus + Noor; TypeScript: Ava + Ravi; the
- * rest are single-holder specialties surfaced for cross-team lookup).
- */
-const SKILL_CHIPS: readonly {skill: string; count: number}[] = [
-  {skill: 'Figma', count: 2},
-  {skill: 'Go', count: 2},
-  {skill: 'TypeScript', count: 2},
-  {skill: 'Copywriting', count: 1},
-  {skill: 'SQL', count: 1},
-  {skill: 'Accessibility', count: 1},
-];
-
-const TEAM_OPTIONS = [
-  {value: 'all', label: 'All teams (12)'},
-  {value: 'program', label: 'Program (1)'},
-  {value: 'platform', label: 'Platform & Infra (5)'},
-  {value: 'product', label: 'Product & Beta (2)'},
-  {value: 'gtm', label: 'GTM & Launch (2)'},
-  {value: 'pricing', label: 'Pricing & Billing (1)'},
-  {value: 'enablement', label: 'Enablement & Comms (1)'},
-];
-
-/** Default compare pair: Marcus (SF) × Ava (Lisbon) — the classic 3h pair. */
-const DEFAULT_PINNED: readonly string[] = ['marcus', 'ava'];
-
-// ---------------------------------------------------------------------------
-// HELPERS — pure arithmetic over the frozen fixtures (deterministic).
-// ---------------------------------------------------------------------------
-
-/** 24h-axis position for a PT decimal hour, as a CSS percentage string. */
-function pctOf(hour: number): string {
-  return `${(hour / 24) * 100}%`;
+function wrap(minutes: number) {
+  return ((minutes % DAY) + DAY) % DAY;
 }
 
-/** Width between two PT decimal hours, as a CSS percentage string. */
-function pctSpan(start: number, end: number): string {
-  return `${((end - start) / 24) * 100}%`;
+function clock(minutes: number) {
+  const m = wrap(Math.round(minutes));
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 
-/** "9:00 AM" / "12:30 PM" from a decimal hour (wraps past midnight). */
-function fmtHour(hour: number): string {
-  const wrapped = ((hour % 24) + 24) % 24;
-  const h24 = Math.floor(wrapped);
-  const minutes = Math.round((wrapped - h24) * 60);
-  const meridiem = h24 < 12 ? 'AM' : 'PM';
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${h12}:${String(minutes).padStart(2, '0')} ${meridiem}`;
+function localTime(axis: number, city: CityId) {
+  return axis - HOME_OFFSET + CITIES[city].offset;
 }
 
-/** "9:00 AM – 5:00 PM" range label from PT decimal hours + a zone offset. */
-function fmtRange(start: number, end: number, offset = 0): string {
-  return `${fmtHour(start + offset)} – ${fmtHour(end + offset)}`;
+/** Local range to one or two stretches of the axis, split where it passes midnight. */
+function onAxis(from: number, to: number, city: CityId): [number, number][] {
+  const start = wrap(from - CITIES[city].offset + HOME_OFFSET);
+  const end = start + (to - from);
+  return end <= DAY ? [[start, end]] : [[start, DAY], [0, end - DAY]];
 }
 
-/** "3h" / "2h 30m" from a decimal-hour duration. */
-function fmtDuration(hours: number): string {
-  const h = Math.floor(hours);
-  const m = Math.round((hours - h) * 60);
-  if (m === 0) return `${h}h`;
-  if (h === 0) return `${m}m`;
-  return `${h}h ${m}m`;
+type Presence = 'free' | 'busy' | 'near' | 'off' | 'asleep' | 'away';
+
+function presenceAt(person: Person, axis: number): Presence {
+  if (person.away) return 'away';
+  const local = wrap(localTime(axis, person.city));
+  if (local >= person.hours[0] && local < person.hours[1]) {
+    return person.busy.some(block => local >= block.from && local < block.to) ? 'busy' : 'free';
+  }
+  if (local >= person.hours[0] - 60 && local < person.hours[1] + 120) return 'near';
+  return local < h(7) || local >= h(22) ? 'asleep' : 'off';
 }
 
-/** Day/night glyph for a LOCAL decimal hour. */
-function glyphForLocalHour(localHour: number) {
-  const h = ((localHour % 24) + 24) % 24;
-  if (h >= 6 && h < 8) return SunriseIcon;
-  if (h >= 8 && h < 17) return SunIcon;
-  if (h >= 17 && h < 21) return SunsetIcon;
-  return MoonIcon;
+function countWorking(city: CityId, axis: number) {
+  let count = 0;
+  for (const person of PEOPLE) {
+    const presence = presenceAt(person, axis);
+    if (person.city === city && (presence === 'free' || presence === 'busy')) count += 1;
+  }
+  return count;
 }
 
-/** Working-hours overlap of two people, in PT decimal hours (null if none). */
-function overlapOf(a: Person, b: Person): readonly [number, number] | null {
-  const start = Math.max(a.hoursPT[0], b.hoursPT[0]);
-  const end = Math.min(a.hoursPT[1], b.hoursPT[1]);
-  return end > start ? [start, end] : null;
+const COST: Record<Presence, number> = {free: 0, near: 2, busy: 5, off: 6, asleep: 14, away: 0};
+
+interface Slot {
+  at: number;
+  cost: number;
+  notes: string[];
 }
 
-/** Whether a person is busy anywhere inside [t, t + 0.5). */
-function isBusyDuring(person: Person, t: number): boolean {
-  return person.busy.some(block => t < block.end && t + 0.5 > block.start);
-}
-
-interface MutualSlot {
-  day: 'today' | 'tomorrow';
-  start: number;
-  end: number;
-}
-
-/**
- * First mutual 30-minute free slot inside the pair's overlap window, at or
- * after the frozen now. Falls to tomorrow's overlap start when either person
- * is out today or no slot remains today. Pure function of fixtures.
- */
-function nextMutualFree(a: Person, b: Person): MutualSlot | null {
-  const overlap = overlapOf(a, b);
-  if (overlap === null) return null;
-  if (a.outToday === undefined && b.outToday === undefined) {
-    const first = Math.max(overlap[0], Math.ceil(NOW_PT * 4) / 4);
-    for (let t = first; t + 0.5 <= overlap[1]; t += 0.25) {
-      if (!isBusyDuring(a, t) && !isBusyDuring(b, t)) {
-        return {day: 'today', start: t, end: t + 0.5};
-      }
+function findSlots(people: Person[], length: number): Slot[] {
+  if (people.length === 0) return [];
+  const all: Slot[] = [];
+  for (let at = 0; at < DAY; at += 30) {
+    let cost = 0;
+    const notes: string[] = [];
+    for (const person of people) {
+      const marks = [presenceAt(person, at)];
+      if (length > 30) marks.push(presenceAt(person, at + 30));
+      const worst = marks.reduce((a, b) => (COST[b] > COST[a] ? b : a));
+      cost += COST[worst];
+      const first = person.name.split(' ')[0];
+      const local = clock(localTime(at, person.city));
+      if (worst === 'busy') notes.push(`${first} is in a meeting`);
+      const isHome = CITIES[person.city].offset === HOME_OFFSET;
+      if (worst === 'near' || worst === 'off') notes.push(isHome ? `Outside hours for ${first}` : `${local} for ${first}`);
+      if (worst === 'asleep') notes.push(`${first} is asleep, ${local}`);
     }
+    // Between equal slots, the sooner one wins.
+    all.push({at, cost: cost + (at < NOW ? 3 : 0) + at / 10000, notes});
   }
-  return {day: 'tomorrow', start: overlap[0], end: overlap[0] + 0.5};
+  all.sort((a, b) => a.cost - b.cost);
+  const picked: Slot[] = [];
+  for (const slot of all) {
+    if (picked.length === 4) break;
+    if (picked.every(other => Math.abs(other.at - slot.at) >= Math.max(60, length))) picked.push(slot);
+  }
+  return picked;
 }
 
-interface Filters {
-  query: string;
-  team: string;
-  office: string;
-  skills: readonly string[];
+// ============= MAP (4 units per degree, 80N at the top) =============
+
+const MAP = {w: 1440, top: 16, h: 488};
+const mapX = (lon: number) => (lon + 180) * 4;
+const mapY = (lat: number) => (80 - lat) * 4;
+
+/** Edge of the night on 8 July, when the sun stands over 22.5 degrees north. */
+function nightPath(axis: number) {
+  const utc = axis - HOME_OFFSET;
+  const sun = 180 - (wrap(utc) / 60) * 15;
+  const tilt = Math.tan((22.5 * Math.PI) / 180);
+  let d = '';
+  for (let lon = -190; lon <= 190; lon += 5) {
+    const lat = (Math.atan(-Math.cos(((lon - sun) * Math.PI) / 180) / tilt) * 180) / Math.PI;
+    d += `${d ? 'L' : 'M'}${mapX(lon)} ${mapY(lat).toFixed(1)}`;
+  }
+  return `${d}L${mapX(190)} 620L${mapX(-190)} 620z`;
 }
 
-/** Directory filter: search AND team AND office AND (any selected skill). */
-function matchesFilters(person: Person, filters: Filters): boolean {
-  if (filters.team !== 'all' && person.team !== filters.team) return false;
-  if (filters.office !== 'all' && person.office !== filters.office) return false;
-  if (
-    filters.skills.length > 0 &&
-    !filters.skills.some(skill => person.skills.includes(skill))
-  ) {
-    return false;
-  }
-  const query = filters.query.trim().toLowerCase();
-  if (query !== '') {
-    const haystack = `${person.name} ${person.role} ${person.city} ${person.skills.join(' ')}`.toLowerCase();
-    if (!haystack.includes(query)) return false;
-  }
-  return true;
+const LAND = 'M449 535l11 4-13 3-16-4-10-7 15 5 7-6zM1302 483l11 0-3 9-6 2-5-9zM1412 484l5 1-5 10-18 11-7-1 1-5zM1418 465l9 7 7-1-14 15-5-8 4-8-8-12zM920 374l2 9-14 37-12 0-2-15 4-20 13-7 6-10zM1294 375l7 5 5 16 9 6 18 22-1 23-14 24-13 5-5-4-6 3-11-3-11-10 1-4-6 3 4-9-7 8-7-10-12-4-59 14-6-3 3-8-5-15-5-10 4 1-3-7 3-11 0 3 26-11 20-22 15 3 4-10 8-2-1-3 17 2-4 13 19 11 8-27zM1154 347l9-1 20 7-21-1-21-5 3-3zM1257 325l5 8 11-6 25 8 25 26-11 0-13-10-8 6-21-3 5-5-3-7-17-8-3 2-4-5 7-2-13-5zM1221 314l-6 5-14 0 3 7 9-4-7 6 7 13-7-3-2-7-2 11-5 0-2-11 5-13zM1143 343l-13-6-28-37 8-1 25 21-1 3 10 9zM1191 313l5 3-5 1-6 19-6 0-18-4-5-14 3-6 3 1 25-21 10 6-8 9zM1226 286l-4 12-8-9-3 1-3 2 1-4 13-4 0-3zM1045 295l-6-2 2-12 2 2 4 7zM1205 246l5 6-3 11 9 2 0 5-3-2-13-8zM430 241l17 5-11 1-14 0 9-2-5-4zM401 229l22 10-14 2 3-3-9-4-10-5-13 3 11-5zM1284 171l-3 8-18 7-3-4-16 2 4 3-5 9-5-9 12-9 13 0 4-7 11-4 3-12 4-1 3 6zM1296 143l5-1 1 5-22 7 8-16zM495 117l-2 4 15 4 0 8-5-4-5 3-15-2 8-13 6-4zM1295 117l4 7-6-1-3 6 4 6-6 1 1-14 0-19zM693 111l-13 2 1-9 9-5 7 3zM708 85l-4 5 8-1-4 7 19 13-1 6-29 4 9-5-7-2 9-8-10-5-3-6 5-8zM379 57l21 8-10 0-19 1zM662 54l4 5-21 7-16-2 4-2-9-2 7 0-8-2 2-3zM0 44l23 11-1-3 11 0 7 4-10 2-2 5-28-6 0 3-10 2 7 9-22 2-14 7-27 1-6 6 5 3-5 11-21 15-3-23 31-18 3-5-18 8-3-5-10 1-10 7 3 2-51 1-28 17 19 2 6 8-13 24-14 11-10 1-19 14 8 12-2 7-10 2-2-9 3-1-8-4 2-6-17 2 3-8-15 7 4 7 13 0-12 10 11 13-1 14-23 22-21 5-1 5-8-6-10 8 13 25 0 7-16 13-1-6-20-14-3 17 15 15 5 17-11-6-6-15-7-5 2-15-6-22-12 4 0-9-11-18-18 5-2 5-25 17-2 23-9 9-16-32-3-21-9 1-17-18-35-1-4-6-7 3-13-5-6-10-8 1 11 21 3-4 1 7 9 0 9-10 2 9 12 8-18 20-47 18-3-16-32-45 1-6-4 7-6-8 17 31 3 14 23 24-2 3 7 5 26-6 0 5-13 26-34 36 0 15 5 9-2 21-21 15 3 17-12 7 0 10-10 12-17 11-25 3-5-4 0-8-12-19-4-20-10-16 8-24-2-14-18-30 4-16-5-7-6 1-17-7-19 6-24 2-18-12-16-20-4-10 5-13-3-16 10-17 20-15 1-10 13-13 15 2 15-5 32-3 6 1-3 13 35 14 10-10 30 8 19-1 10-23-34 0-6-11 29-10 19 4 14-4-20-13 9-8-16 4 5 5-9 3-6-4 3-3-10-2-12 16 4 6-24 3 5 10-4-1-2 6-12-15 0-6-25-16-3 7 24 15-7-1-3 10-2-8-26-17-24 5 0 4-9 4-3 9-9 8-13 3-14-3-2-25 32-4 1-8-13-11 12 0-2-4 13-2 14-11 13-2 2-14 8-3 2 5-5 4 5 6 35-2 6-3 1-9 10 2 2-6-5-3 23-3-25 1-6-4 1-10 16-7-6-4-25 13-3 6 7 5-8 5-3 11-12 3-11-17-7 5-11-1-3-14 57-31 36-6 12 3-5 1 4 3 37 6 4 5-5 2-27-2 6 3 1 6 8 3 1-6 9 3 10-8 8 2 2-3-4-7 11 1 2 2-5 3 3 1 30-8 25 2 4-3-2-3 32 7 3-2-9-4-1-6 13-8 11 3-4 3 8 12-10 9 5 0 10-6-6-8 4-4-6-3 7-5 6 6-1-2 6-2 16 2-4-8 25-1-3-2 5-2 54-6 14-5 40 8-19 6 55 5 0-3 15 1 17 11 4-4 30 1-2-4 5-1 74 8 8 5 27 0 7 3 5-1-1-4zM1440 44l23 11-1-3 11 0 7 4-10 2-2 5-28-6 0 3-10 2 7 9-22 2-14 7-27 1-6 6 5 3-5 11-21 15-3-23 31-18 3-5-18 8-3-5-10 1-10 7 3 2-51 1-28 17 19 2 6 8-13 24-14 11-10 1-19 14 8 12-2 7-10 2-2-9 3-1-8-4 2-6-17 2 3-8-15 7 4 7 13 0-12 10 11 13-1 14-23 22-21 5-1 5-8-6-10 8 13 25 0 7-16 13-1-6-20-14-3 17 15 15 5 17-11-6-6-15-7-5 2-15-6-22-12 4 0-9-11-18-18 5-2 5-25 17-2 23-9 9-16-32-3-21-9 1-17-18-35-1-4-6-7 3-13-5-6-10-8 1 11 21 3-4 1 7 9 0 9-10 2 9 12 8-18 20-47 18-3-16-32-45 1-6-4 7-6-8 17 31 3 14 23 24-2 3 7 5 26-6 0 5-13 26-34 36 0 15 5 9-2 21-21 15 3 17-12 7 0 10-10 12-17 11-25 3-5-4 0-8-12-19-4-20-10-16 8-24-2-14-18-30 4-16-5-7-6 1-17-7-19 6-24 2-18-12-16-20-4-10 5-13-3-16 10-17 20-15 1-10 13-13 15 2 15-5 32-3 6 1-3 13 35 14 10-10 30 8 19-1 10-23-34 0-6-11 29-10 19 4 14-4-20-13 9-8-16 4 5 5-9 3-6-4 3-3-10-2-12 16 4 6-24 3 5 10-4-1-2 6-12-15 0-6-25-16-3 7 24 15-7-1-3 10-2-8-26-17-24 5 0 4-9 4-3 9-9 8-13 3-14-3-2-25 32-4 1-8-13-11 12 0-2-4 13-2 14-11 13-2 2-14 8-3 2 5-5 4 5 6 35-2 6-3 1-9 10 2 2-6-5-3 23-3-25 1-6-4 1-10 16-7-6-4-25 13-3 6 7 5-8 5-3 11-12 3-11-17-7 5-11-1-3-14 57-31 36-6 12 3-5 1 4 3 37 6 4 5-5 2-27-2 6 3 1 6 8 3 1-6 9 3 10-8 8 2 2-3-4-7 11 1 2 2-5 3 3 1 30-8 25 2 4-3-2-3 32 7 3-2-9-4-1-6 13-8 11 3-4 3 8 12-10 9 5 0 10-6-6-8 4-4-6-3 7-5 6 6-1-2 6-2 16 2-4-8 25-1-3-2 5-2 54-6 14-5 40 8-19 6 55 5 0-3 15 1 17 11 4-4 30 1-2-4 5-1 74 8 8 5 27 0 7 3 5-1-1-4zM358 42l0 4 5-3 8 8 7-11 12 1 5 2 0 7-18 4-6 7-24 11-6 12 6 1 4 7 40 7 0 8 9 8 6-5-5-9 13-7-8-9 5-4-3-10 17-1 17 6 1 8 6 3 13-8 11 16 18 6 6 10-17 8-26 0-18 14 24-10 3 2-3 3 2 7 12 1 4-4 3 4-22 10-4-4 7-3-11 0-14 9 3 5-15 3 7 0-8 1-4 7-2-2-2 9-1-8-3 4 5 11-22 16 3 25-14-19-21-1-4 5-14-3-11 6-5 23 6 13 7 4 10-2 7-9 13-2-8 22 22 3-1 17 9 9 8-3 11 3 7-9 13-6 0 14 7-13 7 7 25-1-2 3 21 16 13 1 11 6 5 10-2 7 22 6 2 5 18 0 18 10 3 8-16 23-9 36-27 12-5 15-19 23-10 1-9-3 7 12-10 7-12 0-2 9-9 0 6 6-15 12-1 3 7 4-14 14 4 6-13 6-15-8-1-12 5-7-6-1 6-11 4 2 2-8-6 3 3-24 8-19 5-51-5-10-18-10-15-30-6-4 6-14-5-2 0-5 15-19-4-18-5-3-6 7-19-11-7-13-64-20-8-7-2-11-31-35-4-1 0 6 21 28-2 2-9-8 0-5-11-7 3-3-12-18-13-6-16-23-1-32 9 5-1-8-19-7-1-6-25-23-52-12-19 7 5-8-32 21-25 6 28-12 3-6-20 1 1-4-17-7 6-7 15-2-3-3 3-1-17 1-12-5 25-1-20-9 41-12 80 9 33-6 77 12 5-2-4-1 2-2 8 0 19 4 15-3 7 1-1 4 8-7-9-4 5-8zM263 28l17 0 7 5-1-5 12 1 4 7 14 6-7 0 1 3-18-1-36-1-5-3 19-1-22-1 8-3-14-1zM374 27l3 3 14-5 6 7 12-3 22 5 17 6 4 3-7 2 28 8-9 7-16-5 13 11-1 3-15-4 10 7-34-11-15 1 18-4 4-9-24-10-39-1-6-7 7-5 11-1zM319 25l13 1-4 2 6 2-1 3-6 2-17-5 8-1-4-2zM347 29l-9 3 0-7 20 0zM238 34l-10 2-12-3 8-8-4-2 14-1 24 4zM1300 18l-24 4-8-3 7-4zM326 13l1 7-10-3-7-2zM287 15l9 1-1 4-40 0-6-1 9-5 26 4-6-4zM950 37l-15 0-9-5 17-12 22-5 30-1-41 9-12 8zM341 12l22 6 32-1 5 2-2 2-48 0-6-6-12-2zM255 9l-3 5-18 2-5 0 6-3zM793 1l13 3-10 2-8 7-15-5-11-7zM822 -2l8 2-6 2-30-1zM1120 4l-35-5 19-4 17 6zM372 1l5 2-20 4-21-6-3-2 8-4 9 0zM446 -12l26 3-60 12 6 3-17 5 7 2-46 1 7-3-2-3 13 2-12-3 12-4-8-4 21-1-23 0-16-6zM612 -14l25 3-43 3 77 3-31 4 9 0-8 6 5 7-13 1 8 3 1 3-5 0 6 4-17 4 5 4-10 0 12 6-15-3-3 5 16 0-70 19-12 11-3 11-11-3-12-3-18-18-1-5 13-11-16 2 2-5 11 1-17-5 4-3-10-9-16-5-29 0-12-4 19-2-26-4 30-4-9-2 31-8 63 1-9-4 13-2z';
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const SMALL = '@media (max-width: 719px)';
+
+const NAME_W = 268;
+
+const styles = stylex.create({
+  root: {
+    height: '100dvh',
+    width: '100%',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  quiet: {color: 'var(--color-text-secondary)', fontSize: 13, lineHeight: '18px'},
+  strong: {fontWeight: 600},
+  clip: {minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  bar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 60,
+    boxSizing: 'border-box',
+    padding: {default: '10px 24px', [SMALL]: '12px 16px'},
+  },
+  barSearch: {width: {default: 240, [SMALL]: '100%'}, order: {default: 0, [SMALL]: 3}},
+  barFill: {flexGrow: 1},
+
+  // Map -----------------------------------------------------------------------
+  map: {position: 'relative', overflow: 'hidden', backgroundColor: 'var(--sea)'},
+  mapArt: {display: 'block', width: '100%', height: 'auto'},
+  city: {
+    position: 'absolute',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 3,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    fontFamily: 'inherit',
+    color: 'inherit',
+    cursor: 'pointer',
+    transform: 'translate(-50%, -6px)',
+    outline: 'none',
+  },
+  // Oslo's chip would cover Lisbon on a phone, so there it goes to the right.
+  cityAside: {
+    flexDirection: {default: 'column', [SMALL]: 'row'},
+    transform: {default: 'translate(-50%, -6px)', [SMALL]: 'translate(-6px, -50%)'},
+  },
+  cityDot: {
+    width: 12,
+    height: 12,
+    boxSizing: 'border-box',
+    borderRadius: 999,
+    borderWidth: 2.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-background-popover)',
+    backgroundColor: 'var(--night-dot)',
+    boxShadow: 'var(--shadow-low)',
+  },
+  cityDotOpen: {backgroundColor: 'var(--sun)'},
+  cityChip: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 24,
+    paddingInline: {default: 9, [SMALL]: 6},
+    borderRadius: 999,
+    fontSize: {default: 13, [SMALL]: 12},
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-primary)',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-low)',
+    outline: {default: 'none', ':is(:focus-visible > *)': '2px solid var(--color-accent)'},
+  },
+  cityChipOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  cityName: {display: {default: 'inline', [SMALL]: 'none'}},
+
+  // Lanes ---------------------------------------------------------------------
+  axis: {
+    position: 'sticky',
+    top: 0,
+    zIndex: 3,
+    display: 'grid',
+    gridTemplateColumns: {default: `${NAME_W}px minmax(0, 1fr)`, [SMALL]: 'minmax(0, 1fr)'},
+    alignItems: 'center',
+    paddingInline: {default: '24px', [SMALL]: '16px'},
+    backgroundColor: 'var(--color-background-surface)',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  axisTime: {display: 'flex', alignItems: 'center', gap: 10, height: {default: 56, [SMALL]: 44}},
+  bigTime: {fontSize: 22, lineHeight: '28px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  ruler: {
+    position: 'relative',
+    height: {default: 56, [SMALL]: 36},
+    cursor: 'ew-resize',
+    touchAction: 'none',
+    userSelect: 'none',
+    outline: 'none',
+  },
+  tick: {
+    position: 'absolute',
+    bottom: 8,
+    transform: 'translateX(-50%)',
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  tickFirst: {transform: 'none'},
+  tickLast: {transform: 'translateX(-100%)'},
+  knob: {
+    position: 'absolute',
+    bottom: 4,
+    zIndex: 1,
+    transform: 'translateX(-50%)',
+    paddingInline: 8,
+    borderRadius: 999,
+    fontSize: 12,
+    lineHeight: '24px',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-on-accent)',
+    backgroundColor: 'var(--color-accent)',
+    outline: {default: 'none', ':is(:focus-visible > *)': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  lanes: {position: 'relative', paddingInline: {default: 24, [SMALL]: 16}, paddingBottom: 24},
+  overlay: {
+    position: 'absolute',
+    insetBlock: 0,
+    insetInlineStart: {default: NAME_W + 24, [SMALL]: 16},
+    insetInlineEnd: {default: 24, [SMALL]: 16},
+    pointerEvents: 'none',
+    zIndex: 1,
+  },
+  timeLine: {position: 'absolute', insetBlock: 0, width: 2, marginInlineStart: -1, backgroundColor: 'var(--color-accent)'},
+  overlap: {
+    position: 'absolute',
+    insetBlock: 0,
+    backgroundColor: 'var(--brand-wash)',
+    borderInlineWidth: 1,
+    borderInlineStyle: 'solid',
+    borderInlineColor: 'var(--brand-line)',
+  },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: `${NAME_W}px minmax(0, 1fr)`, [SMALL]: 'minmax(0, 1fr)'},
+    alignItems: 'center',
+    height: {default: 48, [SMALL]: 'auto'},
+    paddingBlock: {default: 0, [SMALL]: 8},
+  },
+  who: {
+    display: 'grid',
+    gridTemplateColumns: '32px minmax(0, 1fr) 24px 44px',
+    alignItems: 'center',
+    columnGap: 10,
+    height: 44,
+    marginInlineStart: -8,
+    paddingInlineStart: 8,
+    paddingInlineEnd: {default: 16, [SMALL]: 0},
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    textAlign: 'start',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '18px',
+    color: 'inherit',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  faceBox: {position: 'relative', display: 'grid'},
+  tick2: {
+    position: 'absolute',
+    insetInlineEnd: -4,
+    bottom: -3,
+    display: 'grid',
+    placeItems: 'center',
+    width: 16,
+    height: 16,
+    borderRadius: 999,
+    color: 'var(--color-on-accent)',
+    backgroundColor: 'var(--color-accent)',
+    boxShadow: '0 0 0 2px var(--color-background-surface)',
+  },
+  localTime: {textAlign: 'end', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  dim: {color: 'var(--color-text-secondary)', fontWeight: 400},
+  lane: {
+    position: 'relative',
+    height: 24,
+    borderRadius: 7,
+    backgroundColor: 'var(--rail)',
+    cursor: 'ew-resize',
+    touchAction: 'pan-y',
+    overflow: 'hidden',
+  },
+  work: {position: 'absolute', insetBlock: 0, borderRadius: 7, backgroundColor: 'var(--work)'},
+  workOn: {backgroundColor: 'var(--sun)'},
+  busy: {
+    position: 'absolute',
+    insetBlock: 4,
+    borderRadius: 4,
+    backgroundColor: 'var(--busy)',
+    opacity: 0.85,
+  },
+  hold: {
+    position: 'absolute',
+    insetBlock: 2,
+    zIndex: 1,
+    borderRadius: 5,
+    backgroundColor: 'var(--color-accent)',
+  },
+  awayText: {position: 'absolute', insetInlineStart: 10, top: 3},
+
+  // Panel ---------------------------------------------------------------------
+  panel: {display: 'flex', flexDirection: 'column', gap: 24, padding: '20px 24px 24px'},
+  panelSheet: {padding: '24px 16px 28px'},
+  panelHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 32},
+  invited: {margin: 0, padding: 0, listStyle: 'none'},
+  invitedRow: {display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto auto', alignItems: 'center', columnGap: 10, height: 36},
+  mark: {width: 8, height: 8, borderRadius: 999},
+  slots: {display: 'flex', flexDirection: 'column', gap: 8, margin: 0, padding: 0, listStyle: 'none'},
+  slot: {
+    display: 'block',
+    width: '100%',
+    padding: '10px 14px',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: {default: 'var(--color-border-emphasized)', ':hover': {default: 'var(--color-border-emphasized)', [HOVER]: 'var(--color-text-secondary)'}},
+    borderRadius: 'var(--radius-element)',
+    textAlign: 'start',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'inherit',
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    transitionProperty: 'border-color, background-color',
+    transitionDuration: {default: '140ms', [CALM]: '0ms'},
+  },
+  slotOn: {borderColor: 'var(--color-accent)', backgroundColor: 'var(--brand-wash)'},
+  slotTime: {fontWeight: 600, fontVariantNumeric: 'tabular-nums', fontSize: 15},
+  dock: {display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', width: '100%', boxSizing: 'border-box'},
+  dockFaces: {display: 'flex', paddingInlineStart: 6},
+  dockFace: {display: 'grid', marginInlineStart: -6, borderRadius: 999, boxShadow: '0 0 0 2px var(--color-background-surface)'},
+});
+
+const rootVars = {
+  '--color-accent': 'light-dark(#8F4E00, #FFC665)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2E1A00)',
+  '--brand-wash': 'light-dark(rgba(196,116,0,0.12), rgba(255,198,101,0.14))',
+  '--brand-line': 'light-dark(rgba(143,78,0,0.35), rgba(255,198,101,0.4))',
+  '--sea': 'light-dark(#DFE9F2, #17191D)',
+  '--land': 'light-dark(#FBFCFA, #3A3F47)',
+  '--shadow-map': 'light-dark(#24365F, #050608)',
+  '--sun': 'light-dark(#F5B53D, #D99A2B)',
+  '--night-dot': 'light-dark(#5B6B8C, #7C889E)',
+  '--rail': 'light-dark(#F1F3F5, #28292C)',
+  '--work': 'light-dark(#D5DAE0, #45484E)',
+  '--busy': 'light-dark(#6E4A0B, #1F1F22)',
+} as CSSProperties;
+
+// ============= PIECES =============
+
+function Face({person, size = 32}: {person: Person; size?: 24 | 32}) {
+  const [fill, ink] = TONES[person.tone];
+  const tint = {'--color-neutral': fill, '--color-text-secondary': ink} as CSSProperties;
+  return <Avatar name={person.name} size={size} style={tint} tooltip={false} />;
 }
 
-// ---------------------------------------------------------------------------
-// SHARED 24H AXIS — every hour bar on the page (strip lanes AND card bars)
-// derives from the same PT decimal-hour → percentage scale, so bands, the
-// golden window, and the frozen now line stay registered everywhere.
-// ---------------------------------------------------------------------------
-
-function HoursTrack({
-  band,
-  color,
-  isCompact: isCardSize = false,
-  isDimmed = false,
-  ariaLabel,
-}: {
-  band: readonly [number, number];
-  color: string;
-  isCompact?: boolean;
-  isDimmed?: boolean;
-  ariaLabel: string;
-}) {
+/** A clock with hands. Its face goes dark between 20:00 and 07:00. */
+function Hands({minutes}: {minutes: number}) {
+  const m = wrap(minutes);
+  const isDark = m < h(7) || m >= h(20);
+  const hour = (m / 720) * Math.PI * 2;
+  const minute = ((m % 60) / 60) * Math.PI * 2;
+  const face = isDark ? 'light-dark(#3C4763, #111112)' : 'light-dark(#FFFFFF, #E9EAEC)';
+  const ink = isDark ? '#E3E8F5' : '#1D2126';
   return (
-    <div
-      role="img"
-      aria-label={ariaLabel}
-      style={
-        isCardSize ? {...styles.track, ...styles.cardTrack} : styles.track
-      }>
-      <div
-        style={{
-          ...styles.goldenOverlay,
-          left: pctOf(GOLDEN_PT[0]),
-          width: pctSpan(GOLDEN_PT[0], GOLDEN_PT[1]),
-        }}
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden>
+      <circle cx="12" cy="12" r="10.5" style={{fill: face, stroke: 'var(--color-border-emphasized)'}} strokeWidth="1.2" />
+      <path
+        d={`M12 12L${12 + Math.sin(hour) * 5} ${12 - Math.cos(hour) * 5}M12 12L${12 + Math.sin(minute) * 7.6} ${12 - Math.cos(minute) * 7.6}`}
+        stroke={ink}
+        strokeWidth="1.7"
+        strokeLinecap="round"
       />
-      <div
-        style={{
-          ...styles.band,
-          left: pctOf(band[0]),
-          width: pctSpan(band[0], band[1]),
-          backgroundColor: color,
-          opacity: isDimmed ? 0.35 : 0.9,
-        }}
-      />
-      <div style={{...styles.nowLine, left: pctOf(NOW_PT)}} />
+    </svg>
+  );
+}
+
+interface WorldProps {
+  axis: number;
+  city: CityId | null;
+  onCity: (city: CityId) => void;
+}
+
+function World({axis, city, onCity}: WorldProps) {
+  return (
+    <div {...stylex.props(styles.map)}>
+      <svg viewBox={`0 ${MAP.top} ${MAP.w} ${MAP.h}`} aria-hidden {...stylex.props(styles.mapArt)}>
+        <defs>
+          <filter id="tdt-dusk" x="-10%" y="-20%" width="120%" height="140%">
+            <feGaussianBlur stdDeviation="16" />
+          </filter>
+        </defs>
+        <path d={LAND} fill="var(--land)" />
+        <path d={nightPath(axis)} fill="var(--shadow-map)" opacity="0.5" filter="url(#tdt-dusk)" />
+      </svg>
+      {CITY_IDS.map(id => {
+        const place = CITIES[id];
+        const isOpen = countWorking(id, axis) > 0;
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={city === id}
+            aria-label={`${place.name}, ${clock(localTime(axis, id))}, ${countWorking(id, axis)} working. Show only this city`}
+            {...stylex.props(styles.city, id === 'oslo' && styles.cityAside)}
+            style={{left: `${(mapX(place.lon) / MAP.w) * 100}%`, top: `${((mapY(place.lat) - MAP.top) / MAP.h) * 100}%`}}
+            onClick={() => onCity(id)}
+          >
+            <span {...stylex.props(styles.cityDot, isOpen && styles.cityDotOpen)} />
+            <span {...stylex.props(styles.cityChip, city === id && styles.cityChipOn)}>
+              <span {...stylex.props(styles.cityName)}>{place.name}</span>
+              <span {...stylex.props(styles.strong)}>{clock(localTime(axis, id))}</span>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-/** Hour ticks under/over the tracks — 3h steps, 6h when compact. */
-function AxisTicks({isCompact}: {isCompact: boolean}) {
-  const step = isCompact ? 6 : 3;
-  const ticks: number[] = [];
-  for (let h = 0; h <= 24; h += step) ticks.push(h);
+const pct = (minutes: number) => `${(minutes / DAY) * 100}%`;
+
+interface LaneProps {
+  person: Person;
+  axis: number;
+  holds: Block[];
+  onScrub: (event: PointerEvent<HTMLElement>) => void;
+}
+
+function Lane({person, axis, holds, onScrub}: LaneProps) {
+  if (person.away) {
+    return (
+      <div {...stylex.props(styles.lane)} style={{cursor: 'default'}}>
+        <span {...stylex.props(styles.quiet, styles.awayText)}>{person.away}</span>
+      </div>
+    );
+  }
+  const presence = presenceAt(person, axis);
+  const isWorking = presence === 'free' || presence === 'busy';
   return (
-    <div style={styles.axisRow} aria-hidden>
-      {ticks.map(h => (
-        <span
-          key={h}
-          style={{
-            ...styles.axisTick,
-            left: pctOf(h),
-            // Keep the edge labels inside the track bounds.
-            transform:
-              h === 0
-                ? 'translateX(0)'
-                : h === 24
-                  ? 'translateX(-100%)'
-                  : 'translateX(-50%)',
-          }}>
-          {h === 0 || h === 24 ? '12a' : h === 12 ? '12p' : h < 12 ? `${h}a` : `${h - 12}p`}
-        </span>
+    <div {...stylex.props(styles.lane)} onPointerDown={onScrub}>
+      {onAxis(person.hours[0], person.hours[1], person.city).map(([from, to]) => (
+        <span key={from} {...stylex.props(styles.work, isWorking && styles.workOn)} style={{left: pct(from), width: pct(to - from)}} />
+      ))}
+      {person.busy.flatMap(block =>
+        onAxis(block.from, block.to, person.city).map(([from, to]) => (
+          <span key={`${block.name}-${from}`} title={`${block.name}, ${clock(block.from)} to ${clock(block.to)} local time`} {...stylex.props(styles.busy)} style={{left: pct(from), width: pct(to - from)}} />
+        )),
+      )}
+      {holds.map(block => (
+        <span key={block.from} title={block.name} {...stylex.props(styles.hold)} style={{left: pct(block.from), width: pct(block.to - block.from)}} />
       ))}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// TIMEZONE-OVERLAP STRIP
-// ---------------------------------------------------------------------------
+const PRESENCE: Record<Presence, {text: string; color: string}> = {
+  free: {text: 'Free', color: 'var(--color-success)'},
+  busy: {text: 'In a meeting', color: 'var(--color-error)'},
+  near: {text: 'Off hours', color: 'var(--color-warning)'},
+  off: {text: 'Off hours', color: 'var(--color-warning)'},
+  asleep: {text: 'Asleep', color: 'var(--night-dot)'},
+  away: {text: 'Away', color: 'var(--color-text-disabled)'},
+};
 
-function OverlapStrip({isCompact}: {isCompact: boolean}) {
-  const laneGrid = isCompact
-    ? {...styles.laneGrid, ...styles.laneGridCompact}
-    : styles.laneGrid;
+interface FinderProps {
+  people: Person[];
+  axis: number;
+  length: number;
+  heldAt: number | null;
+  isSheet?: boolean;
+  onLength: (length: number) => void;
+  onRemove: (id: string) => void;
+  onLook: (at: number) => void;
+  onHold: (at: number) => void;
+}
+
+function Finder({people, axis, length, heldAt, isSheet = false, onLength, onRemove, onLook, onHold}: FinderProps): ReactNode {
+  const slots = useMemo(() => findSlots(people, length), [people, length]);
+  const current = slots.find(slot => slot.at === axis);
   return (
-    <section aria-label="Timezone overlap" style={styles.stripFrame}>
-      <VStack gap={2}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <Heading level={2}>
-            Timezone overlap
-          </Heading>
-          <Text type="supporting" color="secondary">
-            Wed, Jul 15 · all lanes on one 24h axis (PT)
-          </Text>
-          <StackItem size="fill" />
-          <HStack gap={2} vAlign="center">
-            <span style={styles.goldenLegendSwatch} aria-hidden />
-            <Text type="supporting" color="secondary">
-              Golden window · 3h · {fmtRange(GOLDEN_PT[0], GOLDEN_PT[1])} PT ·{' '}
-              {fmtRange(GOLDEN_PT[0], GOLDEN_PT[1], 8)} WEST
-            </Text>
-          </HStack>
-          <HStack gap={2} vAlign="center">
-            <span style={styles.nowLegendSwatch} aria-hidden />
-            <Text type="supporting" color="secondary">
-              Now · 10:30 AM PT
-            </Text>
-          </HStack>
-        </HStack>
-        <div style={laneGrid}>
-          <span />
-          <AxisTicks isCompact={isCompact} />
+    <div {...stylex.props(styles.panel, isSheet && styles.panelSheet)}>
+      <section>
+        <div {...stylex.props(styles.panelHead)}>
+          <Heading level={3} accessibilityLevel={2}>Find a time</Heading>
+          <span {...stylex.props(styles.quiet)}>At {clock(axis)}</span>
         </div>
-        {OFFICES.map(office => (
-          <div key={office.id} style={laneGrid}>
-            <div style={styles.laneLabelCell}>
-              <HStack gap={2} vAlign="center">
-                <span
-                  style={{...styles.legendDot, backgroundColor: office.color}}
-                  aria-hidden
-                />
-                <VStack gap={0} style={{minWidth: 0}}>
-                  <Text type="supporting" maxLines={1}>
-                    {isCompact ? office.shortLabel : office.label} ·{' '}
-                    {office.count}
-                  </Text>
-                  {!isCompact && (
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {office.coreNote}
-                    </Text>
-                  )}
-                </VStack>
-              </HStack>
-            </div>
-            <HoursTrack
-              band={office.corePT}
-              color={office.color}
-              ariaLabel={`${office.label}: ${office.coreNote}`}
-            />
-          </div>
-        ))}
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// OUT-TODAY STRIP — cites the workforce time-off ledger for Dana's PTO day.
-// ---------------------------------------------------------------------------
-
-function OutTodayStrip() {
-  const outPeople = PEOPLE.filter(person => person.outToday !== undefined);
-  return (
-    <section aria-label="Out today" style={styles.outFrame}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <Text type="label">Out today · {outPeople.length}</Text>
-        {outPeople.map(person => {
-          const out = person.outToday;
-          if (out === undefined) return null;
-          return (
-            <HStack key={person.id} gap={2} vAlign="center" wrap="wrap">
-              <Avatar name={person.name} size="sm" />
-              <Text type="body" maxLines={1}>
-                {person.name}
-              </Text>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {person.role}
-              </Text>
-              <Token size="sm" color="orange" label={out.chip} />
-              <Token size="sm" color="gray" label={out.citation} />
-              <Token size="sm" color="blue" label={out.coverage} />
-            </HStack>
-          );
-        })}
-      </HStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// FILTER BAR
-// ---------------------------------------------------------------------------
-
-function FilterChip({
-  label,
-  count,
-  isActive,
-  onToggle,
-}: {
-  label: string;
-  count: number;
-  isActive: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={isActive}
-      onClick={onToggle}
-      style={
-        isActive
-          ? {...styles.chipButton, ...styles.chipButtonActive}
-          : styles.chipButton
-      }>
-      {label}
-      <span style={styles.chipCount}>{count}</span>
-    </button>
-  );
-}
-
-function FilterBar({
-  filters,
-  visibleCount,
-  onTeamChange,
-  onOfficeChange,
-  onSkillToggle,
-  onClear,
-}: {
-  filters: Filters;
-  visibleCount: number;
-  onTeamChange: (team: string) => void;
-  onOfficeChange: (office: string) => void;
-  onSkillToggle: (skill: string) => void;
-  onClear: () => void;
-}) {
-  const hasActiveFilters =
-    filters.team !== 'all' ||
-    filters.office !== 'all' ||
-    filters.skills.length > 0 ||
-    filters.query.trim() !== '';
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center" wrap="wrap" style={styles.filterBar}>
-        <Selector
-          label="Team"
-          isLabelHidden
-          options={TEAM_OPTIONS}
-          value={filters.team}
-          onChange={value => onTeamChange(String(value))}
-          size="sm"
-          width={210}
-        />
-        <Divider orientation="vertical" />
-        <FilterChip
-          label="All offices"
-          count={12}
-          isActive={filters.office === 'all'}
-          onToggle={() => onOfficeChange('all')}
-        />
-        {OFFICES.map(office => (
-          <FilterChip
-            key={office.id}
-            label={office.label}
-            count={office.count}
-            isActive={filters.office === office.id}
-            onToggle={() => onOfficeChange(office.id)}
-          />
-        ))}
-        <Divider orientation="vertical" />
-        {SKILL_CHIPS.map(({skill, count}) => (
-          <FilterChip
-            key={skill}
-            label={skill}
-            count={count}
-            isActive={filters.skills.includes(skill)}
-            onToggle={() => onSkillToggle(skill)}
-          />
-        ))}
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          Showing {visibleCount} of {PEOPLE.length}
-        </Text>
-        {hasActiveFilters && (
-          <Button label="Clear filters" variant="ghost" size="sm" onClick={onClear} />
-        )}
-      </HStack>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PERSON CARD
-// ---------------------------------------------------------------------------
-
-function PersonCard({
-  person,
-  isPinned,
-  isPinDisabled,
-  onTogglePin,
-}: {
-  person: Person;
-  isPinned: boolean;
-  isPinDisabled: boolean;
-  onTogglePin: (id: string) => void;
-}) {
-  const office = OFFICE_BY_ID.get(person.office);
-  const localNow = NOW_PT + person.tzOffset;
-  const GlyphIcon = glyphForLocalHour(localNow);
-  const isOut = person.outToday !== undefined;
-
-  let cardStyle: CSSProperties = styles.personCard;
-  if (isPinned) cardStyle = {...cardStyle, ...styles.personCardPinned};
-  if (isOut) cardStyle = {...cardStyle, ...styles.personCardOut};
-
-  return (
-    <article aria-label={person.name} style={cardStyle}>
-      <HStack gap={2} vAlign="center">
-        <Avatar name={person.name} size="md" />
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <VStack gap={0}>
-            <HStack gap={2} vAlign="center">
-              <Text type="label" maxLines={1}>
-                {person.name}
-              </Text>
-              <span
-                style={styles.statusEmoji}
-                role="img"
-                aria-label={`Status: ${person.statusLabel}`}
-                title={person.statusLabel}>
-                {person.statusEmoji}
-              </span>
-            </HStack>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {person.role}
-            </Text>
-          </VStack>
-        </StackItem>
-        <IconButton
-          label={
-            isPinned
-              ? `Unpin ${person.name} from compare`
-              : `Pin ${person.name} to compare`
-          }
-          tooltip={isPinned ? 'Unpin from compare' : 'Pin to compare'}
-          variant={isPinned ? 'secondary' : 'ghost'}
-          size="sm"
-          isDisabled={isPinDisabled && !isPinned}
-          onClick={() => onTogglePin(person.id)}
-          icon={<Icon icon={isPinned ? PinOffIcon : PinIcon} size="sm" />}
-        />
-      </HStack>
-
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Icon icon={GlyphIcon} size="sm" color="secondary" />
-        <span style={styles.localTime}>
-          {fmtHour(localNow)} · {person.tz}
-        </span>
-        <Icon icon={MapPinIcon} size="xsm" color="secondary" />
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {person.city}
-        </Text>
-        {/* Skip the office token when it would just repeat the city
-            (Lisbon people read "Lisbon · Lisbon" otherwise). */}
-        {office !== undefined && office.shortLabel !== person.city && (
-          <Token size="sm" color="gray" label={office.shortLabel} />
-        )}
-        {person.joinedChip !== undefined && (
-          <Token size="sm" color="green" label={person.joinedChip} />
-        )}
-        {isOut && <Token size="sm" color="orange" label="Out · PTO" />}
-      </HStack>
-
-      <VStack gap={1}>
-        <HoursTrack
-          isCompact
-          isDimmed={isOut}
-          band={person.hoursPT}
-          color={office?.color ?? 'var(--color-accent)'}
-          ariaLabel={`Working hours: ${fmtRange(
-            person.hoursPT[0],
-            person.hoursPT[1],
-            person.tzOffset,
-          )} ${person.tz}`}
-        />
-        <HStack gap={2} vAlign="center">
-          <span style={styles.hoursLabel}>
-            {fmtRange(person.hoursPT[0], person.hoursPT[1], person.tzOffset)}{' '}
-            {person.tz}
-          </span>
-          <StackItem size="fill" />
-          {person.tzOffset !== 0 && (
-            <span style={styles.hoursLabel}>
-              = {fmtRange(person.hoursPT[0], person.hoursPT[1])} PT
-            </span>
-          )}
-        </HStack>
-      </VStack>
-
-      <HStack gap={1} vAlign="center" wrap="wrap">
-        {person.skills.map(skill => (
-          <Token key={skill} size="sm" color="default" label={skill} />
-        ))}
-      </HStack>
-    </article>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// COMPARE TRAY — pinned footer; overlap + next-mutual-free math is pure
-// arithmetic over the frozen fixtures.
-// ---------------------------------------------------------------------------
-
-function TrayPersonChip({
-  person,
-  onUnpin,
-}: {
-  person: Person;
-  onUnpin: (id: string) => void;
-}) {
-  const localNow = NOW_PT + person.tzOffset;
-  return (
-    <span style={styles.trayPersonRow}>
-      <Avatar name={person.name} size="sm" />
-      <Text type="supporting" maxLines={1}>
-        {person.name}
-      </Text>
-      <span style={styles.localTime}>
-        {fmtHour(localNow)} {person.tz}
-      </span>
-      <IconButton
-        label={`Remove ${person.name} from compare`}
-        variant="ghost"
-        size="sm"
-        onClick={() => onUnpin(person.id)}
-        icon={<Icon icon={XIcon} size="xsm" />}
-      />
-    </span>
-  );
-}
-
-function CompareTray({
-  pinned,
-  onUnpin,
-  onClear,
-}: {
-  pinned: readonly Person[];
-  onUnpin: (id: string) => void;
-  onClear: () => void;
-}) {
-  const [a, b] = pinned;
-  const overlap = a !== undefined && b !== undefined ? overlapOf(a, b) : null;
-  const slot = a !== undefined && b !== undefined ? nextMutualFree(a, b) : null;
-
-  return (
-    <div style={styles.trayBar}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={2} vAlign="center">
-          <Icon icon={UsersIcon} size="sm" color="secondary" />
-          <Text type="label" hasTabularNumbers>
-            Compare · {pinned.length}/2
-          </Text>
-        </HStack>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          {pinned.map(person => (
-            <TrayPersonChip key={person.id} person={person} onUnpin={onUnpin} />
-          ))}
-          {pinned.length === 1 && (
-            <Text type="supporting" color="secondary">
-              Pin one more person to compare working hours.
-            </Text>
-          )}
-        </HStack>
-        {a !== undefined && b !== undefined && (
-          <HStack gap={3} vAlign="center" wrap="wrap" style={styles.trayStat}>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={Clock3Icon} size="sm" color="secondary" />
-              {overlap !== null ? (
-                <Text type="supporting" hasTabularNumbers>
-                  {fmtDuration(overlap[1] - overlap[0])} shared ·{' '}
-                  {fmtRange(overlap[0], overlap[1])} PT
-                  {b.tzOffset !== 0 &&
-                    ` (${fmtRange(overlap[0], overlap[1], b.tzOffset)} ${b.tz})`}
-                </Text>
-              ) : (
-                <Text type="supporting" color="secondary">
-                  No shared working hours
-                </Text>
-              )}
-            </HStack>
-            {slot !== null && (
-              <HStack gap={2} vAlign="center">
-                <Icon icon={CalendarClockIcon} size="sm" color="secondary" />
-                <Text type="supporting" hasTabularNumbers>
-                  Next mutual free ·{' '}
-                  {slot.day === 'today' ? 'Today' : 'Thu Jul 16'} ·{' '}
-                  {fmtRange(slot.start, slot.end)} PT
-                  {b.tzOffset !== 0 &&
-                    ` (${fmtRange(slot.start, slot.end, b.tzOffset)} ${b.tz})`}
-                </Text>
-              </HStack>
-            )}
-          </HStack>
-        )}
-        <StackItem size="fill" />
-        <Button label="Clear" variant="ghost" size="sm" onClick={onClear} />
-      </HStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function TeamDirectoryTimezonesTemplate() {
-  const isCompact = useMediaQuery('(max-width: 860px)');
-
-  const [query, setQuery] = useState('');
-  const [team, setTeam] = useState('all');
-  const [office, setOffice] = useState('all');
-  const [skills, setSkills] = useState<readonly string[]>([]);
-  const [pinnedIds, setPinnedIds] = useState<readonly string[]>(DEFAULT_PINNED);
-
-  const filters = useMemo<Filters>(
-    () => ({query, team, office, skills}),
-    [query, team, office, skills],
-  );
-
-  const visiblePeople = useMemo(
-    () => PEOPLE.filter(person => matchesFilters(person, filters)),
-    [filters],
-  );
-
-  const pinnedPeople = useMemo(
-    () =>
-      pinnedIds
-        .map(id => PEOPLE_BY_ID.get(id))
-        .filter((person): person is Person => person !== undefined),
-    [pinnedIds],
-  );
-
-  const togglePin = (id: string) => {
-    setPinnedIds(previous =>
-      previous.includes(id)
-        ? previous.filter(pinnedId => pinnedId !== id)
-        : previous.length < 2
-          ? [...previous, id]
-          : previous,
-    );
-  };
-
-  const toggleSkill = (skill: string) => {
-    setSkills(previous =>
-      previous.includes(skill)
-        ? previous.filter(s => s !== skill)
-        : [...previous, skill],
-    );
-  };
-
-  const clearFilters = () => {
-    setQuery('');
-    setTeam('all');
-    setOffice('all');
-    setSkills([]);
-  };
-
-  // ----- header --------------------------------------------------------
-  const header = (
-    <div style={styles.headerBar}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <VStack gap={0}>
-          <Heading level={1}>People directory</Heading>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs · Atlas program — 12 people · 3 offices
-          </Text>
-        </VStack>
-        <span style={styles.nowChip}>
-          <Icon icon={Clock3Icon} size="xsm" color="inherit" />
-          Wed, Jul 15, 2026 · 10:30 AM PT
-        </span>
-        <StackItem size="fill" />
-        <TextInput
-          label="Search people"
-          isLabelHidden
-          placeholder="Search name, role, or skill"
-          value={query}
-          onChange={setQuery}
-          size="sm"
-          width={isCompact ? 200 : 280}
-          startIcon={<Icon icon={SearchIcon} size="sm" />}
-        />
-      </HStack>
-    </div>
-  );
-
-  // ----- content -------------------------------------------------------
-  const content = (
-    <div style={styles.contentScroll}>
-      <VStack gap={3} style={styles.sectionStack}>
-        <OverlapStrip isCompact={isCompact} />
-        <OutTodayStrip />
-        <FilterBar
-          filters={filters}
-          visibleCount={visiblePeople.length}
-          onTeamChange={setTeam}
-          onOfficeChange={setOffice}
-          onSkillToggle={toggleSkill}
-          onClear={clearFilters}
-        />
-        {visiblePeople.length === 0 ? (
-          <EmptyState
-            icon={<Icon icon={UsersIcon} size="lg" />}
-            title="No people match"
-            description="No one in the Atlas program matches the current team, office, skill, or search filters."
-            actions={
-              <Button
-                label="Clear filters"
-                variant="secondary"
-                size="sm"
-                onClick={clearFilters}
-              />
-            }
-          />
+        {people.length === 0 ? (
+          <p {...stylex.props(styles.quiet)} style={{margin: '8px 0 0'}}>Pick people in the list to compare their days.</p>
         ) : (
-          <div style={styles.grid}>
-            {visiblePeople.map(person => (
-              <PersonCard
-                key={person.id}
-                person={person}
-                isPinned={pinnedIds.includes(person.id)}
-                isPinDisabled={pinnedIds.length >= 2}
-                onTogglePin={togglePin}
-              />
-            ))}
-          </div>
+          <ul {...stylex.props(styles.invited)}>
+            {people.map(person => {
+              const presence = PRESENCE[presenceAt(person, axis)];
+              return (
+                <li key={person.id} {...stylex.props(styles.invitedRow)}>
+                  <Face person={person} size={24} />
+                  <span {...stylex.props(styles.clip)}>{person.id === YOU ? 'You' : person.name}</span>
+                  <span {...stylex.props(styles.quiet)} style={{display: 'inline-flex', alignItems: 'center', gap: 6}}>
+                    <span {...stylex.props(styles.mark)} style={{backgroundColor: presence.color}} />
+                    {presence.text}
+                  </span>
+                  <IconButton label={`Remove ${person.name}`} size="sm" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => onRemove(person.id)} />
+                </li>
+              );
+            })}
+          </ul>
         )}
-      </VStack>
+      </section>
+
+      {people.length > 0 && (
+        <section>
+          <div {...stylex.props(styles.panelHead)} style={{marginBottom: 10}}>
+            <span {...stylex.props(styles.strong)}>Best times today</span>
+            <SegmentedControl label="Meeting length" value={String(length)} onChange={value => onLength(Number(value))} size="sm">
+              <SegmentedControlItem value="30" label="30 min" />
+              <SegmentedControlItem value="60" label="1 h" />
+            </SegmentedControl>
+          </div>
+          <ul {...stylex.props(styles.slots)}>
+            {slots.map(slot => (
+              <li key={slot.at}>
+                <button type="button" aria-pressed={slot.at === axis} {...stylex.props(styles.slot, slot.at === axis && styles.slotOn)} onClick={() => onLook(slot.at)}>
+                  <span {...stylex.props(styles.slotTime)}>{clock(slot.at)} to {clock(slot.at + length)}</span>
+                  <br />
+                  <span {...stylex.props(styles.quiet)}>
+                    {slot.notes.length === 0 ? 'Everyone is working and free' : slot.notes.slice(0, 2).join(', ')}
+                    {slot.notes.length > 2 && `, and ${slot.notes.length - 2} more`}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {people.length > 0 && (
+        <Button
+          label={heldAt === axis ? `${clock(axis)} is held` : current ? `Hold ${clock(axis)}` : `Hold ${clock(axis)} anyway`}
+          variant={current ? 'primary' : 'secondary'}
+          size="lg"
+          width="100%"
+          isDisabled={heldAt === axis}
+          onClick={() => onHold(axis)}
+        />
+      )}
     </div>
+  );
+}
+
+// ============= PAGE =============
+
+type Show = 'all' | 'working' | 'overlap';
+
+function Directory() {
+  const toast = useToast();
+  const isNarrow = useMediaQuery('(max-width: 1079px)');
+  const [axis, setAxis] = useState(NOW);
+  const [city, setCity] = useState<CityId | null>(null);
+  const [show, setShow] = useState<Show>('all');
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState(['noor', 'sofia', YOU, 'jonah']);
+  const [length, setLength] = useState(30);
+  const [hold, setHold] = useState<{at: number; length: number; ids: string[]} | null>(null);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const ruler = useRef<HTMLDivElement>(null);
+
+  const you = PEOPLE.find(person => person.id === YOU) as Person;
+  const myHours = onAxis(you.hours[0], you.hours[1], you.city);
+
+  const people = PEOPLE.filter(person => {
+    if (city && person.city !== city) return false;
+    const text = `${person.name} ${person.role} ${CITIES[person.city].name} ${person.knows}`.toLowerCase();
+    if (!query.trim().toLowerCase().split(/\s+/).every(word => text.includes(word))) return false;
+    if (show === 'working') return ['free', 'busy'].includes(presenceAt(person, axis));
+    if (show === 'overlap') {
+      return !person.away && onAxis(person.hours[0], person.hours[1], person.city).some(([a, b]) => myHours.some(([c, d]) => Math.min(b, d) - Math.max(a, c) >= 60));
+    }
+    return true;
+  });
+
+  const chosen = useMemo(() => PEOPLE.filter(person => picked.includes(person.id)), [picked]);
+
+  // Stretches of the day when every picked person is at work.
+  const shared = useMemo(() => {
+    const present = chosen.filter(person => !person.away);
+    if (present.length < 2) return [];
+    const out: [number, number][] = [];
+    for (let at = 0; at < DAY; at += 30) {
+      const isShared = present.every(person => ['free', 'busy'].includes(presenceAt(person, at)));
+      if (!isShared) continue;
+      const last = out[out.length - 1];
+      if (last && last[1] === at) last[1] = at + 30;
+      else out.push([at, at + 30]);
+    }
+    return out;
+  }, [chosen]);
+
+  const scrub = (clientX: number) => {
+    const box = ruler.current?.getBoundingClientRect();
+    if (!box) return;
+    const raw = ((clientX - box.left) / box.width) * DAY;
+    setAxis(Math.min(DAY - 15, Math.max(0, Math.round(raw / 15) * 15)));
+  };
+
+  const onScrub = (event: PointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    const el = event.currentTarget;
+    el.setPointerCapture(event.pointerId);
+    scrub(event.clientX);
+    const move = (e: globalThis.PointerEvent) => scrub(e.clientX);
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  };
+
+  const onRulerKey = (event: KeyboardEvent) => {
+    const steps: Record<string, number> = {ArrowLeft: -15, ArrowRight: 15, PageDown: -60, PageUp: 60};
+    const delta = steps[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    setAxis(value => Math.min(DAY - 15, Math.max(0, value + delta)));
+  };
+
+  const toggle = (id: string) => setPicked(all => (all.includes(id) ? all.filter(item => item !== id) : [...all, id]));
+
+  const holdAt = (at: number) => {
+    setHold({at, length, ids: picked});
+    setIsSheetOpen(false);
+    toast({
+      body: `${clock(at)} is held for ${picked.length} ${picked.length === 1 ? 'person' : 'people'}`,
+      endContent: <Button label="Undo" size="sm" variant="ghost" onClick={() => setHold(null)} />,
+    });
+  };
+
+  const finder = (isSheet: boolean) => (
+    <Finder
+      people={chosen}
+      axis={axis}
+      length={length}
+      heldAt={hold?.at ?? null}
+      isSheet={isSheet}
+      onLength={setLength}
+      onRemove={toggle}
+      onLook={setAxis}
+      onHold={holdAt}
+    />
   );
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(styles.root)} style={rootVars}>
       <Layout
         height="fill"
-        header={<LayoutHeader hasDivider>{header}</LayoutHeader>}
-        content={<LayoutContent padding={0}>{content}</LayoutContent>}
-        footer={
-          pinnedPeople.length > 0 ? (
-            <LayoutFooter>
-              <CompareTray
-                pinned={pinnedPeople}
-                onUnpin={togglePin}
-                onClear={() => setPinnedIds([])}
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(styles.bar)}>
+              <Heading level={2} accessibilityLevel={1}>Team</Heading>
+              <span {...stylex.props(styles.barFill)} />
+              <SegmentedControl label="Who to show" value={show} onChange={value => setShow(value as Show)} size="sm">
+                <SegmentedControlItem value="all" label="Everyone" />
+                <SegmentedControlItem value="working" label="Working" />
+                <SegmentedControlItem value="overlap" label="Shares my day" />
+              </SegmentedControl>
+              <div {...stylex.props(styles.barSearch)}>
+                <TextInput
+                  label="Search the team"
+                  isLabelHidden
+                  value={query}
+                  onChange={setQuery}
+                  placeholder="Name, role, or skill"
+                  startIcon={SearchIcon}
+                  hasClear
+                  width="100%"
+                />
+              </div>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <World axis={axis} city={city} onCity={id => setCity(current => (current === id ? null : id))} />
+            <div {...stylex.props(styles.axis)}>
+              <div {...stylex.props(styles.axisTime)}>
+                <span {...stylex.props(styles.bigTime)}>{clock(axis)}</span>
+                <span {...stylex.props(styles.quiet)}>{axis === NOW ? 'now in Oslo' : 'in Oslo'}</span>
+                {axis !== NOW && <Button label="Back to now" size="sm" variant="ghost" onClick={() => setAxis(NOW)} />}
+                {city && (
+                  <Button
+                    label={`Show every city, not only ${CITIES[city].name}`}
+                    size="sm"
+                    variant="secondary"
+                    endContent={<Icon icon={XIcon} size="xsm" />}
+                    onClick={() => setCity(null)}
+                  >
+                    {CITIES[city].name}
+                  </Button>
+                )}
+              </div>
+              <div
+                ref={ruler}
+                role="slider"
+                tabIndex={0}
+                aria-label="Time in Oslo"
+                aria-valuemin={0}
+                aria-valuemax={DAY}
+                aria-valuenow={axis}
+                aria-valuetext={clock(axis)}
+                {...stylex.props(styles.ruler)}
+                onPointerDown={onScrub}
+                onKeyDown={onRulerKey}
+              >
+                {[0, 3, 6, 9, 12, 15, 18, 21, 24].map(hour => (
+                  <span
+                    key={hour}
+                    aria-hidden
+                    {...stylex.props(styles.tick, hour === 0 && styles.tickFirst, hour === 24 && styles.tickLast)}
+                    style={{left: pct(h(hour)), opacity: Math.abs(h(hour) - axis) < 75 ? 0 : 1}}
+                  >
+                    {String(hour).padStart(2, '0')}
+                  </span>
+                ))}
+                <span aria-hidden {...stylex.props(styles.knob)} style={{left: `clamp(24px, ${pct(axis)}, calc(100% - 24px))`}}>{clock(axis)}</span>
+              </div>
+            </div>
+
+            {people.length === 0 ? (
+              <EmptyState
+                headingLevel={2}
+                title="Nobody matches"
+                description={show === 'working' ? `No one here is at work at ${clock(axis)}.` : 'Try another name, city, or skill.'}
+                actions={
+                  <Button
+                    label="Show everyone"
+                    variant="secondary"
+                    onClick={() => {
+                      setQuery('');
+                      setShow('all');
+                      setCity(null);
+                    }}
+                  />
+                }
               />
+            ) : (
+              <div {...stylex.props(styles.lanes)}>
+                <div aria-hidden {...stylex.props(styles.overlay)}>
+                  {shared.map(([from, to]) => (
+                    <span key={from} {...stylex.props(styles.overlap)} style={{left: pct(from), width: pct(to - from)}} />
+                  ))}
+                  <span {...stylex.props(styles.timeLine)} style={{left: pct(axis)}} />
+                </div>
+                {people.map(person => {
+                  const isPicked = picked.includes(person.id);
+                  const presence = presenceAt(person, axis);
+                  const isWorking = presence === 'free' || presence === 'busy';
+                  const local = localTime(axis, person.city);
+                  return (
+                    <div key={person.id} {...stylex.props(styles.row)}>
+                      <button
+                        type="button"
+                        aria-pressed={isPicked}
+                        aria-label={`${person.name}, ${person.role}, ${CITIES[person.city].name}, ${clock(local)}, ${PRESENCE[presence].text}`}
+                        {...stylex.props(styles.who)}
+                        onClick={() => toggle(person.id)}
+                      >
+                        <span {...stylex.props(styles.faceBox)}>
+                          <Face person={person} />
+                          {isPicked && <span {...stylex.props(styles.tick2)}><Icon icon={CheckIcon} size="xsm" color="inherit" style={{width: 11, height: 11}} /></span>}
+                        </span>
+                        <span style={{minWidth: 0}}>
+                          <span {...stylex.props(styles.clip, styles.strong)} style={{display: 'block'}}>{person.name}</span>
+                          <span {...stylex.props(styles.clip, styles.quiet)} style={{display: 'block'}}>{person.role}</span>
+                        </span>
+                        <Hands minutes={local} />
+                        <span {...stylex.props(styles.localTime, !isWorking && styles.dim)}>{clock(local)}</span>
+                      </button>
+                      <Lane
+                        person={person}
+                        axis={axis}
+                        holds={hold?.ids.includes(person.id) ? [{from: hold.at, to: Math.min(DAY, hold.at + hold.length), name: 'Held', isHold: true}] : []}
+                        onScrub={onScrub}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </LayoutContent>
+        }
+        end={
+          isNarrow ? undefined : (
+            <LayoutPanel width={336} padding={0} hasDivider label="Find a time">
+              {finder(false)}
+            </LayoutPanel>
+          )
+        }
+        footer={
+          isNarrow ? (
+            <LayoutFooter padding={0} hasDivider>
+              <div {...stylex.props(styles.dock)}>
+                <span {...stylex.props(styles.dockFaces)}>
+                  {chosen.slice(0, 5).map(person => <span key={person.id} {...stylex.props(styles.dockFace)}><Face person={person} size={24} /></span>)}
+                </span>
+                <span {...stylex.props(styles.quiet)}>{chosen.length === 0 ? 'Pick people to compare' : `${chosen.length} picked`}</span>
+                <span {...stylex.props(styles.barFill)} />
+                <Button label="Find a time" variant="primary" isDisabled={chosen.length === 0} onClick={() => setIsSheetOpen(true)} />
+              </div>
             </LayoutFooter>
           ) : undefined
         }
       />
+      {isNarrow && (
+        <BottomSheet isOpen={isSheetOpen} onOpenChange={setIsSheetOpen} label="Find a time" padding={0}>
+          {finder(true)}
+        </BottomSheet>
+      )}
     </div>
+  );
+}
+
+export default function TeamDirectoryTimezones() {
+  return (
+    <ToastViewport position="bottomStart">
+      <Directory />
+    </ToastViewport>
   );
 }

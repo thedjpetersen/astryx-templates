@@ -3,1505 +3,836 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Casewright data-room review of
- *   the Kestrel Labs Series C diligence set (matter M-2417, Marlow & Voss
- *   LLP): five index folders whose tallies sum exactly to 340 documents /
- *   218 reviewed, 35 representative document rows, five open Casewright
- *   findings (2 high, 3 medium) with fictional source citations, and a
- *   7-section report ledger (4 drafted). Fixed July 2026 strings; no
- *   clocks, no randomness, no network media.
- * @output Due Diligence Data Room Review — the WIDE Casewright surface
- *   Marlow & Voss uses to work the Kestrel Labs Series C data room ahead
- *   of the Jul 20 disclosure-schedule deadline: matter header with
- *   privilege strip, 218-of-340 review meter and 3-reviewer facepile;
- *   folder-tree rail (Corporate, IP, Contracts, Employment, Litigation)
- *   with per-folder progress rings and a pinned coverage strip; document
- *   table (type glyph + DR number, type Token, reviewer Avatar, status
- *   Token, AI-summary chip, issue tags); and a findings panel grouping
- *   Casewright issues by severity — each citing source docs via jump
- *   chips with verification states and honest confidence bands; the
- *   expanded change-of-control finding quotes Skylark Cloud MSA § 14.3
- *   in serif with an add-to-report affordance — above a report progress
- *   card (4 of 7 sections drafted).
- * @position Page template; emitted by `astryx template due-diligence-data-room`
+ * Due Diligence Data Room. A buyer's lawyers read every document a company has
+ * shared before a deal closes, flag what could hurt it, and ask the company
+ * about the rest.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (matter row + privilege strip) | rail 260 (folder TreeList with
- *   progress rings + pinned coverage strip) | content (folder toolbar,
- *   doc Table scrolling both axes) | end panel 380 (Casewright findings
- *   groups + diligence-report card, scrolls).
- * Container policy: app-shell archetype — frame rows and panels only,
- *   EXCEPT the findings rail and the report ledger, which are genuine
- *   inspector/summary widgets and therefore design-system Cards (per the
- *   suite brief: AI issue cards in a review rail qualify).
- * Color policy: token-pure chrome; ONE accent (var(--color-accent)) for
- *   progress rings and the active-row inset. Severity uses explicit
- *   light-dark pairs — red light-dark(#DC2626, #F87171), amber
- *   light-dark(#B45309, #FBBF24); the AI sparkle rides the categorical
- *   purple token with its repo-standard fallback. Quoted contract
- *   passages (document voice) use the explicit serif stack per the suite
- *   rule; all chrome stays on default token typography. No scheme-locked
- *   surfaces on this page.
+ * Frame: LayoutHeader (mark, deal, documents or questions, total) |
+ * LayoutPanel start 256: folders with a progress ring each | LayoutContent:
+ * documents, or questions | LayoutPanel end 440: the page, or the thread.
+ *
+ * Rings, counts and the total are all worked out from the documents, so
+ * marking one moves every number that depends on it. A question asked from a
+ * page lands in the question list with a link back. Pages carry the reader's
+ * name as a watermark, as real data rooms do.
  *
  * Responsive contract:
- * - > 1240px: full three-region frame.
- * - <= 1240px: the findings panel is dropped (the table's issue tags stay
- *   the source of truth); the header panel toggle hides with it.
- * - <= 900px: the folder rail is dropped and a folder Selector appears in
- *   the content toolbar; the table drops the Type and AI-summary columns
- *   so name/reviewer/status/issues never crush. Header rows wrap instead
- *   of clipping.
- * - Rail tree, doc table, and findings panel each scroll independently
- *   (minHeight: 0 down every flex chain); toolbars, the privilege strip,
- *   and the rail coverage strip are pinned.
+ * - >=1240px: folders, list and preview side by side.
+ * - 860-1239px: the folders become a selector above the list.
+ * - <860px: one at a time. A document or question opens over the list with a
+ *   way back.
  *
- * Legal-AI trust patterns: shared disclosure line on every AI artifact;
- * source-citation chips on every finding; explicit human verification
- * (actor + date); confidence bands, never percentages; persistent
- * privilege strip; confirm-gated finding dismissal.
+ * Fixture policy: invented company and documents, fixed text only.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useEffect, useId, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  CheckIcon, ChevronDownIcon, ChevronUpIcon, ClipboardListIcon, FileIcon,
-  FileSignatureIcon, FileSpreadsheetIcon, FileTextIcon, GavelIcon,
-  LandmarkIcon, LightbulbIcon, LockIcon, PanelRightIcon, PlusIcon, ScaleIcon,
-  ScrollTextIcon, SearchIcon, SparklesIcon, TriangleAlertIcon, UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {AlertDialog} from '@astryxdesign/core/AlertDialog';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {
-  AvatarGroup,
-  AvatarGroupOverflow,
-} from '@astryxdesign/core/AvatarGroup';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn, TablePlugin} from '@astryxdesign/core/Table';
+import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
-import {TreeList} from '@astryxdesign/core/TreeList';
-import type {TreeListItemData} from '@astryxdesign/core/TreeList';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ArrowLeftIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FlagIcon, SearchIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const SEVERITY_RED = 'light-dark(#DC2626, #F87171)';
-const SEVERITY_AMBER = 'light-dark(#B45309, #FBBF24)';
-const VERIFIED_GREEN = 'light-dark(#0B991F, #34C759)';
-const AI_PURPLE =
-  'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))';
-const SERIF_STACK = "Georgia, 'Times New Roman', Times, serif";
+const YOU = 'Priya Khanna';
+const COMPANY = 'Kestrel Labs';
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  headerStack: {width: '100%'},
-  headerMeter: {width: 180},
-  // Privilege strip — persistent, pinned inside the header block.
-  privilegeStrip: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)',
-    padding: '3px 10px', borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Rail --------------------------------------------------------------------
-  railScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-2)'},
-  coverageStrip: {flexShrink: 0, padding: 'var(--spacing-3)'},
-  coverageRow: {display: 'flex', alignItems: 'center', gap: 6},
-  coverageDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  ringWrap: {display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0},
-  ringCount: {
-    fontVariantNumeric: 'tabular-nums', fontSize: 11,
-    color: 'var(--color-text-secondary)', whiteSpace: 'nowrap',
-  },
-  // Content -----------------------------------------------------------------
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  contentToolbar: {flexShrink: 0, padding: 'var(--spacing-2) var(--spacing-4)'},
-  tableScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    overflowX: 'auto',
-    paddingInline: 'var(--spacing-4)',
-    paddingBottom: 'var(--spacing-3)',
-  },
-  tableEmpty: {padding: 'var(--spacing-6) var(--spacing-4)'},
-  kindGlyph: {display: 'inline-flex', flexShrink: 0},
-  docIdText: {fontVariantNumeric: 'tabular-nums'},
-  tagRow: {display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center'},
-  // AI summary chip — the one shared sparkle treatment (suite pattern).
-  aiChip: {
-    display: 'inline-flex', alignItems: 'center', gap: 4,
-    padding: '1px 8px', borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: AI_PURPLE, fontSize: 11, whiteSpace: 'nowrap',
-  },
-  // Findings panel ----------------------------------------------------------
-  findingsHeader: {flexShrink: 0, padding: 'var(--spacing-3)'},
-  findingsScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-    paddingTop: 0,
-  },
-  severityLabelRow: {display: 'flex', alignItems: 'center', gap: 6},
-  severityDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  findingTitleButton: {
-    display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-2)',
-    width: '100%', padding: 0, border: 'none', background: 'none',
-    color: 'inherit', font: 'inherit', textAlign: 'start', cursor: 'pointer',
-  },
-  // Source-citation chip — compact, jumps to the cited table row.
-  sourceChip: {
-    display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%',
-    padding: '1px 8px', borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    background: 'none', color: 'var(--color-text-secondary)',
-    fontSize: 11, fontFamily: 'inherit', cursor: 'pointer',
-  },
-  sourceChipStatic: {cursor: 'default'},
-  sourceChipLabel: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
-  // Quoted contract passage — document voice: serif per the suite rule.
-  quoteBlock: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontFamily: SERIF_STACK, fontSize: 13, lineHeight: 1.55,
-  },
-  verifyRow: {display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap'},
-  disclosureRow: {
-    display: 'flex', alignItems: 'center', gap: 4,
-    color: 'var(--color-text-secondary)', fontSize: 11,
-  },
-  reportSectionRow: {minWidth: 0},
-  visuallyHidden: {
-    position: 'absolute', width: 1, height: 1, margin: -1, overflow: 'hidden',
-    clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — one shared fictional world: Casewright at Marlow & Voss LLP,
-// matter M-2417 "Kestrel Labs — Series C Financing" (lead: Eleanor Marlow;
-// day-to-day: Priya Khanna, the signed-in reviewer). Meridian Growth
-// Partners' diligence request list drives the index. Suite "now": Wed
-// Jul 15, 2026; disclosure schedules due Mon Jul 20; first close Fri
-// Jul 31. Folder tallies sum EXACTLY: 340 docs, 218 reviewed, 6 flagged,
-// 71 in review, 45 unopened. Findings: 5 open (2 high, 3 medium).
-// ---------------------------------------------------------------------------
-
-const CURRENT_REVIEWER = 'Priya Khanna';
-
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const KIND_COLOR = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: AI_PURPLE,
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  neutral: 'var(--color-text-secondary)',
-} as const;
-
-type FolderId = 'corporate' | 'ip' | 'contracts' | 'employment' | 'litigation';
-
-interface FolderMeta {
-  id: FolderId;
-  index: number;
-  label: string;
-  icon: typeof LandmarkIcon;
-  total: number;
-  reviewed: number;
-  flagged: number;
-  inReview: number;
-  unopened: number;
-  /** Reviewer who owns the folder assignment. */
-  reviewer: string;
-}
-
-// Per-folder tallies reconcile to the header meter: reviewed 81+30+52+38+17
-// = 218; totals 96+54+88+62+40 = 340; flagged 1+1+2+2+0 = 6.
-const FOLDERS: Record<FolderId, FolderMeta> = {
-  corporate: {id: 'corporate', index: 1, label: 'Corporate', icon: LandmarkIcon, total: 96, reviewed: 81, flagged: 1, inReview: 9, unopened: 5, reviewer: 'Priya Khanna'},
-  ip: {id: 'ip', index: 2, label: 'Intellectual Property', icon: LightbulbIcon, total: 54, reviewed: 30, flagged: 1, inReview: 14, unopened: 9, reviewer: 'David Chen'},
-  contracts: {id: 'contracts', index: 3, label: 'Material Contracts', icon: FileSignatureIcon, total: 88, reviewed: 52, flagged: 2, inReview: 21, unopened: 13, reviewer: 'David Chen'},
-  employment: {id: 'employment', index: 4, label: 'Employment', icon: UsersIcon, total: 62, reviewed: 38, flagged: 2, inReview: 15, unopened: 7, reviewer: 'Amara Osei'},
-  litigation: {id: 'litigation', index: 5, label: 'Litigation', icon: GavelIcon, total: 40, reviewed: 17, flagged: 0, inReview: 12, unopened: 11, reviewer: 'Priya Khanna'},
-};
-
-const FOLDER_IDS: FolderId[] = ['corporate', 'ip', 'contracts', 'employment', 'litigation'];
-
-const REVIEW_TOTALS = {reviewed: 218, total: 340, flagged: 6, inReview: 71, unopened: 45};
-
-/** The three document reviewers (header facepile). Ruth Vega appears only
- * as the finding verifier — she is not staffed on doc review. */
-const REVIEWERS = ['Priya Khanna', 'David Chen', 'Amara Osei'];
-
-type DocStatus = 'reviewed' | 'flagged' | 'in-review' | 'unopened';
-
-const STATUS_META: Record<DocStatus, {label: string; token: 'green' | 'red' | 'blue' | 'gray'}> = {
-  reviewed: {label: 'Reviewed', token: 'green'},
-  flagged: {label: 'Flagged', token: 'red'},
-  'in-review': {label: 'In review', token: 'blue'},
-  unopened: {label: 'Unopened', token: 'gray'},
-};
-
-type DocType =
-  | 'charter'
-  | 'minutes'
-  | 'ledger'
-  | 'agreement'
-  | 'sow'
-  | 'letter'
-  | 'policy'
-  | 'index'
-  | 'schedule'
-  | 'memo';
-
-const DOC_TYPE_META: Record<DocType, {label: string; icon: typeof FileTextIcon; color: string}> = {
-  charter: {label: 'Charter', icon: ScrollTextIcon, color: KIND_COLOR.purple},
-  minutes: {label: 'Minutes', icon: FileTextIcon, color: KIND_COLOR.blue},
-  ledger: {label: 'Ledger', icon: FileSpreadsheetIcon, color: KIND_COLOR.green},
-  agreement: {label: 'Agreement', icon: FileSignatureIcon, color: KIND_COLOR.teal},
-  sow: {label: 'SOW', icon: FileSignatureIcon, color: KIND_COLOR.teal},
-  letter: {label: 'Letter', icon: FileTextIcon, color: KIND_COLOR.orange},
-  policy: {label: 'Policy', icon: FileTextIcon, color: KIND_COLOR.blue},
-  index: {label: 'Index', icon: FileSpreadsheetIcon, color: KIND_COLOR.neutral},
-  schedule: {label: 'Schedule', icon: FileSpreadsheetIcon, color: KIND_COLOR.green},
-  memo: {label: 'Memo', icon: FileIcon, color: KIND_COLOR.neutral},
-};
-
-interface IssueTag {
-  label: string;
-  tone: 'red' | 'amber';
-}
-
-// The Table generic requires rows assignable to Record<string, unknown>.
-interface DocRow extends Record<string, unknown> {
-  id: string;
-  folder: FolderId;
-  /** Diligence-request index number, e.g. "DR-3.01". */
-  dr: string;
-  name: string;
-  docType: DocType;
-  pages: number;
-  /** null = not yet assigned (unopened queue). */
-  reviewer: string | null;
-  status: DocStatus;
-  /** Casewright produced a doc summary (sparkle chip). */
-  hasSummary: boolean;
-  tags: IssueTag[];
-}
-
-// Compact fixture rows: [id, folder, dr, name, docType, pages, reviewer,
-// status, hasSummary, tags?]. A representative slice of each folder — the
-// toolbar reports "Showing N of <total>" against the folder tallies above.
-type DocSpec = [
-  string,
-  FolderId,
-  string,
-  string,
-  DocType,
-  number,
-  string | null,
-  DocStatus,
-  boolean,
-  IssueTag[]?,
-];
-
-const DOC_SPECS: DocSpec[] = [
-  // ---- 1 · Corporate (Priya Khanna) ----
-  ['d-r1', 'corporate', 'DR-1.01', 'Amended & Restated Certificate of Incorporation (Oct 2024)', 'charter', 34, 'Priya Khanna', 'reviewed', true],
-  ['d-r2', 'corporate', 'DR-1.02', 'Bylaws — as amended (Mar 2023)', 'charter', 28, 'Priya Khanna', 'reviewed', true],
-  ['d-r3', 'corporate', 'DR-1.14', 'Board minutes — Q4 2025', 'minutes', 61, 'Priya Khanna', 'flagged', true, [{label: 'Consent gap', tone: 'amber'}]],
-  ['d-r4', 'corporate', 'DR-1.17', 'Stock ledger — as of Jun 30, 2026', 'ledger', 12, 'Priya Khanna', 'reviewed', true],
-  ['d-r5', 'corporate', 'DR-1.21', '2022 Equity Incentive Plan + grant ledger', 'ledger', 47, 'Priya Khanna', 'reviewed', true],
-  ['d-r6', 'corporate', 'DR-1.23', 'Board consents — 2026 YTD', 'minutes', 39, 'Priya Khanna', 'in-review', true],
-  ['d-r7', 'corporate', 'DR-1.28', 'Stockholder agreements — index', 'index', 6, null, 'unopened', false],
-  // ---- 2 · Intellectual Property (David Chen) ----
-  ['d-i1', 'ip', 'DR-2.01', 'Patent schedule — filings & status (Jun 2026)', 'schedule', 9, 'David Chen', 'reviewed', true],
-  ['d-i2', 'ip', 'DR-2.07', 'Kraus Consulting — Master SOW (Feb 2024)', 'sow', 18, 'David Chen', 'flagged', true, [{label: 'Missing IP assignment', tone: 'red'}]],
-  ['d-i3', 'ip', 'DR-2.08', 'CIIA index — Engineering', 'index', 11, 'David Chen', 'reviewed', true],
-  ['d-i4', 'ip', 'DR-2.12', 'Trademark portfolio — KESTREL & ATLAS marks', 'schedule', 14, 'David Chen', 'reviewed', true],
-  ['d-i5', 'ip', 'DR-2.15', 'Open-source usage report — Atlas core', 'memo', 26, 'David Chen', 'in-review', true],
-  ['d-i6', 'ip', 'DR-2.18', 'Inbound license — Meshify SDK (2023)', 'agreement', 22, 'David Chen', 'in-review', false],
-  ['d-i7', 'ip', 'DR-2.22', 'Domain & registration inventory', 'schedule', 5, null, 'unopened', false],
-  // ---- 3 · Material Contracts (David Chen) ----
-  ['d-c1', 'contracts', 'DR-3.02', 'Skylark Cloud MSA v4 — execution copy', 'agreement', 52, 'David Chen', 'flagged', true, [{label: 'Change of control', tone: 'red'}]],
-  ['d-c2', 'contracts', 'DR-3.04', 'Larchpay Payment Processing Agreement v2', 'agreement', 44, 'David Chen', 'flagged', true, [{label: 'Chargeback shift', tone: 'amber'}]],
-  ['d-c3', 'contracts', 'DR-3.09', 'Halcyon Print Co services agreement (2026)', 'agreement', 16, 'David Chen', 'reviewed', true],
-  ['d-c4', 'contracts', 'DR-3.11', 'Customer form — Atlas enterprise subscription', 'agreement', 21, 'David Chen', 'reviewed', true],
-  ['d-c5', 'contracts', 'DR-3.14', 'Top-20 customer agreements — index', 'index', 8, 'David Chen', 'in-review', true],
-  ['d-c6', 'contracts', 'DR-3.17', 'Skylark Cloud order form #SC-2214', 'agreement', 6, 'David Chen', 'reviewed', true],
-  ['d-c7', 'contracts', 'DR-3.21', 'Veldt Systems reseller agreement (2025)', 'agreement', 27, 'David Chen', 'in-review', false],
-  // ---- 4 · Employment (Amara Osei) ----
-  ['d-e1', 'employment', 'DR-4.03', 'Offer letter — A. Devlin (Mar 2025)', 'letter', 7, 'Amara Osei', 'flagged', true, [{label: 'No arbitration exhibit', tone: 'amber'}]],
-  ['d-e2', 'employment', 'DR-4.04', 'Offer letter — M. Okoye (Jun 2025)', 'letter', 7, 'Amara Osei', 'flagged', true, [{label: 'No arbitration exhibit', tone: 'amber'}]],
-  ['d-e3', 'employment', 'DR-4.07', 'Employee handbook v6 (Jan 2026)', 'policy', 58, 'Amara Osei', 'reviewed', true],
-  ['d-e4', 'employment', 'DR-4.09', 'CIIA form — standard (2024 revision)', 'policy', 9, 'Amara Osei', 'reviewed', true],
-  ['d-e5', 'employment', 'DR-4.12', 'Severance plan — executive (2025)', 'policy', 13, 'Amara Osei', 'in-review', true],
-  ['d-e6', 'employment', 'DR-4.15', 'Contractor roster — 2024–2026', 'schedule', 4, 'Amara Osei', 'reviewed', true],
-  ['d-e7', 'employment', 'DR-4.19', 'Option grant notices — 2025 batch', 'index', 31, null, 'unopened', false],
-  // ---- 5 · Litigation (Priya Khanna) ----
-  ['d-l1', 'litigation', 'DR-5.01', 'Demand letter — Corvid Metrics LLC (May 2026)', 'letter', 5, 'Priya Khanna', 'in-review', true],
-  ['d-l2', 'litigation', 'DR-5.03', 'Settlement agreement — Brightline Staffing (2024)', 'agreement', 12, 'Priya Khanna', 'reviewed', true],
-  ['d-l3', 'litigation', 'DR-5.05', 'Docket search results — Del. & N.D. Cal. (Jun 2026)', 'memo', 3, 'Priya Khanna', 'reviewed', true],
-  ['d-l4', 'litigation', 'DR-5.08', 'D&O insurance policy (2026)', 'policy', 41, 'Priya Khanna', 'reviewed', true],
-  ['d-l5', 'litigation', 'DR-5.10', 'Threatened claims summary — management memo', 'memo', 6, 'Priya Khanna', 'in-review', false],
-  ['d-l6', 'litigation', 'DR-5.12', 'Litigation questionnaire — management responses', 'memo', 15, 'Priya Khanna', 'in-review', false],
-  ['d-l7', 'litigation', 'DR-5.14', 'Regulatory correspondence — index', 'index', 4, null, 'unopened', false],
-];
-
-const DOCS: DocRow[] = DOC_SPECS.map(
-  ([id, folder, dr, name, docType, pages, reviewer, status, hasSummary, tags]) => ({
-    id,
-    folder,
-    dr,
-    name,
-    docType,
-    pages,
-    reviewer,
-    status,
-    hasSummary,
-    tags: tags ?? [],
-  }),
-);
-
-// ---------------------------------------------------------------------------
-// FINDINGS — five open Casewright findings (2 high, 3 medium). Every
-// assertion cites source documents; verification is a human action with an
-// actor and a date; confidence renders as bands only. The Skylark
-// change-of-control finding cross-references the M-2431 contract review
-// (its liability-cap sibling), and the Larchpay chargeback shift mirrors
-// the v2→v3 redline change — numbers and clause pins agree across the
-// suite.
-// ---------------------------------------------------------------------------
-
-type Severity = 'high' | 'medium';
-
-const SEVERITY_META: Record<Severity, {label: string; color: string; token: 'red' | 'orange'}> = {
-  high: {label: 'High', color: SEVERITY_RED, token: 'red'},
-  medium: {label: 'Medium', color: SEVERITY_AMBER, token: 'orange'},
-};
-
-interface SourceCite {
-  label: string;
-  /** Present when the cited document is a visible table row — the chip
-   * jumps folder + selection to it. */
-  docId?: string;
-}
-
-type Verification =
-  | {state: 'verified'; by: string; on: string}
-  | {state: 'unverified'};
+type State = 'new' | 'read' | 'flagged';
+type Kind = 'contract' | 'minutes' | 'filing' | 'report' | 'claim' | 'tax';
 
 interface Finding {
-  id: string;
-  severity: Severity;
   title: string;
-  summary: string;
-  sources: SourceCite[];
-  confidence: 'High' | 'Medium' | 'Low';
-  verification: Verification;
-  /** Report section the add-to-report affordance files into. */
-  reportSection: string;
-  quote?: {text: string; cite: string};
-  note?: string;
+  /** The words on the page that caused it. */
+  quote: string;
+  page: number;
 }
 
-const FINDINGS: Finding[] = [
+interface Doc {
+  id: string;
+  name: string;
+  folder: string;
+  kind: Kind;
+  pages: number;
+  reader?: string;
+  state: State;
+  finding?: Finding;
+}
+
+const FOLDERS = ['Corporate', 'Intellectual property', 'Contracts', 'People', 'Disputes', 'Tax'];
+const RUTH = 'Ruth Vega';
+const DAVID = 'David Chen';
+
+const DOCS: Doc[] = [
+  {id: '1.1', name: 'Certificate of incorporation', folder: 'Corporate', kind: 'filing', pages: 18, reader: RUTH, state: 'read'},
+  {id: '1.2', name: 'Bylaws', folder: 'Corporate', kind: 'filing', pages: 26, reader: RUTH, state: 'read'},
+  {id: '1.3', name: 'Board minutes, 2025', folder: 'Corporate', kind: 'minutes', pages: 41, reader: RUTH, state: 'read'},
+  {id: '1.4', name: 'Stockholder list', folder: 'Corporate', kind: 'report', pages: 6, reader: YOU, state: 'read'},
+  {id: '1.5', name: 'Series B voting agreement', folder: 'Corporate', kind: 'contract', pages: 32, reader: YOU, state: 'read'},
+  {id: '2.1', name: 'Patent list', folder: 'Intellectual property', kind: 'report', pages: 4, reader: DAVID, state: 'read'},
   {
-    id: 'F-101',
-    severity: 'high',
-    title: 'Change-of-control consent required under Skylark Cloud MSA',
-    summary:
-      'The Skylark Cloud MSA deems any change of control of Kestrel an assignment requiring Skylark’s prior written consent. The § 1.12 definition is broad enough to reach a preferred-stock financing round.',
-    sources: [
-      {label: 'Skylark Cloud MSA v4 · § 14.3 · p. 38', docId: 'd-c1'},
-      {label: 'Series C SPA v3 · § 3.9 (Consents) · p. 41'},
-    ],
-    confidence: 'High',
-    verification: {state: 'verified', by: 'R. Vega', on: 'Jul 15'},
-    reportSection: 'Material Contracts',
-    quote: {
-      text:
-        '“Neither party may assign this Agreement, in whole or in part, without the prior written consent of the other party. Any merger, acquisition, or other Change of Control of Customer shall be deemed an assignment for purposes of this Section 14.3.”',
-      cite: 'Skylark Cloud MSA v4 · § 14.3 (Assignment; Change of Control) · p. 38',
+    id: '2.2',
+    name: 'Kraus consulting agreement',
+    folder: 'Intellectual property',
+    kind: 'contract',
+    pages: 11,
+    reader: DAVID,
+    state: 'flagged',
+    finding: {
+      title: 'Kraus still owns the ranking code he wrote',
+      quote: 'Consultant grants the Company a license to use the Work. Title to the Work stays with Consultant until a separate assignment is signed.',
+      page: 4,
     },
-    note:
-      'The Series C preferred issuance may fall within the § 1.12 “Change of Control” definition — obtain Skylark consent or qualify the definition before first close (target Fri Jul 31). Cross-referenced from the M-2431 Casewright review, Jul 14.',
+  },
+  {id: '2.3', name: 'Employee invention assignments', folder: 'Intellectual property', kind: 'contract', pages: 58, reader: DAVID, state: 'read'},
+  {id: '2.4', name: 'Open source report', folder: 'Intellectual property', kind: 'report', pages: 22, state: 'new'},
+  {id: '2.5', name: 'Trademark filings', folder: 'Intellectual property', kind: 'report', pages: 9, state: 'new'},
+  {
+    id: '3.1',
+    name: 'Skylark Cloud agreement',
+    folder: 'Contracts',
+    kind: 'contract',
+    pages: 34,
+    reader: YOU,
+    state: 'new',
+    finding: {
+      title: 'Skylark can leave if Kestrel is sold',
+      quote: 'Provider may end this Agreement on ten days’ notice if more than half of Customer’s voting shares change hands.',
+      page: 14,
+    },
+  },
+  {id: '3.2', name: 'Larchpay agreement', folder: 'Contracts', kind: 'contract', pages: 27, reader: YOU, state: 'read'},
+  {
+    id: '3.3',
+    name: 'Corvid Metrics agreement',
+    folder: 'Contracts',
+    kind: 'contract',
+    pages: 19,
+    reader: YOU,
+    state: 'flagged',
+    finding: {
+      title: 'Kestrel cannot use another analytics company',
+      quote: 'During the Term Customer will not buy a similar service from any other company.',
+      page: 7,
+    },
+  },
+  {id: '3.4', name: 'Austin office lease', folder: 'Contracts', kind: 'contract', pages: 46, reader: RUTH, state: 'read'},
+  {id: '3.5', name: 'Northline Retail order form', folder: 'Contracts', kind: 'contract', pages: 5, state: 'new'},
+  {id: '3.6', name: 'Harbor Foods order form', folder: 'Contracts', kind: 'contract', pages: 5, state: 'new'},
+  {id: '3.7', name: 'Silver Street Bank loan', folder: 'Contracts', kind: 'contract', pages: 38, reader: YOU, state: 'new'},
+  {id: '4.1', name: 'Employee list', folder: 'People', kind: 'report', pages: 7, reader: DAVID, state: 'read'},
+  {id: '4.2', name: 'Offer letter, Dana Whitlock', folder: 'People', kind: 'contract', pages: 6, reader: DAVID, state: 'read'},
+  {
+    id: '4.3',
+    name: 'Stock option plan',
+    folder: 'People',
+    kind: 'contract',
+    pages: 29,
+    reader: DAVID,
+    state: 'flagged',
+    finding: {
+      title: 'All options vest at once on a sale',
+      quote: 'If the Company is sold, every unvested Option becomes exercisable in full on the day of the sale.',
+      page: 12,
+    },
+  },
+  {id: '4.4', name: 'Benefits summary', folder: 'People', kind: 'report', pages: 12, state: 'new'},
+  {id: '5.1', name: 'Corvid complaint, draft', folder: 'Disputes', kind: 'claim', pages: 24, reader: RUTH, state: 'read'},
+  {id: '5.2', name: 'Letter from a former engineer', folder: 'Disputes', kind: 'claim', pages: 2, reader: RUTH, state: 'read'},
+  {id: '6.1', name: 'Federal return, 2024', folder: 'Tax', kind: 'tax', pages: 64, state: 'new'},
+  {id: '6.2', name: 'Sales tax review', folder: 'Tax', kind: 'tax', pages: 15, state: 'new'},
+  {id: '6.3', name: 'R&D credit study', folder: 'Tax', kind: 'tax', pages: 31, reader: RUTH, state: 'read'},
+];
+
+type Stage = 'waiting' | 'answered' | 'closed';
+
+interface Message {
+  from: string;
+  date: string;
+  text: string;
+}
+interface Question {
+  id: string;
+  doc: string;
+  stage: Stage;
+  /** Set when the company has gone past the agreed date. */
+  late?: string;
+  messages: Message[];
+}
+
+const QUESTIONS: Question[] = [
+  {
+    id: 'q1',
+    doc: '2.2',
+    stage: 'waiting',
+    late: '2 days late',
+    messages: [{from: DAVID, date: '8 July', text: 'Has Mr. Kraus signed the separate assignment that section 4 mentions?'}],
   },
   {
-    id: 'F-102',
-    severity: 'high',
-    title: 'No IP assignment on file for contractor Halden Kraus',
-    summary:
-      'No signed IP assignment located for contract firmware engineer Halden Kraus (Feb–Sep 2024 engagement). Kraus SOW § 6 leaves work-product ownership with the consultant until assignment; the Engineering CIIA index shows no countersigned agreement.',
-    sources: [
-      {label: 'Kraus Consulting — Master SOW · § 6 (Ownership)', docId: 'd-i2'},
-      {label: 'CIIA index — Engineering', docId: 'd-i3'},
+    id: 'q2',
+    doc: '4.3',
+    stage: 'answered',
+    messages: [
+      {from: DAVID, date: '9 July', text: 'How many options are still unvested?'},
+      {from: 'Dana Whitlock', date: '14 July', text: '412,000 across 38 people. The board can change this before the sale with a simple vote.'},
     ],
-    confidence: 'Medium',
-    verification: {state: 'unverified'},
-    reportSection: 'Intellectual Property',
   },
   {
-    id: 'F-201',
-    severity: 'medium',
-    title: 'Chargeback liability shift in Larchpay agreement',
-    summary:
-      'Larchpay Processing Agreement v2 § 11.4 shifts chargeback liability to Kestrel above $50,000 per quarter — non-standard against the firm playbook. A v3 turn is in negotiation under M-2431 (execution target Mon Jul 20).',
-    sources: [{label: 'Larchpay Processing Agreement v2 · § 11.4', docId: 'd-c2'}],
-    confidence: 'High',
-    verification: {state: 'verified', by: 'R. Vega', on: 'Jul 14'},
-    reportSection: 'Material Contracts',
-  },
-  {
-    id: 'F-202',
-    severity: 'medium',
-    title: 'Arbitration exhibit missing from two 2025 offer letters',
-    summary:
-      'The A. Devlin and M. Okoye offer letters reference an arbitration exhibit (“Exhibit B”) that is not attached in the data-room copies. Signed originals may include it — request complete copies from Kestrel HR.',
-    sources: [
-      {label: 'Offer letter — A. Devlin (Mar 2025)', docId: 'd-e1'},
-      {label: 'Offer letter — M. Okoye (Jun 2025)', docId: 'd-e2'},
+    id: 'q3',
+    doc: '1.4',
+    stage: 'answered',
+    messages: [
+      {from: YOU, date: '10 July', text: 'The list shows 9,840,000 shares, and the charter allows 9,500,000. Which is right?'},
+      {from: 'Tom Okonkwo', date: '13 July', text: 'The charter was amended in May. The new filing is now in the Corporate folder.'},
     ],
-    confidence: 'Medium',
-    verification: {state: 'unverified'},
-    reportSection: 'Employment',
   },
   {
-    id: 'F-203',
-    severity: 'medium',
-    title: 'Board approval for Oct 2025 option grants not located',
-    summary:
-      'Board approval for the October 2025 option-grant batch was not located in the Q4 2025 minutes or consents. The grants may have been approved at the Nov 5 meeting — those minutes are still marked in review.',
-    sources: [
-      {label: 'Board minutes — Q4 2025', docId: 'd-r3'},
-      {label: '2022 Equity Incentive Plan · grant ledger', docId: 'd-r5'},
+    id: 'q4',
+    doc: '6.2',
+    stage: 'waiting',
+    messages: [{from: RUTH, date: '14 July', text: 'Which states is Kestrel registered in for sales tax?'}],
+  },
+  {
+    id: 'q5',
+    doc: '3.4',
+    stage: 'closed',
+    messages: [
+      {from: RUTH, date: '2 July', text: 'Does the landlord have to agree to a change of owner?'},
+      {from: 'Tom Okonkwo', date: '6 July', text: 'No. Section 21 only covers a move to a new tenant.'},
     ],
-    confidence: 'Low',
-    verification: {state: 'unverified'},
-    reportSection: 'Corporate & Capitalization',
   },
 ];
 
-// ---------------------------------------------------------------------------
-// DILIGENCE REPORT — 7 sections, 4 drafted. The in-progress sections are
-// the ones with open findings above; Real Property waits on the M-2402
-// lease-amendment file.
-// ---------------------------------------------------------------------------
-
-type SectionState = 'drafted' | 'in-progress' | 'not-started';
-
-const SECTION_META: Record<SectionState, {label: string; token: 'green' | 'blue' | 'gray'}> = {
-  drafted: {label: 'Drafted', token: 'green'},
-  'in-progress': {label: 'In progress', token: 'blue'},
-  'not-started': {label: 'Not started', token: 'gray'},
+/** Stand-in page text by kind of document. Pages take turns through these. */
+const TEXT: Record<Kind, [string, string][]> = {
+  contract: [
+    ['Payment', 'Invoices are due thirty days after they arrive. Late amounts earn interest of one percent a month until they are paid.'],
+    ['Term', 'This Agreement begins on the date both parties sign and continues for the period on the cover page.'],
+    ['Confidentiality', 'Each party will protect the other’s information with the care it uses for its own and will share it only with people who need it.'],
+    ['Notices', 'Notices must be in writing and sent to the address on the cover page. They count from the day they arrive.'],
+    ['Insurance', 'Each party will keep the insurance that a careful company of its size would carry.'],
+    ['Whole agreement', 'This document replaces every earlier promise between the parties about the same subject.'],
+    ['Changes', 'A change to this Agreement counts only if both parties sign it.'],
+  ],
+  minutes: [
+    ['Attendance', 'All five directors joined by video. The secretary confirmed that enough of them were present to vote.'],
+    ['Budget', 'The directors approved the budget for the next quarter without changes.'],
+    ['Hiring', 'Ms. Whitlock reported nine new hires and two open roles in support.'],
+    ['Next meeting', 'The directors will meet again on the second Tuesday of the month.'],
+    ['Product', 'Mr. Okonkwo showed the Atlas release and answered questions about timing.'],
+  ],
+  filing: [
+    ['Name', 'The name of the corporation is Kestrel Labs, Inc.'],
+    ['Purpose', 'The corporation may carry on any lawful business.'],
+    ['Office', 'Its registered office is in the city of Wilmington, in the county of New Castle.'],
+    ['Shares', 'The corporation may issue common stock and preferred stock with a par value of $0.0001 a share.'],
+    ['Directors', 'The board has five seats. A director serves until the next yearly meeting.'],
+  ],
+  claim: [
+    ['Who we are', 'The writer worked with Kestrel Labs and has kept copies of the messages described here.'],
+    ['What happened', 'In February the two sides disagreed about work that had been done and money that was owed for it.'],
+    ['What was promised', 'Both sides had agreed in writing on what would be delivered and when.'],
+    ['What is asked', 'The writer asks for the amount owed, with interest, and for an answer within thirty days.'],
+    ['Records', 'Emails and invoices from January to March are attached in date order.'],
+  ],
+  tax: [
+    ['Period', 'These figures cover the year from 1 January to 31 December 2024.'],
+    ['Income', 'Income is reported when a customer is billed, less any refunds made in the same year.'],
+    ['Credits', 'Credits claimed for research are listed by project, with the hours each engineer worked.'],
+    ['Payments', 'Four payments were made during the year. The last one was sent on 15 December.'],
+    ['Prepared by', 'An outside accountant prepared this document from the company’s records.'],
+  ],
+  report: [
+    ['Summary', 'This report covers the year that ended on 31 December 2025 and was prepared by the finance team.'],
+    ['Method', 'Figures come from the company’s own records and were checked against bank statements.'],
+    ['Results', 'We found no differences large enough to change the totals on the first page.'],
+    ['Open items', 'Two entries from November are still being confirmed with the supplier.'],
+    ['Contact', 'Questions about this report go to finance at Kestrel Labs.'],
+  ],
 };
 
-const REPORT_SECTIONS: {name: string; state: SectionState}[] = [
-  {name: 'Corporate & Capitalization', state: 'drafted'},
-  {name: 'Material Contracts', state: 'in-progress'},
-  {name: 'Intellectual Property', state: 'in-progress'},
-  {name: 'Employment', state: 'drafted'},
-  {name: 'Litigation', state: 'drafted'},
-  {name: 'Data Privacy & Security', state: 'drafted'},
-  {name: 'Real Property & Facilities', state: 'not-started'},
-];
+// ============= MODEL =============
 
-const SECTIONS_DRAFTED = 4;
+function docOf(docs: Doc[], id: string): Doc {
+  return docs.find(doc => doc.id === id) ?? docs[0];
+}
+function readCount(docs: Doc[]): number {
+  return docs.filter(doc => doc.state !== 'new').length;
+}
+/** Three numbered sections for a page, different on each one. */
+function pageText(doc: Doc, page: number): {number: number; title: string; text: string}[] {
+  const pool = TEXT[doc.kind];
+  return [0, 1, 2].map(index => {
+    const place = ((page - 1) * 3 + index) % pool.length;
+    return {number: (page - 1) * 3 + index + 1, title: pool[place][0], text: pool[place][1]};
+  });
+}
+const STAGE_NAME: Record<Stage, string> = {waiting: `Waiting for ${COMPANY}`, answered: 'Answered, needs your check', closed: 'Closed'};
+const STAGES: Stage[] = ['answered', 'waiting', 'closed'];
 
-// ---------------------------------------------------------------------------
-// SHARED PIECES — progress ring, AI disclosure line, issue tag.
-// ---------------------------------------------------------------------------
+// ============= STYLES =============
 
-/** 18px SVG review-progress ring; fraction is reviewed/total. */
-function ProgressRing({fraction, label}: {fraction: number; label: string}) {
-  const radius = 7;
-  const circumference = 2 * Math.PI * radius;
-  const dash = Math.round(circumference * fraction * 100) / 100;
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const PALETTE = {
+  '--color-accent': 'light-dark(#0E5A63, #8AD3D8)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06282C)',
+  '--color-text-accent': 'light-dark(#0E5A63, #8AD3D8)',
+  '--color-icon-accent': 'light-dark(#0E5A63, #8AD3D8)',
+  '--cw-soft': 'light-dark(#DFECEF, #1D3235)',
+  '--cw-done': 'light-dark(#0B6B3A, #83DEA8)',
+  '--cw-flag': 'light-dark(#B4500F, #FFB07A)',
+  '--cw-flag-bg': 'light-dark(#FDE9D9, #452C1A)',
+  '--cw-sheet': 'light-dark(#FFFFFF, #26272A)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 859px)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    overflow: 'hidden',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+    backgroundColor: 'var(--color-background-body)',
+  },
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  cut: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  // ---- header ----
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 36},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  title: {flex: 1, minWidth: 0},
+  titleName: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 600},
+  tabs: {width: {default: 'auto', [PHONE]: '100%'}, order: {default: 0, [PHONE]: 1}},
+  total: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', minWidth: {default: 196, [PHONE]: 0}, justifyContent: 'flex-end'},
+  // ---- folders ----
+  folders: {display: 'grid', gap: 2, paddingBlock: 'var(--spacing-4)', paddingInline: 'var(--spacing-3)'},
+  folder: {
+    display: 'grid',
+    gridTemplateColumns: '34px minmax(0, 1fr)',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    width: '100%',
+    minHeight: 56,
+    paddingInline: 'var(--spacing-3)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', '@media (hover: hover)': {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
+  },
+  on: {backgroundColor: 'var(--cw-soft)'},
+  folderText: {display: 'grid', minWidth: 0},
+  strong: {fontWeight: 600},
+  ring: {width: 34, height: 34, display: 'block'},
+  ringSmall: {width: 22, height: 22},
+  arc: {transitionProperty: 'stroke-dasharray', transitionDuration: {default: '320ms', [CALM]: '0ms'}},
+  // ---- list ----
+  middle: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, backgroundColor: 'var(--color-background-surface)'},
+  tools: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-3)', paddingBlock: 'var(--spacing-4)', paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+  search: {flex: 1, minWidth: 160},
+  rows: {flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', paddingInline: 'var(--spacing-2)', paddingBlockEnd: 'var(--spacing-5)'},
+  group: {margin: 0, paddingInline: 'var(--spacing-3)', paddingBlockStart: 'var(--spacing-4)', paddingBlockEnd: 'var(--spacing-1)', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  groupFirst: {paddingBlockStart: 0},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: '32px minmax(0, 1fr) 72px 28px 20px', [PHONE]: '32px minmax(0, 1fr) 20px'},
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    width: '100%',
+    minHeight: 48,
+    paddingBlock: 6,
+    paddingInline: 'var(--spacing-3)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', '@media (hover: hover)': {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '21px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
+    scrollMarginBlock: 12,
+  },
+  rowText: {display: 'grid', minWidth: 0},
+  flagText: {fontSize: 13, lineHeight: '18px', color: 'var(--cw-flag)'},
+  wideOnly: {display: {default: 'block', [PHONE]: 'none'}},
+  end: {textAlign: 'end'},
+  done: {display: 'grid', color: 'var(--cw-done)'},
+  flag: {display: 'grid', color: 'var(--cw-flag)'},
+  // ---- questions ----
+  ask: {
+    display: 'grid',
+    gridTemplateColumns: '28px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    minHeight: 60,
+  },
+  late: {color: 'var(--cw-flag)', fontWeight: 500},
+  // ---- preview ----
+  side: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  sideBody: {flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', padding: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+  sideTop: {display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-3)'},
+  sideName: {margin: 0, flex: 1, minWidth: 0, fontSize: 18, lineHeight: '26px', fontWeight: 600, letterSpacing: '-0.01em'},
+  pager: {display: 'flex', alignItems: 'center', flexShrink: 0},
+  pageCount: {minWidth: 60, textAlign: 'center'},
+  finding: {
+    display: 'grid',
+    gridTemplateColumns: '18px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-2)',
+    minHeight: 48,
+    paddingBlock: 'var(--spacing-2)',
+    paddingInlineStart: 'var(--spacing-3)',
+    paddingInlineEnd: 'var(--spacing-2)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--cw-flag-bg)',
+    fontWeight: 600,
+    lineHeight: '20px',
+  },
+  sheet: {
+    position: 'relative',
+    minHeight: 480,
+    paddingBlock: 36,
+    paddingInline: 34,
+    borderRadius: 4,
+    backgroundColor: 'var(--cw-sheet)',
+    boxShadow: 'var(--shadow-med)',
+    overflow: 'hidden',
+    fontFamily: SERIF,
+  },
+  water: {position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none'},
+  waterText: {fill: 'var(--color-text-primary)', opacity: 0.09, fontFamily: 'var(--font-family-body)', fontSize: 15, fontWeight: 600},
+  sheetTitle: {fontFamily: SERIF, margin: 0, marginBlockEnd: 'var(--spacing-4)', fontSize: 19, lineHeight: '26px', fontWeight: 700, textAlign: 'center', textWrap: 'balance'},
+  sheetPart: {fontFamily: SERIF, margin: 0, marginBlockEnd: 'var(--spacing-3)', fontSize: 15, lineHeight: '24px'},
+  sheetMark: {backgroundColor: 'var(--cw-flag-bg)', boxShadow: '-3px 0 0 var(--cw-flag)', paddingBlock: 'var(--spacing-1)', paddingInline: 'var(--spacing-2)', marginInline: 'calc(-1 * var(--spacing-2))'},
+  sheetFoot: {position: 'absolute', insetInline: 0, insetBlockEnd: 14, textAlign: 'center', fontSize: 13, color: 'var(--color-text-secondary)'},
+  foot: {
+    display: 'grid',
+    gap: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-4)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  buttons: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-2)'},
+  spring: {flex: 1},
+  // ---- thread ----
+  message: {display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', columnGap: 'var(--spacing-3)'},
+  messageText: {margin: 0, marginBlockStart: 2, fontSize: 15, lineHeight: '23px'},
+  docLink: {
+    justifySelf: 'start',
+    paddingBlock: 2,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderRadius: 4,
+    backgroundColor: 'transparent',
+    color: 'var(--color-accent)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 500,
+    textAlign: 'start',
+    cursor: 'pointer',
+    textDecorationLine: {default: 'none', ':hover': 'underline'},
+    outline: RING,
+  },
+});
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <svg
-      width={18}
-      height={18}
-      viewBox="0 0 18 18"
-      role="img"
-      aria-label={label}
-      style={{flexShrink: 0}}>
-      <circle cx={9} cy={9} r={radius} fill="none" stroke="var(--color-border)" strokeWidth={2.5} />
-      <circle
-        cx={9} cy={9} r={radius} fill="none"
-        stroke="var(--color-accent)" strokeWidth={2.5} strokeLinecap="round"
-        strokeDasharray={`${dash} ${circumference}`}
-        transform="rotate(-90 9 9)"
-      />
+    <svg viewBox="0 0 30 30" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="8" fill="var(--color-accent)" />
+      <path d="M20.5 10.6A7 7 0 1 0 20.5 19.4" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="15.6" cy="15" r="2.3" fill="var(--color-on-accent)" />
     </svg>
   );
 }
 
-/** The suite-wide AI disclosure line — one shared treatment everywhere. */
-function DisclosureLine() {
+/** A folder's progress. The flagged share is drawn at the end of the arc. */
+function Ring({docs, isSmall = false}: {docs: Doc[]; isSmall?: boolean}) {
+  const around = 2 * Math.PI * 14;
+  const read = docs.filter(doc => doc.state === 'read').length / docs.length;
+  const flagged = docs.filter(doc => doc.state === 'flagged').length / docs.length;
+  const isWhole = read === 1;
   return (
-    <span style={styles.disclosureRow}>
-      <span style={{display: 'inline-flex', color: AI_PURPLE}}>
-        <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-      </span>
-      AI-generated · verify before relying
-    </span>
+    <svg viewBox="0 0 34 34" aria-hidden {...stylex.props(s.ring, isSmall && s.ringSmall)}>
+      <g fill="none" strokeWidth="4.5" transform="rotate(-90 17 17)">
+        <circle cx="17" cy="17" r="14" stroke="var(--color-border-emphasized)" opacity="0.55" />
+        <circle cx="17" cy="17" r="14" stroke="var(--color-accent)" strokeDasharray={`${around * read} ${around}`} {...stylex.props(s.arc)} />
+        <circle cx="17" cy="17" r="14" stroke="var(--cw-flag)" strokeDasharray={`${around * flagged} ${around}`} strokeDashoffset={-around * read} {...stylex.props(s.arc)} />
+      </g>
+      {isWhole && !isSmall ? <path d="m11.8 17.3 3.6 3.5 6.8-7.2" fill="none" stroke="var(--color-accent)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /> : null}
+    </svg>
   );
 }
 
-function IssueTagToken({tag}: {tag: IssueTag}) {
+/** The reader's name across the page, so a leaked copy can be traced. */
+function Watermark() {
+  const id = useId();
   return (
-    <Token size="sm" color={tag.tone === 'red' ? 'red' : 'orange'} label={tag.label} />
+    <svg aria-hidden {...stylex.props(s.water)}>
+      <defs>
+        <pattern id={id} width="230" height="120" patternUnits="userSpaceOnUse" patternTransform="rotate(-28)">
+          <text x="0" y="24" {...stylex.props(s.waterText)}>{YOU}, 15 July</text>
+          <text x="-115" y="84" {...stylex.props(s.waterText)}>{YOU}, 15 July</text>
+          <text x="115" y="84" {...stylex.props(s.waterText)}>{YOU}, 15 July</text>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill={`url(#${id})`} />
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// RAIL — data-room index tree with per-folder progress rings, plus the
-// pinned coverage strip whose four counts sum to 340.
-// ---------------------------------------------------------------------------
-
-function FolderRail({
-  folder,
-  onFolderChange,
-}: {
-  folder: FolderId;
-  onFolderChange: (folder: FolderId) => void;
-}) {
-  const items: TreeListItemData[] = FOLDER_IDS.map(folderId => {
-    const meta = FOLDERS[folderId];
-    return {
-      id: folderId,
-      label: `${meta.index} · ${meta.label}`,
-      startContent: <Icon icon={meta.icon} size="sm" color="secondary" />,
-      endContent: (
-        <span style={styles.ringWrap}>
-          <ProgressRing
-            fraction={meta.reviewed / meta.total}
-            label={`${meta.reviewed} of ${meta.total} reviewed`}
-          />
-          <span style={styles.ringCount}>
-            {meta.reviewed}/{meta.total}
-          </span>
-        </span>
-      ),
-      isSelected: folder === folderId,
-      onClick: () => onFolderChange(folderId),
-    };
-  });
-
-  const coverage: {label: string; count: number; color: string}[] = [
-    {label: 'Reviewed', count: REVIEW_TOTALS.reviewed, color: VERIFIED_GREEN},
-    {label: 'In review', count: REVIEW_TOTALS.inReview, color: KIND_COLOR.blue},
-    {label: 'Flagged', count: REVIEW_TOTALS.flagged, color: SEVERITY_RED},
-    {label: 'Unopened', count: REVIEW_TOTALS.unopened, color: KIND_COLOR.neutral},
-  ];
-
+function PageSheet({doc, page}: {doc: Doc; page: number}) {
+  const isFindingPage = doc.finding?.page === page;
   return (
-    <div style={styles.panelFill}>
-      <div style={styles.railScroll}>
-        <TreeList
-          density="compact"
-          items={items}
-          header={
-            <Text type="label" size="sm" color="secondary">
-              Data room index
-            </Text>
-          }
-        />
-      </div>
-      <Divider />
-      {/* Coverage strip — pinned; 218 + 71 + 6 + 45 = 340. */}
-      <VStack gap={2} style={styles.coverageStrip}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label" size="sm">
-              Review coverage
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {Math.round((REVIEW_TOTALS.reviewed / REVIEW_TOTALS.total) * 100)}%
-          </Text>
-        </HStack>
-        <ProgressBar
-          label="Documents reviewed"
-          isLabelHidden
-          value={REVIEW_TOTALS.reviewed}
-          max={REVIEW_TOTALS.total}
-          variant="neutral"
-          style={{minWidth: 0}}
-        />
-        <VStack gap={1}>
-          {coverage.map(row => (
-            <div key={row.label} style={styles.coverageRow}>
-              <span style={{...styles.coverageDot, backgroundColor: row.color}} />
-              <StackItem size="fill">
-                <Text type="supporting" color="secondary">
-                  {row.label}
-                </Text>
-              </StackItem>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {row.count}
-              </Text>
-            </div>
-          ))}
-        </VStack>
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DOCUMENT TABLE — cells and columns. Fixed-width columns use pixel() so
-// the header carries both width and minWidth (Table cells have
-// max-width: 0).
-// ---------------------------------------------------------------------------
-
-function DocNameCell({doc}: {doc: DocRow}) {
-  const meta = DOC_TYPE_META[doc.docType];
-  return (
-    <HStack gap={2} vAlign="center">
-      <span style={{...styles.kindGlyph, color: meta.color}}>
-        <Icon icon={meta.icon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={0}>
-          <Text type="label" maxLines={1}>
-            {doc.name}
-          </Text>
-          <Text
-            type="supporting"
-            color="secondary"
-            maxLines={1}
-            style={styles.docIdText}>
-            {doc.dr} · {doc.pages} pp
-          </Text>
-        </VStack>
-      </StackItem>
-    </HStack>
-  );
-}
-
-function ReviewerCell({doc}: {doc: DocRow}) {
-  if (doc.reviewer === null) {
-    return (
-      <Text type="supporting" color="secondary">
-        Unassigned
-      </Text>
-    );
-  }
-  return (
-    <HStack gap={2} vAlign="center">
-      <Avatar name={doc.reviewer} size="sm" />
-      <Text type="body" maxLines={1}>
-        {doc.reviewer === CURRENT_REVIEWER ? 'You' : doc.reviewer}
-      </Text>
-    </HStack>
-  );
-}
-
-function AiSummaryCell({doc}: {doc: DocRow}) {
-  if (!doc.hasSummary) {
-    return (
-      <Text type="supporting" color="secondary">
-        —
-      </Text>
-    );
-  }
-  return (
-    <span style={styles.aiChip} aria-label="Casewright summary available">
-      <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-      Summary
-    </span>
-  );
-}
-
-function IssuesCell({doc}: {doc: DocRow}) {
-  if (doc.tags.length === 0) {
-    return (
-      <Text type="supporting" color="secondary">
-        None
-      </Text>
-    );
-  }
-  return (
-    <div style={styles.tagRow}>
-      {doc.tags.map(tag => (
-        <IssueTagToken key={tag.label} tag={tag} />
+    <div {...stylex.props(s.sheet)}>
+      {page === 1 ? <h3 {...stylex.props(s.sheetTitle)}>{doc.name}</h3> : null}
+      {pageText(doc, page).map((part, index) => (
+        <div key={part.number}>
+          <p {...stylex.props(s.sheetPart)}><strong>{part.number}. {part.title}.</strong> {part.text}</p>
+          {isFindingPage && index === 0 && doc.finding ? <p {...stylex.props(s.sheetPart, s.sheetMark)}>{doc.finding.quote}</p> : null}
+        </div>
       ))}
+      <div {...stylex.props(s.sheetFoot)}>{page}</div>
+      <Watermark />
     </div>
   );
 }
 
-function buildColumns(isCompact: boolean): TableColumn<DocRow>[] {
-  const columns: TableColumn<DocRow>[] = [
-    {
-      key: 'name',
-      header: 'Document',
-      width: proportional(3, {minWidth: 250}),
-      renderCell: (doc: DocRow) => <DocNameCell doc={doc} />,
-    },
-  ];
-  if (!isCompact) {
-    columns.push({
-      key: 'type',
-      header: 'Type',
-      width: pixel(104),
-      renderCell: (doc: DocRow) => (
-        <Token size="sm" color="gray" label={DOC_TYPE_META[doc.docType].label} />
-      ),
-    });
-  }
-  columns.push(
-    {
-      key: 'reviewer',
-      header: 'Reviewer',
-      // 150px floor: xsmall Avatar + the longest reviewer name
-      // ("Priya Khanna") render without ellipsis.
-      width: pixel(150),
-      renderCell: (doc: DocRow) => <ReviewerCell doc={doc} />,
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      width: pixel(108),
-      renderCell: (doc: DocRow) => (
-        <Token
-          size="sm"
-          color={STATUS_META[doc.status].token}
-          label={STATUS_META[doc.status].label}
-        />
-      ),
-    },
+// ============= PAGE =============
+
+const ALL = 'All documents';
+
+export default function DueDiligenceDataRoom() {
+  const isMedium = useMediaQuery('(max-width: 1239px)');
+  const isPhone = useMediaQuery('(max-width: 859px)');
+  const [tab, setTab] = useState('documents');
+  const [docs, setDocs] = useState(DOCS);
+  const [questions, setQuestions] = useState(QUESTIONS);
+  const [folder, setFolder] = useState('Contracts');
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [docId, setDocId] = useState('3.1');
+  const [page, setPage] = useState(14);
+  const [questionId, setQuestionId] = useState('q2');
+  const [draft, setDraft] = useState<string | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const rowsRef = useRef<HTMLDivElement>(null);
+
+  const doc = docOf(docs, docId);
+  const question = questions.find(item => item.id === questionId) ?? questions[0];
+  const needle = search.trim().toLowerCase();
+  const isIn = (item: Doc) => folder === ALL || item.folder === folder;
+  const shown = docs.filter(item =>
+    (needle === '' ? isIn(item) : `${item.id} ${item.name}`.toLowerCase().includes(needle)) &&
+    (filter === 'all' || (filter === 'new' ? item.state === 'new' : item.state === 'flagged')),
   );
-  if (!isCompact) {
-    columns.push({
-      key: 'ai',
-      header: 'AI summary',
-      width: pixel(118),
-      renderCell: (doc: DocRow) => <AiSummaryCell doc={doc} />,
-    });
+  const toCheck = questions.filter(item => item.stage === 'answered').length;
+
+  useEffect(() => {
+    rowsRef.current?.querySelector(`[data-doc="${docId}"]`)?.scrollIntoView({block: 'nearest'});
+  }, [docId, folder]);
+
+  function openDoc(id: string) {
+    const next = docOf(docs, id);
+    setDocId(id);
+    setPage(next.finding?.page ?? 1);
+    setDraft(null);
+    setIsOpen(true);
   }
-  columns.push({
-    key: 'issues',
-    header: 'Issues',
-    width: proportional(2, {minWidth: 170}),
-    renderCell: (doc: DocRow) => <IssuesCell doc={doc} />,
-  });
-  return columns;
-}
+  function mark(state: State) {
+    setDocs(all => all.map(item => (item.id === doc.id ? {...item, state, reader: item.reader ?? YOU} : item)));
+  }
+  function nextToRead() {
+    const from = docs.indexOf(doc);
+    const next = [...docs.slice(from + 1), ...docs.slice(0, from)].find(item => item.state === 'new');
+    if (!next) return;
+    if (folder !== ALL) setFolder(next.folder);
+    openDoc(next.id);
+  }
+  function sendQuestion() {
+    const text = draft?.trim();
+    if (!text) return;
+    const id = `q${questions.length + 1}`;
+    setQuestions(all => [{id, doc: doc.id, stage: 'waiting', messages: [{from: YOU, date: 'Today', text}]}, ...all]);
+    setQuestionId(id);
+    setDraft(null);
+    setTab('questions');
+  }
+  function reply(stage: Stage, text?: string) {
+    setQuestions(all => all.map(item => (item.id === question.id ? {...item, stage, late: undefined, messages: text ? [...item.messages, {from: YOU, date: 'Today', text}] : item.messages} : item)));
+    setDraft(null);
+  }
+  function switchTab(next: string) {
+    setTab(next);
+    setDraft(null);
+    setIsOpen(false);
+  }
 
-// ---------------------------------------------------------------------------
-// FINDINGS PANEL — Casewright issue Cards grouped by severity. Every card:
-// severity Token, plain-language summary, source-citation chips, honest
-// confidence band, explicit verification state, and the shared disclosure
-// line. The expanded card adds the quoted passage (serif document voice)
-// and the add-to-report affordance.
-// ---------------------------------------------------------------------------
+  const back = isPhone ? (
+    <div><Button variant="ghost" label={tab === 'documents' ? 'All documents' : 'All questions'} icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={() => setIsOpen(false)} /></div>
+  ) : null;
 
-function VerificationRow({
-  verification,
-  onVerify,
-}: {
-  verification: Verification;
-  onVerify: () => void;
-}) {
-  if (verification.state === 'verified') {
-    return (
-      <div style={styles.verifyRow}>
-        <span style={{display: 'inline-flex', color: VERIFIED_GREEN, flexShrink: 0}}>
-          <Icon icon={CheckIcon} size="xsm" color="inherit" />
-        </span>
-        <Text type="supporting" color="secondary">
-          Verified · {verification.by} · {verification.on}
-        </Text>
+  const documentList = (
+    <div {...stylex.props(s.middle)}>
+      <div {...stylex.props(s.tools)}>
+        {isMedium ? (
+          <Selector label="Folder" isLabelHidden width={isPhone ? '100%' : 220} value={folder} onChange={setFolder} options={[ALL, ...FOLDERS].map(name => ({value: name, label: name}))} />
+        ) : null}
+        <div {...stylex.props(s.search)}>
+          <TextInput label="Find a document" isLabelHidden placeholder="Find a document" startIcon={SearchIcon} value={search} onChange={setSearch} hasClear />
+        </div>
+        <SegmentedControl label="Show" value={filter} onChange={setFilter}>
+          <SegmentedControlItem value="all" label="All" />
+          <SegmentedControlItem value="new" label="Unread" />
+          <SegmentedControlItem value="flagged" label="Flagged" />
+        </SegmentedControl>
       </div>
-    );
-  }
-  return (
-    <div style={styles.verifyRow}>
-      <span style={{display: 'inline-flex', color: SEVERITY_AMBER, flexShrink: 0}}>
-        <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-      </span>
-      <StackItem size="fill">
-        <Text type="supporting" color="secondary">
-          Not yet checked against source
-        </Text>
-      </StackItem>
-      <Button label="Verify" variant="ghost" size="sm" onClick={onVerify} />
+      <div ref={rowsRef} {...stylex.props(s.rows)}>
+        {shown.length === 0 ? (
+          <EmptyState
+            title={needle ? 'No document matches' : filter === 'new' ? 'Everything here is read' : 'Nothing is flagged here'}
+            description={needle ? `Nothing in the data room is called “${search.trim()}”.` : 'Pick another folder to go on.'}
+            actions={<Button variant="secondary" label="Show all documents" onClick={() => { setSearch(''); setFilter('all'); setFolder(ALL); }} />}
+          />
+        ) : null}
+        {FOLDERS.map(name => {
+          const rows = shown.filter(item => item.folder === name);
+          if (rows.length === 0) return null;
+          return (
+            <section key={name}>
+              {folder === ALL || needle ? <h2 {...stylex.props(s.group)}>{name}</h2> : null}
+              {rows.map(item => {
+                const isOn = item.id === docId && !isPhone;
+                return (
+                  <button key={item.id} type="button" data-doc={item.id} aria-pressed={isOn} onClick={() => openDoc(item.id)} {...stylex.props(s.row, isOn && s.on)}>
+                    <span {...stylex.props(s.quiet, s.num)}>{item.id}</span>
+                    <span {...stylex.props(s.rowText)}>
+                      <span {...stylex.props(s.cut, item.state === 'new' && s.strong)}>{item.name}</span>
+                      {item.finding ? <span {...stylex.props(s.flagText, s.cut)}>{item.finding.title}</span> : null}
+                    </span>
+                    <span {...stylex.props(s.quiet, s.num, s.wideOnly, s.end)}>{item.pages} pages</span>
+                    <span {...stylex.props(s.wideOnly)}>{item.reader ? <Avatar name={item.reader} size={24} tooltip={item.reader} /> : null}</span>
+                    {item.state === 'new' ? <span /> : (
+                      <span {...stylex.props(item.state === 'read' ? s.done : s.flag)}>
+                        <Icon icon={item.state === 'read' ? CheckIcon : FlagIcon} size="sm" color="inherit" label={item.state === 'read' ? 'Read' : 'Flagged'} />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
-}
 
-function SourceChips({
-  sources,
-  onJump,
-}: {
-  sources: SourceCite[];
-  onJump: (docId: string) => void;
-}) {
-  return (
-    <div style={styles.tagRow}>
-      {sources.map(source => {
-        const inner = (
-          <>
-            <Icon icon={FileTextIcon} size="xsm" color="inherit" />
-            <span style={styles.sourceChipLabel}>{source.label}</span>
-          </>
-        );
-        // Sources without a docId live outside the data room (matter
-        // workspace artifacts) — the chip still names them, without a jump.
-        return source.docId !== undefined ? (
-          <button
-            key={source.label}
-            type="button"
-            style={styles.sourceChip}
-            title={`Open ${source.label} in the document table`}
-            onClick={() => onJump(source.docId as string)}>
-            {inner}
-          </button>
+  const preview: ReactNode = (
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideBody)}>
+        {back}
+        <div {...stylex.props(s.sideTop)}>
+          <h2 {...stylex.props(s.sideName)}>{doc.name}</h2>
+          <div {...stylex.props(s.pager)}>
+            <IconButton size="sm" variant="ghost" label="Previous page" icon={<Icon icon={ChevronLeftIcon} size="sm" />} isDisabled={page === 1} onClick={() => setPage(page - 1)} />
+            <span {...stylex.props(s.quiet, s.num, s.pageCount)}>{page} of {doc.pages}</span>
+            <IconButton size="sm" variant="ghost" label="Next page" icon={<Icon icon={ChevronRightIcon} size="sm" />} isDisabled={page === doc.pages} onClick={() => setPage(page + 1)} />
+          </div>
+        </div>
+        {doc.finding ? (
+          <div {...stylex.props(s.finding)}>
+            <span {...stylex.props(s.flag)}><Icon icon={FlagIcon} size="sm" color="inherit" /></span>
+            {doc.finding.title}
+            {page === doc.finding.page ? <span /> : <Button size="sm" variant="ghost" label={`Page ${doc.finding.page}`} onClick={() => setPage(doc.finding?.page ?? 1)} />}
+          </div>
+        ) : null}
+        <PageSheet doc={doc} page={page} />
+      </div>
+      <div {...stylex.props(s.foot)}>
+        {draft === null ? (
+          <div {...stylex.props(s.buttons)}>
+            <Button variant={doc.state === 'read' ? 'secondary' : 'primary'} label={doc.state === 'read' ? 'Mark unread' : 'Mark read'} onClick={() => mark(doc.state === 'read' ? 'new' : 'read')} />
+            <Button variant="secondary" label={doc.state === 'flagged' ? 'Remove flag' : 'Flag'} onClick={() => mark(doc.state === 'flagged' ? 'read' : 'flagged')} />
+            <Button variant="secondary" label="Ask" onClick={() => setDraft('')} />
+            <span {...stylex.props(s.spring)} />
+            <Button variant="ghost" label="Next unread" isDisabled={!docs.some(item => item.state === 'new' && item.id !== doc.id)} onClick={nextToRead} />
+          </div>
         ) : (
-          <span
-            key={source.label}
-            style={{...styles.sourceChip, ...styles.sourceChipStatic}}
-            title={source.label}>
-            {inner}
-          </span>
-        );
-      })}
+          <>
+            <TextArea label={`Ask ${COMPANY} about this document`} rows={3} value={draft} onChange={setDraft} hasAutoFocus />
+            <div {...stylex.props(s.buttons)}>
+              <Button variant="primary" label="Send question" isDisabled={draft.trim() === ''} onClick={sendQuestion} />
+              <Button variant="ghost" label="Cancel" onClick={() => setDraft(null)} />
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
-}
 
-function FindingCard({
-  finding,
-  verification,
-  isExpanded,
-  isAdded,
-  onToggle,
-  onAdd,
-  onVerify,
-  onDismissRequest,
-  onJump,
-}: {
-  finding: Finding;
-  verification: Verification;
-  isExpanded: boolean;
-  isAdded: boolean;
-  onToggle: () => void;
-  onAdd: () => void;
-  onVerify: () => void;
-  onDismissRequest: () => void;
-  onJump: (docId: string) => void;
-}) {
-  const severity = SEVERITY_META[finding.severity];
-  return (
-    <Card padding={3}>
-      <VStack gap={2}>
+  const questionList = (
+    <div {...stylex.props(s.middle)}>
+      <div {...stylex.props(s.rows)}>
+        {STAGES.map(stage => {
+          const rows = questions.filter(item => item.stage === stage);
+          if (rows.length === 0) return null;
+          return (
+            <section key={stage}>
+              <h2 {...stylex.props(s.group)}>{STAGE_NAME[stage]}</h2>
+              {rows.map(item => {
+                const isOn = item.id === question.id && !isPhone;
+                const first = item.messages[0];
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={isOn}
+                    onClick={() => {
+                      setQuestionId(item.id);
+                      setDraft(null);
+                      setIsOpen(true);
+                    }}
+                    {...stylex.props(s.row, s.ask, isOn && s.on)}>
+                    <Avatar name={first.from} size={24} />
+                    <span {...stylex.props(s.rowText)}>
+                      <span {...stylex.props(s.cut)}>{first.text}</span>
+                      <span {...stylex.props(s.quiet, s.cut)}>{docOf(docs, item.doc).name}</span>
+                    </span>
+                    <span {...stylex.props(s.quiet, s.num, item.late !== undefined && s.late)}>{item.late ?? first.date}</span>
+                  </button>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const thread: ReactNode = (
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideBody)}>
+        {back}
         <button
           type="button"
-          style={styles.findingTitleButton}
-          aria-expanded={isExpanded}
-          onClick={onToggle}>
-          {/* Footgun 18: the severity Token shares a flex row with a
-              wrapping title — it must never shrink. */}
-          <span style={{flexShrink: 0, display: 'inline-flex'}}>
-            <Token size="sm" color={severity.token} label={severity.label} />
-          </span>
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <Text type="label">{finding.title}</Text>
-          </StackItem>
-          <span style={{flexShrink: 0, display: 'inline-flex'}}>
-            <Icon icon={isExpanded ? ChevronUpIcon : ChevronDownIcon} size="sm" color="secondary" />
-          </span>
+          onClick={() => {
+            setTab('documents');
+            setFolder(docOf(docs, question.doc).folder);
+            openDoc(question.doc);
+          }}
+          {...stylex.props(s.docLink)}>
+          {question.doc} {docOf(docs, question.doc).name}
         </button>
-
-        <Text type="supporting" color="secondary" maxLines={isExpanded ? undefined : 2}>
-          {finding.summary}
-        </Text>
-
-        {isExpanded && finding.quote !== undefined ? (
-          <VStack gap={1}>
-            <div
-              style={{
-                ...styles.quoteBlock,
-                borderInlineStart: `3px solid ${severity.color}`,
-              }}>
-              {finding.quote.text}
+        {question.messages.map(message => (
+          <div key={`${message.from}${message.date}${message.text}`} {...stylex.props(s.message)}>
+            <Avatar name={message.from} size={32} />
+            <div>
+              <span {...stylex.props(s.strong)}>{message.from === YOU ? 'You' : message.from}</span> <span {...stylex.props(s.quiet)}>{message.date}</span>
+              <p {...stylex.props(s.messageText)}>{message.text}</p>
             </div>
-            <Text type="supporting" color="secondary" style={styles.docIdText}>
-              {finding.quote.cite}
-            </Text>
-          </VStack>
-        ) : null}
-
-        {isExpanded && finding.note !== undefined ? (
-          <Text type="supporting" color="secondary">
-            {finding.note}
-          </Text>
-        ) : null}
-
-        <SourceChips sources={finding.sources} onJump={onJump} />
-
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Token size="sm" color="gray" label={`${finding.confidence} confidence`} />
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VerificationRow verification={verification} onVerify={onVerify} />
-          </StackItem>
-        </HStack>
-
-        {isExpanded ? (
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Button
-              label={
-                isAdded
-                  ? `Added · ${finding.reportSection}`
-                  : 'Add to report'
-              }
-              variant={isAdded ? 'ghost' : 'secondary'}
-              size="sm"
-              isDisabled={isAdded}
-              icon={<Icon icon={isAdded ? CheckIcon : PlusIcon} size="sm" />}
-              onClick={onAdd}
-            />
-            <Button
-              label="Dismiss"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={XIcon} size="sm" />}
-              onClick={onDismissRequest}
-            />
-          </HStack>
-        ) : null}
-
-        <DisclosureLine />
-      </VStack>
-    </Card>
-  );
-}
-
-function ReportProgressCard() {
-  return (
-    <Card padding={3}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ClipboardListIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Text type="label">Diligence report</Text>
-          </StackItem>
-          <Token size="sm" color="gray" label="Draft" />
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Kestrel Labs — Series C · findings drafted by section
-        </Text>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <ProgressBar
-              label="Report sections drafted"
-              isLabelHidden
-              value={SECTIONS_DRAFTED}
-              max={REPORT_SECTIONS.length}
-              variant="neutral"
-              style={{minWidth: 0}}
-            />
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {SECTIONS_DRAFTED} of {REPORT_SECTIONS.length}
-          </Text>
-        </HStack>
-        <VStack gap={1}>
-          {REPORT_SECTIONS.map(section => (
-            <HStack
-              key={section.name}
-              gap={2}
-              vAlign="center"
-              style={styles.reportSectionRow}>
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <Text type="supporting" maxLines={1}>
-                  {section.name}
-                </Text>
-              </StackItem>
-              {/* Footgun 18: status Token beside truncatable prose. */}
-              <span style={{flexShrink: 0, display: 'inline-flex'}}>
-                <Token
-                  size="sm"
-                  color={SECTION_META[section.state].token}
-                  label={SECTION_META[section.state].label}
-                />
-              </span>
-            </HStack>
-          ))}
-        </VStack>
-        <Button label="Open report draft" variant="secondary" size="sm" />
-      </VStack>
-    </Card>
-  );
-}
-
-function FindingsPanel({
-  findings,
-  verifications,
-  addedIds,
-  expandedId,
-  onToggle,
-  onAdd,
-  onVerify,
-  onDismissRequest,
-  onJump,
-}: {
-  findings: Finding[];
-  verifications: Record<string, Verification>;
-  addedIds: Set<string>;
-  expandedId: string | null;
-  onToggle: (id: string) => void;
-  onAdd: (id: string) => void;
-  onVerify: (id: string) => void;
-  onDismissRequest: (id: string) => void;
-  onJump: (docId: string) => void;
-}) {
-  const highs = findings.filter(finding => finding.severity === 'high');
-  const mediums = findings.filter(finding => finding.severity === 'medium');
-  const groups: {severity: Severity; rows: Finding[]}[] = [
-    {severity: 'high', rows: highs},
-    {severity: 'medium', rows: mediums},
-  ];
-  return (
-    <div style={styles.panelFill}>
-      <VStack gap={1} style={styles.findingsHeader}>
-        <HStack gap={2} vAlign="center">
-          <span style={{display: 'inline-flex', color: AI_PURPLE}}>
-            <Icon icon={SparklesIcon} size="sm" color="inherit" />
-          </span>
-          <StackItem size="fill">
-            <Heading level={2}>Casewright findings</Heading>
-          </StackItem>
-        </HStack>
-        {/* Counts keep their own row (whole-unit wrap) so "3 medium" never
-            breaks mid-phrase beside the heading in the 380px panel. */}
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <DisclosureLine />
-          </StackItem>
-          <Text
-            type="supporting"
-            color="secondary"
-            hasTabularNumbers
-            style={{whiteSpace: 'nowrap'}}>
-            {findings.length} open · {highs.length} high · {mediums.length}{' '}
-            medium
-          </Text>
-        </HStack>
-      </VStack>
-      <div style={styles.findingsScroll}>
-        <VStack gap={3}>
-          {groups.map(group =>
-            group.rows.length === 0 ? null : (
-              <VStack key={group.severity} gap={2}>
-                <div style={styles.severityLabelRow}>
-                  <span
-                    style={{
-                      ...styles.severityDot,
-                      backgroundColor: SEVERITY_META[group.severity].color,
-                    }}
-                  />
-                  <Text type="label" size="sm" color="secondary">
-                    {SEVERITY_META[group.severity].label} severity (
-                    {group.rows.length})
-                  </Text>
-                </div>
-                {group.rows.map(finding => (
-                  <FindingCard
-                    key={finding.id}
-                    finding={finding}
-                    verification={
-                      verifications[finding.id] ?? finding.verification
-                    }
-                    isExpanded={expandedId === finding.id}
-                    isAdded={addedIds.has(finding.id)}
-                    onToggle={() => onToggle(finding.id)}
-                    onAdd={() => onAdd(finding.id)}
-                    onVerify={() => onVerify(finding.id)}
-                    onDismissRequest={() => onDismissRequest(finding.id)}
-                    onJump={onJump}
-                  />
-                ))}
-              </VStack>
-            ),
-          )}
-          <Divider />
-          <ReportProgressCard />
-        </VStack>
+          </div>
+        ))}
+      </div>
+      <div {...stylex.props(s.foot)}>
+        {draft === null ? (
+          <div {...stylex.props(s.buttons)}>
+            {question.stage === 'answered' ? <Button variant="primary" label="Accept answer" onClick={() => reply('closed')} /> : null}
+            {question.stage === 'closed' ? <Button variant="secondary" label="Reopen" onClick={() => reply('answered')} /> : (
+              <Button variant="secondary" label={question.stage === 'answered' ? 'Ask more' : 'Send a reminder'} onClick={() => setDraft('')} />
+            )}
+          </div>
+        ) : (
+          <>
+            <TextArea label={`Message to ${COMPANY}`} rows={3} value={draft} onChange={setDraft} hasAutoFocus />
+            <div {...stylex.props(s.buttons)}>
+              <Button variant="primary" label="Send" isDisabled={draft.trim() === ''} onClick={() => reply('waiting', draft.trim())} />
+              <Button variant="ghost" label="Cancel" onClick={() => setDraft(null)} />
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
-}
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-const FOLDER_OPTIONS = FOLDER_IDS.map(folderId => ({
-  value: folderId,
-  label: `${FOLDERS[folderId].index} · ${FOLDERS[folderId].label}`,
-}));
-
-export default function DueDiligenceDataRoomTemplate() {
-  const [folder, setFolder] = useState<FolderId>('contracts');
-  const [query, setQuery] = useState('');
-  const [activeDocId, setActiveDocId] = useState<string | null>('d-c1');
-  const [expandedFindingId, setExpandedFindingId] = useState<string | null>('F-101');
-  const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
-  const [verifications, setVerifications] = useState<Record<string, Verification>>({});
-  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
-  const [dismissTargetId, setDismissTargetId] = useState<string | null>(null);
-  const [isPanelOpen, setIsPanelOpen] = useState(true);
-  const [announcement, setAnnouncement] = useState('');
-
-  // Responsive contract: <=1240px drops the findings panel; <=900px drops
-  // the rail (folder Selector appears) and the Type/AI-summary columns.
-  const isPanelHidden = useMediaQuery('(max-width: 1240px)');
-  const isCompact = useMediaQuery('(max-width: 900px)');
-
-  const folderMeta = FOLDERS[folder];
-
-  // Folder + search filter, derived during render.
-  const visibleDocs = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return DOCS.filter(doc => {
-      if (doc.folder !== folder) {
-        return false;
-      }
-      if (needle.length === 0) {
-        return true;
-      }
-      return `${doc.name} ${doc.dr} ${doc.reviewer ?? ''}`
-        .toLowerCase()
-        .includes(needle);
-    });
-  }, [folder, query]);
-
-  const openFindings = useMemo(
-    () => FINDINGS.filter(finding => !dismissedIds.has(finding.id)),
-    [dismissedIds],
-  );
-
-  // Row-click plugin: clicking a row makes it the active document, with an
-  // inset accent outline so the selection never bleeds onto neighbors.
-  const activePlugin = useMemo<TablePlugin<DocRow>>(
-    () => ({
-      transformBodyRow: (props, item) => {
-        const prevOnClick = props.htmlProps.onClick;
-        const isActive = item.id === activeDocId;
-        return {
-          ...props,
-          htmlProps: {
-            ...props.htmlProps,
-            onClick: event => {
-              prevOnClick?.(event);
-              setActiveDocId(item.id);
-            },
-            'aria-selected': isActive || undefined,
-            style: {
-              ...props.htmlProps.style,
-              cursor: 'pointer',
-              ...(isActive
-                ? {boxShadow: 'inset 2px 0 0 var(--color-accent)'}
-                : null),
-            },
-          },
-        };
-      },
-    }),
-    [activeDocId],
-  );
-
-  const columns = useMemo(() => buildColumns(isCompact), [isCompact]);
-
-  const changeFolder = (nextFolder: FolderId) => {
-    setFolder(nextFolder);
-    setActiveDocId(null);
-  };
-
-  // Source-chip jump: reveal the cited document in the table.
-  const jumpToDoc = (docId: string) => {
-    const doc = DOCS.find(row => row.id === docId);
-    if (doc === undefined) {
-      return;
-    }
-    setFolder(doc.folder);
-    setQuery('');
-    setActiveDocId(doc.id);
-    setAnnouncement(`Showing ${doc.name} in ${FOLDERS[doc.folder].label}`);
-  };
-
-  const toggleFinding = (id: string) => {
-    setExpandedFindingId(prev => (prev === id ? null : id));
-  };
-
-  const addToReport = (id: string) => {
-    const finding = FINDINGS.find(row => row.id === id);
-    setAddedIds(prev => new Set(prev).add(id));
-    setAnnouncement(
-      finding === undefined
-        ? 'Added finding to the report draft'
-        : `Added ${finding.id} to the ${finding.reportSection} section of the report draft`,
-    );
-  };
-
-  // Human verification is explicit — actor + date, never AI self-verified.
-  const verifyFinding = (id: string) => {
-    setVerifications(prev => ({
-      ...prev,
-      [id]: {state: 'verified', by: 'P. Khanna', on: 'Jul 15'},
-    }));
-    setAnnouncement(`Marked ${id} verified by P. Khanna`);
-  };
-
-  const confirmDismiss = () => {
-    if (dismissTargetId === null) {
-      return;
-    }
-    setDismissedIds(prev => new Set(prev).add(dismissTargetId));
-    if (expandedFindingId === dismissTargetId) {
-      setExpandedFindingId(null);
-    }
-    setAnnouncement(`Dismissed finding ${dismissTargetId}`);
-    setDismissTargetId(null);
-  };
-
-  const dismissTarget =
-    dismissTargetId === null ? null : (FINDINGS.find(row => row.id === dismissTargetId) ?? null);
-
-  // ----- header: matter row + review meter + reviewers + privilege strip --
-  const header = (
-    <LayoutHeader hasDivider>
-      <VStack gap={2} style={styles.headerStack}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <HStack gap={2} vAlign="center">
-            <Icon icon={ScaleIcon} size="md" color="secondary" />
-            <Heading level={1}>Data Room Review</Heading>
-            <Token size="sm" color="gray" label="M-2417" />
-          </HStack>
-          <StackItem size="fill" style={{minWidth: 160}}>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              Kestrel Labs — Series C Financing · Meridian Growth Partners
-              diligence
-            </Text>
-          </StackItem>
-          <HStack gap={2} vAlign="center">
-            <VStack gap={0} style={styles.headerMeter}>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {REVIEW_TOTALS.reviewed} of {REVIEW_TOTALS.total} docs reviewed
-              </Text>
-              <ProgressBar
-                label="Data-room review progress"
-                isLabelHidden
-                value={REVIEW_TOTALS.reviewed}
-                max={REVIEW_TOTALS.total}
-                variant="neutral"
-                style={{minWidth: 0}}
-              />
-            </VStack>
-            <AvatarGroup size="sm" aria-label="Document reviewers">
-              {REVIEWERS.map(person => (
-                <Avatar key={person} name={person} />
-              ))}
-            </AvatarGroup>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {REVIEWERS.length} reviewers
-            </Text>
-          </HStack>
-          {!isPanelHidden && (
-            <IconButton
-              label={isPanelOpen ? 'Hide findings panel' : 'Show findings panel'}
-              tooltip={isPanelOpen ? 'Hide findings' : 'Show findings'}
-              size="sm"
-              variant={isPanelOpen ? 'secondary' : 'ghost'}
-              icon={<Icon icon={PanelRightIcon} size="sm" />}
-              onClick={() => setIsPanelOpen(open => !open)}
-            />
-          )}
-        </HStack>
-        {/* Privilege strip — persistent on every matter surface. */}
-        <div style={styles.privilegeStrip}>
-          <Icon icon={LockIcon} size="xsm" color="secondary" />
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              Attorney-Client Privileged · Attorney Work Product — do not
-              forward
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary" style={{whiteSpace: 'nowrap'}}>
-            Disclosure schedules due Mon Jul 20
-          </Text>
-        </div>
-      </VStack>
-    </LayoutHeader>
-  );
-
-  // ----- content toolbar: folder heading (or Selector), tallies, search ---
-  const contentToolbar = (
-    <HStack gap={3} vAlign="center" style={styles.contentToolbar} wrap="wrap">
-      {isCompact ? (
-        <Selector
-          label="Data-room folder"
-          isLabelHidden
-          options={FOLDER_OPTIONS}
-          value={folder}
-          onChange={value => changeFolder(value as FolderId)}
-          size="sm"
-          width={220}
-        />
-      ) : (
-        <HStack gap={2} vAlign="center">
-          <Icon icon={folderMeta.icon} size="sm" color="secondary" />
-          <Heading level={2}>
-            {folderMeta.index} · {folderMeta.label}
-          </Heading>
-        </HStack>
-      )}
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {folderMeta.reviewed} of {folderMeta.total} reviewed
-        {folderMeta.flagged > 0 ? ` · ${folderMeta.flagged} flagged` : ''}
-      </Text>
-      <StackItem size="fill" />
-      <TextInput
-        label={`Search ${folderMeta.label} documents`}
-        isLabelHidden
-        size="sm"
-        width={240}
-        placeholder="Search documents…"
-        startIcon={<Icon icon={SearchIcon} size="sm" />}
-        value={query}
-        onChange={setQuery}
-        hasClear
-      />
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        Showing {visibleDocs.length} of {folderMeta.total}
-      </Text>
-    </HStack>
-  );
+  const isDocuments = tab === 'documents';
+  const main = isDocuments ? documentList : questionList;
+  const side = isDocuments ? preview : thread;
 
   return (
-    <div style={styles.root}>
+    <div style={PALETTE} {...stylex.props(s.page)}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.title)}>
+                <h1 {...stylex.props(s.titleName)}>Kestrel Labs data room</h1>
+                <div {...stylex.props(s.quiet)}>Series C, closes 31 July</div>
+              </div>
+              <div {...stylex.props(s.tabs)}>
+                <SegmentedControl label="Section" layout={isPhone ? 'fill' : 'hug'} value={tab} onChange={switchTab}>
+                  <SegmentedControlItem value="documents" label="Documents" />
+                  <SegmentedControlItem value="questions" label={toCheck > 0 ? `Questions, ${toCheck} new` : 'Questions'} />
+                </SegmentedControl>
+              </div>
+              <div {...stylex.props(s.total)}>
+                <Ring docs={docs} isSmall />
+                <span {...stylex.props(s.num)}>{readCount(docs)} of {docs.length} read</span>
+              </div>
+            </div>
+          </LayoutHeader>
+        }
         start={
-          isCompact ? undefined : (
-            <LayoutPanel
-              width={260}
-              padding={0}
-              hasDivider
-              label="Data room folders">
-              <FolderRail folder={folder} onFolderChange={changeFolder} />
+          isMedium || !isDocuments ? undefined : (
+            <LayoutPanel hasDivider padding={0} width={256} label="Folders">
+              <nav aria-label="Folders" {...stylex.props(s.folders)}>
+                {[ALL, ...FOLDERS].map(name => {
+                  const inside = name === ALL ? docs : docs.filter(item => item.folder === name);
+                  const isOn = name === folder && needle === '';
+                  return (
+                    <button key={name} type="button" aria-pressed={isOn} onClick={() => { setFolder(name); setSearch(''); }} {...stylex.props(s.folder, isOn && s.on)}>
+                      <Ring docs={inside} />
+                      <span {...stylex.props(s.folderText)}>
+                        <span {...stylex.props(s.strong, s.cut)}>{name}</span>
+                        <span {...stylex.props(s.quiet, s.num)}>{readCount(inside)} of {inside.length} read</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
             </LayoutPanel>
           )
         }
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
-              </div>
-              {contentToolbar}
-              <div style={styles.tableScroll}>
-                <Table<DocRow>
-                  data={visibleDocs}
-                  columns={columns}
-                  idKey="id"
-                  density="balanced"
-                  dividers="rows"
-                  hasHover
-                  plugins={{active: activePlugin}}
-                  emptyState={
-                    <div style={styles.tableEmpty}>
-                      <EmptyState
-                        isCompact
-                        icon={<Icon icon={SearchIcon} size="lg" />}
-                        title="No matching documents"
-                        description="Try a different document name, DR number, or reviewer."
-                      />
-                    </div>
-                  }
-                />
-              </div>
-            </div>
-          </LayoutContent>
-        }
-        end={
-          !isPanelHidden && isPanelOpen ? (
-            <LayoutPanel
-              width={380}
-              padding={0}
-              hasDivider
-              label="Casewright findings">
-              <FindingsPanel
-                findings={openFindings}
-                verifications={verifications}
-                addedIds={addedIds}
-                expandedId={expandedFindingId}
-                onToggle={toggleFinding}
-                onAdd={addToReport}
-                onVerify={verifyFinding}
-                onDismissRequest={setDismissTargetId}
-                onJump={jumpToDoc}
-              />
-            </LayoutPanel>
-          ) : undefined
-        }
-      />
-
-      {/* Confirm affordance: dismissing an AI finding is irreversible on
-          this surface — the consequence is stated in plain language. */}
-      <AlertDialog
-        isOpen={dismissTarget !== null}
-        onOpenChange={isOpen => {
-          if (!isOpen) {
-            setDismissTargetId(null);
-          }
-        }}
-        title={
-          dismissTarget === null
-            ? 'Dismiss finding?'
-            : `Dismiss finding ${dismissTarget.id}?`
-        }
-        description={
-          dismissTarget === null
-            ? ''
-            : `"${dismissTarget.title}" will be removed from open findings and logged to the Casewright audit trail as dismissed by P. Khanna. Source documents keep their flags until re-reviewed.`
-        }
-        actionLabel="Dismiss finding"
-        cancelLabel="Keep finding"
-        onAction={confirmDismiss}
+        content={<LayoutContent padding={0} isScrollable={false}>{isPhone && isOpen ? side : main}</LayoutContent>}
+        end={isPhone ? undefined : <LayoutPanel hasDivider padding={0} width={isMedium ? 400 : 456} isScrollable={false} label={isDocuments ? 'Preview' : 'Thread'}>{side}</LayoutPanel>}
       />
     </div>
   );

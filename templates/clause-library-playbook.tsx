@@ -3,1489 +3,858 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Marlow & Voss LLP clause playbook
- *   as surfaced in Casewright: 12 clause types with trailing-12-month
- *   deviation counts (73 total), the Limitation of Liability playbook entry
- *   (standard position v4.2 owned by Ruth Vega, three fallback tiers with
- *   acceptance conditions and approval gates), firm market data (168
- *   executed agreements, 50 moved off standard: 68% / 24% / 8% per tier),
- *   four recent deviations including both Kestrel M-2431 agreements
- *   (Skylark Cloud MSA, Larchpay payment processing), one pending update
- *   proposal from David Chen (Jul 14), and one Casewright deviation
- *   analysis of the live Larchpay v3 draft. Fixed July-2026 date strings
- *   only; no clocks, no randomness, no network media.
- * @output Clause Library & Playbook — the firm knowledge surface where
- *   Marlow & Voss standards live: a clause-type rail with per-type
- *   deviation counts; the selected "Limitation of Liability" detail with a
- *   standard-position card (light-locked serif preferred language +
- *   rationale with a fictional authority), a three-tier fallback ladder
- *   (acceptance conditions, approval-required chips — tier 3 demands
- *   partner sign-off), a labeled market-data strip (where deviations
- *   landed, with bars), and a recent-deviations table; an end-panel
- *   Casewright deviation-analysis card comparing the live Larchpay v3
- *   draft against the playbook ("between Fallback 1 and 2") with a
- *   diff-style excerpt, citation chips, an honest confidence band, and a
- *   human Verify action; plus a propose-update affordance with a
- *   pending-review chip. Signed-in user: Ruth Vega (playbook owner).
- * @position Page template; emitted by `astryx template clause-library-playbook`
+ * Clause Library & Playbook. For each kind of clause: what the firm asks for,
+ * the two steps it may give away, and the point where it leaves. The other
+ * side's draft is pinned to the same ladder, so it is clear how far apart the
+ * two are, and any step goes into the draft with one click.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (brand, clause search, owner chip)
- *   | rail 272 (clause-type TreeList with deviation-count chips and
- *     pending-proposal dots + pinned coverage strip)
- *   | content (pinned Attorney-Work-Product strip; scrolling playbook
- *     detail: detail header with version/owner/pending-review chip and the
- *     Propose-update affordance, standard-position section, fallback
- *     ladder, market-data strip, recent-deviations table)
- *   | end panel 360 (Casewright deviation-analysis Card + playbook
- *     activity list, scrolls independently).
+ * Frame: LayoutHeader (mark, agreement, send) | LayoutPanel start 264: the
+ * library | LayoutContent: the ladder for one clause | LayoutPanel end 408:
+ * the draft, with every insertion shown as a redline.
+ *
+ * Each step marks the words that changed from the step above it, so what is
+ * being given away is always visible. A step that needs a partner goes into
+ * the draft, but the draft cannot be sent while one is waiting.
  *
  * Responsive contract:
- * - > 1280px: full three-region frame.
- * - <= 1280px: the end panel drops; the deviation-analysis card and the
- *   activity list render inline at the end of the content column so the
- *   AI artifact is never lost.
- * - <= 900px: the rail drops; a clause-type Selector appears in the
- *   content toolbar; header and detail-header rows wrap instead of
- *   clipping.
- * - Rail, content, and end panel each scroll independently
- *   (`minHeight: 0` down every flex chain); the privilege strip and the
- *   rail coverage strip stay pinned.
+ * - >=1240px: library, ladder and draft side by side.
+ * - 880-1239px: the draft of the open clause moves under its ladder.
+ * - <880px: the library becomes a selector at the top.
  *
- * Container policy: app-shell archetype — framed section rows (styled
- *   divs) and panels, no decorative Cards. The ONE design-system Card is
- *   the Casewright deviation-analysis card: a genuine AI summary widget,
- *   the container the suite reserves Cards for. The deviations table is a
- *   data/columns Table with pixel()/proportional() columns.
- *
- * Color policy: token-pure chrome. Casewright AI purple — the categorical
- *   purple token with the repo-standard fallback pair — marks ONLY the
- *   sparkle glyphs, the disclosure line, and AI chips. Clause language and
- *   the diff excerpt are LIGHT-LOCKED paper blocks (colorScheme: 'light',
- *   PAPER_* literals, serif document voice, insertion/strike washes) per
- *   the doc-comments-review idiom — documented exception, everything
- *   outside them flips with the scheme. Verification vocabulary uses the
- *   suite pairs: verified green light-dark(#0B7A2B, #4ADE80), unverified
- *   amber light-dark(#B45309, #FBBF24), flagged red
- *   light-dark(#C0212F, #F87171). Market bars use categorical tokens with
- *   fallback pairs; labels never sit on the fills.
+ * Fixture policy: fictional agreement and deal counts, fixed text only.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useEffect, useRef, useState, type CSSProperties} from 'react';
 
-import {
-  ArrowUpRightIcon,
-  BookMarkedIcon,
-  CheckCircle2Icon,
-  FileDiffIcon,
-  LockIcon,
-  PenLineIcon,
-  ScaleIcon,
-  SearchIcon,
-  SparklesIcon,
-  TriangleAlertIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {TextArea} from '@astryxdesign/core/TextArea';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
-import {TreeList} from '@astryxdesign/core/TreeList';
-import type {TreeListItemData} from '@astryxdesign/core/TreeList';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {CheckIcon, ClockIcon, SearchIcon, Undo2Icon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// PAINT CONSTANTS
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-// Casewright AI purple — categorical token with the repo-standard fallback.
-const AI_ACCENT = 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))';
-const AI_SOFT = 'light-dark(rgba(107,30,253,0.08), rgba(157,107,255,0.16))';
+const OTHER_SIDE = 'Larchpay';
+const PARTNER = 'Eleanor Marlow';
 
-// Suite verification vocabulary (§5.2.3): verified / unverified / flagged.
-const VERIFY_GREEN = 'light-dark(#0B7A2B, #4ADE80)';
-const VERIFY_AMBER = 'light-dark(#B45309, #FBBF24)';
+interface Step {
+  gist: string;
+  text: string;
+  /** When to offer it. */
+  when: string;
+  deals: number;
+}
 
-// Light-locked paper literals (doc-comments-review idiom) — clause language
-// and the diff excerpt render as printed paper in both schemes. Do not
-// tokenize; washes paint only on the locked paper.
-const PAPER_BG = '#FFFFFF';
-const PAPER_TEXT = '#1F2A37';
-const PAPER_MUTED = '#6B7280';
-const PAPER_RULE = '#E5E7EB';
-const INSERT_INK = '#0B7A2B';
-const INSERT_BG = '#E4F5E8';
-const DELETE_INK = '#C0212F';
-const DELETE_BG = '#FBE8EA';
+interface Clause {
+  id: string;
+  name: string;
+  /** Asked for, first step down, second step down. The last needs a partner. */
+  steps: [Step, Step, Step];
+  leave: {gist: string; deals: number};
+  /** What the other side wrote, and where that sits: 1.5 is between two steps, 3 is where we leave. */
+  theirs?: {text: string; place: number; gist: string};
+}
 
-const SERIF = "Georgia, 'Times New Roman', Times, serif";
+const STEP_NAMES = ['Ask for', 'Fallback 1', 'Fallback 2'];
+const PARTNER_STEP = 2;
 
-// Market-bar fills — categorical tokens with repo-standard fallbacks.
-const BAR_COLOR: Record<number, string> = {
-  1: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  2: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  3: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-};
+const CLAUSES: Clause[] = [
+  {
+    id: 'cap',
+    name: 'Liability cap',
+    steps: [
+      {
+        gist: '24 months of fees, at least $2M',
+        text: 'Each party’s total liability is limited to the greater of $2,000,000 and the fees payable in the twenty-four months before the claim.',
+        when: 'Always open here. Kestrel’s yearly fees are small next to the money that moves through Larchpay.',
+        deals: 118,
+      },
+      {
+        gist: '24 months of fees',
+        text: 'Each party’s total liability is limited to the fees payable in the twenty-four months before the claim.',
+        when: 'Give up the dollar floor once they accept twenty-four months.',
+        deals: 34,
+      },
+      {
+        gist: '12 months of fees',
+        text: 'Each party’s total liability is limited to the fees payable in the twelve months before the claim.',
+        when: 'Only if card data stays outside the cap.',
+        deals: 12,
+      },
+    ],
+    leave: {gist: 'Less than 12 months of fees', deals: 4},
+    theirs: {
+      gist: '3 months of fees',
+      place: 3,
+      text: 'Each party’s total liability is limited to the fees paid in the three months before the claim.',
+    },
+  },
+  {
+    id: 'breach',
+    name: 'Data breach',
+    steps: [
+      {
+        gist: '24 hours, they pay all costs',
+        text: 'Larchpay will tell Kestrel of a breach within twenty-four hours and will pay for notices, credit monitoring and the investigation.',
+        when: 'Always open here when card data is involved.',
+        deals: 71,
+      },
+      {
+        gist: '48 hours, no credit monitoring',
+        text: 'Larchpay will tell Kestrel of a breach within forty-eight hours and will pay for notices and the investigation.',
+        when: 'Fine when no social security numbers are stored.',
+        deals: 40,
+      },
+      {
+        gist: '72 hours, notices only',
+        text: 'Larchpay will tell Kestrel of a breach within seventy-two hours and will pay for notices.',
+        when: 'Seventy-two hours is the limit in European law. Never go past it.',
+        deals: 19,
+      },
+    ],
+    leave: {gist: 'No deadline, or Kestrel pays', deals: 2},
+    theirs: {
+      gist: '72 hours, notices and investigation',
+      place: 1.5,
+      text: 'Larchpay will tell Kestrel of a breach within seventy-two hours and will pay for notices and the investigation.',
+    },
+  },
+  {
+    id: 'ip',
+    name: 'IP indemnity',
+    steps: [
+      {
+        gist: 'All IP claims, no cap',
+        text: 'Larchpay will defend Kestrel against any claim that the service infringes intellectual property and will pay every resulting cost.',
+        when: 'Always open here. Most vendors accept it.',
+        deals: 96,
+      },
+      {
+        gist: 'All IP claims, own cap',
+        text: 'Larchpay will defend Kestrel against any claim that the service infringes intellectual property and will pay the resulting costs up to $5,000,000.',
+        when: 'Offer a separate cap when they will not go uncapped.',
+        deals: 27,
+      },
+      {
+        gist: 'US patents and copyright only',
+        text: 'Larchpay will defend Kestrel against any claim that the service infringes a US patent or copyright and will pay the resulting costs up to $5,000,000.',
+        when: 'Only if Kestrel sells in the US alone.',
+        deals: 8,
+      },
+    ],
+    leave: {gist: 'No defense at all', deals: 1},
+    theirs: {
+      gist: 'All IP claims, damages only',
+      place: 0.5,
+      text: 'Larchpay will defend Kestrel against any claim that the service infringes intellectual property and will pay any damages awarded.',
+    },
+  },
+  {
+    id: 'exit',
+    name: 'Ending early',
+    steps: [
+      {
+        gist: 'Any time, 30 days, refund',
+        text: 'Kestrel may end this Agreement at any time with thirty days’ notice and gets back any fees paid in advance.',
+        when: 'Open here when fees are paid a year ahead.',
+        deals: 52,
+      },
+      {
+        gist: 'Any time, 60 days, refund',
+        text: 'Kestrel may end this Agreement at any time with sixty days’ notice and gets back any fees paid in advance.',
+        when: 'Costs Kestrel little. Trade it for the refund.',
+        deals: 44,
+      },
+      {
+        gist: 'After year one, 90 days',
+        text: 'Kestrel may end this Agreement after the first year with ninety days’ notice.',
+        when: 'Only when the price was cut for a longer term.',
+        deals: 23,
+      },
+    ],
+    leave: {gist: 'Locked in for the whole term', deals: 9},
+    theirs: {
+      gist: 'Only for a serious breach',
+      place: 3,
+      text: 'Neither party may end this Agreement before the three-year term is over, except for a serious breach.',
+    },
+  },
+  {
+    id: 'price',
+    name: 'Price increases',
+    steps: [
+      {
+        gist: 'Fixed for the term',
+        text: 'Fees stay the same for the full term.',
+        when: 'Open here on terms of three years or less.',
+        deals: 63,
+      },
+      {
+        gist: '3% a year',
+        text: 'Fees may rise once a year by no more than three percent.',
+        when: 'Close to inflation, and easy to budget for.',
+        deals: 58,
+      },
+      {
+        gist: '5% a year with notice',
+        text: 'Fees may rise once a year by no more than five percent, with sixty days’ notice.',
+        when: 'Only together with a right to end early.',
+        deals: 21,
+      },
+    ],
+    leave: {gist: 'No limit on increases', deals: 3},
+    theirs: {
+      gist: '4% a year',
+      place: 1.5,
+      text: 'Fees may rise once a year by no more than four percent.',
+    },
+  },
+  {
+    id: 'audit',
+    name: 'Security audits',
+    steps: [
+      {
+        gist: 'Twice a year, they pay',
+        text: 'Kestrel may audit Larchpay’s security twice a year at Larchpay’s cost.',
+        when: 'Open here for anyone who handles card data.',
+        deals: 31,
+      },
+      {
+        gist: 'Once a year, they pay',
+        text: 'Kestrel may audit Larchpay’s security once a year at Larchpay’s cost.',
+        when: 'What most payment companies already do.',
+        deals: 49,
+      },
+      {
+        gist: 'Once a year, Kestrel pays',
+        text: 'Kestrel may audit Larchpay’s security once a year at its own cost.',
+        when: 'Fine if they also share their yearly report.',
+        deals: 37,
+      },
+    ],
+    leave: {gist: 'A report instead of an audit', deals: 6},
+    theirs: {
+      gist: 'A report on request',
+      place: 3,
+      text: 'Kestrel may read Larchpay’s yearly security report on request.',
+    },
+  },
+  {
+    id: 'law',
+    name: 'Governing law',
+    steps: [
+      {
+        gist: 'Delaware',
+        text: 'This Agreement is governed by the law of Delaware.',
+        when: 'Both companies are formed there.',
+        deals: 102,
+      },
+      {
+        gist: 'New York',
+        text: 'This Agreement is governed by the law of New York.',
+        when: 'Costs nothing. Give it away early.',
+        deals: 45,
+      },
+      {
+        gist: 'Home state of whoever is sued',
+        text: 'This Agreement is governed by the law of the state where the party being sued is based.',
+        when: 'Only to close the last open point.',
+        deals: 7,
+      },
+    ],
+    leave: {gist: 'Any law outside the US', deals: 2},
+    theirs: {gist: 'New York', place: 1, text: 'This Agreement is governed by the law of New York.'},
+  },
+  {
+    id: 'uptime',
+    name: 'Uptime credits',
+    steps: [
+      {
+        gist: '99.95%, credits to 50%',
+        text: 'The service will be up 99.95 percent of each month. Below that, Kestrel gets credits of up to fifty percent of the monthly fee.',
+        when: 'Open here when checkout depends on the service.',
+        deals: 28,
+      },
+      {
+        gist: '99.9%, credits to 25%',
+        text: 'The service will be up 99.9 percent of each month. Below that, Kestrel gets credits of up to twenty-five percent of the monthly fee.',
+        when: 'Where most payment deals end.',
+        deals: 66,
+      },
+      {
+        gist: '99.5%, credits to 10%',
+        text: 'The service will be up 99.5 percent of each month. Below that, Kestrel gets credits of up to ten percent of the monthly fee.',
+        when: 'Only for services that customers never see.',
+        deals: 14,
+      },
+    ],
+    leave: {gist: 'A target without credits', deals: 5},
+  },
+  {
+    id: 'insurance',
+    name: 'Insurance',
+    steps: [
+      {
+        gist: '$10M cyber cover',
+        text: 'Larchpay will carry at least $10,000,000 of cyber insurance and will name Kestrel on the policy.',
+        when: 'Open here when the liability cap is low.',
+        deals: 24,
+      },
+      {
+        gist: '$5M cyber cover',
+        text: 'Larchpay will carry at least $5,000,000 of cyber insurance and will name Kestrel on the policy.',
+        when: 'The usual cover for a company of this size.',
+        deals: 47,
+      },
+      {
+        gist: '$5M, proof on request',
+        text: 'Larchpay will carry at least $5,000,000 of cyber insurance and will send proof of it on request.',
+        when: 'Fine if naming Kestrel holds up the deal.',
+        deals: 18,
+      },
+    ],
+    leave: {gist: 'No cyber cover', deals: 3},
+  },
+];
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= MODEL =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun 6: Layout height="fill" collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  railScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-2)'},
-  railFooter: {flexShrink: 0, padding: 'var(--spacing-3)'},
-  countChip: {
-    display: 'inline-flex',
+/** What the firm did with a clause: put a step in, or keep their words. */
+type Choice = number | 'theirs';
+type Choices = Record<string, Choice>;
+
+interface Run {
+  kind: 'same' | 'del' | 'ins';
+  text: string;
+}
+
+/** Word-level redline. Short islands between two changes join the change. */
+function redline(before: string, after: string): Run[] {
+  const a = before === '' ? [] : before.split(' ');
+  const b = after.split(' ');
+  const table = Array.from({length: a.length + 1}, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+    }
+  }
+  const chunks: {same: string[]; del: string[]; ins: string[]}[] = [{same: [], del: [], ins: []}];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    const last = chunks[chunks.length - 1];
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      if (last.del.length + last.ins.length > 0) chunks.push({same: [a[i]], del: [], ins: []});
+      else last.same.push(a[i]);
+      i++;
+      j++;
+    } else if (j >= b.length || (i < a.length && table[i + 1][j] >= table[i][j + 1])) last.del.push(a[i++]);
+    else last.ins.push(b[j++]);
+  }
+  const joined: typeof chunks = [];
+  for (const chunk of chunks) {
+    const previous = joined[joined.length - 1];
+    const isIsland = chunk.same.length <= 1 && chunk.del.length + chunk.ins.length > 0;
+    if (previous && isIsland && previous.del.length + previous.ins.length > 0) {
+      previous.del.push(...chunk.same, ...chunk.del);
+      previous.ins.push(...chunk.same, ...chunk.ins);
+    } else joined.push({same: [...chunk.same], del: [...chunk.del], ins: [...chunk.ins]});
+  }
+  return joined.flatMap(chunk => [
+    {kind: 'same' as const, text: chunk.same.join(' ')},
+    {kind: 'del' as const, text: chunk.del.join(' ')},
+    {kind: 'ins' as const, text: chunk.ins.join(' ')},
+  ]).filter(run => run.text !== '');
+}
+
+function clauseOf(id: string): Clause {
+  return CLAUSES.find(item => item.id === id) ?? CLAUSES[0];
+}
+function isAtLeave(clause: Clause): boolean {
+  return clause.theirs !== undefined && clause.theirs.place > 2;
+}
+
+function standingOf(clause: Clause): string {
+  if (!clause.theirs) return `${OTHER_SIDE} left this out`;
+  const {place} = clause.theirs;
+  if (place > 2) return `${OTHER_SIDE} is at the point where we leave`;
+  if (Number.isInteger(place)) return `${OTHER_SIDE} matches ${STEP_NAMES[place]}`;
+  return `${OTHER_SIDE} sits just below “${STEP_NAMES[Math.floor(place)]}”`;
+}
+
+// ============= STYLES =============
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const PALETTE = {
+  '--color-accent': 'light-dark(#0E5A63, #8AD3D8)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06282C)',
+  '--color-text-accent': 'light-dark(#0E5A63, #8AD3D8)',
+  '--color-icon-accent': 'light-dark(#0E5A63, #8AD3D8)',
+  '--cw-soft': 'light-dark(#DFECEF, #1D3235)',
+  '--cw-bar': 'light-dark(#A9CDD2, #35666B)',
+  '--cw-ins': 'light-dark(#0B6B3A, #83DEA8)',
+  '--cw-del': 'light-dark(#A3243B, #FFA3B0)',
+  '--cw-their': 'light-dark(#8A3D12, #FFB98A)',
+  '--cw-their-bg': 'light-dark(#FCEBDF, #3B2718)',
+  '--cw-give': 'light-dark(#FFE9A8, #57461A)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 639px)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    overflow: 'hidden',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+    backgroundColor: 'var(--color-background-body)',
+  },
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  // ---- header ----
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 36},
+  mark: {width: 30, height: 30, flexShrink: 0},
+  title: {flex: 1, minWidth: 0},
+  titleName: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  headNote: {display: {default: 'block', [PHONE]: 'none'}},
+  sent: {display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, color: 'var(--cw-ins)'},
+  // ---- library ----
+  library: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', paddingBlock: 'var(--spacing-4)', paddingInline: 'var(--spacing-3)'},
+  search: {paddingInline: 'var(--spacing-1)'},
+  groupTitle: {margin: 0, marginBlockEnd: 'var(--spacing-1)', paddingInline: 'var(--spacing-3)', fontSize: 14, lineHeight: '24px', fontWeight: 600},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
     alignItems: 'center',
-    gap: 4,
-    padding: '1px 7px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
+    columnGap: 'var(--spacing-2)',
+    width: '100%',
+    minHeight: 40,
+    paddingInline: 'var(--spacing-3)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', '@media (hover: hover)': {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
   },
-  pendingDot: {
-    width: 6,
-    height: 6,
-    borderRadius: '50%',
-    backgroundColor: VERIFY_AMBER,
-    flexShrink: 0,
+  rowOn: {backgroundColor: 'var(--cw-soft)', fontWeight: 600},
+  done: {display: 'grid', color: 'var(--cw-ins)'},
+  waiting: {display: 'grid', color: 'var(--cw-their)'},
+  gauge: {width: 40, height: 14, display: 'block'},
+  // ---- ladder ----
+  scroller: {height: '100%', overflowY: 'auto', overscrollBehavior: 'contain', backgroundColor: 'var(--color-background-surface)'},
+  column: {
+    maxWidth: 800,
+    marginInline: 'auto',
+    paddingInline: {default: 'var(--spacing-8)', [PHONE]: 'var(--spacing-4)'},
+    paddingBlock: {default: 'var(--spacing-7)', [PHONE]: 'var(--spacing-4)'},
   },
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  // Pinned Attorney-Work-Product strip — persistent, never scrolls away.
-  privilegeStrip: {
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1) var(--spacing-4)',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  contentToolbar: {flexShrink: 0, padding: 'var(--spacing-2) var(--spacing-4)'},
-  contentScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3) var(--spacing-4) var(--spacing-6)',
-  },
-  detailColumn: {maxWidth: 980, width: '100%', marginInline: 'auto'},
-  // Framed section rows — app-shell surfaces, not Cards.
-  sectionFrame: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
+  picker: {marginBlockEnd: 'var(--spacing-5)'},
+  clauseName: {margin: 0, fontSize: {default: 28, [PHONE]: 24}, lineHeight: {default: '36px', [PHONE]: '30px'}, fontWeight: 600, letterSpacing: '-0.02em'},
+  clauseNote: {margin: 0, marginBlockStart: 2, marginBlockEnd: 'var(--spacing-5)', fontSize: 15, lineHeight: '23px', color: 'var(--color-text-secondary)'},
+  ladder: {position: 'relative', margin: 0, padding: 0, listStyleType: 'none'},
+  rung: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', position: 'relative', paddingInlineStart: {default: 40, [PHONE]: 30}},
+  rail: {position: 'absolute', insetInlineStart: 11, insetBlock: 0, width: 2, backgroundColor: 'var(--color-border-emphasized)'},
+  railFirst: {top: 28},
+  railLast: {bottom: 'auto', height: 28},
+  knob: {
+    position: 'absolute',
+    insetInlineStart: 4,
+    top: 20,
+    boxSizing: 'border-box',
+    width: 16,
+    height: 16,
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
     backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-4)',
   },
-  // Light-locked serif paper block for clause language (see Color policy).
-  paper: {
-    backgroundColor: PAPER_BG,
-    color: PAPER_TEXT,
-    colorScheme: 'light',
-    border: `1px solid ${PAPER_RULE}`,
+  knobOn: {borderColor: 'var(--color-accent)', borderWidth: 5},
+  knobEnd: {borderRadius: 3, borderColor: 'var(--cw-del)', backgroundColor: 'var(--cw-del)', width: 14, height: 14, insetInlineStart: 5, top: 21},
+  knobTheir: {borderColor: 'var(--cw-their)', backgroundColor: 'var(--cw-their)', transform: 'rotate(45deg)', borderRadius: 3, width: 14, height: 14, insetInlineStart: 5, top: 21},
+  rungHead: {
+    display: 'grid',
+    gridTemplateColumns: {default: '92px minmax(0, 1fr) 148px', [PHONE]: 'minmax(0, 1fr) auto'},
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    width: '100%',
+    alignContent: 'center',
+    minHeight: {default: 56, [PHONE]: 64},
+    paddingInline: 'var(--spacing-3)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', '@media (hover: hover)': {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '21px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
+  },
+  rungStill: {cursor: 'default', backgroundColor: 'transparent'},
+  rungName: {fontWeight: 600, whiteSpace: 'nowrap'},
+  rungGist: {gridRow: {default: 'auto', [PHONE]: 2}, gridColumn: {default: 'auto', [PHONE]: '1 / -1'}, color: 'var(--color-text-secondary)'},
+  deals: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 60px', [PHONE]: '60px'}, alignItems: 'center', gap: 'var(--spacing-2)'},
+  dealTrack: {display: {default: 'flex', [PHONE]: 'none'}, justifyContent: 'flex-end'},
+  dealCount: {textAlign: 'end'},
+  dealBar: (width: string) => ({width}),
+  dealFill: {height: 10, minWidth: 3, borderRadius: 3, backgroundColor: 'var(--cw-bar)', transitionProperty: 'width', transitionDuration: {default: '240ms', [CALM]: '0ms'}},
+  rungBody: {
+    display: 'grid',
+    gap: 'var(--spacing-3)',
+    marginBlockEnd: 'var(--spacing-3)',
+    padding: 'var(--spacing-4)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
     borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-4)',
+    backgroundColor: 'var(--color-background-card)',
   },
-  paperLabel: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 11,
-    letterSpacing: '0.04em',
-    textTransform: 'uppercase',
-    color: PAPER_MUTED,
-    marginBottom: 8,
+  rungText: {margin: 0, fontFamily: SERIF, fontSize: 18, lineHeight: '30px', textWrap: 'pretty'},
+  gives: {backgroundColor: 'var(--cw-give)', color: 'inherit', borderRadius: 3, paddingInline: 2, boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'},
+  gone: {color: 'var(--color-text-secondary)', textDecorationLine: 'line-through'},
+  when: {margin: 0, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)'},
+  actions: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-3)'},
+  inDraft: {display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 32, fontWeight: 600, color: 'var(--cw-ins)'},
+  their: {
+    display: 'grid',
+    gridTemplateColumns: {default: '92px minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr) auto'},
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    minHeight: 48,
+    marginBlock: 'var(--spacing-1)',
+    paddingBlock: 'var(--spacing-1)',
+    paddingInline: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--cw-their-bg)',
+    fontSize: 15,
+    lineHeight: '21px',
   },
-  paperText: {
+  theirName: {fontWeight: 600, color: 'var(--cw-their)'},
+  // ---- draft ----
+  draft: {paddingBlock: 'var(--spacing-5)', paddingInline: 'var(--spacing-3)'},
+  draftInline: {marginBlockStart: 'var(--spacing-6)', paddingBlockStart: 'var(--spacing-5)', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  draftTitle: {margin: 0, marginBlockEnd: 'var(--spacing-2)', paddingInline: 'var(--spacing-3)', fontSize: 16, lineHeight: '24px', fontWeight: 600},
+  draftClause: {
+    display: 'block',
+    width: '100%',
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-3)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', '@media (hover: hover)': {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
     fontFamily: SERIF,
     fontSize: 15,
-    lineHeight: 1.8,
-    margin: 0,
-    overflowWrap: 'break-word',
-  },
-  insText: {
-    color: INSERT_INK,
-    backgroundColor: INSERT_BG,
-    textDecoration: 'underline',
-    textDecorationColor: INSERT_INK,
-    textDecorationThickness: 2,
-    textUnderlineOffset: 3,
-    borderRadius: 3,
-    paddingInline: 1,
-  },
-  delText: {
-    color: DELETE_INK,
-    backgroundColor: DELETE_BG,
-    textDecoration: 'line-through',
-    textDecorationColor: DELETE_INK,
-    textDecorationThickness: 2,
-    borderRadius: 3,
-    paddingInline: 1,
-    marginRight: 2,
-  },
-  // Fallback ladder rows.
-  tierRow: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-3) 0',
-  },
-  tierBadge: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 12,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  tierBody: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)'},
-  // Market-data strip bars — one shared px scale, labels off the fills.
-  barRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)'},
-  barLabel: {width: 96, flexShrink: 0},
-  barTrack: {
-    flex: 1,
-    minWidth: 0,
-    height: 10,
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  barFill: {height: '100%', borderRadius: 'var(--radius-full)'},
-  barValue: {width: 108, flexShrink: 0, textAlign: 'end'},
-  tableScroll: {overflowX: 'auto'},
-  numericCell: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  // Citation chips — compact, focusable, never truncate mid-citation
-  // (flexShrink 0 per footgun 18; rows wrap instead).
-  chipRow: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-1)', alignItems: 'center'},
-  citationChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    padding: '2px 8px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    color: 'var(--color-text-secondary)',
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 11,
-    whiteSpace: 'nowrap',
+    lineHeight: '25px',
+    textAlign: 'start',
     cursor: 'pointer',
-    flexShrink: 0,
+    outline: RING,
+    outlineOffset: -2,
+    scrollMarginBlock: 12,
   },
-  // Casewright disclosure line — one shared treatment across the suite.
-  disclosureRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    color: 'var(--color-text-secondary)',
-  },
-  sparkleMark: {display: 'inline-flex', color: AI_ACCENT, flexShrink: 0},
-  aiChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    padding: '2px 8px',
-    borderRadius: 999,
-    backgroundColor: AI_SOFT,
-    color: AI_ACCENT,
-    fontSize: 11,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  verifyRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-1)'},
-  verifiedInk: {color: VERIFY_GREEN, display: 'inline-flex', flexShrink: 0},
-  amberInk: {color: VERIFY_AMBER, display: 'inline-flex', flexShrink: 0},
-  endScroll: {height: '100%', minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-3)'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
-};
+  draftOn: {backgroundColor: 'var(--cw-soft)'},
+  draftName: {fontWeight: 700},
+  ins: {color: 'var(--cw-ins)', textDecorationLine: 'underline', textDecorationThickness: 1.5, textUnderlineOffset: 3},
+  del: {color: 'var(--cw-del)', textDecorationLine: 'line-through', textDecorationThickness: 1.5},
+  tag: {display: 'flex', alignItems: 'center', gap: 6, marginBlockStart: 4, fontFamily: 'var(--font-family-body)', fontSize: 13, lineHeight: '20px', fontWeight: 500},
+  tagDone: {color: 'var(--cw-ins)'},
+  tagWait: {color: 'var(--cw-their)'},
+});
 
-// ---------------------------------------------------------------------------
-// FIXTURES — Marlow & Voss LLP clause playbook in Casewright. Suite "now":
-// Wednesday, July 15, 2026. Signed-in user: Ruth Vega (knowledge lawyer,
-// playbook owner). Counts reconcile: rail deviation counts sum to 73; the
-// Limitation of Liability entry shows 4 of its 14 trailing-12-month
-// deviations; market bars 34 + 12 + 4 = 50 moved matters; 118 held + 50
-// moved = 168 executed agreements.
-// ---------------------------------------------------------------------------
+// ============= PIECES =============
 
-const CURRENT_USER = 'Ruth Vega';
-
-interface ClauseType {
-  id: string;
-  label: string;
-  /** Trailing-12-month deviation count — the rail chip. */
-  deviations: number;
-  /** Update proposals awaiting playbook-owner review. */
-  pending: number;
-}
-
-const CLAUSE_TYPES: ClauseType[] = [
-  {id: 'lol', label: 'Limitation of Liability', deviations: 14, pending: 1},
-  {id: 'indemnification', label: 'Indemnification', deviations: 11, pending: 0},
-  {id: 'ip-license', label: 'IP Ownership & License', deviations: 9, pending: 0},
-  {id: 'data-protection', label: 'Data Protection & Security', deviations: 8, pending: 1},
-  {id: 'confidentiality', label: 'Confidentiality', deviations: 7, pending: 0},
-  {id: 'term-termination', label: 'Term & Termination', deviations: 6, pending: 0},
-  {id: 'warranties', label: 'Warranties', deviations: 5, pending: 0},
-  {id: 'governing-law', label: 'Governing Law & Venue', deviations: 4, pending: 0},
-  {id: 'assignment', label: 'Assignment & Change of Control', deviations: 3, pending: 0},
-  {id: 'insurance', label: 'Insurance', deviations: 3, pending: 0},
-  {id: 'force-majeure', label: 'Force Majeure', deviations: 2, pending: 0},
-  {id: 'mfc', label: 'Most Favored Customer', deviations: 1, pending: 0},
-];
-
-const TOTAL_DEVIATIONS = 73; // sum of the rail counts above
-const TOTAL_PENDING = 2; // D. Chen (this entry) + P. Khanna (data protection)
-
-/** The selected playbook entry — Limitation of Liability. */
-const PLAYBOOK = {
-  clauseId: 'lol',
-  section: 'Playbook § 9',
-  title: 'Limitation of Liability',
-  version: 'v4.2',
-  owner: 'Ruth Vega',
-  ownerRole: 'Knowledge lawyer · playbook owner',
-  approvedBy: 'Julian Voss',
-  approvedOn: 'Mar 12, 2026',
-  reviewedOn: 'Jul 6, 2026',
-  scope: 'Technology & commercial agreements',
-};
-
-const STANDARD = {
-  heading: '12-month fee cap with conspicuous carve-outs',
-  citation: 'Playbook § 9.1',
-  language:
-    'Except for Excluded Claims, each party’s aggregate liability arising out of or relating to this Agreement, whether in contract, tort, or otherwise, shall not exceed the total fees paid or payable by Customer under this Agreement in the twelve (12) months preceding the event giving rise to the claim. “Excluded Claims” means (a) a party’s indemnification obligations under Section 10; (b) breach of Section 8 (Confidentiality); and (c) liability arising from a party’s gross negligence, fraud, or willful misconduct.',
-  rationale:
-    'Ties exposure to deal economics while keeping the claims most likely to exceed the cap — indemnity, confidentiality, willful misconduct — outside it. The carve-out list stays defined and conspicuous; do not trade the definition of Excluded Claims for cap size.',
-  authorityCase: 'Hollis v. Merton Indus.',
-  authorityCite: ', 512 F.3d 204 (2d Cir. 2019)',
-  authorityNote: '(enforcing a fee-linked cap where the carve-out list was explicit and conspicuous)',
-};
-
-type ApprovalTone = 'gray' | 'orange' | 'red';
-
-interface FallbackTier {
-  tier: 1 | 2 | 3;
-  title: string;
-  citation: string;
-  /** Serif excerpt rendered on the light-locked paper block. */
-  language: string;
-  /** Acceptance conditions — when the firm may concede to this tier. */
-  acceptWhen: string;
-  approval: {label: string; tone: ApprovalTone};
-  /** Firm-history acceptance among the 50 matters that moved off standard. */
-  sharePct: number;
-  count: number;
-}
-
-const FALLBACKS: FallbackTier[] = [
-  {
-    tier: 1,
-    title: '18-month fee cap',
-    citation: 'Playbook § 9.2',
-    language:
-      '…shall not exceed the total fees paid or payable by Customer under this Agreement in the eighteen (18) months preceding the event giving rise to the claim.',
-    acceptWhen:
-      'Counterparty is a critical-path vendor and annual contract value is $250k or more; the Excluded Claims list is unchanged.',
-    approval: {label: 'Senior associate may approve', tone: 'gray'},
-    sharePct: 68,
-    count: 34,
-  },
-  {
-    tier: 2,
-    title: '2× fee cap + 3× data-breach super-cap',
-    citation: 'Playbook § 9.3',
-    language:
-      '…shall not exceed two (2×) the total fees paid or payable in the twelve (12) months preceding the claim; provided that liability arising from breach of Section 12 (Data Protection) shall not exceed three (3×) such fees.',
-    acceptWhen:
-      'Counterparty processes client or end-user personal data; a super-cap of at least 3× is preserved; Excluded Claims list intact.',
-    approval: {label: 'Playbook-owner review · R. Vega', tone: 'orange'},
-    sharePct: 24,
-    count: 12,
-  },
-  {
-    tier: 3,
-    title: 'Mutual 1× cap with narrowed carve-outs (floor)',
-    citation: 'Playbook § 9.4',
-    language:
-      '…aggregate liability shall not exceed the total fees paid or payable under this Agreement, with Excluded Claims limited to indemnification obligations and willful misconduct.',
-    acceptWhen:
-      'Last position before walk-away: only where the counterparty refuses any super-cap and the client accepts the residual exposure in writing.',
-    approval: {label: 'Partner sign-off required · E. Marlow or J. Voss', tone: 'red'},
-    sharePct: 8,
-    count: 4,
-  },
-];
-
-// Firm market data — where negotiated outcomes landed. 118 held standard;
-// the 50 that moved are the ladder shares above (34 + 12 + 4).
-const MARKET = {
-  executed: 168,
-  held: 118,
-  heldPct: 70,
-  moved: 50,
-  window: 'Jan 2025 – Jul 15, 2026',
-  source: 'Casewright clause archive · executed technology & commercial agreements',
-};
-
-type OutcomeTone = 'green' | 'blue' | 'orange';
-
-interface DeviationRow extends Record<string, unknown> {
-  id: string;
-  matter: string;
-  client: string;
-  agreement: string;
-  summary: string;
-  landed: string;
-  outcome: string;
-  outcomeTone: OutcomeTone;
-  approver: string;
-  date: string;
-}
-
-// Four most recent of the 14 trailing-12-month deviations. Both live
-// Kestrel M-2431 agreements appear; the Skylark row is the same
-// liability-cap issue Casewright flagged in the contract review (Jul 14),
-// and the Larchpay row is the draft the deviation analysis below reads.
-const DEVIATION_ROWS: DeviationRow[] = [
-  {
-    id: 'd-larchpay',
-    matter: 'M-2431',
-    client: 'Kestrel Labs',
-    agreement: 'Larchpay Payment Processing Agreement · v3',
-    summary:
-      'v3 turn moves the cap to 18 months of fees but shifts chargeback liability to Kestrel above $50k/quarter — between Fallback 1 and Fallback 2.',
-    landed: 'Between F1–F2',
-    outcome: 'Under review',
-    outcomeTone: 'orange',
-    approver: 'J. Voss',
-    date: 'Jul 15, 2026',
-  },
-  {
-    id: 'd-skylark',
-    matter: 'M-2431',
-    client: 'Kestrel Labs',
-    agreement: 'Skylark Cloud MSA · v4',
-    summary:
-      'Counterparty struck the 3× data-breach super-cap and raised the base cap to 2×; markup restores the super-cap per Fallback 2.',
-    landed: 'Fallback 2',
-    outcome: 'Markup due Jul 17',
-    outcomeTone: 'blue',
-    approver: 'J. Voss',
-    date: 'Jul 14, 2026',
-  },
-  {
-    id: 'd-veldt',
-    matter: 'M-2389',
-    client: 'Veldt Analytics',
-    agreement: 'Nimbus SaaS Agreement',
-    summary: 'Accepted the 18-month fee cap; Excluded Claims list unchanged.',
-    landed: 'Fallback 1',
-    outcome: 'Executed',
-    outcomeTone: 'green',
-    approver: 'P. Khanna',
-    date: 'Jun 26, 2026',
-  },
-  {
-    id: 'd-torvald',
-    matter: 'M-2374',
-    client: 'Torvald Marine',
-    agreement: 'Sensor Supply MSA',
-    summary: 'Counterparty accepted the standard 12-month cap after two turns.',
-    landed: 'Standard held',
-    outcome: 'Executed',
-    outcomeTone: 'green',
-    approver: '',
-    date: 'Jun 12, 2026',
-  },
-];
-
-// Casewright deviation analysis of the live Larchpay draft (M-2431).
-// The plain-language chargeback summary reuses the redline-compare canon
-// string; verification starts UNVERIFIED — a human flips it.
-const AI_ANALYSIS = {
-  subject: 'Larchpay Payment Processing Agreement · draft v3 · § 9.2',
-  matter: 'M-2431 · Kestrel Labs — Atlas Launch Vendor Agreements',
-  verdict:
-    'The live draft sits between Fallback 1 and Fallback 2. Its eighteen (18)-month fee cap matches Fallback 1, but the new chargeback carve-out shifts chargeback liability to Kestrel above $50k/quarter — super-cap territory the playbook reaches only at Fallback 2, and there paired with a 3× ceiling this draft does not include.',
-  recommendation:
-    'Counter with Fallback 2 language restoring a 3× ceiling on Chargeback Losses. If the client accepts the draft as-is, route for partner sign-off — an uncapped carve-out falls below the § 9.4 floor.',
-  confidence: 'High confidence',
-  confidenceNote: 'Cap arithmetic and carve-out scope read directly from the draft text.',
-  chips: ['Larchpay v3 · § 9.2', 'Playbook § 9.2 · Fallback 1', 'Playbook § 9.3 · Fallback 2'],
-  diffLabel: 'v2 → v3 · § 9.2 excerpt',
-};
-
-type DiffKind = 'text' | 'ins' | 'del';
-
-const DIFF_SEGMENTS: {kind: DiffKind; text: string}[] = [
-  {kind: 'text', text: '…each party’s aggregate liability shall not exceed the total fees paid or payable in the '},
-  {kind: 'del', text: 'twelve (12)'},
-  {kind: 'ins', text: 'eighteen (18)'},
-  {kind: 'text', text: ' months preceding the event giving rise to the claim'},
-  {
-    kind: 'ins',
-    text: '; provided that Chargeback Losses in excess of $50,000 in any calendar quarter shall be borne by Merchant and shall not count toward the foregoing cap',
-  },
-  {kind: 'text', text: '.'},
-];
-
-interface ActivityEntry {
-  id: string;
-  actor: string;
-  text: string;
-  date: string;
-  isAi: boolean;
-  isPending: boolean;
-}
-
-const ACTIVITY: ActivityEntry[] = [
-  {
-    id: 'act-chen',
-    actor: 'David Chen',
-    text: 'Proposed an update to Fallback 2 — add PCI-scoped payment processors to the acceptance conditions.',
-    date: 'Jul 14, 2026',
-    isAi: false,
-    isPending: true,
-  },
-  {
-    id: 'act-skylark',
-    actor: 'Casewright',
-    text: 'Flagged Skylark Cloud MSA § 11.2 against this playbook during contract review.',
-    date: 'Jul 14, 2026',
-    isAi: true,
-    isPending: false,
-  },
-  {
-    id: 'act-review',
-    actor: 'Ruth Vega',
-    text: 'Completed the semi-annual review of § 9 — no change to the standard position.',
-    date: 'Jul 6, 2026',
-    isAi: false,
-    isPending: false,
-  },
-];
-
-// ---------------------------------------------------------------------------
-// SHARED PRIMITIVES — one disclosure treatment, one citation-chip
-// treatment, one verification vocabulary across the whole suite (§5.2).
-// ---------------------------------------------------------------------------
-
-/** "AI-generated · verify before relying" — the suite's disclosure line. */
-function DisclosureLine() {
+function Mark() {
   return (
-    <span style={styles.disclosureRow}>
-      <span style={styles.sparkleMark} aria-hidden>
-        <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-      </span>
-      <Text type="supporting" color="secondary">
-        AI-generated · verify before relying
-      </Text>
+    <svg viewBox="0 0 30 30" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="8" fill="var(--color-accent)" />
+      <path d="M20.5 10.6A7 7 0 1 0 20.5 19.4" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="15.6" cy="15" r="2.3" fill="var(--color-on-accent)" />
+    </svg>
+  );
+}
+
+/** Four stops from "ask for" to "leave", with their draft pinned to the line. */
+function MiniLadder({clause}: {clause: Clause}) {
+  if (!clause.theirs) return <span />;
+  const x = 4 + (clause.theirs.place / 3) * 32;
+  return (
+    <svg viewBox="0 0 40 14" role="img" aria-label={standingOf(clause)} {...stylex.props(s.gauge)}>
+      <path d="M4 7h32" stroke="var(--color-border-emphasized)" strokeWidth="2" />
+      {[0, 1, 2, 3].map(stop => <circle key={stop} cx={4 + (stop / 3) * 32} cy="7" r="2" fill="var(--color-border-emphasized)" />)}
+      <rect x={x - 3.4} y="3.6" width="6.8" height="6.8" rx="1.4" transform={`rotate(45 ${x} 7)`} fill="var(--cw-their)" stroke="var(--color-background-body)" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function Redline({before, after}: {before: string; after: string}) {
+  const runs = redline(before, after);
+  return runs.map((run, index) => {
+    const gap = index < runs.length - 1 ? ' ' : '';
+    if (run.kind === 'del') return <span key={index}><del {...stylex.props(s.del)}>{run.text}</del>{gap}</span>;
+    if (run.kind === 'ins') return <span key={index}><ins {...stylex.props(s.ins)}>{run.text}</ins>{gap}</span>;
+    return <span key={index}>{run.text}{gap}</span>;
+  });
+}
+
+/** The step's own words, with what it gives away from the step above marked. */
+function StepText({above, text}: {above?: string; text: string}) {
+  if (above === undefined) return text;
+  const runs = redline(above, text);
+  return runs.map((run, index) => (
+    <span key={index}>
+      {run.kind === 'ins' ? <mark {...stylex.props(s.gives)}>{run.text}</mark> : run.kind === 'del' ? <del {...stylex.props(s.gone)}>{run.text}</del> : run.text}
+      {index < runs.length - 1 ? ' ' : ''}
+    </span>
+  ));
+}
+
+function Deals({count, most}: {count: number; most: number}) {
+  const width = `${(count / most) * 100}%`;
+  return (
+    <span {...stylex.props(s.deals)}>
+      <span {...stylex.props(s.dealTrack)}><span {...stylex.props(s.dealFill, s.dealBar(width))} /></span>
+      <span {...stylex.props(s.quiet, s.num, s.dealCount)}>{count} deals</span>
     </span>
   );
 }
 
-/**
- * Compact citation chip — every AI assertion carries one. Clicking "pins"
- * the source (announced politely; in product it scrolls to the passage).
- */
-function CitationChip({label, onPin}: {label: string; onPin: (label: string) => void}) {
-  return (
-    <button
-      type="button"
-      style={styles.citationChip}
-      onClick={() => onPin(label)}
-      aria-label={`Go to source: ${label}`}>
-      {label}
-    </button>
-  );
-}
+// ============= PAGE =============
 
-// ---------------------------------------------------------------------------
-// RAIL — clause-type list with deviation-count chips and pending dots,
-// plus the pinned coverage strip.
-// ---------------------------------------------------------------------------
+export default function ClauseLibraryPlaybook() {
+  const isMedium = useMediaQuery('(max-width: 1239px)');
+  const isNarrow = useMediaQuery('(max-width: 879px)');
+  const [selected, setSelected] = useState('cap');
+  const [openStep, setOpenStep] = useState(1);
+  const [choices, setChoices] = useState<Choices>({price: 1, law: 'theirs'});
+  const [search, setSearch] = useState('');
+  const [isSent, setIsSent] = useState(false);
+  const draftRef = useRef<HTMLDivElement>(null);
 
-function ClauseRail({
-  selectedId,
-  onSelect,
-  query,
-}: {
-  selectedId: string;
-  onSelect: (id: string) => void;
-  query: string;
-}) {
-  const needle = query.trim().toLowerCase();
-  const visible = needle.length === 0
-    ? CLAUSE_TYPES
-    : CLAUSE_TYPES.filter(clause => clause.label.toLowerCase().includes(needle));
+  const clause = clauseOf(selected);
+  const choice = choices[clause.id];
+  const most = Math.max(...clause.steps.map(step => step.deals), clause.leave.deals);
+  const found = CLAUSES.filter(item => item.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const inDraft = CLAUSES.filter(item => item.theirs !== undefined || choices[item.id] !== undefined);
+  const open = inDraft.filter(item => choices[item.id] === undefined).length;
+  const waiting = inDraft.filter(item => choices[item.id] === PARTNER_STEP).length;
 
-  const items: TreeListItemData[] = visible.map(clause => ({
-    id: clause.id,
-    label: clause.label,
-    startContent: <Icon icon={ScaleIcon} size="sm" color="secondary" />,
-    endContent: (
-      <span style={styles.countChip} aria-label={`${clause.deviations} deviations, trailing 12 months`}>
-        {clause.pending > 0 ? (
-          <span style={styles.pendingDot} aria-label={`${clause.pending} proposal pending review`} />
-        ) : null}
-        {clause.deviations}
-      </span>
-    ),
-    isSelected: clause.id === selectedId,
-    onClick: () => onSelect(clause.id),
-  }));
+  useEffect(() => {
+    const row = draftRef.current?.querySelector(`[data-clause="${selected}"]`);
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row?.scrollIntoView({block: 'nearest', behavior: calm ? 'auto' : 'smooth'});
+  }, [selected, choices]);
 
-  return (
-    <div style={styles.panelFill}>
-      <div style={styles.railScroll}>
-        <TreeList
-          density="compact"
-          items={items}
-          header={
-            <Text type="label" size="sm" color="secondary">
-              Clause types · deviations (12 mo)
-            </Text>
-          }
-        />
-        {visible.length === 0 ? (
-          <EmptyState
-            isCompact
-            icon={<Icon icon={SearchIcon} size="lg" />}
-            title="No matching clause types"
-            description="Try a different clause name."
-          />
-        ) : null}
-      </div>
-      <Divider />
-      {/* Coverage strip — pinned. 73 = sum of the rail chips above. */}
-      <VStack gap={1} style={styles.railFooter}>
-        <Text type="label" size="sm">
-          Playbook coverage
-        </Text>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          12 clause types · {TOTAL_DEVIATIONS} deviations in the trailing 12 months
-        </Text>
-        <HStack gap={1} vAlign="center">
-          <span style={styles.pendingDot} aria-hidden />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {TOTAL_PENDING} update proposals pending review
-          </Text>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Semi-annual review completed Jul 6, 2026
-        </Text>
-      </VStack>
-    </div>
-  );
-}
+  function show(id: string) {
+    const next = CLAUSES.find(item => item.id === id);
+    if (!next) return;
+    const taken = choices[id];
+    setSelected(id);
+    setOpenStep(typeof taken === 'number' ? taken : Math.min(2, Math.floor(next.theirs?.place ?? 0)));
+  }
+  function decide(value: Choice | undefined) {
+    setIsSent(false);
+    setChoices(({[clause.id]: _gone, ...rest}) => (value === undefined ? rest : {...rest, [clause.id]: value}));
+  }
 
-// ---------------------------------------------------------------------------
-// STANDARD POSITION — preferred language on light-locked serif paper,
-// rationale note, and a fictional-authority line (never real citations).
-// ---------------------------------------------------------------------------
-
-function StandardPositionSection({onPin}: {onPin: (label: string) => void}) {
-  return (
-    <section style={styles.sectionFrame} aria-label="Standard position">
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Token size="sm" color="green" label="Standard position" style={{flexShrink: 0}} />
-          <StackItem size="fill" style={{minWidth: 160}}>
-            <Heading level={3}>{STANDARD.heading}</Heading>
-          </StackItem>
-          <CitationChip label={STANDARD.citation} onPin={onPin} />
-        </HStack>
-        <div style={styles.paper}>
-          <div style={styles.paperLabel}>Preferred language</div>
-          <p style={styles.paperText}>{STANDARD.language}</p>
-        </div>
-        <VStack gap={1}>
-          <Text type="label" size="sm" color="secondary">
-            Rationale
-          </Text>
-          <Text type="body" color="secondary">
-            {STANDARD.rationale}
-          </Text>
-          <Text type="supporting" color="secondary">
-            See <em>{STANDARD.authorityCase}</em>
-            {STANDARD.authorityCite} {STANDARD.authorityNote}.
-          </Text>
-        </VStack>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <span style={styles.verifiedInk} aria-hidden>
-            <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
+  function draftClause(item: Clause) {
+    const taken = choices[item.id];
+    const before = item.theirs?.text ?? '';
+    const after = typeof taken === 'number' ? item.steps[taken].text : before;
+    const isOn = item.id === clause.id;
+    return (
+      <button key={item.id} type="button" data-clause={item.id} aria-pressed={isOn} onClick={() => show(item.id)} {...stylex.props(s.draftClause, isOn && !isMedium && s.draftOn)}>
+        <span {...stylex.props(s.draftName)}>{item.name}. </span>
+        <Redline before={before} after={after} />
+        {taken === undefined ? null : (
+          <span {...stylex.props(s.tag, taken === PARTNER_STEP ? s.tagWait : s.tagDone)}>
+            <Icon icon={taken === PARTNER_STEP ? ClockIcon : CheckIcon} size="xsm" color="inherit" />
+            {taken === PARTNER_STEP ? `Waiting for ${PARTNER}` : taken === 'theirs' ? 'Kept as they wrote it' : STEP_NAMES[taken]}
           </span>
-          <Text type="supporting" color="secondary">
-            Approved · {PLAYBOOK.approvedBy} · {PLAYBOOK.approvedOn}
-          </Text>
-          <Text type="supporting" color="secondary">
-            Reviewed · R. Vega · {PLAYBOOK.reviewedOn}
-          </Text>
-        </HStack>
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// FALLBACK LADDER — three tiers with acceptance conditions and approval
-// gates; tier 3 requires partner sign-off.
-// ---------------------------------------------------------------------------
-
-function FallbackTierRow({tier, onPin}: {tier: FallbackTier; onPin: (label: string) => void}) {
-  return (
-    <div style={styles.tierRow}>
-      <span style={styles.tierBadge} aria-hidden>
-        F{tier.tier}
-      </span>
-      <div style={styles.tierBody}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill" style={{minWidth: 160}}>
-            <Text type="label">{tier.title}</Text>
-          </StackItem>
-          <Token
-            size="sm"
-            color={tier.approval.tone}
-            label={tier.approval.label}
-            style={{flexShrink: 0}}
-          />
-          <CitationChip label={tier.citation} onPin={onPin} />
-        </HStack>
-        <div style={styles.paper}>
-          <p style={styles.paperText}>{tier.language}</p>
-        </div>
-        <Text type="supporting" color="secondary">
-          <strong>Accept when:</strong> {tier.acceptWhen}
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-function FallbackLadderSection({onPin}: {onPin: (label: string) => void}) {
-  return (
-    <section style={styles.sectionFrame} aria-label="Fallback positions">
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill" style={{minWidth: 160}}>
-            <Heading level={3}>Fallback positions</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary">
-            Concede in order · never skip an approval gate
-          </Text>
-        </HStack>
-        {FALLBACKS.map((tier, index) => (
-          <VStack gap={0} key={tier.tier}>
-            {index > 0 ? <Divider /> : null}
-            <FallbackTierRow tier={tier} onPin={onPin} />
-          </VStack>
-        ))}
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// MARKET-DATA STRIP — where deviations landed, from firm history. Bars are
-// labeled with tier, percentage, and count (chart hygiene: no axis-less
-// bars, values right-aligned with tabular numerals, labels off the fills).
-// ---------------------------------------------------------------------------
-
-function MarketDataStrip() {
-  return (
-    <section style={styles.sectionFrame} aria-label="Firm market data">
-      <VStack gap={3}>
-        <VStack gap={0}>
-          <Heading level={3}>Where deviations landed</Heading>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {MARKET.source} · {MARKET.window}
-          </Text>
-        </VStack>
-        <Text type="body" color="secondary" hasTabularNumbers>
-          Standard held on {MARKET.held} of {MARKET.executed} executed agreements ({MARKET.heldPct}
-          %). The {MARKET.moved} that moved landed:
-        </Text>
-        <VStack gap={2}>
-          {FALLBACKS.map(tier => (
-            <div key={tier.tier} style={styles.barRow}>
-              <span style={styles.barLabel}>
-                <Text type="label" size="sm">
-                  Fallback {tier.tier}
-                </Text>
-              </span>
-              <div
-                style={styles.barTrack}
-                role="img"
-                aria-label={`Fallback ${tier.tier}: ${tier.sharePct} percent, ${tier.count} of ${MARKET.moved} matters`}>
-                <div
-                  style={{
-                    ...styles.barFill,
-                    width: `${tier.sharePct}%`,
-                    backgroundColor: BAR_COLOR[tier.tier],
-                  }}
-                />
-              </div>
-              <span style={styles.barValue}>
-                <Text type="body" hasTabularNumbers style={styles.numericCell}>
-                  {tier.sharePct}% · {tier.count} of {MARKET.moved}
-                </Text>
-              </span>
-            </div>
-          ))}
-        </VStack>
-        <Text type="supporting" color="secondary">
-          Scale: bar length is the share of the {MARKET.moved} moved matters. Tier-3 concessions
-          are rare by design — each one carried partner sign-off.
-        </Text>
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RECENT DEVIATIONS — 4 most recent of the 14 trailing-12-month deviations.
-// Fixed-width columns carry pixel() so width and minWidth both land on the
-// header cell (footgun 4).
-// ---------------------------------------------------------------------------
-
-const DEVIATION_COLUMNS: TableColumn<DeviationRow>[] = [
-  {
-    key: 'matter',
-    header: 'Matter',
-    width: proportional(2, {minWidth: 180}),
-    renderCell: (row: DeviationRow) => (
-      <VStack gap={0}>
-        <Text type="label" maxLines={1} hasTabularNumbers>
-          {row.matter} · {row.client}
-        </Text>
-        <Text type="supporting" color="secondary" maxLines={2}>
-          {row.agreement}
-        </Text>
-      </VStack>
-    ),
-  },
-  {
-    key: 'summary',
-    header: 'Deviation',
-    width: proportional(3, {minWidth: 220}),
-    renderCell: (row: DeviationRow) => (
-      <Text type="supporting" color="secondary">
-        {row.summary}
-      </Text>
-    ),
-  },
-  {
-    key: 'landed',
-    header: 'Landed at',
-    width: pixel(130),
-    renderCell: (row: DeviationRow) => <Token size="sm" color="gray" label={row.landed} />,
-  },
-  {
-    key: 'outcome',
-    header: 'Outcome',
-    width: pixel(168),
-    renderCell: (row: DeviationRow) => (
-      <VStack gap={1}>
-        <Token size="sm" color={row.outcomeTone} label={row.outcome} />
-        <Text type="supporting" color="secondary" maxLines={1} hasTabularNumbers>
-          {row.approver ? `${row.approver} · ${row.date}` : row.date}
-        </Text>
-      </VStack>
-    ),
-  },
-];
-
-function RecentDeviationsSection() {
-  return (
-    <section style={styles.sectionFrame} aria-label="Recent deviations">
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill" style={{minWidth: 160}}>
-            <Heading level={3}>Recent deviations</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            4 most recent of 14 · trailing 12 months
-          </Text>
-        </HStack>
-        <div style={styles.tableScroll}>
-          <Table<DeviationRow>
-            data={DEVIATION_ROWS}
-            columns={DEVIATION_COLUMNS}
-            idKey="id"
-            density="balanced"
-            dividers="rows"
-          />
-        </div>
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CASEWRIGHT DEVIATION ANALYSIS — the one design-system Card on the page
-// (genuine AI summary widget). Disclosure line, citation chips on every
-// assertion, honest confidence band, human Verify action.
-// ---------------------------------------------------------------------------
-
-function DiffExcerpt() {
-  return (
-    <div style={styles.paper}>
-      <div style={styles.paperLabel}>{AI_ANALYSIS.diffLabel}</div>
-      <p style={styles.paperText}>
-        {DIFF_SEGMENTS.map((segment, index) =>
-          segment.kind === 'text' ? (
-            <span key={index}>{segment.text}</span>
-          ) : (
-            <span
-              key={index}
-              style={segment.kind === 'ins' ? styles.insText : styles.delText}
-              aria-label={segment.kind === 'ins' ? `Inserted: ${segment.text}` : `Struck: ${segment.text}`}>
-              {segment.text}
-            </span>
-          ),
         )}
-      </p>
+      </button>
+    );
+  }
+
+  const isPastLeave = isAtLeave(clause);
+  const theirRow = clause.theirs ? (
+    <li {...stylex.props(s.rung)}>
+      <span {...stylex.props(s.rail, isPastLeave && s.railLast)} />
+      <span {...stylex.props(s.knob, s.knobTheir)} />
+      <div {...stylex.props(s.their)}>
+        <span {...stylex.props(s.theirName)}>{OTHER_SIDE}</span>
+        <span {...stylex.props(s.rungGist)}>{clause.theirs.gist}</span>
+        {choice === 'theirs' ? (
+          <Button size="sm" variant="ghost" label="Undo" icon={<Icon icon={Undo2Icon} size="sm" />} onClick={() => decide(undefined)} />
+        ) : clause.theirs.place > 2 ? <span /> : (
+          <Button size="sm" variant="ghost" label="Keep theirs" onClick={() => decide('theirs')} />
+        )}
+      </div>
+    </li>
+  ) : null;
+
+  const ladder = (
+    <div {...stylex.props(s.scroller)}>
+      <div {...stylex.props(s.column)}>
+        {isNarrow ? (
+          <div {...stylex.props(s.picker)}>
+            <Selector
+              label="Clause"
+              isLabelHidden
+              size="lg"
+              width="100%"
+              value={clause.id}
+              onChange={show}
+              options={CLAUSES.map(item => ({value: item.id, label: item.name}))}
+            />
+          </div>
+        ) : null}
+        <h2 {...stylex.props(s.clauseName)}>{clause.name}</h2>
+        <p {...stylex.props(s.clauseNote)}>{standingOf(clause)}.</p>
+
+        <ol {...stylex.props(s.ladder)}>
+          {clause.steps.flatMap((step, index) => {
+            const isOpen = index === openStep;
+            const isIn = choice === index;
+            const needsPartner = index === PARTNER_STEP;
+            const rung = (
+              <li key={STEP_NAMES[index]} {...stylex.props(s.rung)}>
+                <span {...stylex.props(s.rail, index === 0 && s.railFirst)} />
+                <span {...stylex.props(s.knob, isOpen && s.knobOn)} />
+                <button type="button" aria-expanded={isOpen} onClick={() => setOpenStep(index)} {...stylex.props(s.rungHead, isOpen && s.rungStill)}>
+                  <span {...stylex.props(s.rungName)}>{STEP_NAMES[index]}</span>
+                  <span {...stylex.props(s.rungGist)}>{step.gist}</span>
+                  <Deals count={step.deals} most={most} />
+                </button>
+                {isOpen ? (
+                  <div {...stylex.props(s.rungBody)}>
+                    <p {...stylex.props(s.rungText)}><StepText above={index > 0 ? clause.steps[index - 1].text : undefined} text={step.text} /></p>
+                    <p {...stylex.props(s.when)}>{step.when}</p>
+                    <div {...stylex.props(s.actions)}>
+                      {isIn ? (
+                        <>
+                          <span {...stylex.props(s.inDraft, needsPartner && s.tagWait)}>
+                            <Icon icon={needsPartner ? ClockIcon : CheckIcon} size="sm" color="inherit" />
+                            {needsPartner ? `In the draft, waiting for ${PARTNER}` : 'In the draft'}
+                          </span>
+                          <Button variant="ghost" label="Undo" icon={<Icon icon={Undo2Icon} size="sm" />} onClick={() => decide(undefined)} />
+                        </>
+                      ) : (
+                        <Button variant="primary" label={needsPartner ? `Insert and ask ${PARTNER.split(' ')[0]}` : 'Insert'} onClick={() => decide(index)} />
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </li>
+            );
+            const isTheirsNext = clause.theirs !== undefined && Math.floor(clause.theirs.place) === index;
+            return isTheirsNext ? [rung, <div key="theirs" style={{display: 'contents'}}>{theirRow}</div>] : [rung];
+          })}
+          <li {...stylex.props(s.rung)}>
+            <span {...stylex.props(s.rail, !isPastLeave && s.railLast)} />
+            <span {...stylex.props(s.knob, s.knobEnd)} />
+            <div {...stylex.props(s.rungHead, s.rungStill)}>
+              <span {...stylex.props(s.rungName)}>Leave</span>
+              <span {...stylex.props(s.rungGist)}>{clause.leave.gist}</span>
+              <Deals count={clause.leave.deals} most={most} />
+            </div>
+          </li>
+          {isPastLeave ? theirRow : null}
+        </ol>
+
+        {isMedium && (clause.theirs || choice !== undefined) ? (
+          <section {...stylex.props(s.draftInline)}>
+            <h3 {...stylex.props(s.draftTitle)}>In the draft</h3>
+            {draftClause(clause)}
+          </section>
+        ) : null}
+      </div>
     </div>
   );
-}
 
-function DeviationAnalysisCard({
-  isVerified,
-  onVerify,
-  onPin,
-}: {
-  isVerified: boolean;
-  onVerify: () => void;
-  onPin: (label: string) => void;
-}) {
-  return (
-    <Card padding={3}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <span style={styles.aiChip}>
-            <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-            Casewright
-          </span>
-          <StackItem size="fill" style={{minWidth: 140}}>
-            <Text type="label">Deviation analysis</Text>
-          </StackItem>
-          <Token size="sm" color="gray" label={AI_ANALYSIS.confidence} style={{flexShrink: 0}} />
-        </HStack>
-        <VStack gap={0}>
-          <Text type="label" size="sm">
-            {AI_ANALYSIS.subject}
-          </Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {AI_ANALYSIS.matter}
-          </Text>
-        </VStack>
-        <Text type="body" color="secondary">
-          {AI_ANALYSIS.verdict}
-        </Text>
-        <DiffExcerpt />
-        <VStack gap={1}>
-          <Text type="label" size="sm" color="secondary">
-            Suggested path
-          </Text>
-          <Text type="supporting" color="secondary">
-            {AI_ANALYSIS.recommendation}
-          </Text>
-        </VStack>
-        <div style={styles.chipRow}>
-          {AI_ANALYSIS.chips.map(chip => (
-            <CitationChip key={chip} label={chip} onPin={onPin} />
-          ))}
-        </div>
-        <Text type="supporting" color="secondary">
-          {AI_ANALYSIS.confidence} — {AI_ANALYSIS.confidenceNote}
-        </Text>
-        <Divider />
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill" style={{minWidth: 150}}>
-            {isVerified ? (
-              <span style={styles.verifyRow}>
-                <span style={styles.verifiedInk} aria-hidden>
-                  <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
-                </span>
-                <Text type="supporting" color="secondary">
-                  Verified · R. Vega · Jul 15, 2026
-                </Text>
-              </span>
-            ) : (
-              <span style={styles.verifyRow}>
-                <span style={styles.amberInk} aria-hidden>
-                  <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
-                </span>
-                <Text type="supporting" color="secondary">
-                  Unverified — not yet checked against the draft
-                </Text>
-              </span>
-            )}
-          </StackItem>
-          {isVerified ? null : (
-            <Button label="Verify against draft" variant="secondary" size="sm" onClick={onVerify} />
-          )}
-          <Button
-            label="Open redline compare"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={ArrowUpRightIcon} size="sm" />}
-          />
-        </HStack>
-        <DisclosureLine />
-      </VStack>
-    </Card>
-  );
-}
+  function libraryGroup(title: string, items: Clause[]) {
+    if (items.length === 0) return null;
+    return (
+      <section>
+        <h2 {...stylex.props(s.groupTitle)}>{title}</h2>
+        {items.map(item => {
+          const isOn = item.id === clause.id;
+          const taken = choices[item.id];
+          return (
+            <button key={item.id} type="button" aria-pressed={isOn} onClick={() => show(item.id)} {...stylex.props(s.row, isOn && s.rowOn)}>
+              {item.name}
+              {taken === undefined ? <MiniLadder clause={item} /> : (
+                <span {...stylex.props(taken === PARTNER_STEP ? s.waiting : s.done)}><Icon icon={taken === PARTNER_STEP ? ClockIcon : CheckIcon} size="sm" color="inherit" /></span>
+              )}
+            </button>
+          );
+        })}
+      </section>
+    );
+  }
 
-// ---------------------------------------------------------------------------
-// PLAYBOOK ACTIVITY — proposals and review provenance for this entry.
-// ---------------------------------------------------------------------------
-
-function ActivityList({extraProposals}: {extraProposals: string[]}) {
-  return (
-    <VStack gap={1}>
-      <Text type="label" size="sm" color="secondary">
-        Playbook activity · § 9
-      </Text>
-      <List density="compact">
-        {extraProposals.map((text, index) => (
-          <ListItem
-            key={`proposal-${index}`}
-            label="Ruth Vega proposed an update"
-            description={
-              <VStack gap={0}>
-                <Text type="supporting" color="secondary">
-                  {text}
-                </Text>
-                <Text type="supporting" color="secondary">
-                  Jul 15, 2026 · routed to J. Voss for approval
-                </Text>
-              </VStack>
-            }
-            startContent={<Avatar name="Ruth Vega" size="md" />}
-            endContent={<Token size="sm" color="orange" label="Pending review" style={{flexShrink: 0}} />}
-          />
-        ))}
-        {ACTIVITY.map(entry => (
-          <ListItem
-            key={entry.id}
-            label={entry.isAi ? 'Casewright' : entry.actor}
-            description={
-              <VStack gap={0}>
-                <Text type="supporting" color="secondary">
-                  {entry.text}
-                </Text>
-                <HStack gap={1} vAlign="center">
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {entry.date}
-                  </Text>
-                  {entry.isAi ? <DisclosureLine /> : null}
-                </HStack>
-              </VStack>
-            }
-            startContent={
-              entry.isAi ? (
-                <span style={styles.sparkleMark} aria-hidden>
-                  <Icon icon={SparklesIcon} size="sm" color="inherit" />
-                </span>
-              ) : (
-                <Avatar name={entry.actor} size="md" />
-              )
-            }
-            endContent={
-              entry.isPending ? (
-                <Token size="sm" color="orange" label="Pending review" style={{flexShrink: 0}} />
-              ) : undefined
-            }
-          />
-        ))}
-      </List>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PROPOSE-UPDATE FORM — inline compose row under the detail header. Not a
-// destructive action, so no confirm dialog; submission routes to the
-// approving partner and adds a pending-review chip.
-// ---------------------------------------------------------------------------
-
-const PROPOSAL_TARGETS = [
-  {value: 'standard', label: 'Standard position · § 9.1'},
-  {value: 'f1', label: 'Fallback 1 · § 9.2'},
-  {value: 'f2', label: 'Fallback 2 · § 9.3'},
-  {value: 'f3', label: 'Fallback 3 · § 9.4'},
-];
-
-function ProposeUpdateForm({
-  onSubmit,
-  onCancel,
-}: {
-  onSubmit: (target: string, rationale: string) => void;
-  onCancel: () => void;
-}) {
-  const [target, setTarget] = useState('f2');
-  const [rationale, setRationale] = useState('');
-  const canSubmit = rationale.trim().length > 0;
-  const targetLabel =
-    PROPOSAL_TARGETS.find(option => option.value === target)?.label ?? target;
+  const status = [open > 0 ? `${open} open` : '', waiting > 0 ? `${waiting} waiting for ${PARTNER.split(' ')[0]}` : ''].filter(Boolean).join(', ');
 
   return (
-    <section style={styles.sectionFrame} aria-label="Propose a playbook update">
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill" style={{minWidth: 160}}>
-            <Heading level={3}>Propose an update</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary">
-            Routes to {PLAYBOOK.approvedBy} for approval
-          </Text>
-        </HStack>
-        <Selector
-          label="Position to update"
-          options={PROPOSAL_TARGETS}
-          value={target}
-          onChange={setTarget}
-          size="sm"
-          width={260}
-        />
-        <TextArea
-          label="Rationale"
-          placeholder="What should change, and why — cite matters or authorities where possible…"
-          value={rationale}
-          onChange={setRationale}
-          rows={3}
-          width="100%"
-        />
-        <HStack gap={2} vAlign="center">
-          <Button
-            label="Submit proposal"
-            variant="primary"
-            size="sm"
-            isDisabled={!canSubmit}
-            onClick={() => onSubmit(targetLabel, rationale.trim())}
-          />
-          <Button
-            label="Cancel"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={XIcon} size="sm" />}
-            onClick={onCancel}
-          />
-        </HStack>
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DETAIL HEADER — clause identity, version/owner provenance, the
-// pending-review chip, and the propose-update affordance.
-// ---------------------------------------------------------------------------
-
-function DetailHeader({
-  pendingCount,
-  isFormOpen,
-  onToggleForm,
-}: {
-  pendingCount: number;
-  isFormOpen: boolean;
-  onToggleForm: () => void;
-}) {
-  return (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <StackItem size="fill" style={{minWidth: 220}}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={2}>{PLAYBOOK.title}</Heading>
-            <Token size="sm" color="gray" label={`${PLAYBOOK.section} · ${PLAYBOOK.version}`} style={{flexShrink: 0}} />
-            <Token
-              size="sm"
-              color="orange"
-              label={`${pendingCount} pending review`}
-              style={{flexShrink: 0}}
-            />
-          </HStack>
-        </StackItem>
-        <Button
-          label={isFormOpen ? 'Close proposal' : 'Propose update'}
-          variant={isFormOpen ? 'secondary' : 'primary'}
-          size="sm"
-          icon={<Icon icon={PenLineIcon} size="sm" color="inherit" />}
-          onClick={onToggleForm}
-        />
-      </HStack>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <HStack gap={1} vAlign="center">
-          <Avatar name={PLAYBOOK.owner} size="sm" />
-          <Text type="supporting" color="secondary">
-            {PLAYBOOK.owner} · {PLAYBOOK.ownerRole}
-          </Text>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {PLAYBOOK.scope} · Reviewed {PLAYBOOK.reviewedOn}
-        </Text>
-      </HStack>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-const CLAUSE_OPTIONS = CLAUSE_TYPES.map(clause => ({
-  value: clause.id,
-  label: clause.label,
-}));
-
-export default function ClauseLibraryPlaybookTemplate() {
-  const [selectedId, setSelectedId] = useState('lol');
-  const [query, setQuery] = useState('');
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [isAnalysisVerified, setIsAnalysisVerified] = useState(false);
-  const [submittedProposals, setSubmittedProposals] = useState<string[]>([]);
-  const [announcement, setAnnouncement] = useState('');
-
-  // Responsive contract: <=1280px drops the end panel (AI card + activity
-  // render inline); <=900px drops the rail (clause Selector appears).
-  const isPanelHidden = useMediaQuery('(max-width: 1280px)');
-  const isCompact = useMediaQuery('(max-width: 900px)');
-
-  const selectedClause = useMemo(
-    () => CLAUSE_TYPES.find(clause => clause.id === selectedId) ?? CLAUSE_TYPES[0],
-    [selectedId],
-  );
-  const isLolSelected = selectedClause.id === 'lol';
-  const pendingCount = selectedClause.pending + (isLolSelected ? submittedProposals.length : 0);
-
-  const pinSource = (label: string) => {
-    setAnnouncement(`Pinned source: ${label}`);
-  };
-
-  const verifyAnalysis = () => {
-    setIsAnalysisVerified(true);
-    setAnnouncement('Deviation analysis verified against the Larchpay v3 draft by R. Vega');
-  };
-
-  const submitProposal = (targetLabel: string, rationale: string) => {
-    setSubmittedProposals(prev => [...prev, `${targetLabel} — ${rationale}`]);
-    setIsFormOpen(false);
-    setAnnouncement(`Proposal for ${targetLabel} routed to ${PLAYBOOK.approvedBy} for approval`);
-  };
-
-  // ----- header: brand, clause search, signed-in owner chip -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : 'nowrap'}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={BookMarkedIcon} size="md" color="secondary" />
-          <Heading level={1}>Clause Library &amp; Playbook</Heading>
-          <Text type="supporting" color="secondary">
-            Marlow &amp; Voss LLP · Casewright
-          </Text>
-        </HStack>
-        <StackItem size="fill">
-          <TextInput
-            label="Search clause types"
-            isLabelHidden
-            size="sm"
-            width="100%"
-            controlStyle={{maxWidth: 440}}
-            placeholder="Search clause types…"
-            startIcon={<Icon icon={SearchIcon} size="sm" />}
-            value={query}
-            onChange={setQuery}
-            hasClear
-          />
-        </StackItem>
-        <HStack gap={1} vAlign="center" style={{flexShrink: 0}}>
-          <Avatar name={CURRENT_USER} size="sm" />
-          <Text type="supporting" color="secondary">
-            {CURRENT_USER} · playbook owner
-          </Text>
-        </HStack>
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- end panel body: AI analysis + activity (inline when panel drops) -----
-  const analysisAndActivity = (
-    <VStack gap={3}>
-      <DeviationAnalysisCard
-        isVerified={isAnalysisVerified}
-        onVerify={verifyAnalysis}
-        onPin={pinSource}
-      />
-      <Divider />
-      <ActivityList extraProposals={submittedProposals} />
-    </VStack>
-  );
-
-  // ----- placeholder for clause types outside the seeded fixture -----
-  const placeholderDetail = (
-    <section style={styles.sectionFrame} aria-label={`${selectedClause.label} playbook`}>
-      <EmptyState
-        isCompact
-        icon={<Icon icon={ScaleIcon} size="lg" />}
-        title={`${selectedClause.label} — ${selectedClause.deviations} deviations (12 mo)`}
-        description="Standard and fallback positions for this clause type live here. The seeded fixture carries the full detail for Limitation of Liability — select it in the rail."
-      />
-    </section>
-  );
-
-  // ----- content column -----
-  const detail = isLolSelected ? (
-    <VStack gap={3}>
-      <DetailHeader
-        pendingCount={pendingCount}
-        isFormOpen={isFormOpen}
-        onToggleForm={() => setIsFormOpen(open => !open)}
-      />
-      {isFormOpen ? (
-        <ProposeUpdateForm onSubmit={submitProposal} onCancel={() => setIsFormOpen(false)} />
-      ) : null}
-      <StandardPositionSection onPin={pinSource} />
-      <FallbackLadderSection onPin={pinSource} />
-      <MarketDataStrip />
-      <RecentDeviationsSection />
-      {isPanelHidden ? (
-        <section style={styles.sectionFrame} aria-label="Casewright deviation analysis">
-          {analysisAndActivity}
-        </section>
-      ) : null}
-    </VStack>
-  ) : (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <StackItem size="fill" style={{minWidth: 220}}>
-          <Heading level={2}>{selectedClause.label}</Heading>
-        </StackItem>
-        {selectedClause.pending > 0 ? (
-          <Token
-            size="sm"
-            color="orange"
-            label={`${selectedClause.pending} pending review`}
-            style={{flexShrink: 0}}
-          />
-        ) : null}
-        <Token
-          size="sm"
-          color="gray"
-          label={`${selectedClause.deviations} deviations · 12 mo`}
-          style={{flexShrink: 0}}
-        />
-      </HStack>
-      {placeholderDetail}
-    </VStack>
-  );
-
-  return (
-    <div style={styles.root}>
+    <div style={PALETTE} {...stylex.props(s.page)}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.title)}>
+                <h1 {...stylex.props(s.titleName)}>Larchpay agreement</h1>
+                <div {...stylex.props(s.quiet)}>For Kestrel Labs, draft 3</div>
+              </div>
+              {isSent ? (
+                <span {...stylex.props(s.sent)}><Icon icon={CheckIcon} size="sm" color="inherit" />Sent as draft 4</span>
+              ) : (
+                <>
+                  <span {...stylex.props(s.quiet, s.headNote)}>{status}</span>
+                  <Button variant="primary" label="Send draft" isDisabled={open + waiting > 0} onClick={() => setIsSent(true)} />
+                </>
+              )}
+            </div>
+          </LayoutHeader>
+        }
         start={
-          isCompact ? undefined : (
-            <LayoutPanel width={272} padding={0} hasDivider label="Clause types">
-              <ClauseRail selectedId={selectedId} onSelect={setSelectedId} query={query} />
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider padding={0} width={264} label="Clause library">
+              <div {...stylex.props(s.library)}>
+                <div {...stylex.props(s.search)}>
+                  <TextInput label="Find a clause" isLabelHidden placeholder="Find a clause" startIcon={SearchIcon} value={search} onChange={setSearch} hasClear />
+                </div>
+                {found.length === 0 ? <EmptyState isCompact title="No clause matches" description="Try a shorter word." /> : null}
+                {libraryGroup('In this draft', found.filter(item => inDraft.includes(item)))}
+                {libraryGroup('Could be added', found.filter(item => !inDraft.includes(item)))}
+              </div>
             </LayoutPanel>
           )
         }
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
-              </div>
-              {/* Persistent work-product strip (§5.2.5) — pinned above the
-                  scrolling detail so it never scrolls away. */}
-              <div style={styles.privilegeStrip}>
-                <Icon icon={LockIcon} size="xsm" color="secondary" />
-                <Text type="supporting" color="secondary">
-                  Attorney Work Product · Marlow &amp; Voss LLP internal playbook — do not
-                  forward outside the firm
-                </Text>
-              </div>
-              {isCompact ? (
-                <HStack gap={2} vAlign="center" style={styles.contentToolbar} wrap="wrap">
-                  <Selector
-                    label="Clause type"
-                    isLabelHidden
-                    options={CLAUSE_OPTIONS}
-                    value={selectedId}
-                    onChange={setSelectedId}
-                    size="sm"
-                    width={260}
-                  />
-                  <StackItem size="fill" />
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {selectedClause.deviations} deviations · 12 mo
-                  </Text>
-                </HStack>
-              ) : null}
-              <div style={styles.contentScroll}>
-                <div style={styles.detailColumn}>{detail}</div>
-              </div>
-            </div>
-          </LayoutContent>
-        }
+        content={<LayoutContent padding={0} isScrollable={false}>{ladder}</LayoutContent>}
         end={
-          isPanelHidden ? undefined : (
-            <LayoutPanel width={360} padding={0} hasDivider label="Casewright deviation analysis">
-              <div style={styles.endScroll}>
-                <VStack gap={3}>
-                  <HStack gap={2} vAlign="center">
-                    <Icon icon={FileDiffIcon} size="sm" color="secondary" />
-                    <Text type="label">Live draft vs. playbook</Text>
-                  </HStack>
-                  {analysisAndActivity}
-                </VStack>
+          isMedium ? undefined : (
+            <LayoutPanel hasDivider padding={0} width={408} label="Draft">
+              <div ref={draftRef} {...stylex.props(s.draft)}>
+                <h2 {...stylex.props(s.draftTitle)}>The draft</h2>
+                {inDraft.map(draftClause)}
               </div>
             </LayoutPanel>
           )

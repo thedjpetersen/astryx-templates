@@ -3,895 +3,586 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only: one Casewright new-matter conflicts run
- *   for "Kestrel Labs — Series C Financing" (proposed M-2417, requested by
- *   Eleanor Marlow, run Tue Jul 14, 2026), three matter parties (Kestrel
- *   Labs, Meridian Growth Partners, Skylark Cloud), three firm databases
- *   (clients & former clients 1,462 records; adverse parties 3,918; related
- *   entities 12,467 — totals reconcile to 17,847 in the cleared summary),
- *   one potential-conflict hit (Meridian Growth Partners — adverse party in
- *   closed matter M-2019-0331, Voss, 2019, no waiver on file), and Ruth
- *   Vega's canonical Jul 14 clearance with waiver memo. Fixed strings only —
- *   no clocks, no randomness, no network assets.
- * @output Conflicts Check Card — three side-by-side specimens of the
- *   Casewright new-matter conflicts-check card: specimen 01 is the running
- *   state (matter-party list, per-database progress rows with clients and
- *   adverse parties complete and related entities still scanning behind a
- *   determinate ProgressBar, every action disabled); specimen 02 is the
- *   potential-conflict state (amber result row for the Meridian Growth
- *   Partners hit with match-basis citation chips, a three-node relationship
- *   diagram mini, an honest confidence band, a "No waiver on file" chip, and
- *   Escalate-to-ethics + Propose-screen-team affordances); specimen 03 is
- *   the cleared state (green all-clear, checked-databases summary whose one
- *   cleared hit carries Ruth Vega's provenance, completion timestamp, and a
- *   Log-to-matter-file action that resolves to a confirmation chip). Mono
- *   caption rows sit ABOVE each specimen.
- * @position Block template; emitted by `astryx template conflict-check-card`
+ * Conflict Check Card. Before a firm opens a matter it checks every party
+ * against its own records. This card shows each possible conflict as a path
+ * from the new matter to an old one, and asks for one decision per match.
  *
- * Frame: no app shell — this is an INDIVIDUAL SMALL EXPERIENCE. A full-bleed
- * stage div (minHeight 100dvh, token muted wash with one soft AI-purple
- * radial tint) centers a small header and a wrapping specimen row; each
- * specimen is a 400px-wide Card (its natural width when embedded in the
- * intake queue's detail pane) with its caption row (mono state-id Token +
- * one-line note) ABOVE the card, per the composer-state-gallery /
- * meeting-notes-ai-card idiom. All three specimens share one header,
- * parties, and database-row anatomy so geometry stays registered.
+ * Frame: one card, 1120 wide at most, centered on the page. Header | match
+ * list 312 beside the detail (graph, comparison, decision) | outcome bar.
+ *
+ * The match score is worked out from the four compared details, so the number
+ * always agrees with the rows under it. Clearing a match needs a reason. The
+ * matter opens only when every match is cleared; one that goes to ethics holds
+ * it.
  *
  * Responsive contract:
- * - >=1360px: the three specimens sit side by side, top-aligned, centered.
- * - <1360px: the specimen row flex-wraps (2+1, then a single stacked
- *   column); each card keeps width:min(400px, 100%) so nothing clips at
- *   375px. Meta rows, chip rows, and the action row use flexWrap so chips
- *   drop to a new line instead of truncating; the relationship diagram is a
- *   viewBox-scaled SVG that shrinks with the card.
- * - Interactivity is local to each specimen: Escalate-to-ethics and
- *   Propose-screen-team resolve to confirmation chips in specimen 02;
- *   Log-to-matter-file resolves to a logged chip in specimen 03. All
- *   controls are real buttons with labels; nothing depends on hover.
+ * - >=960px: list and detail side by side.
+ * - <960px: the list sits above the detail.
+ * - <640px: the graph becomes a single path from top to bottom, and the card
+ *   runs edge to edge.
  *
- * Container policy (specimen-gallery archetype): the conflicts card is a
- * design-system Card — a genuine summary/inspector widget, the one container
- * Cards are for. Inside it, rows are plain flex divs in the repo
- * style-object idiom; captions and status vocabulary use Token; the
- * relationship diagram is a hand-rolled inline SVG on token colors.
- *
- * Color policy: ONE accent — Casewright AI purple,
- * var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF)) — for
- * the sparkle mark, its soft chip wash, and the stage tint. Semantic state
- * pairs: amber light-dark(#B45309, #FBBF24) for the potential-conflict row,
- * waiver chip, and the flagged diagram node; green
- * var(--color-data-categorical-green, light-dark(#0B991F, #34C759)) for the
- * all-clear surface and cleared provenance. No scheme-locked surfaces —
- * everything else stays token-pure so both schemes pass AA.
+ * Fixture policy: fictional parties and matters, fixed text only.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  ArrowUpRightIcon,
-  CheckCircle2Icon,
-  CheckIcon,
-  DatabaseIcon,
-  FileCheck2Icon,
-  LockIcon,
-  ScaleIcon,
-  ShieldIcon,
-  SparklesIcon,
-  TriangleAlertIcon,
-} from 'lucide-react';
-
-import {HStack, StackItem, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {Spinner} from '@astryxdesign/core/Spinner';
-import {Token} from '@astryxdesign/core/Token';
-
-// ============= ACCENT CONSTANTS =============
-// ONE Casewright AI-purple accent (categorical token with repo-standard
-// fallback); amber and green pairs are semantic state colors only.
-
-const AI_ACCENT =
-  'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))';
-const AI_SOFT = 'light-dark(rgba(107,30,253,0.08), rgba(157,107,255,0.14))';
-const AMBER = 'light-dark(#B45309, #FBBF24)';
-const AMBER_WASH = 'light-dark(rgba(180,83,9,0.07), rgba(251,191,36,0.10))';
-const GREEN = 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))';
-const GREEN_WASH = 'light-dark(rgba(11,153,31,0.07), rgba(52,199,89,0.10))';
+import {ArrowUpRightIcon, CheckIcon, Undo2Icon} from 'lucide-react';
 
 // ============= FIXTURES =============
-// Deterministic Casewright / Marlow & Voss / Kestrel fixtures (suite "now":
-// Wed Jul 15, 2026). Counts reconcile everywhere they repeat: the three
-// database record counts (1,462 + 3,918 + 12,467) sum to the 17,847 in the
-// cleared summary; the one adverse-party candidate in the running state IS
-// the Meridian hit in specimen 02 and the one cleared hit in specimen 03;
-// Ruth Vega's Jul 14 clearance matches the canonical intake clearance that
-// the AI usage log records as a conflicts-search event.
 
-const INTAKE = {
-  product: 'Casewright · Conflicts check',
-  matterName: 'Kestrel Labs — Series C Financing',
-  matterNo: 'M-2417',
-  matterStage: 'New matter · intake',
-  requestedBy: 'Requested by Eleanor Marlow',
-  runStamp: 'Run Tue, Jul 14, 2026 · 4:49 PM PT',
-  privilege: 'Confidential · Attorney Work Product',
-};
+type Match = 'same' | 'close' | 'different';
 
-interface Party {
+interface Detail {
   name: string;
-  role: string;
+  here: string;
+  record: string;
+  match: Match;
 }
 
-/** The three matter parties Casewright searched across the firm databases. */
-const PARTIES: Party[] = [
-  {name: 'Kestrel Labs', role: 'Client · existing'},
-  {name: 'Meridian Growth Partners', role: 'Lead investor · counterparty'},
-  {name: 'Skylark Cloud', role: 'Related entity · concurrent vendor matter'},
-];
-
-type DbState = 'complete' | 'scanning' | 'candidate';
-
-interface DbRow {
+interface Hit {
   id: string;
-  label: string;
-  records: string;
-  /** Fixed integer for the cleared-summary reconciliation note. */
-  state: DbState;
-  detail: string;
+  /** Ids of the graph nodes this match runs through, in order. */
+  path: string[];
+  name: string;
+  relation: string;
+  finding: string;
+  details: Detail[];
+  /** Reasons that could clear it, the likeliest first. */
+  reasons: string[];
 }
 
-/**
- * Running-state database rows: clients and adverse parties are done (the
- * adverse pass already surfaced its one candidate), related entities is
- * still scanning at a frozen 8,014 of 12,467 (64%).
- */
-const DB_ROWS_RUNNING: DbRow[] = [
+/** What each compared detail adds to the score when it is the same. */
+const WEIGHT: Record<string, number> = {Name: 40, 'Company number': 25, Managers: 20, Address: 15};
+const SHARE: Record<Match, number> = {same: 1, close: 0.5, different: 0};
+const scoreOf = (hit: Hit) => hit.details.reduce((sum, detail) => sum + WEIGHT[detail.name] * SHARE[detail.match], 0);
+
+const HITS: Hit[] = [
   {
-    id: 'clients',
-    label: 'Clients & former clients',
-    records: '1,462 records',
-    state: 'complete',
-    detail: '0 hits',
+    id: 'fund',
+    path: ['meridian', 'capital', 'fund'],
+    name: 'Meridian Growth Fund II',
+    relation: 'Client now',
+    finding: 'We act for this fund in a tax audit. The same people run it and the investor across the table from Kestrel.',
+    details: [
+      {name: 'Name', here: 'Meridian Growth Partners LP', record: 'Meridian Growth Fund II LP', match: 'close'},
+      {name: 'Company number', here: '5512 0847', record: '6120 3391', match: 'different'},
+      {name: 'Managers', here: 'A. Brandt, L. Osei', record: 'A. Brandt, L. Osei', match: 'same'},
+      {name: 'Address', here: '40 Pier Street, Boston', record: '40 Pier Street, Boston', match: 'same'},
+    ],
+    reasons: ['Client gave consent', 'Separate businesses'],
   },
   {
-    id: 'adverse',
-    label: 'Adverse parties',
-    records: '3,918 records',
-    state: 'candidate',
-    detail: '1 candidate pending review',
+    id: 'tandem',
+    path: ['meridian', 'tandem'],
+    name: 'Meridian Growth Partners',
+    relation: 'We sued them in 2019',
+    finding: 'Julian Voss acted for Tandem Reach against Meridian. The case closed in November 2019 and had nothing to do with Kestrel.',
+    details: [
+      {name: 'Name', here: 'Meridian Growth Partners LP', record: 'Meridian Growth Partners LP', match: 'same'},
+      {name: 'Company number', here: '5512 0847', record: '5512 0847', match: 'same'},
+      {name: 'Managers', here: 'A. Brandt, L. Osei', record: 'A. Brandt, P. Lund', match: 'close'},
+      {name: 'Address', here: '40 Pier Street, Boston', record: '9 Canal Road, Boston', match: 'different'},
+    ],
+    reasons: ['Closed and unrelated', 'Client gave consent'],
   },
   {
-    id: 'related',
-    label: 'Related entities',
-    records: '12,467 records',
-    state: 'scanning',
-    detail: '8,014 of 12,467 scanned',
+    id: 'skylark',
+    path: ['skylark', 'vendor'],
+    name: 'Skylark Cloud',
+    relation: 'Across the table now',
+    finding: 'We are negotiating a cloud contract against Skylark. We do it for Kestrel, so both matters are on the same side.',
+    details: [
+      {name: 'Name', here: 'Skylark Cloud, Inc.', record: 'Skylark Cloud, Inc.', match: 'same'},
+      {name: 'Company number', here: '4408 1126', record: '4408 1126', match: 'same'},
+      {name: 'Managers', here: 'R. Imai', record: 'R. Imai', match: 'same'},
+      {name: 'Address', here: '200 Mission Street, San Francisco', record: '200 Mission Street, San Francisco', match: 'same'},
+    ],
+    reasons: ['Same side in both', 'Closed and unrelated'],
+  },
+  {
+    id: 'kestral',
+    path: ['kestrel', 'kestral'],
+    name: 'Kestral Laboratories',
+    relation: 'Asked about us in 2021',
+    finding: 'A German testing lab with a similar name. It asked for a quote and never became a client.',
+    details: [
+      {name: 'Name', here: 'Kestrel Labs, Inc.', record: 'Kestral Laboratories GmbH', match: 'close'},
+      {name: 'Company number', here: '7731 0052', record: 'HRB 20418', match: 'different'},
+      {name: 'Managers', here: 'D. Whitlock', record: 'J. Kestral', match: 'different'},
+      {name: 'Address', here: '18 Foundry Row, Austin', record: 'Hafenweg 3, Bremen', match: 'different'},
+    ],
+    reasons: ['Different company'],
   },
 ];
 
-const SCAN_PROGRESS = {value: 64, label: 'Scanning related entities'};
+interface GraphNode {
+  id: string;
+  title: string;
+  note: string;
+  /** 0 is this matter, 1 sits between, 2 is the firm's records. */
+  column: 0 | 1 | 2;
+  /** Center line, in pixels. */
+  y: number;
+  hit?: string;
+}
 
-/** Cleared-state database rows: every pass complete, the one hit cleared. */
-const DB_ROWS_CLEARED: DbRow[] = [
-  {...DB_ROWS_RUNNING[0], detail: '0 hits'},
-  {
-    ...DB_ROWS_RUNNING[1],
-    state: 'complete',
-    detail: '1 hit cleared · R. Vega memo',
-  },
-  {...DB_ROWS_RUNNING[2], state: 'complete', detail: '0 hits'},
+const NODES: GraphNode[] = [
+  {id: 'meridian', title: 'Meridian Growth Partners', note: 'Lead investor', column: 0, y: 62},
+  {id: 'skylark', title: 'Skylark Cloud', note: 'Main supplier', column: 0, y: 158},
+  {id: 'kestrel', title: 'Kestrel Labs', note: 'New client', column: 0, y: 222},
+  {id: 'capital', title: 'Meridian Capital', note: 'Runs both funds', column: 1, y: 30},
+  {id: 'fund', title: 'Meridian Growth Fund II', note: 'Tax audit, open', column: 2, y: 30, hit: 'fund'},
+  {id: 'tandem', title: 'Tandem Reach', note: 'Lawsuit, closed 2019', column: 2, y: 94, hit: 'tandem'},
+  {id: 'vendor', title: 'Kestrel cloud contract', note: 'Negotiation, open', column: 2, y: 158, hit: 'skylark'},
+  {id: 'kestral', title: 'Kestral Laboratories', note: 'Enquiry, 2021', column: 2, y: 222, hit: 'kestral'},
 ];
-
-/**
- * The one potential conflict: Meridian Growth Partners was the adverse
- * party in a closed 2019 matter led by Julian Voss. Fictional matter only.
- */
-const HIT = {
-  party: 'Meridian Growth Partners',
-  basis: 'Adverse party in closed matter M-2019-0331 (Voss, 2019)',
-  matterChip: 'M-2019-0331',
-  matterDetail: 'Tandem Reach Ventures — fund restructuring',
-  closedDetail: 'Closed Nov 2019 · lead: Julian Voss',
-  confidence: 'High confidence — exact entity-name match',
-  waiver: 'No waiver on file',
-  clearanceState: 'Pending clearance',
-};
-
-/** Three-node relationship diagram fixture (rendered as an inline SVG). */
-const DIAGRAM = {
-  nodeA: {title: 'Kestrel Labs', sub: 'new matter · M-2417'},
-  nodeB: {title: 'Meridian Growth Partners', sub: 'shared party · no waiver'},
-  nodeC: {title: 'M-2019-0331', sub: 'Voss · closed 2019'},
-  edgeAB: 'lead investor',
-  edgeBC: 'adverse party',
-  ariaLabel:
-    'Relationship diagram: Meridian Growth Partners is the lead investor on the new Kestrel Labs matter M-2417 and was the adverse party in closed matter M-2019-0331.',
-};
-
-const CLEARED = {
-  headline: 'No open conflicts — clear to engage',
-  completed: 'Completed Tue, Jul 14, 2026 · 4:52 PM PT',
-  summary: '3 databases · 17,847 records · 1 hit cleared',
-  clearance: 'Cleared · Ruth Vega · Jul 14, 6:08 PM PT',
-  memo: 'Waiver memo attached — closed 2019 matter, unrelated subject matter; no current adversity.',
-  loggedChip: 'Logged to matter file · M-2417 · Jul 14',
-};
-
-const RUNNING_NOTE = 'Results pending — actions unlock when every pass completes.';
-const DISCLOSURE = 'AI-generated · verify before relying';
-
+const GRAPH_HEIGHT = 252;
+/** Left edge and right edge of each column, in percent. */
+const COLUMN: [number, number][] = [[0, 30], [37, 62], [69, 100]];
+const nodeOf = (id: string) => NODES.find(node => node.id === id) ?? NODES[0];
+const EDGES = HITS.flatMap(hit =>
+  hit.path.slice(1).map((to, index) => ({hit: hit.id, from: nodeOf(hit.path[index]), to: nodeOf(to), isNameOnly: hit.id === 'kestral'})),
+);
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Muted token stage with one soft AI-purple radial tint; centers the
-  // header and the wrapping specimen row.
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const PALETTE = {
+  '--color-accent': 'light-dark(#0E5A63, #8AD3D8)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06282C)',
+  '--color-text-accent': 'light-dark(#0E5A63, #8AD3D8)',
+  '--color-icon-accent': 'light-dark(#0E5A63, #8AD3D8)',
+  '--cw-soft': 'light-dark(#E3F0F1, #1D3235)',
+  '--cw-clear': 'light-dark(#0B6B3A, #83DEA8)',
+  '--cw-hold': 'light-dark(#A3410B, #FFB27A)',
+  '--cw-hold-bg': 'light-dark(#FDEBDD, #42291A)',
+  '--cw-different': 'light-dark(#A3243B, #FFA3B0)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 959px)';
+const PHONE = '@media (max-width: 639px)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+
+const s = stylex.create({
   stage: {
     minHeight: '100dvh',
+    display: 'grid',
+    placeItems: 'center',
+    padding: {default: 'var(--spacing-8)', [PHONE]: 0},
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+    backgroundColor: 'var(--color-background-body)',
+  },
+  card: {
     width: '100%',
+    maxWidth: 1120,
+    minWidth: 0,
+    minHeight: {default: 0, [PHONE]: '100dvh'},
+    borderRadius: {default: 'var(--radius-page)', [PHONE]: 0},
+    backgroundColor: 'var(--color-background-card)',
+    boxShadow: {default: 'var(--shadow-med)', [PHONE]: 'none'},
+    overflow: 'hidden',
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-4)'},
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  mark: {width: 36, height: 36, flexShrink: 0},
+  heading: {margin: 0, fontSize: {default: 20, [PHONE]: 18}, lineHeight: '26px', fontWeight: 600, letterSpacing: '-0.01em'},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  body: {display: 'grid', gridTemplateColumns: {default: '312px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'}},
+  // ---- list ----
+  list: {
+    display: 'grid',
+    alignContent: 'start',
+    gap: 2,
+    padding: 'var(--spacing-3)',
+    borderInlineEndWidth: {default: 1, [NARROW]: 0},
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
+    borderBlockEndWidth: {default: 0, [NARROW]: 1},
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '44px minmax(0, 1fr) 20px',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    minHeight: 68,
+    paddingInline: 'var(--spacing-3)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', '@media (hover: hover)': {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: 'var(--cw-soft)'},
+  rowText: {display: 'grid', minWidth: 0},
+  rowName: {fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  gauge: {width: 44, height: 44, display: 'block'},
+  gaugeText: {fontSize: 14, fontWeight: 600, fill: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums', fontFamily: 'var(--font-family-body)'},
+  gaugeArc: {transitionProperty: 'stroke-dasharray', transitionDuration: {default: '240ms', [CALM]: '0ms'}},
+  cleared: {color: 'var(--cw-clear)'},
+  held: {color: 'var(--cw-hold)'},
+  // ---- detail ----
+  detail: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-5)',
+    minWidth: 0,
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-4)'},
+  },
+  finding: {margin: 0, fontSize: 16, lineHeight: '25px', textWrap: 'pretty', maxWidth: 620},
+  graphHead: {display: 'flex', justifyContent: 'space-between', marginBlockEnd: 'var(--spacing-2)'},
+  graphHeadEnd: {width: '31%'},
+  graph: {position: 'relative', height: GRAPH_HEIGHT},
+  wires: {position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible'},
+  wire: {
+    fill: 'none',
+    stroke: 'var(--color-border-emphasized)',
+    strokeWidth: 1.5,
+    transitionProperty: 'stroke',
+    transitionDuration: {default: '160ms', [CALM]: '0ms'},
+  },
+  wireOn: {stroke: 'var(--color-accent)', strokeWidth: 2.5},
+  wireDashed: {strokeDasharray: '4 5'},
+  node: {
     boxSizing: 'border-box',
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage: `radial-gradient(1100px 460px at 50% -80px, ${AI_SOFT}, transparent 70%)`,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-6)',
-    paddingBlock: 'var(--spacing-8)',
-    paddingInline: 'var(--spacing-4)',
-  },
-  stageHeader: {textAlign: 'center', maxWidth: 640},
-  specimenRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-6)',
-  },
-  specimen: {
-    width: 'min(400px, 100%)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  // Caption row: the mono state-id Token is pinned (footgun 18 — never
-  // shrinks into an ellipsis); the one-line note wraps instead.
-  captionRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-  },
-  captionToken: {flexShrink: 0},
-  captionNote: {minWidth: 0},
-  // Sparkle mark: soft purple chip, the one accent surface on the card.
-  aiMark: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: AI_SOFT,
-    color: AI_ACCENT,
-    flexShrink: 0,
-  },
-  // Meta/chip rows wrap on narrow widths instead of truncating chips.
-  metaRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  privilegeRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
+    display: 'grid',
+    alignContent: 'center',
+    height: 50,
+    paddingInline: 12,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-card)',
     color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '17px',
+    textAlign: 'start',
+    minWidth: 0,
   },
-  partyRow: {
+  nodeAt: (inset: string, width: string, top: number) => ({position: 'absolute', insetInlineStart: inset, width, top}),
+  nodeButton: {
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: 2,
+    backgroundColor: {default: 'var(--color-background-card)', '@media (hover: hover)': {default: 'var(--color-background-card)', ':hover': 'var(--cw-soft)'}},
+  },
+  nodeOn: {borderColor: 'var(--color-accent)', backgroundColor: 'var(--cw-soft)', color: 'var(--color-text-primary)'},
+  nodeTitle: {fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  nodeNote: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  chain: {display: 'grid', justifyItems: 'stretch'},
+  chainLink: {width: 2, height: 16, marginInlineStart: 24, backgroundColor: 'var(--color-accent)'},
+  // ---- comparison ----
+  compare: {display: 'grid'},
+  compareRow: {
+    display: 'grid',
+    gridTemplateColumns: {default: '128px minmax(0, 1fr) 24px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr) 24px minmax(0, 1fr)'},
+    alignItems: 'center',
+    columnGap: 'var(--spacing-2)',
+    minHeight: 38,
+    paddingBlock: {default: 0, [PHONE]: 'var(--spacing-2)'},
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  compareHead: {borderBlockStartWidth: 0, minHeight: 28, paddingBlock: 0},
+  compareName: {color: 'var(--color-text-secondary)', gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  compareNameHead: {display: {default: 'block', [PHONE]: 'none'}},
+  sign: {width: 18, height: 18, display: 'block'},
+  tabular: {fontVariantNumeric: 'tabular-nums'},
+  // ---- decision ----
+  decide: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-2)', minHeight: 40},
+  decideLabel: {fontWeight: 600, marginInlineEnd: 'var(--spacing-1)', width: {default: 'auto', [PHONE]: '100%'}},
+  spring: {flex: {default: 1, [PHONE]: '0 0 0px'}},
+  decided: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', flex: 1, minWidth: 0, fontSize: 15, fontWeight: 600},
+  // ---- outcome ----
+  outcome: {
     display: 'flex',
-    alignItems: 'baseline',
-    gap: 'var(--spacing-2)',
     flexWrap: 'wrap',
-    paddingBlock: 2,
-  },
-  partyName: {flexShrink: 0},
-  partyRole: {minWidth: 0},
-  // Database progress rows: fixed icon slot so labels share a gridline;
-  // record counts right-align on tabular numerals.
-  dbRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-1)',
-  },
-  dbIconSlot: {
-    width: 20,
-    display: 'flex',
-    justifyContent: 'center',
-    paddingTop: 2,
-    flexShrink: 0,
-  },
-  dbBody: {minWidth: 0, flex: 1},
-  dbRecords: {
-    marginLeft: 'auto',
-    flexShrink: 0,
-    textAlign: 'end',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  dbGreen: {color: GREEN},
-  dbAmber: {color: AMBER},
-  // Amber potential-conflict result row: tinted wash, amber left rule.
-  hitRow: {
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: AMBER_WASH,
-    borderLeft: `3px solid ${AMBER}`,
-    padding: 'var(--spacing-2)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-  },
-  hitTitleRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 6,
-  },
-  hitTitleText: {minWidth: 0},
-  hitIcon: {color: AMBER, flexShrink: 0, paddingTop: 1},
-  // Green all-clear surface for the cleared specimen.
-  clearRow: {
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: GREEN_WASH,
-    borderLeft: `3px solid ${GREEN}`,
-    padding: 'var(--spacing-2)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-  },
-  clearIcon: {color: GREEN, flexShrink: 0, paddingTop: 1},
-  // Relationship diagram mini: fixed-aspect inline SVG on token colors.
-  diagramWrap: {
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minHeight: 72,
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-4)'},
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
     backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-1)',
   },
-  diagramSvg: {display: 'block', width: '100%', height: 'auto'},
-  actionRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  footerRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
-    color: 'var(--color-text-secondary)',
-  },
-  disclosureText: {minWidth: 0, flex: '1 1 160px'},
-  scanBarWrap: {marginTop: 4},
-};
+  outcomeText: {flex: 1, minWidth: 200, fontSize: 15, lineHeight: '22px', fontWeight: 500},
+});
 
+// ============= PIECES =============
 
-// ============= SHARED SPECIMEN BITS =============
-
-/**
- * Specimen wrapper: mono state-id Token + one-line note ABOVE the card,
- * per the composer-state-gallery caption idiom.
- */
-function Specimen({
-  stateId,
-  note,
-  children,
-}: {
-  stateId: string;
-  note: string;
-  children: ReactNode;
-}) {
+function Mark() {
   return (
-    <section style={styles.specimen} aria-label={stateId}>
-      <div style={styles.captionRow}>
-        <span style={styles.captionToken}>
-          <Token label={stateId} size="sm" color="gray" />
-        </span>
-        <div style={styles.captionNote}>
-          <Text type="supporting" size="xsm" color="secondary">
-            {note}
-          </Text>
-        </div>
+    <svg viewBox="0 0 30 30" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="30" height="30" rx="8" fill="var(--color-accent)" />
+      <path d="M20.5 10.6A7 7 0 1 0 20.5 19.4" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="15.6" cy="15" r="2.3" fill="var(--color-on-accent)" />
+    </svg>
+  );
+}
+
+function Gauge({score}: {score: number}) {
+  const around = 2 * Math.PI * 19;
+  return (
+    <svg viewBox="0 0 44 44" role="img" aria-label={`${score} percent match`} {...stylex.props(s.gauge)}>
+      <circle cx="22" cy="22" r="19" fill="none" stroke="var(--color-border-emphasized)" strokeWidth="3" opacity="0.6" />
+      <circle
+        cx="22"
+        cy="22"
+        r="19"
+        fill="none"
+        stroke="var(--color-accent)"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeDasharray={`${(around * score) / 100} ${around}`}
+        transform="rotate(-90 22 22)"
+        {...stylex.props(s.gaugeArc)}
+      />
+      <text x="22" y="22" dy="0.35em" textAnchor="middle" {...stylex.props(s.gaugeText)}>{score}</text>
+    </svg>
+  );
+}
+
+const SIGN_NAME: Record<Match, string> = {same: 'Same', close: 'Close', different: 'Different'};
+
+/** Equals, nearly equals and not equals. */
+function Sign({match}: {match: Match}) {
+  const color = match === 'same' ? 'var(--cw-clear)' : match === 'close' ? 'var(--cw-hold)' : 'var(--cw-different)';
+  return (
+    <svg viewBox="0 0 18 18" role="img" aria-label={SIGN_NAME[match]} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" {...stylex.props(s.sign)}>
+      {match === 'close' ? (
+        <path d="M3 7.4c2-2.2 4-2.2 6 0s4 2.2 6 0M3 12.2c2-2.2 4-2.2 6 0s4 2.2 6 0" />
+      ) : (
+        <path d="M3.5 6.5h11M3.5 11.5h11" />
+      )}
+      {match === 'different' ? <path d="M12 2.5 6 15.5" /> : null}
+    </svg>
+  );
+}
+
+function NodeText({node}: {node: GraphNode}) {
+  return (
+    <>
+      <span {...stylex.props(s.nodeTitle)}>{node.title}</span>
+      <span {...stylex.props(s.nodeNote)}>{node.note}</span>
+    </>
+  );
+}
+
+function Graph({hit, onSelect}: {hit: Hit; onSelect: (id: string) => void}) {
+  return (
+    <div>
+      <div {...stylex.props(s.graphHead, s.quiet)}>
+        <span>This matter</span>
+        <span {...stylex.props(s.graphHeadEnd)}>Our records</span>
       </div>
-      {children}
-    </section>
-  );
-}
-
-/**
- * Card header shared by all three states: sparkle mark + product label,
- * matter name, intake meta, run timestamp, and the work-product privilege
- * line. Identical across specimens so geometry stays registered.
- */
-function CardHeader() {
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <span style={styles.aiMark} aria-hidden>
-          <Icon icon={SparklesIcon} size="sm" color="inherit" />
-        </span>
-        <StackItem size="fill">
-          <Text type="supporting" size="xsm" color="secondary">
-            {INTAKE.product}
-          </Text>
-        </StackItem>
-        <Token label={INTAKE.matterNo} size="sm" color="gray" />
-      </HStack>
-      <VStack gap={1}>
-        <Heading level={2}>{INTAKE.matterName}</Heading>
-        <Text type="supporting" size="xsm" color="secondary">
-          {INTAKE.matterStage} · {INTAKE.requestedBy}
-        </Text>
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          {INTAKE.runStamp}
-        </Text>
-      </VStack>
-      <div style={styles.privilegeRow}>
-        <Icon icon={LockIcon} size="xsm" color="inherit" />
-        <Text type="supporting" size="xsm" color="secondary">
-          {INTAKE.privilege}
-        </Text>
-      </div>
-    </VStack>
-  );
-}
-
-/** Matter-party list: name pinned, role wraps, per the caption-row rule. */
-function PartiesSection() {
-  return (
-    <VStack gap={1}>
-      <Text type="body" size="sm" weight="bold">
-        Matter parties
-      </Text>
-      <VStack gap={0}>
-        {PARTIES.map(party => (
-          <div key={party.name} style={styles.partyRow}>
-            <span style={styles.partyName}>
-              <Text type="body" size="sm" weight="medium">
-                {party.name}
-              </Text>
-            </span>
-            <span style={styles.partyRole}>
-              <Text type="supporting" size="xsm" color="secondary">
-                {party.role}
-              </Text>
-            </span>
-          </div>
-        ))}
-      </VStack>
-    </VStack>
-  );
-}
-
-/**
- * Per-database progress rows. Complete rows get a green check, the
- * candidate row an amber alert glyph, and the scanning row a Spinner plus
- * a determinate ProgressBar frozen at the fixture's 64%.
- */
-function DatabaseRows({rows}: {rows: DbRow[]}) {
-  return (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={DatabaseIcon} size="sm" color="secondary" />
-        <StackItem size="fill">
-          <Text type="body" size="sm" weight="bold">
-            Databases checked
-          </Text>
-        </StackItem>
-      </HStack>
-      <VStack gap={0}>
-        {rows.map(row => (
-          <div key={row.id} style={styles.dbRow}>
-            <span
-              style={{
-                ...styles.dbIconSlot,
-                ...(row.state === 'candidate' ? styles.dbAmber : styles.dbGreen),
-              }}>
-              {row.state === 'scanning' ? (
-                <Spinner size="sm" aria-label={`Scanning ${row.label}`} />
-              ) : (
-                <Icon
-                  icon={row.state === 'candidate' ? TriangleAlertIcon : CheckIcon}
-                  size="sm"
-                  color="inherit"
-                />
-              )}
-            </span>
-            <div style={styles.dbBody}>
-              <VStack gap={0}>
-                <Text type="body" size="sm">
-                  {row.label}
-                </Text>
-                <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                  {row.detail}
-                </Text>
-                {row.state === 'scanning' ? (
-                  <div style={styles.scanBarWrap}>
-                    <ProgressBar
-                      label={SCAN_PROGRESS.label}
-                      value={SCAN_PROGRESS.value}
-                      isLabelHidden
-                    />
-                  </div>
-                ) : null}
-              </VStack>
+      <div {...stylex.props(s.graph)}>
+        <svg viewBox={`0 0 100 ${GRAPH_HEIGHT}`} preserveAspectRatio="none" aria-hidden {...stylex.props(s.wires)}>
+          {[...EDGES].sort((a, b) => Number(a.hit === hit.id) - Number(b.hit === hit.id)).map(edge => {
+            const x1 = COLUMN[edge.from.column][1];
+            const x2 = COLUMN[edge.to.column][0];
+            const middle = (x1 + x2) / 2;
+            return (
+              <path
+                key={`${edge.from.id}-${edge.to.id}`}
+                d={`M${x1} ${edge.from.y}C${middle} ${edge.from.y} ${middle} ${edge.to.y} ${x2} ${edge.to.y}`}
+                vectorEffect="non-scaling-stroke"
+                {...stylex.props(s.wire, edge.hit === hit.id && s.wireOn, edge.isNameOnly && s.wireDashed)}
+              />
+            );
+          })}
+        </svg>
+        {NODES.map(node => {
+          const isOn = hit.path.includes(node.id);
+          const [from, to] = COLUMN[node.column];
+          const inset = `${from}%`;
+          const width = `${to - from}%`;
+          const top = node.y - 25;
+          const target = node.hit;
+          return target ? (
+            <button
+              key={node.id}
+              type="button"
+              aria-pressed={isOn}
+              onClick={() => onSelect(target)}
+              {...stylex.props(s.node, s.nodeButton, isOn && s.nodeOn, s.nodeAt(inset, width, top))}>
+              <NodeText node={node} />
+            </button>
+          ) : (
+            <div key={node.id} {...stylex.props(s.node, isOn && s.nodeOn, s.nodeAt(inset, width, top))}>
+              <NodeText node={node} />
             </div>
-            <span style={styles.dbRecords}>
-              <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                {row.records}
-              </Text>
-            </span>
-          </div>
-        ))}
-      </VStack>
-    </VStack>
-  );
-}
-
-
-/**
- * Suite-wide AI disclosure line: sparkle glyph in the Casewright purple +
- * "AI-generated · verify before relying" in small secondary text. One
- * shared treatment across the whole Legal AI suite.
- */
-function DisclosureFooter() {
-  return (
-    <VStack gap={2}>
-      <Divider />
-      <div style={styles.footerRow}>
-        <span style={{color: AI_ACCENT, display: 'inline-flex'}} aria-hidden>
-          <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-        </span>
-        <div style={styles.disclosureText}>
-          <Text type="supporting" size="xsm" color="secondary">
-            {DISCLOSURE}
-          </Text>
-        </div>
+          );
+        })}
       </div>
-    </VStack>
-  );
-}
-
-/**
- * Relationship diagram mini: three nodes — the new matter (top left), the
- * closed 2019 matter (top right), and Meridian Growth Partners (bottom
- * center, amber-flagged) — with labeled edges to each matter. Inline SVG on
- * token colors; viewBox-scaled so it shrinks with the card.
- */
-function RelationshipDiagram() {
-  const nodeFill = 'var(--color-background-card)';
-  const nodeStroke = 'var(--color-border)';
-  const titleFill = 'var(--color-text-primary)';
-  const subFill = 'var(--color-text-secondary)';
-  return (
-    <div style={styles.diagramWrap}>
-      <svg
-        viewBox="0 0 360 112"
-        style={styles.diagramSvg}
-        role="img"
-        aria-label={DIAGRAM.ariaLabel}>
-        {/* Edges first so nodes paint over the line ends. */}
-        <line x1={140} y1={68} x2={82} y2={44} stroke={nodeStroke} strokeWidth={1.5} />
-        <line x1={220} y1={68} x2={278} y2={44} stroke={nodeStroke} strokeWidth={1.5} />
-        <text x={104} y={66} textAnchor="end" fontSize={9} fill={subFill}>
-          {DIAGRAM.edgeAB}
-        </text>
-        <text x={256} y={66} textAnchor="start" fontSize={9} fill={subFill}>
-          {DIAGRAM.edgeBC}
-        </text>
-        {/* Node A: the new matter. */}
-        <rect x={6} y={6} width={152} height={38} rx={8} fill={nodeFill} stroke={nodeStroke} />
-        <text x={82} y={22} textAnchor="middle" fontSize={10} fontWeight={600} fill={titleFill}>
-          {DIAGRAM.nodeA.title}
-        </text>
-        <text x={82} y={35} textAnchor="middle" fontSize={8.5} fill={subFill}>
-          {DIAGRAM.nodeA.sub}
-        </text>
-        {/* Node C: the closed adverse matter. */}
-        <rect x={202} y={6} width={152} height={38} rx={8} fill={nodeFill} stroke={nodeStroke} />
-        <text x={278} y={22} textAnchor="middle" fontSize={10} fontWeight={600} fill={titleFill}>
-          {DIAGRAM.nodeC.title}
-        </text>
-        <text x={278} y={35} textAnchor="middle" fontSize={8.5} fill={subFill}>
-          {DIAGRAM.nodeC.sub}
-        </text>
-        {/* Node B: the flagged shared party, amber-strapped. */}
-        <rect
-          x={104}
-          y={68}
-          width={152}
-          height={38}
-          rx={8}
-          style={{fill: AMBER_WASH, stroke: AMBER}}
-          strokeWidth={1.5}
-        />
-        <text x={180} y={84} textAnchor="middle" fontSize={10} fontWeight={600} fill={titleFill}>
-          {DIAGRAM.nodeB.title}
-        </text>
-        <text x={180} y={97} textAnchor="middle" fontSize={8.5} fill={subFill}>
-          {DIAGRAM.nodeB.sub}
-        </text>
-      </svg>
     </div>
   );
 }
 
-// ============= SPECIMENS =============
-
-/**
- * Specimen 01 — running: parties listed, clients and adverse parties
- * complete (the adverse pass already holding its one candidate), related
- * entities still scanning behind a frozen 64% bar. Every action is locked
- * until the run completes.
- */
-function RunningSpecimen() {
+function Chain({hit}: {hit: Hit}) {
   return (
-    <Specimen
-      stateId="01 · running"
-      note="Mid-run: two passes complete, related entities still scanning at 8,014 of 12,467.">
-      <Card padding={3}>
-        <VStack gap={3}>
-          <CardHeader />
-          <Divider />
-          <PartiesSection />
-          <Divider />
-          <DatabaseRows rows={DB_ROWS_RUNNING} />
-          <Text type="supporting" size="xsm" color="secondary">
-            {RUNNING_NOTE}
-          </Text>
-          <div style={styles.actionRow}>
-            <Button
-              label="Escalate to ethics"
-              size="sm"
-              variant="secondary"
-              isDisabled
-              icon={<Icon icon={ScaleIcon} size="sm" color="inherit" />}
-              onClick={() => {}}
-            />
-            <Button
-              label="Propose screen team"
-              size="sm"
-              variant="ghost"
-              isDisabled
-              icon={<Icon icon={ShieldIcon} size="sm" color="inherit" />}
-              onClick={() => {}}
-            />
-          </div>
-          <DisclosureFooter />
-        </VStack>
-      </Card>
-    </Specimen>
+    <div {...stylex.props(s.chain)}>
+      {hit.path.map((id, index) => (
+        <div key={id}>
+          {index > 0 ? <div {...stylex.props(s.chainLink)} /> : null}
+          <div {...stylex.props(s.node, s.nodeOn)}><NodeText node={nodeOf(id)} /></div>
+        </div>
+      ))}
+    </div>
   );
 }
 
-/**
- * Specimen 02 — potential conflict: the amber Meridian Growth Partners
- * result row with match-basis chips, the three-node relationship diagram,
- * an honest confidence band, the no-waiver chip, and the escalate /
- * screen-team affordances (each resolves to a confirmation chip locally).
- */
-function PotentialConflictSpecimen() {
-  const [isEscalated, setIsEscalated] = useState(false);
-  const [isScreenProposed, setIsScreenProposed] = useState(false);
+// ============= CARD =============
+
+/** A clearing reason, or null when the match goes to ethics. */
+type Decisions = Record<string, string | null>;
+
+export default function ConflictCheckCard() {
+  const isPhone = useMediaQuery('(max-width: 639px)');
+  const [selected, setSelected] = useState('fund');
+  const [decisions, setDecisions] = useState<Decisions>({kestral: 'Different company'});
+  const [isFinished, setIsFinished] = useState(false);
+
+  const hit = HITS.find(item => item.id === selected) ?? HITS[0];
+  const decision = decisions[hit.id];
+  const left = HITS.filter(item => decisions[item.id] === undefined).length;
+  const held = HITS.filter(item => decisions[item.id] === null).length;
+
+  function decide(reason: string | null) {
+    const next = {...decisions, [hit.id]: reason};
+    setDecisions(next);
+    const following = HITS.find(item => next[item.id] === undefined);
+    if (following) setSelected(following.id);
+  }
+  function undo() {
+    setDecisions(({[hit.id]: _gone, ...rest}) => rest);
+    setIsFinished(false);
+  }
+
+  const outcome = isFinished
+    ? held > 0
+      ? 'Sent to Ruth Vega. The matter stays closed until she answers.'
+      : 'Matter 2417 is open. Eleanor Marlow can start work.'
+    : left > 0
+      ? `${left} left to decide`
+      : held > 0
+        ? 'Ruth Vega in ethics decides before work can start'
+        : 'Nothing stands in the way';
+
   return (
-    <Specimen
-      stateId="02 · potential-conflict"
-      note="One adverse-party hit pending human clearance — no waiver on file.">
-      <Card padding={3}>
-        <VStack gap={3}>
-          <CardHeader />
-          <Divider />
-          <div style={styles.metaRow}>
-            <Text type="body" size="sm" weight="bold">
-              Result
-            </Text>
-            <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-              3 databases · 17,847 records · 1 potential conflict
-            </Text>
+    <div style={PALETTE} {...stylex.props(s.stage)}>
+      <section aria-label="Conflict check" {...stylex.props(s.card)}>
+        <header {...stylex.props(s.header)}>
+          <Mark />
+          <div>
+            <h1 {...stylex.props(s.heading)}>Conflict check for Kestrel Labs</h1>
+            <div {...stylex.props(s.quiet)}>Series C financing, requested by Eleanor Marlow</div>
           </div>
-          <div style={styles.hitRow}>
-            <div style={styles.hitTitleRow}>
-              <span style={styles.hitIcon}>
-                <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
-              </span>
-              <div style={styles.hitTitleText}>
-                <VStack gap={0}>
-                  <Text type="body" size="sm" weight="medium">
-                    {HIT.party}
-                  </Text>
-                  <Text type="supporting" size="xsm" color="secondary">
-                    {HIT.basis}
-                  </Text>
-                </VStack>
+        </header>
+
+        <div {...stylex.props(s.body)}>
+          <nav aria-label="Matches" {...stylex.props(s.list)}>
+            {HITS.map(item => {
+              const reason = decisions[item.id];
+              const isOn = item.id === hit.id;
+              return (
+                <button key={item.id} type="button" aria-pressed={isOn} onClick={() => setSelected(item.id)} {...stylex.props(s.row, isOn && s.rowOn)}>
+                  <Gauge score={scoreOf(item)} />
+                  <span {...stylex.props(s.rowText)}>
+                    <span {...stylex.props(s.rowName)}>{item.name}</span>
+                    <span {...stylex.props(s.quiet, reason === null && s.held, Boolean(reason) && s.cleared)}>
+                      {reason === undefined ? item.relation : reason ?? 'Goes to ethics'}
+                    </span>
+                  </span>
+                  {reason === undefined ? <span /> : (
+                    <span {...stylex.props(reason === null ? s.held : s.cleared)}>
+                      <Icon icon={reason === null ? ArrowUpRightIcon : CheckIcon} size="sm" color="inherit" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div {...stylex.props(s.detail)}>
+            <p {...stylex.props(s.finding)}>{hit.finding}</p>
+            {isPhone ? <Chain hit={hit} /> : <Graph hit={hit} onSelect={setSelected} />}
+
+            <div {...stylex.props(s.compare)}>
+              <div {...stylex.props(s.compareRow, s.compareHead, s.quiet)}>
+                <span {...stylex.props(s.compareNameHead)}>{scoreOf(hit)}% match</span>
+                <span>This matter</span>
+                <span />
+                <span>Our records</span>
               </div>
+              {hit.details.map(detail => (
+                <div key={detail.name} {...stylex.props(s.compareRow)}>
+                  <span {...stylex.props(s.compareName)}>{detail.name}</span>
+                  <span {...stylex.props(s.tabular)}>{detail.here}</span>
+                  <Sign match={detail.match} />
+                  <span {...stylex.props(s.tabular)}>{detail.record}</span>
+                </div>
+              ))}
             </div>
-            <div style={styles.metaRow}>
-              <Token label={HIT.matterChip} size="sm" color="gray" />
-              <Token label="Closed Nov 2019" size="sm" color="default" />
-              <Token
-                label={HIT.waiver}
-                size="sm"
-                color="orange"
-                icon={<Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />}
-              />
-              <Token label={HIT.clearanceState} size="sm" color="orange" />
-            </div>
-            <Text type="supporting" size="xsm" color="secondary">
-              {HIT.matterDetail} · {HIT.closedDetail}
-            </Text>
-            <Text type="supporting" size="xsm" color="secondary">
-              {HIT.confidence}
-            </Text>
-          </div>
-          <VStack gap={1}>
-            <Text type="body" size="sm" weight="bold">
-              Relationship
-            </Text>
-            <RelationshipDiagram />
-          </VStack>
-          <div style={styles.actionRow}>
-            {isEscalated ? (
-              <Token
-                label="Escalated to ethics · pending review"
-                size="sm"
-                color="orange"
-                icon={<Icon icon={CheckIcon} size="xsm" color="inherit" />}
-              />
-            ) : (
-              <Button
-                label="Escalate to ethics"
-                size="sm"
-                variant="secondary"
-                icon={<Icon icon={ScaleIcon} size="sm" color="inherit" />}
-                onClick={() => setIsEscalated(true)}
-              />
-            )}
-            {isScreenProposed ? (
-              <Token
-                label="Screen team proposed"
-                size="sm"
-                color="gray"
-                icon={<Icon icon={ShieldIcon} size="xsm" color="inherit" />}
-              />
-            ) : (
-              <Button
-                label="Propose screen team"
-                size="sm"
-                variant="ghost"
-                icon={<Icon icon={ShieldIcon} size="sm" color="inherit" />}
-                onClick={() => setIsScreenProposed(true)}
-              />
-            )}
-          </div>
-          <DisclosureFooter />
-        </VStack>
-      </Card>
-    </Specimen>
-  );
-}
 
-/**
- * Specimen 03 — cleared: green all-clear with the checked-databases
- * summary (the adverse row carrying Ruth Vega's cleared-hit note), the
- * completion timestamp, her clearance provenance with the waiver memo, and
- * the Log-to-matter-file action resolving to a confirmation chip.
- */
-function ClearedSpecimen() {
-  const [isLogged, setIsLogged] = useState(false);
-  return (
-    <Specimen
-      stateId="03 · cleared"
-      note="All passes green after Ruth Vega's Jul 14 clearance and waiver memo.">
-      <Card padding={3}>
-        <VStack gap={3}>
-          <CardHeader />
-          <Divider />
-          <div style={styles.clearRow}>
-            <div style={styles.hitTitleRow}>
-              <span style={styles.clearIcon}>
-                <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-              </span>
-              <div style={styles.hitTitleText}>
-                <VStack gap={0}>
-                  <Text type="body" size="sm" weight="medium">
-                    {CLEARED.headline}
-                  </Text>
-                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                    {CLEARED.completed}
-                  </Text>
-                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                    {CLEARED.summary}
-                  </Text>
-                </VStack>
-              </div>
+            <div {...stylex.props(s.decide)}>
+              {decision === undefined ? (
+                <>
+                  <span {...stylex.props(s.decideLabel)}>Clear it because</span>
+                  {hit.reasons.map(reason => <Button key={reason} variant="secondary" label={reason} onClick={() => decide(reason)} />)}
+                  <span {...stylex.props(s.spring)} />
+                  <Button variant="primary" label="Send to ethics" onClick={() => decide(null)} />
+                </>
+              ) : (
+                <>
+                  <span {...stylex.props(s.decided, decision === null ? s.held : s.cleared)}>
+                    <Icon icon={decision === null ? ArrowUpRightIcon : CheckIcon} size="sm" color="inherit" />
+                    {decision === null ? 'Goes to ethics' : `Cleared: ${decision.toLowerCase()}`}
+                  </span>
+                  <Button variant="ghost" label="Undo" icon={<Icon icon={Undo2Icon} size="sm" />} onClick={undo} />
+                </>
+              )}
             </div>
           </div>
-          <DatabaseRows rows={DB_ROWS_CLEARED} />
-          <VStack gap={1}>
-            <div style={styles.metaRow}>
-              <Token
-                label={CLEARED.clearance}
-                size="sm"
-                color="green"
-                icon={<Icon icon={CheckIcon} size="xsm" color="inherit" />}
-              />
-            </div>
-            <Text type="supporting" size="xsm" color="secondary">
-              {CLEARED.memo}
-            </Text>
-            <div style={styles.metaRow}>
-              <Button
-                label="View waiver memo"
-                size="sm"
-                variant="ghost"
-                icon={<Icon icon={ArrowUpRightIcon} size="sm" color="inherit" />}
-                onClick={() => {}}
-              />
-            </div>
-          </VStack>
-          <div style={styles.actionRow}>
-            {isLogged ? (
-              <Token
-                label={CLEARED.loggedChip}
-                size="sm"
-                color="green"
-                icon={<Icon icon={CheckIcon} size="xsm" color="inherit" />}
-              />
-            ) : (
-              <Button
-                label="Log to matter file"
-                size="sm"
-                variant="secondary"
-                icon={<Icon icon={FileCheck2Icon} size="sm" color="inherit" />}
-                onClick={() => setIsLogged(true)}
-              />
-            )}
-          </div>
-          <DisclosureFooter />
-        </VStack>
-      </Card>
-    </Specimen>
-  );
-}
+        </div>
 
-
-
-
-// ============= PAGE =============
-
-export default function ConflictCheckCardTemplate() {
-  return (
-    <div style={styles.stage}>
-      <header style={styles.stageHeader}>
-        <VStack gap={1}>
-          <Heading level={1}>Conflicts check card</Heading>
-          <Text type="supporting" color="secondary">
-            The Casewright new-matter conflicts run for the Kestrel Labs
-            Series C — running, potential-conflict, and cleared states,
-            frozen side by side.
-          </Text>
-        </VStack>
-      </header>
-      <div style={styles.specimenRow}>
-        <RunningSpecimen />
-        <PotentialConflictSpecimen />
-        <ClearedSpecimen />
-      </div>
+        <footer {...stylex.props(s.outcome)}>
+          <span role="status" {...stylex.props(s.outcomeText)}>{outcome}</span>
+          {isFinished ? (
+            <Button variant="secondary" label="Take back" onClick={() => setIsFinished(false)} />
+          ) : (
+            <Button variant="primary" size="lg" label={held > 0 ? 'Send to ethics' : 'Open matter'} isDisabled={left > 0} onClick={() => setIsFinished(true)} />
+          )}
+        </footer>
+      </section>
     </div>
   );
 }
