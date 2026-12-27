@@ -3,1796 +3,992 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only: the Kestrel Labs workspace pinned to
- *   Tue 2026-07-14 ~9:41 AM with one executed suite-wide query — "atlas
- *   launch" — resolved against 26 fixed results (8 Docs, 4 Sheets, 3 Slides,
- *   5 Meetings, 6 Mail) that all orbit the Atlas Q3 launch program. Every
- *   facet count (content type, owner, date bucket) is DERIVED from the same
- *   results array at render time, so the numbers can never disagree with the
- *   rows or with each other. Fixed ISO-derived labels only — no Date.now(),
- *   Math.random(), or network assets.
- * @output Suite universal search results page: a 64px top nav (brand mark,
- *   the executed query in a centered search TextInput, Priya Raman Avatar),
- *   a 280px filter rail (content-type CheckboxInputs with live counts, owner
- *   facet checkboxes, cumulative date-bucket RadioList, reset button), and a
- *   scrolling results column: results summary line, a "Best match" hero Card
- *   for the Atlas Q3 Launch Brief with typographic doc-preview lines and
- *   hit-highlighted excerpt, per-app result groups (Docs / Sheets / Slides /
- *   Meetings / Mail) of rich rows — app glyph chip, hit-highlighted title,
- *   highlighted snippet, owner + modified metadata, shared facepile — with
- *   per-group "Show N more" expanders, meeting rows carrying Join / View
- *   recap actions (the live standup's Join flips to "In call"), a related-
- *   people rail of avatar cards with roles and matching-result counts, and a
- *   search-tips footer with operator hints and a Kbd shortcut.
- * @position Page template; emitted by `astryx template office-universal-search`
+ * Commons search: one query across every app in the suite.
  *
- * Frame: root 100dvh div (demo stage auto-height guard) around Layout
- * height="fill". LayoutHeader is the 64px nav (brand 200px zone, search
- * flexes to 640px max, avatar right). LayoutPanel `start` (280px, padding 0)
- * holds the filter rail behind its own scroll; LayoutContent scrolls one
- * centered 880px results column; LayoutFooter carries the search-tips row.
- * The query input is editable, but the results surface is pinned to the
- * EXECUTED query ("atlas launch") exactly like a real search page — results
- * only change via the facet filters, never per keystroke.
+ * Frame: 60px header with the query | tabs with counts and two filters |
+ * 480px ranked results | live preview of the picked result.
+ *
+ * It is a real search. The query is split into words, a quoted phrase and
+ * operators, then run over the full text of each item. Titles count for more
+ * than headings, headings for more than body text, and newer beats older. The
+ * tab counts, the snippets, the match counts and the preview highlights all
+ * come from that one pass.
+ *
+ * Interaction contract:
+ *   type                   results update on every key
+ *   up, down               move through results; the preview follows
+ *   Enter                  opens the result full width; Esc goes back
+ *   Cmd+K or /             back to the query
+ *   Person, Date menus     write from: and newer: into the query, so typing
+ *                          and clicking are the same filter
+ *   up, down in preview    step through the matches inside a file
  *
  * Responsive contract:
- * - >900px: filter rail visible in the start slot; hero preview art shown;
- *   related-people rail is a 6-up horizontal scroll.
- * - <=900px: the rail hides and the content-type facet re-renders as a wrap
- *   row of toggle chips (counts preserved) above the summary line; owner and
- *   date facets are desktop-rail-only (documented tradeoff). Hero drops its
- *   preview art column. Footer tips wrap.
- * - Facepiles hide below 640px so metadata rows never clip.
+ *   >=1024px  results | preview
+ *   <1024px   results; picking one opens it full width with a way back
+ *   <640px    tabs scroll sideways; filter menus show icons only
  *
- * Container policy (search-results archetype): frame-first — result rows are
- * bordered list rows on the page body, groups are plain sections. Card is
- * reserved for the single "Best match" hero (genuine summary widget);
- * ClickableCard for the related-people rail tiles.
- *
- * Color policy: no scheme-locked surfaces — the page is token-pure. Per-app
- * brand tints (glyph chips, hero preview art) are intentional light-dark()
- * literal pairs reusing the repo-standard categorical fallbacks where the
- * hue matches (Docs blue, Sheets green, Slides orange, Meet teal; Mail red
- * is a plain literal — no categorical red token exists). Hit-highlight marks
- * are an intentional amber light-dark() pair kept AA in both schemes.
+ * Fixture policy: fixed on Thursday, July 16. No clock, no network.
  */
 
-import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  FileTextIcon,
-  FilterIcon,
-  LayoutGridIcon,
-  LightbulbIcon,
-  MailIcon,
-  PlayIcon,
-  PresentationIcon,
-  RotateCcwIcon,
-  SearchIcon,
-  Share2Icon,
-  Table2Icon,
-  UsersIcon,
-  VideoIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {ClickableCard} from '@astryxdesign/core/ClickableCard';
-import {Divider} from '@astryxdesign/core/Divider';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
 import {Kbd} from '@astryxdesign/core/Kbd';
-import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ArrowLeftIcon, CalendarIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, ClockIcon, LinkIcon, Maximize2Icon, SearchIcon, UserIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// FIXTURES — one executed query against the Kestrel Labs workspace.
-// "Now" is pinned at Tue 2026-07-14, 9:41 AM (same anchor as the suite
-// home launcher); every whenLabel below is derived from its fixed ISO stamp.
-// ---------------------------------------------------------------------------
+// ============= SUITE ART =============
 
-/** The query the results surface was executed for. */
-const EXECUTED_QUERY = 'atlas launch';
+type App = 'docs' | 'sheets' | 'slides' | 'meet' | 'mail' | 'drive';
 
-type ResultApp = 'docs' | 'sheets' | 'slides' | 'meet' | 'mail';
-
-const APP_ORDER: readonly ResultApp[] = [
-  'docs',
-  'sheets',
-  'slides',
-  'meet',
-  'mail',
-];
-
-const APP_NAME: Record<ResultApp, string> = {
-  docs: 'Docs',
-  sheets: 'Sheets',
-  slides: 'Slides',
-  meet: 'Meetings',
-  mail: 'Mail',
+/** App tiles keep one colour in both themes, like icons on a phone. */
+const APP_TILE: Record<App, string> = {
+  docs: '#2F6FDE',
+  sheets: '#1F8757',
+  slides: '#D9730D',
+  meet: '#0B7C8B',
+  mail: '#CF4038',
+  drive: '#6558D3',
 };
 
-const APP_ICON: Record<ResultApp, typeof FileTextIcon> = {
-  docs: FileTextIcon,
-  sheets: Table2Icon,
-  slides: PresentationIcon,
-  meet: VideoIcon,
-  mail: MailIcon,
-};
-
-/**
- * Brand tints per app — same values as the suite home launcher. Foreground
- * pairs reuse the repo-standard categorical fallbacks where the hue matches;
- * Mail red is a plain literal pair (no categorical red token exists).
- */
-const APP_TINT: Record<ResultApp, {fg: string; wash: string}> = {
-  docs: {
-    fg: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-    wash: 'light-dark(#E5F0FD, #142A44)',
-  },
-  sheets: {
-    fg: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-    wash: 'light-dark(#E4F6E7, #10301A)',
-  },
-  slides: {
-    fg: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-    wash: 'light-dark(#FDEEDE, #38220D)',
-  },
-  meet: {
-    fg: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-    wash: 'light-dark(#E0F3F5, #0D2B2F)',
-  },
-  mail: {
-    fg: 'light-dark(#D92D20, #F87171)',
-    wash: 'light-dark(#FDE9E6, #391716)',
-  },
-};
-
-/** Signed-in user (matches the suite home launcher). */
-const CURRENT_USER = 'Priya Raman';
-
-/** Kestrel Labs roster — names and roles are stable across the suite. */
-const PEOPLE_ROLES: Record<string, string> = {
-  'Priya Raman': 'Program lead, Atlas Q3',
-  'Marcus Webb': 'Engineering lead',
-  'Sofia Ortiz': 'Design lead',
-  'Jonah Fields': 'Data & research',
-  'Dana Whitfield': 'Launch marketing lead',
-  'Leo Tanaka': 'Legal counsel',
-};
-
-/** Rail order for the related-people row (owner-facet order matches). */
-const PEOPLE_ORDER: readonly string[] = [
-  'Priya Raman',
-  'Marcus Webb',
-  'Sofia Ortiz',
-  'Jonah Fields',
-  'Dana Whitfield',
-  'Leo Tanaka',
-];
-
-type MeetingState = 'live' | 'upcoming' | 'past';
-
-interface MeetingInfo {
-  /** e.g. "9:30 – 9:45 AM" (today) or "Fri, Jul 10 · 2:00 PM". */
-  timeLabel: string;
-  state: MeetingState;
-  attendees: readonly string[];
-  /** "+N" facepile overflow. */
-  overflowCount: number;
-  /** Past meetings only: recording length shown next to "View recap". */
-  recordingLabel?: string;
+function AppIcon({app, size}: {app: App; size: number}) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true" style={{display: 'block', flexShrink: 0}}>
+      <rect width="48" height="48" rx="13" fill={APP_TILE[app]} />
+      {app === 'docs' && (
+        <g>
+          <path d="M14 13 C14 11.3 15.3 10 17 10 L27 10 L34 17 L34 35 C34 36.7 32.7 38 31 38 L17 38 C15.3 38 14 36.7 14 35Z" fill="#FFFFFF" />
+          <path d="M27 10 L34 17 L29 17 C27.9 17 27 16.1 27 15Z" fill={APP_TILE[app]} opacity="0.45" />
+          <path d="M18.5 23 H29.5 M18.5 28 H29.5 M18.5 33 H25" stroke={APP_TILE[app]} strokeWidth="2.4" strokeLinecap="round" />
+        </g>
+      )}
+      {app === 'sheets' && (
+        <g>
+          <rect x="11" y="12" width="26" height="24" rx="4" fill="#FFFFFF" />
+          <path d="M11 20 H37 M11 28 H37 M20 12 V36" stroke={APP_TILE[app]} strokeWidth="2.2" />
+          <rect x="21.2" y="21.2" width="15" height="5.6" fill={APP_TILE[app]} opacity="0.35" />
+        </g>
+      )}
+      {app === 'slides' && (
+        <g>
+          <rect x="10" y="13" width="28" height="19" rx="4" fill="#FFFFFF" />
+          <path d="M15 27 L21 20.5 L25 24.5 L28 21.5 L33 27Z" fill={APP_TILE[app]} />
+          <path d="M20 37 H28" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
+        </g>
+      )}
+      {app === 'meet' && (
+        <g fill="#FFFFFF">
+          <rect x="9" y="15" width="19" height="18" rx="5.5" />
+          <path d="M30 22 L36.4 17.6 C37.5 16.9 39 17.6 39 19 L39 29 C39 30.4 37.5 31.1 36.4 30.4 L30 26Z" />
+        </g>
+      )}
+      {app === 'mail' && (
+        <g>
+          <rect x="9.5" y="13.5" width="29" height="21" rx="4.5" fill="#FFFFFF" />
+          <path d="M13 18 L22 25.4 C23.2 26.4 24.8 26.4 26 25.4 L35 18" fill="none" stroke={APP_TILE[app]} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      )}
+      {app === 'drive' && (
+        <g>
+          <path d="M10 17 C10 14.8 11.8 13 14 13 L20 13 L24 17 L34 17 C36.2 17 38 18.8 38 21 L38 24 L10 24Z" fill="#FFFFFF" opacity="0.55" />
+          <rect x="10" y="21" width="28" height="15" rx="4" fill="#FFFFFF" />
+        </g>
+      )}
+    </svg>
+  );
 }
 
-interface SearchResult {
+function CommonsMark() {
+  return (
+    <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" style={{display: 'block', flexShrink: 0}}>
+      <path d="M3 9.5 C3 5.9 5.9 3 9.5 3 C13.1 3 15 5.4 15 9 L15 15 L9.5 15 C5.9 15 3 13.1 3 9.5Z" fill={APP_TILE.docs} />
+      <path d="M29 9.5 C29 5.9 26.1 3 22.5 3 C18.9 3 17 5.4 17 9 L17 15 L22.5 15 C26.1 15 29 13.1 29 9.5Z" fill={APP_TILE.slides} />
+      <path d="M3 22.5 C3 26.1 5.9 29 9.5 29 C13.1 29 15 26.6 15 23 L15 17 L9.5 17 C5.9 17 3 18.9 3 22.5Z" fill={APP_TILE.sheets} />
+      <path d="M29 22.5 C29 26.1 26.1 29 22.5 29 C18.9 29 17 26.6 17 23 L17 17 L22.5 17 C26.1 17 29 18.9 29 22.5Z" fill={APP_TILE.drive} />
+    </svg>
+  );
+}
+
+// ============= CORPUS =============
+
+type Source = 'docs' | 'sheets' | 'slides' | 'meet' | 'mail' | 'people';
+
+type Block =
+  | {kind: 'h'; text: string}
+  | {kind: 'p'; text: string}
+  | {kind: 'row'; cells: string[]}
+  | {kind: 'slide'; title: string; text: string}
+  | {kind: 'say'; who: string; at: string; text: string};
+
+interface Item {
   id: string;
-  app: ResultApp;
-  /** Hit-highlighted via HIGHLIGHT_RE. */
+  source: Source;
   title: string;
-  /** Hit-highlighted via HIGHLIGHT_RE. */
-  snippet: string;
-  /** Owner (files), organizer (meetings), or sender (mail). */
-  owner: string;
-  /** Fixed display label derived from modifiedIso. */
-  whenLabel: string;
-  modifiedIso: string;
-  /** Whole days before the pinned "now" (Tue 2026-07-14); drives the date facet. */
-  daysAgo: number;
-  /** Extra metadata slot: last editor, mailing list, location, etc. */
-  detail?: string;
-  /** Facepile names (files: shared with; meetings: attendees render instead). */
-  sharedWith?: readonly string[];
-  meeting?: MeetingInfo;
+  by: string;
+  /** Minutes before the fixed now, Thursday, July 16, 1:20 PM. */
+  ago: number;
+  when: string;
+  where: string;
+  blocks: Block[];
 }
 
-/**
- * All 26 hits for "atlas launch", newest-first within each app group.
- * Cross-suite continuity: the Launch Brief / Budget & Burn / Kickoff deck /
- * OKR tracker rows reuse the exact titles, owners, and timestamps from the
- * suite home launcher's recent-files rail; the three today-meetings mirror
- * its meetings strip. The 42-of-57 task figure repeats in two rows on
- * purpose (checklist doc and its mirror sheet) and must stay in sync.
- */
-const ALL_RESULTS: readonly SearchResult[] = [
-  // --- Docs (8) ------------------------------------------------------------
+const HOUR = 60;
+const DAY = 24 * HOUR;
+
+const h = (text: string): Block => ({kind: 'h', text});
+const p = (text: string): Block => ({kind: 'p', text});
+const row = (...cells: string[]): Block => ({kind: 'row', cells});
+const slide = (title: string, text: string): Block => ({kind: 'slide', title, text});
+const say = (who: string, at: string, text: string): Block => ({kind: 'say', who, at, text});
+
+const ITEMS: Item[] = [
   {
-    id: 'doc-launch-brief',
-    app: 'docs',
-    title: 'Atlas Q3 Launch Brief',
-    snippet:
-      'The Atlas launch window is confirmed for Tuesday, September 8. Every workstream owner signs off on the launch checklist by August 21, and go/no-go is decided at the September 1 exec review.',
-    owner: 'Priya Raman',
-    whenLabel: 'Today, 9:17 AM',
-    modifiedIso: '2026-07-14T09:17:00-07:00',
-    daysAgo: 0,
-    detail: 'Marcus Webb edited 24 min ago',
-    sharedWith: ['Marcus Webb', 'Sofia Ortiz', 'Jonah Fields', 'Dana Whitfield'],
+    id: 'copy', source: 'docs', title: 'Pricing page copy', by: 'Dana Whitfield', ago: 18, when: '18 min ago', where: 'Atlas',
+    blocks: [
+      p('Two versions. We freeze one of them on July 28, then translation starts.'),
+      h('Version 2, short'),
+      p('Start free. Pay when your team grows. Every plan has every feature, so the only question is how many people you are.'),
+      h('Version 1, long'),
+      p('Pick the plan that fits your team today. You can change it at any time, and we will move the money you already paid.'),
+      h('What we heard'),
+      p('In interviews, people read the pricing table before the text above it. When the table came first, the confusion about which plan to pick mostly went away.'),
+      p('Nobody asked what a seat is once we stopped using the word.'),
+    ],
   },
   {
-    id: 'doc-launch-checklist',
-    app: 'docs',
-    title: 'Atlas launch checklist',
-    snippet:
-      '42 of 57 launch tasks complete. Remaining items are owned by platform (billing migration) and marketing (press kit); both roll up to the launch review at 2:00 PM today.',
-    owner: 'Marcus Webb',
-    whenLabel: 'Today, 8:52 AM',
-    modifiedIso: '2026-07-14T08:52:00-07:00',
-    daysAgo: 0,
-    detail: 'Checked off 3 tasks this morning',
-    sharedWith: ['Priya Raman', 'Jonah Fields'],
+    id: 'brief', source: 'docs', title: 'Atlas launch brief', by: 'Priya Raman', ago: 3 * HOUR, when: '3 hr ago', where: 'Atlas / Launch',
+    blocks: [
+      p('Atlas opens to everyone on August 4. This page is the one to trust if two documents disagree.'),
+      h('What has to be true first'),
+      p('Payments hold at double the traffic we expect. The pricing page is frozen by July 28. The sign up flow passes its accessibility audit.'),
+      h('Who decides'),
+      p('Priya decides on July 21, after the second load test. After that date a move costs us the press embargo.'),
+      h('What we are not doing'),
+      p('No annual plans at launch, and no phone app. Both come back in September.'),
+    ],
   },
   {
-    id: 'doc-onboarding-notes',
-    app: 'docs',
-    title: 'Onboarding flow — design review notes',
-    snippet:
-      'Blocked states must be resolved before the Atlas launch cut. Sofia flagged the importer empty state; fix lands behind the launch flag this sprint.',
-    owner: 'Sofia Ortiz',
-    whenLabel: 'Yesterday, 11:38 AM',
-    modifiedIso: '2026-07-13T11:38:00-07:00',
-    daysAgo: 1,
-    detail: 'Sofia Ortiz commented',
-    sharedWith: ['Priya Raman', 'Marcus Webb'],
+    id: 'audit', source: 'docs', title: 'Sign up audit notes', by: 'Sofia Ortiz', ago: 3 * DAY, when: 'Monday', where: 'Atlas / Research',
+    blocks: [
+      p('Three problems found, one fixed.'),
+      h('The code field has no label'),
+      p('A screen reader says “edit text” and nothing else. Fixed on July 13.'),
+      h('Focus jumps after an error'),
+      p('A wrong code sends focus to the top of the page. It should stay on the field.'),
+      h('Plan cards need a mouse'),
+      p('The three plan cards from the pricing page cannot be reached with a keyboard.'),
+    ],
   },
   {
-    id: 'doc-postlaunch-retro',
-    app: 'docs',
-    title: 'Atlas post-launch retro (draft)',
-    snippet:
-      'Template for the retro scheduled two weeks after launch: what shipped, what slipped, and the on-call log from launch week.',
-    owner: 'Priya Raman',
-    whenLabel: 'Sun, Jul 12',
-    modifiedIso: '2026-07-12T15:24:00-07:00',
-    daysAgo: 2,
-    sharedWith: ['Marcus Webb'],
+    id: 'beta', source: 'sheets', title: 'Beta replies', by: 'Sofia Ortiz', ago: DAY, when: 'Yesterday', where: 'Atlas / Research',
+    blocks: [
+      row('Theme', 'June', 'July', 'Change'),
+      row('Pricing, which plan', '38', '61', '+23'),
+      row('Slow imports', '71', '34', '−37'),
+      row('More templates', '22', '28', '+6'),
+      row('Team invites', '19', '17', '−2'),
+      row('Pricing, too high', '16', '15', '−1'),
+      row('Exports', '8', '11', '+3'),
+      row('Dark mode', '14', '9', '−5'),
+    ],
   },
   {
-    id: 'doc-risk-register',
-    app: 'docs',
-    title: 'Atlas Q3 risk register',
-    snippet:
-      'Top launch risk remains the billing migration (likelihood: medium, impact: high). Mitigation owner Marcus Webb; fallback is a staged launch for existing workspaces.',
-    owner: 'Jonah Fields',
-    whenLabel: 'Fri, Jul 10',
-    modifiedIso: '2026-07-10T13:05:00-07:00',
-    daysAgo: 4,
-    sharedWith: ['Priya Raman', 'Marcus Webb', 'Dana Whitfield'],
+    id: 'load', source: 'sheets', title: 'Load test results', by: 'Marcus Webb', ago: DAY + HOUR, when: 'Yesterday', where: 'Atlas',
+    blocks: [
+      row('Traffic', 'Pages', 'Payments', 'Failed'),
+      row('0.5×', '180 ms', '0.4 s', '0'),
+      row('1.0×', '220 ms', '0.6 s', '0'),
+      row('1.4×', '310 ms', '1.9 s', '12'),
+      row('1.6×', '340 ms', '24 s', '870'),
+      row('1.8×', '360 ms', '61 s', '4,210'),
+      row('2.0×', '390 ms', 'Stuck', '9,600'),
+    ],
   },
   {
-    id: 'doc-pricing-onepager',
-    app: 'docs',
-    title: 'Atlas pricing one-pager',
-    snippet:
-      'Atlas Pro lands at $24/seat at launch with a 20% annual discount; the free tier keeps three projects. Pricing page copy is due to legal by July 24.',
-    owner: 'Dana Whitfield',
-    whenLabel: 'Thu, Jul 9',
-    modifiedIso: '2026-07-09T10:02:00-07:00',
-    daysAgo: 5,
-    detail: 'Shared with you by Dana Whitfield',
-    sharedWith: ['Priya Raman', 'Jonah Fields', 'Leo Tanaka'],
+    id: 'budget', source: 'sheets', title: 'Launch budget', by: 'Priya Raman', ago: 5 * DAY, when: 'Saturday', where: 'Atlas',
+    blocks: [
+      row('Line', 'Plan', 'Spent', 'Left'),
+      row('Press', '40,000', '22,500', '17,500'),
+      row('Events', '65,000', '31,000', '34,000'),
+      row('Video', '18,000', '18,000', '0'),
+      row('Pricing research', '12,000', '9,400', '2,600'),
+      row('Support', '24,000', '6,000', '18,000'),
+    ],
   },
   {
-    id: 'doc-comms-plan',
-    app: 'docs',
-    title: 'Launch-week comms plan',
-    snippet:
-      'Press embargo lifts at 6:00 AM PT on launch day. Atlas social copy variants A–C are staged; the customer email goes out in three waves.',
-    owner: 'Dana Whitfield',
-    whenLabel: 'Tue, Jul 7',
-    modifiedIso: '2026-07-07T16:10:00-07:00',
-    daysAgo: 7,
-    sharedWith: ['Priya Raman', 'Sofia Ortiz'],
+    id: 'update', source: 'slides', title: 'Team update, July', by: 'Marcus Webb', ago: 3 * DAY, when: 'Monday', where: 'Atlas',
+    blocks: [
+      slide('Team update, July', 'Marcus Webb, for the Monday meeting'),
+      slide('Imports are twice as fast', 'Complaints halved in a week, from 71 to 34.'),
+      slide('Pricing is now the top complaint', '61 of 214 beta replies ask which plan to pick.'),
+      slide('Next: the second load test', 'Monday, July 20, at double traffic. Payments are the part to watch.'),
+    ],
   },
   {
-    id: 'doc-support-macros',
-    app: 'docs',
-    title: 'Support macros — Atlas launch week',
-    snippet:
-      'Canned responses for launch-day tickets covering the Atlas importer, workspace migration, and the new billing screen. Review with support on July 20.',
-    owner: 'Jonah Fields',
-    whenLabel: 'Fri, Jul 3',
-    modifiedIso: '2026-07-03T11:47:00-07:00',
-    daysAgo: 11,
-    sharedWith: ['Dana Whitfield'],
-  },
-  // --- Sheets (4) ----------------------------------------------------------
-  {
-    id: 'sheet-task-tracker',
-    app: 'sheets',
-    title: 'Atlas launch task tracker',
-    snippet:
-      '57 tasks, 42 done — mirrors the Atlas launch checklist doc. Burndown tab projects all P0s closed by August 28, one week ahead of the launch window.',
-    owner: 'Marcus Webb',
-    whenLabel: 'Today, 9:12 AM',
-    modifiedIso: '2026-07-14T09:12:00-07:00',
-    daysAgo: 0,
-    sharedWith: ['Priya Raman', 'Jonah Fields'],
+    id: 'talks', source: 'slides', title: 'Pricing interviews', by: 'Dana Whitfield', ago: 6 * DAY, when: 'Jul 10', where: 'Atlas / Research',
+    blocks: [
+      slide('Pricing interviews', 'Nine teams, thirty minutes each'),
+      slide('They read the table first', 'Eight of nine skipped the headline and went to the numbers.'),
+      slide('“Seat” means a chair', 'Four people asked what a seat was. Nobody asked what a person was.'),
+      slide('What to change', 'Table on top, one sentence above it, no annual plan at launch.'),
+    ],
   },
   {
-    id: 'sheet-budget-burn',
-    app: 'sheets',
-    title: 'Atlas Q3 Budget & Burn',
-    snippet:
-      'Launch marketing line item revised to $48,000; overall burn tracks 4% under plan. The launch-week contingency column holds $6,500 unallocated.',
-    owner: 'Priya Raman',
-    whenLabel: 'Yesterday, 4:42 PM',
-    modifiedIso: '2026-07-13T16:42:00-07:00',
-    daysAgo: 1,
-    detail: 'You edited',
-    sharedWith: ['Dana Whitfield', 'Jonah Fields'],
+    id: 'kickoff', source: 'slides', title: 'Atlas kickoff', by: 'Jonah Fields', ago: 40 * DAY, when: 'Jun 6', where: 'Atlas',
+    blocks: [
+      slide('Atlas kickoff', 'One place to plan in public'),
+      slide('Who it is for', 'Teams of five to fifty who already share a calendar.'),
+      slide('Launch on August 4', 'Forty five items to close before then.'),
+    ],
   },
   {
-    id: 'sheet-okr-tracker',
-    app: 'sheets',
-    title: 'Q3 OKR tracker',
-    snippet:
-      'KR2: ship the Atlas launch with ≥ 99.9% uptime in week one. KR3: 2,000 workspaces activated within 30 days of launch — currently pacing green.',
-    owner: 'Jonah Fields',
-    whenLabel: 'Fri, Jul 10',
-    modifiedIso: '2026-07-10T17:21:00-07:00',
-    daysAgo: 4,
-    sharedWith: ['Priya Raman', 'Marcus Webb', 'Sofia Ortiz'],
+    id: 'mail-copy', source: 'mail', title: 'Two versions of the pricing copy', by: 'Dana Whitfield', ago: 5 * HOUR, when: '8:12 AM', where: 'Inbox',
+    blocks: [
+      p('Hi Marcus,'),
+      p('I keep going back and forth on the pricing copy, so I put both versions in one document. The short one is braver. The long one answers more questions.'),
+      p('Could you read them before 11:30? If engineering needs the words early for translation, that settles the freeze date too.'),
+      p('Dana'),
+    ],
   },
   {
-    id: 'sheet-beta-signups',
-    app: 'sheets',
-    title: 'Atlas beta signups',
-    snippet:
-      '8,214 waitlist signups tagged "launch announcement" — up 22% week over week since the teaser mail. Conversion cohort tabs feed the launch review deck.',
-    owner: 'Dana Whitfield',
-    whenLabel: 'Sun, Jul 5',
-    modifiedIso: '2026-07-05T09:58:00-07:00',
-    daysAgo: 9,
-    sharedWith: ['Jonah Fields'],
-  },
-  // --- Slides (3) ----------------------------------------------------------
-  {
-    id: 'deck-exec-readout',
-    app: 'slides',
-    title: 'Atlas launch review — exec readout',
-    snippet:
-      'Go/no-go criteria, launch-week staffing plan, and the rollback decision tree. Pre-read for today’s 2:00 PM Atlas Q3 launch review.',
-    owner: 'Priya Raman',
-    whenLabel: 'Today, 7:58 AM',
-    modifiedIso: '2026-07-14T07:58:00-07:00',
-    daysAgo: 0,
-    detail: '18 slides',
-    sharedWith: ['Dana Whitfield', 'Marcus Webb', 'Jonah Fields'],
+    id: 'mail-queue', source: 'mail', title: 'Eight workers instead of one', by: 'Tom Okafor', ago: 6 * HOUR, when: '7:40 AM', where: 'Inbox',
+    blocks: [
+      p('Marcus,'),
+      p('The payment queue runs on a single worker. I am splitting it into eight tomorrow. On paper that takes us past two times the traffic we expect.'),
+      p('What I cannot test is the card provider. They may slow us down first.'),
+      p('Tom'),
+    ],
   },
   {
-    id: 'deck-kickoff-allhands',
-    app: 'slides',
-    title: 'Atlas Kickoff — All-hands deck',
-    snippet:
-      'Slide 12: the road to launch — milestones from private beta through GA, with the September 8 launch date called out on the timeline.',
-    owner: 'Sofia Ortiz',
-    whenLabel: 'Yesterday, 3:05 PM',
-    modifiedIso: '2026-07-13T15:05:00-07:00',
-    daysAgo: 1,
-    detail: 'Sofia Ortiz added 4 slides',
-    sharedWith: ['Priya Raman', 'Marcus Webb', 'Dana Whitfield'],
+    id: 'mail-press', source: 'mail', title: 'Embargo lifts July 30', by: 'Dana Whitfield', ago: 2 * DAY, when: 'Tuesday', where: 'Inbox',
+    blocks: [
+      p('Hello all,'),
+      p('Three reporters have the release. It stays under embargo until July 30 at 9 AM. Please do not share the launch date or the pricing before then.'),
+      p('Dana'),
+    ],
   },
   {
-    id: 'deck-pricing-review',
-    app: 'slides',
-    title: 'Pricing review deck',
-    snippet:
-      'Launch pricing scenarios A/B with Atlas Pro margin curves; scenario B holds the $24/seat point from the pricing one-pager.',
-    owner: 'Dana Whitfield',
-    whenLabel: 'Wed, Jul 8',
-    modifiedIso: '2026-07-08T14:47:00-07:00',
-    daysAgo: 6,
-    sharedWith: ['Priya Raman', 'Leo Tanaka'],
-  },
-  // --- Meetings (5) — owner is the organizer -------------------------------
-  {
-    id: 'meet-standup',
-    app: 'meet',
-    title: 'Atlas Q3 standup',
-    snippet:
-      'Daily launch-program standup. Today: billing-migration status, checklist burndown, and blockers ahead of the 2:00 PM launch review.',
-    owner: 'Marcus Webb',
-    whenLabel: 'Today',
-    modifiedIso: '2026-07-14T09:30:00-07:00',
-    daysAgo: 0,
-    meeting: {
-      timeLabel: '9:30 – 9:45 AM',
-      state: 'live',
-      attendees: ['Priya Raman', 'Marcus Webb', 'Jonah Fields', 'Sofia Ortiz'],
-      overflowCount: 0,
-    },
+    id: 'check', source: 'meet', title: 'Atlas launch check', by: 'Priya Raman', ago: 2 * HOUR + 50, when: 'Today, 10:30', where: '4 min recording',
+    blocks: [
+      say('Jonah Fields', '0:09', 'We are at 41 of 45. The four left are the pricing page copy, the billing dry run, the accessibility audit, and the status page template.'),
+      say('Dana Whitfield', '0:32', 'Pricing copy is on me. I would like to freeze it on July 28 and stop.'),
+      say('Marcus Webb', '1:37', 'The queue that confirms payments. Above 1.4 times it backs up, and customers see a spinner for up to a minute.'),
+      say('Sofia Ortiz', '2:47', 'We have 214 replies. Now the top complaint is pricing. People cannot tell which plan they need.'),
+      say('Priya Raman', '3:50', 'Then August 4 holds, and Tuesday the 21st is the last day we can change our minds.'),
+    ],
   },
   {
-    id: 'meet-design-review',
-    app: 'meet',
-    title: 'Design review — Atlas onboarding',
-    snippet:
-      'Walkthrough of the reworked onboarding flow against the launch cut list; importer empty states and blocked states on the agenda.',
-    owner: 'Sofia Ortiz',
-    whenLabel: 'Today',
-    modifiedIso: '2026-07-14T11:00:00-07:00',
-    daysAgo: 0,
-    meeting: {
-      timeLabel: '11:00 AM – 12:00 PM',
-      state: 'upcoming',
-      attendees: ['Sofia Ortiz', 'Priya Raman', 'Marcus Webb'],
-      overflowCount: 0,
-    },
+    id: 'words', source: 'meet', title: 'Pricing copy with Dana', by: 'Dana Whitfield', ago: HOUR + 50, when: 'Today, 11:30', where: '22 min recording',
+    blocks: [
+      say('Dana Whitfield', '0:41', 'So, short or long. I think I know what you will say.'),
+      say('Marcus Webb', '0:52', 'Short. The table does the explaining, and the sentence just has to be true.'),
+      say('Dana Whitfield', '6:20', 'Then the pricing page is one line and a table, and I send it to translation on the 28th.'),
+    ],
   },
   {
-    id: 'meet-launch-review',
-    app: 'meet',
-    title: 'Atlas Q3 launch review',
-    snippet:
-      'Weekly launch review: exec readout pre-read, checklist status (42/57), budget check-in, and the go/no-go criteria walkthrough.',
-    owner: 'Dana Whitfield',
-    whenLabel: 'Today',
-    modifiedIso: '2026-07-14T14:00:00-07:00',
-    daysAgo: 0,
-    meeting: {
-      timeLabel: '2:00 – 3:00 PM',
-      state: 'upcoming',
-      attendees: ['Dana Whitfield', 'Priya Raman', 'Marcus Webb', 'Jonah Fields'],
-      overflowCount: 4,
-    },
+    id: 'standup', source: 'meet', title: 'Team standup', by: 'Tom Okafor', ago: 4 * HOUR, when: 'Today, 9:00', where: '14 min recording',
+    blocks: [
+      say('Tom Okafor', '1:10', 'The billing dry run is tomorrow morning. I need a day without meetings.'),
+      say('Jonah Fields', '4:02', 'I can close the status page template today.'),
+    ],
   },
-  {
-    id: 'meet-dry-run',
-    app: 'meet',
-    title: 'Atlas launch dry run #1',
-    snippet:
-      'First end-to-end launch rehearsal: staged rollout playbook, rollback drill, and the on-call handoff checklist.',
-    owner: 'Marcus Webb',
-    whenLabel: 'Fri, Jul 10',
-    modifiedIso: '2026-07-10T14:00:00-07:00',
-    daysAgo: 4,
-    meeting: {
-      timeLabel: 'Fri, Jul 10 · 2:00 PM',
-      state: 'past',
-      attendees: ['Marcus Webb', 'Priya Raman', 'Jonah Fields'],
-      overflowCount: 2,
-      recordingLabel: 'Recording · 48 min',
-    },
-  },
-  {
-    id: 'meet-comms-sync',
-    app: 'meet',
-    title: 'Atlas launch comms sync',
-    snippet:
-      'Embargo timing, press-kit owners, and the three-wave customer email plan — decisions captured in the launch-week comms plan doc.',
-    owner: 'Dana Whitfield',
-    whenLabel: 'Mon, Jul 6',
-    modifiedIso: '2026-07-06T10:00:00-07:00',
-    daysAgo: 8,
-    meeting: {
-      timeLabel: 'Mon, Jul 6 · 10:00 AM',
-      state: 'past',
-      attendees: ['Dana Whitfield', 'Priya Raman', 'Sofia Ortiz'],
-      overflowCount: 0,
-      recordingLabel: 'Recording · 32 min',
-    },
-  },
-  // --- Mail (6) — owner is the sender --------------------------------------
-  {
-    id: 'mail-preread-attached',
-    app: 'mail',
-    title: 'Atlas launch review — pre-read attached',
-    snippet:
-      'Attached the exec readout deck ahead of today’s 2:00 PM launch review. Please skim the go/no-go criteria before we meet.',
-    owner: 'Dana Whitfield',
-    whenLabel: 'Today, 7:41 AM',
-    modifiedIso: '2026-07-14T07:41:00-07:00',
-    daysAgo: 0,
-    detail: 'to atlas-core · 1 attachment',
-  },
-  {
-    id: 'mail-billing-migration',
-    app: 'mail',
-    title: 'Re: Atlas launch checklist — billing migration',
-    snippet:
-      'Migration dry run finished clean on staging. I’ll flip the two remaining checklist items after tomorrow’s soak test.',
-    owner: 'Marcus Webb',
-    whenLabel: 'Yesterday, 6:03 PM',
-    modifiedIso: '2026-07-13T18:03:00-07:00',
-    daysAgo: 1,
-    detail: 'to you, Priya + 3',
-  },
-  {
-    id: 'mail-beta-digest',
-    app: 'mail',
-    title: 'Atlas beta feedback digest — week 2',
-    snippet:
-      'Top ask before launch is still the CSV importer (31 mentions). Full tally lives in the Atlas beta signups sheet, cohort tab.',
-    owner: 'Jonah Fields',
-    whenLabel: 'Sun, Jul 12',
-    modifiedIso: '2026-07-12T08:30:00-07:00',
-    daysAgo: 2,
-    detail: 'to atlas-core',
-  },
-  {
-    id: 'mail-embargo-timing',
-    app: 'mail',
-    title: 'Press embargo timing for Atlas launch',
-    snippet:
-      'Locking embargo lift at 6:00 AM PT on launch day per the comms plan — flag conflicts by Friday, otherwise briefings start July 27.',
-    owner: 'Dana Whitfield',
-    whenLabel: 'Thu, Jul 9',
-    modifiedIso: '2026-07-09T15:12:00-07:00',
-    daysAgo: 5,
-    detail: 'to atlas-core, press-team',
-  },
-  {
-    id: 'mail-legal-signoff',
-    app: 'mail',
-    title: 'Legal signoff: Atlas launch terms',
-    snippet:
-      'Reviewed the updated terms of service for the Atlas launch — two comments on the data-retention clause, otherwise ready to sign.',
-    owner: 'Leo Tanaka',
-    whenLabel: 'Mon, Jul 6',
-    modifiedIso: '2026-07-06T16:45:00-07:00',
-    daysAgo: 8,
-    detail: 'to you, Dana',
-  },
-  {
-    id: 'mail-launch-swag',
-    app: 'mail',
-    title: 'Atlas launch t-shirts — sizes by Friday',
-    snippet:
-      'Ordering swag for launch week! Reply with sizes by Friday — the kestrel-over-mountains print won the design poll.',
-    owner: 'Sofia Ortiz',
-    whenLabel: 'Thu, Jul 2',
-    modifiedIso: '2026-07-02T12:20:00-07:00',
-    daysAgo: 12,
-    detail: 'to everyone@kestrel.dev',
-  },
+  {id: 'dana', source: 'people', title: 'Dana Whitfield', by: 'Dana Whitfield', ago: 0, when: 'Marketing', where: 'New York', blocks: [p('Owns pricing, press and the words on the launch page.')]},
+  {id: 'priya', source: 'people', title: 'Priya Raman', by: 'Priya Raman', ago: 0, when: 'Program lead', where: 'San Francisco', blocks: [p('Runs the Atlas launch and has the last word on dates.')]},
+  {id: 'sofia', source: 'people', title: 'Sofia Ortiz', by: 'Sofia Ortiz', ago: 0, when: 'Research', where: 'Austin', blocks: [p('Reads every beta reply. Ask about sign up and accessibility.')]},
+  {id: 'tom', source: 'people', title: 'Tom Okafor', by: 'Tom Okafor', ago: 0, when: 'Infrastructure', where: 'London', blocks: [p('Keeps payments and imports running.')]},
+  {id: 'jonah', source: 'people', title: 'Jonah Fields', by: 'Jonah Fields', ago: 0, when: 'Launch manager', where: 'San Francisco', blocks: [p('Keeps the launch checklist honest.')]},
 ];
 
-/** The hero "best match" — pulled to the top, excluded from its group rows. */
-const BEST_MATCH_ID = 'doc-launch-brief';
-
-/**
- * Typographic preview lines for the hero card's faux doc page — real brief
- * text so the hit-highlighter has something honest to mark.
- */
-const HERO_PREVIEW_LINES: readonly string[] = [
-  'Atlas Q3 Launch Brief',
-  'Launch window: Tuesday, September 8 (GA)',
-  'Workstream signoff on the launch checklist due August 21.',
-  'Go/no-go decided at the September 1 exec review; rollback playbook linked below.',
+const TABS: Array<{id: Source | 'all'; label: string}> = [
+  {id: 'all', label: 'All'},
+  {id: 'docs', label: 'Docs'},
+  {id: 'sheets', label: 'Sheets'},
+  {id: 'slides', label: 'Slides'},
+  {id: 'meet', label: 'Meetings'},
+  {id: 'mail', label: 'Mail'},
+  {id: 'people', label: 'People'},
 ];
 
-// ---------------------------------------------------------------------------
-// DATE FACET — cumulative buckets derived from daysAgo (pinned "now").
-// ---------------------------------------------------------------------------
-
-type DateBucket = 'any' | 'today' | 'week' | 'month';
-
-const DATE_BUCKETS: readonly {value: DateBucket; label: string; maxDaysAgo: number}[] = [
-  {value: 'any', label: 'Any time', maxDaysAgo: Number.POSITIVE_INFINITY},
-  {value: 'today', label: 'Today', maxDaysAgo: 0},
-  {value: 'week', label: 'Past 7 days', maxDaysAgo: 7},
-  {value: 'month', label: 'Past 30 days', maxDaysAgo: 30},
+const DATES: Array<{value: string; label: string; minutes: number}> = [
+  {value: '1d', label: 'Past day', minutes: DAY},
+  {value: '7d', label: 'Past week', minutes: 7 * DAY},
+  {value: '30d', label: 'Past month', minutes: 30 * DAY},
 ];
 
-/** Search tips rendered in the footer; query chips use the code face. */
-const SEARCH_TIPS: readonly {operator: string; hint: string}[] = [
-  {operator: 'owner:dana', hint: 'files owned by a teammate'},
-  {operator: 'type:deck', hint: 'only slide decks'},
-  {operator: 'before:2026-08-21', hint: 'modified before a date'},
-  {operator: '"launch checklist"', hint: 'exact phrase'},
-];
+const PEOPLE = ITEMS.filter(i => i.source === 'people').map(i => i.title);
+const PAST_QUERIES = ['payments', 'from:dana pricing', '“double traffic”', 'accessibility'];
 
-// ---------------------------------------------------------------------------
-// STYLES — one typed inline record; tokens only, plus the intentional
-// light-dark() literals declared in APP_TINT and the highlight mark pair.
-// ---------------------------------------------------------------------------
+// ============= SEARCH =============
 
-const styles: Record<string, CSSProperties> = {
-  // Demo stage renders templates in an auto-height container; the root div
-  // gives Layout height="fill" a real box (footgun #6).
+interface Query {
+  /** Words that must all appear, matched from the start of a word. */
+  terms: string[];
+  from: string | null;
+  newer: string | null;
+}
+
+function parse(text: string): Query {
+  let from: string | null = null;
+  let newer: string | null = null;
+  const terms: string[] = [];
+  for (const match of text.toLowerCase().matchAll(/[“"]([^”"]+)[”"]?|(\S+)/g)) {
+    const word = match[1] ?? match[2];
+    if (match[1] === undefined && word.startsWith('from:')) from = word.slice(5) || null;
+    else if (match[1] === undefined && word.startsWith('newer:')) newer = word.slice(6) || null;
+    else if (word.replace(/[“”"]/g, '')) terms.push(word.replace(/[“”"]/g, ''));
+  }
+  return {terms, from, newer};
+}
+
+/** Swap one operator in the query text, or take it out. */
+function withOperator(text: string, name: 'from' | 'newer', value: string | null): string {
+  const rest = text.replace(new RegExp(`\\s*\\b${name}:\\S*`, 'gi'), '').trim();
+  return value ? `${rest} ${name}:${value}`.trim() : rest;
+}
+
+function matcher(terms: string[]): RegExp | null {
+  if (terms.length === 0) return null;
+  const safe = terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`(?<![\\p{L}\\p{N}])(${safe.join('|')})`, 'giu');
+}
+
+function blockText(block: Block): string {
+  if (block.kind === 'row') return block.cells.join(', ');
+  if (block.kind === 'slide') return `${block.title}. ${block.text}`;
+  return block.text;
+}
+
+function hits(text: string, find: RegExp | null): number {
+  return find ? [...text.matchAll(find)].length : 0;
+}
+
+interface Found {
+  item: Item;
+  score: number;
+  count: number;
+  snippet: string;
+}
+
+function cut(text: string, find: RegExp | null): string {
+  const at = find ? text.search(find) : 0;
+  if (at < 70) return text;
+  const from = text.indexOf(' ', at - 50) + 1;
+  return `…${text.slice(from)}`;
+}
+
+function search(query: Query): Found[] {
+  const find = matcher(query.terms);
+  const window = DATES.find(d => d.value === query.newer)?.minutes;
+  const found: Found[] = [];
+  for (const item of ITEMS) {
+    if (query.from && !item.by.toLowerCase().includes(query.from)) continue;
+    if (window !== undefined && (item.source === 'people' || item.ago > window)) continue;
+    const everything = `${item.title} ${item.by} ${item.when} ${item.blocks.map(blockText).join(' ')}`;
+    const hasAll = query.terms.every(term => hits(everything, matcher([term])) > 0);
+    if (!hasAll) continue;
+    const inTitle = hits(item.title, find);
+    const inHeads = item.blocks.reduce((sum, b) => sum + (b.kind === 'h' ? hits(b.text, find) : b.kind === 'slide' ? hits(b.title, find) : 0), 0);
+    const inBody = item.blocks.reduce((sum, b) => sum + hits(blockText(b), find), 0);
+    // A deck opens on its own title, which the row already shows.
+    const body = item.source === 'slides' ? item.blocks.slice(1) : item.blocks;
+    const best = body.filter(b => blockText(b).length > 20).sort((a, b) => hits(blockText(b), find) - hits(blockText(a), find))[0];
+    const recency = 6 / (1 + item.ago / DAY);
+    found.push({
+      item,
+      // Sheets and slides show their name only in the bar above the file.
+      count: (item.source === 'sheets' || item.source === 'slides' ? 0 : inTitle) + inBody,
+      score: inTitle * 12 + inHeads * 4 + Math.min(6, inBody) + recency + (item.source === 'people' ? (inTitle > 0 ? 6 : -4) : 0),
+      snippet: cut(blockText(best), find),
+    });
+  }
+  return found.sort((a, b) => b.score - a.score);
+}
+
+const WORDS = [...new Set(ITEMS.flatMap(i => `${i.title} ${i.by} ${i.blocks.map(blockText).join(' ')}`.toLowerCase().match(/\p{L}{4,}/gu) ?? []))];
+
+function distance(a: string, b: string): number {
+  let last = Array.from({length: b.length + 1}, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j += 1) next.push(Math.min(last[j] + 1, next[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    last = next;
+  }
+  return last[b.length];
+}
+
+/** A nearby word from the corpus for a term that matches nothing. */
+function correction(query: Query): string | null {
+  const wrong = query.terms.find(t => !WORDS.some(w => w.startsWith(t)));
+  if (!wrong || wrong.length < 4) return null;
+  const near = [...WORDS].map(w => ({w, d: distance(w, wrong)})).sort((a, b) => a.d - b.d || a.w.length - b.w.length)[0];
+  if (!near || near.d > 2) return null;
+  return query.terms.map(t => (t === wrong ? near.w : t)).join(' ');
+}
+
+// ============= STYLES =============
+
+const VARS = {
+  '--find-hit': 'light-dark(#FFE48F, #6A5108)',
+  '--find-now': 'light-dark(#FFB52E, #C98A1A)',
+  '--find-hit-ink': 'light-dark(#2B2100, #FFF3CC)',
+  '--find-on': 'light-dark(#E8EEFA, #2A3447)',
+  '--find-ink': 'light-dark(#2257B8, #8DB5FF)',
+  '--desk': 'light-dark(#EFF2F6, #151618)',
+  '--paper': 'light-dark(#FFFFFF, #232528)',
+  '--sheet-head': 'light-dark(#DDF1E6, #1F3A2D)',
+  '--sheet-ink': 'light-dark(#17633F, #8FDDB4)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 639px)';
+const HOVER = '@media (hover: hover)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+
+const s = stylex.create({
   root: {
     height: '100dvh',
-    width: '100%',
-  },
-  navRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-4)',
-    minHeight: 40,
-    width: '100%',
-  },
-  brand: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexShrink: 0,
-  },
-  brandGlyph: {
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-text-on-accent, #FFFFFF)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  searchWrap: {
-    flex: 1,
-    maxWidth: 640,
-    marginInline: 'auto',
-    minWidth: 0,
-  },
-  navActions: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexShrink: 0,
-  },
-  // Filter rail (start panel): its own scroll behind the panel edge.
-  railScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-5)',
-  },
-  facetRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-  },
-  facetCount: {
-    marginInlineStart: 'auto',
-    fontVariantNumeric: 'tabular-nums',
-    textAlign: 'end',
-    flexShrink: 0,
-  },
-  // Results column: centered, capped for measure.
-  main: {
-    maxWidth: 880,
-    marginInline: 'auto',
-    paddingBlock: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-6)',
-  },
-  summaryLine: {
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  // Compact-mode content-type chips (rail is hidden <=900px).
-  chipRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  chip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    paddingBlock: 'var(--spacing-1)',
-    paddingInline: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-full)',
-    border: 'var(--border-width) solid var(--color-border)',
-    background: 'transparent',
-    color: 'var(--color-text-secondary)',
-    font: 'inherit',
-    fontSize: 'var(--font-size-sm, 0.875rem)',
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  },
-  chipOn: {
-    borderColor: 'var(--color-accent)',
-    color: 'var(--color-accent)',
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    backgroundColor: 'light-dark(#EFF6FF, #16283E)',
-  },
-  // Hit-highlight mark — intentional amber pair, AA on both schemes.
-  mark: {
-    backgroundColor: 'light-dark(#FBE9A9, #4A3A12)',
-    color: 'inherit',
-    borderRadius: 3,
-    paddingInline: 1,
-  },
-  // Best-match hero card internals.
-  heroBody: {
-    display: 'flex',
-    gap: 'var(--spacing-5)',
-    alignItems: 'stretch',
-  },
-  heroPreview: {
-    width: 200,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'light-dark(#FFFFFF, #1C1E24)',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    overflow: 'hidden',
-  },
-  heroPreviewTitle: {
-    fontSize: 11,
-    fontWeight: 700,
-    lineHeight: 1.35,
-    color: 'var(--color-text-primary, inherit)',
-  },
-  heroPreviewLine: {
-    fontSize: 10,
-    lineHeight: 1.5,
-    color: 'var(--color-text-secondary)',
-  },
-  heroPreviewRule: {
-    height: 1,
-    backgroundColor: 'var(--color-border)',
-    marginBlock: 2,
-  },
-  heroMetaRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  // Result groups: plain sections; rows are bordered list rows, not Cards.
-  groupHead: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  groupList: {
-    display: 'flex',
-    flexDirection: 'column',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
     backgroundColor: 'var(--color-background-surface)',
-    overflow: 'hidden',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.875rem',
+    lineHeight: '20px',
   },
-  resultRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-4)',
-    borderBlockStart: 'var(--border-width) solid var(--color-border)',
-  },
-  resultRowFirst: {
-    borderBlockStart: 'none',
-  },
-  appChip: {
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-control, 6px)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    marginBlockStart: 2,
-  },
-  resultTitleLine: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  titleButton: {
-    border: 'none',
-    background: 'transparent',
-    padding: 0,
-    font: 'inherit',
-    color: 'inherit',
+  secondary: {color: 'var(--color-text-secondary)'},
+  tabular: {fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
+  grow: {flexGrow: 1, minWidth: 0},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+
+  headerBox: {display: 'flex', flexDirection: 'column', width: '100%'},
+  header: {display: 'flex', alignItems: 'center', gap: {default: 16, [PHONE]: 12}, height: 60, paddingInline: {default: 20, [PHONE]: 16}},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: '1.0625rem'},
+  hideOnPhone: {display: {default: 'inline', [PHONE]: 'none'}},
+  searchBox: {position: 'relative', flexGrow: 1, maxWidth: 720, minWidth: 0},
+  searchKey: {position: 'absolute', insetInlineEnd: 38, top: 0, height: 36, display: {default: 'flex', [PHONE]: 'none'}, alignItems: 'center', pointerEvents: 'none'},
+  bar: {display: 'flex', alignItems: 'flex-end', gap: 12, paddingInline: {default: 12, [PHONE]: 8}},
+  tabs: {flexGrow: 1, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none'},
+  tabCount: {fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)', fontWeight: 400},
+  filters: {display: 'flex', gap: 6, paddingBottom: 6, flexShrink: 0},
+
+  // ---- results ----
+  results: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  list: {flexGrow: 1, minHeight: 0, overflowY: 'auto', padding: 8},
+  listAlone: {width: '100%', maxWidth: 736, marginInline: 'auto'},
+  result: {
+    display: 'grid',
+    gridTemplateColumns: '32px minmax(0, 1fr)',
+    columnGap: 12,
+    width: '100%',
+    padding: 12,
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.875rem',
+    lineHeight: '20px',
     textAlign: 'start',
     cursor: 'pointer',
-    fontWeight: 600,
+    outline: RING,
+    outlineOffset: -2,
   },
-  snippetClamp: {
-    display: '-webkit-box',
-    WebkitBoxOrient: 'vertical',
-    WebkitLineClamp: 2,
-    overflow: 'hidden',
-  },
-  metaRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    minWidth: 0,
-  },
-  // Right-hand slot: facepile (files) or meeting actions.
-  rowEnd: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexShrink: 0,
-    marginInlineStart: 'auto',
-    paddingInlineStart: 'var(--spacing-3)',
-  },
-  showMoreRow: {
-    borderBlockStart: 'var(--border-width) solid var(--color-border)',
-    padding: 'var(--spacing-2) var(--spacing-4)',
-  },
-  // Related-people rail: fixed-width tiles, deliberate overflow-x scroll
-  // (no mask fades — footgun #11).
-  peopleRail: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    overflowX: 'auto',
-    paddingBlockEnd: 'var(--spacing-2)',
-  },
-  personCard: {
-    width: 172,
-    flexShrink: 0,
-  },
-  footerRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-4)',
-    flexWrap: 'wrap',
-    width: '100%',
-  },
-  tipItem: {
-    display: 'inline-flex',
-    alignItems: 'baseline',
-    gap: 'var(--spacing-1)',
-    whiteSpace: 'nowrap',
-  },
-  tipOperator: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 'var(--font-size-xs, 0.75rem)',
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-control, 6px)',
-    paddingInline: 'var(--spacing-1)',
-    paddingBlock: 1,
-    whiteSpace: 'nowrap',
-  },
-  tabularNums: {
-    fontVariantNumeric: 'tabular-nums',
-  },
-  emptyWrap: {
-    paddingBlock: 'var(--spacing-8)',
-  },
-};
+  resultOn: {backgroundColor: {default: 'var(--find-on)', [HOVER]: {default: 'var(--find-on)', ':hover': 'var(--find-on)'}}},
+  resultHead: {display: 'flex', alignItems: 'baseline', gap: 10},
+  resultTitle: {flexGrow: 1, minWidth: 0, fontSize: '1rem', lineHeight: '22px', fontWeight: 600},
+  count: {flexShrink: 0, whiteSpace: 'nowrap', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  snippet: {display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', marginBlock: 2},
+  hit: {backgroundColor: 'var(--find-hit)', color: 'var(--find-hit-ink)', borderRadius: 3, paddingInline: 1, marginInline: -1},
+  foot: {display: {default: 'flex', '@media (max-width: 1023px)': 'none'}, alignItems: 'center', gap: 16, height: 40, paddingInline: 20, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', color: 'var(--color-text-secondary)', fontSize: '0.8125rem', flexShrink: 0},
+  footOff: {display: 'none'},
+  key: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  past: {display: 'flex', alignItems: 'center', gap: 12, width: '100%', minHeight: 44, paddingInline: 12, borderWidth: 0, borderRadius: 12, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.9375rem', textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  groupTitle: {paddingInline: 12, paddingTop: 12, paddingBottom: 4, fontWeight: 600, color: 'var(--color-text-secondary)'},
 
-// ---------------------------------------------------------------------------
-// HIT HIGHLIGHTING — the executed query's terms, marked wherever they land.
-// Regex hoisted to module level; split with a capture group keeps matches at
-// odd indices, so no per-part re-testing is needed.
-// ---------------------------------------------------------------------------
+  // ---- preview ----
+  preview: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, backgroundColor: 'var(--desk)'},
+  previewHead: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 64, paddingInline: {default: 20, [PHONE]: 12}, backgroundColor: 'var(--color-background-surface)', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', flexShrink: 0},
+  previewTitle: {marginBlock: 0, fontFamily: 'var(--font-family-heading)', fontSize: '1.0625rem', lineHeight: '22px', fontWeight: 700},
+  matches: {display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0},
+  matchCount: {paddingInline: 4, minWidth: 48, textAlign: 'end', fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', padding: {default: 32, [PHONE]: 12}, position: 'relative'},
+  page: {maxWidth: 720, marginInline: 'auto', backgroundColor: 'var(--paper)', borderRadius: 14, boxShadow: 'var(--shadow-low)', overflow: 'hidden'},
+  prose: {padding: {default: 48, [PHONE]: 20}, fontSize: '1.0625rem', lineHeight: 1.6},
+  proseTitle: {marginTop: 0, marginBottom: 16, fontFamily: 'var(--font-family-heading)', fontSize: {default: '1.875rem', [PHONE]: '1.5rem'}, lineHeight: 1.15, letterSpacing: '-0.02em', fontWeight: 700},
+  proseHead: {marginTop: 28, marginBottom: 6, fontFamily: 'var(--font-family-heading)', fontSize: '1.1875rem', lineHeight: 1.3, fontWeight: 700},
+  prosePara: {marginTop: 0, marginBottom: 14, textWrap: 'pretty'},
 
-const HIGHLIGHT_RE = /(atlas|launch(?:es|ed|ing)?)/gi;
+  table: {width: '100%', borderCollapse: 'collapse', fontSize: '0.9375rem', fontVariantNumeric: 'tabular-nums'},
+  cell: {height: 42, paddingInline: {default: 18, [PHONE]: 10}, textAlign: 'end', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', fontWeight: 400},
+  cellFirst: {textAlign: 'start'},
+  cellHead: {backgroundColor: 'var(--sheet-head)', color: 'var(--sheet-ink)', fontWeight: 700},
 
-function Highlighted({text}: {text: string}): ReactNode {
-  const parts = text.split(HIGHLIGHT_RE);
-  return (
-    <>
-      {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          // eslint-disable-next-line react/no-array-index-key
-          <mark key={index} style={styles.mark}>
-            {part}
-          </mark>
-        ) : (
-          // eslint-disable-next-line react/no-array-index-key
-          <span key={index}>{part}</span>
-        ),
-      )}
-    </>
-  );
+  slides: {maxWidth: 720, marginInline: 'auto', display: 'flex', flexDirection: 'column', gap: 16},
+  slide: {position: 'relative', aspectRatio: '16 / 7.6', borderRadius: 14, overflow: 'hidden', padding: {default: 32, [PHONE]: 18}, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 10, backgroundColor: 'var(--paper)', boxShadow: 'var(--shadow-low)'},
+  slideTitle: {fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: {default: '1.625rem', [PHONE]: '1.1875rem'}, lineHeight: 1.15, letterSpacing: '-0.015em', maxWidth: '84%'},
+  slideText: {fontSize: {default: '1.0625rem', [PHONE]: '0.875rem'}, lineHeight: 1.45, maxWidth: '80%'},
+  slideNumber: {position: 'absolute', insetInlineEnd: 16, bottom: 12, color: 'var(--color-text-secondary)', fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums'},
+  slideEdge: {position: 'absolute', insetBlock: 0, insetInlineStart: 0, width: 8},
+  ink: (color: string) => ({backgroundColor: color}),
+
+  mailHead: {display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24, fontSize: '0.9375rem', lineHeight: '21px'},
+  say: {display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', columnGap: 14, paddingBlock: 12, fontSize: '1rem', lineHeight: 1.55},
+  sayHead: {display: 'flex', gap: 8, fontSize: '0.875rem', lineHeight: '20px'},
+
+  personCard: {padding: {default: 40, [PHONE]: 24}, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, textAlign: 'center'},
+  personName: {marginTop: 12, marginBottom: 0, fontFamily: 'var(--font-family-heading)', fontSize: '1.625rem', lineHeight: 1.2, fontWeight: 700, letterSpacing: '-0.015em'},
+  personText: {marginBlock: 8, fontSize: '1rem', lineHeight: 1.5, maxWidth: 380, textWrap: 'balance'},
+  personWork: {borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', padding: 12},
+});
+
+// ============= PIECES =============
+
+function SourceIcon({item, size}: {item: Item; size: number}) {
+  if (item.source === 'people') return <Avatar name={item.title} size={size === 40 ? 40 : 32} />;
+  return <AppIcon app={item.source} size={size} />;
 }
 
-// ---------------------------------------------------------------------------
-// FACET DERIVATION — every count on the page comes out of these helpers, so
-// type counts, owner counts, date buckets, group headers, and the summary
-// total can never drift apart. Each facet's counts are computed against the
-// OTHER two facets' selections (standard faceted-search semantics), which
-// keeps each facet column summing to the total it filters.
-// ---------------------------------------------------------------------------
-
-interface FacetState {
-  /** Checked content types; all checked = no type filter. */
-  types: ReadonlySet<ResultApp>;
-  /** Checked owners; empty = no owner filter. */
-  owners: ReadonlySet<string>;
-  dateBucket: DateBucket;
-}
-
-function matchesDate(result: SearchResult, bucket: DateBucket): boolean {
-  const spec = DATE_BUCKETS.find(entry => entry.value === bucket);
-  return spec === undefined ? true : result.daysAgo <= spec.maxDaysAgo;
-}
-
-function matchesOwners(
-  result: SearchResult,
-  owners: ReadonlySet<string>,
-): boolean {
-  return owners.size === 0 || owners.has(result.owner);
-}
-
-function matchesTypes(
-  result: SearchResult,
-  types: ReadonlySet<ResultApp>,
-): boolean {
-  return types.has(result.app);
-}
-
-/** Type-facet counts: owner + date filters applied, type ignored. */
-function countByType(facets: FacetState): Map<ResultApp, number> {
-  const counts = new Map<ResultApp, number>();
-  for (const result of ALL_RESULTS) {
-    if (
-      matchesOwners(result, facets.owners) &&
-      matchesDate(result, facets.dateBucket)
-    ) {
-      counts.set(result.app, (counts.get(result.app) ?? 0) + 1);
-    }
-  }
-  return counts;
-}
-
-/** Owner-facet counts: type + date filters applied, owner ignored. */
-function countByOwner(facets: FacetState): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const result of ALL_RESULTS) {
-    if (
-      matchesTypes(result, facets.types) &&
-      matchesDate(result, facets.dateBucket)
-    ) {
-      counts.set(result.owner, (counts.get(result.owner) ?? 0) + 1);
-    }
-  }
-  return counts;
-}
-
-/** Date-facet counts: type + owner filters applied, cumulative buckets. */
-function countByDate(facets: FacetState): Map<DateBucket, number> {
-  const counts = new Map<DateBucket, number>();
-  for (const bucket of DATE_BUCKETS) {
-    let total = 0;
-    for (const result of ALL_RESULTS) {
-      if (
-        matchesTypes(result, facets.types) &&
-        matchesOwners(result, facets.owners) &&
-        result.daysAgo <= bucket.maxDaysAgo
-      ) {
-        total += 1;
-      }
-    }
-    counts.set(bucket.value, total);
-  }
-  return counts;
-}
-
-/** All three facets applied — the rows actually shown. */
-function filterResults(facets: FacetState): SearchResult[] {
-  return ALL_RESULTS.filter(
-    result =>
-      matchesTypes(result, facets.types) &&
-      matchesOwners(result, facets.owners) &&
-      matchesDate(result, facets.dateBucket),
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RESULT ROW — app glyph chip, hit-highlighted title + snippet, owner +
-// modified metadata, and either a shared facepile (files / mail) or the
-// meeting action cluster (Join / In call / View recap).
-// ---------------------------------------------------------------------------
-
-function MeetingActions({
-  result,
-  isJoined,
-  onJoin,
-}: {
-  result: SearchResult;
-  isJoined: boolean;
-  onJoin: (id: string) => void;
-}): ReactNode {
-  const meeting = result.meeting;
-  if (meeting === undefined) {
-    return null;
-  }
-  if (meeting.state === 'past') {
-    return (
-      <VStack gap={1} hAlign="end">
-        <Button label="View recap" size="sm" variant="secondary" />
-        {meeting.recordingLabel !== undefined ? (
-          <Text type="supporting" color="secondary">
-            <span style={styles.tabularNums}>{meeting.recordingLabel}</span>
-          </Text>
-        ) : null}
-      </VStack>
+function Marked({text, find}: {text: string; find: RegExp | null}): ReactNode {
+  if (!find) return text;
+  const parts: ReactNode[] = [];
+  let from = 0;
+  for (const match of text.matchAll(find)) {
+    parts.push(text.slice(from, match.index));
+    parts.push(
+      <mark key={match.index} {...stylex.props(s.hit)}>
+        {match[0]}
+      </mark>,
     );
+    from = match.index + match[0].length;
   }
-  if (meeting.state === 'live') {
+  parts.push(text.slice(from));
+  return parts;
+}
+
+interface PreviewBodyProps {
+  item: Item;
+  find: RegExp | null;
+  onOpen: (id: string) => void;
+}
+
+function PreviewBody({item, find, onOpen}: PreviewBodyProps) {
+  if (item.source === 'sheets') {
+    const [head, ...rows] = item.blocks.filter(b => b.kind === 'row');
     return (
-      <HStack gap={2} vAlign="center">
-        <Badge label="Live" variant="success" />
-        <Button
-          label={isJoined ? 'In call' : 'Join'}
-          size="sm"
-          variant={isJoined ? 'secondary' : 'primary'}
-          icon={<Icon icon={PlayIcon} size="sm" />}
-          onClick={() => onJoin(result.id)}
-        />
-      </HStack>
-    );
-  }
-  return <Button label="Join" size="sm" variant="secondary" />;
-}
-
-function ResultRow({
-  result,
-  isFirst,
-  showFacepile,
-  isJoined,
-  onJoin,
-}: {
-  result: SearchResult;
-  isFirst: boolean;
-  /** Facepiles hide below 640px so metadata never clips. */
-  showFacepile: boolean;
-  isJoined: boolean;
-  onJoin: (id: string) => void;
-}): ReactNode {
-  const tint = APP_TINT[result.app];
-  const meeting = result.meeting;
-  const facepileNames =
-    meeting !== undefined ? meeting.attendees : result.sharedWith ?? [];
-  return (
-    <div
-      style={
-        isFirst ? {...styles.resultRow, ...styles.resultRowFirst} : styles.resultRow
-      }>
-      <span style={{...styles.appChip, backgroundColor: tint.wash}}>
-        <span style={{color: tint.fg, display: 'flex'}}>
-          <Icon icon={APP_ICON[result.app]} size="sm" color="inherit" />
-        </span>
-      </span>
-      <StackItem size="fill">
-        <VStack gap={1}>
-          <div style={styles.resultTitleLine}>
-            <button
-              type="button"
-              style={styles.titleButton}
-              aria-label={`Open ${result.title}`}>
-              <Text as="span">
-                <span style={{fontWeight: 600}}>
-                  <Highlighted text={result.title} />
-                </span>
-              </Text>
-            </button>
-            {meeting !== undefined ? (
-              <Text type="supporting" color="secondary">
-                <span style={styles.tabularNums}>{meeting.timeLabel}</span>
-              </Text>
-            ) : null}
-          </div>
-          <Text type="supporting" color="secondary">
-            <span style={styles.snippetClamp}>
-              <Highlighted text={result.snippet} />
-            </span>
-          </Text>
-          <div style={styles.metaRow}>
-            <Avatar name={result.owner} size="sm" />
-            <Text type="supporting" color="secondary">
-              {result.owner === CURRENT_USER ? 'You' : result.owner}
-              {' · '}
-              <span style={styles.tabularNums}>{result.whenLabel}</span>
-              {result.detail !== undefined ? ` · ${result.detail}` : ''}
-            </Text>
-          </div>
-        </VStack>
-      </StackItem>
-      <div style={styles.rowEnd}>
-        {meeting !== undefined ? (
-          <>
-            {showFacepile ? (
-              <Tooltip content={facepileNames.join(', ')}>
-                <AvatarGroup
-                  size="sm"
-                  aria-label={`${result.title} attendees`}>
-                  {facepileNames.map(name => (
-                    <Avatar key={name} name={name} size="sm" />
-                  ))}
-                </AvatarGroup>
-              </Tooltip>
-            ) : null}
-            {showFacepile && meeting.overflowCount > 0 ? (
-              <Text type="supporting" color="secondary">
-                +{meeting.overflowCount}
-              </Text>
-            ) : null}
-            <MeetingActions result={result} isJoined={isJoined} onJoin={onJoin} />
-          </>
-        ) : showFacepile && facepileNames.length > 0 ? (
-          <Tooltip content={`Shared with ${facepileNames.join(', ')}`}>
-            <AvatarGroup
-              size="sm"
-              aria-label={`${result.title} shared with ${facepileNames.length} people`}>
-              {facepileNames.map(name => (
-                <Avatar key={name} name={name} size="sm" />
+      <div {...stylex.props(s.page)}>
+        <table {...stylex.props(s.table)}>
+          <thead>
+            <tr>
+              {head.cells.map((cell, i) => (
+                <th key={cell} scope="col" {...stylex.props(s.cell, i === 0 && s.cellFirst, s.cellHead)}>
+                  <Marked text={cell} find={find} />
+                </th>
               ))}
-            </AvatarGroup>
-          </Tooltip>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// BEST MATCH HERO — the one Card on the page: faux doc-page preview lines
-// (typographic, non-editable) beside the hit-highlighted excerpt + actions.
-// ---------------------------------------------------------------------------
-
-function BestMatchHero({
-  result,
-  showPreview,
-}: {
-  result: SearchResult;
-  showPreview: boolean;
-}): ReactNode {
-  const tint = APP_TINT[result.app];
-  return (
-    <Card padding={5}>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center">
-          <Badge label="Best match" variant="info" />
-          <Text type="supporting" color="secondary">
-            Top result in {APP_NAME[result.app]}
-          </Text>
-        </HStack>
-        <div style={styles.heroBody}>
-          {showPreview ? (
-            <div style={styles.heroPreview} aria-hidden>
-              {HERO_PREVIEW_LINES.map((line, index) => (
-                <div key={line}>
-                  <div
-                    style={
-                      index === 0 ? styles.heroPreviewTitle : styles.heroPreviewLine
-                    }>
-                    <Highlighted text={line} />
-                  </div>
-                  {index === 0 ? <div style={styles.heroPreviewRule} /> : null}
-                </div>
-              ))}
-            </div>
-          ) : null}
-          <StackItem size="fill">
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <span style={{...styles.appChip, backgroundColor: tint.wash}}>
-                  <span style={{color: tint.fg, display: 'flex'}}>
-                    <Icon icon={APP_ICON[result.app]} size="sm" color="inherit" />
-                  </span>
-                </span>
-                <Heading level={2}>
-                  <Highlighted text={result.title} />
-                </Heading>
-              </HStack>
-              <Text color="secondary">
-                <Highlighted text={result.snippet} />
-              </Text>
-              <div style={styles.heroMetaRow}>
-                <Avatar name={result.owner} size="sm" />
-                <Text type="supporting" color="secondary">
-                  {result.owner}
-                  {' · '}
-                  <span style={styles.tabularNums}>{result.whenLabel}</span>
-                  {result.detail !== undefined ? ` · ${result.detail}` : ''}
-                </Text>
-                {result.sharedWith !== undefined ? (
-                  <AvatarGroup
-                    size="sm"
-                    aria-label={`${result.title} shared with ${result.sharedWith.length} people`}>
-                    {result.sharedWith.map(name => (
-                      <Avatar key={name} name={name} size="sm" />
-                    ))}
-                  </AvatarGroup>
-                ) : null}
-              </div>
-              <HStack gap={2} vAlign="center">
-                <Button label="Open" size="sm" variant="primary" />
-                <Button
-                  label="Share"
-                  size="sm"
-                  variant="secondary"
-                  icon={<Icon icon={Share2Icon} size="sm" />}
-                />
-              </HStack>
-            </VStack>
-          </StackItem>
-        </div>
-      </VStack>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RESULT GROUP — per-app section: heading with the facet count, up to three
-// collapsed rows, and a "Show N more" expander that keeps the header count
-// equal to the type-facet number at all times.
-// ---------------------------------------------------------------------------
-
-const GROUP_COLLAPSED_ROWS = 3;
-
-function ResultGroup({
-  app,
-  rows,
-  facetCount,
-  heroExcluded,
-  isExpanded,
-  onToggleExpand,
-  showFacepile,
-  joinedMeetingId,
-  onJoin,
-}: {
-  app: ResultApp;
-  /** Rows to render (hero already excluded for Docs). */
-  rows: readonly SearchResult[];
-  /** The type-facet count for this app under the current owner/date filters. */
-  facetCount: number;
-  /** True when the best-match hero (a Docs row) sits above this group. */
-  heroExcluded: boolean;
-  isExpanded: boolean;
-  onToggleExpand: (app: ResultApp) => void;
-  showFacepile: boolean;
-  joinedMeetingId: string | null;
-  onJoin: (id: string) => void;
-}): ReactNode {
-  if (facetCount === 0) {
-    return null;
-  }
-  const visibleRows = isExpanded ? rows : rows.slice(0, GROUP_COLLAPSED_ROWS);
-  const hiddenCount = rows.length - visibleRows.length;
-  const tint = APP_TINT[app];
-  return (
-    <section aria-label={`${APP_NAME[app]} results`}>
-      <VStack gap={3}>
-        <div style={styles.groupHead}>
-          <span style={{color: tint.fg, display: 'flex'}}>
-            <Icon icon={APP_ICON[app]} size="sm" color="inherit" />
-          </span>
-          <Heading level={3} accessibilityLevel={2}>
-            {APP_NAME[app]}
-          </Heading>
-          <Badge label={`${facetCount}`} variant="neutral" />
-          {heroExcluded ? (
-            <Text type="supporting" color="secondary">
-              best match shown above
-            </Text>
-          ) : null}
-        </div>
-        {rows.length > 0 ? (
-          <div style={styles.groupList}>
-            {visibleRows.map((result, index) => (
-              <ResultRow
-                key={result.id}
-                result={result}
-                isFirst={index === 0}
-                showFacepile={showFacepile}
-                isJoined={joinedMeetingId === result.id}
-                onJoin={onJoin}
-              />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(line => (
+              <tr key={line.cells[0]}>
+                {line.cells.map((cell, i) => (
+                  <td key={i} {...stylex.props(s.cell, i === 0 && s.cellFirst)}>
+                    <Marked text={cell} find={find} />
+                  </td>
+                ))}
+              </tr>
             ))}
-            {hiddenCount > 0 || isExpanded ? (
-              <div style={styles.showMoreRow}>
-                <Button
-                  label={
-                    isExpanded
-                      ? 'Show fewer'
-                      : `Show ${hiddenCount} more in ${APP_NAME[app]}`
-                  }
-                  size="sm"
-                  variant="ghost"
-                  icon={
-                    <Icon
-                      icon={isExpanded ? ChevronUpIcon : ChevronDownIcon}
-                      size="sm"
-                    />
-                  }
-                  onClick={() => onToggleExpand(app)}
-                />
-              </div>
-            ) : null}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  if (item.source === 'slides') {
+    return (
+      <div {...stylex.props(s.slides)}>
+        {item.blocks.map((block, i) =>
+          block.kind === 'slide' ? (
+            <div key={block.title} {...stylex.props(s.slide)}>
+              <span {...stylex.props(s.slideEdge, s.ink(APP_TILE.slides))} />
+              <span {...stylex.props(s.slideTitle)}>
+                <Marked text={block.title} find={find} />
+              </span>
+              <span {...stylex.props(s.slideText)}>
+                <Marked text={block.text} find={find} />
+              </span>
+              <span {...stylex.props(s.slideNumber)}>{i + 1}</span>
+            </div>
+          ) : null,
+        )}
+      </div>
+    );
+  }
+  if (item.source === 'people') {
+    const work = ITEMS.filter(i => i.by === item.title && i.source !== 'people').sort((a, b) => a.ago - b.ago).slice(0, 5);
+    return (
+      <div {...stylex.props(s.page)} style={{maxWidth: 520}}>
+        <div {...stylex.props(s.personCard)}>
+          <Avatar name={item.title} size={96} />
+          <h2 {...stylex.props(s.personName)}>
+            <Marked text={item.title} find={find} />
+          </h2>
+          <span {...stylex.props(s.secondary)}>
+            {item.when}, {item.where}
+          </span>
+          <p {...stylex.props(s.personText)}>
+            <Marked text={blockText(item.blocks[0])} find={find} />
+          </p>
+        </div>
+        <div {...stylex.props(s.personWork)}>
+          {work.map(i => (
+            <button key={i.id} type="button" onClick={() => onOpen(i.id)} {...stylex.props(s.past)}>
+              <SourceIcon item={i} size={24} />
+              <span {...stylex.props(s.grow, s.clip)}>{i.title}</span>
+              <span {...stylex.props(s.secondary)}>{i.when}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <article {...stylex.props(s.page, s.prose)}>
+      <h2 {...stylex.props(s.proseTitle)}>
+        <Marked text={item.title} find={find} />
+      </h2>
+      {item.source === 'mail' && (
+        <div {...stylex.props(s.mailHead)}>
+          <Avatar name={item.by} size={36} />
+          <div {...stylex.props(s.grow)}>
+            <span {...stylex.props(s.strong)}>{item.by}</span>
+            <br />
+            <span {...stylex.props(s.secondary)}>to you</span>
           </div>
-        ) : null}
-      </VStack>
+          <span {...stylex.props(s.secondary, s.tabular)}>{item.when}</span>
+        </div>
+      )}
+      {item.blocks.map((block, i) => {
+        if (block.kind === 'h') {
+          return (
+            <h3 key={i} {...stylex.props(s.proseHead)}>
+              <Marked text={block.text} find={find} />
+            </h3>
+          );
+        }
+        if (block.kind === 'say') {
+          return (
+            <div key={i} {...stylex.props(s.say)}>
+              <Avatar name={block.who} size={32} />
+              <div>
+                <div {...stylex.props(s.sayHead)}>
+                  <span {...stylex.props(s.strong)}>{block.who}</span>
+                  <span {...stylex.props(s.secondary, s.tabular)}>{block.at}</span>
+                </div>
+                <Marked text={block.text} find={find} />
+              </div>
+            </div>
+          );
+        }
+        return (
+          <p key={i} {...stylex.props(s.prosePara)}>
+            <Marked text={blockText(block)} find={find} />
+          </p>
+        );
+      })}
+    </article>
+  );
+}
+
+interface PreviewProps {
+  item: Item;
+  find: RegExp | null;
+  isFull: boolean;
+  onFull: (isFull: boolean) => void;
+  onOpen: (id: string) => void;
+}
+
+function Preview({item, find, isFull, onFull, onOpen}: PreviewProps) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [isCopied, setIsCopied] = useState(false);
+  const key = `${item.id} ${find?.source ?? ''}`;
+
+  // Each new file or query starts from its first match.
+  useEffect(() => {
+    setAt(0);
+    setIsCopied(false);
+    setTotal(scroller.current?.querySelectorAll('mark').length ?? 0);
+    scroller.current?.scrollTo({top: 0});
+  }, [key]);
+
+  // Only the current match is painted stronger; the rest stay as rendered.
+  useEffect(() => {
+    const box = scroller.current;
+    const marks = box?.querySelectorAll<HTMLElement>('mark') ?? [];
+    marks.forEach((mark, i) => {
+      mark.style.backgroundColor = i === at ? 'var(--find-now)' : '';
+    });
+    const now = marks[at];
+    if (!box || !now || at === 0) return;
+    const gap = now.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (gap < 40 || gap > box.clientHeight - 80) box.scrollBy({top: gap - box.clientHeight / 3, behavior: 'smooth'});
+  }, [at, key]);
+
+  const step = (by: number) => total > 0 && setAt(i => (i + by + total) % total);
+  const copy = () => {
+    void navigator.clipboard?.writeText(`https://commons.co/${item.source}/${item.id}`).catch(() => undefined);
+    setIsCopied(true);
+  };
+
+  return (
+    <section aria-label="Preview" {...stylex.props(s.preview)}>
+      <div {...stylex.props(s.previewHead)}>
+        {isFull && <IconButton label="Back to results" variant="ghost" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={() => onFull(false)} />}
+        <div {...stylex.props(s.grow)}>
+          <h1 {...stylex.props(s.previewTitle, s.clip)}>{item.title}</h1>
+          <div {...stylex.props(s.secondary, s.clip)}>
+            {item.source === 'people' ? `${item.when}, ${item.where}` : `${item.by}, ${item.when}, ${item.where}`}
+          </div>
+        </div>
+        {total > 0 && (
+          <div {...stylex.props(s.matches)}>
+            <span aria-live="polite" {...stylex.props(s.matchCount)}>
+              {Math.min(at + 1, total)} of {total}
+            </span>
+            <IconButton label="Previous match" variant="ghost" size="sm" isDisabled={total < 2} icon={<Icon icon={ChevronUpIcon} size="sm" />} onClick={() => step(-1)} />
+            <IconButton label="Next match" variant="ghost" size="sm" isDisabled={total < 2} icon={<Icon icon={ChevronDownIcon} size="sm" />} onClick={() => step(1)} />
+          </div>
+        )}
+        <span {...stylex.props(s.hideOnPhone)}>
+          <IconButton label={isCopied ? 'Link copied' : 'Copy link'} tooltip={isCopied ? 'Copied' : 'Copy link'} variant="ghost" icon={<Icon icon={isCopied ? CheckIcon : LinkIcon} size="sm" />} onClick={copy} />
+        </span>
+        {!isFull && <Button label="Open" variant="primary" icon={<Icon icon={Maximize2Icon} size="sm" color="inherit" />} onClick={() => onFull(true)} />}
+      </div>
+      <div ref={scroller} tabIndex={0} role="region" aria-label={item.title} {...stylex.props(s.scroll)}>
+        <PreviewBody item={item} find={find} onOpen={onOpen} />
+      </div>
     </section>
   );
 }
 
-// ---------------------------------------------------------------------------
-// RELATED PEOPLE — avatar tiles with role + matching-result count; counts
-// are the unfiltered owner tallies, so they always sum to 26.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-function PersonCard({
-  name,
-  role,
-  resultCount,
-}: {
-  name: string;
-  role: string;
-  resultCount: number;
-}): ReactNode {
-  return (
-    <div style={styles.personCard}>
-      <ClickableCard
-        label={`See ${name}'s ${resultCount} results for ${EXECUTED_QUERY}`}
-        onClick={() => {}}
-        padding={4}>
-        <VStack gap={2} hAlign="center">
-          <Avatar name={name} size={64} />
-          <VStack gap={0} hAlign="center">
-            <Text weight="bold">{name === CURRENT_USER ? 'You' : name}</Text>
-            <Text type="supporting" color="secondary" justify="center">
-              {role}
-            </Text>
-          </VStack>
-          <Badge label={`${resultCount} results`} variant="neutral" />
-        </VStack>
-      </ClickableCard>
+export default function OfficeUniversalSearch() {
+  const isSplit = useMediaQuery('(min-width: 1024px)');
+  const isPhone = useMediaQuery('(max-width: 639px)');
+  const [text, setText] = useState('pricing');
+  const [tab, setTab] = useState<Source | 'all'>('all');
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [isFull, setIsFull] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  const query = useMemo(() => parse(text), [text]);
+  const isBlank = query.terms.length === 0 && !query.from && !query.newer;
+  const find = useMemo(() => matcher(query.terms), [query]);
+  const found = useMemo(() => (isBlank ? [] : search(query)), [query, isBlank]);
+  const shown = tab === 'all' ? found : found.filter(f => f.item.source === tab);
+  const recent = useMemo(() => ITEMS.filter(i => i.source !== 'people').sort((a, b) => a.ago - b.ago).slice(0, 5), []);
+
+  // Something opened from a person card may not be in the results.
+  const picked = shown.find(f => f.item.id === pickedId)?.item ?? (isFull ? ITEMS.find(i => i.id === pickedId) : undefined) ?? shown[0]?.item ?? null;
+
+  const write = useCallback((value: string) => {
+    setText(value);
+    setPickedId(null);
+    setIsFull(false);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const isTyping = (event.target as HTMLElement).closest('input, textarea');
+      if (((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') || (event.key === '/' && !isTyping)) {
+        event.preventDefault();
+        setIsFull(false);
+        input.current?.focus();
+        input.current?.select();
+      } else if (event.key === 'Escape') {
+        setIsFull(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const move = (by: number) => {
+    if (shown.length === 0) return;
+    const at = shown.findIndex(f => f.item.id === picked?.id);
+    const next = shown[(at + by + shown.length) % shown.length].item.id;
+    setPickedId(next);
+    list.current?.querySelector(`[data-id="${next}"]`)?.scrollIntoView({block: 'nearest'});
+  };
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      move(event.key === 'ArrowDown' ? 1 : -1);
+    } else if (event.key === 'Enter' && picked) {
+      event.preventDefault();
+      setPickedId(picked.id);
+      setIsFull(true);
+    }
+  };
+
+  const openItem = (id: string) => {
+    setPickedId(id);
+    setIsFull(true);
+  };
+
+  const person = query.from ? PEOPLE.find(name => name.toLowerCase().includes(query.from ?? '')) : undefined;
+  const date = DATES.find(d => d.value === query.newer);
+  const fix = shown.length === 0 ? correction(query) : null;
+  const tick = (isOn: boolean) => (isOn ? <Icon icon={CheckIcon} size="sm" /> : undefined);
+
+  const emptyActions = (
+    <>
+      {fix && <Button label={`Search for “${fix}”`} variant="primary" onClick={() => write(fix)} />}
+      {!fix && tab !== 'all' && found.length > 0 && <Button label={`Show all ${found.length}`} variant="secondary" onClick={() => setTab('all')} />}
+      {!fix && query.from && <Button label="Search everyone" variant="secondary" onClick={() => write(withOperator(text, 'from', null))} />}
+      {!fix && query.newer && <Button label="Search all dates" variant="secondary" onClick={() => write(withOperator(text, 'newer', null))} />}
+      {!fix && !query.from && !query.newer && tab === 'all' && <Button label="Clear" variant="secondary" onClick={() => write('')} />}
+    </>
+  );
+
+  const results = (
+    <div {...stylex.props(s.results)}>
+      <div ref={list} role={isBlank ? undefined : 'listbox'} aria-label={isBlank ? undefined : 'Results'} {...stylex.props(s.list, !picked && s.listAlone)}>
+        {isBlank && (
+          <>
+            <div {...stylex.props(s.groupTitle)}>Searches you made</div>
+            {PAST_QUERIES.map(past => (
+              <button key={past} type="button" onClick={() => write(past)} {...stylex.props(s.past)}>
+                <Icon icon={ClockIcon} size="sm" color="secondary" />
+                {past}
+              </button>
+            ))}
+            <div {...stylex.props(s.groupTitle)}>Changed lately</div>
+            {recent.map(item => (
+              <button key={item.id} type="button" onClick={() => openItem(item.id)} {...stylex.props(s.past)}>
+                <SourceIcon item={item} size={24} />
+                <span {...stylex.props(s.grow, s.clip)}>{item.title}</span>
+                <span {...stylex.props(s.secondary)}>{item.when}</span>
+              </button>
+            ))}
+          </>
+        )}
+        {!isBlank && shown.length === 0 && (
+          <EmptyState title="No matches" description={fix ? 'No file uses that word. This one is close.' : 'Nothing has all of those words. Try fewer, or loosen a filter.'} actions={emptyActions} />
+        )}
+        {shown.map(({item, snippet, count}) => {
+          const isOn = isSplit && picked?.id === item.id;
+          return (
+            <button key={item.id} type="button" role="option" data-id={item.id} aria-selected={isOn} onClick={() => { setPickedId(item.id); if (!isSplit) setIsFull(true); }} onDoubleClick={() => openItem(item.id)} {...stylex.props(s.result, isOn && s.resultOn)}>
+              <SourceIcon item={item} size={32} />
+              <span {...stylex.props(s.grow)}>
+                <span {...stylex.props(s.resultHead)}>
+                  <span {...stylex.props(s.resultTitle, s.clip)}>
+                    <Marked text={item.title} find={find} />
+                  </span>
+                  {count > 1 && <span {...stylex.props(s.count)}>{count} matches</span>}
+                </span>
+                <span {...stylex.props(s.snippet)}>
+                  <Marked text={snippet} find={find} />
+                </span>
+                <span {...stylex.props(s.secondary)}>
+                  {item.source === 'people' ? `${item.when}, ${item.where}` : <Marked text={`${item.by}, ${item.when}`} find={find} />}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div {...stylex.props(s.foot, !picked && s.footOff)}>
+        <span {...stylex.props(s.key)}>
+          <Kbd keys="up" />
+          <Kbd keys="down" /> move
+        </span>
+        <span {...stylex.props(s.key)}>
+          <Kbd keys="enter" /> open
+        </span>
+        <span {...stylex.props(s.grow)} />
+        <span {...stylex.props(s.key)}>“exact words” in quotes</span>
+      </div>
     </div>
   );
-}
 
-// ---------------------------------------------------------------------------
-// FILTER RAIL — content-type checkboxes, owner facet, date facet. Counts are
-// passed in pre-derived so the rail is a pure view of the facet math.
-// ---------------------------------------------------------------------------
-
-function FilterRail({
-  facets,
-  typeCounts,
-  ownerCounts,
-  dateCounts,
-  hasActiveFilters,
-  onToggleType,
-  onToggleOwner,
-  onDateChange,
-  onReset,
-}: {
-  facets: FacetState;
-  typeCounts: ReadonlyMap<ResultApp, number>;
-  ownerCounts: ReadonlyMap<string, number>;
-  dateCounts: ReadonlyMap<DateBucket, number>;
-  hasActiveFilters: boolean;
-  onToggleType: (app: ResultApp) => void;
-  onToggleOwner: (owner: string) => void;
-  onDateChange: (bucket: DateBucket) => void;
-  onReset: () => void;
-}): ReactNode {
-  return (
-    <div style={styles.railScroll}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={FilterIcon} size="sm" color="secondary" />
-        <StackItem size="fill">
-          <Heading level={2}>Filters</Heading>
-        </StackItem>
-        {hasActiveFilters ? (
-          <Button
-            label="Reset"
-            size="sm"
-            variant="ghost"
-            icon={<Icon icon={RotateCcwIcon} size="sm" />}
-            onClick={onReset}
-          />
-        ) : null}
-      </HStack>
-
-      <VStack gap={2}>
-        <Text type="supporting" color="secondary" weight="semibold">
-          Content type
-        </Text>
-        {APP_ORDER.map(app => (
-          <div key={app} style={styles.facetRow}>
-            <StackItem size="fill">
-              <CheckboxInput
-                label={APP_NAME[app]}
-                size="sm"
-                value={facets.types.has(app)}
-                onChange={() => onToggleType(app)}
-              />
-            </StackItem>
-            <span style={styles.facetCount}>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {typeCounts.get(app) ?? 0}
-              </Text>
-            </span>
-          </div>
-        ))}
-      </VStack>
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Text type="supporting" color="secondary" weight="semibold">
-          Owner
-        </Text>
-        {PEOPLE_ORDER.map(owner => (
-          <div key={owner} style={styles.facetRow}>
-            <StackItem size="fill">
-              <CheckboxInput
-                label={owner === CURRENT_USER ? `${owner} (you)` : owner}
-                size="sm"
-                value={facets.owners.has(owner)}
-                onChange={() => onToggleOwner(owner)}
-              />
-            </StackItem>
-            <span style={styles.facetCount}>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {ownerCounts.get(owner) ?? 0}
-              </Text>
-            </span>
-          </div>
-        ))}
-      </VStack>
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Text type="supporting" color="secondary" weight="semibold">
-          Last modified
-        </Text>
-        <RadioList
-          label="Last modified"
-          isLabelHidden
-          value={facets.dateBucket}
-          onChange={value => onDateChange(value as DateBucket)}>
-          {DATE_BUCKETS.map(bucket => (
-            <RadioListItem
-              key={bucket.value}
-              label={`${bucket.label} (${dateCounts.get(bucket.value) ?? 0})`}
-              value={bucket.value}
-            />
-          ))}
-        </RadioList>
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-const ALL_TYPES: ReadonlySet<ResultApp> = new Set(APP_ORDER);
-
-/** Unfiltered per-owner tallies for the related-people rail (sum = 26). */
-const OWNER_TOTALS: ReadonlyMap<string, number> = ALL_RESULTS.reduce(
-  (map, result) => map.set(result.owner, (map.get(result.owner) ?? 0) + 1),
-  new Map<string, number>(),
-);
-
-export default function OfficeUniversalSearchTemplate() {
-  // The editable draft in the search box; results stay pinned to the
-  // EXECUTED query (real search pages update on submit, not keystroke).
-  const [queryDraft, setQueryDraft] = useState(EXECUTED_QUERY);
-
-  const [checkedTypes, setCheckedTypes] = useState<ReadonlySet<ResultApp>>(ALL_TYPES);
-  const [checkedOwners, setCheckedOwners] = useState<ReadonlySet<string>>(
-    new Set(),
-  );
-  const [dateBucket, setDateBucket] = useState<DateBucket>('any');
-  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<ResultApp>>(
-    new Set(),
-  );
-  const [joinedMeetingId, setJoinedMeetingId] = useState<string | null>(null);
-
-  // Responsive contract: <=900px hides the filter rail (type facet becomes
-  // a chip row above the results); <=640px hides facepiles and hero art.
-  const isNarrow = useMediaQuery('(max-width: 900px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-
-  const facets: FacetState = useMemo(
-    () => ({types: checkedTypes, owners: checkedOwners, dateBucket}),
-    [checkedTypes, checkedOwners, dateBucket],
-  );
-
-  const typeCounts = useMemo(() => countByType(facets), [facets]);
-  const ownerCounts = useMemo(() => countByOwner(facets), [facets]);
-  const dateCounts = useMemo(() => countByDate(facets), [facets]);
-  const filtered = useMemo(() => filterResults(facets), [facets]);
-
-  const hasActiveFilters =
-    checkedTypes.size !== APP_ORDER.length ||
-    checkedOwners.size > 0 ||
-    dateBucket !== 'any';
-
-  const heroResult =
-    filtered.find(result => result.id === BEST_MATCH_ID) ?? null;
-
-  const toggleType = (app: ResultApp) => {
-    setCheckedTypes(previous => {
-      const next = new Set(previous);
-      if (next.has(app)) {
-        next.delete(app);
-      } else {
-        next.add(app);
-      }
-      return next;
-    });
-  };
-
-  const toggleOwner = (owner: string) => {
-    setCheckedOwners(previous => {
-      const next = new Set(previous);
-      if (next.has(owner)) {
-        next.delete(owner);
-      } else {
-        next.add(owner);
-      }
-      return next;
-    });
-  };
-
-  const toggleGroup = (app: ResultApp) => {
-    setExpandedGroups(previous => {
-      const next = new Set(previous);
-      if (next.has(app)) {
-        next.delete(app);
-      } else {
-        next.add(app);
-      }
-      return next;
-    });
-  };
-
-  const resetFilters = () => {
-    setCheckedTypes(ALL_TYPES);
-    setCheckedOwners(new Set());
-    setDateBucket('any');
-  };
-
-  const filterRail = (
-    <FilterRail
-      facets={facets}
-      typeCounts={typeCounts}
-      ownerCounts={ownerCounts}
-      dateCounts={dateCounts}
-      hasActiveFilters={hasActiveFilters}
-      onToggleType={toggleType}
-      onToggleOwner={toggleOwner}
-      onDateChange={setDateBucket}
-      onReset={resetFilters}
-    />
-  );
+  const preview = picked && <Preview item={picked} find={find} isFull={isFull} onFull={setIsFull} onOpen={openItem} />;
 
   return (
-    <div style={styles.root}>
+    <div style={VARS} {...stylex.props(s.root)}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider>
-            <div style={styles.navRow}>
-              <div style={styles.brand}>
-                <span style={styles.brandGlyph}>
-                  <Icon icon={LayoutGridIcon} size="sm" color="inherit" />
-                </span>
-                {!isNarrow ? <Text weight="bold">Kestrel Office</Text> : null}
-              </div>
-              <div style={styles.searchWrap}>
-                <TextInput
-                  label="Search Kestrel Office"
-                  isLabelHidden
-                  width="100%"
-                  placeholder="Search Docs, Sheets, Slides, Meet, Mail, and people"
-                  startIcon={<Icon icon={SearchIcon} size="sm" />}
-                  value={queryDraft}
-                  onChange={setQueryDraft}
-                  hasClear
-                />
-              </div>
-              <div style={styles.navActions}>
-                {!isNarrow ? (
-                  <HStack gap={1} vAlign="center">
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.headerBox)}>
+              <div {...stylex.props(s.header)}>
+                <div {...stylex.props(s.brand)}>
+                  <CommonsMark />
+                  <span {...stylex.props(s.hideOnPhone)}>Commons</span>
+                </div>
+                <div {...stylex.props(s.searchBox)}>
+                  <TextInput ref={input} label="Search everything" isLabelHidden placeholder="Search everything" startIcon={SearchIcon} size="lg" width="100%" hasClear hasAutoFocus={isSplit} autoComplete="off" value={text} onChange={write} onKeyDown={onKeyDown} />
+                  <span {...stylex.props(s.searchKey)}>
                     <Kbd keys="mod+k" />
-                  </HStack>
-                ) : null}
-                <Tooltip content={`Signed in as ${CURRENT_USER}`}>
-                  <Avatar name={CURRENT_USER} size="md" />
-                </Tooltip>
+                  </span>
+                </div>
+                <span {...stylex.props(s.grow, s.hideOnPhone)} />
+                <Avatar name="Marcus Webb" size={32} tooltip="Marcus Webb, marcus@kestrel.co" />
+              </div>
+              <div {...stylex.props(s.bar)}>
+                <div {...stylex.props(s.tabs)}>
+                  <TabList value={tab} onChange={value => { setTab(value as Source | 'all'); setPickedId(null); setIsFull(false); }} aria-label="Where to look" overflow="scroll">
+                    {TABS.map(t => {
+                      const count = t.id === 'all' ? found.length : found.filter(f => f.item.source === t.id).length;
+                      return <Tab key={t.id} value={t.id} label={t.label} endContent={isBlank ? undefined : <span {...stylex.props(s.tabCount)}>{count}</span>} />;
+                    })}
+                  </TabList>
+                </div>
+                <div {...stylex.props(s.filters)}>
+                  <DropdownMenu
+                    button={{label: person ? `From ${person}` : 'Person', variant: person ? 'secondary' : 'ghost', size: 'sm', isIconOnly: isPhone, icon: <Icon icon={UserIcon} size="sm" />, children: person ? person.split(' ')[0] : 'Person'}}
+                    hasChevron={!isPhone}
+                    alignment="end"
+                    items={[
+                      {label: 'Anyone', endContent: tick(!person), onClick: () => write(withOperator(text, 'from', null))},
+                      ...PEOPLE.map(name => ({label: name, icon: <Avatar name={name} size={20} />, endContent: tick(person === name), onClick: () => write(withOperator(text, 'from', name.split(' ')[0].toLowerCase()))})),
+                    ]}
+                  />
+                  <DropdownMenu
+                    button={{label: date?.label ?? 'Date', variant: date ? 'secondary' : 'ghost', size: 'sm', isIconOnly: isPhone, icon: <Icon icon={CalendarIcon} size="sm" />, children: date?.label ?? 'Date'}}
+                    hasChevron={!isPhone}
+                    alignment="end"
+                    items={[
+                      {label: 'Any date', endContent: tick(!date), onClick: () => write(withOperator(text, 'newer', null))},
+                      ...DATES.map(d => ({label: d.label, endContent: tick(date?.value === d.value), onClick: () => write(withOperator(text, 'newer', d.value))})),
+                    ]}
+                  />
+                </div>
               </div>
             </div>
           </LayoutHeader>
         }
         start={
-          isNarrow ? undefined : (
-            <LayoutPanel width={280} padding={0} hasDivider label="Search filters">
-              {filterRail}
+          isSplit && !isFull && picked ? (
+            <LayoutPanel hasDivider width={480} padding={0} isScrollable={false} label="Results">
+              {results}
             </LayoutPanel>
-          )
+          ) : undefined
         }
         content={
-          <LayoutContent>
-            <div style={styles.main}>
-              {isNarrow ? (
-                <div style={styles.chipRow} role="group" aria-label="Content type">
-                  {APP_ORDER.map(app => {
-                    const isOn = checkedTypes.has(app);
-                    return (
-                      <button
-                        key={app}
-                        type="button"
-                        aria-pressed={isOn}
-                        style={isOn ? {...styles.chip, ...styles.chipOn} : styles.chip}
-                        onClick={() => toggleType(app)}>
-                        <Icon icon={APP_ICON[app]} size="sm" color="inherit" />
-                        {APP_NAME[app]}
-                        <span style={styles.tabularNums}>
-                          {typeCounts.get(app) ?? 0}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-
-              <div style={styles.summaryLine}>
-                <Heading level={1}>
-                  <span style={styles.tabularNums}>{filtered.length}</span>
-                  {' results for '}
-                  <span style={{fontStyle: 'italic'}}>
-                    &ldquo;{EXECUTED_QUERY}&rdquo;
-                  </span>
-                </Heading>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  0.32 s · Kestrel Labs workspace
-                </Text>
-              </div>
-
-              {filtered.length === 0 ? (
-                <div style={styles.emptyWrap}>
-                  <EmptyState
-                    title="No results match your filters"
-                    description={`All 26 hits for "${EXECUTED_QUERY}" are hidden by the current content-type, owner, or date filters.`}
-                    icon={<Icon icon={SearchIcon} size="lg" />}
-                    actions={
-                      <Button
-                        label="Reset filters"
-                        variant="secondary"
-                        icon={<Icon icon={RotateCcwIcon} size="sm" />}
-                        onClick={resetFilters}
-                      />
-                    }
-                  />
-                </div>
-              ) : (
-                <>
-                  {heroResult !== null ? (
-                    <BestMatchHero result={heroResult} showPreview={!isPhone} />
-                  ) : null}
-
-                  {APP_ORDER.map(app => {
-                    const facetCount = checkedTypes.has(app)
-                      ? typeCounts.get(app) ?? 0
-                      : 0;
-                    const heroExcluded =
-                      app === 'docs' && heroResult !== null;
-                    const rows = filtered.filter(
-                      result =>
-                        result.app === app &&
-                        (!heroExcluded || result.id !== BEST_MATCH_ID),
-                    );
-                    return (
-                      <ResultGroup
-                        key={app}
-                        app={app}
-                        rows={rows}
-                        facetCount={facetCount}
-                        heroExcluded={heroExcluded}
-                        isExpanded={expandedGroups.has(app)}
-                        onToggleExpand={toggleGroup}
-                        showFacepile={!isPhone}
-                        joinedMeetingId={joinedMeetingId}
-                        onJoin={setJoinedMeetingId}
-                      />
-                    );
-                  })}
-
-                  <section aria-label="Related people">
-                    <VStack gap={3}>
-                      <div style={styles.groupHead}>
-                        <Icon icon={UsersIcon} size="sm" color="secondary" />
-                        <Heading level={3} accessibilityLevel={2}>
-                          People related to &ldquo;{EXECUTED_QUERY}&rdquo;
-                        </Heading>
-                      </div>
-                      <div style={styles.peopleRail}>
-                        {PEOPLE_ORDER.map(name => (
-                          <PersonCard
-                            key={name}
-                            name={name}
-                            role={PEOPLE_ROLES[name]}
-                            resultCount={OWNER_TOTALS.get(name) ?? 0}
-                          />
-                        ))}
-                      </div>
-                    </VStack>
-                  </section>
-                </>
-              )}
-            </div>
+          <LayoutContent padding={0} isScrollable={false} role="main">
+            {(isFull || isSplit) && preview ? preview : results}
           </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <div style={styles.footerRow}>
-              <HStack gap={1} vAlign="center">
-                <Icon icon={LightbulbIcon} size="sm" color="secondary" />
-                <Text type="supporting" color="secondary" weight="semibold">
-                  Search tips
-                </Text>
-              </HStack>
-              {SEARCH_TIPS.map(tip => (
-                <span key={tip.operator} style={styles.tipItem}>
-                  <span style={styles.tipOperator}>{tip.operator}</span>
-                  <Text type="supporting" color="secondary">
-                    {tip.hint}
-                  </Text>
-                </span>
-              ))}
-              {!isNarrow ? (
-                <StackItem size="fill">
-                  <HStack gap={1} vAlign="center" hAlign="end">
-                    <Kbd keys="/" />
-                    <Text type="supporting" color="secondary">
-                      focuses search
-                    </Text>
-                  </HStack>
-                </StackItem>
-              ) : null}
-            </div>
-          </LayoutFooter>
         }
       />
     </div>
