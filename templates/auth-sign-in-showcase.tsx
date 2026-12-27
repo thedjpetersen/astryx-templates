@@ -3,71 +3,31 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (the Lumen Route brand, one demo
- *   account — ada.chen@lumenroute.com with the obviously fake password
- *   Solar-Batteries-42 — a wrong-password fixture 'hunter2', a weak
- *   password fixture 'sunshine', the one-time code 481 093, and a resend
- *   countdown that always starts at 24 seconds)
- * @output Variant-switched auth showcase presenting four full sign-in /
- *   registration screens inside a framed browser viewport: a centered
- *   sign-in card with email/password, remember-me CheckboxInput, and SSO
- *   Buttons; a split-brand variant pairing the same form with a gradient
- *   testimonial panel; a registration form with a live password-strength
- *   ProgressBar meter, rule checklist, and terms Checkbox; and a
- *   passwordless flow that advances from email entry to a six-box
- *   verification-code input with paste support, auto-advance, and a
- *   resend countdown. Validation is real: malformed emails and weak
- *   passwords show inline errors, submitting with the fixture password
- *   shows a loading Button then a success screen, any other password
- *   shakes the card behind a wrong-password Banner, and the code input
- *   auto-advances, backspaces across boxes, and accepts a pasted code.
- *   A demo toolbar pre-fills fixtures or triggers each error path so
- *   every state is reachable without typing.
- * @position Page template; emitted by `astryx template auth-sign-in-showcase`
+ * Sign-in & Registration Showcase: the front door of Lumenroute, a fleet
+ * dispatch console.
  *
- * Frame: Layout height="fill". LayoutHeader carries the page title, a
- * caption naming the selected pattern, and the variant switcher
- * (SegmentedControl on desktop, Selector at phone widths). LayoutContent
- * scrolls a single column: the demo toolbar Card, then the framed
- * viewport — a bordered browser chrome (traffic-light dots + fake URL
- * per variant) whose screen area centers the active auth screen on a
- * variant-specific gradient wash. contentWidth={1040} caps the column.
+ * Frame: a two-column split. The start column holds the brand, a 380px form
+ * and the account switch; the end column is a brand panel of geometric route
+ * art over one customer quote.
+ *
+ * Interaction contract:
+ * - Four ways in, as tabs: passkey (the remembered account), password, email
+ *   link with a six-digit code, and single sign-on by company domain. The
+ *   email address carries across tabs.
+ * - Registration has a live strength meter and rule list, then confirms the
+ *   address with the same code step.
+ * - Every path has a real failure: wrong password, wrong code, unknown
+ *   domain, malformed email. Each names what to do next.
+ * - The dashed "Demo" row fills in the fixture for the current step, so any
+ *   path can be walked without reading the source. Delete it in production.
  *
  * Responsive contract:
- * - Switcher: SegmentedControl in the header >640px; <=640px it becomes
- *   a full-width Selector under the title so four labels never squeeze.
- * - Demo toolbar Buttons wrap onto extra rows at any width; each is a
- *   full-height (~36-40px) Button, no icon-only targets.
- * - Split-brand variant: two columns (gradient testimonial panel 45% |
- *   form 55%) above 900px; <=900px the panel collapses to a compact
- *   gradient strip stacked above the form — single pane at 375px.
- * - Viewport screen padding drops from spacing-6 to spacing-3 <=640px;
- *   auth cards are width:100% with maxWidth 400-440 so they fill a
- *   375px screen minus padding. Code boxes are 44px square tap targets
- *   and the row wraps never — six boxes fit a 375px card.
- * - All interactions are click/tap + keyboard; nothing is hover-only
- *   (the SSO and toolbar Buttons toast on click, not on hover).
+ * - >=960px: form and brand panel side by side.
+ * - <960px: the brand panel becomes a 128px art strip above the form and the
+ *   quote is dropped. The form column never exceeds 380px.
  *
- * Container policy (auth-showcase archetype): exactly one primary
- * container per variant — the auth Card centered in the framed viewport.
- * The split variant adds the single gradient brand panel beside it; the
- * demo toolbar is a separate muted Card above the frame so demo controls
- * never read as part of the product screen.
- *
- * Color policy: token/light-dark hybrid. The framed-viewport washes, the
- * auth-card surface, and the code boxes use explicit light-dark() pairs
- * (light values unchanged; deep hue-matched darks). The Lumen Route brand
- * gradient surfaces (brandMark, brandPanel, brandStrip) are deliberately
- * scheme-locked: they are the product's brand art, keep their indigo→pink
- * gradient literals in both schemes with colorScheme:'dark', and the white
- * text / rgba-white overlays sitting on them stay literal so they remain
- * readable on the locked gradient.
- *
- * Fixture policy: fixed strings only — no Date.now, no Math.random. The
- * loading Buttons and code verification use short bounded setTimeouts to
- * reveal pre-written outcomes, and the resend countdown is a plain
- * decrementing counter seeded at 24; no clock is ever read.
+ * Fixture policy: fake accounts and codes; art is inline SVG; the one moving
+ * dot stops under prefers-reduced-motion.
  */
 
 import {
@@ -76,1438 +36,1435 @@ import {
   useState,
   type ClipboardEvent,
   type CSSProperties,
+  type FormEvent,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
+import {Avatar} from '@astryxdesign/core/Avatar';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Divider} from '@astryxdesign/core/Divider';
-import {FieldStatus} from '@astryxdesign/core/FieldStatus';
+import {FormLayout} from '@astryxdesign/core/FormLayout';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Link} from '@astryxdesign/core/Link';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
+import {Heading, Text} from '@astryxdesign/core/Text';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {useToast} from '@astryxdesign/core/Toast';
+import {VisuallyHidden} from '@astryxdesign/core/VisuallyHidden';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {
+  ArrowLeftIcon,
+  Building2Icon,
   CheckIcon,
   EyeIcon,
   EyeOffIcon,
-  FlaskConicalIcon,
-  GlobeIcon,
+  FingerprintIcon,
   KeyRoundIcon,
   MailIcon,
-  MinusIcon,
-  SparklesIcon,
 } from 'lucide-react';
 
 // ============= FIXTURES =============
-// Deterministic demo account. The password is an obviously fake fixture
-// (it is printed on the toolbar Button) and never resembles a credential.
 
-const BRAND = {
-  product: 'Lumen Route',
-  tagline: 'Dispatch, routing, and fleet telemetry in one console.',
-} as const;
+type Method = 'passkey' | 'password' | 'email' | 'sso';
+type View = 'sign-in' | 'register' | 'code' | 'reset' | 'done';
 
-const FIXTURES = {
-  name: 'Ada Chen',
-  email: 'ada.chen@lumenroute.com',
-  password: 'Solar-Batteries-42',
-  wrongPassword: 'hunter2',
-  weakPassword: 'sunshine',
-  code: '481093',
-} as const;
-
+const ACCOUNT = {name: 'Ada Chen', email: 'ada.chen@lumenroute.com'};
+/** An obviously fake password, printed on the Demo row. */
+const DEMO_PASSWORD = 'Solar-Batteries-42';
+const DEMO_CODE = '481093';
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 24;
-const SUBMIT_DELAY_MS = 900;
-const VERIFY_DELAY_MS = 700;
 
-const TESTIMONIAL = {
-  quote:
-    'We moved 40 dispatchers onto Lumen Route in a week. The drivers noticed before the managers did — routes just stopped colliding.',
-  author: 'Maya Okafor',
-  role: 'Fleet operations director, Harbor & Vine',
-  initials: 'MO',
-  stats: [
-    {value: '3,200+', label: 'routes/day'},
-    {value: '99.95%', label: 'uptime'},
-    {value: '4.9/5', label: 'dispatcher rating'},
-  ],
-} as const;
-
-// ---- variants ----
-
-type VariantId = 'centered' | 'split' | 'register' | 'passwordless';
-
-const VARIANTS: Array<{
-  id: VariantId;
-  label: string;
-  caption: string;
-  url: string;
-}> = [
-  {
-    id: 'centered',
-    label: 'Centered',
-    caption: 'Centered sign-in card with SSO',
-    url: 'app.lumenroute.com/sign-in',
-  },
-  {
-    id: 'split',
-    label: 'Split brand',
-    caption: 'Sign-in beside a gradient testimonial panel',
-    url: 'app.lumenroute.com/sign-in?v=brand',
-  },
-  {
-    id: 'register',
-    label: 'Registration',
-    caption: 'Create-account form with password-strength meter',
-    url: 'app.lumenroute.com/register',
-  },
-  {
-    id: 'passwordless',
-    label: 'Passwordless',
-    caption: 'Email a one-time code, then six-box verification',
-    url: 'app.lumenroute.com/sign-in/code',
-  },
+const METHODS: Array<{id: Method; label: string; icon: typeof MailIcon}> = [
+  {id: 'passkey', label: 'Passkey', icon: FingerprintIcon},
+  {id: 'password', label: 'Password', icon: KeyRoundIcon},
+  {id: 'email', label: 'Email link', icon: MailIcon},
+  {id: 'sso', label: 'SSO', icon: Building2Icon},
 ];
 
-// ---- validation ----
+const SSO_DOMAINS: Record<string, {company: string; provider: string}> = {
+  'lumenroute.com': {company: 'Lumenroute', provider: 'Okta'},
+  'harborvine.com': {company: 'Harbor & Vine', provider: 'Google Workspace'},
+  'northhaul.co': {company: 'Northhaul Freight', provider: 'Microsoft Entra'},
+};
 
-// Deliberately simple: enough to catch "no @" and "no domain" while the
-// user types. Real submission validation belongs server-side.
+const PASSWORD_RULES: Array<{label: string; test: (value: string) => boolean}> =
+  [
+    {label: '12 characters', test: value => value.length >= 12},
+    {label: 'A capital letter', test: value => /[A-Z]/.test(value)},
+    {label: 'A number', test: value => /\d/.test(value)},
+    {label: 'A symbol', test: value => /[^A-Za-z0-9]/.test(value)},
+  ];
+const STRENGTH = ['Too short', 'Weak', 'Fair', 'Good', 'Strong'];
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function validateEmail(email: string): string | null {
-  if (email.trim() === '') {
-    return 'Email is required.';
+const emailProblem = (email: string) =>
+  EMAIL_PATTERN.test(email.trim())
+    ? undefined
+    : 'Enter a full address, like name@company.com.';
+
+const cleanDomain = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^.*@/, '')
+    .replace(/\/.*$/, '');
+
+// ============= STYLES =============
+
+/** Brand colors, set on the root so StyleX rules can read them as tokens. */
+const BRAND_TOKENS = {
+  '--lumen-brand': 'light-dark(#0B7A5B, #4FD9AC)',
+  '--lumen-brand-soft':
+    'light-dark(rgba(11, 122, 91, 0.08), rgba(79, 217, 172, 0.12))',
+  // The panel stays green in both schemes and only drops in lightness.
+  '--lumen-panel': 'light-dark(#0C4535, #0A2A21)',
+  '--lumen-panel-1': 'light-dark(#125C47, #0F3B2E)',
+  '--lumen-panel-2': 'light-dark(#1B7A5E, #15523F)',
+  '--lumen-panel-3': 'light-dark(#3FA583, #26775C)',
+  '--lumen-panel-ink': 'light-dark(#F4F0E2, #E9E6DA)',
+  '--lumen-panel-pop': 'light-dark(#FFC24B, #F2B23C)',
+} as CSSProperties;
+
+const BRAND = 'var(--lumen-brand)';
+const INK = 'var(--lumen-panel-ink)';
+const NARROW = '@media (max-width: 959px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const enter = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(6px)'},
+  to: {opacity: 1, transform: 'translateY(0)'},
+});
+
+const shake = stylex.keyframes({
+  '0%, 100%': {transform: 'translateX(0)'},
+  '20%': {transform: 'translateX(-8px)'},
+  '45%': {transform: 'translateX(6px)'},
+  '70%': {transform: 'translateX(-4px)'},
+  '85%': {transform: 'translateX(2px)'},
+});
+
+const pulse = stylex.keyframes({
+  '0%': {boxShadow: '0 0 0 0 var(--lumen-brand-soft)'},
+  '50%': {boxShadow: '0 0 0 14px var(--lumen-brand-soft)'},
+  '100%': {boxShadow: '0 0 0 0 var(--lumen-brand-soft)'},
+});
+
+const styles = stylex.create({
+  root: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'minmax(480px, 1fr) minmax(0, 1.1fr)',
+      [NARROW]: 'minmax(0, 1fr)',
+    },
+    gridTemplateRows: {default: 'minmax(0, 1fr)', [NARROW]: '128px 1fr'},
+    minHeight: '100dvh',
+    width: '100%',
+    fontSize: 14,
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  formSide: {
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+    boxSizing: 'border-box',
+    paddingInline: {default: 'var(--spacing-8)', [NARROW]: 'var(--spacing-5)'},
+    paddingBlock: {default: 'var(--spacing-6)', [NARROW]: 'var(--spacing-5)'},
+  },
+  brand: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    fontSize: 15,
+    fontWeight: 600,
+  },
+  mark: {display: 'block', color: BRAND},
+  formWrap: {
+    width: '100%',
+    maxWidth: 380,
+    marginInline: 'auto',
+    // Top-anchored, so switching method never moves the title.
+    paddingBlockStart: {
+      default: 'clamp(40px, 13vh, 128px)',
+      [NARROW]: 'var(--spacing-6)',
+    },
+  },
+  title: {
+    fontSize: 26,
+    lineHeight: '32px',
+    letterSpacing: '-0.02em',
+    outline: 'none',
+  },
+  subtitle: {
+    marginBlockStart: 6,
+    marginBlockEnd: 'var(--spacing-6)',
+    color: 'var(--color-text-secondary)',
+    lineHeight: '21px',
+  },
+  strong: {color: 'var(--color-text-primary)', fontWeight: 600},
+
+  // Method tabs
+  methods: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+    gap: 'var(--spacing-2)',
+    marginBlockEnd: 'var(--spacing-5)',
+  },
+  method: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 64,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'transparent',
+    boxShadow: {
+      default: 'inset 0 0 0 1px var(--color-border-emphasized)',
+      ':hover': 'inset 0 0 0 1px var(--color-text-secondary)',
+    },
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '16px',
+    fontWeight: 500,
+    cursor: 'pointer',
+    outlineStyle: {default: 'none', ':focus-visible': 'solid'},
+    outlineWidth: 2,
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: 2,
+  },
+  methodOn: {
+    backgroundColor: 'var(--lumen-brand-soft)',
+    boxShadow: {
+      default: `inset 0 0 0 2px ${BRAND}`,
+      ':hover': `inset 0 0 0 2px ${BRAND}`,
+    },
+    color: 'var(--color-text-primary)',
+  },
+  body: {
+    animationName: {default: enter, [REDUCED]: 'none'},
+    animationDuration: '200ms',
+    animationTimingFunction: 'ease-out',
+  },
+  shaken: {
+    animationName: {default: shake, [REDUCED]: 'none'},
+    animationDuration: '360ms',
+  },
+  submit: {marginBlockStart: 'var(--spacing-1)'},
+  bannerGap: {marginBlockEnd: 'var(--spacing-4)'},
+
+  // Passkey
+  passkey: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 'var(--spacing-4)',
+    marginBlockEnd: 'var(--spacing-4)',
+    paddingBlock: 'var(--spacing-6)',
+    paddingInline: 'var(--spacing-4)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-muted)',
+  },
+  sensor: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 72,
+    height: 72,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--color-background-card)',
+    color: BRAND,
+    boxShadow: 'var(--shadow-low)',
+  },
+  sensorOn: {
+    animationName: {default: pulse, [REDUCED]: 'none'},
+    animationDuration: '1100ms',
+    animationIterationCount: 'infinite',
+  },
+  account: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minWidth: 0,
+  },
+  accountName: {display: 'block', fontWeight: 600, lineHeight: '20px'},
+  quiet: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+
+  // Fields
+  passwordRow: {position: 'relative'},
+  reveal: {position: 'absolute', insetInlineEnd: 4, insetBlockEnd: 4},
+  passwordControl: {paddingInlineEnd: 40},
+  between: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-3)',
+  },
+  textButton: {
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 4,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    textDecorationLine: 'underline',
+    textDecorationColor: {
+      default: 'var(--color-border-emphasized)',
+      ':hover': 'currentColor',
+    },
+    textUnderlineOffset: 4,
+    cursor: 'pointer',
+    outlineStyle: {default: 'none', ':focus-visible': 'solid'},
+    outlineWidth: 2,
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: 3,
+  },
+  provider: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minHeight: 60,
+    paddingInline: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--lumen-brand-soft)',
+  },
+  providerTile: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 36,
+    height: 36,
+    flexShrink: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'var(--color-background-card)',
+    color: BRAND,
+    fontWeight: 700,
+  },
+  strength: {marginBlockStart: 10},
+  strengthBars: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(4, 1fr)',
+    gap: 4,
+  },
+  strengthBar: {
+    height: 4,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--color-border-emphasized)',
+    transitionProperty: 'background-color',
+    transitionDuration: '160ms',
+  },
+  barLow: {backgroundColor: 'var(--color-error)'},
+  barMid: {backgroundColor: 'var(--color-warning)'},
+  barHigh: {backgroundColor: BRAND},
+  rules: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    rowGap: 2,
+    listStyle: 'none',
+    margin: 0,
+    marginBlockStart: 10,
+    padding: 0,
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  rule: {display: 'flex', alignItems: 'center', gap: 6},
+  ruleMet: {color: 'var(--color-text-primary)'},
+  ruleTick: {display: 'grid', placeItems: 'center', width: 14, height: 14},
+  ruleTickMet: {color: BRAND},
+  ruleDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'currentColor',
+  },
+
+  // Code entry
+  codeRow: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, minmax(0, 1fr)) 12px repeat(3, minmax(0, 1fr))',
+    alignItems: 'center',
+    gap: 'var(--spacing-2)',
+  },
+  codeDash: {
+    height: 2,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--color-border-emphasized)',
+  },
+  codeBox: {
+    width: '100%',
+    height: 56,
+    boxSizing: 'border-box',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-card)',
+    boxShadow: {
+      default: 'inset 0 0 0 1px var(--color-border-emphasized)',
+      ':focus': `inset 0 0 0 2px ${BRAND}`,
+    },
+    outline: 'none',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 24,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'center',
+  },
+  codeBoxBad: {
+    boxShadow: {
+      default: 'inset 0 0 0 2px var(--color-error)',
+      ':focus': 'inset 0 0 0 2px var(--color-error)',
+    },
+  },
+  codeNote: {
+    minHeight: 20,
+    marginBlockStart: 'var(--spacing-3)',
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  codeError: {color: 'var(--color-text-error)'},
+  back: {marginInlineStart: -12, marginBlockEnd: 'var(--spacing-3)'},
+
+  // Demo row
+  demo: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    marginBlockStart: 'var(--spacing-5)',
+    minHeight: 44,
+    paddingInlineStart: 'var(--spacing-3)',
+    paddingInlineEnd: 6,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-element)',
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+  },
+  demoValue: {
+    flexGrow: 1,
+    minWidth: 0,
+    fontFamily: 'var(--font-family-code)',
+    color: 'var(--color-text-primary)',
+    overflowWrap: 'anywhere',
+  },
+  switchRow: {
+    marginBlockStart: 'auto',
+    paddingBlockStart: 'var(--spacing-8)',
+    textAlign: 'center',
+    color: 'var(--color-text-secondary)',
+  },
+
+  // Done
+  doneMark: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 56,
+    height: 56,
+    marginBlockEnd: 'var(--spacing-5)',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--lumen-brand-soft)',
+    color: BRAND,
+  },
+
+  // Brand panel
+  panel: {
+    display: 'flex',
+    flexDirection: 'column',
+    order: {default: 1, [NARROW]: -1},
+    minWidth: 0,
+    overflow: 'hidden',
+    margin: {default: 'var(--spacing-3)', [NARROW]: 0},
+    borderRadius: {default: 'var(--radius-container)', [NARROW]: 0},
+    backgroundColor: 'var(--lumen-panel)',
+    color: INK,
+  },
+  art: {position: 'relative', flexGrow: 1, minHeight: 0},
+  artSvg: {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    display: 'block',
+  },
+  vehicle: {display: {default: 'inline', [REDUCED]: 'none'}},
+  quote: {
+    display: {default: 'block', [NARROW]: 'none'},
+    margin: 0,
+    paddingInline: 'var(--spacing-8)',
+    paddingBlock: 'var(--spacing-8)',
+  },
+  quoteText: {
+    margin: 0,
+    maxWidth: 520,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 22,
+    lineHeight: '30px',
+    fontWeight: 500,
+    letterSpacing: '-0.01em',
+    color: INK,
+    textWrap: 'balance',
+  },
+  quoteBy: {
+    marginBlockStart: 'var(--spacing-4)',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: INK,
+  },
+  quoteRole: {display: 'block', opacity: 0.76},
+});
+
+// ============= BRAND ART =============
+
+function RouteMark() {
+  return (
+    <svg
+      width="26"
+      height="26"
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      {...stylex.props(styles.mark)}>
+      <path
+        d="M5 19V10a4 4 0 0 1 4-4h2.5a4 4 0 0 1 4 4v4a4 4 0 0 0 3.5 4"
+        stroke="currentColor"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <circle cx="5" cy="19" r="2.6" fill="currentColor" />
+      <circle cx="19" cy="5.5" r="2.6" stroke="currentColor" strokeWidth="2" />
+    </svg>
+  );
+}
+
+/**
+ * One character per 100-unit tile. q/w/e/r are quarter discs centred on the
+ * top-left, top-right, bottom-right and bottom-left corners; capitals are the
+ * same shape one step darker. o is a disc, c concentric rings, s stripes.
+ */
+const TILES = [
+  'Eq.Wso',
+  '.Rwe.Q',
+  'oEs.cW',
+  'q.RE.r',
+  'W.oq.s',
+  '.cEw.E',
+  'sR.Q.w',
+  'E.w.oR',
+];
+
+const QUARTER: Record<string, string> = {
+  q: 'M0 0H100A100 100 0 0 1 0 100Z',
+  w: 'M100 0V100A100 100 0 0 1 0 0Z',
+  e: 'M100 100H0A100 100 0 0 1 100 0Z',
+  r: 'M0 100V0A100 100 0 0 1 100 100Z',
+};
+
+function Tile({kind}: {kind: string}): ReactNode {
+  const quarter = QUARTER[kind.toLowerCase()];
+  if (quarter) {
+    return (
+      <path
+        d={quarter}
+        fill={
+          kind === kind.toLowerCase()
+            ? 'var(--lumen-panel-2)'
+            : 'var(--lumen-panel-1)'
+        }
+      />
+    );
   }
-  if (!EMAIL_PATTERN.test(email.trim())) {
-    return 'Enter a valid email address, like name@company.com.';
+  if (kind === 'o') {
+    return <circle cx="50" cy="50" r="50" fill="var(--lumen-panel-1)" />;
+  }
+  if (kind === 'c') {
+    return (
+      <g fill="none" stroke="var(--lumen-panel-3)" strokeWidth="6">
+        <circle cx="50" cy="50" r="44" />
+        <circle cx="50" cy="50" r="28" />
+        <circle cx="50" cy="50" r="12" />
+      </g>
+    );
+  }
+  if (kind === 's') {
+    return (
+      <g fill="var(--lumen-panel-1)">
+        {[0, 25, 50, 75].map(y => (
+          <rect key={y} x="0" y={y} width="100" height="12.5" />
+        ))}
+      </g>
+    );
   }
   return null;
 }
 
-interface StrengthRule {
-  id: string;
-  label: string;
-  test: (password: string) => boolean;
-}
-
-const STRENGTH_RULES: StrengthRule[] = [
-  {
-    id: 'length',
-    label: 'At least 12 characters',
-    test: password => password.length >= 12,
-  },
-  {
-    id: 'upper',
-    label: 'One uppercase letter',
-    test: password => /[A-Z]/.test(password),
-  },
-  {id: 'digit', label: 'One number', test: password => /\d/.test(password)},
-  {
-    id: 'symbol',
-    label: 'One symbol (like - or !)',
-    test: password => /[^A-Za-z0-9]/.test(password),
-  },
+const ROUTE =
+  'M50 840V600A50 50 0 0 1 100 550H200A50 50 0 0 0 250 500V400A50 50 0 0 1 300 350H400A50 50 0 0 0 450 300V200A50 50 0 0 1 500 150H640';
+const STOPS = [
+  {x: 50, y: 630},
+  {x: 150, y: 550},
+  {x: 250, y: 450},
+  {x: 350, y: 350},
+  {x: 450, y: 250},
 ];
 
-type MeterVariant = 'neutral' | 'error' | 'warning' | 'accent' | 'success';
-
-// Index = number of rules passed (0-4).
-const STRENGTH_METER: Array<{label: string; variant: MeterVariant}> = [
-  {label: 'Enter a password', variant: 'neutral'},
-  {label: 'Weak', variant: 'error'},
-  {label: 'Fair', variant: 'warning'},
-  {label: 'Good', variant: 'accent'},
-  {label: 'Strong', variant: 'success'},
-];
-
-function strengthScore(password: string): number {
-  if (password === '') {
-    return 0;
-  }
-  return STRENGTH_RULES.filter(rule => rule.test(password)).length;
-}
-
-// ============= STYLES =============
-
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
-
-// One-shot shake for the wrong-password and wrong-code paths. Re-triggered
-// by remounting the wrapper with a fresh key.
-const SHAKE_KEYFRAMES = `
-@keyframes auth-card-shake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-10px); }
-  40% { transform: translateX(9px); }
-  60% { transform: translateX(-6px); }
-  80% { transform: translateX(4px); }
-}`;
-
-const styles: Record<string, CSSProperties> = {
-  // ---- framed viewport ----
-  frame: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  chromeBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-3)',
-    borderBottom: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  chromeDots: {display: 'flex', gap: 6, flexShrink: 0},
-  chromeDot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-border)',
-  },
-  chromeUrl: {
-    flex: 1,
-    minWidth: 0,
-    textAlign: 'center',
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 999,
-    paddingBlock: 2,
-    paddingInline: 'var(--spacing-3)',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  chromeSpacer: {width: 42, flexShrink: 0},
-  screen: {
-    minHeight: 560,
-    display: 'grid',
-    placeItems: 'center',
-    padding: 'var(--spacing-6)',
-  },
-  screenCompact: {
-    minHeight: 480,
-    display: 'grid',
-    placeItems: 'center',
-    padding: 'var(--spacing-3)',
-  },
-  // Variant-specific washes behind the centered card. Each stop is a
-  // light-dark() pair: the pastel light hexes are unchanged, the dark arm
-  // keeps the same hue at deep lightness so the wash stays a quiet tint.
-  washCentered: {
-    background:
-      'linear-gradient(160deg, light-dark(#eef2ff, #20243a) 0%, light-dark(#fdf4ff, #2e2237) 55%, light-dark(#fff7ed, #332417) 100%)',
-  },
-  washSplit: {
-    background:
-      'linear-gradient(160deg, light-dark(#f8fafc, #191d24) 0%, light-dark(#eef2ff, #20243a) 100%)',
-  },
-  washRegister: {
-    background:
-      'linear-gradient(160deg, light-dark(#ecfeff, #12282e) 0%, light-dark(#eef2ff, #20243a) 60%, light-dark(#fdf4ff, #2e2237) 100%)',
-  },
-  washPasswordless: {
-    background:
-      'linear-gradient(160deg, light-dark(#fafaf9, #1b1a19) 0%, light-dark(#ecfeff, #12282e) 100%)',
-  },
-  // ---- auth cards ----
-  authCard: {width: '100%', maxWidth: 400},
-  authCardWide: {width: '100%', maxWidth: 440},
-  cardSurface: {
-    backgroundColor: 'light-dark(#ffffff, #1e2027)',
-    borderColor: 'light-dark(#e2e8f0, #373c47)',
-  },
-  fullWidth: {width: '100%'},
-  // Scheme-locked brand art: the logo mark keeps its literal gradient and
-  // white glyph in both themes; colorScheme:'dark' locks any tokens inside.
-  brandMark: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    display: 'grid',
-    placeItems: 'center',
-    color: '#ffffff',
-    background: 'linear-gradient(135deg, #4f46e5 0%, #9333ea 60%, #db2777 100%)',
-    colorScheme: 'dark',
-    flexShrink: 0,
-  },
-  // ---- split-brand panel ----
-  splitGrid: {
-    display: 'grid',
-    gridTemplateColumns: '9fr 11fr',
-    gap: 'var(--spacing-5)',
-    alignItems: 'stretch',
-    width: '100%',
-    maxWidth: 880,
-  },
-  splitStacked: {
-    display: 'grid',
-    gridTemplateColumns: '1fr',
-    gap: 'var(--spacing-4)',
-    width: '100%',
-    maxWidth: 440,
-  },
-  // Scheme-locked brand art: the testimonial panel/strip keep their literal
-  // indigo→pink gradient in both themes (colorScheme:'dark'), so the text
-  // and overlays on them stay literal white / rgba-white below.
-  brandPanel: {
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-6)',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-    gap: 'var(--spacing-6)',
-    color: '#ffffff',
-    background: 'linear-gradient(150deg, #4338ca 0%, #7c3aed 55%, #db2777 100%)',
-    colorScheme: 'dark',
-  },
-  brandStrip: {
-    borderRadius: 'var(--radius-container)',
-    paddingBlock: 'var(--spacing-3)',
-    paddingInline: 'var(--spacing-4)',
-    color: '#ffffff',
-    background: 'linear-gradient(135deg, #4338ca 0%, #7c3aed 55%, #db2777 100%)',
-    colorScheme: 'dark',
-  },
-  brandQuote: {
-    margin: 0,
-    fontSize: 17,
-    lineHeight: 1.55,
-    fontWeight: 500,
-  },
-  // Literal rgba-whites: these sit on the scheme-locked brand gradient.
-  brandDim: {color: 'rgba(255, 255, 255, 0.75)'},
-  brandInitials: {
-    width: 40,
-    height: 40,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-    fontWeight: 700,
-    fontSize: 14,
-    flexShrink: 0,
-  },
-  brandStatRow: {
-    display: 'flex',
-    gap: 'var(--spacing-5)',
-    flexWrap: 'wrap',
-  },
-  brandStatValue: {fontSize: 18, fontWeight: 700, lineHeight: 1.2},
-  brandStatLabel: {fontSize: 12, color: 'rgba(255, 255, 255, 0.75)'},
-  // ---- passwordless code boxes ----
-  codeRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    justifyContent: 'center',
-  },
-  codeInput: {
-    width: 44,
-    height: 52,
-    textAlign: 'center',
-    fontSize: 20,
-    fontWeight: 600,
-    fontFamily: MONO_FONT,
-    color: 'light-dark(#0f172a, #e2e8f0)',
-    backgroundColor: 'light-dark(#ffffff, #15171d)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    // Six 44px boxes + five 8px gaps = 304px: fits a 375px screen with
-    // room to spare, so the row never wraps or shrinks below tap size.
-    flexShrink: 0,
-  },
-  codeInputError: {
-    width: 44,
-    height: 52,
-    textAlign: 'center',
-    fontSize: 20,
-    fontWeight: 600,
-    fontFamily: MONO_FONT,
-    color: 'light-dark(#0f172a, #e2e8f0)',
-    backgroundColor: 'light-dark(#ffffff, #15171d)',
-    border: '1px solid var(--color-error)',
-    borderRadius: 'var(--radius-container)',
-    flexShrink: 0,
-  },
-  // ---- misc ----
-  shake: {animation: 'auth-card-shake 320ms ease'},
-  successBody: {minHeight: 120},
-  dividerLabelRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-  },
-  dividerLine: {flex: 1},
-};
-
-// ============= SMALL PIECES =============
-
-function BrandHeader({subtitle}: {subtitle: string}) {
+function RouteArt({isStrip}: {isStrip: boolean}) {
   return (
-    <VStack gap={3}>
-      <HStack gap={3} vAlign="center">
-        <div style={styles.brandMark} aria-hidden>
-          <Icon icon={SparklesIcon} size="sm" />
-        </div>
-        <Text weight="bold">{BRAND.product}</Text>
-      </HStack>
-      <Heading level={2}>{subtitle}</Heading>
-    </VStack>
+    <svg
+      viewBox={isStrip ? '0 300 600 200' : '0 0 600 800'}
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+      {...stylex.props(styles.artSvg)}>
+      {TILES.map((row, y) =>
+        [...row].map((kind, x) => (
+          <g key={`${x}-${y}`} transform={`translate(${x * 100} ${y * 100})`}>
+            <Tile kind={kind} />
+          </g>
+        )),
+      )}
+      <path
+        d={ROUTE}
+        fill="none"
+        stroke="var(--lumen-panel-ink)"
+        strokeWidth="14"
+        strokeLinecap="round"
+      />
+      {STOPS.map(stop => (
+        <circle
+          key={stop.y}
+          cx={stop.x}
+          cy={stop.y}
+          r="13"
+          fill="var(--lumen-panel)"
+          stroke="var(--lumen-panel-ink)"
+          strokeWidth="7"
+        />
+      ))}
+      <circle
+        r="12"
+        fill="var(--lumen-panel-pop)"
+        stroke="var(--lumen-panel)"
+        strokeWidth="4"
+        {...stylex.props(styles.vehicle)}>
+        <animateMotion
+          path={ROUTE}
+          dur="14s"
+          begin="-7.5s"
+          repeatCount="indefinite"
+        />
+      </circle>
+    </svg>
   );
 }
 
-// "── or ──" separator between the credential form and the SSO buttons.
-function OrDivider() {
+// ============= FORM PIECES =============
+
+function DemoRow({
+  value,
+  action,
+  onUse,
+}: {
+  value: string;
+  action: string;
+  onUse: () => void;
+}) {
   return (
-    <div style={styles.dividerLabelRow}>
-      <div style={styles.dividerLine}>
-        <Divider />
-      </div>
-      <Text type="supporting" color="secondary">
-        or
-      </Text>
-      <div style={styles.dividerLine}>
-        <Divider />
-      </div>
+    <div {...stylex.props(styles.demo)}>
+      <span>Demo</span>
+      <span {...stylex.props(styles.demoValue)}>{value}</span>
+      <Button label={action} size="sm" variant="ghost" onClick={onUse} />
     </div>
   );
 }
 
-// Password field with a reveal toggle. The error message renders detached
-// below the row so the input and eye button stay height-aligned.
 function PasswordField({
   label,
   value,
-  error,
-  isRevealed,
   onChange,
-  onToggleReveal,
+  error,
+  autoComplete,
 }: {
   label: string;
   value: string;
-  error: string | null;
-  isRevealed: boolean;
   onChange: (value: string) => void;
-  onToggleReveal: () => void;
+  error?: string;
+  autoComplete: 'current-password' | 'new-password';
 }) {
+  const [isShown, setIsShown] = useState(false);
   return (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="end">
-        <StackItem size="fill">
-          <TextInput
-            type={isRevealed ? 'text' : 'password'}
-            label={label}
-            value={value}
-            onChange={onChange}
-          />
-        </StackItem>
-        <IconButton
-          label={isRevealed ? 'Hide password' : 'Show password'}
-          icon={<Icon icon={isRevealed ? EyeOffIcon : EyeIcon} size="sm" />}
-          variant="secondary"
-          onClick={onToggleReveal}
+    <div>
+      <div {...stylex.props(styles.passwordRow)}>
+        <TextInput
+          label={label}
+          type={isShown ? 'text' : 'password'}
+          size="lg"
+          autoComplete={autoComplete}
+          controlXstyle={styles.passwordControl}
+          value={value}
+          onChange={onChange}
         />
-      </HStack>
-      {error != null && (
-        <FieldStatus type="error" variant="detached" message={error} />
+        <span {...stylex.props(styles.reveal)}>
+          <IconButton
+            label={isShown ? 'Hide password' : 'Show password'}
+            variant="ghost"
+            size="sm"
+            icon={<Icon icon={isShown ? EyeOffIcon : EyeIcon} size="sm" />}
+            onClick={() => setIsShown(!isShown)}
+          />
+        </span>
+      </div>
+      {error && (
+        <div
+          role="alert"
+          {...stylex.props(styles.quiet, styles.codeError)}
+          style={{marginTop: 6}}>
+          {error}
+        </div>
       )}
-    </VStack>
+    </div>
   );
 }
 
-// Green-check success screen shared by all three flows.
-function SuccessScreen({
-  title,
-  detail,
-  actionLabel,
-  onAction,
-}: {
-  title: string;
-  detail: string;
-  actionLabel: string;
-  onAction: () => void;
-}) {
+function StrengthBar({isOn, met}: {isOn: boolean; met: number}) {
   return (
-    <VStack gap={3} hAlign="center" style={styles.successBody}>
-      <Icon icon="success" size="lg" color="success" />
-      <Text weight="bold">{title}</Text>
-      <div style={{textAlign: 'center'}}>
-        <Text type="supporting" color="secondary">
-          {detail}
-        </Text>
+    <span
+      {...stylex.props(
+        styles.strengthBar,
+        isOn && styles.barLow,
+        isOn && met > 1 && styles.barMid,
+        isOn && met > 3 && styles.barHigh,
+      )}
+    />
+  );
+}
+
+function StrengthMeter({password}: {password: string}) {
+  const met = PASSWORD_RULES.filter(rule => rule.test(password)).length;
+  return (
+    <div {...stylex.props(styles.strength)}>
+      <div aria-hidden="true" {...stylex.props(styles.strengthBars)}>
+        {PASSWORD_RULES.map((rule, index) => (
+          <StrengthBar key={rule.label} isOn={index < met} met={met} />
+        ))}
       </div>
-      <Button label={actionLabel} variant="secondary" onClick={onAction} />
-    </VStack>
+      <VisuallyHidden role="status">
+        {password === '' ? '' : `Password strength: ${STRENGTH[met]}`}
+      </VisuallyHidden>
+      <ul {...stylex.props(styles.rules)}>
+        {PASSWORD_RULES.map(rule => {
+          const isMet = rule.test(password);
+          return (
+            <li
+              key={rule.label}
+              {...stylex.props(styles.rule, isMet && styles.ruleMet)}>
+              <span
+                {...stylex.props(
+                  styles.ruleTick,
+                  isMet && styles.ruleTickMet,
+                )}>
+                {isMet ? (
+                  <Icon icon={CheckIcon} size="xsm" color="inherit" label="Met" />
+                ) : (
+                  <span {...stylex.props(styles.ruleDot)} />
+                )}
+              </span>
+              {rule.label}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** Six boxes, one value: typing advances, Backspace retreats, paste fills. */
+function CodeInput({
+  code,
+  hasError,
+  onChange,
+}: {
+  code: string;
+  hasError: boolean;
+  onChange: (code: string) => void;
+}) {
+  const boxes = useRef<Array<HTMLInputElement | null>>([]);
+  const focusBox = (index: number) =>
+    boxes.current[Math.max(0, Math.min(CODE_LENGTH - 1, index))]?.focus();
+
+  useEffect(() => {
+    if (code === '') boxes.current[0]?.focus();
+  }, [code]);
+
+  const type = (index: number, raw: string) => {
+    const digits = raw.replace(/\D/g, '');
+    if (digits === '') return;
+    // A box can receive its old digit plus the new one; keep the new one.
+    const next =
+      digits.length > 2
+        ? digits.slice(0, CODE_LENGTH)
+        : code.slice(0, index) + digits.slice(-1) + code.slice(index + 1);
+    onChange(next);
+    focusBox(digits.length > 2 ? next.length : index + 1);
+  };
+
+  const onKeyDown = (index: number, event: KeyboardEvent) => {
+    if (event.key === 'Backspace') {
+      event.preventDefault();
+      const at = code[index] ? index : index - 1;
+      if (at < 0) return;
+      onChange(code.slice(0, at) + code.slice(at + 1));
+      focusBox(at);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      focusBox(index - 1);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      focusBox(Math.min(index + 1, code.length));
+    }
+  };
+
+  const onPaste = (event: ClipboardEvent) => {
+    const digits = event.clipboardData
+      .getData('text')
+      .replace(/\D/g, '')
+      .slice(0, CODE_LENGTH);
+    if (digits === '') return;
+    event.preventDefault();
+    onChange(digits);
+    focusBox(digits.length);
+  };
+
+  const box = (index: number) => (
+    <input
+      key={index}
+      ref={node => {
+        boxes.current[index] = node;
+      }}
+      type="text"
+      inputMode="numeric"
+      autoComplete={index === 0 ? 'one-time-code' : 'off'}
+      aria-label={`Digit ${index + 1} of ${CODE_LENGTH}`}
+      aria-invalid={hasError || undefined}
+      value={code[index] ?? ''}
+      onChange={event => type(index, event.target.value)}
+      onKeyDown={event => onKeyDown(index, event)}
+      onPaste={onPaste}
+      onFocus={event => event.target.select()}
+      {...stylex.props(styles.codeBox, hasError && styles.codeBoxBad)}
+    />
+  );
+
+  return (
+    <div
+      role="group"
+      aria-label="Six-digit code"
+      {...stylex.props(styles.codeRow)}>
+      {[0, 1, 2].map(box)}
+      <span aria-hidden="true" {...stylex.props(styles.codeDash)} />
+      {[3, 4, 5].map(box)}
+    </div>
   );
 }
 
 // ============= PAGE =============
 
 export default function AuthSignInShowcaseTemplate() {
-  const toast = useToast();
+  const [view, setView] = useState<View>('sign-in');
+  const [codeFor, setCodeFor] = useState<'sign-in' | 'register'>('sign-in');
+  const [method, setMethod] = useState<Method>('passkey');
+  const [email, setEmail] = useState(ACCOUNT.email);
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [domain, setDomain] = useState('');
+  const [code, setCode] = useState('');
+  const [isRemembered, setIsRemembered] = useState(true);
+  const [hasAgreed, setHasAgreed] = useState(false);
+  const [hasTried, setHasTried] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
+  const [failure, setFailure] = useState<'password' | 'code' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [resendIn, setResendIn] = useState(0);
 
-  // Responsive contract: Selector switcher + tighter screen <=640px;
-  // the split-brand panel collapses to a strip <=900px.
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const isSplitStacked = useMediaQuery('(max-width: 900px)');
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const isStrip = useMediaQuery('(max-width: 959px)');
 
-  const [variant, setVariant] = useState<VariantId>('centered');
-  const activeVariant =
-    VARIANTS.find(item => item.id === variant) ?? VARIANTS[0];
+  useEffect(() => () => clearTimeout(pending.current), []);
 
-  // ---- sign-in state (shared by centered + split so switching between
-  // the two presentation variants keeps the typed values) ----
-  type SignInPhase = 'idle' | 'loading' | 'success' | 'wrong';
-  const [signInEmail, setSignInEmail] = useState('');
-  const [signInPassword, setSignInPassword] = useState('');
-  const [rememberMe, setRememberMe] = useState(true);
-  const [showSignInPassword, setShowSignInPassword] = useState(false);
-  const [signInAttempted, setSignInAttempted] = useState(false);
-  const [signInPhase, setSignInPhase] = useState<SignInPhase>('idle');
-  // Incremented per failed attempt; keys the shake wrapper so the
-  // animation re-triggers on every wrong submit.
-  const [signInShakeCount, setSignInShakeCount] = useState(0);
-
-  // ---- registration state ----
-  type RegPhase = 'idle' | 'loading' | 'success';
-  const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [showRegPassword, setShowRegPassword] = useState(false);
-  const [agreeTerms, setAgreeTerms] = useState(false);
-  const [regAttempted, setRegAttempted] = useState(false);
-  const [regPhase, setRegPhase] = useState<RegPhase>('idle');
-
-  // ---- passwordless state ----
-  type CodeStep = 'email' | 'code' | 'success';
-  const [plEmail, setPlEmail] = useState('');
-  const [plAttempted, setPlAttempted] = useState(false);
-  const [plStep, setPlStep] = useState<CodeStep>('email');
-  const [plSending, setPlSending] = useState(false);
-  const [plVerifying, setPlVerifying] = useState(false);
-  const [codeDigits, setCodeDigits] = useState<string[]>(
-    Array(CODE_LENGTH).fill(''),
-  );
-  const [codeError, setCodeError] = useState<string | null>(null);
-  const [codeShakeCount, setCodeShakeCount] = useState(0);
-  const [resendLeft, setResendLeft] = useState(RESEND_SECONDS);
-  const codeRefs = useRef<Array<HTMLInputElement | null>>([]);
-
-  // ---- bounded demo timers (cleared on unmount) ----
-  const signInTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const regTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const plSendTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const plVerifyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      for (const timer of [signInTimer, regTimer, plSendTimer, plVerifyTimer]) {
-        if (timer.current != null) {
-          clearTimeout(timer.current);
-        }
-      }
-    },
-    [],
-  );
-
-  // Resend countdown: a plain decrementing counter, one bounded timeout
-  // per tick. Seeded at RESEND_SECONDS whenever the code step opens.
   useEffect(() => {
-    if (plStep !== 'code' || resendLeft <= 0) {
-      return undefined;
-    }
-    const tick = setTimeout(
-      () => setResendLeft(seconds => Math.max(0, seconds - 1)),
-      1000,
-    );
-    return () => clearTimeout(tick);
-  }, [plStep, resendLeft]);
+    if (resendIn <= 0) return undefined;
+    const timer = setTimeout(() => setResendIn(resendIn - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
 
-  // ============= SIGN-IN LOGIC =============
-
-  const signInEmailError = signInAttempted
-    ? validateEmail(signInEmail)
-    : null;
-  const signInPasswordError =
-    signInAttempted && signInPassword === '' ? 'Password is required.' : null;
-
-  const submitSignIn = () => {
-    setSignInAttempted(true);
-    if (validateEmail(signInEmail) != null || signInPassword === '') {
-      setSignInShakeCount(count => count + 1);
-      return;
-    }
-    setSignInPhase('loading');
-    if (signInTimer.current != null) {
-      clearTimeout(signInTimer.current);
-    }
-    signInTimer.current = setTimeout(() => {
-      if (signInPassword === FIXTURES.password) {
-        setSignInPhase('success');
-      } else {
-        setSignInPhase('wrong');
-        setSignInShakeCount(count => count + 1);
-      }
-    }, SUBMIT_DELAY_MS);
+  /** Stands in for the network: runs the outcome after a short wait. */
+  const wait = (then: () => void, ms = 900) => {
+    setIsBusy(true);
+    pending.current = setTimeout(() => {
+      setIsBusy(false);
+      then();
+    }, ms);
   };
 
-  const resetSignIn = () => {
-    setSignInEmail('');
-    setSignInPassword('');
-    setRememberMe(true);
-    setShowSignInPassword(false);
-    setSignInAttempted(false);
-    setSignInPhase('idle');
+  const show = (next: View) => {
+    clearTimeout(pending.current);
+    setIsBusy(false);
+    setView(next);
+    setHasTried(false);
+    setFailure(null);
+    if (next !== 'code') requestAnimationFrame(() => titleRef.current?.focus());
   };
 
-  const ssoToast = (provider: string) =>
-    toast({
-      body: `Demo only — ${provider} SSO would redirect to the provider's consent screen here.`,
-      uniqueID: `auth-sso-${provider}`,
+  const pickMethod = (next: Method) => {
+    clearTimeout(pending.current);
+    setIsBusy(false);
+    setMethod(next);
+    setHasTried(false);
+    setFailure(null);
+  };
+
+  const sendCode = (reason: 'sign-in' | 'register') =>
+    wait(() => {
+      setCodeFor(reason);
+      setCode('');
+      setResendIn(RESEND_SECONDS);
+      show('code');
     });
 
-  // ============= REGISTRATION LOGIC =============
-
-  const regScore = strengthScore(regPassword);
-  const regMeter = STRENGTH_METER[regScore];
-  const regNameError =
-    regAttempted && regName.trim() === '' ? 'Full name is required.' : null;
-  const regEmailError = regAttempted ? validateEmail(regEmail) : null;
-  const regPasswordError =
-    regAttempted && regScore < 3
-      ? 'Password is too weak — meet at least three of the rules below.'
-      : null;
-  const regTermsError =
-    regAttempted && !agreeTerms
-      ? 'You must accept the terms to create an account.'
-      : null;
-
-  const submitRegister = () => {
-    setRegAttempted(true);
-    const isValid =
-      regName.trim() !== '' &&
-      validateEmail(regEmail) == null &&
-      regScore >= 3 &&
-      agreeTerms;
-    if (!isValid) {
-      return;
-    }
-    setRegPhase('loading');
-    if (regTimer.current != null) {
-      clearTimeout(regTimer.current);
-    }
-    regTimer.current = setTimeout(() => setRegPhase('success'), SUBMIT_DELAY_MS);
-  };
-
-  const resetRegister = () => {
-    setRegName('');
-    setRegEmail('');
-    setRegPassword('');
-    setShowRegPassword(false);
-    setAgreeTerms(false);
-    setRegAttempted(false);
-    setRegPhase('idle');
-  };
-
-  // ============= PASSWORDLESS LOGIC =============
-
-  const plEmailError = plAttempted ? validateEmail(plEmail) : null;
-
-  const openCodeStep = () => {
-    setPlStep('code');
-    setPlSending(false);
-    setCodeDigits(Array(CODE_LENGTH).fill(''));
-    setCodeError(null);
-    setResendLeft(RESEND_SECONDS);
-  };
-
-  const submitPlEmail = () => {
-    setPlAttempted(true);
-    if (validateEmail(plEmail) != null) {
-      return;
-    }
-    setPlSending(true);
-    if (plSendTimer.current != null) {
-      clearTimeout(plSendTimer.current);
-    }
-    plSendTimer.current = setTimeout(openCodeStep, SUBMIT_DELAY_MS);
-  };
-
-  const verifyCode = (digits: string[]) => {
-    setPlVerifying(true);
-    setCodeError(null);
-    if (plVerifyTimer.current != null) {
-      clearTimeout(plVerifyTimer.current);
-    }
-    plVerifyTimer.current = setTimeout(() => {
-      setPlVerifying(false);
-      if (digits.join('') === FIXTURES.code) {
-        setPlStep('success');
+  const checkCode = (value: string) => {
+    setCode(value);
+    setFailure(null);
+    if (value.length < CODE_LENGTH) return;
+    wait(() => {
+      if (value === DEMO_CODE) {
+        show('done');
       } else {
-        setCodeError(
-          `That code didn't match. The demo code is ${FIXTURES.code.slice(0, 3)} ${FIXTURES.code.slice(3)}.`,
-        );
-        setCodeShakeCount(count => count + 1);
-        setCodeDigits(Array(CODE_LENGTH).fill(''));
-        codeRefs.current[0]?.focus();
+        setFailure('code');
+        setAttempt(count => count + 1);
+        setCode('');
       }
-    }, VERIFY_DELAY_MS);
+    }, 700);
   };
 
-  const applyDigits = (digits: string[]) => {
-    setCodeDigits(digits);
-    if (digits.every(digit => digit !== '')) {
-      verifyCode(digits);
-    }
-  };
+  const match = SSO_DOMAINS[cleanDomain(domain)];
+  const badEmail = hasTried ? emailProblem(email) : undefined;
+  const isStrong = PASSWORD_RULES.every(rule => rule.test(password));
 
-  const handleCodeChange = (index: number, raw: string) => {
-    const digit = raw.replace(/\D/g, '').slice(-1);
-    const next = [...codeDigits];
-    next[index] = digit;
-    applyDigits(next);
-    if (digit !== '' && index < CODE_LENGTH - 1) {
-      codeRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleCodeKeyDown = (
-    index: number,
-    event: KeyboardEvent<HTMLInputElement>,
-  ) => {
-    if (event.key === 'Backspace' && codeDigits[index] === '' && index > 0) {
-      // Empty box: backspace clears and refocuses the previous box.
-      event.preventDefault();
-      const next = [...codeDigits];
-      next[index - 1] = '';
-      setCodeDigits(next);
-      codeRefs.current[index - 1]?.focus();
-    }
-    if (event.key === 'ArrowLeft' && index > 0) {
-      codeRefs.current[index - 1]?.focus();
-    }
-    if (event.key === 'ArrowRight' && index < CODE_LENGTH - 1) {
-      codeRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleCodePaste = (
-    index: number,
-    event: ClipboardEvent<HTMLInputElement>,
-  ) => {
-    const pasted = event.clipboardData
-      .getData('text')
-      .replace(/\D/g, '')
-      .slice(0, CODE_LENGTH - index);
-    if (pasted === '') {
-      return;
-    }
+  const submitSignIn = (event: FormEvent) => {
     event.preventDefault();
-    const next = [...codeDigits];
-    for (let offset = 0; offset < pasted.length; offset++) {
-      next[index + offset] = pasted[offset];
+    if (isBusy) return;
+    if (method === 'passkey') {
+      wait(() => show('done'), 1500);
+      return;
     }
-    applyDigits(next);
-    const focusIndex = Math.min(index + pasted.length, CODE_LENGTH - 1);
-    codeRefs.current[focusIndex]?.focus();
-  };
-
-  const resendCode = () => {
-    setCodeDigits(Array(CODE_LENGTH).fill(''));
-    setCodeError(null);
-    setResendLeft(RESEND_SECONDS);
-    toast({
-      body: `New code sent to ${plEmail.trim()} — it's still ${FIXTURES.code.slice(0, 3)} ${FIXTURES.code.slice(3)} in this demo.`,
-      uniqueID: 'auth-resend',
-    });
-    codeRefs.current[0]?.focus();
-  };
-
-  const resetPasswordless = () => {
-    setPlEmail('');
-    setPlAttempted(false);
-    setPlStep('email');
-    setPlSending(false);
-    setPlVerifying(false);
-    setCodeDigits(Array(CODE_LENGTH).fill(''));
-    setCodeError(null);
-    setResendLeft(RESEND_SECONDS);
-  };
-
-  // ============= DEMO TOOLBAR =============
-  // Pre-fills fixtures and triggers error paths so every state on the
-  // active screen is reachable without typing.
-
-  const fillValidSignIn = () => {
-    setSignInEmail(FIXTURES.email);
-    setSignInPassword(FIXTURES.password);
-    setSignInAttempted(false);
-    setSignInPhase('idle');
-  };
-
-  const fillWrongSignIn = () => {
-    setSignInEmail(FIXTURES.email);
-    setSignInPassword(FIXTURES.wrongPassword);
-    setSignInAttempted(false);
-    setSignInPhase('idle');
-  };
-
-  const fillStrongProfile = () => {
-    setRegName(FIXTURES.name);
-    setRegEmail(FIXTURES.email);
-    setRegPassword(FIXTURES.password);
-    setAgreeTerms(true);
-    setRegAttempted(false);
-    setRegPhase('idle');
-  };
-
-  const fillWeakPassword = () => {
-    setRegName(FIXTURES.name);
-    setRegEmail(FIXTURES.email);
-    setRegPassword(FIXTURES.weakPassword);
-    setAgreeTerms(false);
-    setRegAttempted(true);
-    setRegPhase('idle');
-  };
-
-  const jumpToCodeStep = () => {
-    setPlEmail(FIXTURES.email);
-    setPlAttempted(false);
-    openCodeStep();
-  };
-
-  const fillFixtureCode = () => {
-    applyDigits(FIXTURES.code.split(''));
-  };
-
-  const fillWrongCode = () => {
-    applyDigits('000000'.split(''));
-  };
-
-  const toolbarActions: Array<{
-    id: string;
-    label: string;
-    onClick: () => void;
-    isDisabled?: boolean;
-  }> =
-    variant === 'register'
-      ? [
-          {
-            id: 'strong',
-            label: 'Pre-fill strong profile',
-            onClick: fillStrongProfile,
-          },
-          {
-            id: 'weak',
-            label: `Trigger weak password ('${FIXTURES.weakPassword}')`,
-            onClick: fillWeakPassword,
-          },
-          {id: 'reset', label: 'Reset screen', onClick: resetRegister},
-        ]
-      : variant === 'passwordless'
-        ? [
-            {
-              id: 'jump',
-              label: 'Jump to code entry',
-              onClick: jumpToCodeStep,
-            },
-            {
-              id: 'code',
-              label: `Fill code ${FIXTURES.code.slice(0, 3)} ${FIXTURES.code.slice(3)}`,
-              onClick: fillFixtureCode,
-              isDisabled: plStep !== 'code' || plVerifying,
-            },
-            {
-              id: 'badcode',
-              label: 'Trigger wrong code',
-              onClick: fillWrongCode,
-              isDisabled: plStep !== 'code' || plVerifying,
-            },
-            {id: 'reset', label: 'Reset screen', onClick: resetPasswordless},
-          ]
-        : [
-            {
-              id: 'valid',
-              label: 'Pre-fill fixture credentials',
-              onClick: fillValidSignIn,
-            },
-            {
-              id: 'wrong',
-              label: `Trigger wrong password ('${FIXTURES.wrongPassword}')`,
-              onClick: fillWrongSignIn,
-            },
-            {id: 'reset', label: 'Reset screen', onClick: resetSignIn},
-          ];
-
-  // ============= SIGN-IN CARD (centered + split) =============
-
-  const signInForm = (
-    <VStack gap={4}>
-      <BrandHeader subtitle={`Sign in to ${BRAND.product}`} />
-      {signInPhase === 'wrong' && (
-        <Banner
-          status="error"
-          title="Wrong password"
-          description="That password didn't match this account. Use the demo toolbar to pre-fill the working fixture credentials."
-        />
-      )}
-      <TextInput
-        type="email"
-        label="Email"
-        placeholder="name@company.com"
-        value={signInEmail}
-        onChange={setSignInEmail}
-        status={
-          signInEmailError != null
-            ? {type: 'error', message: signInEmailError}
-            : undefined
+    setHasTried(true);
+    if (method === 'password') {
+      if (emailProblem(email) || password === '') return;
+      setFailure(null);
+      wait(() => {
+        if (password === DEMO_PASSWORD) {
+          show('done');
+        } else {
+          setFailure('password');
+          setAttempt(count => count + 1);
         }
-      />
-      <PasswordField
-        label="Password"
-        value={signInPassword}
-        error={signInPasswordError}
-        isRevealed={showSignInPassword}
-        onChange={setSignInPassword}
-        onToggleReveal={() => setShowSignInPassword(show => !show)}
-      />
-      <HStack gap={3} vAlign="center">
-        <StackItem size="fill">
-          <CheckboxInput
-            label="Remember me"
-            size="md"
-            value={rememberMe}
-            onChange={setRememberMe}
-          />
-        </StackItem>
-        <Link
-          onClick={() =>
-            toast({
-              body: 'Demo only — a reset link would be emailed here.',
-              uniqueID: 'auth-forgot',
-            })
-          }>
-          Forgot password?
-        </Link>
-      </HStack>
-      <Button
-        label="Sign in"
-        variant="primary"
-        isLoading={signInPhase === 'loading'}
-        style={styles.fullWidth}
-        onClick={submitSignIn}
-      />
-      <OrDivider />
-      <VStack gap={2}>
-        <Button
-          label="Continue with Google"
-          variant="secondary"
-          icon={<Icon icon={GlobeIcon} size="sm" />}
-          style={styles.fullWidth}
-          onClick={() => ssoToast('Google')}
-        />
-        <Button
-          label="Continue with GitHub"
-          variant="secondary"
-          icon={<Icon icon={KeyRoundIcon} size="sm" />}
-          style={styles.fullWidth}
-          onClick={() => ssoToast('GitHub')}
-        />
-      </VStack>
-      <HStack gap={2} vAlign="center">
-        <Text type="supporting" color="secondary">
-          New to {BRAND.product}?
-        </Text>
-        <Link onClick={() => setVariant('register')}>Create an account</Link>
-      </HStack>
-      <Link onClick={() => setVariant('passwordless')}>
-        Email me a one-time code instead
-      </Link>
-    </VStack>
-  );
-
-  const signInCard = (
-    <div
-      key={`signin-shake-${signInShakeCount}`}
-      style={{
-        ...styles.authCard,
-        ...(signInShakeCount > 0 ? styles.shake : undefined),
-      }}>
-      <Card padding={5} style={styles.cardSurface}>
-        {signInPhase === 'success' ? (
-          <SuccessScreen
-            title={`Signed in as ${signInEmail.trim()}`}
-            detail={
-              rememberMe
-                ? 'This device will stay signed in for 30 days.'
-                : 'This session ends when the browser closes.'
-            }
-            actionLabel="Back to sign-in"
-            onAction={resetSignIn}
-          />
-        ) : (
-          signInForm
-        )}
-      </Card>
-    </div>
-  );
-
-  // ============= SPLIT-BRAND PANEL =============
-
-  const brandPanel = (
-    <div style={styles.brandPanel}>
-      <VStack gap={3}>
-        <HStack gap={3} vAlign="center">
-          <div style={styles.brandMark} aria-hidden>
-            <Icon icon={SparklesIcon} size="sm" />
-          </div>
-          <span style={{fontWeight: 700}}>{BRAND.product}</span>
-        </HStack>
-        <span style={styles.brandDim}>{BRAND.tagline}</span>
-      </VStack>
-      <VStack gap={4}>
-        <blockquote style={styles.brandQuote}>
-          &ldquo;{TESTIMONIAL.quote}&rdquo;
-        </blockquote>
-        <HStack gap={3} vAlign="center">
-          <div style={styles.brandInitials} aria-hidden>
-            {TESTIMONIAL.initials}
-          </div>
-          <VStack gap={0}>
-            <span style={{fontWeight: 600}}>{TESTIMONIAL.author}</span>
-            <span style={{...styles.brandDim, fontSize: 13}}>
-              {TESTIMONIAL.role}
-            </span>
-          </VStack>
-        </HStack>
-        <div style={styles.brandStatRow}>
-          {TESTIMONIAL.stats.map(stat => (
-            <div key={stat.label}>
-              <div style={styles.brandStatValue}>{stat.value}</div>
-              <div style={styles.brandStatLabel}>{stat.label}</div>
-            </div>
-          ))}
-        </div>
-      </VStack>
-    </div>
-  );
-
-  // <=900px the panel collapses to this strip so the screen stays single
-  // pane at phone widths while the brand voice survives.
-  const brandStrip = (
-    <div style={styles.brandStrip}>
-      <span style={{fontWeight: 600}}>
-        &ldquo;Routes just stopped colliding.&rdquo;
-      </span>{' '}
-      <span style={styles.brandDim}>
-        — {TESTIMONIAL.author}, {TESTIMONIAL.role}
-      </span>
-    </div>
-  );
-
-  // ============= REGISTRATION CARD =============
-
-  const registerCard = (
-    <div style={styles.authCardWide}>
-      <Card padding={5} style={styles.cardSurface}>
-        {regPhase === 'success' ? (
-          <SuccessScreen
-            title={`Welcome, ${regName.trim()}!`}
-            detail={`We sent a confirmation link to ${regEmail.trim()}. Click it within 24 hours to activate your workspace.`}
-            actionLabel="Back to registration"
-            onAction={resetRegister}
-          />
-        ) : (
-          <VStack gap={4}>
-            <BrandHeader subtitle="Create your account" />
-            <TextInput
-              label="Full name"
-              placeholder="First and last name"
-              value={regName}
-              onChange={setRegName}
-              status={
-                regNameError != null
-                  ? {type: 'error', message: regNameError}
-                  : undefined
-              }
-            />
-            <TextInput
-              type="email"
-              label="Work email"
-              placeholder="name@company.com"
-              value={regEmail}
-              onChange={setRegEmail}
-              status={
-                regEmailError != null
-                  ? {type: 'error', message: regEmailError}
-                  : undefined
-              }
-            />
-            <PasswordField
-              label="Password"
-              value={regPassword}
-              error={regPasswordError}
-              isRevealed={showRegPassword}
-              onChange={setRegPassword}
-              onToggleReveal={() => setShowRegPassword(show => !show)}
-            />
-            {/* Live strength meter: fills and recolors on every keystroke. */}
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <ProgressBar
-                    value={regScore}
-                    max={STRENGTH_RULES.length}
-                    label="Password strength"
-                    isLabelHidden
-                    variant={regMeter.variant}
-                  />
-                </StackItem>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {regMeter.label}
-                </Text>
-              </HStack>
-              <VStack gap={1}>
-                {STRENGTH_RULES.map(rule => {
-                  const passed = rule.test(regPassword);
-                  return (
-                    <HStack gap={2} vAlign="center" key={rule.id}>
-                      <Icon
-                        icon={passed ? CheckIcon : MinusIcon}
-                        size="sm"
-                        color={passed ? 'success' : 'secondary'}
-                      />
-                      <Text
-                        type="supporting"
-                        color={passed ? 'primary' : 'secondary'}>
-                        {rule.label}
-                      </Text>
-                    </HStack>
-                  );
-                })}
-              </VStack>
-            </VStack>
-            <VStack gap={1}>
-              <CheckboxInput
-                label="I agree to the Terms of Service and Privacy Policy"
-                description="Required to create a workspace. You can export or delete your data at any time."
-                size="md"
-                value={agreeTerms}
-                onChange={setAgreeTerms}
-              />
-              {regTermsError != null && (
-                <FieldStatus
-                  type="error"
-                  variant="detached"
-                  message={regTermsError}
-                />
-              )}
-            </VStack>
-            <Button
-              label="Create account"
-              variant="primary"
-              isLoading={regPhase === 'loading'}
-              style={styles.fullWidth}
-              onClick={submitRegister}
-            />
-            <HStack gap={2} vAlign="center">
-              <Text type="supporting" color="secondary">
-                Already have an account?
-              </Text>
-              <Link onClick={() => setVariant('centered')}>Sign in</Link>
-            </HStack>
-          </VStack>
-        )}
-      </Card>
-    </div>
-  );
-
-  // ============= PASSWORDLESS CARD =============
-
-  const codeBoxes = (
-    <div
-      key={`code-shake-${codeShakeCount}`}
-      style={{
-        ...styles.codeRow,
-        ...(codeShakeCount > 0 ? styles.shake : undefined),
-      }}>
-      {codeDigits.map((digit, index) => (
-        <input
-          // Fixed-length row: index identity is stable by construction.
-          // eslint-disable-next-line react/no-array-index-key
-          key={index}
-          ref={node => {
-            codeRefs.current[index] = node;
-          }}
-          type="text"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          aria-label={`Digit ${index + 1} of ${CODE_LENGTH}`}
-          style={codeError != null ? styles.codeInputError : styles.codeInput}
-          value={digit}
-          disabled={plVerifying}
-          onChange={event => handleCodeChange(index, event.target.value)}
-          onKeyDown={event => handleCodeKeyDown(index, event)}
-          onPaste={event => handleCodePaste(index, event)}
-        />
-      ))}
-    </div>
-  );
-
-  const passwordlessCard = (
-    <div style={styles.authCard}>
-      <Card padding={5} style={styles.cardSurface}>
-        {plStep === 'success' ? (
-          <SuccessScreen
-            title={`Signed in as ${plEmail.trim()}`}
-            detail="No password stored, nothing to forget. We'll email a fresh code next time."
-            actionLabel="Start over"
-            onAction={resetPasswordless}
-          />
-        ) : plStep === 'email' ? (
-          <VStack gap={4}>
-            <BrandHeader subtitle="Sign in without a password" />
-            <Text type="supporting" color="secondary">
-              Enter your email and we&rsquo;ll send a six-digit code that
-              signs you in on this device.
-            </Text>
-            <TextInput
-              type="email"
-              label="Email"
-              placeholder="name@company.com"
-              value={plEmail}
-              onChange={setPlEmail}
-              status={
-                plEmailError != null
-                  ? {type: 'error', message: plEmailError}
-                  : undefined
-              }
-            />
-            <Button
-              label="Email me a code"
-              variant="primary"
-              icon={<Icon icon={MailIcon} size="sm" />}
-              isLoading={plSending}
-              style={styles.fullWidth}
-              onClick={submitPlEmail}
-            />
-            <Link onClick={() => setVariant('centered')}>
-              Use a password instead
-            </Link>
-          </VStack>
-        ) : (
-          <VStack gap={4}>
-            <BrandHeader subtitle="Check your email" />
-            <Text type="supporting" color="secondary">
-              We sent a six-digit code to <Text weight="bold">{plEmail.trim()}</Text>.
-              Enter it below — paste works too.
-            </Text>
-            {codeError != null && (
-              <Banner status="error" title="Code rejected" description={codeError} />
-            )}
-            {codeBoxes}
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                {plVerifying ? (
-                  <Text type="supporting" color="secondary">
-                    Checking code…
-                  </Text>
-                ) : resendLeft > 0 ? (
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    Resend available in 0:{String(resendLeft).padStart(2, '0')}
-                  </Text>
-                ) : (
-                  <Link onClick={resendCode}>Resend code</Link>
-                )}
-              </StackItem>
-              <Link
-                onClick={() => {
-                  setPlStep('email');
-                  setCodeError(null);
-                }}>
-                Change email
-              </Link>
-            </HStack>
-          </VStack>
-        )}
-      </Card>
-    </div>
-  );
-
-  // ============= FRAMED VIEWPORT =============
-
-  const screenWash: Record<VariantId, CSSProperties> = {
-    centered: styles.washCentered,
-    split: styles.washSplit,
-    register: styles.washRegister,
-    passwordless: styles.washPasswordless,
+      });
+    } else if (method === 'email') {
+      if (!emailProblem(email)) sendCode('sign-in');
+    } else if (match) {
+      wait(() => show('done'), 1200);
+    }
   };
 
-  let screenBody: ReactNode;
-  switch (variant) {
-    case 'centered':
-      screenBody = signInCard;
-      break;
-    case 'split':
-      screenBody = isSplitStacked ? (
-        <div style={styles.splitStacked}>
-          {brandStrip}
-          {signInCard}
-        </div>
-      ) : (
-        <div style={styles.splitGrid}>
-          {brandPanel}
-          {signInCard}
-        </div>
-      );
-      break;
-    case 'register':
-      screenBody = registerCard;
-      break;
-    case 'passwordless':
-      screenBody = passwordlessCard;
-      break;
-  }
+  const submitRegister = (event: FormEvent) => {
+    event.preventDefault();
+    if (isBusy) return;
+    setHasTried(true);
+    if (name.trim() === '' || emailProblem(email) || !isStrong || !hasAgreed) {
+      return;
+    }
+    sendCode('register');
+  };
 
-  const viewportFrame = (
-    <div style={styles.frame}>
-      {/* Fake browser chrome: dots + per-variant URL, no real navigation. */}
-      <div style={styles.chromeBar}>
-        <div style={styles.chromeDots} aria-hidden>
-          <span style={styles.chromeDot} />
-          <span style={styles.chromeDot} />
-          <span style={styles.chromeDot} />
+  const emailField = (label: string) => (
+    <TextInput
+      label={label}
+      type="email"
+      size="lg"
+      autoComplete="email"
+      placeholder="name@company.com"
+      value={email}
+      onChange={setEmail}
+      status={badEmail ? {type: 'error', message: badEmail} : undefined}
+    />
+  );
+
+  const submitButton = (label: string) => (
+    <div {...stylex.props(styles.submit)}>
+      <Button
+        type="submit"
+        label={label}
+        variant="primary"
+        size="lg"
+        width="100%"
+        isLoading={isBusy}
+      />
+    </div>
+  );
+
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step =
+      event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const index = METHODS.findIndex(item => item.id === method);
+    const next = METHODS[(index + step + METHODS.length) % METHODS.length];
+    pickMethod(next.id);
+    document.getElementById(`method-${next.id}`)?.focus();
+  };
+
+  const methodBody: Record<Method, ReactNode> = {
+    passkey: (
+      <>
+        <div {...stylex.props(styles.passkey)}>
+          <span {...stylex.props(styles.sensor, isBusy && styles.sensorOn)}>
+            <svg
+              width="36"
+              height="36"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              aria-hidden="true">
+              <path d="M12 11v2.5c0 2.6-.6 4.8-1.6 6.8" />
+              <path d="M8.6 12a3.4 3.4 0 0 1 6.8 0v1.5c0 2.4-.4 4.6-1.2 6.6" />
+              <path d="M5.4 15.8c.3-1.2.4-2.4.4-3.8a6.2 6.2 0 0 1 12.4 0c0 1.9-.1 3.8-.5 5.6" />
+              <path d="M3.2 10.4a9 9 0 0 1 15.2-4.8M20.7 9.6c.2.8.3 1.6.3 2.4" />
+              <path d="M7.7 18.6c-.2.5-.4 1-.7 1.5" />
+            </svg>
+          </span>
+          <div {...stylex.props(styles.account)}>
+            <Avatar name={ACCOUNT.name} size={36} />
+            <span>
+              <span {...stylex.props(styles.accountName)}>{ACCOUNT.name}</span>
+              <span {...stylex.props(styles.quiet)}>{ACCOUNT.email}</span>
+            </span>
+          </div>
         </div>
-        <div style={styles.chromeUrl}>{activeVariant.url}</div>
-        {!isPhone && <div style={styles.chromeSpacer} aria-hidden />}
+        <VisuallyHidden role="status">
+          {isBusy ? 'Waiting for your fingerprint or face' : ''}
+        </VisuallyHidden>
+        {submitButton('Continue with passkey')}
+      </>
+    ),
+    password: (
+      <>
+        {failure === 'password' && (
+          <div {...stylex.props(styles.bannerGap)}>
+            <Banner
+              status="error"
+              title="That password does not match"
+              description="Try again, or use an email link."
+            />
+          </div>
+        )}
+        <FormLayout>
+          {emailField('Email')}
+          <PasswordField
+            label="Password"
+            autoComplete="current-password"
+            value={password}
+            onChange={setPassword}
+            error={
+              hasTried && password === '' ? 'Enter your password.' : undefined
+            }
+          />
+          <div {...stylex.props(styles.between)}>
+            <CheckboxInput
+              label="Stay signed in"
+              size="sm"
+              value={isRemembered}
+              onChange={setIsRemembered}
+            />
+            <button
+              type="button"
+              onClick={() => show('reset')}
+              {...stylex.props(styles.textButton)}>
+              Forgot password?
+            </button>
+          </div>
+          {submitButton('Sign in')}
+        </FormLayout>
+        <DemoRow
+          value={DEMO_PASSWORD}
+          action="Fill in"
+          onUse={() => {
+            setEmail(ACCOUNT.email);
+            setPassword(DEMO_PASSWORD);
+            setFailure(null);
+          }}
+        />
+      </>
+    ),
+    email: (
+      <FormLayout>
+        {emailField('Email')}
+        <Text color="secondary">
+          We send a link and a six-digit code. Use whichever is easier.
+        </Text>
+        {submitButton('Email me a link')}
+      </FormLayout>
+    ),
+    sso: (
+      <>
+        <FormLayout>
+          <TextInput
+            label="Company domain"
+            size="lg"
+            autoComplete="off"
+            placeholder="company.com"
+            value={domain}
+            onChange={value => {
+              setDomain(value);
+              setHasTried(false);
+            }}
+            status={
+              hasTried && !match
+                ? {
+                    type: 'error',
+                    message:
+                      cleanDomain(domain) === ''
+                        ? 'Enter your company domain.'
+                        : `No single sign-on for ${cleanDomain(domain)}. Check the spelling or use another method.`,
+                  }
+                : undefined
+            }
+          />
+          {match && (
+            <div {...stylex.props(styles.provider)}>
+              <span aria-hidden="true" {...stylex.props(styles.providerTile)}>
+                {match.provider[0]}
+              </span>
+              <span role="status">
+                <span {...stylex.props(styles.accountName)}>
+                  {match.company}
+                </span>
+                <span {...stylex.props(styles.quiet)}>
+                  Signs in with {match.provider}
+                </span>
+              </span>
+            </div>
+          )}
+          {submitButton(
+            match ? `Continue with ${match.provider}` : 'Continue',
+          )}
+        </FormLayout>
+        <DemoRow
+          value="harborvine.com"
+          action="Fill in"
+          onUse={() => {
+            setDomain('harborvine.com');
+            setHasTried(false);
+          }}
+        />
+      </>
+    ),
+  };
+
+  const heading = (title: string, subtitle?: ReactNode) => (
+    <>
+      <Heading ref={titleRef} level={1} tabIndex={-1} xstyle={styles.title}>
+        {title}
+      </Heading>
+      <div {...stylex.props(styles.subtitle)}>{subtitle}</div>
+    </>
+  );
+
+  const backButton = (label: string, onClick: () => void) => (
+    <div {...stylex.props(styles.back)}>
+      <Button
+        label={label}
+        variant="ghost"
+        size="sm"
+        icon={<Icon icon={ArrowLeftIcon} size="sm" />}
+        onClick={onClick}
+      />
+    </div>
+  );
+
+  const signIn = (
+    <>
+      {heading('Sign in', 'Pick up where your shift left off.')}
+      <div
+        role="tablist"
+        aria-label="Sign-in method"
+        onKeyDown={onTabKeyDown}
+        {...stylex.props(styles.methods)}>
+        {METHODS.map(item => (
+          <button
+            key={item.id}
+            id={`method-${item.id}`}
+            type="button"
+            role="tab"
+            aria-selected={item.id === method}
+            aria-controls="method-panel"
+            tabIndex={item.id === method ? 0 : -1}
+            onClick={() => pickMethod(item.id)}
+            {...stylex.props(
+              styles.method,
+              item.id === method && styles.methodOn,
+            )}>
+            <Icon icon={item.icon} size="sm" color="inherit" />
+            {item.label}
+          </button>
+        ))}
       </div>
       <div
-        style={{
-          ...(isPhone ? styles.screenCompact : styles.screen),
-          ...screenWash[variant],
-        }}>
-        {screenBody}
+        key={`${method}-${attempt}`}
+        id="method-panel"
+        role="tabpanel"
+        aria-labelledby={`method-${method}`}
+        {...stylex.props(styles.body, failure !== null && styles.shaken)}>
+        <form noValidate onSubmit={submitSignIn}>
+          {methodBody[method]}
+        </form>
       </div>
-    </div>
+    </>
   );
 
-  // ============= SWITCHER + TOOLBAR =============
-
-  const switcher = isPhone ? (
-    <Selector
-      label="Auth pattern"
-      isLabelHidden
-      options={VARIANTS.map(item => ({value: item.id, label: item.label}))}
-      value={variant}
-      onChange={value => setVariant(value as VariantId)}
-    />
-  ) : (
-    <SegmentedControl
-      label="Auth pattern"
-      value={variant}
-      onChange={value => setVariant(value as VariantId)}
-      size="sm">
-      {VARIANTS.map(item => (
-        <SegmentedControlItem
-          key={item.id}
-          label={item.label}
-          value={item.id}
-        />
-      ))}
-    </SegmentedControl>
-  );
-
-  const demoToolbar = (
-    <Card padding={3}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={2} vAlign="center">
-          <Icon icon={FlaskConicalIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            Demo toolbar
-          </Text>
-        </HStack>
-        {toolbarActions.map(action => (
-          <Button
-            key={action.id}
-            label={action.label}
-            variant="secondary"
-            size="sm"
-            isDisabled={action.isDisabled}
-            onClick={action.onClick}
+  const register = (
+    <>
+      {heading('Create your account', 'Free for the first 10 vehicles.')}
+      <form noValidate onSubmit={submitRegister} {...stylex.props(styles.body)}>
+        <FormLayout>
+          <TextInput
+            label="Full name"
+            size="lg"
+            autoComplete="name"
+            value={name}
+            onChange={setName}
+            status={
+              hasTried && name.trim() === ''
+                ? {type: 'error', message: 'Enter your name.'}
+                : undefined
+            }
           />
-        ))}
-      </HStack>
-    </Card>
+          {emailField('Work email')}
+          <div>
+            <PasswordField
+              label="Password"
+              autoComplete="new-password"
+              value={password}
+              onChange={setPassword}
+              error={
+                hasTried && !isStrong
+                  ? 'Meet all four rules to continue.'
+                  : undefined
+              }
+            />
+            <StrengthMeter password={password} />
+          </div>
+          <CheckboxInput
+            label="I agree to the terms and privacy policy"
+            size="sm"
+            value={hasAgreed}
+            onChange={setHasAgreed}
+            status={
+              hasTried && !hasAgreed
+                ? {type: 'error', message: 'Agree to the terms to continue.'}
+                : undefined
+            }
+          />
+          {submitButton('Create account')}
+        </FormLayout>
+      </form>
+    </>
   );
 
-  // ============= FRAME =============
+  const codeView = (
+    <>
+      {backButton('Back', () => show(codeFor))}
+      {heading(
+        'Check your email',
+        <>
+          We sent a link and a code to{' '}
+          <span {...stylex.props(styles.strong)}>{email.trim()}</span>.
+        </>,
+      )}
+      <div
+        key={attempt}
+        {...stylex.props(styles.body, failure === 'code' && styles.shaken)}>
+        <CodeInput
+          code={code}
+          hasError={failure === 'code'}
+          onChange={checkCode}
+        />
+        <div
+          role="status"
+          {...stylex.props(
+            styles.codeNote,
+            failure === 'code' && styles.codeError,
+          )}>
+          {isBusy
+            ? 'Checking the code'
+            : failure === 'code'
+              ? 'That code did not work. Enter the newest one.'
+              : resendIn > 0
+                ? `Send a new code in ${resendIn} seconds`
+                : ''}
+        </div>
+        {resendIn === 0 && !isBusy && (
+          <button
+            type="button"
+            onClick={() => {
+              setResendIn(RESEND_SECONDS);
+              setFailure(null);
+              setCode('');
+            }}
+            {...stylex.props(styles.textButton)}>
+            Send a new code
+          </button>
+        )}
+      </div>
+      <DemoRow
+        value={DEMO_CODE}
+        action="Enter it"
+        onUse={() => !isBusy && checkCode(DEMO_CODE)}
+      />
+    </>
+  );
+
+  const resetView = (
+    <>
+      {backButton('Back to sign in', () => show('sign-in'))}
+      {heading(
+        'Reset your password',
+        'We email you a link and a code to get back in.',
+      )}
+      <form
+        noValidate
+        onSubmit={event => {
+          event.preventDefault();
+          setHasTried(true);
+          if (!isBusy && !emailProblem(email)) sendCode('sign-in');
+        }}
+        {...stylex.props(styles.body)}>
+        <FormLayout>
+          {emailField('Email')}
+          {submitButton('Send reset link')}
+        </FormLayout>
+      </form>
+    </>
+  );
+
+  const doneView = (
+    <>
+      <span {...stylex.props(styles.doneMark)}>
+        <Icon icon={CheckIcon} size="lg" color="inherit" />
+      </span>
+      {heading(
+        codeFor === 'register' && name.trim() !== ''
+          ? `Welcome, ${name.trim().split(' ')[0]}`
+          : `Welcome back, ${ACCOUNT.name.split(' ')[0]}`,
+        'You are signed in. The dispatch board opens here.',
+      )}
+      <Button
+        label="Sign out"
+        size="lg"
+        onClick={() => {
+          setPassword('');
+          setCode('');
+          setName('');
+          setHasAgreed(false);
+          setCodeFor('sign-in');
+          setEmail(ACCOUNT.email);
+          show('sign-in');
+        }}
+      />
+    </>
+  );
+
+  const views: Record<View, ReactNode> = {
+    'sign-in': signIn,
+    register,
+    code: codeView,
+    reset: resetView,
+    done: doneView,
+  };
 
   return (
-    <Layout
-      height="fill"
-      contentWidth={1040}
-      header={
-        <LayoutHeader hasDivider>
-          {isPhone ? (
-            <VStack gap={3}>
-              <VStack gap={1}>
-                <Heading level={1}>Sign-in &amp; registration</Heading>
-                <Text type="supporting" color="secondary">
-                  {activeVariant.caption}
-                </Text>
-              </VStack>
-              {switcher}
-            </VStack>
-          ) : (
-            <HStack gap={3} vAlign="center">
-              <StackItem size="fill">
-                <VStack gap={1}>
-                  <Heading level={1}>Sign-in &amp; registration</Heading>
-                  <Text type="supporting" color="secondary">
-                    {activeVariant.caption}
-                  </Text>
-                </VStack>
-              </StackItem>
-              {switcher}
-            </HStack>
+    <div style={BRAND_TOKENS} {...stylex.props(styles.root)}>
+      <main {...stylex.props(styles.formSide)}>
+        <div {...stylex.props(styles.brand)}>
+          <RouteMark />
+          Lumenroute
+        </div>
+        <div {...stylex.props(styles.formWrap)}>{views[view]}</div>
+        <div {...stylex.props(styles.switchRow)}>
+          {view === 'sign-in' && (
+            <>
+              New to Lumenroute?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setEmail('');
+                  setPassword('');
+                  show('register');
+                }}
+                {...stylex.props(styles.textButton)}>
+                Create an account
+              </button>
+            </>
           )}
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent>
-          <style>{SHAKE_KEYFRAMES}</style>
-          <VStack gap={4}>
-            {demoToolbar}
-            {viewportFrame}
-          </VStack>
-        </LayoutContent>
-      }
-    />
+          {view === 'register' && (
+            <>
+              Already have an account?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setEmail(ACCOUNT.email);
+                  setPassword('');
+                  show('sign-in');
+                }}
+                {...stylex.props(styles.textButton)}>
+                Sign in
+              </button>
+            </>
+          )}
+        </div>
+      </main>
+      <aside {...stylex.props(styles.panel)}>
+        <div {...stylex.props(styles.art)}>
+          <RouteArt isStrip={isStrip} />
+        </div>
+        <figure {...stylex.props(styles.quote)}>
+          <blockquote {...stylex.props(styles.quoteText)}>
+            Our drivers noticed before our managers did. Routes just stopped
+            colliding.
+          </blockquote>
+          <figcaption {...stylex.props(styles.quoteBy)}>
+            Maya Okafor
+            <span {...stylex.props(styles.quoteRole)}>
+              Fleet operations, Harbor & Vine
+            </span>
+          </figcaption>
+        </figure>
+      </aside>
+    </div>
   );
 }
