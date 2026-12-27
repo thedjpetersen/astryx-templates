@@ -4,18 +4,23 @@ const template = {
   type: 'page',
   name: 'Treasury Cash Position',
   description:
-    'Ledgerline daily cash-position console for a multinational group: an entity-by-currency cash matrix (sticky entity rail, operating-floor / deficit / restricted-jurisdiction cell states, live per-currency totals) under a derived stat band, with an SVG sweep-arrow overlay drawing every proposed sweep into the in-house bank. Executing a sweep from the queue rail moves balances across the matrix, re-derives concentration and trapped-cash stats, flips the arrow to settled, and appends a fixture-timestamped action-log entry; a settlement-window timeline strip gates the queue (BOJ-NET cutoff refusal, TARGET2 closing-soon countdown, CADOC document gate). Deterministic fixtures throughout.',
+    'Cash across five banks and four currencies, and what sits idle above each account floor. An allocation bar groups it by return, currency, or bank and filters the accounts; a 14-week maturity ladder shows money coming back against payments due. The sweep planner picks an account, an amount, and a fund or Treasury bill, then shows the yearly gain, the balance left, the lowest cash week, and the fund limit, with the plan drawn as a dashed block on the ladder. Making the sweep updates every number and can be undone. Deterministic fixtures with fixed exchange rates.',
   category: 'Finance - Treasury Cash Position',
   componentsUsed: [
     'Layout',
     'LayoutHeader',
     'LayoutContent',
-    'Text',
+    'LayoutPanel',
     'Button',
+    'Drawer',
+    'EmptyState',
+    'Heading',
     'Icon',
-    'Avatar',
-    'CheckboxInput',
-    'Token',
+    'IconButton',
+    'SegmentedControl',
+    'SegmentedControlItem',
+    'Selector',
+    'Slider',
   ],
 } satisfies AstryxPageTemplate;
 

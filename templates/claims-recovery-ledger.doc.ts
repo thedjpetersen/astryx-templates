@@ -4,17 +4,20 @@ const template = {
   type: 'page',
   name: 'Claims Recovery Ledger',
   description:
-    'Recoup payment-integrity ledger: an aging waterfall band of five clickable bucket columns (bar fill opacity encodes stage recovery probability) draining into recovered/written-off pools, over a stat strip and a dense 44px-row recovery ledger with expandable evidence packets. Advancing a case stage re-derives its expected yield, the probability-weighted total, and its bucket bar in one render; posting a recovery moves the dollars from the aging column into the recovered pool. Includes a notice gate that refuses to advance a case with an empty evidence packet; deterministic cents-accurate fixtures.',
+    'Payment-integrity ledger for money a health plan overpaid to providers. A five-stage recovery funnel, sized by the dollars that reached each stage, filters the ledger beneath it. Each case opens in place to what went wrong, a dated stage timeline, its evidence files, and one next step; a notice cannot go out until the missing files are attached. Moving a case forward re-sizes the funnel and raises the likely amount in the headline, posting a repayment moves it to Recovered, and the last change can be undone. Deterministic, cents-accurate fixtures.',
   category: 'Finance - Claims Recovery Ledger',
   componentsUsed: [
     'Layout',
     'LayoutHeader',
     'LayoutContent',
+    'Button',
+    'EmptyState',
     'Heading',
-    'Text',
-    'Badge',
     'Icon',
-    'Toast',
+    'SegmentedControl',
+    'SegmentedControlItem',
+    'Selector',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 

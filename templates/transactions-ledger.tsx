@@ -3,1531 +3,1103 @@
 'use client';
 
 /**
- * @file transactions-ledger.tsx
- * @input Deterministic fixtures only (a checking-account register with
- *   fixed ISO timestamps, integer cent amounts, merchant/location/method
- *   details, seeded notes, receipts, and reconcile state) — no clocks,
- *   randomness, or network assets.
- * @output Transactions Ledger — a bank-account register. One table groups
- *   Pending and Posted transactions; each row carries date, merchant with
- *   a category Token, a signed amount, and a running balance, plus a
- *   reconcile checkbox on posted rows. A sticky reconciliation summary
- *   Toolbar tracks cleared vs statement balance as boxes are checked.
- *   Clicking a row opens a detail side panel with merchant info, a
- *   category editor, a receipt placeholder, and per-transaction notes.
- * @position Page template; emitted by `astryx template transactions-ledger`.
+ * Transactions Ledger — a small company's operating account for June: sort the
+ * payments, match them to the bank statement, and close the month.
  *
- * Frame: header | ledger table (fill) | detail panel 380 (end, rendered
- * only while a row is selected). The header carries the account title,
- * current/available balance readouts, and a filter row (search TextInput,
- * category Selector, month Selector). LayoutContent (padding 0) owns one
- * vertical scroller with the grouped table on top and the reconciliation
- * summary Toolbar stuck to the scroller's bottom edge. Dense records
- * render as table rows — category and status ride on Token and group
- * header rows, not cards.
+ * Frame: LayoutHeader (mark, account, search) | LayoutContent: balance, daily
+ * cash flow, ledger | LayoutFooter: the running match against the statement.
  *
- * Ledger math is all derived state: running balances accumulate from a
- * fixed opening balance over posted rows in chronological order; the
- * cleared balance is opening + the sum of reconciled amounts; the
- * difference readout hits zero (and flips to a success Badge) when every
- * posted row is checked. Search and the category/month filters compose
- * and only affect what is visible — reconciliation math always covers the
- * full register so filtering can never lie about the cleared balance.
+ * One transaction list drives everything. Categories and memos are edited in
+ * the row. Ticking a row matches it to the statement and moves the difference
+ * in the footer toward zero, which is when June can be closed. Choosing a day
+ * in the cash flow bars filters the ledger to it.
  *
  * Responsive contract:
- * - > 1024px: the detail panel is a fixed 380px LayoutPanel on the end
- *   edge with its own vertical scroll; the table keeps the remaining
- *   width. Columns: reconcile 68 | date 110 | merchant (fill) | amount
- *   110 | balance 122, amounts right-aligned with tabular numerals.
- * - <= 1024px: the end panel is dropped; the detail section renders below
- *   the table inside the shared scroller (index-on-top pattern) with a
- *   close button that returns focus to browsing.
- * - <= 768px: the running-balance column is hidden so the remaining
- *   columns keep readable widths; the balance stays reachable through
- *   the header readout and each row's detail panel.
- * - <= 640px: single-pane — selecting a row swaps the content region to
- *   the detail pane and a back IconButton returns to the register. The
- *   date column is also dropped (the date moves into the merchant cell's
- *   supporting line), so the table fits 375px with zero horizontal
- *   overflow. Header rows wrap instead of clipping; filter controls
- *   stretch full-width; primary buttons grow to ~40px tap targets; the
- *   summary Toolbar collapses to count + difference + an icon-only
- *   reconcile-all button. Reconcile checkboxes are real inputs (no
- *   hover-only affordances) and rows also toggle via Enter/Space.
- * - The summary Toolbar is sticky at the bottom of the content scroller
- *   at every width, so the cleared/statement readout stays visible while
- *   the register scrolls underneath.
+ * - >=1024px: all columns.
+ * - <1024px: the balance column goes; it stays in the detail drawer.
+ * - <=640px: rows show name, date, category, and amount; category and memo are
+ *   edited in the drawer. The footer stacks. Nothing pans sideways.
  *
- * Color policy: token-pure except the merchant "logo" tiles, which are
- * scheme-locked brand art — each category keeps its literal two-stop
- * gradient with literal white initials (`colorScheme: 'light'` is set on
- * the tile) so the tiles render identically in light and dark mode, like
- * real merchant logos would. Every other raw value is an explicit
- * light-dark() pair (the receipt-scan paper stand-in and its stripes).
+ * Container policy: one bordered panel for cash flow, one for the ledger.
+ *
+ * Fixture policy: fixed June 2026 transactions in cents. No clocks or
+ * randomness.
  */
 
-import {
-  useMemo,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from 'react';
+import {useMemo, useRef, useState, type CSSProperties} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
+import {Layout, LayoutContent, LayoutFooter, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHeader,
-  TableHeaderCell,
-  TableRow,
-} from '@astryxdesign/core/Table';
-import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {Toolbar} from '@astryxdesign/core/Toolbar';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowLeftIcon,
-  CheckCircle2Icon,
-  ClockIcon,
-  DownloadIcon,
-  PaperclipIcon,
-  ReceiptIcon,
-  SearchIcon,
-  SearchXIcon,
-  Trash2Icon,
-  XIcon,
-} from 'lucide-react';
+import {CheckIcon, FileTextIcon, PaperclipIcon, SearchIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-const styles: Record<string, CSSProperties> = {
-  contentFill: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
-  },
-  // One shared vertical scroller: grouped table (plus stacked detail on
-  // narrow viewports) with the reconciliation bar stuck to its bottom.
-  scrollRegion: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-  },
-  // Reconciliation summary bar: pinned to the bottom of the scroller so
-  // the cleared/statement readout never scrolls away. The Toolbar's
-  // "section" variant supplies an opaque background.
-  reconcileBar: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 2,
-  },
-  row: {
-    cursor: 'pointer',
-  },
-  rowSelected: {
-    cursor: 'pointer',
-    backgroundColor: 'var(--color-accent-muted)',
-  },
-  // Pending vs Posted group header rows span the full column count.
-  groupCell: {
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Signed amounts and balances stay right-aligned with tabular numerals.
-  numericCell: {
-    textAlign: 'end',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  numericHeader: {
-    textAlign: 'end',
-  },
-  // Fixed column widths. The Table's header cells carry a max-width: 0
-  // truncation style; in children mode the table lays out with
-  // table-layout: auto, where that cap would collapse a width-only column
-  // to ~1ch. min-width beats max-width, so each fixed column sets both.
-  colReconcile: {width: 68, minWidth: 68},
-  colDate: {width: 110, minWidth: 110},
-  colAmount: {width: 110, minWidth: 110},
-  colBalance: {width: 122, minWidth: 122},
-  creditAmount: {
-    color: 'var(--color-success)',
-  },
-  pendingGlyph: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: 'var(--color-text-secondary)',
-    minHeight: 24,
-  },
-  detail: {
-    padding: 'var(--spacing-4)',
-  },
-  detailScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-  },
-  // Merchant "logo": a deterministic gradient tile with initials — no
-  // network images. Scheme-locked brand art (see header Color policy):
-  // the category gradients and the white initials are literal on purpose
-  // so the tile looks the same in both color schemes.
-  merchantTile: {
-    width: 48,
-    height: 48,
-    borderRadius: 'var(--radius-container)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    colorScheme: 'light',
-    color: '#ffffff',
-    fontWeight: 600,
-    fontSize: 16,
-    flexShrink: 0,
-  },
-  // Receipt placeholder: dashed drop-zone when empty…
-  receiptEmpty: {
-    border: '1px dashed var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    textAlign: 'center',
-  },
-  // …and a styled gradient block standing in for the scan once attached.
-  // Slate "paper" in light mode flips to a deep slate panel in dark mode.
-  receiptAttached: {
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-    background:
-      'linear-gradient(135deg, light-dark(#f8fafc, #1e293b) 0%, light-dark(#e2e8f0, #334155) 100%)',
-    border: '1px solid var(--color-border)',
-  },
-  receiptRule: {
-    height: 6,
-    borderRadius: 3,
-    background:
-      'repeating-linear-gradient(90deg, light-dark(#cbd5e1, #475569) 0 24px, transparent 24px 32px)',
-  },
-  // ~40px touch targets on phones (size="sm" renders 28px).
-  buttonTapTarget: {height: 40},
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
+type CategoryId =
+  | 'sales' | 'payroll' | 'inventory' | 'shipping' | 'marketing' | 'software'
+  | 'rent' | 'taxes' | 'insurance' | 'transfer' | 'fees' | 'none';
 
-// ---------------------------------------------------------------------------
-// DATA
-// ---------------------------------------------------------------------------
-
-type Category =
-  | 'income'
-  | 'groceries'
-  | 'dining'
-  | 'transport'
-  | 'utilities'
-  | 'shopping'
-  | 'entertainment'
-  | 'health'
-  | 'transfer';
-
-type TokenColor =
-  | 'default'
-  | 'red'
-  | 'orange'
-  | 'yellow'
-  | 'green'
-  | 'teal'
-  | 'cyan'
-  | 'blue'
-  | 'purple'
-  | 'pink'
-  | 'gray';
+const CATEGORIES: {id: CategoryId; label: string; tone: string}[] = [
+  {id: 'sales', label: 'Sales', tone: 'green'},
+  {id: 'payroll', label: 'Payroll', tone: 'purple'},
+  {id: 'inventory', label: 'Inventory', tone: 'orange'},
+  {id: 'shipping', label: 'Shipping', tone: 'cyan'},
+  {id: 'marketing', label: 'Marketing', tone: 'pink'},
+  {id: 'software', label: 'Software', tone: 'blue'},
+  {id: 'rent', label: 'Rent', tone: 'teal'},
+  {id: 'taxes', label: 'Taxes', tone: 'red'},
+  {id: 'insurance', label: 'Insurance', tone: 'yellow'},
+  {id: 'transfer', label: 'Transfer', tone: 'gray'},
+  {id: 'fees', label: 'Bank fees', tone: 'gray'},
+];
+const UNSORTED = {id: 'none' as CategoryId, label: 'Add category', tone: 'gray'};
 
 interface Transaction {
   id: string;
-  /** Fixed ISO timestamp — pending rows use the authorization time. */
-  postedAt: string;
-  merchant: string;
-  /** Raw statement descriptor, as the bank would print it. */
-  descriptor: string;
-  category: Category;
-  /** Integer cents; debits negative, credits positive. */
-  amountCents: number;
-  status: 'pending' | 'posted';
+  /** Day of June. 31 stands for July 1, which has not posted yet. */
+  day: number;
+  name: string;
+  memo: string;
+  category: CategoryId;
+  cents: number;
   method: string;
-  location: string;
+  hasReceipt: boolean;
+  isMatched: boolean;
+  isPending?: boolean;
 }
 
-const CATEGORY_META: Record<
-  Category,
-  {label: string; color: TokenColor; gradient: string}
-> = {
-  income: {
-    label: 'Income',
-    color: 'green',
-    gradient: 'linear-gradient(135deg, #15803d 0%, #4ade80 100%)',
-  },
-  groceries: {
-    label: 'Groceries',
-    color: 'teal',
-    gradient: 'linear-gradient(135deg, #0f766e 0%, #2dd4bf 100%)',
-  },
-  dining: {
-    label: 'Dining',
-    color: 'orange',
-    gradient: 'linear-gradient(135deg, #c2410c 0%, #fb923c 100%)',
-  },
-  transport: {
-    label: 'Transport',
-    color: 'blue',
-    gradient: 'linear-gradient(135deg, #1d4ed8 0%, #60a5fa 100%)',
-  },
-  utilities: {
-    label: 'Utilities',
-    color: 'cyan',
-    gradient: 'linear-gradient(135deg, #0e7490 0%, #22d3ee 100%)',
-  },
-  shopping: {
-    label: 'Shopping',
-    color: 'purple',
-    gradient: 'linear-gradient(135deg, #6d28d9 0%, #a78bfa 100%)',
-  },
-  entertainment: {
-    label: 'Entertainment',
-    color: 'pink',
-    gradient: 'linear-gradient(135deg, #be185d 0%, #f472b6 100%)',
-  },
-  health: {
-    label: 'Health',
-    color: 'yellow',
-    gradient: 'linear-gradient(135deg, #a16207 0%, #facc15 100%)',
-  },
-  transfer: {
-    label: 'Transfer',
-    color: 'gray',
-    gradient: 'linear-gradient(135deg, #475569 0%, #94a3b8 100%)',
-  },
-};
+const OPENING = 61248015;
+const DAYS = 30;
 
-const CATEGORY_ORDER: Category[] = [
-  'income',
-  'groceries',
-  'dining',
-  'transport',
-  'utilities',
-  'shopping',
-  'entertainment',
-  'health',
-  'transfer',
+type Seed = [number, string, string, CategoryId, number, string, boolean, boolean];
+
+// Day, name, memo, category, cents, method, receipt, matched. Oldest first.
+const SEEDS: Seed[] = [
+  [1, 'Halden Properties', 'June rent, Unit 4', 'rent', -1420000, 'ACH', true, true],
+  [1, 'Paylane', 'Card sales, May 29 to 31', 'sales', 3821460, 'ACH', false, true],
+  [2, 'Cloudline Hosting', 'May servers', 'software', -641822, 'Card 0291', true, true],
+  [2, 'Loomwork', 'Design seats', 'software', -54000, 'Card 0291', true, true],
+  [3, 'Paylane', 'Card sales, June 1 to 2', 'sales', 2290415, 'ACH', false, true],
+  [3, 'Parcelway', 'Weekly shipping', 'shipping', -128436, 'Card 0318', true, true],
+  [4, 'Orchard Textiles', 'Canvas, order 2207', 'inventory', -4865000, 'Wire', true, true],
+  [5, 'Paylane', 'Card sales, June 3 to 4', 'sales', 3112048, 'ACH', false, true],
+  [5, 'Adreach', 'Summer launch', 'marketing', -980000, 'Card 0291', true, true],
+  [8, 'Paylane', 'Card sales, June 5 to 7', 'sales', 4187302, 'ACH', false, true],
+  [9, 'Parcelway', 'Weekly shipping', 'shipping', -214077, 'Card 0318', true, true],
+  [10, 'Northfield Market', 'Wholesale, invoice 1184', 'sales', 6450000, 'Wire', true, true],
+  [11, 'Paylane', 'Card sales, June 8 to 10', 'sales', 2841190, 'ACH', false, true],
+  [12, 'Payroll', 'June 1 to 12, 31 people', 'payroll', -8421640, 'ACH', true, true],
+  [12, 'Payroll taxes', 'June 1 to 12', 'taxes', -2187012, 'ACH', true, true],
+  [15, 'Paylane', 'Card sales, June 11 to 14', 'sales', 4420833, 'ACH', false, true],
+  [15, 'Harbor Freight Lines', 'Container 88-214', 'shipping', -792500, 'Wire', true, true],
+  [16, 'Adreach', 'Summer launch', 'marketing', -1125000, 'Card 0291', true, true],
+  [17, 'State income tax', 'Second quarter', 'taxes', -1840000, 'ACH', true, true],
+  [17, 'Paylane', 'Card sales, June 15 to 16', 'sales', 1987741, 'ACH', false, true],
+  [18, 'Orchard Textiles', 'Lining, order 2231', 'inventory', -3630000, 'Wire', true, true],
+  [18, 'Check 1048', '', 'none', -325000, 'Check', false, false],
+  [19, 'Paylane', 'Card sales, June 17 to 18', 'sales', 3369027, 'ACH', false, true],
+  [22, 'Cedar & Co', 'Refund, invoice 1171', 'sales', -118650, 'ACH', true, true],
+  [23, 'Paylane', 'Card sales, June 19 to 22', 'sales', 4705066, 'ACH', false, true],
+  [24, 'Meridian Insurance', 'Warehouse policy', 'insurance', -486000, 'ACH', true, true],
+  [25, 'Bluefin Grocers', 'Wholesale, invoice 1190', 'sales', 5230000, 'Wire', true, false],
+  [26, 'Payroll', 'June 13 to 26, 31 people', 'payroll', -8510495, 'ACH', true, false],
+  [26, 'Payroll taxes', 'June 13 to 26', 'taxes', -2201348, 'ACH', true, false],
+  [26, 'Paylane', 'Card sales, June 23 to 25', 'sales', 3055612, 'ACH', false, false],
+  [29, 'Parcelway', 'Weekly shipping', 'shipping', -196208, 'Card 0318', false, false],
+  [29, 'Reserve account', '', 'none', 2500000, 'Transfer', false, false],
+  [30, 'Paylane', 'Card sales, June 26 to 29', 'sales', 3611874, 'ACH', false, false],
+  [30, 'Wire fees', '', 'none', -6000, 'Bank', false, false],
 ];
 
-const CATEGORY_OPTIONS = CATEGORY_ORDER.map(category => ({
-  value: category,
-  label: CATEGORY_META[category].label,
+const POSTED: Transaction[] = SEEDS.map(([day, name, memo, category, cents, method, hasReceipt, isMatched], i) => ({
+  id: `t${i + 1}`, day, name, memo, category, cents, method, hasReceipt, isMatched,
 }));
-
-const CATEGORY_FILTER_OPTIONS = [
-  {value: 'all', label: 'All categories'},
-  ...CATEGORY_OPTIONS,
+const PENDING: Transaction[] = [
+  {id: 'p1', day: 31, name: 'Paylane', memo: 'Card sales, June 30', category: 'sales', cents: 2487000, method: 'ACH', hasReceipt: false, isMatched: false, isPending: true},
+  {id: 'p2', day: 31, name: 'Cloudline Hosting', memo: 'June servers', category: 'software', cents: -650291, method: 'Card 0291', hasReceipt: false, isMatched: false, isPending: true},
 ];
+const FIRST_LIST = [...POSTED, ...PENDING];
 
-// Month filter keys are plain ISO prefixes, so filtering is a string
-// startsWith — no Date construction, fully deterministic.
-const DATE_FILTER_OPTIONS = [
-  {value: 'all', label: 'All dates'},
-  {value: '2026-07', label: 'July 2026'},
-  {value: '2026-06', label: 'June 2026'},
-];
+/** Balance after each posted transaction. */
+const BALANCES: Record<string, number> = {};
+const CLOSING = POSTED.reduce((balance, item) => {
+  BALANCES[item.id] = balance + item.cents;
+  return balance + item.cents;
+}, OPENING);
 
-// Balance the register opened with on Jun 15, in cents ($4,829.16).
-const OPENING_BALANCE_CENTS = 482916;
-const STATEMENT_LABEL = 'Statement · Jun 15 – Jul 1';
-const ACCOUNT_LABEL = 'Everyday Checking ··· 4821';
-
-// Deterministic fixtures: fixed ISO timestamps, integer cents, no clocks,
-// no randomness. Pending authorizations first, then the posted register.
-const TRANSACTIONS: Transaction[] = [
-  {
-    id: 'txn-3103',
-    postedAt: '2026-07-02T08:15:00Z',
-    merchant: 'Transfer from Brokerage',
-    descriptor: 'ACH CREDIT LIGHTHOUSE BROKERAGE',
-    category: 'transfer',
-    amountCents: 25000,
-    status: 'pending',
-    method: 'ACH transfer',
-    location: 'Scheduled online',
-  },
-  {
-    id: 'txn-3102',
-    postedAt: '2026-07-02T07:46:00Z',
-    merchant: 'Hearthstone Coffee Roasters',
-    descriptor: 'HEARTHSTONE COFFEE #12',
-    category: 'dining',
-    amountCents: -685,
-    status: 'pending',
-    method: 'Visa debit ··· 4821',
-    location: 'Pike St, Seattle WA',
-  },
-  {
-    id: 'txn-3101',
-    postedAt: '2026-07-01T18:24:00Z',
-    merchant: 'Piatto Trattoria',
-    descriptor: 'PIATTO TRATTORIA SEATTLE',
-    category: 'dining',
-    amountCents: -5430,
-    status: 'pending',
-    method: 'Visa debit ··· 4821',
-    location: 'Ballard Ave, Seattle WA',
-  },
-  {
-    id: 'txn-3016',
-    postedAt: '2026-07-01T10:12:00Z',
-    merchant: 'Cloudpine Storage',
-    descriptor: 'CLOUDPINE.COM MEMBERSHIP',
-    category: 'utilities',
-    amountCents: -1199,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Online subscription',
-  },
-  {
-    id: 'txn-3015',
-    postedAt: '2026-06-30T07:58:00Z',
-    merchant: 'Metro Fiber Internet',
-    descriptor: 'METROFIBER AUTOPAY JUN',
-    category: 'utilities',
-    amountCents: -7999,
-    status: 'posted',
-    method: 'Autopay · ACH',
-    location: 'Recurring bill',
-  },
-  {
-    id: 'txn-3014',
-    postedAt: '2026-06-29T09:37:00Z',
-    merchant: 'Hearthstone Coffee Roasters',
-    descriptor: 'HEARTHSTONE COFFEE #12',
-    category: 'dining',
-    amountCents: -940,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Pike St, Seattle WA',
-  },
-  {
-    id: 'txn-3013',
-    postedAt: '2026-06-27T16:55:00Z',
-    merchant: 'Ridgeline Climbing Gym',
-    descriptor: 'RIDGELINE CLIMBING MO DUES',
-    category: 'health',
-    amountCents: -7500,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Fremont Ave, Seattle WA',
-  },
-  {
-    id: 'txn-3012',
-    postedAt: '2026-06-26T11:19:00Z',
-    merchant: 'Northwind Outfitters',
-    descriptor: 'NORTHWIND OUTFITTERS REFUND',
-    category: 'shopping',
-    amountCents: 4999,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Return · REI Way, Seattle WA',
-  },
-  {
-    id: 'txn-3011',
-    postedAt: '2026-06-25T08:41:00Z',
-    merchant: 'Greenleaf Market',
-    descriptor: 'GREENLEAF MKT #204',
-    category: 'groceries',
-    amountCents: -11207,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Stone Way N, Seattle WA',
-  },
-  {
-    id: 'txn-3010',
-    postedAt: '2026-06-24T19:08:00Z',
-    merchant: 'Piatto Trattoria',
-    descriptor: 'PIATTO TRATTORIA SEATTLE',
-    category: 'dining',
-    amountCents: -6894,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Ballard Ave, Seattle WA',
-  },
-  {
-    id: 'txn-3009',
-    postedAt: '2026-06-23T13:26:00Z',
-    merchant: 'Lakeside Pharmacy',
-    descriptor: 'LAKESIDE PHARM 0042',
-    category: 'health',
-    amountCents: -2718,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Green Lake Dr, Seattle WA',
-  },
-  {
-    id: 'txn-3008',
-    postedAt: '2026-06-21T09:02:00Z',
-    merchant: 'Transfer to High-Yield Savings',
-    descriptor: 'INTERNAL XFER TO SAV ··· 0913',
-    category: 'transfer',
-    amountCents: -50000,
-    status: 'posted',
-    method: 'Internal transfer',
-    location: 'Scheduled online',
-  },
-  {
-    id: 'txn-3007',
-    postedAt: '2026-06-20T10:44:00Z',
-    merchant: 'Northwind Outfitters',
-    descriptor: 'NORTHWIND OUTFITTERS SEATTLE',
-    category: 'shopping',
-    amountCents: -21389,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'REI Way, Seattle WA',
-  },
-  {
-    id: 'txn-3006',
-    postedAt: '2026-06-19T20:15:00Z',
-    merchant: 'Marquee Cinemas',
-    descriptor: 'MARQUEE CINEMAS 0117',
-    category: 'entertainment',
-    amountCents: -3150,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Downtown, Seattle WA',
-  },
-  {
-    id: 'txn-3005',
-    postedAt: '2026-06-18T07:30:00Z',
-    merchant: 'City Power & Light',
-    descriptor: 'CITY PWR LT AUTOPAY JUN',
-    category: 'utilities',
-    amountCents: -12863,
-    status: 'posted',
-    method: 'Autopay · ACH',
-    location: 'Recurring bill',
-  },
-  {
-    id: 'txn-3004',
-    postedAt: '2026-06-17T12:05:00Z',
-    merchant: 'Café Basalt',
-    descriptor: 'CAFE BASALT SEATTLE',
-    category: 'dining',
-    amountCents: -1475,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Capitol Hill, Seattle WA',
-  },
-  {
-    id: 'txn-3003',
-    postedAt: '2026-06-16T08:12:00Z',
-    merchant: 'Sound Transit',
-    descriptor: 'ORCA CARD RELOAD',
-    category: 'transport',
-    amountCents: -4200,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Transit reload · online',
-  },
-  {
-    id: 'txn-3002',
-    postedAt: '2026-06-15T18:47:00Z',
-    merchant: 'Greenleaf Market',
-    descriptor: 'GREENLEAF MKT #204',
-    category: 'groceries',
-    amountCents: -8642,
-    status: 'posted',
-    method: 'Visa debit ··· 4821',
-    location: 'Stone Way N, Seattle WA',
-  },
-  {
-    id: 'txn-3001',
-    postedAt: '2026-06-15T09:32:00Z',
-    merchant: 'Meridian Labs Payroll',
-    descriptor: 'MERIDIAN LABS DIR DEP',
-    category: 'income',
-    amountCents: 245820,
-    status: 'posted',
-    method: 'Direct deposit',
-    location: 'Employer ACH',
-  },
-];
-
-// Rows already ticked off against the paper statement when the page loads,
-// so the reconciliation bar starts mid-progress.
-const INITIAL_RECONCILED_IDS = [
-  'txn-3001',
-  'txn-3002',
-  'txn-3003',
-  'txn-3004',
-  'txn-3005',
-  'txn-3006',
-  'txn-3007',
-  'txn-3008',
-];
-
-const INITIAL_NOTES: Record<string, string> = {
-  'txn-3007': 'Tent and stove for the July trip - split with Sam, owes half.',
-  'txn-3008': 'Monthly savings sweep. Bump to $600 after the car loan clears.',
-};
-
-const INITIAL_RECEIPT_IDS = ['txn-3005', 'txn-3007'];
-
-// ---------------------------------------------------------------------------
-// HELPERS
-// ---------------------------------------------------------------------------
-
-/** $1,234.56 — explicit locale so output never depends on the runtime. */
-function formatCents(cents: number): string {
-  const dollars = (Math.abs(cents) / 100).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${cents < 0 ? '-' : ''}$${dollars}`;
-}
-
-/** Signed form for the amount column: +$49.99 / -$213.89. */
-function formatSignedCents(cents: number): string {
-  return `${cents < 0 ? '-' : '+'}$${(Math.abs(cents) / 100).toLocaleString(
-    'en-US',
-    {minimumFractionDigits: 2, maximumFractionDigits: 2},
-  )}`;
-}
-
-const MONTH_SHORT = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-/** "Jul 1" from an ISO string via pure string slicing — timezone-proof. */
-function formatShortDate(iso: string): string {
-  const month = MONTH_SHORT[Number(iso.slice(5, 7)) - 1];
-  return `${month} ${Number(iso.slice(8, 10))}`;
-}
-
-/** Initials for the merchant gradient tile: "Greenleaf Market" -> "GM". */
-function merchantInitials(name: string): string {
-  const words = name
-    .split(' ')
-    .filter(word => /^[A-Za-z]/.test(word))
-    .slice(0, 2);
-  return words.map(word => word[0].toUpperCase()).join('');
-}
-
-// ---------------------------------------------------------------------------
-// LEDGER TABLE
-// ---------------------------------------------------------------------------
-
-function GroupHeaderRow({
-  icon,
-  label,
-  hint,
-  colCount,
-}: {
-  icon: typeof ClockIcon;
-  label: string;
-  hint: string;
-  colCount: number;
-}) {
-  return (
-    <TableRow>
-      <TableCell colSpan={colCount} style={styles.groupCell}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={icon} size="sm" />
-          <Text type="label">{label}</Text>
-          <Text type="supporting" color="secondary">
-            {hint}
-          </Text>
-        </HStack>
-      </TableCell>
-    </TableRow>
-  );
-}
-
-function LedgerRow({
-  txn,
-  balanceCents,
-  isSelected,
-  isReconciled,
-  isCompact,
-  isPhone,
-  onSelect,
-  onToggleReconciled,
-}: {
-  txn: Transaction;
-  balanceCents: number | null;
-  isSelected: boolean;
-  isReconciled: boolean;
-  isCompact: boolean;
-  isPhone: boolean;
-  onSelect: (id: string) => void;
-  onToggleReconciled: (id: string, checked: boolean) => void;
-}) {
-  const meta = CATEGORY_META[txn.category];
-  const isCredit = txn.amountCents > 0;
-
-  const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      onSelect(txn.id);
-    }
+const FLOW = Array.from({length: DAYS}, (_, i) => {
+  const items = POSTED.filter(item => item.day === i + 1);
+  return {
+    day: i + 1,
+    moneyIn: items.reduce((sum, item) => sum + Math.max(0, item.cents), 0),
+    moneyOut: items.reduce((sum, item) => sum + Math.max(0, -item.cents), 0),
   };
+});
+/** One scale for both directions, so a dollar in is as tall as a dollar out. */
+const PX_PER_CENT = Math.min(
+  42 / Math.max(...FLOW.map(day => day.moneyIn)),
+  68 / Math.max(...FLOW.map(day => day.moneyOut)),
+);
 
-  return (
-    <TableRow
-      tabIndex={0}
-      aria-selected={isSelected}
-      onClick={() => onSelect(txn.id)}
-      onKeyDown={handleKeyDown}
-      style={isSelected ? styles.rowSelected : styles.row}>
-      {/* Reconcile checkbox — clicks stay in the cell so ticking a box
-          never also opens the detail panel. Pending rows show a clock
-          glyph instead: they cannot clear until the bank posts them. */}
-      <TableCell>
-        {txn.status === 'posted' ? (
-          <div
-            onClick={event => event.stopPropagation()}
-            onKeyDown={event => event.stopPropagation()}>
-            <CheckboxInput
-              label={`Reconcile ${txn.merchant} ${formatSignedCents(txn.amountCents)}`}
-              isLabelHidden
-              value={isReconciled}
-              onChange={checked => onToggleReconciled(txn.id, checked)}
-            />
-          </div>
-        ) : (
-          <div
-            style={styles.pendingGlyph}
-            role="img"
-            aria-label="Pending — cannot be reconciled yet">
-            <Icon icon={ClockIcon} size="sm" />
-          </div>
-        )}
-      </TableCell>
-      {!isPhone && (
-        <TableCell>
-          <Timestamp value={txn.postedAt} format="date" />
-        </TableCell>
-      )}
-      <TableCell scope="row">
-        <VStack gap={0.5}>
-          <HStack gap={2} vAlign="center">
-            <Text type="body" maxLines={1}>
-              {txn.merchant}
-            </Text>
-            <Token size="sm" color={meta.color} label={meta.label} />
-          </HStack>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {isPhone
-              ? `${formatShortDate(txn.postedAt)} · ${txn.descriptor}`
-              : txn.descriptor}
-          </Text>
-        </VStack>
-      </TableCell>
-      <TableCell style={styles.numericCell}>
-        <Text
-          type="body"
-          weight="medium"
-          hasTabularNumbers
-          style={isCredit ? styles.creditAmount : undefined}>
-          {formatSignedCents(txn.amountCents)}
-        </Text>
-      </TableCell>
-      {!isCompact && (
-        <TableCell style={styles.numericCell}>
-          {balanceCents === null ? (
-            <Text type="body" color="secondary" hasTabularNumbers>
-              —
-            </Text>
-          ) : (
-            <Text type="body" color="secondary" hasTabularNumbers>
-              {formatCents(balanceCents)}
-            </Text>
-          )}
-        </TableCell>
-      )}
-    </TableRow>
-  );
+function plain(cents: number): string {
+  return (Math.abs(cents) / 100).toLocaleString('en-US', {style: 'currency', currency: 'USD'});
+}
+function signedMoney(cents: number): string {
+  return `${cents < 0 ? '−' : '+'}${plain(cents)}`;
+}
+function rounded(cents: number): string {
+  return `$${Math.round(cents / 100).toLocaleString('en-US')}`;
+}
+function dayName(day: number): string {
+  return day > DAYS ? 'Jul 1' : `Jun ${day}`;
+}
+function categoryOf(id: CategoryId) {
+  return CATEGORIES.find(item => item.id === id) ?? UNSORTED;
 }
 
-function LedgerTable({
-  pending,
-  posted,
-  balances,
-  reconciledIds,
-  selectedId,
-  isCompact,
-  isPhone,
-  onSelect,
-  onToggleReconciled,
-}: {
-  pending: Transaction[];
-  posted: Transaction[];
-  balances: Map<string, number>;
-  reconciledIds: Set<string>;
-  selectedId: string | null;
-  isCompact: boolean;
-  isPhone: boolean;
-  onSelect: (id: string) => void;
-  onToggleReconciled: (id: string, checked: boolean) => void;
-}) {
-  // reconcile + merchant + amount always render; date drops on phones and
-  // the running balance drops at <=768px.
-  const colCount = 3 + (isPhone ? 0 : 1) + (isCompact ? 0 : 1);
+// ============= STYLES =============
 
-  if (pending.length === 0 && posted.length === 0) {
-    return (
-      <div style={styles.detail}>
-        <EmptyState
-          isCompact
-          icon={<Icon icon={SearchXIcon} size="lg" />}
-          title="No matching transactions"
-          description="Try a different search, or clear the category and date filters."
-        />
+const COMPACT = '@media (max-width: 640px)';
+const NARROW = '@media (max-width: 1023px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const HOVER = '@media (hover: hover)';
+
+const brandVars = {
+  '--tl-brand': 'light-dark(#2F5D50, #8CCBB8)',
+  '--tl-on-brand': 'light-dark(#FFFFFF, #0D211B)',
+  '--tl-in': 'light-dark(#12803C, #5CD68A)',
+  '--tl-in-bar': 'light-dark(#3BA974, #46B67F)',
+  '--tl-out-bar': 'light-dark(#8D9BAC, #7A808A)',
+  '--tl-unsorted': 'light-dark(#8A4B00, #F5B83D)',
+  '--tl-track': 'light-dark(#DDE4EC, #3F4045)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)'},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  title: {marginInlineEnd: 'auto', minWidth: 0},
+  search: {width: {default: 260, [COMPACT]: 150}},
+  column: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-5)',
+    maxWidth: 1280,
+    marginInline: 'auto',
+    padding: {default: 'var(--spacing-6)', [COMPACT]: 'var(--spacing-4)'},
+  },
+  panel: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-card)',
+    overflow: 'hidden',
+  },
+  note: {fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)', margin: 0},
+  number: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', textAlign: 'end'},
+
+  // ---- balance and flow ----
+  top: {
+    display: 'grid',
+    gridTemplateColumns: {default: '300px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'},
+    columnGap: 'var(--spacing-8)',
+    rowGap: 'var(--spacing-4)',
+    alignItems: 'end',
+  },
+  balance: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 36, [COMPACT]: 32},
+    lineHeight: '44px',
+    fontWeight: 600,
+    letterSpacing: '-0.02em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  cents: {color: 'var(--color-text-secondary)', fontSize: '0.62em', letterSpacing: 0},
+  totals: {display: 'flex', gap: 'var(--spacing-6)', marginBlockStart: 'var(--spacing-4)'},
+  totalLabel: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  key: {width: 10, height: 10, borderRadius: 3, flexShrink: 0},
+  keyIn: {backgroundColor: 'var(--tl-in-bar)'},
+  keyOut: {backgroundColor: 'var(--tl-out-bar)'},
+  totalValue: {fontSize: 17, lineHeight: '24px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  flowReadout: {
+    fontSize: 13,
+    lineHeight: '20px',
+    minHeight: 20,
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: {default: 'end', [NARROW]: 'start'},
+  },
+  flow: {display: 'grid', gridTemplateColumns: 'repeat(30, minmax(0, 1fr))'},
+  flowDay: {
+    appearance: 'none',
+    position: 'relative',
+    display: 'grid',
+    gridTemplateRows: '44px 70px',
+    justifyItems: 'center',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: {default: 'transparent', [HOVER]: {':hover': 'var(--color-overlay-hover)'}},
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  flowOn: {backgroundColor: 'var(--color-overlay-pressed)'},
+  flowIn: {
+    alignSelf: 'end',
+    width: '62%',
+    maxWidth: 16,
+    borderStartStartRadius: 4,
+    borderStartEndRadius: 4,
+    backgroundColor: 'var(--tl-in-bar)',
+    transitionProperty: 'opacity',
+    transitionDuration: {default: '160ms', [REDUCED]: '0ms'},
+  },
+  flowOut: {
+    alignSelf: 'start',
+    width: '62%',
+    maxWidth: 16,
+    borderEndStartRadius: 4,
+    borderEndEndRadius: 4,
+    backgroundColor: 'var(--tl-out-bar)',
+    transitionProperty: 'opacity',
+    transitionDuration: {default: '160ms', [REDUCED]: '0ms'},
+  },
+  flowDim: {opacity: 0.3},
+  flowBase: {
+    position: 'absolute',
+    insetInline: 0,
+    top: 44,
+    height: 1,
+    backgroundColor: 'var(--color-border-emphasized)',
+  },
+  flowAxis: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(30, minmax(0, 1fr))',
+    marginBlockStart: 4,
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  flowTick: {whiteSpace: 'nowrap', width: 0, justifySelf: 'center', display: 'flex', justifyContent: 'center'},
+
+  // ---- ledger ----
+  toolbar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 'var(--spacing-2)',
+    paddingInline: {default: 'var(--spacing-4)', [COMPACT]: 'var(--spacing-3)'},
+    paddingBlock: 'var(--spacing-3)',
+  },
+  toolbarEnd: {marginInlineStart: {default: 'auto', [COMPACT]: -8}, display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '20px 52px minmax(0, 1.1fr) minmax(0, 1.2fr) 148px 16px 124px 124px',
+      [NARROW]: '20px 52px minmax(0, 1.1fr) minmax(0, 1fr) 148px 16px 116px',
+      [COMPACT]: '20px minmax(0, 1fr) auto',
+    },
+    columnGap: {default: 'var(--spacing-3)', [COMPACT]: 'var(--spacing-3)'},
+    alignItems: 'center',
+    minHeight: {default: 44, [COMPACT]: 56},
+    paddingInline: {default: 'var(--spacing-4)', [COMPACT]: 'var(--spacing-3)'},
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
+    backgroundColor: {default: 'transparent', [HOVER]: {':hover': 'var(--color-overlay-hover)'}},
+  },
+  headRow: {
+    minHeight: 36,
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+    backgroundColor: 'transparent',
+  },
+  wide: {display: {default: 'block', [COMPACT]: 'none'}},
+  widest: {display: {default: 'block', [NARROW]: 'none'}},
+  date: {color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  party: {
+    appearance: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-2)',
+    minWidth: 0,
+    minHeight: {default: 32, [COMPACT]: 48},
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  tile: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 28,
+    height: 28,
+    flexShrink: 0,
+    borderRadius: 'var(--radius-inner)',
+    fontSize: 13,
+    fontWeight: 600,
+  },
+  partyText: {minWidth: 0},
+  partyName: {
+    display: 'block',
+    fontWeight: 500,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    textDecorationLine: {default: 'none', [HOVER]: {':is(button:hover *)': 'underline'}},
+    textUnderlineOffset: 3,
+  },
+  partySub: {
+    display: {default: 'none', [COMPACT]: 'block'},
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  unsortedText: {color: 'var(--tl-unsorted)'},
+  memoButton: {
+    appearance: 'none',
+    display: 'block',
+    width: 'calc(100% + 16px)',
+    marginInline: -8,
+    height: 30,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', [HOVER]: {':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    cursor: 'text',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  memoEmpty: {color: 'var(--color-text-disabled)'},
+  memoInput: {
+    width: 'calc(100% + 16px)',
+    marginInline: -8,
+    height: 30,
+    paddingInline: 8,
+    paddingBlock: 0,
+    boxSizing: 'border-box',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    boxShadow: 'inset 0 0 0 2px var(--tl-brand)',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    outline: 'none',
+  },
+  category: {
+    appearance: 'none',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '100%',
+    height: 28,
+    marginInlineStart: -8,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', [HOVER]: {':hover': 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    whiteSpace: 'nowrap',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  categoryNone: {color: 'var(--tl-unsorted)', fontWeight: 500},
+  dot: {width: 8, height: 8, borderRadius: 'var(--radius-full)', flexShrink: 0},
+  dotNone: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1.5px currentColor'},
+  receipt: {color: 'var(--color-text-secondary)', display: {default: 'grid', [COMPACT]: 'none'}, placeItems: 'center'},
+  amount: {fontWeight: 500},
+  amountIn: {color: 'var(--tl-in)'},
+  dim: {color: 'var(--color-text-secondary)'},
+  pendingDot: {
+    width: 10,
+    height: 10,
+    margin: 5,
+    borderRadius: 'var(--radius-full)',
+    boxShadow: 'inset 0 0 0 1.5px var(--color-data-neutral)',
+  },
+  chip: {display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 13, fontWeight: 500, paddingInlineStart: 4},
+  empty: {
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    paddingBlock: 'var(--spacing-6)',
+  },
+
+  // ---- match bar ----
+  match: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) auto auto auto auto', [COMPACT]: 'minmax(0, 1fr) auto'},
+    alignItems: 'center',
+    columnGap: {default: 'var(--spacing-6)', [COMPACT]: 'var(--spacing-3)'},
+    rowGap: 'var(--spacing-2)',
+    maxWidth: 1248,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingInline: {default: 'var(--spacing-2)', [COMPACT]: 0},
+  },
+  matchText: {fontSize: 14, lineHeight: '20px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  matchTrack: {
+    height: 6,
+    marginBlockStart: 6,
+    maxWidth: 360,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--tl-track)',
+    overflow: 'hidden',
+  },
+  matchFill: {
+    height: '100%',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--tl-brand)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '280ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+  },
+  figure: {display: {default: 'block', [COMPACT]: 'none'}, textAlign: 'end'},
+  figureAlways: {display: 'block'},
+  figureLabel: {display: 'block', fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  figureValue: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  balanced: {color: 'var(--tl-in)'},
+  matchAction: {gridColumn: {default: 'auto', [COMPACT]: '1 / -1'}, display: 'grid'},
+
+  // ---- detail drawer ----
+  detail: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-5)', padding: 'var(--spacing-5)'},
+  detailHead: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)'},
+  detailName: {margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 600, marginInlineEnd: 'auto', minWidth: 0},
+  detailAmount: {
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 32,
+    lineHeight: '40px',
+    fontWeight: 600,
+    letterSpacing: '-0.02em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  facts: {margin: 0},
+  fact: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-4)',
+    paddingBlock: 10,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  factName: {color: 'var(--color-text-secondary)'},
+  factValue: {margin: 0, fontVariantNumeric: 'tabular-nums'},
+  receiptCard: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minHeight: 56,
+    paddingInline: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-element)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  receiptHas: {backgroundColor: 'var(--color-background-muted)'},
+  receiptNone: {borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'var(--color-border-emphasized)'},
+  receiptText: {marginInlineEnd: 'auto', color: 'var(--color-text-secondary)'},
+  receiptName: {color: 'var(--color-text-primary)'},
+});
+
+function toneTile(tone: string): CSSProperties {
+  return {backgroundColor: `var(--color-background-${tone})`, color: `var(--color-text-${tone})`};
+}
+
+// ============= PIECES =============
+
+interface CashFlowProps {
+  selected: number | null;
+  onSelect: (day: number) => void;
+}
+
+function CashFlowBars({selected, onSelect}: CashFlowProps) {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const shown = hovered ?? selected;
+  const active = shown === null ? null : FLOW[shown - 1];
+  return (
+    <div>
+      <div aria-live="polite" {...stylex.props(s.flowReadout)}>
+        {active
+          ? `June ${active.day}: ${rounded(active.moneyIn)} in, ${rounded(active.moneyOut)} out`
+          : 'June, by day'}
       </div>
-    );
-  }
-
-  const renderRow = (txn: Transaction) => (
-    <LedgerRow
-      key={txn.id}
-      txn={txn}
-      balanceCents={balances.get(txn.id) ?? null}
-      isSelected={txn.id === selectedId}
-      isReconciled={reconciledIds.has(txn.id)}
-      isCompact={isCompact}
-      isPhone={isPhone}
-      onSelect={onSelect}
-      onToggleReconciled={onToggleReconciled}
-    />
-  );
-
-  return (
-    <Table density="compact" dividers="rows" hasHover>
-      <TableHeader>
-        <TableRow isHeaderRow>
-          <TableHeaderCell scope="col" style={styles.colReconcile}>
-            Cleared
-          </TableHeaderCell>
-          {!isPhone && (
-            <TableHeaderCell scope="col" style={styles.colDate}>
-              Date
-            </TableHeaderCell>
-          )}
-          <TableHeaderCell scope="col">Merchant</TableHeaderCell>
-          <TableHeaderCell
-            scope="col"
-            style={{...styles.numericHeader, ...styles.colAmount}}>
-            Amount
-          </TableHeaderCell>
-          {!isCompact && (
-            <TableHeaderCell
-              scope="col"
-              style={{...styles.numericHeader, ...styles.colBalance}}>
-              Balance
-            </TableHeaderCell>
-          )}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {pending.length > 0 && (
-          <GroupHeaderRow
-            icon={ClockIcon}
-            label={`Pending (${pending.length})`}
-            hint="Not yet included in the running balance"
-            colCount={colCount}
-          />
-        )}
-        {pending.map(renderRow)}
-        {posted.length > 0 && (
-          <GroupHeaderRow
-            icon={CheckCircle2Icon}
-            label={`Posted (${posted.length})`}
-            hint={STATEMENT_LABEL}
-            colCount={colCount}
-          />
-        )}
-        {posted.map(renderRow)}
-      </TableBody>
-    </Table>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RECONCILIATION SUMMARY BAR
-// ---------------------------------------------------------------------------
-
-function ReconcileBar({
-  reconciledCount,
-  postedCount,
-  clearedBalanceCents,
-  statementBalanceCents,
-  isCompact,
-  onReconcileAll,
-  onClearAll,
-}: {
-  reconciledCount: number;
-  postedCount: number;
-  clearedBalanceCents: number;
-  statementBalanceCents: number;
-  isCompact: boolean;
-  onReconcileAll: () => void;
-  onClearAll: () => void;
-}) {
-  const differenceCents = statementBalanceCents - clearedBalanceCents;
-  const isBalanced = differenceCents === 0 && postedCount > 0;
-  const allReconciled = reconciledCount === postedCount && postedCount > 0;
-
-  return (
-    <div style={styles.reconcileBar}>
-      <Toolbar
-        label="Reconciliation summary"
-        size="sm"
-        gap={2}
-        variant="section"
-        dividers={['top']}
-        startContent={
-          <HStack gap={3} vAlign="center">
-            <Text type="label" hasTabularNumbers>
-              {isCompact
-                ? `${reconciledCount}/${postedCount} cleared`
-                : `${reconciledCount} of ${postedCount} posted reconciled`}
-            </Text>
-            {!isCompact && (
-              <ProgressBar
-                label="Reconciliation progress"
-                isLabelHidden
-                value={reconciledCount}
-                max={Math.max(postedCount, 1)}
-                variant={isBalanced ? 'success' : 'accent'}
-                style={{width: 140}}
+      <div role="group" aria-label="Cash flow by day" onPointerLeave={() => setHovered(null)} {...stylex.props(s.flow)}>
+        {FLOW.map(day => {
+          const isQuiet = day.moneyIn + day.moneyOut === 0;
+          const isDim = selected !== null && selected !== day.day;
+          return (
+            <button
+              key={day.day}
+              type="button"
+              disabled={isQuiet}
+              aria-pressed={selected === day.day}
+              aria-label={`June ${day.day}, ${rounded(day.moneyIn)} in, ${rounded(day.moneyOut)} out`}
+              onPointerEnter={() => setHovered(isQuiet ? null : day.day)}
+              onClick={() => onSelect(day.day)}
+              {...stylex.props(s.flowDay, selected === day.day && s.flowOn)}>
+              <span
+                style={{height: `${day.moneyIn * PX_PER_CENT}px`}}
+                {...stylex.props(s.flowIn, isDim && s.flowDim)}
               />
-            )}
-          </HStack>
-        }
-        endContent={
-          <HStack gap={2} vAlign="center">
-            {!isCompact && (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                Cleared {formatCents(clearedBalanceCents)} · Statement{' '}
-                {formatCents(statementBalanceCents)}
-              </Text>
-            )}
-            {isBalanced ? (
-              <Badge variant="success" label="Reconciled" />
-            ) : (
-              <Badge
-                variant="warning"
-                label={`${formatCents(differenceCents)} off`}
+              <span
+                style={{height: `${day.moneyOut * PX_PER_CENT}px`}}
+                {...stylex.props(s.flowOut, isDim && s.flowDim)}
               />
-            )}
-            {/* One toggle button: check every posted row, or start over.
-                Icon-only on phones with the label kept in the tooltip. */}
-            <Button
-              label={allReconciled ? 'Clear all' : 'Reconcile all'}
-              variant="secondary"
-              size="sm"
-              icon={
-                <Icon
-                  icon={allReconciled ? XIcon : CheckCircle2Icon}
-                  size="sm"
-                />
-              }
-              isIconOnly={isCompact}
-              tooltip={
-                isCompact
-                  ? allReconciled
-                    ? 'Clear all'
-                    : 'Reconcile all'
-                  : undefined
-              }
-              onClick={allReconciled ? onClearAll : onReconcileAll}
-            />
-          </HStack>
-        }
-      />
+              <span {...stylex.props(s.flowBase)} />
+            </button>
+          );
+        })}
+      </div>
+      <div aria-hidden="true" {...stylex.props(s.flowAxis)}>
+        {FLOW.map(day => (
+          <span key={day.day} {...stylex.props(s.flowTick)}>
+            {(day.day - 1) % 7 === 0 ? day.day : ''}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// TRANSACTION DETAIL (side panel)
-// ---------------------------------------------------------------------------
-
-function TransactionDetail({
-  txn,
-  balanceCents,
-  isReconciled,
-  note,
-  hasReceipt,
-  tapTargetStyle,
-  onClose,
-  isPhone,
-  onCategoryChange,
-  onToggleReconciled,
-  onNoteChange,
-  onAttachReceipt,
-  onRemoveReceipt,
-}: {
-  txn: Transaction;
-  balanceCents: number | null;
-  isReconciled: boolean;
-  note: string;
-  hasReceipt: boolean;
-  tapTargetStyle?: CSSProperties;
-  onClose: () => void;
-  isPhone: boolean;
-  onCategoryChange: (id: string, category: Category) => void;
-  onToggleReconciled: (id: string, checked: boolean) => void;
-  onNoteChange: (id: string, note: string) => void;
-  onAttachReceipt: (id: string) => void;
-  onRemoveReceipt: (id: string) => void;
-}) {
-  const meta = CATEGORY_META[txn.category];
-  const isCredit = txn.amountCents > 0;
-
+function MemoCell({value, name, isLocked, onSave}: {value: string; name: string; isLocked: boolean; onSave: (value: string) => void}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const isCancelled = useRef(false);
+  if (draft === null) {
+    return (
+      <button
+        type="button"
+        disabled={isLocked}
+        aria-label={value ? `Edit memo for ${name}: ${value}` : `Add memo for ${name}`}
+        onClick={() => {
+          isCancelled.current = false;
+          setDraft(value);
+        }}
+        {...stylex.props(s.memoButton, value === '' && s.memoEmpty)}>
+        {value || 'Add memo'}
+      </button>
+    );
+  }
   return (
-    <VStack gap={4} style={styles.detail}>
-      {/* Identity row: back/close affordance, merchant tile, amount. */}
-      <HStack gap={3} vAlign="start">
-        {isPhone && (
-          <IconButton
-            label="Back to register"
-            tooltip="Back to register"
-            size="sm"
-            variant="ghost"
-            icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-            onClick={onClose}
-          />
-        )}
-        <div style={{...styles.merchantTile, background: meta.gradient}}>
-          {merchantInitials(txn.merchant)}
-        </div>
-        <StackItem size="fill">
-          <VStack gap={1}>
-            <Heading level={2}>{txn.merchant}</Heading>
-            <HStack gap={2} vAlign="center">
-              <Token size="sm" color={meta.color} label={meta.label} />
-              <Badge
-                variant={txn.status === 'pending' ? 'warning' : 'success'}
-                label={txn.status === 'pending' ? 'Pending' : 'Posted'}
-              />
-            </HStack>
-          </VStack>
-        </StackItem>
-        {!isPhone && (
-          <IconButton
-            label="Close transaction details"
-            tooltip="Close"
-            size="sm"
-            variant="ghost"
-            icon={<Icon icon={XIcon} size="sm" />}
-            onClick={onClose}
-          />
-        )}
-      </HStack>
-
-      <HStack gap={2} vAlign="end">
-        <Text
-          type="large"
-          weight="semibold"
-          hasTabularNumbers
-          style={isCredit ? styles.creditAmount : undefined}>
-          {formatSignedCents(txn.amountCents)}
-        </Text>
-        {balanceCents !== null && (
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Balance after: {formatCents(balanceCents)}
-          </Text>
-        )}
-      </HStack>
-
-      {txn.status === 'posted' ? (
-        <CheckboxInput
-          label="Reconciled against the statement"
-          description="Checked rows count toward the cleared balance below."
-          value={isReconciled}
-          onChange={checked => onToggleReconciled(txn.id, checked)}
-        />
-      ) : (
-        <Text type="supporting" color="secondary">
-          Pending authorization — this amount is held but not yet part of
-          the running balance, so it cannot be reconciled.
-        </Text>
-      )}
-
-      <Divider />
-
-      <MetadataList columns="single" label={{position: 'start', width: 104}}>
-        <MetadataListItem label="Date">
-          <Timestamp value={txn.postedAt} format="date_time" />
-        </MetadataListItem>
-        <MetadataListItem label="Method">
-          <Text type="body">{txn.method}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Location">
-          <Text type="body">{txn.location}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Descriptor">
-          <Text type="code">{txn.descriptor}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Reference">
-          <Text type="code">{txn.id.toUpperCase()}</Text>
-        </MetadataListItem>
-      </MetadataList>
-
-      <Divider />
-
-      {/* Category editor — writes straight back into the register, so the
-          Token in the table row updates immediately. */}
-      <Selector
-        label="Category"
-        description="Recategorizing updates the row and future budget rollups."
-        options={CATEGORY_OPTIONS}
-        value={txn.category}
-        onChange={next => onCategoryChange(txn.id, next as Category)}
-        width="100%"
-      />
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Heading level={3}>Receipt</Heading>
-        {hasReceipt ? (
-          <div style={styles.receiptAttached}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <Icon icon={ReceiptIcon} size="sm" />
-                <StackItem size="fill">
-                  <Text type="label" maxLines={1}>
-                    receipt-{txn.id}.jpg
-                  </Text>
-                </StackItem>
-                <IconButton
-                  label="Remove receipt"
-                  tooltip="Remove receipt"
-                  size="sm"
-                  variant="ghost"
-                  icon={<Icon icon={Trash2Icon} size="sm" />}
-                  onClick={() => onRemoveReceipt(txn.id)}
-                />
-              </HStack>
-              {/* Stand-in for the scanned image: striped placeholder rules. */}
-              <div style={styles.receiptRule} />
-              <div style={{...styles.receiptRule, width: '72%'}} />
-              <div style={{...styles.receiptRule, width: '48%'}} />
-              <Text type="supporting" color="secondary">
-                Scanned placeholder · matched to {formatCents(txn.amountCents)}
-              </Text>
-            </VStack>
-          </div>
-        ) : (
-          <div style={styles.receiptEmpty}>
-            <Icon icon={ReceiptIcon} size="lg" />
-            <Text type="supporting" color="secondary">
-              No receipt attached to this transaction.
-            </Text>
-            <Button
-              label="Attach receipt"
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={PaperclipIcon} size="sm" />}
-              style={tapTargetStyle}
-              onClick={() => onAttachReceipt(txn.id)}
-            />
-          </div>
-        )}
-      </VStack>
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Heading level={3}>Notes</Heading>
-        <TextArea
-          label={`Notes for ${txn.merchant}`}
-          isLabelHidden
-          placeholder="Add a private note - who it was for, what to remember at tax time..."
-          value={note}
-          onChange={next => onNoteChange(txn.id, next)}
-          rows={3}
-          width="100%"
-        />
-        <Text type="supporting" color="secondary">
-          Notes are private to this account and saved as you type.
-        </Text>
-      </VStack>
-    </VStack>
+    <input
+      autoFocus
+      aria-label={`Memo for ${name}`}
+      value={draft}
+      onFocus={event => event.currentTarget.select()}
+      onChange={event => setDraft(event.target.value)}
+      onKeyDown={event => {
+        if (event.key === 'Enter') event.currentTarget.blur();
+        if (event.key === 'Escape') {
+          isCancelled.current = true;
+          event.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        if (!isCancelled.current) onSave(draft.trim());
+        setDraft(null);
+      }}
+      {...stylex.props(s.memoInput)}
+    />
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function TransactionsLedgerTemplate() {
-  // The register is state because the detail panel edits categories.
-  const [transactions, setTransactions] =
-    useState<Transaction[]>(TRANSACTIONS);
-  const [query, setQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [dateFilter, setDateFilter] = useState('all');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [reconciledIds, setReconciledIds] = useState<Set<string>>(
-    () => new Set(INITIAL_RECONCILED_IDS),
-  );
-  const [notes, setNotes] = useState<Record<string, string>>(INITIAL_NOTES);
-  const [receiptIds, setReceiptIds] = useState<Set<string>>(
-    () => new Set(INITIAL_RECEIPT_IDS),
-  );
-  const [announcement, setAnnouncement] = useState('');
-
-  // Responsive contract: <=1024px drops the end panel and stacks the
-  // detail below the table; <=768px hides the running-balance column;
-  // <=640px goes single-pane and drops the date column.
-  const isNarrow = useMediaQuery('(max-width: 1024px)');
-  const isCompact = useMediaQuery('(max-width: 768px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  // <=640px: sm buttons (28px) are too short to tap; grow primary actions
-  // to ~40px touch targets while keeping the sm type scale.
-  const tapTargetStyle = isPhone ? styles.buttonTapTarget : undefined;
-
-  // Running balances accumulate over posted rows in chronological order
-  // from the fixed opening balance. Pending rows never enter the map.
-  const balances = useMemo(() => {
-    const map = new Map<string, number>();
-    const postedAscending = transactions
-      .filter(txn => txn.status === 'posted')
-      .slice()
-      .sort((a, b) => (a.postedAt < b.postedAt ? -1 : 1));
-    let running = OPENING_BALANCE_CENTS;
-    for (const txn of postedAscending) {
-      running += txn.amountCents;
-      map.set(txn.id, running);
-    }
-    return map;
-  }, [transactions]);
-
-  const postedTransactions = useMemo(
-    () => transactions.filter(txn => txn.status === 'posted'),
-    [transactions],
-  );
-
-  // Header readouts: current = opening + all posted; available subtracts
-  // pending debit holds (pending credits do not count until they post).
-  const currentBalanceCents =
-    OPENING_BALANCE_CENTS +
-    postedTransactions.reduce((sum, txn) => sum + txn.amountCents, 0);
-  const pendingHoldCents = transactions
-    .filter(txn => txn.status === 'pending' && txn.amountCents < 0)
-    .reduce((sum, txn) => sum + txn.amountCents, 0);
-  const availableBalanceCents = currentBalanceCents + pendingHoldCents;
-
-  // Reconciliation math always covers the full register (never the
-  // filtered view): cleared = opening + reconciled amounts; the statement
-  // balance is what the bank says the account holds today.
-  const clearedBalanceCents =
-    OPENING_BALANCE_CENTS +
-    postedTransactions
-      .filter(txn => reconciledIds.has(txn.id))
-      .reduce((sum, txn) => sum + txn.amountCents, 0);
-
-  // Search + category + month filters compose over the visible register.
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return transactions.filter(txn => {
-      if (categoryFilter !== 'all' && txn.category !== categoryFilter) {
-        return false;
-      }
-      if (dateFilter !== 'all' && !txn.postedAt.startsWith(dateFilter)) {
-        return false;
-      }
-      if (needle.length === 0) {
-        return true;
-      }
-      return [
-        txn.merchant,
-        txn.descriptor,
-        CATEGORY_META[txn.category].label,
-        formatSignedCents(txn.amountCents),
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(needle);
-    });
-  }, [transactions, query, categoryFilter, dateFilter]);
-
-  const visiblePending = visible.filter(txn => txn.status === 'pending');
-  const visiblePosted = visible.filter(txn => txn.status === 'posted');
-
-  const selected = transactions.find(txn => txn.id === selectedId) ?? null;
-
-  const toggleReconciled = (id: string, checked: boolean) => {
-    const txn = transactions.find(candidate => candidate.id === id);
-    // Compute the next set outside the updater so the aria-live
-    // announcement is a plain event-handler side effect.
-    const next = new Set(reconciledIds);
-    if (checked) {
-      next.add(id);
-    } else {
-      next.delete(id);
-    }
-    setReconciledIds(next);
-    setAnnouncement(
-      `${txn?.merchant ?? 'Transaction'} marked ${
-        checked ? 'reconciled' : 'unreconciled'
-      } — ${next.size} of ${postedTransactions.length} cleared`,
-    );
-  };
-
-  const reconcileAll = () => {
-    setReconciledIds(new Set(postedTransactions.map(txn => txn.id)));
-    setAnnouncement(
-      `All ${postedTransactions.length} posted transactions marked reconciled`,
-    );
-  };
-
-  const clearAllReconciled = () => {
-    setReconciledIds(new Set());
-    setAnnouncement('Reconciliation cleared — 0 transactions marked');
-  };
-
-  const changeCategory = (id: string, category: Category) => {
-    setTransactions(prev =>
-      prev.map(txn => (txn.id === id ? {...txn, category} : txn)),
-    );
-    setAnnouncement(`Category changed to ${CATEGORY_META[category].label}`);
-  };
-
-  const changeNote = (id: string, note: string) => {
-    setNotes(prev => ({...prev, [id]: note}));
-  };
-
-  const attachReceipt = (id: string) => {
-    setReceiptIds(prev => new Set(prev).add(id));
-    setAnnouncement('Receipt placeholder attached');
-  };
-
-  const removeReceipt = (id: string) => {
-    setReceiptIds(prev => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-    setAnnouncement('Receipt removed');
-  };
-
-  const detail =
-    selected === null ? null : (
-      <TransactionDetail
-        txn={selected}
-        balanceCents={balances.get(selected.id) ?? null}
-        isReconciled={reconciledIds.has(selected.id)}
-        note={notes[selected.id] ?? ''}
-        hasReceipt={receiptIds.has(selected.id)}
-        tapTargetStyle={tapTargetStyle}
-        onClose={() => setSelectedId(null)}
-        isPhone={isPhone}
-        onCategoryChange={changeCategory}
-        onToggleReconciled={toggleReconciled}
-        onNoteChange={changeNote}
-        onAttachReceipt={attachReceipt}
-        onRemoveReceipt={removeReceipt}
-      />
-    );
-
-  const ledger = (
-    <LedgerTable
-      pending={visiblePending}
-      posted={visiblePosted}
-      balances={balances}
-      reconciledIds={reconciledIds}
-      selectedId={selectedId}
-      isCompact={isCompact}
-      isPhone={isPhone}
-      onSelect={setSelectedId}
-      onToggleReconciled={toggleReconciled}
+function CategoryDot({id}: {id: CategoryId}) {
+  const tone = categoryOf(id).tone;
+  return (
+    <span
+      style={id === 'none' ? undefined : {backgroundColor: `var(--color-border-${tone})`}}
+      {...stylex.props(s.dot, id === 'none' && s.dotNone)}
     />
   );
+}
+
+function CategoryCell({item, isLocked, onChange}: {item: Transaction; isLocked: boolean; onChange: (id: CategoryId) => void}) {
+  const category = categoryOf(item.category);
+  return (
+    <DropdownMenu
+      menuWidth={200}
+      menuMaxHeight={320}
+      items={CATEGORIES.map(option => ({
+        id: option.id,
+        label: option.label,
+        icon: <CategoryDot id={option.id} />,
+        endContent: option.id === item.category ? <Icon icon={CheckIcon} size="sm" label="Current" /> : undefined,
+        onClick: () => onChange(option.id),
+      }))}
+      renderTrigger={trigger => (
+        <button
+          type="button"
+          {...trigger}
+          disabled={isLocked}
+          aria-label={`Category for ${item.name}: ${item.category === 'none' ? 'none' : category.label}`}
+          {...stylex.props(s.category, item.category === 'none' && s.categoryNone)}>
+          <CategoryDot id={item.category} />
+          {category.label}
+        </button>
+      )}
+    />
+  );
+}
+
+interface DetailProps {
+  item: Transaction;
+  isLocked: boolean;
+  onChange: (patch: Partial<Transaction>) => void;
+  onClose: () => void;
+}
+
+function TransactionDetail({item, isLocked, onChange, onClose}: DetailProps) {
+  const category = categoryOf(item.category);
+  return (
+    <div {...stylex.props(s.detail)}>
+      <div {...stylex.props(s.detailHead)}>
+        <span aria-hidden="true" style={toneTile(category.tone)} {...stylex.props(s.tile)}>
+          {item.name[0]}
+        </span>
+        <h2 {...stylex.props(s.detailName)}>{item.name}</h2>
+        <IconButton label="Close" variant="ghost" size="sm" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />
+      </div>
+      <div>
+        <div {...stylex.props(s.detailAmount, item.cents > 0 && s.amountIn)}>{signedMoney(item.cents)}</div>
+        <p {...stylex.props(s.note)}>
+          {dayName(item.day)}, {item.isPending ? 'pending' : 'posted'}
+        </p>
+      </div>
+      <Selector
+        label="Category"
+        width="100%"
+        placeholder="Add category"
+        isDisabled={isLocked}
+        value={item.category === 'none' ? undefined : item.category}
+        onChange={value => onChange({category: value as CategoryId})}
+        options={CATEGORIES.map(option => ({
+          value: option.id,
+          label: option.label,
+          icon: <CategoryDot id={option.id} />,
+        }))}
+      />
+      <TextInput
+        label="Memo"
+        width="100%"
+        isDisabled={isLocked}
+        value={item.memo}
+        placeholder="What was this for?"
+        onChange={memo => onChange({memo})}
+      />
+      {item.hasReceipt ? (
+        <div {...stylex.props(s.receiptCard, s.receiptHas)}>
+          <Icon icon={FileTextIcon} size="md" color="secondary" />
+          <span {...stylex.props(s.receiptText, s.receiptName)}>
+            {item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf
+          </span>
+          <Button label="Remove" size="sm" variant="ghost" onClick={() => onChange({hasReceipt: false})} />
+        </div>
+      ) : (
+        <div {...stylex.props(s.receiptCard, s.receiptNone)}>
+          <span {...stylex.props(s.receiptText)}>No receipt</span>
+          <Button
+            label="Attach"
+            size="sm"
+            icon={<Icon icon={PaperclipIcon} size="xsm" color="inherit" />}
+            onClick={() => onChange({hasReceipt: true})}
+          />
+        </div>
+      )}
+      <dl {...stylex.props(s.facts)}>
+        <div {...stylex.props(s.fact)}>
+          <dt {...stylex.props(s.factName)}>Paid by</dt>
+          <dd {...stylex.props(s.factValue)}>{item.method}</dd>
+        </div>
+        {!item.isPending && (
+          <div {...stylex.props(s.fact)}>
+            <dt {...stylex.props(s.factName)}>Balance after</dt>
+            <dd {...stylex.props(s.factValue)}>{plain(BALANCES[item.id])}</dd>
+          </div>
+        )}
+        <div {...stylex.props(s.fact)}>
+          <dt {...stylex.props(s.factName)}>Statement</dt>
+          <dd {...stylex.props(s.factValue)}>{item.isPending ? 'July' : item.isMatched ? 'Matched' : 'Not matched'}</dd>
+        </div>
+      </dl>
+      {!item.isPending && !isLocked && (
+        <Button
+          label={item.isMatched ? 'Remove match' : 'Match to statement'}
+          variant={item.isMatched ? 'secondary' : 'primary'}
+          size="lg"
+          width="100%"
+          onClick={() => onChange({isMatched: !item.isMatched})}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+type Show = 'all' | 'open' | 'unsorted';
+
+export default function TransactionsLedger() {
+  const isCompact = useMediaQuery('(max-width: 640px)');
+  const [items, setItems] = useState(FIRST_LIST);
+  const [query, setQuery] = useState('');
+  const [show, setShow] = useState<Show>('all');
+  const [category, setCategory] = useState('all');
+  const [day, setDay] = useState<number | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [isClosed, setIsClosed] = useState(false);
+
+  const posted = items.filter(item => !item.isPending);
+  const matched = posted.filter(item => item.isMatched);
+  const unsorted = items.filter(item => item.category === 'none').length;
+  const difference = posted.reduce((sum, item) => sum + (item.isMatched ? 0 : item.cents), 0);
+  const isBalanced = matched.length === posted.length;
+  const canClose = isBalanced && unsorted === 0;
+  const moneyIn = FLOW.reduce((sum, item) => sum + item.moneyIn, 0);
+  const moneyOut = FLOW.reduce((sum, item) => sum + item.moneyOut, 0);
+  const detail = items.find(item => item.id === detailId);
+
+  const rows = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    return items
+      .filter(item => day === null || item.day === day)
+      .filter(item => show !== 'unsorted' || item.category === 'none')
+      .filter(item => show !== 'open' || (!item.isMatched && !item.isPending))
+      .filter(item => category === 'all' || item.category === category)
+      .filter(item => `${item.name} ${item.memo} ${plain(item.cents)}`.toLowerCase().includes(text))
+      .reverse();
+  }, [items, query, show, category, day]);
+  const shownPosted = rows.filter(item => !item.isPending);
+  const shownMatched = shownPosted.filter(item => item.isMatched).length;
+
+  const change = (id: string, patch: Partial<Transaction>) =>
+    setItems(current => current.map(item => (item.id === id ? {...item, ...patch} : item)));
+  const matchShown = (isMatched: boolean) => {
+    const ids = new Set(shownPosted.map(item => item.id));
+    setItems(current => current.map(item => (ids.has(item.id) ? {...item, isMatched} : item)));
+  };
+  const reset = () => {
+    setQuery('');
+    setShow('all');
+    setCategory('all');
+    setDay(null);
+  };
+
+  const closeMonth = () => {
+    reset();
+    setIsClosed(true);
+  };
+
+  const [dollars, cents] = plain(CLOSING).split('.');
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <VStack gap={3}>
-            {/* Title row — balances and the export action wrap under the
-                heading on phones instead of clipping. */}
-            <HStack gap={3} vAlign="center" wrap={isPhone ? 'wrap' : 'nowrap'}>
-              <StackItem size="fill">
-                <VStack gap={0.5}>
-                  <Heading level={1}>Transactions</Heading>
-                  <Text type="supporting" color="secondary">
-                    {ACCOUNT_LABEL}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <VStack gap={0} hAlign={isPhone ? 'start' : 'end'}>
-                <Text type="supporting" color="secondary">
-                  Current
-                </Text>
-                <Text type="label" hasTabularNumbers>
-                  {formatCents(currentBalanceCents)}
-                </Text>
-              </VStack>
-              <VStack gap={0} hAlign={isPhone ? 'start' : 'end'}>
-                <Text type="supporting" color="secondary">
-                  Available
-                </Text>
-                <Text type="label" hasTabularNumbers>
-                  {formatCents(availableBalanceCents)}
-                </Text>
-              </VStack>
-              <Button
-                label="Export"
-                variant="secondary"
-                size="sm"
-                icon={<Icon icon={DownloadIcon} size="sm" />}
-                style={tapTargetStyle}
-              />
-            </HStack>
-            {/* Filter row — search plus category/month Selectors; wraps and
-                stretches full-width on phones. */}
-            <HStack gap={2} vAlign="center" wrap={isPhone ? 'wrap' : 'nowrap'}>
-              <StackItem size="fill">
+    <div {...stylex.props(s.page)} style={brandVars}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+                <rect width="28" height="28" rx="8" fill="var(--tl-brand)" />
+                <path d="M14 21.5c0-5 0-8 0-9.5M14 14.5c-3.8 0-5.8-2.2-5.8-6 3.8 0 5.8 2.2 5.8 6ZM14 17.5c3.5 0 5.4-2 5.4-5.5-3.5 0-5.4 2-5.4 5.5Z" fill="none" stroke="var(--tl-on-brand)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <div {...stylex.props(s.title)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  {isCompact ? 'Operating' : 'Juniper Supply operating account'}
+                </Heading>
+              </div>
+              <div {...stylex.props(s.search)}>
                 <TextInput
                   label="Search transactions"
                   isLabelHidden
-                  size="sm"
-                  width="100%"
-                  placeholder="Search merchant, descriptor, amount..."
-                  startIcon={<Icon icon={SearchIcon} size="sm" />}
+                  placeholder={isCompact ? 'Search' : 'Name, memo, or amount'}
+                  startIcon={SearchIcon}
                   value={query}
                   onChange={setQuery}
                   hasClear
+                  width="100%"
                 />
-              </StackItem>
-              <Selector
-                label="Category filter"
-                isLabelHidden
-                size="sm"
-                options={CATEGORY_FILTER_OPTIONS}
-                value={categoryFilter}
-                onChange={setCategoryFilter}
-                width={isPhone ? '100%' : 170}
-              />
-              <Selector
-                label="Date filter"
-                isLabelHidden
-                size="sm"
-                options={DATE_FILTER_OPTIONS}
-                value={dateFilter}
-                onChange={setDateFilter}
-                width={isPhone ? '100%' : 150}
-              />
-            </HStack>
-          </VStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent padding={0}>
-          <div style={styles.contentFill}>
-            <div aria-live="polite" style={styles.visuallyHidden}>
-              {announcement}
+              </div>
             </div>
-            <div style={styles.scrollRegion}>
-              {isPhone && detail !== null ? (
-                // Single-pane: the detail pane replaces the register and
-                // its back IconButton returns to the table.
-                detail
-              ) : (
-                <>
-                  {ledger}
-                  {isNarrow && !isPhone && detail !== null && (
-                    <>
-                      <Divider />
-                      {detail}
-                    </>
-                  )}
-                </>
-              )}
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <div {...stylex.props(s.column)}>
+              <section aria-label="Balance and cash flow" {...stylex.props(s.top)}>
+                <div>
+                  <p {...stylex.props(s.note)}>Balance on June 30</p>
+                  <h2 {...stylex.props(s.balance)}>
+                    {dollars}
+                    <span {...stylex.props(s.cents)}>.{cents}</span>
+                  </h2>
+                  <div {...stylex.props(s.totals)}>
+                    <div>
+                      <span {...stylex.props(s.totalLabel)}>
+                        <span {...stylex.props(s.key, s.keyIn)} />
+                        In
+                      </span>
+                      <span {...stylex.props(s.totalValue)}>{rounded(moneyIn)}</span>
+                    </div>
+                    <div>
+                      <span {...stylex.props(s.totalLabel)}>
+                        <span {...stylex.props(s.key, s.keyOut)} />
+                        Out
+                      </span>
+                      <span {...stylex.props(s.totalValue)}>{rounded(moneyOut)}</span>
+                    </div>
+                  </div>
+                </div>
+                <CashFlowBars selected={day} onSelect={next => setDay(day === next ? null : next)} />
+              </section>
+
+              <section aria-label="Transactions" {...stylex.props(s.panel)}>
+                <div {...stylex.props(s.toolbar)}>
+                  <SegmentedControl value={show} onChange={value => setShow(value as Show)} label="Which to show" size="sm">
+                    <SegmentedControlItem value="all" label="All" />
+                    <SegmentedControlItem value="open" label={`To match ${posted.length - matched.length}`} />
+                    <SegmentedControlItem value="unsorted" label={`To sort ${unsorted}`} />
+                  </SegmentedControl>
+                  <div {...stylex.props(s.toolbarEnd)}>
+                    {day !== null && (
+                      <span {...stylex.props(s.chip)}>
+                        {dayName(day)}
+                        <IconButton
+                          label={`Stop filtering by ${dayName(day)}`}
+                          size="sm"
+                          variant="ghost"
+                          icon={<Icon icon={XIcon} size="sm" />}
+                          onClick={() => setDay(null)}
+                        />
+                      </span>
+                    )}
+                    <Selector
+                      label="Category"
+                      isLabelHidden
+                      size="sm"
+                      variant="ghost"
+                      value={category}
+                      onChange={setCategory}
+                      options={[
+                        {value: 'all', label: 'All categories'},
+                        ...CATEGORIES.map(item => ({value: item.id, label: item.label})),
+                      ]}
+                    />
+                  </div>
+                </div>
+
+                {rows.length > 0 && !isCompact && (
+                  <div {...stylex.props(s.row, s.headRow)}>
+                    <CheckboxInput
+                      label="Match every transaction shown"
+                      isLabelHidden
+                      size="sm"
+                      isDisabled={isClosed || shownPosted.length === 0}
+                      value={
+                        shownMatched === 0 ? false : shownMatched === shownPosted.length ? true : 'indeterminate'
+                      }
+                      onChange={() => matchShown(shownMatched !== shownPosted.length)}
+                    />
+                    <span>Date</span>
+                    <span>Name</span>
+                    <span>Memo</span>
+                    <span>Category</span>
+                    <span />
+                    <span {...stylex.props(s.number)}>Amount</span>
+                    <span {...stylex.props(s.widest, s.number)}>Balance</span>
+                  </div>
+                )}
+
+                {rows.map(item => {
+                  const tone = categoryOf(item.category).tone;
+                  const isUnsorted = item.category === 'none';
+                  return (
+                    <div key={item.id} {...stylex.props(s.row)}>
+                      {item.isPending ? (
+                        <span role="img" aria-label="Pending" title="Pending" {...stylex.props(s.pendingDot)} />
+                      ) : (
+                        <CheckboxInput
+                          label={`Match ${item.name}, ${signedMoney(item.cents)}`}
+                          isLabelHidden
+                          size="sm"
+                          isReadOnly={isClosed}
+                          value={item.isMatched}
+                          onChange={isMatched => change(item.id, {isMatched})}
+                        />
+                      )}
+                      <span {...stylex.props(s.wide, s.date)}>{dayName(item.day)}</span>
+                      <button type="button" onClick={() => setDetailId(item.id)} {...stylex.props(s.party)}>
+                        <span aria-hidden="true" style={toneTile(tone)} {...stylex.props(s.tile)}>
+                          {item.name[0]}
+                        </span>
+                        <span {...stylex.props(s.partyText)}>
+                          <span {...stylex.props(s.partyName)}>{item.name}</span>
+                          <span {...stylex.props(s.partySub)}>
+                            {item.isPending ? 'Pending' : dayName(item.day)},{' '}
+                            <span {...stylex.props(isUnsorted && s.unsortedText)}>
+                              {isUnsorted ? 'no category' : categoryOf(item.category).label}
+                            </span>
+                          </span>
+                        </span>
+                      </button>
+                      {!isCompact && (
+                        <>
+                          <MemoCell
+                            value={item.memo}
+                            name={item.name}
+                            isLocked={isClosed}
+                            onSave={memo => change(item.id, {memo})}
+                          />
+                          <span>
+                            <CategoryCell
+                              item={item}
+                              isLocked={isClosed}
+                              onChange={next => change(item.id, {category: next})}
+                            />
+                          </span>
+                          <span {...stylex.props(s.receipt)}>
+                            {item.hasReceipt && <Icon icon={PaperclipIcon} size="sm" color="inherit" label="Has a receipt" />}
+                          </span>
+                        </>
+                      )}
+                      <span {...stylex.props(s.number, s.amount, item.cents > 0 && s.amountIn, item.isPending && s.dim)}>
+                        {signedMoney(item.cents)}
+                      </span>
+                      <span {...stylex.props(s.widest, s.number, s.dim)}>
+                        {item.isPending ? 'Pending' : plain(BALANCES[item.id])}
+                      </span>
+                    </div>
+                  );
+                })}
+
+                {rows.length === 0 && (
+                  <div {...stylex.props(s.empty)}>
+                    <EmptyState
+                      title={show === 'all' ? 'No transactions match' : 'Nothing left here'}
+                      description={show === 'all' ? 'Try another name, day, or category.' : 'Every transaction in view is done.'}
+                      actions={<Button label="Show all transactions" onClick={reset} />}
+                    />
+                  </div>
+                )}
+              </section>
             </div>
-            {/* Summary bar stays pinned below the scroller in every mode
-                except the phone detail view, where reconciling happens
-                through the pane's own checkbox. */}
-            {!(isPhone && detail !== null) && (
-              <ReconcileBar
-                reconciledCount={reconciledIds.size}
-                postedCount={postedTransactions.length}
-                clearedBalanceCents={clearedBalanceCents}
-                statementBalanceCents={currentBalanceCents}
-                isCompact={isPhone}
-                onReconcileAll={reconcileAll}
-                onClearAll={clearAllReconciled}
-              />
-            )}
-          </div>
-        </LayoutContent>
-      }
-      end={
-        isNarrow || detail === null ? undefined : (
-          <LayoutPanel
-            width={380}
-            padding={0}
-            hasDivider
-            label="Transaction details">
-            <div style={styles.detailScroll}>{detail}</div>
-          </LayoutPanel>
-        )
-      }
-    />
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter hasDivider label="Match to statement">
+            <div {...stylex.props(s.match)}>
+              <div>
+                <div role="status" {...stylex.props(s.matchText)}>
+                  {isClosed
+                    ? 'June is closed'
+                    : isBalanced && unsorted > 0
+                      ? `All matched, ${unsorted} still to sort`
+                      : `${matched.length} of ${posted.length} matched`}
+                </div>
+                <div {...stylex.props(s.matchTrack)}>
+                  <div style={{width: `${(matched.length / posted.length) * 100}%`}} {...stylex.props(s.matchFill)} />
+                </div>
+              </div>
+              <div {...stylex.props(s.figure)}>
+                <span {...stylex.props(s.figureLabel)}>Statement</span>
+                <span {...stylex.props(s.figureValue)}>{plain(CLOSING)}</span>
+              </div>
+              <div {...stylex.props(s.figure)}>
+                <span {...stylex.props(s.figureLabel)}>Matched</span>
+                <span {...stylex.props(s.figureValue)}>{plain(CLOSING - difference)}</span>
+              </div>
+              <div {...stylex.props(s.figure, s.figureAlways)}>
+                <span {...stylex.props(s.figureLabel)}>Difference</span>
+                <span {...stylex.props(s.figureValue, difference === 0 && s.balanced)}>
+                  {difference === 0 ? '$0.00' : signedMoney(difference)}
+                </span>
+              </div>
+              <div {...stylex.props(s.matchAction)}>
+                {isClosed ? (
+                  <Button label="Reopen June" variant="secondary" onClick={() => setIsClosed(false)} />
+                ) : isBalanced && unsorted > 0 ? (
+                  <Button
+                    label="Sort them"
+                    variant="primary"
+                    onClick={() => {
+                      reset();
+                      setShow('unsorted');
+                    }}
+                  />
+                ) : (
+                  <Button label="Close June" variant="primary" isDisabled={!canClose} onClick={closeMonth} />
+                )}
+              </div>
+            </div>
+          </LayoutFooter>
+        }
+      />
+      <Drawer
+        isOpen={detail !== undefined}
+        onOpenChange={() => setDetailId(null)}
+        label={detail ? `${detail.name} details` : 'Transaction details'}
+        width={400}
+        padding={0}>
+        {detail && (
+          <TransactionDetail
+            item={detail}
+            isLocked={isClosed}
+            onChange={patch => change(detail.id, patch)}
+            onClose={() => setDetailId(null)}
+          />
+        )}
+      </Drawer>
+    </div>
   );
 }

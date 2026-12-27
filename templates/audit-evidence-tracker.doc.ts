@@ -4,18 +4,23 @@ const template = {
   type: 'page',
   name: 'Audit Evidence Tracker',
   description:
-    'Attest engagement PBC command surface: a control-area × status evidence matrix with clickable count cells, a late-close burn-down chart whose today point and projected finish derive live from the request set, a control-owner scorecard, and a reviewer queue rail where accepting or returning evidence advances the matrix, re-aims the projection, updates the scorecard, and appends an undoable activity-ledger entry. Deterministic fixtures: 34 requests across 7 control areas over a fixed Mar 2–27 fieldwork calendar.',
+    'SOC 2 Type II evidence matrix for an auditor: 14 controls by six sampled months, with completion rings per control and per area. Choosing a cell opens the sample in a docked panel (a drawer below 1180px) with the uploaded table, the rule it is checked against, and accept, send back with a reason, or remind the owner. Accepting moves to the next sample waiting, fills the rings, and re-aims the finish date on the pace chart; a finished control can be signed off, and the last change can be undone.',
   category: 'Finance - Audit Evidence Tracker',
   componentsUsed: [
     'Layout',
     'LayoutHeader',
     'LayoutContent',
-    'Badge',
+    'LayoutPanel',
+    'Avatar',
     'Button',
+    'Drawer',
+    'EmptyState',
     'Heading',
-    'Text',
     'Icon',
-    'Tooltip',
+    'IconButton',
+    'SegmentedControl',
+    'SegmentedControlItem',
+    'TextArea',
   ],
 } satisfies AstryxPageTemplate;
 
