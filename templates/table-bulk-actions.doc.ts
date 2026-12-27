@@ -4,19 +4,23 @@ const template = {
   type: 'page',
   name: 'Table with Bulk Actions',
   description:
-    'Support inbox with a full-bleed data table, checkbox selection column with header select-all, and a sticky Toolbar action bar that appears on selection with count, Archive, Assign menu, and destructive Delete.',
+    'Support triage inbox: a 36px table with a selection column, Shift-click ranges, and a floating command bar with keyboard shortcuts for assign, status, priority, archive, and delete. Changes apply to every selected row and offer Undo; delete asks first.',
   category: 'Table - Bulk Actions',
   componentsUsed: [
+    'AlertDialog',
     'Avatar',
-    'Badge',
     'Button',
+    'CheckboxInput',
     'DropdownMenu',
     'EmptyState',
+    'Heading',
+    'Icon',
+    'IconButton',
     'Layout',
     'SegmentedControl',
-    'StatusDot',
+    'Selector',
     'Table',
-    'Toolbar',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 

@@ -4,16 +4,21 @@ const template = {
   type: 'page',
   name: 'Table with Inline Expansion',
   description:
-    'API endpoint registry as a full-width table where a per-row toggle IconButton expands the row in place, revealing a colSpan detail region with description, MetadataList runtime facts, related endpoints, and quick actions.',
+    'API endpoint registry with 44px rows that open in place. The panel under a row shows an hourly traffic, error, and latency chart, runtime facts, related routes that open on click, and Copy cURL and Deprecate actions. Search, method, and status filters also drive the KPI strip.',
   category: 'Table - Inline Expansion',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Code',
+    'Dialog',
+    'EmptyState',
+    'Heading',
+    'Icon',
     'IconButton',
     'Layout',
-    'MetadataList',
+    'SegmentedControl',
+    'Selector',
+    'StatusDot',
     'Table',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 
