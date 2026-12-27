@@ -4,17 +4,13 @@ const template = {
   type: 'page',
   name: 'Snap-Point Bottom Sheet Explorer',
   description:
-    'Mobile-first place explorer: a stylized SVG neighborhood map under a draggable bottom sheet with three snap points — peek (grab handle + live result count), half (result cards), and full (search TextInput + filter chips + scrolling list). The sheet tracks the pointer 1:1 and settles via a velocity-aware rule (a fast downward flick from full skips half to peek), with native drag-versus-scroll handoff at the list’s scrollTop === 0 boundary; the grab handle is a keyboard-operable button (arrow keys cycle snaps, announced via live region). Selecting a card or tapping a marker pins it, promotes the card, drops the sheet to half, and dims the map proportionally to sheet height. Degrades to a fixed left LayoutPanel on desktop.',
+    'Walking guide on a live street map with one draggable bottom sheet. The sheet rests at three heights, follows the finger 1:1, and settles with a spring that starts from the release speed, so a hard flick skips the middle height. Pulling down from the top of the scrolled list hands the same touch to the sheet, the grip is a keyboard slider (arrows, Home, End), and the map keeps its subject centered in the space the sheet leaves open on every frame. Search, category chips and saved places filter both the list and the pins; opening a place draws its route on the street grid, and Start walk steps through turn-by-turn directions. Walking times, turns and nearby places are all measured from the same grid. On a wide stage the sheet floats at the start edge. Choose it for place, stay or delivery explorers where the map stays the main surface.',
   category: 'Interaction - Snap-Point Bottom Sheet Explorer',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Divider',
     'EmptyState',
     'Icon',
     'IconButton',
-    'Layout',
-    'LayoutPanel',
     'TextInput',
   ],
 } satisfies AstryxPageTemplate;

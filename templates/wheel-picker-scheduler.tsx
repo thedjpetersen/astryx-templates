@@ -3,104 +3,22 @@
 'use client';
 
 /**
- * @file wheel-picker-scheduler.tsx
- * @input Deterministic fixtures only (a fixed planning day — Thursday,
- *   July 2, 2026, with a fixed 9:00 AM queue anchor; four session types
- *   mapped to categorical color tokens with one-line blurbs; an hours wheel
- *   0–4, a minutes wheel 00–55 in 5-minute steps, and a session-type wheel;
- *   four presets — Pomodoro, Deep Work, Break, Admin sweep — as literal
- *   hour/minute/type triples; and a two-session seeded queue). No Date.now,
- *   no Math.random, no network assets — every time label is pure minute
- *   math over the fixed anchor.
- * @output Wheel Picker Scheduler — a focus-timer setup surface built around
- *   iOS-style wheel pickers. Three vertical scroll-snap wheels (hours,
- *   minutes, session type) sit side by side inside a masked sheet: items
- *   rotate and fade with distance from the center lens (a per-item
- *   `--wps-dist` custom property drives `perspective() rotateX()` and
- *   scale), fade overlays feather the top and bottom edges, and a tinted
- *   selection lens marks the committed row. Flicking a wheel rides native
- *   scroll physics and snaps via scroll-snap; tapping any off-center row
- *   smooth-scrolls it into the lens; each wheel is also a real listbox
- *   (arrow keys, PageUp/Down, Home/End) whose keyboard path drives the
- *   identical commit function as the gesture. Preset chips programmatically
- *   smooth-scroll all three wheels to their targets simultaneously and
- *   light up as pressed when the wheels match them. Chosen values compose
- *   live into a summary card: a conic-gradient duration ring that tweens to
- *   the new arc on every change (registered `@property` angle transition),
- *   the session-type blurb, and a derived "would run 11:45 AM – 1:15 PM"
- *   line chained after today's queue. "Add to queue" appends the composed
- *   session (optionally auto-inserting a 5-minute break) to a Today's queue
- *   rail whose rows re-derive start/end times on every add, remove, and
- *   reorder, with per-type totals and a focus-vs-break split underneath.
- * @position Page template; emitted by `astryx template wheel-picker-scheduler`
+ * Overlap: pick a time by feel and see everyone's clock move with it.
  *
- * Frame: Layout height="fill". LayoutHeader carries the scheduler chrome
- * (timer icon + title, fixed date label, and a queued-total Badge). The
- * `end` slot docks a 340px Today's-queue LayoutPanel above 960px.
- * LayoutContent scrolls a centered composer column: the wheel sheet (three
- * wheels + lens + preset chips + Kbd hint line) and the live summary card.
- * Choose this over booking-availability-picker when the surface composes a
- * duration from continuous wheels rather than picking a discrete slot from
- * an availability grid; choose it over day-planner-timeblock when the job
- * is enqueueing sessions, not editing a spatial timeline.
+ * Frame: picker column 448 | everyone's day (fill). Four drums set the day,
+ * hour, minute and half of the day. Each city's band shows its own night,
+ * edges of the day and working hours, and one marker crosses all of them.
+ * Turning a drum slides the marker; dragging the marker turns the drums.
  *
- * Interaction contract:
- * - One commit path: `selectHour/selectMinute/selectType(index)` is the
- *   only way selection state changes. The scroll handler (rAF-throttled)
- *   commits the nearest row while a flick settles; listbox keys, row taps,
- *   and preset chips call the very same functions and let a per-wheel
- *   effect smooth-scroll the viewport to match — so gesture, tap, and
- *   keyboard are literally the same state machine.
- * - Each wheel is role="listbox" with aria-activedescendant mirroring the
- *   lens row; rows are role="option" with aria-selected. The wheels are
- *   focusable in reading order (hours → minutes → type).
- * - Preset chips are ToggleButtons whose pressed state is *derived*: a chip
- *   lights up whenever the three wheels sit on its exact triple, however
- *   the user got there.
- * - The duration ring is a conic-gradient over a registered @property
- *   angle, so CSS transitions tween the arc between commits; the center
- *   restates the duration as text so the value is never color-only.
- * - Queue mutations (add, remove, move up/down) re-derive every start/end
- *   label from the fixed 9:00 AM anchor in one pass; the day is capped at
- *   9:00 PM and the add button disables (with a tooltip reason) when the
- *   composed session would not fit.
- * - Every commit and mutation is announced through a visually hidden
- *   aria-live region.
- * - Reduced motion: wheel rows render flat (no rotateX/scale, uniform dim
- *   for non-selected rows), programmatic wheel jumps use behavior:'auto',
- *   and the ring transition is disabled via a media query in the injected
- *   CSS — every animated affordance has a non-animated equivalent.
+ * Drums: a real cylinder (each row is placed on it with rotateX), one spring
+ * that starts from the release speed, taps on a row, wheel, and arrow keys.
+ * Rolling the hour past 11 flips AM and PM, like a clock would.
  *
  * Responsive contract:
- * - >960px: header | composer column (sheet + summary, maxWidth 560,
- *   centered, scrolls) | Today's queue LayoutPanel end 340 (scrolls
- *   internally).
- * - 641–960px: the queue panel undocks and stacks under the summary card
- *   as a Card inside the same scrolling column.
- * - <=640px (usable at 375px): single pane — the wheel sheet goes
- *   full-bleed like a native bottom sheet (border and radius dropped), the
- *   three wheels stay side by side exactly like the native pattern
- *   (84 + 84 + flexible type column fits 375px), the Kbd hint line hides,
- *   preset chips wrap, and the queue stacks last. Wheel rows are 40px tall
- *   and full-width tap targets; presets, add, and queue actions keep ~40px
- *   heights. Nothing is hover-only — tap-a-row, chips, and buttons carry
- *   every interaction.
- * - The wheels scroll vertically inside fixed 200px viewports; the page
- *   itself never scrolls horizontally (the wheel grid is content-sized and
- *   the type column ellipsizes).
+ *   >=1200px  picker beside the bands
+ *   <1200px   one scroll, picker first, the invite button stays at the bottom
  *
- * Container policy (composer archetype): page chrome is frame-first; the
- * wheel sheet is a hand-rolled surface (background/border/radius/shadow
- * tokens) because the wheels need full ownership of masking, snapping, and
- * per-row transforms; Astryx Cards are reserved for the summary and the
- * undocked queue. Queue rows are plain flex rows with Tokens and
- * IconButtons — no list machinery.
- *
- * Color policy: token-pure. Every color is a var(--color-*) token, a
- * color-mix() over tokens, or a categorical data token with a semantic
- * token fallback — no raw hex, no rgb(). The lens tint and ring track are
- * color-mix() over tokens so both resolve in dark mode; session-type
- * colors ride the categorical ramp which is scheme-aware by definition.
+ * Fixture policy: fixed week in June 2026 and fixed summer offsets.
  */
 
 import {
@@ -110,1257 +28,768 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {Kbd} from '@astryxdesign/core/Kbd';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  BrainIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CoffeeIcon,
-  InboxIcon,
-  ListTodoIcon,
-  PlusIcon,
-  SparklesIcon,
-  TimerIcon,
-  Trash2Icon,
-} from 'lucide-react';
-
-// ============= WHEEL GEOMETRY =============
-// The whole exhibit hangs off three numbers: row height, visible rows, and
-// the derived pad that lets the first/last rows reach the center lens.
-
-/** Height of one wheel row — also the ~40px tap target. */
-const ITEM_HEIGHT = 40;
-/** Rows visible in the masked viewport (odd, so one row centers). */
-const VISIBLE_ROWS = 5;
-const WHEEL_HEIGHT = ITEM_HEIGHT * VISIBLE_ROWS;
-/** Top/bottom spacer so index 0 and index n-1 can sit in the lens. */
-const WHEEL_PAD = (WHEEL_HEIGHT - ITEM_HEIGHT) / 2;
-/** Degrees of rotateX per row of distance from the lens. */
-const TILT_PER_ROW = 16;
-/** Distance (in rows) past which rows stop rotating/fading further. */
-const MAX_DIST = 2.5;
-
-/** Ring cap: the largest composable duration (4 h 55 m) fills the arc. */
-const RING_CAP_MIN = 4 * 60 + 55;
-
-// Fixed fixture day: the queue anchors at 9:00 AM and closes at 9:00 PM.
-const DAY_LABEL = 'Thursday, July 2, 2026';
-const ANCHOR_MIN = 9 * 60;
-const DAY_CAP_MIN = 12 * 60; // 9:00 AM → 9:00 PM of queueable time
-
-/** Minutes of break auto-inserted after focus-shaped sessions. */
-const AUTO_BREAK_MIN = 5;
-
-// ============= INJECTED CSS =============
-// The typed style-object idiom covers everything except three things CSS
-// insists live in a stylesheet: the registered @property that lets the
-// conic arc transition, the ::-webkit-scrollbar hider, and :focus-visible.
-// The reduced-motion guard for the ring transition also lives here.
-
-const WHEEL_CSS = `
-@property --wps-ring-angle {
-  syntax: '<angle>';
-  inherits: false;
-  initial-value: 0deg;
-}
-.wps-ring {
-  transition: --wps-ring-angle 480ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.wps-wheel {
-  scrollbar-width: none;
-}
-.wps-wheel::-webkit-scrollbar {
-  display: none;
-}
-.wps-wheel:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
-  border-radius: var(--radius-container);
-}
-@media (prefers-reduced-motion: reduce) {
-  .wps-ring {
-    transition: none;
-  }
-}
-`;
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  fill: {height: '100%', minHeight: 0},
-  // Composer column: sheet + summary, centered and capped.
-  column: {
-    width: '100%',
-    maxWidth: 560,
-    marginInline: 'auto',
-    paddingInline: 16,
-    paddingBlock: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  // <=640px: the sheet goes full-bleed, so the column drops its gutters
-  // around it and re-adds them per-section instead.
-  columnPhone: {
-    paddingInline: 0,
-    paddingBlock: 0,
-    gap: 'var(--spacing-3)',
-  },
-  phoneSection: {
-    paddingInline: 16,
-  },
-  // The wheel sheet: hand-rolled surface because the wheels own masking,
-  // snapping, and per-row transforms. Fades reference the same token.
-  sheet: {
-    backgroundColor: 'var(--color-background-card)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    boxShadow: 'var(--shadow-low)',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  // Native-sheet look at phone widths: full-bleed, no border or radius.
-  sheetPhone: {
-    border: 'none',
-    borderRadius: 0,
-    boxShadow: 'none',
-    paddingInline: 16,
-  },
-  // Three wheels side by side; the type column flexes, digits stay fixed.
-  wheelGrid: {
-    display: 'grid',
-    gridTemplateColumns: '84px 84px minmax(116px, 1fr)',
-    gap: 'var(--spacing-2)',
-    justifyContent: 'center',
-    maxWidth: 420,
-    width: '100%',
-    marginInline: 'auto',
-  },
-  wheelColumn: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-    minWidth: 0,
-  },
-  wheelLabel: {
-    textAlign: 'center',
-  },
-  // The masked viewport: lens + fades overlay the scroller.
-  wheelShell: {
-    position: 'relative',
-    height: WHEEL_HEIGHT,
-  },
-  wheelScroller: {
-    height: '100%',
-    overflowY: 'auto',
-    overflowX: 'hidden',
-    scrollSnapType: 'y mandatory',
-    overscrollBehavior: 'contain',
-    position: 'relative',
-  },
-  wheelSpacer: {
-    height: WHEEL_PAD,
-    flexShrink: 0,
-  },
-  // One wheel row: full-width 40px tap target; the transform is driven by
-  // the per-item --wps-dist custom property set inline each render.
-  wheelItem: {
-    height: ITEM_HEIGHT,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    scrollSnapAlign: 'center',
-    cursor: 'pointer',
-    userSelect: 'none',
-    WebkitUserSelect: 'none',
-    paddingInline: 'var(--spacing-1)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontSize: 17,
-    lineHeight: `${ITEM_HEIGHT}px`,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-    transform:
-      `perspective(620px) rotateX(calc(var(--wps-dist) * -${TILT_PER_ROW}deg)) ` +
-      'scale(calc(1 - var(--wps-dist-abs) * 0.05))',
-  },
-  wheelItemFlat: {
-    transform: 'none',
-  },
-  wheelItemSelected: {
-    color: 'var(--color-text-primary)',
-    fontWeight: 600,
-  },
-  // Selection lens: a tinted, hairline-ruled band pinned to the vertical
-  // center of every wheel — pointer-transparent so flicks pass through.
-  lens: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: WHEEL_PAD,
-    height: ITEM_HEIGHT,
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'color-mix(in srgb, var(--color-accent) 8%, transparent)',
-    borderRadius: 'var(--radius-element)',
-    pointerEvents: 'none',
-  },
-  // Fade masks feather the wheel into the sheet surface top and bottom.
-  fadeTop: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    height: WHEEL_PAD - 6,
-    background:
-      'linear-gradient(to bottom, var(--color-background-card), transparent)',
-    pointerEvents: 'none',
-  },
-  fadeBottom: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: WHEEL_PAD - 6,
-    background:
-      'linear-gradient(to top, var(--color-background-card), transparent)',
-    pointerEvents: 'none',
-  },
-  // Preset chip row: wraps at phone widths; chips keep ~40px heights.
-  presetRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-2)',
-    justifyContent: 'center',
-  },
-  // Conic-gradient duration ring; the arc angle is the registered
-  // @property so the .wps-ring transition tweens it between commits.
-  ring: {
-    width: 128,
-    height: 128,
-    borderRadius: '50%',
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ringHole: {
-    width: 104,
-    height: 104,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-background-card)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    textAlign: 'center',
-    paddingInline: 'var(--spacing-1)',
-  },
-  // Queue rows: plain flex rows; the spine dot carries the type color.
-  queueRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-2)',
-    borderBottom: 'var(--border-width) solid var(--color-divider)',
-  },
-  typeDot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  // Focus-vs-break split bar: two flex segments over tokens.
-  splitBar: {
-    display: 'flex',
-    height: 8,
-    borderRadius: 4,
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  panelScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  buttonTapTarget: {height: 40},
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
+import {Icon} from '@astryxdesign/core/Icon';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {CalendarPlusIcon, MoonIcon, SunIcon, SunriseIcon, CalendarXIcon, type LucideIcon} from 'lucide-react';
 
 // ============= DATA =============
 
-type TypeId = 'focus' | 'deep' | 'break' | 'admin';
-type TokenColor = 'blue' | 'purple' | 'green' | 'orange';
+const DAY = 1440;
+/** Day 0 is Thursday, June 25, 2026. */
+const DAYS = Array.from({length: 14}, (_, i) => {
+  const weekday = (4 + i) % 7;
+  const date = 25 + i;
+  return {
+    short: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday],
+    long: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][weekday],
+    date: date > 30 ? `Jul ${date - 30}` : `Jun ${date}`,
+  };
+});
+const dayAt = (index: number) => DAYS[((index % 7) + 7) % 7];
 
-interface SessionType {
-  id: TypeId;
-  label: string;
-  /** Ring fill / lens dot color — categorical token, semantic fallback. */
-  color: string;
-  token: TokenColor;
-  blurb: string;
+interface Person {
+  id: string;
+  name: string;
+  city: string;
+  /** Minutes ahead of the organizer in San Francisco. */
+  ahead: number;
+  tint: string;
+  /** Busy times as [day, start, end, title] in the organizer's clock. */
+  busy: Array<[day: number, start: number, end: number, title: string]>;
 }
 
-const SESSION_TYPES: readonly SessionType[] = [
-  {
-    id: 'focus',
-    label: 'Focus',
-    color: 'var(--color-data-categorical-blue, var(--color-accent))',
-    token: 'blue',
-    blurb: 'Single-task sprint with notifications muted.',
-  },
-  {
-    id: 'deep',
-    label: 'Deep Work',
-    color: 'var(--color-data-categorical-purple, var(--color-accent))',
-    token: 'purple',
-    blurb: 'Long-form maker block — calendar blocked, chat closed.',
-  },
-  {
-    id: 'break',
-    label: 'Break',
-    color: 'var(--color-data-categorical-green, var(--color-success))',
-    token: 'green',
-    blurb: 'Step away from the screen. Water, walk, window.',
-  },
-  {
-    id: 'admin',
-    label: 'Admin',
-    color: 'var(--color-data-categorical-orange, var(--color-warning))',
-    token: 'orange',
-    blurb: 'Email, planning, and the small stuff — batched on purpose.',
-  },
+const PEOPLE: Person[] = [
+  {id: 'you', name: 'Maya (you)', city: 'San Francisco', ahead: 0, tint: '#D6482F', busy: [[0, 600, 660, 'Team sync'], [1, 540, 600, 'Hiring review'], [4, 480, 540, 'Planning']]},
+  {id: 'andre', name: 'Andre Okafor', city: 'New York', ahead: 180, tint: '#2C6E9B', busy: [[0, 540, 585, 'Lunch talk'], [1, 480, 510, 'Dentist']]},
+  {id: 'sofia', name: 'Sofia Ruiz', city: 'Madrid', ahead: 540, tint: '#2F7D55', busy: [[0, 360, 420, 'Studio visit'], [5, 420, 480, 'Workshop']]},
+  {id: 'priya', name: 'Priya Nair', city: 'Bengaluru', ahead: 750, tint: '#8A4FB3', busy: [[1, 420, 450, 'School pickup']]},
 ];
 
-const TYPE_BY_ID = new Map(SESSION_TYPES.map(type => [type.id, type]));
+type Status = 'work' | 'edge' | 'night' | 'busy' | 'weekend';
+const STATUS: Record<Status, {label: string; icon: LucideIcon; score: number}> = {
+  work: {label: 'Working hours', icon: SunIcon, score: 3},
+  edge: {label: 'Early or late', icon: SunriseIcon, score: 1},
+  night: {label: 'Asleep', icon: MoonIcon, score: -4},
+  busy: {label: 'Busy', icon: CalendarXIcon, score: -3},
+  weekend: {label: 'Weekend', icon: MoonIcon, score: -3},
+};
 
-/** Hours wheel values: 0–4. */
-const HOURS: readonly number[] = [0, 1, 2, 3, 4];
-/** Minutes wheel values: 00–55 in 5-minute steps. */
-const MINUTES: readonly number[] = (() => {
-  const values: number[] = [];
-  for (let m = 0; m < 60; m += 5) {
-    values.push(m);
+interface Meeting {
+  day: number;
+  start: number;
+  length: number;
+  title: string;
+}
+
+const mod = (value: number, size: number) => ((value % size) + size) % size;
+const clock = (minutes: number) => {
+  const m = mod(minutes, DAY);
+  const hour = Math.floor(m / 60);
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(m % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+};
+/** The kind of hour it is, on a person's own clock. */
+const hourKind = (local: number): Status => {
+  const m = mod(local, DAY);
+  if (m >= 540 && m < 1080) return 'work';
+  if ((m >= 420 && m < 540) || (m >= 1080 && m < 1320)) return 'edge';
+  return 'night';
+};
+
+function busyWith(person: Person, day: number, start: number, length: number, booked: Meeting[]) {
+  const all = [...person.busy, ...booked.map(item => [item.day, item.start, item.start + item.length, item.title] as [number, number, number, string])];
+  return all.find(([d, from, to]) => d === day && start < to && start + length > from)?.[3];
+}
+
+function statusOf(person: Person, day: number, start: number, length: number, booked: Meeting[]): Status {
+  if (busyWith(person, day, start, length, booked)) return 'busy';
+  const local = start + person.ahead;
+  const weekday = dayAt(day + Math.floor(local / DAY)).short;
+  if (weekday === 'Sat' || weekday === 'Sun') return 'weekend';
+  const first = hourKind(local);
+  const last = hourKind(local + length - 1);
+  if (first === 'night' || last === 'night') return 'night';
+  return first === 'edge' || last === 'edge' ? 'edge' : 'work';
+}
+
+function bestTimes(day: number, length: number, booked: Meeting[]) {
+  const all = [];
+  for (let start = 300; start <= 1260; start += 30) {
+    const states = PEOPLE.map(person => statusOf(person, day, start, length, booked));
+    all.push({start, score: states.reduce((sum, state) => sum + STATUS[state].score, 0), good: states.filter(state => state === 'work' || state === 'edge').length});
   }
-  return values;
-})();
+  all.sort((a, b) => b.score - a.score || a.start - b.start);
+  const picks: typeof all = [];
+  for (const slot of all) {
+    if (picks.length < 3 && slot.good >= 3 && picks.every(pick => Math.abs(pick.start - slot.start) >= 60)) picks.push(slot);
+  }
+  return picks.sort((a, b) => a.start - b.start);
+}
 
-interface WheelOption {
-  id: string;
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const NARROW = '@media (max-width: 1199px)';
+const PHONE = '@media (max-width: 639px)';
+
+const palette = {
+  '--over': 'light-dark(#C93F26, #FF8A70)',
+  '--over-on': 'light-dark(#FFFFFF, #300B03)',
+  '--over-soft': 'light-dark(#FBE6E0, #3B211B)',
+  '--sun': 'light-dark(#FFCB52, #D9A02B)',
+  '--dawn': 'light-dark(#FFE8B5, #6B5528)',
+  '--night': 'light-dark(#39407F, #272C5C)',
+  '--night-ink': 'light-dark(#C9CEF7, #8F97DA)',
+  '--busy-line': 'light-dark(#14171C, #F4F5F7)',
+} as CSSProperties;
+
+const draw = stylex.keyframes({from: {strokeDashoffset: 60}, to: {strokeDashoffset: 0}});
+const arrive = stylex.keyframes({from: {opacity: 0, transform: 'translateY(12px)'}, to: {opacity: 1, transform: 'translateY(0)'}});
+
+const s = stylex.create({
+  page: {
+    display: {default: 'grid', [NARROW]: 'flex'},
+    flexDirection: 'column',
+    gridTemplateColumns: {default: '448px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'},
+    height: '100dvh',
+    overflowY: {default: 'hidden', [NARROW]: 'auto'},
+    overflowX: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  picker: {
+    display: 'flex',
+    flexDirection: 'column',
+    flexShrink: 0,
+    minHeight: 0,
+    boxSizing: 'border-box',
+    padding: {default: 28, [PHONE]: 16},
+    backgroundColor: 'var(--color-background-surface)',
+    borderInlineEndWidth: {default: 1, [NARROW]: 0},
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
+    overflowY: {default: 'auto', [NARROW]: 'visible'},
+  },
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginBottom: {default: 28, [PHONE]: 16}},
+  mark: {display: 'block', width: 30, height: 30},
+  brandName: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '1.1875rem', lineHeight: '28px', fontWeight: 700, letterSpacing: '-0.02em'},
+  readout: {margin: 0, marginTop: {default: 28, [PHONE]: 20}, fontFamily: 'var(--font-family-heading)', fontSize: {default: '2.25rem', [PHONE]: '2rem'}, lineHeight: '42px', fontWeight: 700, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums'},
+  secondary: {fontSize: '0.9375rem', lineHeight: '22px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  heading: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '1rem', lineHeight: '24px', fontWeight: 600},
+
+  // ---- drums ----
+  drums: {position: 'relative', flexShrink: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1.9fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 0.9fr)', height: 236, marginBlock: 16, borderRadius: 24, backgroundColor: 'var(--color-background-muted)', boxShadow: 'inset 0 0 0 1px var(--color-border), inset 0 14px 24px -18px rgba(10, 16, 30, 0.45), inset 0 -14px 24px -18px rgba(10, 16, 30, 0.45)', overflow: 'hidden', paddingInline: 8},
+  lens: {position: 'absolute', insetInline: 8, top: 96, height: 44, borderRadius: 14, backgroundColor: 'var(--color-background-surface)', boxShadow: 'var(--shadow-low), 0 0 0 1px var(--color-border)'},
+  drum: {
+    position: 'relative',
+    height: '100%',
+    touchAction: 'none',
+    cursor: {default: 'grab', ':active': 'grabbing'},
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -4,
+    borderRadius: 16,
+  },
+  drumWindow: {position: 'absolute', inset: 0, perspective: 760, maskImage: 'linear-gradient(to bottom, transparent, #000 26%, #000 74%, transparent)'},
+  axle: {position: 'absolute', insetInline: 0, top: '50%', height: 0, transformStyle: 'preserve-3d'},
+  rowText: {position: 'absolute', insetInline: 0, top: -22, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', backfaceVisibility: 'hidden', fontSize: '1.375rem', lineHeight: 1, fontWeight: 500, letterSpacing: '-0.01em', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)'},
+  rowOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  rowDay: {justifyContent: 'flex-end', paddingInlineEnd: 14, fontSize: '1.1875rem'},
+
+  lengthRow: {display: 'grid', gap: 8, marginTop: 4},
+  best: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 8},
+  slot: {
+    display: 'grid',
+    gap: 2,
+    minHeight: 60,
+    paddingInline: 14,
+    paddingBlock: 10,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: {default: 'var(--color-background-muted)', [HOVER]: {default: 'var(--color-background-muted)', ':hover': 'var(--color-overlay-pressed)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  slotOn: {backgroundColor: {default: 'var(--over-soft)', [HOVER]: {default: 'var(--over-soft)', ':hover': 'var(--over-soft)'}}, color: 'var(--over)'},
+  slotTime: {fontSize: '1rem', lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums'},
+  slotNote: {fontSize: '0.8125rem', lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  gapTop: {marginTop: 24},
+  push: {marginTop: 'auto', paddingTop: 24},
+  sendBar: {flexShrink: 0, position: 'sticky', bottom: 0, zIndex: 5, padding: 16, backgroundColor: 'var(--color-background-surface)', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+
+  // ---- everyone's day ----
+  world: {flexShrink: 0, display: 'flex', flexDirection: 'column', justifyContent: {default: 'center', [NARROW]: 'flex-start'}, minWidth: 0, minHeight: 0, boxSizing: 'border-box', paddingInline: {default: 48, [PHONE]: 16}, paddingBlock: {default: 32, [PHONE]: 24}, overflowY: {default: 'auto', [NARROW]: 'visible'}},
+  worldInner: {width: '100%', maxWidth: 960, marginInline: 'auto'},
+  verdict: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: '2.25rem', [PHONE]: '1.625rem'}, lineHeight: {default: '42px', [PHONE]: '32px'}, fontWeight: 700, letterSpacing: '-0.03em', textWrap: 'balance'},
+  verdictSub: {margin: 0, marginTop: 6, fontSize: '1rem', lineHeight: '24px', color: 'var(--color-text-secondary)', minHeight: 24},
+  bands: {position: 'relative', marginTop: {default: 36, [PHONE]: 20}},
+  person: {
+    display: 'grid',
+    gridTemplateColumns: {default: '196px minmax(0, 1fr) 148px', [PHONE]: 'minmax(0, 1fr) auto'},
+    gridTemplateAreas: {default: '"who band time"', [PHONE]: '"who time" "band band"'},
+    alignItems: 'center',
+    columnGap: 20,
+    rowGap: 10,
+    minHeight: {default: 104, [PHONE]: 0},
+    paddingBottom: {default: 0, [PHONE]: 28},
+  },
+  who: {gridArea: 'who', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0},
+  name: {fontSize: '1rem', lineHeight: '22px', fontWeight: 600, whiteSpace: 'nowrap'},
+  city: {fontSize: '0.875rem', lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  time: {gridArea: 'time', textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
+  localTime: {fontFamily: 'var(--font-family-heading)', fontSize: '1.375rem', lineHeight: '28px', fontWeight: 700, letterSpacing: '-0.02em', whiteSpace: 'nowrap'},
+  state: {display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.875rem', lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  stateBad: {color: 'var(--color-text-error)'},
+  band: {gridArea: 'band', position: 'relative', height: {default: 56, [PHONE]: 36}, borderRadius: {default: 16, [PHONE]: 12}, overflow: 'hidden', cursor: 'ew-resize', touchAction: 'pan-y', backgroundColor: 'var(--night)'},
+  sky: {position: 'absolute', insetBlock: 0},
+  skyWork: {backgroundColor: 'var(--sun)'},
+  skyEdge: {backgroundColor: 'var(--dawn)'},
+  skyWeekend: {position: 'absolute', inset: 0, backgroundColor: 'var(--night)', opacity: 0.7},
+  noon: {position: 'absolute', top: '50%', transform: 'translate(-50%, -50%)', fontSize: '0.8125rem', lineHeight: '18px', fontWeight: 600, color: '#3D2A00', opacity: 0.8, whiteSpace: 'nowrap', pointerEvents: 'none', display: {default: 'block', [PHONE]: 'none'}},
+  midnight: {color: 'var(--night-ink)', opacity: 1},
+  busy: {position: 'absolute', insetBlock: 8, borderRadius: 6, borderWidth: 1.5, borderStyle: 'solid', borderColor: 'var(--busy-line)', backgroundImage: 'repeating-linear-gradient(135deg, var(--busy-line) 0 1.5px, transparent 1.5px 7px)', opacity: 0.62},
+  marker: {
+    position: 'absolute',
+    insetBlock: 3,
+    boxSizing: 'border-box',
+    borderRadius: 13,
+    borderWidth: 3,
+    borderStyle: 'solid',
+    borderColor: 'var(--over)',
+    backgroundColor: 'color-mix(in srgb, var(--over) 38%, transparent)',
+    boxShadow: '0 0 0 2px var(--color-background-body)',
+    pointerEvents: 'none',
+    transitionProperty: 'width',
+    transitionDuration: {default: '240ms', [CALM]: '0ms'},
+  },
+  axis: {display: {default: 'grid', [PHONE]: 'none'}, gridTemplateColumns: '196px minmax(0, 1fr) 148px', columnGap: 20, marginTop: 4},
+  ticks: {gridColumn: '2', position: 'relative', height: 20},
+  tick: {position: 'absolute', transform: 'translateX(-50%)', fontSize: '0.8125rem', lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  tickFirst: {transform: 'none'},
+  tickLast: {transform: 'translateX(-100%)'},
+  legend: {display: 'flex', flexWrap: 'wrap', columnGap: 20, rowGap: 6, marginTop: {default: 28, [PHONE]: 16}, fontSize: '0.875rem', lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  key: {display: 'inline-flex', alignItems: 'center', gap: 8},
+  swatch: {width: 18, height: 12, borderRadius: 4},
+
+  // ---- sent ----
+  sent: {marginTop: 8, animationName: arrive, animationDuration: {default: '360ms', [CALM]: '1ms'}},
+  tickMark: {display: 'block', width: 72, height: 72},
+  tickPath: {strokeDasharray: 60, animationName: draw, animationDuration: {default: '520ms', [CALM]: '1ms'}, animationDelay: '140ms', animationFillMode: 'both', animationTimingFunction: 'ease-out'},
+  sentTitle: {margin: 0, marginTop: 20, fontFamily: 'var(--font-family-heading)', fontSize: '1.75rem', lineHeight: '34px', fontWeight: 700, letterSpacing: '-0.03em', textWrap: 'balance'},
+  sentList: {listStyle: 'none', margin: 0, marginTop: 24, marginBottom: 24, padding: 0},
+  sentRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 52, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontSize: '0.9375rem', fontVariantNumeric: 'tabular-nums'},
+  sentActions: {display: 'flex', gap: 8},
+});
+
+// ============= DRUM =============
+
+const ROW = 44;
+const STEP = 21;
+const RADIUS = ROW / 2 / Math.tan(((STEP / 2) * Math.PI) / 180);
+
+interface DrumProps {
   label: string;
+  items: string[];
+  value: number;
+  isLoop?: boolean;
+  isDay?: boolean;
+  onChange: (index: number) => void;
 }
 
-const HOUR_OPTIONS: readonly WheelOption[] = HOURS.map(h => ({
-  id: `h-${h}`,
-  label: String(h),
-}));
-const MINUTE_OPTIONS: readonly WheelOption[] = MINUTES.map(m => ({
-  id: `m-${m}`,
-  label: String(m).padStart(2, '0'),
-}));
-const TYPE_OPTIONS: readonly WheelOption[] = SESSION_TYPES.map(type => ({
-  id: `t-${type.id}`,
-  label: type.label,
-}));
+function Drum({label, items, value, isLoop = false, isDay = false, onChange}: DrumProps) {
+  const isCalm = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const count = items.length;
+  const [pos, setPos] = useState(value);
+  const live = useRef(value);
+  const goal = useRef(value);
+  const speed = useRef(0);
+  const raf = useRef(0);
+  const told = useRef(value);
+  const ref = useRef<HTMLDivElement>(null);
+  const tell = useRef(onChange);
+  tell.current = onChange;
 
-interface Preset {
-  id: string;
-  label: string;
-  hourIndex: number;
-  minuteIndex: number;
-  typeIndex: number;
-  icon: typeof TimerIcon;
-}
-
-/** Preset triples index straight into the three wheels. */
-const PRESETS: readonly Preset[] = [
-  {
-    id: 'pomodoro',
-    label: 'Pomodoro',
-    hourIndex: HOURS.indexOf(0),
-    minuteIndex: MINUTES.indexOf(25),
-    typeIndex: SESSION_TYPES.findIndex(type => type.id === 'focus'),
-    icon: TimerIcon,
-  },
-  {
-    id: 'deep-work',
-    label: 'Deep Work',
-    hourIndex: HOURS.indexOf(1),
-    minuteIndex: MINUTES.indexOf(30),
-    typeIndex: SESSION_TYPES.findIndex(type => type.id === 'deep'),
-    icon: BrainIcon,
-  },
-  {
-    id: 'break',
-    label: 'Break',
-    hourIndex: HOURS.indexOf(0),
-    minuteIndex: MINUTES.indexOf(15),
-    typeIndex: SESSION_TYPES.findIndex(type => type.id === 'break'),
-    icon: CoffeeIcon,
-  },
-  {
-    id: 'admin',
-    label: 'Admin sweep',
-    hourIndex: HOURS.indexOf(0),
-    minuteIndex: MINUTES.indexOf(45),
-    typeIndex: SESSION_TYPES.findIndex(type => type.id === 'admin'),
-    icon: InboxIcon,
-  },
-];
-
-interface PlanSession {
-  id: string;
-  typeId: TypeId;
-  minutes: number;
-}
-
-// The queue opens with a seeded morning: one deep block and its break.
-const INITIAL_PLAN: readonly PlanSession[] = [
-  {id: 'seed-deep', typeId: 'deep', minutes: 90},
-  {id: 'seed-break', typeId: 'break', minutes: 15},
-];
-
-// Seeded wheels: the Deep Work preset, so the sheet opens mid-story with
-// the matching chip already pressed.
-const INITIAL_HOUR_INDEX = HOURS.indexOf(1);
-const INITIAL_MINUTE_INDEX = MINUTES.indexOf(30);
-const INITIAL_TYPE_INDEX = SESSION_TYPES.findIndex(type => type.id === 'deep');
-
-// ============= TIME HELPERS =============
-// Pure minute math over the fixed anchor — no Date anywhere.
-
-/** 615 → "10:15 AM". */
-function formatMin(min: number): string {
-  const hour24 = Math.floor(min / 60) % 24;
-  const minute = min % 60;
-  const period = hour24 >= 12 ? 'PM' : 'AM';
-  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  return `${hour12}:${String(minute).padStart(2, '0')} ${period}`;
-}
-
-function formatDuration(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (minutes === 0) {
-    return '0 min';
-  }
-  if (hours === 0) {
-    return `${rest} min`;
-  }
-  if (rest === 0) {
-    return hours === 1 ? '1 hr' : `${hours} hr`;
-  }
-  return `${hours} hr ${rest} min`;
-}
-
-function clampIndex(index: number, count: number): number {
-  return Math.min(Math.max(index, 0), count - 1);
-}
-
-// ============= WHEEL =============
-
-/**
- * One iOS-style wheel: a scroll-snap listbox inside a masked viewport.
- *
- * Commit parity is the whole point. The scroll handler commits the nearest
- * row through `onSelect` while a flick settles; keyboard keys and row taps
- * call the same `onSelect`; and a single effect scrolls the viewport to
- * `selectedIndex` only when the change did NOT originate from this wheel's
- * own scrolling (tracked via `lastScrollCommit`), so programmatic motion
- * never fights a live gesture.
- */
-function Wheel({
-  id,
-  label,
-  options,
-  selectedIndex,
-  isReducedMotion,
-  onSelect,
-}: {
-  id: string;
-  label: string;
-  options: readonly WheelOption[];
-  selectedIndex: number;
-  isReducedMotion: boolean;
-  onSelect: (index: number) => void;
-}) {
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const frameRef = useRef(0);
-  /** Index most recently committed by this wheel's own scroll events. */
-  const lastScrollCommit = useRef<number | null>(null);
-  const hasMounted = useRef(false);
-  const [scrollTop, setScrollTop] = useState(selectedIndex * ITEM_HEIGHT);
-
-  // Programmatic path: when selection changes from outside (keyboard,
-  // row tap, preset), glide the viewport to it. First run is instant so
-  // the seeded selection doesn't animate on load.
-  useEffect(() => {
-    const el = scrollerRef.current;
-    if (!el) {
-      return;
-    }
-    if (lastScrollCommit.current === selectedIndex) {
-      // This change originated from our own scroll handler — the viewport
-      // is already there (or gliding there); do not restart the scroll.
-      return;
-    }
-    const behavior: ScrollBehavior =
-      !hasMounted.current || isReducedMotion ? 'auto' : 'smooth';
-    hasMounted.current = true;
-    el.scrollTo({top: selectedIndex * ITEM_HEIGHT, behavior});
-  }, [selectedIndex, isReducedMotion]);
-
-  useEffect(
-    () => () => {
-      if (frameRef.current !== 0) {
-        cancelAnimationFrame(frameRef.current);
+  const put = useCallback(
+    (next: number) => {
+      live.current = next;
+      setPos(next);
+      const index = isLoop ? mod(Math.round(next), count) : Math.min(count - 1, Math.max(0, Math.round(next)));
+      if (index !== told.current) {
+        told.current = index;
+        tell.current(index);
       }
     },
-    [],
+    [count, isLoop],
   );
 
-  // Gesture path: rAF-throttled scroll handler re-renders the row
-  // transforms and commits the nearest row through the shared onSelect.
-  const handleScroll = () => {
-    if (frameRef.current !== 0) {
+  const settle = useCallback(
+    (target: number, velocity: number) => {
+      cancelAnimationFrame(raf.current);
+      goal.current = isLoop ? target : Math.min(count - 1, Math.max(0, target));
+      speed.current = velocity;
+      if (isCalm) {
+        put(goal.current);
+        return;
+      }
+      let last = 0;
+      const tick = (now: number) => {
+        const dt = last === 0 ? 1 / 60 : Math.min(0.032, (now - last) / 1000);
+        last = now;
+        let next = live.current;
+        for (let i = 0; i < 4; i++) {
+          speed.current += (-130 * (next - goal.current) - 21 * speed.current) * (dt / 4);
+          next += speed.current * (dt / 4);
+        }
+        if (Math.abs(next - goal.current) < 0.004 && Math.abs(speed.current) < 0.05) {
+          put(goal.current);
+          return;
+        }
+        put(next);
+        raf.current = requestAnimationFrame(tick);
+      };
+      raf.current = requestAnimationFrame(tick);
+    },
+    [count, isCalm, isLoop, put],
+  );
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+
+  // A value set from outside (a suggestion, the marker) spins the drum there.
+  useEffect(() => {
+    if (value === told.current) return;
+    told.current = value;
+    let target = value;
+    if (isLoop) {
+      const turn = mod(value - live.current + count / 2, count) - count / 2;
+      target = Math.round(live.current + turn);
+    }
+    settle(target, speed.current);
+  }, [value, isLoop, count, settle]);
+
+  // ---- hand ----
+  const hand = useRef<{y: number; from: number; lastY: number; t: number; v: number; moved: boolean} | null>(null);
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    cancelAnimationFrame(raf.current);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    hand.current = {y: e.clientY, from: live.current, lastY: e.clientY, t: e.timeStamp, v: 0, moved: false};
+  };
+  const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const h = hand.current;
+    if (!h) return;
+    if (Math.abs(e.clientY - h.y) > 4) h.moved = true;
+    const dt = Math.max(1, e.timeStamp - h.t);
+    h.v = h.v * 0.5 + (((h.lastY - e.clientY) / ROW / dt) * 1000) * 0.5;
+    h.lastY = e.clientY;
+    h.t = e.timeStamp;
+    let next = h.from + (h.y - e.clientY) / ROW;
+    if (!isLoop) {
+      if (next < 0) next *= 0.35;
+      if (next > count - 1) next = count - 1 + (next - count + 1) * 0.35;
+    }
+    put(next);
+  };
+  const onUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const h = hand.current;
+    hand.current = null;
+    if (!h) return;
+    if (!h.moved) {
+      const box = e.currentTarget.getBoundingClientRect();
+      const off = Math.min(0.98, Math.max(-0.98, (e.clientY - box.top - box.height / 2) / RADIUS));
+      settle(Math.round(live.current + (Math.asin(off) * 180) / Math.PI / STEP), 0);
       return;
     }
-    frameRef.current = requestAnimationFrame(() => {
-      frameRef.current = 0;
-      const el = scrollerRef.current;
-      if (!el) {
-        return;
-      }
-      setScrollTop(el.scrollTop);
-      const nearest = clampIndex(
-        Math.round(el.scrollTop / ITEM_HEIGHT),
-        options.length,
-      );
-      if (nearest !== selectedIndex) {
-        lastScrollCommit.current = nearest;
-        onSelect(nearest);
-      }
-    });
+    const v = e.timeStamp - h.t > 80 ? 0 : Math.min(42, Math.max(-42, h.v));
+    settle(Math.round(live.current + v * 0.22), v);
   };
 
-  // Keyboard path: identical commit logic — onSelect, then the effect
-  // above scrolls the viewport to match.
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    let next: number | null = null;
-    switch (event.key) {
-      case 'ArrowDown':
-        next = selectedIndex + 1;
-        break;
-      case 'ArrowUp':
-        next = selectedIndex - 1;
-        break;
-      case 'PageDown':
-        next = selectedIndex + 3;
-        break;
-      case 'PageUp':
-        next = selectedIndex - 3;
-        break;
-      case 'Home':
-        next = 0;
-        break;
-      case 'End':
-        next = options.length - 1;
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
-    const clamped = clampIndex(next, options.length);
-    if (clamped !== selectedIndex) {
-      lastScrollCommit.current = null;
-      onSelect(clamped);
-    }
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return undefined;
+    let timer = 0;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      cancelAnimationFrame(raf.current);
+      const next = live.current + e.deltaY / 90;
+      put(isLoop ? next : Math.min(count - 1, Math.max(0, next)));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => settle(Math.round(live.current), 0), 110);
+    };
+    node.addEventListener('wheel', onWheel, {passive: false});
+    return () => {
+      window.clearTimeout(timer);
+      node.removeEventListener('wheel', onWheel);
+    };
+  }, [count, isLoop, put, settle]);
+
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const base = Math.round(goal.current);
+    const next = {ArrowDown: base + 1, ArrowUp: base - 1, PageDown: base + 3, PageUp: base - 3, Home: isLoop ? undefined : 0, End: isLoop ? undefined : count - 1}[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    settle(next, speed.current);
   };
 
-  const selectByTap = (index: number) => {
-    if (index !== selectedIndex) {
-      lastScrollCommit.current = null;
-      onSelect(index);
-    }
-  };
+  const rows = [];
+  const middle = Math.round(pos);
+  for (let i = middle - 4; i <= middle + 4; i++) {
+    if (!isLoop && (i < 0 || i >= count)) continue;
+    rows.push(i);
+  }
+  const chosen = isLoop ? mod(middle, count) : Math.min(count - 1, Math.max(0, middle));
 
-  return (
-    <div style={styles.wheelColumn}>
-      <div style={styles.wheelLabel}>
-        <Text type="label" size="sm" color="secondary">
-          {label}
-        </Text>
-      </div>
-      <div style={styles.wheelShell}>
-        <div style={styles.lens} aria-hidden="true" />
-        <div
-          ref={scrollerRef}
-          className="wps-wheel"
-          role="listbox"
-          tabIndex={0}
-          aria-label={label}
-          aria-activedescendant={`${id}-opt-${selectedIndex}`}
-          onScroll={handleScroll}
-          onKeyDown={handleKeyDown}
-          style={styles.wheelScroller}>
-          <div style={styles.wheelSpacer} aria-hidden="true" />
-          {options.map((option, index) => {
-            const dist = (index * ITEM_HEIGHT - scrollTop) / ITEM_HEIGHT;
-            const clamped = Math.max(Math.min(dist, MAX_DIST), -MAX_DIST);
-            const abs = Math.abs(clamped);
-            const isSelected = index === selectedIndex;
-            // Reduced motion: flat rows, uniform dim for non-selected.
-            const opacity = isReducedMotion
-              ? isSelected
-                ? 1
-                : 0.45
-              : Math.max(1 - abs * 0.3, 0.25);
-            const itemStyle = {
-              ...styles.wheelItem,
-              ...(isReducedMotion ? styles.wheelItemFlat : undefined),
-              ...(isSelected ? styles.wheelItemSelected : undefined),
-              opacity,
-              '--wps-dist': String(clamped),
-              '--wps-dist-abs': String(abs),
-            } as CSSProperties;
-            return (
-              <div
-                key={option.id}
-                id={`${id}-opt-${index}`}
-                role="option"
-                aria-selected={isSelected}
-                style={itemStyle}
-                onClick={() => selectByTap(index)}>
-                {option.label}
-              </div>
-            );
-          })}
-          <div style={styles.wheelSpacer} aria-hidden="true" />
-        </div>
-        <div style={styles.fadeTop} aria-hidden="true" />
-        <div style={styles.fadeBottom} aria-hidden="true" />
-      </div>
-    </div>
-  );
-}
-
-// ============= DURATION RING =============
-
-/**
- * Conic-gradient duration ring. The arc angle rides the registered
- * `--wps-ring-angle` @property, so the .wps-ring class transition tweens
- * the sweep between commits; reduced motion disables the transition in the
- * injected CSS. The center restates the value as text.
- */
-function DurationRing({
-  minutes,
-  type,
-}: {
-  minutes: number;
-  type: SessionType;
-}) {
-  const angle = Math.min(minutes / RING_CAP_MIN, 1) * 360;
-  const ringStyle = {
-    ...styles.ring,
-    '--wps-ring-angle': `${angle}deg`,
-    background:
-      `conic-gradient(${type.color} var(--wps-ring-angle), ` +
-      'color-mix(in srgb, var(--color-border) 55%, transparent) 0deg)',
-  } as CSSProperties;
   return (
     <div
-      className="wps-ring"
-      style={ringStyle}
-      role="img"
-      aria-label={`${formatDuration(minutes)} ${type.label} session`}>
-      <div style={styles.ringHole}>
-        <Text type="body" size="lg" weight="semibold" hasTabularNumbers>
-          {formatDuration(minutes)}
-        </Text>
-        <Text type="supporting" size="sm" color="secondary">
-          {type.label}
-        </Text>
+      ref={ref}
+      role="spinbutton"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={count - 1}
+      aria-valuenow={chosen}
+      aria-valuetext={items[chosen]}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={onUp}
+      onKeyDown={onKey}
+      {...stylex.props(s.drum)}>
+      <div aria-hidden="true" {...stylex.props(s.drumWindow)}>
+      <div style={{transform: `translateZ(${-RADIUS}px)`}} {...stylex.props(s.axle)}>
+        {rows.map(i => (
+          <div key={i} style={{transform: `rotateX(${(pos - i) * STEP}deg) translateZ(${RADIUS}px)`}} {...stylex.props(s.rowText, isDay && s.rowDay, i === middle && s.rowOn)}>
+            {items[isLoop ? mod(i, count) : i]}
+          </div>
+        ))}
+      </div>
       </div>
     </div>
   );
 }
 
-// ============= QUEUE =============
+// ============= PIECES =============
 
-interface QueueRowDerived {
-  session: PlanSession;
-  type: SessionType;
-  startMin: number;
-  endMin: number;
-}
-
-/** Chain start/end times from the fixed anchor in one pass. */
-function deriveQueue(plan: readonly PlanSession[]): QueueRowDerived[] {
-  let cursor = ANCHOR_MIN;
-  return plan.map(session => {
-    const type = TYPE_BY_ID.get(session.typeId) ?? SESSION_TYPES[0];
-    const startMin = cursor;
-    cursor += session.minutes;
-    return {session, type, startMin, endMin: cursor};
-  });
-}
-
-function QueuePanel({
-  rows,
-  totalMin,
-  focusMin,
-  breakMin,
-  onRemove,
-  onMove,
-}: {
-  rows: readonly QueueRowDerived[];
-  totalMin: number;
-  focusMin: number;
-  breakMin: number;
-  onRemove: (id: string) => void;
-  onMove: (id: string, delta: -1 | 1) => void;
-}) {
-  const focusPct = totalMin === 0 ? 0 : (focusMin / totalMin) * 100;
-
-  // Per-type totals for the footer Tokens.
-  const typeTotals = SESSION_TYPES.map(type => ({
-    type,
-    minutes: rows
-      .filter(row => row.type.id === type.id)
-      .reduce((sum, row) => sum + row.session.minutes, 0),
-  })).filter(entry => entry.minutes > 0);
-
+function OverlapMark() {
   return (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={ListTodoIcon} size="md" color="secondary" />
-        <StackItem size="fill">
-          <Heading level={2}>Today&apos;s queue</Heading>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {rows.length} session{rows.length === 1 ? '' : 's'}
-        </Text>
-      </HStack>
-
-      {rows.length === 0 ? (
-        <EmptyState
-          isCompact
-          icon={<Icon icon={TimerIcon} size="lg" />}
-          title="Nothing queued yet"
-          description="Compose a session on the wheels and add it — the queue starts at 9:00 AM."
-        />
-      ) : (
-        <VStack gap={0}>
-          {rows.map((row, index) => (
-            <div key={row.session.id} style={styles.queueRow}>
-              <span
-                style={{...styles.typeDot, backgroundColor: row.type.color}}
-                aria-hidden="true"
-              />
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="body" size="sm" weight="medium" maxLines={1}>
-                    {row.type.label} · {formatDuration(row.session.minutes)}
-                  </Text>
-                  <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-                    {formatMin(row.startMin)} – {formatMin(row.endMin)}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <IconButton
-                label={`Move ${row.type.label} session earlier`}
-                icon={<Icon icon={ChevronUpIcon} size="sm" />}
-                variant="ghost"
-                size="sm"
-                isDisabled={index === 0}
-                onClick={() => onMove(row.session.id, -1)}
-              />
-              <IconButton
-                label={`Move ${row.type.label} session later`}
-                icon={<Icon icon={ChevronDownIcon} size="sm" />}
-                variant="ghost"
-                size="sm"
-                isDisabled={index === rows.length - 1}
-                onClick={() => onMove(row.session.id, 1)}
-              />
-              <IconButton
-                label={`Remove ${row.type.label} session at ${formatMin(row.startMin)}`}
-                icon={<Icon icon={Trash2Icon} size="sm" />}
-                variant="ghost"
-                size="sm"
-                onClick={() => onRemove(row.session.id)}
-              />
-            </div>
-          ))}
-        </VStack>
-      )}
-
-      {rows.length > 0 && (
-        <VStack gap={2}>
-          <div
-            style={styles.splitBar}
-            role="img"
-            aria-label={`${formatDuration(focusMin)} focused, ${formatDuration(
-              breakMin,
-            )} on break`}>
-            <div
-              style={{
-                width: `${focusPct}%`,
-                backgroundColor: 'var(--color-accent)',
-              }}
-            />
-            <div
-              style={{
-                flex: 1,
-                backgroundColor:
-                  'color-mix(in srgb, var(--color-success) 55%, var(--color-background-muted))',
-              }}
-            />
-          </div>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <Text type="supporting" size="sm" hasTabularNumbers>
-              {formatDuration(focusMin)} focused
-            </Text>
-            <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-              {formatDuration(breakMin)} break
-            </Text>
-            <StackItem size="fill" />
-            <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-              wraps {formatMin(ANCHOR_MIN + totalMin)}
-            </Text>
-          </HStack>
-          <HStack gap={1} vAlign="center" wrap="wrap">
-            {typeTotals.map(entry => (
-              <Token
-                key={entry.type.id}
-                label={`${entry.type.label} ${formatDuration(entry.minutes)}`}
-                color={entry.type.token}
-                size="sm"
-              />
-            ))}
-          </HStack>
-        </VStack>
-      )}
-    </VStack>
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <circle cx="11" cy="15" r="9.500" fill="var(--sun)" />
+      <circle cx="19" cy="15" r="9.500" fill="var(--night)" />
+      <path d="M15 6.380a9.500 9.500 0 0 1 0 17.240 9.500 9.500 0 0 1 0-17.240z" fill="var(--over)" />
+    </svg>
   );
 }
+
+/** A small analog clock in the person's color, showing their own time. */
+function CityClock({minutes, tint}: {minutes: number; tint: string}) {
+  const m = mod(minutes, DAY);
+  return (
+    <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true" style={{flexShrink: 0}}>
+      <circle cx="24" cy="24" r="23" fill={tint} />
+      {[0, 3, 6, 9].map(i => (
+        <path key={i} d="M24 5v3" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.7" transform={`rotate(${i * 30} 24 24)`} />
+      ))}
+      <path d="M24 24V13.500" stroke="#FFFFFF" strokeWidth="3.500" strokeLinecap="round" transform={`rotate(${m / 2} 24 24)`} />
+      <path d="M24 24V9" stroke="#FFFFFF" strokeWidth="2.200" strokeLinecap="round" transform={`rotate(${m * 6} 24 24)`} />
+      <circle cx="24" cy="24" r="2.400" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+const pct = (minutes: number) => `${(minutes / DAY) * 100}%`;
+
+/** Working hours and edges as spans on the organizer's midnight to midnight. */
+function skyOf(person: Person, day: number) {
+  const spans: Array<{from: number; to: number; kind: Status; isOff: boolean}> = [];
+  for (const [from, to, kind] of [[420, 540, 'edge'], [540, 1080, 'work'], [1080, 1320, 'edge']] as Array<[number, number, Status]>) {
+    for (const turn of [-1, 0, 1]) {
+      const start = from + turn * DAY - person.ahead;
+      const a = Math.max(0, start);
+      const b = Math.min(DAY, to + turn * DAY - person.ahead);
+      if (b <= a) continue;
+      const weekday = dayAt(day + turn).short;
+      spans.push({from: a, to: b, kind, isOff: weekday === 'Sat' || weekday === 'Sun'});
+    }
+  }
+  return spans;
+}
+
+const HOURS = ['12', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'];
+const MINUTES = Array.from({length: 12}, (_, i) => String(i * 5).padStart(2, '0'));
+const DAY_ITEMS = DAYS.map((day, i) => (i === 0 ? 'Today' : `${day.short}, ${day.date}`));
+const LENGTHS = ['15', '30', '45', '60'];
 
 // ============= PAGE =============
 
-export default function WheelPickerSchedulerTemplate() {
-  // Wheel selection: three indices, committed only through the select*
-  // functions below — the single commit path shared by flick, tap,
-  // keyboard, and presets.
-  const [hourIndex, setHourIndex] = useState(INITIAL_HOUR_INDEX);
-  const [minuteIndex, setMinuteIndex] = useState(INITIAL_MINUTE_INDEX);
-  const [typeIndex, setTypeIndex] = useState(INITIAL_TYPE_INDEX);
-  const [plan, setPlan] = useState<readonly PlanSession[]>(INITIAL_PLAN);
-  const [autoBreak, setAutoBreak] = useState(true);
-  const [announcement, setAnnouncement] = useState('');
-  const nextIdRef = useRef(1);
+export default function WheelPickerScheduler() {
+  const isTiny = useMediaQuery('(max-width: 359px)');
+  const isNarrow = useMediaQuery('(max-width: 1199px)');
+  const pageRef = useRef<HTMLElement>(null);
+  const [title, setTitle] = useState('Design review');
+  const [day, setDay] = useState(0);
+  const [start, setStart] = useState(8 * 60);
+  const [length, setLength] = useState(30);
+  const [booked, setBooked] = useState<Meeting[]>([]);
+  const [sent, setSent] = useState<Meeting | null>(null);
 
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const isQueueUndocked = useMediaQuery('(max-width: 960px)');
-  const isReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const hour = Math.floor(start / 60);
+  const minute = start % 60;
 
-  const hours = HOURS[hourIndex];
-  const minutes = MINUTES[minuteIndex];
-  const type = SESSION_TYPES[typeIndex];
-  const durationMin = hours * 60 + minutes;
+  // Rolling past 11 crosses noon or midnight, so the half of the day flips.
+  const setHour = (index: number) =>
+    setStart(prev => {
+      const h = Math.floor(prev / 60);
+      const isCrossing = Math.abs(index - (h % 12)) > 6;
+      const isPm = h >= 12 !== isCrossing;
+      return (index + (isPm ? 12 : 0)) * 60 + (prev % 60);
+    });
+  const setHalf = (index: number) => setStart(prev => (prev % 720) + index * 720);
+  const setMinute = (index: number) => setStart(prev => Math.floor(prev / 60) * 60 + index * 5);
 
-  const queueRows = useMemo(() => deriveQueue(plan), [plan]);
-  const totalMin = useMemo(
-    () => plan.reduce((sum, session) => sum + session.minutes, 0),
-    [plan],
-  );
-  const breakMin = useMemo(
-    () =>
-      plan
-        .filter(session => session.typeId === 'break')
-        .reduce((sum, session) => sum + session.minutes, 0),
-    [plan],
-  );
-  const focusMin = totalMin - breakMin;
+  const people = PEOPLE.map(person => {
+    const status = statusOf(person, day, start, length, booked);
+    const local = start + person.ahead;
+    const shift = Math.floor(local / DAY);
+    return {person, status, local, shift, busy: busyWith(person, day, start, length, booked)};
+  });
+  const good = people.filter(item => item.status === 'work' || item.status === 'edge');
+  const problems = people.filter(item => item.status !== 'work' && item.status !== 'edge');
+  const edges = people.filter(item => item.status === 'edge');
+  const best = useMemo(() => bestTimes(day, length, booked), [day, length, booked]);
+  const names = (list: typeof people) => {
+    const all = list.map(item => (item.person.id === 'you' ? 'you' : item.person.name.split(' ')[0]));
+    if (all.length === PEOPLE.length) return 'everyone';
+    return all.length < 3 ? all.join(' and ') : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`;
+  };
+  /** One clause per reason, so four people on a weekend read as one fact. */
+  const reasons = () => {
+    const away = problems.filter(item => item.status === 'weekend');
+    const asleep = problems.filter(item => item.status === 'night');
+    const clauses = problems
+      .filter(item => item.status === 'busy')
+      .map(item => (item.person.id === 'you' ? `you have ${item.busy}` : `${names([item])} has ${item.busy}`));
+    if (asleep.length > 0) clauses.push(`${names(asleep)} ${asleep.length === 1 && asleep[0].person.id !== 'you' ? 'is' : 'are'} asleep`.replace('everyone are', 'everyone is'));
+    if (away.length > 0) clauses.push(`it is the weekend for ${names(away)}`);
+    return `${clauses.slice(0, 2).join(', and ')}.`.replace(/^./, letter => letter.toUpperCase());
+  };
+  const verdict = problems.length === 0 ? (edges.length === 0 ? 'Good for everyone' : 'Everyone can make it') : good.length === 0 ? 'Nobody can make this' : `Works for ${good.length} of ${PEOPLE.length}`;
+  const verdictText =
+    problems.length > 0
+      ? reasons()
+      : edges.length > 0
+        ? `It is early or late for ${names(edges)}.`
+        : 'All four cities are inside working hours.';
 
-  // The composed session slots in after everything queued so far.
-  const wouldStartMin = ANCHOR_MIN + totalMin;
-  const wouldEndMin = wouldStartMin + durationMin;
-  const addedBreak = autoBreak && type.id !== 'break' ? AUTO_BREAK_MIN : 0;
-  const fitsToday = totalMin + durationMin + addedBreak <= DAY_CAP_MIN;
-  const canAdd = durationMin > 0 && fitsToday;
+  const send = () => {
+    const meeting = {day, start, length, title: title.trim()};
+    setBooked(list => [...list, meeting]);
+    setSent(meeting);
+    pageRef.current?.scrollTo({top: 0});
+  };
+  const planAnother = () => {
+    setSent(null);
+    setTitle('');
+    // The time just used is now taken, so start from the next one that works.
+    const open = best.find(slot => slot.good === PEOPLE.length) ?? best[0];
+    if (open) setStart(open.start);
+  };
+  const change = () => {
+    setBooked(list => list.slice(0, -1));
+    setSent(null);
+  };
 
-  // Derived preset match: a chip is pressed when the wheels sit on its
-  // exact triple, however the user got there.
-  const activePresetId = useMemo(() => {
-    const match = PRESETS.find(
-      preset =>
-        preset.hourIndex === hourIndex &&
-        preset.minuteIndex === minuteIndex &&
-        preset.typeIndex === typeIndex,
-    );
-    return match?.id ?? null;
-  }, [hourIndex, minuteIndex, typeIndex]);
+  // ---- marker drag: the bands turn the drums ----
+  const scrub = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const raw = ((e.clientX - box.left) / box.width) * DAY - length / 2;
+    setStart(Math.min(DAY - 15, Math.max(0, Math.round(raw / 15) * 15)));
+  };
 
-  // ---- the single commit path ----
-
-  const selectHour = useCallback(
-    (index: number) => {
-      setHourIndex(index);
-      setAnnouncement(
-        `Hours set to ${HOURS[index]} — session length ${formatDuration(
-          HOURS[index] * 60 + MINUTES[minuteIndex],
-        )}`,
-      );
-    },
-    [minuteIndex],
-  );
-
-  const selectMinute = useCallback(
-    (index: number) => {
-      setMinuteIndex(index);
-      setAnnouncement(
-        `Minutes set to ${MINUTES[index]} — session length ${formatDuration(
-          HOURS[hourIndex] * 60 + MINUTES[index],
-        )}`,
-      );
-    },
-    [hourIndex],
-  );
-
-  const selectType = useCallback((index: number) => {
-    setTypeIndex(index);
-    setAnnouncement(`Session type set to ${SESSION_TYPES[index].label}`);
-  }, []);
-
-  // Presets set all three indices; each wheel's effect glides its
-  // viewport there simultaneously (instantly under reduced motion).
-  const applyPreset = useCallback((preset: Preset) => {
-    setHourIndex(preset.hourIndex);
-    setMinuteIndex(preset.minuteIndex);
-    setTypeIndex(preset.typeIndex);
-    const presetMin =
-      HOURS[preset.hourIndex] * 60 + MINUTES[preset.minuteIndex];
-    setAnnouncement(
-      `${preset.label} preset: ${formatDuration(presetMin)} ${
-        SESSION_TYPES[preset.typeIndex].label
-      }`,
-    );
-  }, []);
-
-  // ---- queue mutations ----
-
-  const addToPlan = useCallback(() => {
-    if (!canAdd) {
-      return;
-    }
-    const additions: PlanSession[] = [
-      {id: `s-${nextIdRef.current++}`, typeId: type.id, minutes: durationMin},
-    ];
-    if (addedBreak > 0) {
-      additions.push({
-        id: `s-${nextIdRef.current++}`,
-        typeId: 'break',
-        minutes: AUTO_BREAK_MIN,
-      });
-    }
-    setPlan(prev => [...prev, ...additions]);
-    setAnnouncement(
-      `Queued ${formatDuration(durationMin)} ${type.label} at ${formatMin(
-        wouldStartMin,
-      )}${addedBreak > 0 ? ` plus a ${AUTO_BREAK_MIN} minute break` : ''}`,
-    );
-  }, [canAdd, type, durationMin, addedBreak, wouldStartMin]);
-
-  const removeFromPlan = useCallback(
-    (id: string) => {
-      const target = plan.find(session => session.id === id);
-      setPlan(prev => prev.filter(session => session.id !== id));
-      if (target) {
-        const targetType = TYPE_BY_ID.get(target.typeId);
-        setAnnouncement(
-          `Removed ${formatDuration(target.minutes)} ${
-            targetType?.label ?? 'session'
-          } — later sessions moved up`,
-        );
-      }
-    },
-    [plan],
-  );
-
-  const moveInPlan = useCallback(
-    (id: string, delta: -1 | 1) => {
-      const index = plan.findIndex(session => session.id === id);
-      const nextIndex = index + delta;
-      if (index < 0 || nextIndex < 0 || nextIndex >= plan.length) {
-        return;
-      }
-      setPlan(prev => {
-        const next = [...prev];
-        const [moved] = next.splice(index, 1);
-        next.splice(nextIndex, 0, moved);
-        return next;
-      });
-      const targetType = TYPE_BY_ID.get(plan[index].typeId);
-      setAnnouncement(
-        `Moved ${targetType?.label ?? 'session'} ${
-          delta < 0 ? 'earlier' : 'later'
-        } in the queue`,
-      );
-    },
-    [plan],
-  );
-
-  // ---- sections ----
-
-  const wheelSheet = (
-    <section
-      aria-label="Session composer wheels"
-      style={{
-        ...styles.sheet,
-        ...(isPhone ? styles.sheetPhone : undefined),
-      }}>
-      <div style={styles.wheelGrid}>
-        <Wheel
-          id="wps-hours"
-          label="Hours"
-          options={HOUR_OPTIONS}
-          selectedIndex={hourIndex}
-          isReducedMotion={isReducedMotion}
-          onSelect={selectHour}
-        />
-        <Wheel
-          id="wps-minutes"
-          label="Minutes"
-          options={MINUTE_OPTIONS}
-          selectedIndex={minuteIndex}
-          isReducedMotion={isReducedMotion}
-          onSelect={selectMinute}
-        />
-        <Wheel
-          id="wps-type"
-          label="Session"
-          options={TYPE_OPTIONS}
-          selectedIndex={typeIndex}
-          isReducedMotion={isReducedMotion}
-          onSelect={selectType}
-        />
-      </div>
-
-      <div style={styles.presetRow} role="group" aria-label="Presets">
-        {PRESETS.map(preset => (
-          <ToggleButton
-            key={preset.id}
-            label={preset.label}
-            size="md"
-            isPressed={activePresetId === preset.id}
-            onPressedChange={() => applyPreset(preset)}
-            icon={<Icon icon={preset.icon} size="sm" />}
-          />
-        ))}
-      </div>
-
-      {/* Kbd hints: desktop-only chrome — touch users have tap-a-row. */}
-      {!isPhone && (
-        <HStack gap={2} vAlign="center" hAlign="center" wrap="wrap">
-          <Kbd keys="↑" />
-          <Kbd keys="↓" />
-          <Text type="supporting" size="sm" color="secondary">
-            step a wheel
-          </Text>
-          <Kbd keys="Home" />
-          <Kbd keys="End" />
-          <Text type="supporting" size="sm" color="secondary">
-            jump — Tab moves between wheels
-          </Text>
-        </HStack>
-      )}
-    </section>
-  );
-
-  const summaryCard = (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <HStack gap={4} vAlign="center" wrap="wrap">
-          <DurationRing minutes={durationMin} type={type} />
-          <StackItem size="fill">
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Token label={type.label} color={type.token} size="sm" />
-                {activePresetId !== null && (
-                  <Badge
-                    variant="info"
-                    label={
-                      PRESETS.find(preset => preset.id === activePresetId)
-                        ?.label ?? 'Preset'
-                    }
-                    icon={<Icon icon={SparklesIcon} size="xsm" />}
-                  />
-                )}
-              </HStack>
-              <Text type="supporting" color="secondary">
-                {type.blurb}
-              </Text>
-              <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-                {durationMin === 0
-                  ? 'Spin the wheels — a zero-length session can’t be queued.'
-                  : `Would run ${formatMin(wouldStartMin)} – ${formatMin(
-                      wouldEndMin,
-                    )} after today’s queue.`}
-              </Text>
-            </VStack>
-          </StackItem>
-        </HStack>
-
-        <Divider />
-
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <CheckboxInput
-              label={`Add a ${AUTO_BREAK_MIN}-minute break after focus sessions`}
-              size="sm"
-              value={autoBreak}
-              onChange={setAutoBreak}
-            />
-          </StackItem>
-          <Button
-            label="Add to queue"
-            icon={<Icon icon={PlusIcon} size="sm" />}
-            isDisabled={!canAdd}
-            style={styles.buttonTapTarget}
-            tooltip={
-              canAdd
-                ? undefined
-                : durationMin === 0
-                  ? 'Pick a non-zero duration first'
-                  : 'Today’s queue closes at 9:00 PM — this session won’t fit'
-            }
-            onClick={addToPlan}
-          />
-        </HStack>
-      </VStack>
-    </Card>
-  );
-
-  const queueContent = (
-    <QueuePanel
-      rows={queueRows}
-      totalMin={totalMin}
-      focusMin={focusMin}
-      breakMin={breakMin}
-      onRemove={removeFromPlan}
-      onMove={moveInPlan}
+  const isBlocked = title.trim() === '';
+  const sendButton = (
+    <Button
+      label={isBlocked ? 'Add a title to send invites' : problems.length > 0 ? 'Send invites anyway' : 'Send invites'}
+      variant="primary"
+      size="lg"
+      width="100%"
+      isDisabled={isBlocked}
+      icon={<Icon icon={CalendarPlusIcon} size="sm" color="inherit" />}
+      style={isBlocked ? undefined : {backgroundColor: 'var(--over)', color: 'var(--over-on)', height: 48}}
+      onClick={send}
     />
   );
-
-  let column: ReactNode;
-  if (isPhone) {
-    // <=640px: full-bleed sheet first, then gutter-padded sections.
-    column = (
-      <div style={{...styles.column, ...styles.columnPhone}}>
-        {wheelSheet}
-        <div style={styles.phoneSection}>{summaryCard}</div>
-        <div style={{...styles.phoneSection, paddingBottom: 24}}>
-          <Card padding={4}>{queueContent}</Card>
-        </div>
-      </div>
-    );
-  } else if (isQueueUndocked) {
-    // 641–960px: the queue stacks under the summary as a Card.
-    column = (
-      <div style={styles.column}>
-        {wheelSheet}
-        {summaryCard}
-        <Card padding={4}>{queueContent}</Card>
-      </div>
-    );
-  } else {
-    column = (
-      <div style={styles.column}>
-        {wheelSheet}
-        {summaryCard}
-      </div>
-    );
-  }
+  const range = `${clock(start)} to ${clock(start + length)}`;
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Icon icon={TimerIcon} size="md" color="secondary" />
-                <Heading level={1}>Focus scheduler</Heading>
-                {!isPhone && (
-                  <Text type="supporting" color="secondary">
-                    {DAY_LABEL}
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            <Badge
-              variant="neutral"
-              label={`${formatDuration(totalMin)} queued`}
-              icon={<Icon icon={ListTodoIcon} size="xsm" />}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      end={
-        isQueueUndocked ? undefined : (
-          <LayoutPanel width={340} padding={0} hasDivider label="Today's queue">
-            <div style={styles.panelScroll}>{queueContent}</div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0} role="main" label="Session composer">
-          <style>{WHEEL_CSS}</style>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
+    <main ref={pageRef} style={palette} {...stylex.props(s.page)}>
+      <section aria-label="Pick a time" {...stylex.props(s.picker)}>
+        <div {...stylex.props(s.brand)}>
+          <OverlapMark />
+          <h1 {...stylex.props(s.brandName)}>Overlap</h1>
+        </div>
+
+        {sent ? (
+          <div role="status" {...stylex.props(s.sent)}>
+            <svg viewBox="0 0 72 72" aria-hidden="true" {...stylex.props(s.tickMark)}>
+              <circle cx="36" cy="36" r="36" fill="var(--over)" />
+              <path d="M21 37.500l10.500 10.500L52 26.500" fill="none" stroke="var(--over-on)" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" {...stylex.props(s.tickPath)} />
+            </svg>
+            <h2 {...stylex.props(s.sentTitle)}>{sent.title} is on the calendar</h2>
+            <div {...stylex.props(s.secondary)}>
+              {DAYS[sent.day].long}, {DAYS[sent.day].date}, {sent.length} minutes
+            </div>
+            <ul {...stylex.props(s.sentList)}>
+              {PEOPLE.map(person => {
+                const local = sent.start + person.ahead;
+                return (
+                  <li key={person.id} {...stylex.props(s.sentRow)}>
+                    <span>{person.name}</span>
+                    <strong>
+                      {dayAt(sent.day + Math.floor(local / DAY)).short}, {clock(local)}
+                    </strong>
+                  </li>
+                );
+              })}
+            </ul>
+            <div {...stylex.props(s.sentActions)}>
+              <Button label="Plan another" variant="primary" size="lg" onClick={planAnother} />
+              <Button label="Change the time" variant="ghost" size="lg" onClick={change} />
+            </div>
           </div>
-          {column}
-        </LayoutContent>
-      }
-    />
+        ) : (
+          <>
+            <TextInput label="What is it about?" size="lg" width="100%" placeholder="Design review" value={title} onChange={value => setTitle(value)} />
+            <p aria-live="polite" {...stylex.props(s.readout)}>{clock(start)}</p>
+            <div {...stylex.props(s.secondary)}>
+              {day === 0 ? 'Today' : DAYS[day].long}, {DAYS[day].date}, your time
+            </div>
+
+            <div role="group" aria-label="Day and time" {...stylex.props(s.drums)}>
+              <div aria-hidden="true" {...stylex.props(s.lens)} />
+              <Drum label="Day" items={DAY_ITEMS} value={day} isDay onChange={setDay} />
+              <Drum label="Hour" items={HOURS} value={hour % 12} isLoop onChange={setHour} />
+              <Drum label="Minute" items={MINUTES} value={Math.floor(minute / 5)} isLoop onChange={setMinute} />
+              <Drum label="AM or PM" items={['AM', 'PM']} value={hour < 12 ? 0 : 1} onChange={setHalf} />
+            </div>
+
+            <div {...stylex.props(s.lengthRow)}>
+              <SegmentedControl label="Length in minutes" value={String(length)} onChange={value => setLength(Number(value))} layout="fill" size="lg">
+                {LENGTHS.map(value => (
+                  <SegmentedControlItem key={value} value={value} label={isTiny ? value : `${value} min`} />
+                ))}
+              </SegmentedControl>
+            </div>
+
+            <h2 {...stylex.props(s.heading, s.gapTop)}>{best.length === 0 ? 'No shared time this day' : 'Best times this day'}</h2>
+            {best.length === 0 ? (
+              <div {...stylex.props(s.secondary)}>
+                Too many people are away.{' '}
+                <Button label="Try the next weekday" variant="ghost" size="sm" onClick={() => setDay(prev => Math.min(DAYS.length - 1, prev + (DAYS[prev].short === 'Fri' ? 3 : DAYS[prev].short === 'Sat' ? 2 : 1)))} />
+              </div>
+            ) : (
+              <div {...stylex.props(s.best)}>
+                {best.map(slot => (
+                  <button key={slot.start} type="button" aria-pressed={slot.start === start} onClick={() => setStart(slot.start)} {...stylex.props(s.slot, slot.start === start && s.slotOn)}>
+                    <span {...stylex.props(s.slotTime)}>{clock(slot.start)}</span>
+                    <span {...stylex.props(s.slotNote)}>{slot.good === PEOPLE.length ? 'Everyone' : `${slot.good} of ${PEOPLE.length}`}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {!isNarrow && <div {...stylex.props(s.push)}>{sendButton}</div>}
+          </>
+        )}
+      </section>
+
+      <section aria-label="Everyone's day" {...stylex.props(s.world)}>
+        <div {...stylex.props(s.worldInner)}>
+          <h2 aria-live="polite" {...stylex.props(s.verdict)}>{sent ? range : verdict}</h2>
+          <p {...stylex.props(s.verdictSub)}>{sent ? `Invites went to ${PEOPLE.slice(1).map(p => p.name.split(' ')[0]).join(', ')}.` : verdictText}</p>
+
+          <div {...stylex.props(s.bands)}>
+            {people.map(({person, status, local, shift, busy}) => (
+              <div key={person.id} {...stylex.props(s.person)}>
+                <div {...stylex.props(s.who)}>
+                  <CityClock minutes={local} tint={person.tint} />
+                  <div style={{minWidth: 0}}>
+                    <div {...stylex.props(s.name)}>{person.name}</div>
+                    <div {...stylex.props(s.city)}>{person.city}</div>
+                  </div>
+                </div>
+                <div
+                  role="presentation"
+                  onPointerDown={e => {
+                    if (sent || e.button !== 0) return;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    scrub(e);
+                  }}
+                  onPointerMove={e => {
+                    if (!sent && e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e);
+                  }}
+                  {...stylex.props(s.band)}>
+                  {skyOf(person, day).map(span => (
+                    <div key={`${span.from}-${span.kind}`} style={{left: pct(span.from), width: `calc(${pct(span.to - span.from)} + 0.5px)`}} {...stylex.props(s.sky, span.kind === 'work' ? s.skyWork : s.skyEdge)}>
+                      {span.isOff && <div {...stylex.props(s.skyWeekend)} />}
+                    </div>
+                  ))}
+                  {[[720, 'Noon'], [0, 'Midnight']].map(([at, text]) => {
+                    const x = mod((at as number) - person.ahead, DAY);
+                    const isCovered = [[start, start + length], ...person.busy.filter(([d]) => d === day).map(([, from, to]) => [from, to])].some(([from, to]) => x > from - 85 && x < to + 85);
+                    if (x < 90 || x > DAY - 90 || isCovered) return null;
+                    return (
+                      <span key={text} style={{left: pct(x)}} {...stylex.props(s.noon, (at === 0 || dayAt(day + Math.floor((x + person.ahead) / DAY)).short.startsWith('S')) && s.midnight)}>
+                        {text}
+                      </span>
+                    );
+                  })}
+                  {[...person.busy, ...booked.filter(item => item !== sent).map(item => [item.day, item.start, item.start + item.length, item.title] as [number, number, number, string])]
+                    .filter(([d]) => d === day)
+                    .map(([, from, to, text]) => (
+                      <div key={`${from}-${text}`} title={text} style={{left: pct(from), width: pct(to - from)}} {...stylex.props(s.busy)} />
+                    ))}
+                  <div style={{left: `calc(${pct(start)} - 3px)`, width: `max(14px, calc(${pct(length)} + 6px))`}} {...stylex.props(s.marker)} />
+                </div>
+                <div {...stylex.props(s.time)}>
+                  <div {...stylex.props(s.localTime)}>{clock(local)}</div>
+                  <div {...stylex.props(s.state, (status === 'night' || status === 'busy' || status === 'weekend') && !sent && s.stateBad)}>
+                    <Icon icon={STATUS[status].icon} size="xsm" color="inherit" />
+                    {shift > 0 ? `${dayAt(day + shift).short}, ` : ''}
+                    {sent ? 'Invited' : status === 'busy' ? busy : status === 'edge' ? (mod(local, DAY) < 540 ? 'early' : 'evening').replace(/^./, c => (shift > 0 ? c : c.toUpperCase())) : shift > 0 ? STATUS[status].label.toLowerCase() : STATUS[status].label}
+                  </div>
+                </div>
+              </div>
+            ))}
+            <div aria-hidden="true" {...stylex.props(s.axis)}>
+              <div {...stylex.props(s.ticks)}>
+                {[0, 6, 12, 18, 24].map(h => (
+                  <span key={h} style={{left: pct(h * 60)}} {...stylex.props(s.tick, h === 0 && s.tickFirst, h === 24 && s.tickLast)}>
+                    {h === 0 || h === 24 ? '12 AM' : h === 12 ? '12 PM' : h < 12 ? `${h} AM` : `${h - 12} PM`}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div {...stylex.props(s.legend)}>
+            <span {...stylex.props(s.key)}><span style={{backgroundColor: 'var(--sun)'}} {...stylex.props(s.swatch)} />Working hours</span>
+            <span {...stylex.props(s.key)}><span style={{backgroundColor: 'var(--dawn)'}} {...stylex.props(s.swatch)} />Early or evening</span>
+            <span {...stylex.props(s.key)}><span style={{backgroundColor: 'var(--night)'}} {...stylex.props(s.swatch)} />Night or weekend</span>
+          </div>
+        </div>
+      </section>
+      {isNarrow && !sent && <div {...stylex.props(s.sendBar)}>{sendButton}</div>}
+    </main>
   );
 }

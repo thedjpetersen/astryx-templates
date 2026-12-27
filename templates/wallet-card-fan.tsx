@@ -3,1785 +3,1033 @@
 'use client';
 
 /**
- * @file wallet-card-fan.tsx
- * @input Deterministic fixtures only (five payment/loyalty cards — two
- *   credit, one debit, two loyalty — each with a fixture PAN or member
- *   number, expiry, CVV, balance/points figure, a token-gradient face
- *   recipe, a brand-free SVG network glyph, and six ledger transactions;
- *   a merged all-cards activity feed is derived from the same arrays via a
- *   deterministic sortKey — no clocks, no randomness, no network assets)
- * @output Apple-Wallet-style card fan: five cards rest in an overlapping
- *   vertical fan showing only their top edges. Tapping one slides it up to
- *   the hero position while the rest compress downward into a tighter
- *   bottom pocket with staggered transition delays that read as one spring
- *   gesture — promote leads, each compressed card follows 50ms behind the
- *   last. A second tap flips the hero in 3D (rotateY over preserve-3d,
- *   perspective on the stage) to reveal the masked PAN / CVV back, with an
- *   eye toggle that unmasks the fixture number. Dragging the hero downward
- *   (pointer events with capture) tucks it back into the fan past a 90px
- *   threshold — the identical collapse commit that Esc and the "Back to
- *   stack" button drive. Beneath the fan a per-card transaction ledger
- *   cascades in with per-row entrance offsets and filters between charges
- *   and credits; with no card promoted it shows the merged all-cards feed.
- *   Cards can be frozen (frost overlay + badge) and set as the default
- *   payment card, and a wallet-summary rail mirrors balances with per-card
- *   jump buttons. ↑/↓ cycle the promoted card, F flips, Esc collapses —
- *   every gesture has a key or button twin.
- * @position Page template; emitted by `astryx template wallet-card-fan`
+ * Billfold: six cards you can hold, fan out, turn over and pay with.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (wallet
- * mark, title, card count + total-available meta). LayoutContent scrolls a
- * centered maxWidth-420 column: the fan stage (fixed 472px pocket,
- * overflow hidden so compressed cards clip like a wallet pocket), the
- * hero action row, the status line, then the ledger Card. LayoutPanel end
- * 320 docks the wallet summary (balance stats, per-card rows, notes) on
- * wide viewports.
+ * Frame: header 64 | card stage (fill) + detail panel 384. At rest the cards
+ * are held like a hand of cards on a wide stage, and stacked like a pocket on
+ * a phone. Pick one and it rises to the middle while the rest tuck into a
+ * pocket at the bottom edge. It is one set of cards with one layout function,
+ * so every move is the same spring.
  *
- * Container policy (interaction-showcase archetype): the page chrome is
- * frame-first; the wallet cards are hand-rolled <button> shells (token
- * gradients, radius + shadow tokens) because they need full transform
- * ownership for the fan/flip choreography, while Astryx Cards are reserved
- * for the ledger and the stacked summary fallback. Network glyphs, the
- * chip, and the contactless mark are inline SVG over card-ink tokens — no
- * brand assets, no image files, no drag library.
+ * The card in your hand is live: it leans under the pointer, turns over to
+ * show its numbers, frosts over when frozen, and drags back down to the
+ * pocket. Hold to pay runs a real charge through the balance and the list.
  *
  * Responsive contract:
- * - >900px: header | fan column (maxWidth 420 centered) | summary rail 320
- *   (docked LayoutPanel). Kbd hints (↑ ↓ / F / Esc) render under the
- *   action row.
- * - <=900px: the summary rail undocks and renders as a Card at the bottom
- *   of the content column (single-pane fallback, no side panel).
- * - <=640px: the header meta line hides, action buttons grow to 44px
- *   (size="lg"), the ledger filter grows to size="lg", and the Kbd hint
- *   row hides (keys stay live — they are an enhancement, never the only
- *   path). At 375px the 472px fan pocket is the entire above-fold view and
- *   the ledger scrolls beneath it.
- * - The fan stage clips overflow on both axes deliberately (the pocket
- *   look); the page column itself never scrolls horizontally.
- * - No hover-only interactions: cards promote/flip on tap or Enter/Space,
- *   the drag-to-collapse gesture has button and Esc twins, and every
- *   figure a card face encodes is restated in the ledger and summary rail.
+ *   >=1024px  stage beside the detail panel
+ *   <1024px   one scroll: cards first, then the details of the chosen card
  *
- * Color policy: token-pure. Every color is a var(--color-*) token, a
- * color-mix() over tokens, or an explicit light-dark() pair. Card faces
- * are deep token gradients whose light-dark() pairs darken via
- * --color-text-primary in light scheme and via --color-background-body in dark
- * scheme, so the near-white card ink (itself a light-dark() pair) keeps
- * contrast in both schemes. The magstripe is a documented scheme-locked
- * dark surface (a stripe is black in any scheme) built from the same
- * light-dark() idiom. Motion: promote/compress staggers, the 3D flip, and
- * the ledger cascade are CSS transitions/keyframes; prefers-reduced-motion
- * swaps slides and flips for fades or instant reflow.
+ * Fixture policy: invented brands, fixed balances and dates, drawn finishes.
  */
 
-import {useEffect, useRef, useState, type CSSProperties} from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Kbd} from '@astryxdesign/core/Kbd';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Switch} from '@astryxdesign/core/Switch';
 import {
-  BanknoteIcon,
-  CarIcon,
-  ClapperboardIcon,
+  ArrowDownToLineIcon,
+  CheckIcon,
   CoffeeIcon,
   EyeIcon,
   EyeOffIcon,
-  GiftIcon,
-  LayersIcon,
+  FuelIcon,
+  LandmarkIcon,
+  NfcIcon,
   PlaneIcon,
-  RepeatIcon,
-  ShoppingBagIcon,
-  ShoppingCartIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ShoppingBasketIcon,
   SnowflakeIcon,
-  StarIcon,
+  TicketIcon,
+  TramFrontIcon,
   UtensilsIcon,
-  WalletIcon,
   type LucideIcon,
 } from 'lucide-react';
 
-// ============= MOTION CONSTANTS =============
-// The craft bar: promote, compress, and stagger must read as ONE gesture
-// even though it is nothing but transition-delay math.
-
-/** Card height inside the fan stage. */
-const CARD_H = 208;
-/** Visible top edge per resting card in the fan. */
-const FAN_PEEK = 66;
-/** Gap between the hero card and the compressed pocket below it. */
-const STACK_GAP = 24;
-/** Visible sliver per compressed card in the pocket. */
-const POCKET_PEEK = 36;
-/** Fan stage height: 5 resting cards = CARD_H + 4 * FAN_PEEK. */
-const STAGE_H = CARD_H + 4 * FAN_PEEK; // 472
-/** Downward hero drag (px, pre-resistance) that commits a collapse. */
-const TUCK_THRESHOLD = 90;
-/** Drag resistance: the hero follows the pointer at this ratio. */
-const DRAG_RESIST = 0.6;
-
-const SETTLE_MS = 460;
-const FLIP_MS = 560;
-const FADE_MS = 180;
-/** Per-card lag that turns promote+compress into spring choreography. */
-const STAGGER_MS = 50;
-/** Compressed cards start after the hero has visibly launched. */
-const PROMOTE_LEAD_MS = 40;
-/** Per-row lag for the ledger cascade. */
-const LEDGER_STAGGER_MS = 45;
-
-/** Promote ease: visible overshoot so the hero "springs" into place. */
-const SPRING_EASE = 'cubic-bezier(0.34, 1.28, 0.44, 1)';
-/** Compress/settle ease for the pocket cards. */
-const SETTLE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-
-// ============= CARD INK & SURFACES =============
-// Card faces are deep token gradients; the ink is a light-dark() pair that
-// resolves near-white in BOTH schemes (background is white in light,
-// text-primary is white in dark), so embossed numbers always contrast.
-
-const CARD_INK = 'light-dark(var(--color-background-body), var(--color-text-primary))';
-const CARD_INK_SOFT =
-  'light-dark(color-mix(in srgb, var(--color-background-body) 76%, transparent), color-mix(in srgb, var(--color-text-primary) 76%, transparent))';
-const CARD_INK_FAINT =
-  'light-dark(color-mix(in srgb, var(--color-background-body) 42%, transparent), color-mix(in srgb, var(--color-text-primary) 42%, transparent))';
-/** Emboss shadow ink — dark in both schemes. */
-const INK_SHADOW =
-  'light-dark(color-mix(in srgb, var(--color-text-primary) 45%, transparent), color-mix(in srgb, var(--color-background-body) 70%, transparent))';
-/**
- * Magstripe: a documented scheme-locked dark surface (stripes are black on
- * any card); the pair keeps it a touch lifted off dark card faces.
- */
-const STRIPE_SURFACE =
-  'light-dark(color-mix(in srgb, var(--color-text-primary) 90%, transparent), color-mix(in srgb, var(--color-background-body) 72%, transparent))';
-/** Signature/CVV panel: near-white in both schemes, like CARD_INK. */
-const PANEL_SURFACE =
-  'light-dark(color-mix(in srgb, var(--color-background-body) 90%, transparent), color-mix(in srgb, var(--color-text-primary) 88%, transparent))';
-/** Ink over PANEL_SURFACE — dark in both schemes. */
-const PANEL_INK = 'light-dark(var(--color-text-primary), var(--color-background-body))';
-/** Frost overlay for frozen cards. */
-const FROST_SURFACE =
-  'light-dark(color-mix(in srgb, var(--color-background-body) 46%, transparent), color-mix(in srgb, var(--color-background-body) 52%, transparent))';
-
-interface CardGradient {
-  from: string;
-  to: string;
-}
-
-/**
- * Five face recipes. Each stop is a light-dark() pair: the light-scheme arm
- * deepens the hue by mixing toward --color-text-primary (dark there), the
- * dark-scheme arm deepens by mixing toward --color-background-body (dark there)
- * — so the face is a saturated, dark-enough surface in both schemes.
- */
-const GRADIENTS: Record<string, CardGradient> = {
-  // graphite + ocean are scheme-locked dark (the STRIPE_SURFACE idiom): a
-  // near-black card is near-black in any scheme — their dark arms mix over
-  // --color-background-body (dark there) instead of lightening toward the
-  // scheme's text/accent inks, so the white card ink keeps its contrast.
-  graphite: {
-    from: 'light-dark(color-mix(in srgb, var(--color-text-primary) 90%, var(--color-accent)), color-mix(in srgb, var(--color-background-body) 88%, var(--color-text-primary)))',
-    to: 'light-dark(color-mix(in srgb, var(--color-text-primary) 70%, var(--color-accent)), color-mix(in srgb, var(--color-background-body) 76%, var(--color-text-primary)))',
-  },
-  ocean: {
-    from: 'light-dark(color-mix(in srgb, var(--color-accent) 82%, var(--color-text-primary)), color-mix(in srgb, var(--color-background-body) 82%, var(--color-accent)))',
-    to: 'light-dark(color-mix(in srgb, var(--color-accent) 92%, var(--color-success)), color-mix(in srgb, var(--color-background-body) 72%, var(--color-accent)))',
-  },
-  fern: {
-    from: 'light-dark(color-mix(in srgb, var(--color-success) 78%, var(--color-text-primary)), color-mix(in srgb, var(--color-success) 52%, var(--color-background-body)))',
-    to: 'light-dark(color-mix(in srgb, var(--color-success) 68%, var(--color-accent)), color-mix(in srgb, var(--color-success) 34%, var(--color-background-body)))',
-  },
-  sunset: {
-    from: 'light-dark(color-mix(in srgb, var(--color-warning) 72%, var(--color-error)), color-mix(in srgb, var(--color-warning) 48%, var(--color-background-body)))',
-    to: 'light-dark(color-mix(in srgb, var(--color-error) 74%, var(--color-text-primary)), color-mix(in srgb, var(--color-error) 46%, var(--color-background-body)))',
-  },
-  plum: {
-    from: 'light-dark(color-mix(in srgb, var(--color-error) 62%, var(--color-accent)), color-mix(in srgb, var(--color-error) 44%, var(--color-background-body)))',
-    to: 'light-dark(color-mix(in srgb, var(--color-accent) 66%, var(--color-text-primary)), color-mix(in srgb, var(--color-accent) 26%, var(--color-background-body)))',
-  },
-};
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  // Centered fan column.
-  page: {maxWidth: 420, marginInline: 'auto', width: '100%'},
-  // The fan stage: a fixed-height pocket; cards render absolute inside and
-  // the compressed stack clips at the bottom edge like a wallet pocket.
-  stage: {
-    position: 'relative',
-    height: STAGE_H,
-    overflow: 'hidden',
-    userSelect: 'none',
-    WebkitUserSelect: 'none',
-    // Perspective lives on the stage so the hero flip has real depth.
-    perspective: 1400,
-  },
-  // Every card is a real <button>: tap/Enter/Space all drive the same
-  // promote/flip commit — never pointer-only.
-  cardButton: {
-    position: 'absolute',
-    insetInline: 0,
-    top: 0,
-    height: CARD_H,
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    font: 'inherit',
-    textAlign: 'start',
-    cursor: 'pointer',
-    borderRadius: 16,
-    outlineOffset: 3,
-    display: 'block',
-    width: '100%',
-  },
-  flipInner: {
-    position: 'relative',
-    width: '100%',
-    height: '100%',
-    transformStyle: 'preserve-3d',
-  },
-  face: {
-    position: 'absolute',
-    inset: 0,
-    borderRadius: 16,
-    overflow: 'hidden',
-    color: CARD_INK,
-    boxShadow: 'var(--shadow-med)',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  faceFront: {
-    padding: '16px 20px 18px',
-    justifyContent: 'space-between',
-  },
-  faceBack: {
-    paddingBottom: 16,
-  },
-  faceLifted: {boxShadow: 'var(--shadow-high)'},
-  // Front face pieces.
-  faceTopRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  issuerLine: {
-    fontSize: 10,
-    fontWeight: 600,
-    letterSpacing: '0.16em',
-    textTransform: 'uppercase',
-    color: CARD_INK_SOFT,
-  },
-  cardName: {
-    fontSize: 17,
-    fontWeight: 700,
-    letterSpacing: '0.01em',
-    lineHeight: 1.25,
-  },
-  chipRow: {display: 'flex', alignItems: 'center', gap: 10},
-  // Embossed PAN: tabular digits + a two-tone text-shadow that reads as
-  // stamped metal on the gradient in both schemes.
-  numberRow: {
-    fontSize: 19,
-    fontWeight: 600,
-    letterSpacing: '0.14em',
-    fontVariantNumeric: 'tabular-nums',
-    textShadow: `0 1px 0 ${INK_SHADOW}, 0 -1px 0 ${CARD_INK_FAINT}`,
-    whiteSpace: 'nowrap',
-  },
-  faceBottomRow: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  faceFieldLabel: {
-    fontSize: 9,
-    fontWeight: 600,
-    letterSpacing: '0.14em',
-    textTransform: 'uppercase',
-    color: CARD_INK_FAINT,
-  },
-  faceFieldValue: {fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap'},
-  faceBalance: {
-    fontSize: 16,
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    textAlign: 'end',
-  },
-  // Back face pieces.
-  stripe: {
-    height: 36,
-    marginTop: 20,
-    backgroundColor: STRIPE_SURFACE,
-    flexShrink: 0,
-  },
-  backBody: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-    padding: '12px 20px 0',
-    gap: 8,
-  },
-  signatureRow: {display: 'flex', alignItems: 'stretch', gap: 10},
-  signaturePanel: {
-    flex: 1,
-    minWidth: 0,
-    height: 34,
-    borderRadius: 6,
-    backgroundColor: PANEL_SURFACE,
-    color: PANEL_INK,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 10,
-    fontSize: 12,
-    fontStyle: 'italic',
-    overflow: 'hidden',
-    whiteSpace: 'nowrap',
-  },
-  cvvBox: {
-    width: 62,
-    flexShrink: 0,
-    height: 34,
-    borderRadius: 6,
-    backgroundColor: PANEL_SURFACE,
-    color: PANEL_INK,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  cvvLabel: {fontSize: 8, fontWeight: 700, letterSpacing: '0.12em'},
-  cvvValue: {fontSize: 13, fontWeight: 700},
-  backNumber: {
-    fontSize: 17,
-    fontWeight: 600,
-    letterSpacing: '0.12em',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  backMetaRow: {display: 'flex', gap: 24},
-  supportLine: {fontSize: 10, color: CARD_INK_FAINT, lineHeight: 1.4},
-  // Frozen frost overlay (pointer-events none; the badge restates state).
-  frostOverlay: {
-    position: 'absolute',
-    inset: 0,
-    borderRadius: 16,
-    backgroundColor: FROST_SURFACE,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    pointerEvents: 'none',
-    color: 'light-dark(var(--color-text-primary), var(--color-text-primary))',
-    fontWeight: 700,
-    fontSize: 13,
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-  },
-  // Action row under the fan: real Buttons, ~40px targets (44px <=640px).
-  actionRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-2)',
-    justifyContent: 'center',
-  },
-  hintRow: {flexWrap: 'wrap'},
-  eyebrow: {
-    fontSize: 11,
-    letterSpacing: '0.14em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  // Ledger.
-  ledgerChip: {
-    width: 36,
-    height: 36,
-    borderRadius: 'var(--radius-element)',
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  ledgerAmountIn: {
-    color: 'var(--color-success)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  ledgerAmountOut: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  // Summary rail.
-  railStatBox: {
-    padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-element)',
-    backgroundColor: 'var(--color-background-muted)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    flex: 1,
-    minWidth: 0,
-  },
-  railStatValue: {
-    fontSize: 18,
-    fontWeight: 700,
-    lineHeight: 1.2,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  railCardButton: {
-    display: 'block',
-    width: '100%',
-    minHeight: 44,
-    padding: '6px 0',
-    border: 'none',
-    background: 'transparent',
-    font: 'inherit',
-    color: 'inherit',
-    textAlign: 'start',
-    cursor: 'pointer',
-    borderRadius: 'var(--radius-element)',
-  },
-  railSwatch: {
-    width: 46,
-    height: 30,
-    borderRadius: 6,
-    flexShrink: 0,
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  brandChip: {
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-element)',
-    background: `linear-gradient(135deg, ${GRADIENTS.ocean.from}, ${GRADIENTS.plum.to})`,
-    color: CARD_INK,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-};
-
-// Ledger cascade keyframes; rows opt out entirely under reduced motion.
-const LEDGER_KEYFRAMES = `
-@keyframes wallet-card-fan-ledger-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}`;
-
 // ============= DATA =============
-// Deterministic fixtures: five cards with fixture PANs/member numbers and
-// six-transaction ledgers each. sortKey orders the merged all-cards feed
-// (higher = newer). No clocks, no randomness, no network assets.
 
-type CardKind = 'credit' | 'debit' | 'loyalty';
-type Unit = 'usd' | 'pts';
-type GlyphKind = 'rings' | 'wave' | 'leaf' | 'orbit' | 'spark';
-type Category =
-  | 'dining'
-  | 'grocery'
-  | 'travel'
-  | 'transport'
-  | 'coffee'
-  | 'entertainment'
-  | 'shopping'
-  | 'payment'
-  | 'reward';
+type CardId = 'halden' | 'northpine' | 'metro' | 'cinder' | 'museum' | 'meridian';
+type Kind = 'bank' | 'transit' | 'stamps' | 'pass';
 
-const CATEGORY_ICONS: Record<Category, LucideIcon> = {
-  dining: UtensilsIcon,
-  grocery: ShoppingCartIcon,
-  travel: PlaneIcon,
-  transport: CarIcon,
-  coffee: CoffeeIcon,
-  entertainment: ClapperboardIcon,
-  shopping: ShoppingBagIcon,
-  payment: BanknoteIcon,
-  reward: GiftIcon,
-};
-
-interface Txn {
-  id: string;
-  /** Merge order for the all-cards feed; higher = newer. */
-  sortKey: number;
-  date: string;
-  merchant: string;
-  category: Category;
-  /** Signed: negative = charge/redemption, positive = credit/earning. */
-  amount: number;
-}
-
-interface WalletCard {
+interface Entry {
   id: string;
   name: string;
-  /** Small-caps issuer + kind line on the card's visible top edge. */
-  issuerLine: string;
-  kind: CardKind;
-  holder: string;
-  /** Fixture PAN groups (usd) or member-number groups (loyalty). */
-  numberGroups: string[];
-  expiry: string;
-  cvv: string;
-  unit: Unit;
-  /** Headline figure: balance owed, available cash, or points. */
-  balance: number;
-  balanceLabel: string;
-  /** Secondary figure line for the rail (limit, tier, and so on). */
-  balanceNote: string;
-  gradient: keyof typeof GRADIENTS;
-  glyph: GlyphKind;
-  supportLine: string;
-  txns: Txn[];
+  when: string;
+  amount: number;
+  icon: LucideIcon;
+  unit?: 'stamp';
 }
-
-const HOLDER = 'Avery R. Chen';
+interface WalletCard {
+  id: CardId;
+  brand: string;
+  label: string;
+  kind: Kind;
+  ink: string;
+  number: string;
+  expires?: string;
+  code?: string;
+  balance: number;
+  limit?: number;
+  entries: Entry[];
+}
 
 const CARDS: WalletCard[] = [
   {
-    id: 'sable',
-    name: 'Sable Reserve',
-    issuerLine: 'Sable Bank · Credit',
-    kind: 'credit',
-    holder: HOLDER,
-    numberGroups: ['5312', '7742', '0913', '4821'],
-    expiry: '09/29',
-    cvv: '417',
-    unit: 'usd',
-    balance: 2418.22,
-    balanceLabel: 'Balance',
-    balanceNote: 'of $12,000 limit',
-    gradient: 'graphite',
-    glyph: 'rings',
-    supportLine:
-      'Sable Bank, N.A. · Member FDIC · Questions? 1-800 on the back office portal',
-    txns: [
-      {id: 'sa-1', sortKey: 30, date: 'Jun 30', merchant: 'Alto Cucina', category: 'dining', amount: -84.6},
-      {id: 'sa-2', sortKey: 27, date: 'Jun 27', merchant: 'Northwind Air — seat upgrade', category: 'travel', amount: -59},
-      {id: 'sa-3', sortKey: 23, date: 'Jun 24', merchant: 'Payment — thank you', category: 'payment', amount: 900},
-      {id: 'sa-4', sortKey: 19, date: 'Jun 20', merchant: 'Harbor Books', category: 'shopping', amount: -32.4},
-      {id: 'sa-5', sortKey: 14, date: 'Jun 15', merchant: 'Cinema Royale', category: 'entertainment', amount: -31},
-      {id: 'sa-6', sortKey: 9, date: 'Jun 10', merchant: 'Meridian Grill', category: 'dining', amount: -128.75},
+    id: 'halden', brand: 'Halden', label: 'Credit', kind: 'bank', ink: '#F4F1EA', number: '5290 4418 0067 3921', expires: '09/29', code: '418', balance: 642.18, limit: 6000,
+    entries: [
+      {id: 'h1', name: 'Mott Noodles', when: 'Today, 12:41 PM', amount: -23.5, icon: UtensilsIcon},
+      {id: 'h2', name: 'Juniper Market', when: 'Yesterday', amount: -64.12, icon: ShoppingBasketIcon},
+      {id: 'h3', name: 'Payment, thank you', when: 'June 20', amount: 400, icon: ArrowDownToLineIcon},
+      {id: 'h4', name: 'Ridge Fuel', when: 'June 18', amount: -51.9, icon: FuelIcon},
     ],
   },
   {
-    id: 'everyday',
-    name: 'Everyday Checking',
-    issuerLine: 'Harborline · Debit',
-    kind: 'debit',
-    holder: HOLDER,
-    numberGroups: ['4402', '1189', '5527', '7310'],
-    expiry: '02/28',
-    cvv: '903',
-    unit: 'usd',
-    balance: 5204.61,
-    balanceLabel: 'Available',
-    balanceNote: 'Checking ····7310',
-    gradient: 'ocean',
-    glyph: 'wave',
-    supportLine:
-      'Harborline Financial · Debit purchases draw from Everyday Checking',
-    txns: [
-      {id: 'ev-1', sortKey: 29, date: 'Jun 30', merchant: 'FreshMart', category: 'grocery', amount: -96.18},
-      {id: 'ev-2', sortKey: 26, date: 'Jun 26', merchant: 'Payroll — Lumen Studio', category: 'payment', amount: 2140},
-      {id: 'ev-3', sortKey: 22, date: 'Jun 23', merchant: 'City Transit reload', category: 'transport', amount: -40},
-      {id: 'ev-4', sortKey: 17, date: 'Jun 18', merchant: 'Corner Bodega', category: 'grocery', amount: -23.52},
-      {id: 'ev-5', sortKey: 12, date: 'Jun 13', merchant: 'Refund — Harbor Books', category: 'payment', amount: 18.99},
-      {id: 'ev-6', sortKey: 7, date: 'Jun 8', merchant: 'Shell — fuel', category: 'transport', amount: -47.3},
+    id: 'northpine', brand: 'Northpine', label: 'Checking', kind: 'bank', ink: '#FFFFFF', number: '4716 2093 5581 0024', expires: '02/28', code: '073', balance: 3208.44,
+    entries: [
+      {id: 'n1', name: 'Paycheck, Orchard Co', when: 'June 19', amount: 2140, icon: ArrowDownToLineIcon},
+      {id: 'n2', name: 'Rent, Alder Lane', when: 'June 1', amount: -1650, icon: LandmarkIcon},
+      {id: 'n3', name: 'Juniper Market', when: 'May 30', amount: -38.05, icon: ShoppingBasketIcon},
     ],
   },
   {
-    id: 'verde',
-    name: 'Verde Rewards',
-    issuerLine: 'Verde Credit Union · Credit',
-    kind: 'credit',
-    holder: HOLDER,
-    numberGroups: ['5588', '3021', '6644', '1078'],
-    expiry: '11/27',
-    cvv: '268',
-    unit: 'usd',
-    balance: 612.09,
-    balanceLabel: 'Balance',
-    balanceNote: 'of $6,500 limit · 2% back',
-    gradient: 'fern',
-    glyph: 'leaf',
-    supportLine:
-      'Verde Credit Union · 2% back on groceries and transit, 1% everywhere',
-    txns: [
-      {id: 've-1', sortKey: 28, date: 'Jun 29', merchant: 'Green Valley Market', category: 'grocery', amount: -88.34},
-      {id: 've-2', sortKey: 24, date: 'Jun 25', merchant: 'Juniper & Vine', category: 'dining', amount: -64.2},
-      {id: 've-3', sortKey: 20, date: 'Jun 21', merchant: 'Cashback credit', category: 'reward', amount: 12.86},
-      {id: 've-4', sortKey: 15, date: 'Jun 16', merchant: 'Trailhead Outfitters', category: 'shopping', amount: -142.6},
-      {id: 've-5', sortKey: 11, date: 'Jun 12', merchant: 'Payment — thank you', category: 'payment', amount: 450},
-      {id: 've-6', sortKey: 5, date: 'Jun 6', merchant: 'City Transit reload', category: 'transport', amount: -40},
+    id: 'metro', brand: 'Metroline', label: 'Transit', kind: 'transit', ink: '#10201C', number: 'ML 0884 2716', balance: 14.75,
+    entries: [
+      {id: 'm1', name: 'Quay Street to Hill Road', when: 'Today, 8:52 AM', amount: -2.75, icon: TramFrontIcon},
+      {id: 'm2', name: 'Hill Road to Quay Street', when: 'Yesterday', amount: -2.75, icon: TramFrontIcon},
+      {id: 'm3', name: 'Added at a machine', when: 'June 20', amount: 20, icon: PlusIcon},
     ],
   },
   {
-    id: 'skyward',
-    name: 'Skyward Miles',
-    issuerLine: 'Skyward Airlines · Loyalty',
-    kind: 'loyalty',
-    holder: HOLDER,
-    numberGroups: ['SKY', '4471', '8820', '553'],
-    expiry: '—',
-    cvv: '—',
-    unit: 'pts',
-    balance: 18450,
-    balanceLabel: 'Miles',
-    balanceNote: 'Silver tier · 4,550 to Gold',
-    gradient: 'sunset',
-    glyph: 'orbit',
-    supportLine:
-      'Skyward Airlines frequent flyer · Miles post 3–5 days after travel',
-    txns: [
-      {id: 'sk-1', sortKey: 25, date: 'Jun 26', merchant: 'Flight SEA → DEN', category: 'travel', amount: 1024},
-      {id: 'sk-2', sortKey: 21, date: 'Jun 22', merchant: 'Partner hotel — Alpine Lodge', category: 'travel', amount: 640},
-      {id: 'sk-3', sortKey: 16, date: 'Jun 17', merchant: 'Seat upgrade redemption', category: 'reward', amount: -7500},
-      {id: 'sk-4', sortKey: 10, date: 'Jun 11', merchant: 'Flight DEN → SEA', category: 'travel', amount: 1024},
-      {id: 'sk-5', sortKey: 6, date: 'Jun 7', merchant: 'Dining partner — Alto Cucina', category: 'dining', amount: 254},
-      {id: 'sk-6', sortKey: 2, date: 'Jun 2', merchant: 'Status bonus — Q2', category: 'reward', amount: 2000},
+    id: 'cinder', brand: 'Cinder & Rye', label: 'Coffee card', kind: 'stamps', ink: '#FFF1DC', number: 'CR 4471', balance: 7,
+    entries: [
+      {id: 'c1', name: 'Cortado', when: 'Today, 9:10 AM', amount: 1, icon: CoffeeIcon, unit: 'stamp'},
+      {id: 'c2', name: 'Oat flat white', when: 'June 22', amount: 1, icon: CoffeeIcon, unit: 'stamp'},
+      {id: 'c3', name: 'Cortado', when: 'June 19', amount: 1, icon: CoffeeIcon, unit: 'stamp'},
     ],
   },
   {
-    id: 'roast',
-    name: 'Roast Club Card',
-    issuerLine: 'Roast Collective · Loyalty',
-    kind: 'loyalty',
-    holder: HOLDER,
-    numberGroups: ['RC', '2210', '4478'],
-    expiry: '—',
-    cvv: '—',
-    unit: 'pts',
-    balance: 340,
-    balanceLabel: 'Beans',
-    balanceNote: '160 beans to a free pour-over',
-    gradient: 'plum',
-    glyph: 'spark',
-    supportLine:
-      'Roast Collective · 10 beans per drink · 500 beans = one free pour-over',
-    txns: [
-      {id: 'ro-1', sortKey: 31, date: 'Jul 1', merchant: 'Oat latte — Pike St', category: 'coffee', amount: 10},
-      {id: 'ro-2', sortKey: 18, date: 'Jun 19', merchant: 'Cold brew — Union Station', category: 'coffee', amount: 10},
-      {id: 'ro-3', sortKey: 13, date: 'Jun 14', merchant: 'Free pour-over redeemed', category: 'reward', amount: -500},
-      {id: 'ro-4', sortKey: 8, date: 'Jun 9', merchant: 'Cappuccino — Pike St', category: 'coffee', amount: 10},
-      {id: 'ro-5', sortKey: 4, date: 'Jun 5', merchant: 'Double-bean Tuesday', category: 'reward', amount: 20},
-      {id: 'ro-6', sortKey: 1, date: 'Jun 1', merchant: 'Espresso — Harbor Kiosk', category: 'coffee', amount: 10},
+    id: 'museum', brand: 'Foundry Museum', label: 'Member', kind: 'pass', ink: '#17130E', number: 'FM 20 118', balance: 2,
+    entries: [
+      {id: 'u1', name: 'Member since', when: 'March 2024', amount: 0, icon: TicketIcon},
+      {id: 'u2', name: 'Guests on each visit', when: 'Two people', amount: 0, icon: LandmarkIcon},
+    ],
+  },
+  {
+    id: 'meridian', brand: 'Meridian Air', label: 'Silver', kind: 'pass', ink: '#E9F2FF', number: 'MA 7730 1185', balance: 48210,
+    entries: [
+      {id: 'a1', name: 'San Francisco to Vienna', when: 'March 3', amount: 0, icon: PlaneIcon},
+      {id: 'a2', name: 'Vienna to San Francisco', when: 'March 12', amount: 0, icon: PlaneIcon},
     ],
   },
 ];
+const HOLDER = 'Maya Chen';
+const dollars = (value: number) => `$${Math.abs(value).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
 
-const CARD_INDEX_BY_ID = new Map(CARDS.map((card, index) => [card.id, index]));
+/** What the reader in front of you asks for, by kind of card. */
+const TAP: Record<Kind, {title: string; detail: string; amount: number; entry: string; icon: LucideIcon; hold: string; done: string}> = {
+  bank: {title: 'Juniper Market', detail: 'Reader is ready', amount: 18.42, entry: 'Juniper Market', icon: ShoppingBasketIcon, hold: 'Hold to pay $18.42', done: 'Paid $18.42'},
+  transit: {title: 'Quay Street gate', detail: 'One ride, $2.75', amount: 2.75, entry: 'Quay Street', icon: TramFrontIcon, hold: 'Hold to ride', done: 'Gate is open'},
+  stamps: {title: 'Cinder & Rye counter', detail: 'One coffee, one stamp', amount: 1, entry: 'Cortado', icon: CoffeeIcon, hold: 'Hold to collect a stamp', done: 'Stamp added'},
+  pass: {title: 'Front desk', detail: 'Scanner is ready', amount: 0, entry: '', icon: TicketIcon, hold: 'Hold to check in', done: 'Checked in'},
+};
 
-function getCard(id: string): WalletCard {
-  const index = CARD_INDEX_BY_ID.get(id);
-  if (index == null) {
-    throw new Error(`Unknown card id: ${id}`);
+// ============= CARD FINISHES =============
+
+const CONTOURS = Array.from({length: 13}, (_, i) => {
+  const r = 14 + i * 17;
+  return `M${250 - r} ${70 + i * 3}c0-${r * 0.7} ${r * 0.5}-${r * 0.94} ${r}-${r * 0.92}s${r * 1.1} ${r * 0.34} ${r * 1.02} ${r * 0.9}-${r * 0.4} ${r * 1.02}-${r * 1.02} ${r * 0.98}-${r * 1}-${r * 0.36}-${r}-${r * 0.96}z`;
+});
+
+/** Each finish is drawn on a 340 by 214 plate. */
+const FINISHES: Record<CardId, () => ReactNode> = {
+  halden: () => (
+    <>
+      <defs>
+        <linearGradient id="fold-steel" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#4A4D52" />
+          <stop offset="0.42" stopColor="#1F2124" />
+          <stop offset="0.6" stopColor="#33363B" />
+          <stop offset="1" stopColor="#101113" />
+        </linearGradient>
+      </defs>
+      <rect width="340" height="214" fill="url(#fold-steel)" />
+      <g stroke="#FFFFFF" strokeWidth="0.700">
+        {Array.from({length: 54}, (_, i) => (
+          <path key={i} d={`M0 ${i * 4 + 1}h340`} opacity={0.02 + ((i * 7) % 5) * 0.012} />
+        ))}
+      </g>
+      <path d="M212 214 298 0h42v214z" fill="#E4B363" />
+      <path d="M212 214 298 0h9l-86 214z" fill="#FFE3AE" opacity="0.8" />
+    </>
+  ),
+  northpine: () => (
+    <>
+      <defs>
+        <linearGradient id="fold-pine" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#0F5C4C" />
+          <stop offset="1" stopColor="#04251F" />
+        </linearGradient>
+      </defs>
+      <rect width="340" height="214" fill="url(#fold-pine)" />
+      <g fill="none" stroke="#7FE0BF" strokeWidth="1.300">
+        {CONTOURS.map((d, i) => (
+          <path key={d} d={d} opacity={0.72 - i * 0.045} />
+        ))}
+      </g>
+    </>
+  ),
+  metro: () => (
+    <>
+      <rect width="340" height="214" fill="#BFE8D4" />
+      <g fill="none" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M-10 146h154l26-26h180" stroke="#F0563D" />
+        <path d="M112 224l90-90V-10" stroke="#1B5FD0" />
+        <path d="M350 176h-90l-56-56-44-44V-10" stroke="#FFB81F" />
+        <path d="M286 224v-64l54-54" stroke="#10201C" />
+      </g>
+      <g fill="#FFFFFF" stroke="#10201C" strokeWidth="4">
+        <circle cx="203" cy="120" r="10" />
+        <circle cx="286" cy="176" r="8" />
+        <circle cx="286" cy="120" r="7" />
+        <circle cx="70" cy="146" r="7" />
+      </g>
+    </>
+  ),
+  cinder: () => (
+    <>
+      <rect width="340" height="214" fill="#A4502A" />
+      <path d="M0 214C40 120 120 90 190 120s120 10 150-60v154z" fill="#7A3518" />
+      <path d="M0 214c60-60 140-60 210-34s100 6 130-24v58z" fill="#4E1F0E" />
+      <g fill="none" stroke="#FFD9A8" strokeWidth="6" strokeLinecap="round" opacity="0.9">
+        <path d="M262 74c-14-20 14-28 0-50M288 82c-14-20 14-28 0-50M236 82c-14-20 14-28 0-50" />
+      </g>
+    </>
+  ),
+  museum: () => (
+    <>
+      <rect width="340" height="214" fill="#F3EADB" />
+      <g transform="translate(22 0)">
+      <path d="M190 0h75v75h-75z" fill="#E5432D" />
+      <path d="M265 0h75v75h-75z" fill="#17130E" />
+      <path d="M340 0a75 75 0 0 1-75 75V0z" fill="#F5B82E" />
+      <path d="M190 75h75v75h-75z" fill="#F5B82E" />
+      <circle cx="227.500" cy="112.500" r="37.500" fill="#2456C7" />
+      <path d="M265 75h75v75h-75z" fill="#2456C7" />
+      <path d="M265 150a75 75 0 0 1 75-75v75z" fill="#F3EADB" />
+      <path d="M190 150h75v64h-75z" fill="#17130E" />
+      <path d="M265 150h75v64h-75z" fill="#E5432D" />
+      <path d="M190 37a37 37 0 0 1 75 0z" fill="#F3EADB" />
+      </g>
+    </>
+  ),
+  meridian: () => (
+    <>
+      <defs>
+        <linearGradient id="fold-sky" x1="0" y1="0" x2="0.8" y2="1">
+          <stop offset="0" stopColor="#1C2E78" />
+          <stop offset="0.5" stopColor="#4E5FC7" />
+          <stop offset="0.8" stopColor="#C08BD0" />
+          <stop offset="1" stopColor="#FFB79A" />
+        </linearGradient>
+      </defs>
+      <rect width="340" height="214" fill="url(#fold-sky)" />
+      <g fill="none" stroke="#FFFFFF" opacity="0.42">
+        <path d="M-40 260a230 230 0 0 1 420 0M-10 270a200 200 0 0 1 360 0M30 280a160 160 0 0 1 280 0M-70 250a270 270 0 0 1 480 0" strokeWidth="1.200" />
+        <path d="M170 40v180M60 74l70 160M280 74l-70 160" strokeWidth="1.200" />
+      </g>
+      <path d="M214 92 296 40l10 8-44 52 26 8 14-8 6 4-14 18-22 6-6-4 4-12-18-22-46 12z" fill="#FFFFFF" />
+    </>
+  ),
+};
+
+function BrandGlyph({id}: {id: CardId}) {
+  return (
+    <svg viewBox="0 0 28 28" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.600" strokeLinecap="round" strokeLinejoin="round">
+      {id === 'halden' && <path d="M6 5v18M22 5v18M6 14h16" />}
+      {id === 'northpine' && <path d="M14 3 6 14h4l-5 8h18l-5-8h4zM14 22v4" />}
+      {id === 'metro' && <><circle cx="14" cy="14" r="10" /><path d="M9 18v-8l5 5 5-5v8" /></>}
+      {id === 'cinder' && <path d="M5 10h14v6a7 7 0 0 1-14 0zM19 11h2a3 3 0 0 1 0 6h-2M9 3v3M14 3v3" />}
+      {id === 'museum' && <path d="M4 24V12l10-7 10 7v12M10 24v-8M18 24v-8M3 24h22" />}
+      {id === 'meridian' && <><circle cx="14" cy="14" r="10" /><path d="M14 4c-7 6-7 14 0 20M14 4c7 6 7 14 0 20M4 14h20" /></>}
+    </svg>
+  );
+}
+
+function Chip() {
+  return (
+    <svg viewBox="0 0 44 34" width="42" height="32" aria-hidden="true">
+      <rect x="0.750" y="0.750" width="42.500" height="32.500" rx="7" fill="#E9CD8C" stroke="#A9843B" strokeWidth="1.200" />
+      <path d="M0 12h14M0 22h14M30 12h14M30 22h14M14 0v34M30 0v34M14 17h16" stroke="#A9843B" strokeWidth="1.300" fill="none" />
+    </svg>
+  );
+}
+
+/** Bars from a fixed rule on the card number. */
+function CodeStrip({seed, height}: {seed: string; height: number}) {
+  let x = 0;
+  const bars: ReactNode[] = [];
+  for (let i = 0; i < 58; i++) {
+    const w = 1.4 + ((seed.charCodeAt(i % seed.length) * (i + 3)) % 4) * 0.9;
+    bars.push(<rect key={i} x={x} y="0" width={w} height="40" fill="#14161A" />);
+    x += w + 1.6 + ((seed.charCodeAt((i + 2) % seed.length) + i) % 3) * 0.8;
   }
-  return CARDS[index];
+  return (
+    <svg viewBox={`0 0 ${x.toFixed(1)} 40`} width="100%" height={height} preserveAspectRatio="none" aria-hidden="true">
+      {bars}
+    </svg>
+  );
 }
 
-/** Merged all-cards feed for the unselected state, newest first. */
-interface FeedTxn extends Txn {
-  cardId: string;
-  cardName: string;
-  unit: Unit;
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const NARROW = '@media (max-width: 1023px)';
+const SPRING = 'cubic-bezier(0.26, 1.16, 0.32, 1)';
+
+const palette = {
+  '--fold': 'light-dark(#8A4B12, #F0B06A)',
+  '--fold-on': 'light-dark(#FFFFFF, #2A1400)',
+  '--fold-soft': 'light-dark(#F7E9DA, #35281B)',
+  '--fold-stage': 'light-dark(#ECE7E1, #141312)',
+  '--fold-stitch': 'light-dark(#C7B9A9, #3B3530)',
+  '--fold-leather': 'light-dark(#D9CCBD, #231F1B)',
+} as CSSProperties;
+
+const drop = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(10px)'},
+  to: {opacity: 1, transform: 'translateY(0)'},
+});
+const ripple = stylex.keyframes({
+  from: {opacity: 0.6, transform: 'scale(0.5)'},
+  to: {opacity: 0, transform: 'scale(1.9)'},
+});
+
+const s = stylex.create({
+  page: {display: 'flex', flexDirection: 'column', height: '100dvh', backgroundColor: 'var(--fold-stage)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)'},
+  main: {display: {default: 'grid', [NARROW]: 'flex'}, flexDirection: 'column', gridTemplateColumns: {default: 'minmax(0, 1fr) 384px', [NARROW]: 'minmax(0, 1fr)'}, flexGrow: 1, minHeight: 0, overflowY: {default: 'hidden', [NARROW]: 'auto'}, overflowX: 'hidden'},
+  grow: {flexGrow: 1, minWidth: 0},
+  secondary: {fontSize: '0.875rem', lineHeight: '20px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  truncate: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+
+  // ---- stage ----
+  stage: {position: 'relative', flexShrink: 0, minWidth: 0, minHeight: 0, overflow: 'hidden', perspective: 1600},
+  brand: {position: 'absolute', top: {default: 20, [NARROW]: 14}, insetInlineStart: {default: 24, [NARROW]: 16}, insetInlineEnd: {default: 24, [NARROW]: 16}, display: 'flex', alignItems: 'center', gap: 10, minHeight: 36, zIndex: 40, pointerEvents: 'none'},
+  mark: {display: 'block', width: 30, height: 30},
+  brandName: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '1.1875rem', lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.02em'},
+  back: {pointerEvents: 'auto', marginInlineStart: 'auto'},
+  pocket: {position: 'absolute', insetInline: 0, bottom: 0, zIndex: 30, pointerEvents: 'none', transitionProperty: 'transform', transitionDuration: {default: '520ms', [CALM]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0.8, 0.3, 1)'},
+  pocketSvg: {display: 'block', width: '100%', height: 84},
+  leather: {display: 'grid', placeItems: 'center', height: 'calc(100% - 83px)', marginTop: -1, paddingBottom: 28, boxSizing: 'border-box', overflow: 'hidden', backgroundColor: 'var(--fold-leather)'},
+
+  // ---- a card ----
+  slot: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: 'none',
+    transformStyle: 'preserve-3d',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '620ms', [CALM]: '0ms'},
+    transitionTimingFunction: SPRING,
+  },
+  slotHeld: {transitionDuration: '0ms', cursor: 'grabbing', touchAction: 'none'},
+  slotLive: {touchAction: 'none'},
+  lift: {position: 'absolute', inset: 0, transformStyle: 'preserve-3d', transitionProperty: 'transform', transitionDuration: {default: '260ms', [CALM]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)'},
+  liftRest: {transform: {default: 'translateY(0)', [HOVER]: {default: 'translateY(0)', ':is(button:hover > *)': 'translateY(-26px)'}}},
+  turn: {position: 'absolute', inset: 0, transformStyle: 'preserve-3d', transitionProperty: 'transform', transitionDuration: {default: '680ms', [CALM]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0.9, 0.25, 1)'},
+  turned: {transform: 'rotateY(180deg)'},
+  face: {position: 'absolute', inset: 0, borderRadius: 18, overflow: 'hidden', backfaceVisibility: 'hidden', boxShadow: '0 1px 2px rgba(20, 12, 4, 0.3), 0 14px 34px -8px rgba(20, 12, 4, 0.42)'},
+  faceBack: {transform: 'rotateY(180deg)', backgroundColor: '#23262B', color: '#FFFFFF'},
+  plate: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%'},
+  edge: {position: 'absolute', inset: 0, borderRadius: 18, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.12)', pointerEvents: 'none'},
+  shine: {position: 'absolute', inset: 0, pointerEvents: 'none', mixBlendMode: 'soft-light', transitionProperty: 'opacity', transitionDuration: '240ms'},
+  frost: {position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', backgroundColor: 'rgba(214, 232, 246, 0.72)', color: '#1B4060', pointerEvents: 'none', transitionProperty: 'opacity', transitionDuration: '320ms'},
+  focus: {position: 'absolute', inset: -5, borderRadius: 23, pointerEvents: 'none', borderWidth: 2, borderStyle: 'solid', borderColor: {default: 'transparent', ':is(button:focus-visible *)': 'var(--color-accent)'}},
+
+  // Type on the plate, in units of the 340px card.
+  type: {position: 'absolute', left: 0, top: 0, width: 340, height: 214, transformOrigin: '0 0'},
+  plateHead: {position: 'absolute', insetInlineStart: 18, top: 14, display: 'flex', alignItems: 'center', gap: 9},
+  plateBrand: {fontFamily: 'var(--font-family-heading)', fontSize: 18, lineHeight: '22px', fontWeight: 700, letterSpacing: '-0.02em', whiteSpace: 'nowrap'},
+  plateLabel: {position: 'absolute', insetInlineStart: 18, bottom: 16, fontSize: 13, lineHeight: '18px', fontWeight: 600},
+  plateNumber: {position: 'absolute', insetInlineStart: 18, bottom: 38, fontFamily: 'var(--font-family-code)', fontSize: 17, lineHeight: '22px', letterSpacing: '0.02em', whiteSpace: 'nowrap'},
+  plateChip: {position: 'absolute', insetInlineStart: 18, top: 62},
+  stamps: {position: 'absolute', insetInlineStart: 18, top: 62, display: 'grid', gridTemplateColumns: 'repeat(5, 30px)', gap: 8},
+  stamp: {display: 'grid', placeItems: 'center', width: 30, height: 30, boxSizing: 'border-box', borderRadius: 30, borderWidth: 1.5, borderStyle: 'solid', borderColor: 'rgba(255, 241, 220, 0.6)'},
+  stampOn: {backgroundColor: '#FFF1DC', color: '#7A3518', borderColor: '#FFF1DC'},
+  stripe: {position: 'absolute', insetInline: 0, top: 22, height: 40, backgroundColor: '#0B0C0E'},
+  backRow: {position: 'absolute', insetInline: 18, display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12},
+  backLabel: {fontSize: 12, lineHeight: '16px', color: 'rgba(255, 255, 255, 0.76)'},
+  backValue: {fontFamily: 'var(--font-family-code)', fontSize: 17, lineHeight: '24px'},
+  codeBox: {position: 'absolute', insetInline: 18, top: 74, height: 84, boxSizing: 'border-box', padding: 14, borderRadius: 10, backgroundColor: '#FFFFFF'},
+
+  // ---- controls under the card in hand ----
+  tools: {position: 'absolute', display: 'flex', justifyContent: 'center', gap: 8, zIndex: 25, animationName: drop, animationDuration: {default: '320ms', [CALM]: '1ms'}, animationDelay: '180ms', animationFillMode: 'both'},
+  tool: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 8,
+    height: 44,
+    paddingInline: 18,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'var(--color-background-popover)', [HOVER]: {default: 'var(--color-background-popover)', ':hover': 'var(--fold-soft)'}},
+    boxShadow: 'var(--shadow-med)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: '0.9375rem',
+    fontWeight: 600,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+
+  // ---- panel ----
+  panel: {
+    display: 'flex',
+    flexDirection: 'column',
+    flexShrink: 0,
+    flexGrow: 1,
+    minWidth: 0,
+    minHeight: 0,
+    boxSizing: 'border-box',
+    paddingInline: {default: 28, [NARROW]: 20},
+    paddingTop: {default: 28, [NARROW]: 24},
+    paddingBottom: 32,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: '0 0 0 1px var(--color-border)',
+    borderStartStartRadius: {default: 0, [NARROW]: 28},
+    borderStartEndRadius: {default: 0, [NARROW]: 28},
+    overflowY: {default: 'auto', [NARROW]: 'visible'},
+    position: 'relative',
+    zIndex: 35,
+  },
+  panelIn: {animationName: drop, animationDuration: {default: '320ms', [CALM]: '1ms'}},
+  heading: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '1rem', lineHeight: '24px', fontWeight: 600},
+  figure: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '2.625rem', lineHeight: '50px', fontWeight: 700, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums'},
+  meter: {height: 8, borderRadius: 8, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden', marginTop: 12, marginBottom: 6},
+  meterFill: {height: '100%', borderRadius: 8, backgroundColor: 'var(--fold)', transitionProperty: 'width', transitionDuration: {default: '420ms', [CALM]: '0ms'}},
+
+  reader: {display: 'flex', alignItems: 'center', gap: 14, marginTop: 24, marginBottom: 12},
+  readerIcon: {position: 'relative', display: 'grid', placeItems: 'center', width: 44, height: 44, flexShrink: 0, borderRadius: 14, backgroundColor: 'var(--fold-soft)', color: 'var(--fold)'},
+  readerPing: {position: 'absolute', inset: 0, borderRadius: 14, borderWidth: 2, borderStyle: 'solid', borderColor: 'var(--fold)', animationName: ripple, animationDuration: '900ms', animationTimingFunction: 'ease-out', animationFillMode: 'both'},
+  strong: {fontSize: '1rem', lineHeight: '22px', fontWeight: 600},
+  hold: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    width: '100%',
+    height: 56,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    overflow: 'hidden',
+    backgroundColor: 'var(--fold)',
+    color: 'var(--fold-on)',
+    fontFamily: 'inherit',
+    fontSize: '1rem',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    touchAction: 'none',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+    WebkitTouchCallout: 'none',
+    transform: {default: 'scale(1)', ':active': 'scale(0.98)'},
+    transitionProperty: 'transform, background-color',
+    transitionDuration: '160ms',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  holdDone: {backgroundColor: 'var(--color-success)', color: 'var(--color-on-success)'},
+  holdOff: {backgroundColor: 'var(--color-background-muted)', color: 'var(--color-text-secondary)'},
+  holdFill: {position: 'absolute', inset: 0, backgroundColor: 'var(--fold-on)', opacity: 0.24, transformOrigin: 'left center'},
+  holdText: {position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 10},
+
+  row: {display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12, minHeight: 60},
+  rowButton: {
+    width: 'calc(100% + 24px)',
+    marginInline: -12,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    gridTemplateColumns: '64px minmax(0, 1fr) auto',
+    minHeight: 68,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowIcon: {display: 'grid', placeItems: 'center', width: 40, height: 40, borderRadius: 12, backgroundColor: 'var(--color-background-muted)', color: 'var(--color-text-secondary)'},
+  rowAmount: {fontSize: '0.9375rem', lineHeight: '22px', fontWeight: 600, textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
+  credit: {color: 'var(--color-text-success)'},
+  mini: {position: 'relative', display: 'block', width: 64, height: 40, borderRadius: 7, overflow: 'hidden', boxShadow: '0 0 0 1px var(--color-border)'},
+  list: {listStyle: 'none', margin: 0, padding: 0},
+  newest: {animationName: drop, animationDuration: {default: '420ms', [CALM]: '1ms'}},
+  gapTop: {marginTop: 28, marginBottom: 4},
+  settings: {display: 'grid', gap: 16, marginTop: 28, paddingTop: 20, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  srOnly: {position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap'},
+});
+
+// ============= PIECES =============
+
+function BillfoldMark() {
+  return (
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.mark)}>
+      <path d="M5 11 18.500 3.500a2 2 0 0 1 2.800.8L25 11z" fill="#E5432D" />
+      <path d="M8 11l14-4.500a2 2 0 0 1 2.500 1.300l1 3.200z" fill="#F5B82E" />
+      <rect x="2" y="10" width="26" height="17" rx="5" fill="var(--fold)" />
+      <path d="M28 15.500h-6a3 3 0 0 0 0 6h6z" fill="var(--fold-on)" />
+    </svg>
+  );
 }
 
-const WALLET_FEED: FeedTxn[] = CARDS.flatMap(card =>
-  card.txns.map(txn => ({
-    ...txn,
-    cardId: card.id,
-    cardName: card.name,
-    unit: card.unit,
-  })),
-).sort((a, b) => b.sortKey - a.sortKey);
+const Plate = memo(function Plate({id}: {id: CardId}) {
+  return (
+    <svg viewBox="0 0 340 214" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.plate)}>
+      {FINISHES[id]()}
+    </svg>
+  );
+});
 
-// ============= FORMATTING =============
-
-function formatUsd(value: number): string {
-  const abs = Math.abs(value);
-  const text = abs.toLocaleString('en-US', {
-    minimumFractionDigits: Number.isInteger(abs) ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
-  return `${value < 0 ? '-' : ''}$${text}`;
-}
-
-function formatPts(value: number): string {
-  return `${Math.abs(value).toLocaleString('en-US')}`;
-}
-
-/** Signed ledger amount: "-$84.60", "+$900", "+1,024 mi", "-500 beans". */
-function formatSignedAmount(amount: number, unit: Unit, cardId?: string): string {
-  const sign = amount < 0 ? '-' : '+';
-  if (unit === 'usd') {
-    return `${sign}${formatUsd(Math.abs(amount)).slice(0)}`;
-  }
-  const suffix = cardId === 'roast' ? 'beans' : 'mi';
-  return `${sign}${formatPts(amount)} ${suffix}`;
-}
-
-/** Headline figure on card faces and the rail. */
-function formatBalance(card: WalletCard): string {
-  if (card.unit === 'usd') {
-    return formatUsd(card.balance);
-  }
-  return `${formatPts(card.balance)} ${card.id === 'roast' ? 'beans' : 'mi'}`;
-}
-
-function maskedNumber(card: WalletCard): string {
-  const last = card.numberGroups[card.numberGroups.length - 1];
-  const dots = card.numberGroups
-    .slice(0, -1)
-    .map(group => '•'.repeat(group.length))
-    .join(' ');
-  return `${dots} ${last}`;
-}
-
-function fullNumber(card: WalletCard): string {
-  return card.numberGroups.join(' ');
-}
-
-// ============= FAN CHOREOGRAPHY =============
-// Promote, compress, and collapse are all the same pose function: every
-// card gets a translateY + scale + a transition-delay, and the delays are
-// what make three transitions read as one spring gesture.
-
-interface CardPose {
-  y: number;
-  scale: number;
-  z: number;
-  delayMs: number;
-  ease: string;
-}
-
-function cardPose(index: number, selectedIndex: number | null): CardPose {
-  if (selectedIndex == null) {
-    // Resting fan: top edges only, re-dealt top-to-bottom on collapse.
-    return {
-      y: index * FAN_PEEK,
-      scale: 1,
-      z: index + 1,
-      delayMs: index * STAGGER_MS,
-      ease: SETTLE_EASE,
+/** Press and hold. A short tap only nudges the bar, so nothing pays by accident. */
+function HoldButton({text, done, isDone, isOff, offText, onComplete}: {text: string; done: string; isDone: boolean; isOff: boolean; offText: string; onComplete: () => void}) {
+  const [fill, setFill] = useState(0);
+  const raf = useRef(0);
+  const value = useRef(0);
+  const finish = useRef(onComplete);
+  finish.current = onComplete;
+  const run = (direction: 1 | -1) => {
+    cancelAnimationFrame(raf.current);
+    let last = 0;
+    const tick = (now: number) => {
+      const dt = last === 0 ? 0 : now - last;
+      last = now;
+      value.current = Math.min(1, Math.max(0, value.current + (direction * dt) / (direction === 1 ? 850 : 260)));
+      setFill(value.current);
+      if (value.current >= 1) {
+        value.current = 0;
+        setFill(0);
+        finish.current();
+        return;
+      }
+      if (direction === 1 || value.current > 0) raf.current = requestAnimationFrame(tick);
     };
-  }
-  if (index === selectedIndex) {
-    // Hero: leads the choreography with a springy overshoot.
-    return {y: 0, scale: 1, z: 40, delayMs: 0, ease: SPRING_EASE};
-  }
-  // Pocket order preserves the original fan order minus the hero.
-  const j = index < selectedIndex ? index : index - 1;
-  return {
-    y: CARD_H + STACK_GAP + j * POCKET_PEEK,
-    scale: 0.97 - j * 0.012,
-    z: j + 1,
-    delayMs: PROMOTE_LEAD_MS + j * STAGGER_MS,
-    ease: SETTLE_EASE,
+    raf.current = requestAnimationFrame(tick);
   };
-}
-
-// ============= SVG GLYPHS =============
-// Brand-free network marks, the chip, and the contactless arcs — all inline
-// SVG over the card-ink pairs. No image assets.
-
-function NetworkGlyph({kind}: {kind: GlyphKind}) {
-  switch (kind) {
-    case 'rings':
-      return (
-        <svg width={44} height={28} viewBox="0 0 44 28" aria-hidden>
-          <circle cx={16} cy={14} r={11} fill={CARD_INK_FAINT} />
-          <circle cx={28} cy={14} r={11} fill={CARD_INK_SOFT} opacity={0.85} />
-        </svg>
-      );
-    case 'wave':
-      return (
-        <svg width={44} height={28} viewBox="0 0 44 28" aria-hidden>
-          <path
-            d="M4 18 C10 8, 16 8, 22 18 S 34 28, 40 18"
-            fill="none"
-            stroke={CARD_INK_SOFT}
-            strokeWidth={3.5}
-            strokeLinecap="round"
-          />
-          <path
-            d="M4 11 C10 1, 16 1, 22 11 S 34 21, 40 11"
-            fill="none"
-            stroke={CARD_INK_FAINT}
-            strokeWidth={3.5}
-            strokeLinecap="round"
-          />
-        </svg>
-      );
-    case 'leaf':
-      return (
-        <svg width={36} height={30} viewBox="0 0 36 30" aria-hidden>
-          <path
-            d="M18 3 C29 6, 32 16, 30 26 C19 25, 9 20, 18 3 Z"
-            fill={CARD_INK_SOFT}
-          />
-          <path
-            d="M18 6 C15 14, 16 20, 24 25"
-            fill="none"
-            stroke={INK_SHADOW}
-            strokeWidth={2}
-            strokeLinecap="round"
-          />
-        </svg>
-      );
-    case 'orbit':
-      return (
-        <svg width={40} height={30} viewBox="0 0 40 30" aria-hidden>
-          <circle cx={20} cy={15} r={8} fill={CARD_INK_SOFT} />
-          <ellipse
-            cx={20}
-            cy={15}
-            rx={17}
-            ry={6.5}
-            fill="none"
-            stroke={CARD_INK_FAINT}
-            strokeWidth={2.5}
-            transform="rotate(-18 20 15)"
-          />
-        </svg>
-      );
-    case 'spark':
-      return (
-        <svg width={32} height={32} viewBox="0 0 32 32" aria-hidden>
-          <path
-            d="M16 2 L20 12 L30 16 L20 20 L16 30 L12 20 L2 16 L12 12 Z"
-            fill={CARD_INK_SOFT}
-          />
-          <circle cx={16} cy={16} r={3.5} fill={INK_SHADOW} />
-        </svg>
-      );
-  }
-}
-
-function ChipGlyph() {
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  const isLocked = isDone || isOff;
   return (
-    <svg width={40} height={30} viewBox="0 0 40 30" aria-hidden>
-      <rect x={1} y={1} width={38} height={28} rx={6} fill={CARD_INK_SOFT} />
-      <path
-        d="M1 11 H14 M1 19 H14 M26 11 H39 M26 19 H39 M14 1 V29 M26 1 V29"
-        stroke={INK_SHADOW}
-        strokeWidth={1.6}
-        fill="none"
-      />
-    </svg>
+    <button
+      type="button"
+      disabled={isLocked}
+      onPointerDown={e => {
+        if (e.button === 0) run(1);
+      }}
+      onPointerUp={() => run(-1)}
+      onPointerLeave={() => run(-1)}
+      onPointerCancel={() => run(-1)}
+      onContextMenu={e => e.preventDefault()}
+      onKeyDown={e => {
+        if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+          e.preventDefault();
+          run(1);
+        }
+      }}
+      onKeyUp={() => run(-1)}
+      {...stylex.props(s.hold, isOff && s.holdOff, isDone && s.holdDone)}>
+      <span aria-hidden="true" style={{transform: `scaleX(${fill})`}} {...stylex.props(s.holdFill)} />
+      <span {...stylex.props(s.holdText)}>
+        <Icon icon={isDone ? CheckIcon : isOff ? SnowflakeIcon : NfcIcon} size="md" color="inherit" />
+        {isDone ? done : isOff ? offText : text}
+      </span>
+    </button>
   );
 }
 
-function ContactlessGlyph() {
-  return (
-    <svg width={22} height={24} viewBox="0 0 22 24" aria-hidden>
-      <path
-        d="M4 6 a10 10 0 0 1 0 12 M9 8.5 a6.5 6.5 0 0 1 0 7 M14 10.5 a3 3 0 0 1 0 3"
-        fill="none"
-        stroke={CARD_INK_FAINT}
-        strokeWidth={2.2}
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-// ============= CARD FACES =============
-
-function CardFront({
-  card,
-  isFrozen,
-  isDefault,
-}: {
-  card: WalletCard;
-  isFrozen: boolean;
-  isDefault: boolean;
-}) {
-  const gradient = GRADIENTS[card.gradient];
-  return (
-    <div
-      style={{
-        ...styles.face,
-        ...styles.faceFront,
-        background: `linear-gradient(135deg, ${gradient.from}, ${gradient.to})`,
-      }}>
-      <div style={styles.faceTopRow}>
-        <div>
-          <div style={styles.issuerLine}>
-            {card.issuerLine}
-            {isDefault ? ' · Default' : ''}
-          </div>
-          <div style={styles.cardName}>{card.name}</div>
-        </div>
-        <NetworkGlyph kind={card.glyph} />
-      </div>
-      <div style={styles.chipRow}>
-        <ChipGlyph />
-        {card.kind !== 'loyalty' && <ContactlessGlyph />}
-      </div>
-      <div style={styles.numberRow}>{maskedNumber(card)}</div>
-      <div style={styles.faceBottomRow}>
-        <div>
-          <div style={styles.faceFieldLabel}>Card holder</div>
-          <div style={styles.faceFieldValue}>{card.holder}</div>
-        </div>
-        {card.kind !== 'loyalty' && (
-          <div>
-            <div style={styles.faceFieldLabel}>Expires</div>
-            <div style={styles.faceFieldValue}>{card.expiry}</div>
-          </div>
-        )}
-        <div>
-          <div style={{...styles.faceFieldLabel, textAlign: 'end'}}>
-            {card.balanceLabel}
-          </div>
-          <div style={styles.faceBalance}>{formatBalance(card)}</div>
-        </div>
-      </div>
-      {isFrozen && (
-        <div style={styles.frostOverlay}>
-          <SnowflakeIcon size={18} aria-hidden />
-          Frozen
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CardBack({
-  card,
-  isRevealed,
-  isFrozen,
-}: {
-  card: WalletCard;
-  isRevealed: boolean;
-  isFrozen: boolean;
-}) {
-  const gradient = GRADIENTS[card.gradient];
-  const isLoyalty = card.kind === 'loyalty';
-  return (
-    <div
-      style={{
-        ...styles.face,
-        ...styles.faceBack,
-        background: `linear-gradient(135deg, ${gradient.to}, ${gradient.from})`,
-      }}>
-      <div style={styles.stripe} />
-      <div style={styles.backBody}>
-        <div style={styles.signatureRow}>
-          <div style={styles.signaturePanel}>{card.holder}</div>
-          {!isLoyalty && (
-            <div style={styles.cvvBox}>
-              <span style={styles.cvvLabel}>CVV</span>
-              <span style={styles.cvvValue}>
-                {isRevealed ? card.cvv : '•••'}
-              </span>
-            </div>
-          )}
-        </div>
-        <div>
-          <div style={styles.faceFieldLabel}>
-            {isLoyalty ? 'Member number' : 'Card number'}
-          </div>
-          <div style={styles.backNumber}>
-            {isRevealed ? fullNumber(card) : maskedNumber(card)}
-          </div>
-        </div>
-        <div style={styles.backMetaRow}>
-          {!isLoyalty && (
-            <div>
-              <div style={styles.faceFieldLabel}>Expires</div>
-              <div style={styles.faceFieldValue}>{card.expiry}</div>
-            </div>
-          )}
-          <div>
-            <div style={styles.faceFieldLabel}>{card.balanceLabel}</div>
-            <div style={styles.faceFieldValue}>{formatBalance(card)}</div>
-          </div>
-          <div>
-            <div style={styles.faceFieldLabel}>Status</div>
-            <div style={styles.faceFieldValue}>
-              {isFrozen ? 'Frozen' : 'Active'}
-            </div>
-          </div>
-        </div>
-        <div style={styles.supportLine}>{card.supportLine}</div>
-      </div>
-    </div>
-  );
-}
-
-/**
- * The two-faced flip body. Animated mode rotates the preserve-3d inner
- * about Y with backface-visibility hidden; reduced motion renders both
- * faces unrotated and crossfades opacity instead.
- */
-function FlipBody({
-  card,
-  isFlipped,
-  isFrozen,
-  isDefault,
-  isRevealed,
-  isLifted,
-  isReducedMotion,
-}: {
-  card: WalletCard;
-  isFlipped: boolean;
-  isFrozen: boolean;
-  isDefault: boolean;
-  isRevealed: boolean;
-  isLifted: boolean;
-  isReducedMotion: boolean;
-}) {
-  const lift = isLifted ? styles.faceLifted : undefined;
-  if (isReducedMotion) {
-    return (
-      <div style={styles.flipInner}>
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            opacity: isFlipped ? 0 : 1,
-            transition: `opacity ${FADE_MS}ms ease`,
-            pointerEvents: 'none',
-            zIndex: isFlipped ? 1 : 2,
-          }}>
-          <div style={{position: 'relative', height: '100%', ...lift}}>
-            <CardFront card={card} isFrozen={isFrozen} isDefault={isDefault} />
-          </div>
-        </div>
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            opacity: isFlipped ? 1 : 0,
-            transition: `opacity ${FADE_MS}ms ease`,
-            pointerEvents: 'none',
-            zIndex: isFlipped ? 2 : 1,
-          }}>
-          <div style={{position: 'relative', height: '100%', ...lift}}>
-            <CardBack card={card} isRevealed={isRevealed} isFrozen={isFrozen} />
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div
-      style={{
-        ...styles.flipInner,
-        transform: isFlipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
-        transition: `transform ${FLIP_MS}ms ${SETTLE_EASE}`,
-      }}>
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          backfaceVisibility: 'hidden',
-          WebkitBackfaceVisibility: 'hidden',
-          ...lift,
-        }}>
-        <CardFront card={card} isFrozen={isFrozen} isDefault={isDefault} />
-      </div>
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          backfaceVisibility: 'hidden',
-          WebkitBackfaceVisibility: 'hidden',
-          transform: 'rotateY(180deg)',
-          ...lift,
-        }}>
-        <CardBack card={card} isRevealed={isRevealed} isFrozen={isFrozen} />
-      </div>
-    </div>
-  );
-}
-
-// ============= LEDGER =============
-
-type LedgerFilter = 'all' | 'out' | 'in';
-
-function filterLabels(card: WalletCard | null): Record<LedgerFilter, string> {
-  if (card?.unit === 'pts') {
-    return {all: 'All', out: 'Redeemed', in: 'Earned'};
-  }
-  return {all: 'All', out: 'Charges', in: 'Credits'};
-}
-
-function LedgerRow({
-  txn,
-  unit,
-  cardId,
-  cardName,
-  index,
-  isReducedMotion,
-}: {
-  txn: Txn;
-  unit: Unit;
-  cardId: string;
-  cardName?: string;
-  index: number;
-  isReducedMotion: boolean;
-}) {
-  const isCredit = txn.amount > 0;
-  // Cascading entrance: each row starts offset + transparent and settles
-  // with a per-index delay. Reduced motion renders rows in place.
-  const cascade: CSSProperties = isReducedMotion
-    ? {}
-    : {
-        animationName: 'wallet-card-fan-ledger-in',
-        animationDuration: '320ms',
-        animationTimingFunction: SETTLE_EASE,
-        animationDelay: `${index * LEDGER_STAGGER_MS}ms`,
-        animationFillMode: 'backwards',
-      };
-  return (
-    <div style={cascade}>
-      <HStack gap={3} vAlign="center" style={{paddingBlock: 8}}>
-        <div style={styles.ledgerChip}>
-          <Icon icon={CATEGORY_ICONS[txn.category]} size="sm" color="inherit" />
-        </div>
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Text type="label" maxLines={1}>
-              {txn.merchant}
-            </Text>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {txn.date}
-              {cardName ? ` · ${cardName}` : ''}
-            </Text>
-          </VStack>
-        </StackItem>
-        <Text
-          type="label"
-          style={isCredit ? styles.ledgerAmountIn : styles.ledgerAmountOut}>
-          {formatSignedAmount(txn.amount, unit, cardId)}
-        </Text>
-      </HStack>
-    </div>
-  );
-}
-
-// ============= SUMMARY RAIL PIECES =============
-
-function RailStat({label, value}: {label: string; value: string}) {
-  return (
-    <div style={styles.railStatBox}>
-      <Text type="supporting" color="secondary">
-        {label}
-      </Text>
-      <span style={styles.railStatValue}>{value}</span>
-    </div>
-  );
+function summary(card: WalletCard) {
+  if (card.kind === 'stamps') return card.balance >= 10 ? 'Free coffee' : `${card.balance} of 10`;
+  if (card.id === 'museum') return `${card.balance} guests`;
+  if (card.id === 'meridian') return `${card.balance.toLocaleString('en-US')} miles`;
+  return dollars(card.balance);
 }
 
 // ============= PAGE =============
 
-export default function WalletCardFanTemplate() {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [isFlipped, setIsFlipped] = useState(false);
-  const [isRevealed, setIsRevealed] = useState(false);
-  const [frozenIds, setFrozenIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [defaultId, setDefaultId] = useState('sable');
-  const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>('all');
+export default function WalletCardFan() {
+  const isNarrow = useMediaQuery('(max-width: 1023px)');
+  const isCalm = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [cards, setCards] = useState(CARDS);
+  const [openId, setOpenId] = useState<CardId | null>(null);
+  const [isTurned, setIsTurned] = useState(false);
+  const [isShown, setIsShown] = useState(false);
+  const [frozen, setFrozen] = useState<ReadonlySet<CardId>>(new Set());
+  const [mainCard, setMainCard] = useState<CardId>('halden');
+  const [paid, setPaid] = useState<CardId | null>(null);
+  const [message, setMessage] = useState('');
+  const [size, setSize] = useState({w: 0, h: 0});
   const [dragY, setDragY] = useState<number | null>(null);
-  // Starts empty: the static hint above the shortcut pills is the single
-  // resting instruction; this live region only speaks once actions happen.
-  const [statusNote, setStatusNote] = useState('');
-  const dragOrigin = useRef<{pointerId: number; y: number} | null>(null);
-  const didDrag = useRef(false);
+  const [tilt, setTilt] = useState({x: 0.5, y: 0.5, isOn: false});
+  const stageRef = useRef<HTMLElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const payCount = useRef(0);
 
-  // Responsive contract: <=900px undocks the summary rail; <=640px grows
-  // tap targets and hides the Kbd hints.
-  const isStacked = useMediaQuery('(max-width: 900px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  // Reduced motion: promote/compress reflow instantly, the flip and the
-  // ledger cascade become fades.
-  const isReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return undefined;
+    const read = () => setSize({w: stage.clientWidth, h: stage.clientHeight});
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, []);
 
-  const selectedIndex =
-    selectedId == null ? null : (CARD_INDEX_BY_ID.get(selectedId) ?? null);
-  const selectedCard = selectedId == null ? null : getCard(selectedId);
-  const isDragging = dragY != null && dragY > 0;
-  const isTuckArmed = dragY != null && dragY >= TUCK_THRESHOLD;
+  const open = cards.find(card => card.id === openId) ?? null;
+  const isFrozen = openId !== null && frozen.has(openId);
+  const money = cards.filter(card => card.kind === 'bank' && card.limit === undefined).reduce((sum, card) => sum + card.balance, 0);
+  const owed = cards.filter(card => card.limit !== undefined).reduce((sum, card) => sum + card.balance, 0);
 
-  // ----- Shared commit paths (tap, drag release, keys, and rail buttons all
-  // land here — one promote, one flip, one collapse) -----
-
-  const promoteCard = (id: string, via: string) => {
-    const card = getCard(id);
-    setSelectedId(id);
-    setIsFlipped(false);
-    setIsRevealed(false);
+  const pick = useCallback((id: CardId | null) => {
+    setOpenId(id);
+    setIsTurned(false);
+    setIsShown(false);
+    setPaid(null);
     setDragY(null);
-    setStatusNote(
-      `${card.name} is up front (${via}). Tap it again or press F to flip; drag it down, press Esc, or use Back to re-stack.`,
-    );
-  };
+    setTilt({x: 0.5, y: 0.5, isOn: false});
+    mainRef.current?.scrollTo({top: 0, behavior: 'smooth'});
+  }, []);
 
-  const flipCard = () => {
-    if (selectedCard == null) {
-      return;
-    }
-    setIsFlipped(prev => {
-      const next = !prev;
-      setStatusNote(
-        next
-          ? `Flipped ${selectedCard.name} — details stay masked until you reveal them.`
-          : `Back to the front of ${selectedCard.name}.`,
-      );
-      return next;
-    });
-  };
-
-  const collapseFan = (via: string) => {
-    if (selectedCard == null) {
-      return;
-    }
-    setStatusNote(`Tucked ${selectedCard.name} back into the fan (${via}).`);
-    setSelectedId(null);
-    setIsFlipped(false);
-    setIsRevealed(false);
-    setDragY(null);
-  };
-
-  const handleCardActivate = (id: string) => {
-    // Suppress the click that follows a drag gesture on the hero.
-    if (didDrag.current) {
-      didDrag.current = false;
-      return;
-    }
-    if (selectedId === id) {
-      flipCard();
-    } else {
-      promoteCard(id, 'tap');
-    }
-  };
-
-  const toggleReveal = () => {
-    if (selectedCard == null) {
-      return;
-    }
-    setIsRevealed(prev => {
-      const next = !prev;
-      setStatusNote(
-        next
-          ? `Revealed the full ${selectedCard.kind === 'loyalty' ? 'member' : 'card'} number for ${selectedCard.name}.`
-          : `Masked ${selectedCard.name}'s details again.`,
-      );
-      if (next && !isFlipped) {
-        setIsFlipped(true);
-      }
-      return next;
-    });
-  };
-
-  const toggleFreeze = (id: string) => {
-    const card = getCard(id);
-    setFrozenIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-        setStatusNote(`${card.name} unfrozen — purchases will go through again.`);
-      } else {
-        next.add(id);
-        setStatusNote(
-          `${card.name} frozen — new purchases decline until you unfreeze it.`,
-        );
-      }
-      return next;
-    });
-  };
-
-  const makeDefault = (id: string) => {
-    const card = getCard(id);
-    setDefaultId(id);
-    setStatusNote(`${card.name} is now the default payment card.`);
-  };
-
-  // ----- Hero drag-to-tuck (pointer events with capture); Esc and the Back
-  // button drive the identical collapse commit -----
-
-  const handleHeroPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
-    if (selectedId == null) {
-      return;
-    }
-    if (event.pointerType === 'mouse' && event.button !== 0) {
-      return;
-    }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragOrigin.current = {pointerId: event.pointerId, y: event.clientY};
-    didDrag.current = false;
-  };
-
-  const handleHeroPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const origin = dragOrigin.current;
-    if (origin == null || origin.pointerId !== event.pointerId) {
-      return;
-    }
-    const dy = Math.max(0, event.clientY - origin.y);
-    if (dy > 8) {
-      didDrag.current = true;
-    }
-    setDragY(dy);
-  };
-
-  const handleHeroPointerEnd = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const origin = dragOrigin.current;
-    if (origin == null || origin.pointerId !== event.pointerId) {
-      return;
-    }
-    dragOrigin.current = null;
-    const dy = Math.max(0, event.clientY - origin.y);
-    if (dy >= TUCK_THRESHOLD) {
-      collapseFan('drag');
-      return;
-    }
-    // Inside the threshold: spring back to the hero slot.
-    setDragY(null);
-  };
-
-  const handleHeroPointerCancel = (event: React.PointerEvent<HTMLButtonElement>) => {
-    const origin = dragOrigin.current;
-    if (origin == null || origin.pointerId !== event.pointerId) {
-      return;
-    }
-    dragOrigin.current = null;
-    setDragY(null);
-  };
-
-  // ----- Keyboard parity: ↑/↓ cycle the promoted card, F flips, Esc peels
-  // reveal → flip → collapse. Re-subscribes each render so handlers never
-  // close over stale state; text inputs keep their keys. -----
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) {
+    if (paid === null) return undefined;
+    const timer = window.setTimeout(() => setPaid(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [paid]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && openId) {
+        pick(null);
         return;
       }
-      const target = event.target as HTMLElement | null;
-      if (target != null && target.closest('input, textarea, select') != null) {
-        return;
-      }
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        const step = event.key === 'ArrowDown' ? 1 : -1;
-        const from = selectedIndex ?? (step === 1 ? -1 : CARDS.length);
-        const next = (from + step + CARDS.length) % CARDS.length;
-        promoteCard(CARDS[next].id, 'keyboard');
-      } else if (event.key === 'f' || event.key === 'F') {
-        if (selectedId != null) {
-          event.preventDefault();
-          flipCard();
-        }
-      } else if (event.key === 'Escape') {
-        if (isRevealed) {
-          setIsRevealed(false);
-          setStatusNote('Details masked.');
-        } else if (isFlipped) {
-          setIsFlipped(false);
-          setStatusNote('Back to the front.');
-        } else if (selectedId != null) {
-          collapseFan('Esc');
-        }
+      if (openId && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        const index = cards.findIndex(card => card.id === openId);
+        pick(cards[(index + (e.key === 'ArrowRight' ? 1 : -1) + cards.length) % cards.length].id);
+        e.preventDefault();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  });
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openId, cards, pick]);
 
-  // ----- Fan stage -----
+  // ---- layout: every card, in either state, from one function ----
+  const count = cards.length;
+  const cardW = isNarrow ? Math.min(size.w - 32, 400) : Math.min(372, size.w * 0.4);
+  const cardH = cardW * (214 / 340);
+  const heroW = isNarrow ? cardW : Math.min(480, size.w * 0.5);
+  const heroScale = heroW / cardW;
+  const heroTop = isNarrow ? 72 : (size.h - cardH * heroScale) / 2 - 70;
 
-  const fanStage = (
-    <div
-      style={styles.stage}
-      role="group"
-      aria-label={`Card fan — ${CARDS.length} cards${
-        selectedCard == null ? '' : `, ${selectedCard.name} promoted`
-      }`}>
-      {CARDS.map((card, index) => {
-        const pose = cardPose(index, selectedIndex);
-        const isSelected = selectedId === card.id;
-        const isHeroDragging = isSelected && isDragging;
-        const y = isHeroDragging ? (dragY ?? 0) * DRAG_RESIST : pose.y;
-        const scale = isHeroDragging
-          ? Math.max(0.96, 1 - (dragY ?? 0) * 0.0003)
-          : pose.scale;
-        const transition = isHeroDragging
-          ? 'none'
-          : isReducedMotion
-            ? 'none'
-            : `transform ${SETTLE_MS}ms ${pose.ease} ${pose.delayMs}ms`;
-        const label = isSelected
-          ? `${card.name} — ${isFlipped ? 'show front' : 'flip to see details'}${
-              isTuckArmed ? ' (release to tuck back)' : ''
-            }`
-          : `Bring ${card.name} forward`;
-        return (
-          <button
-            key={card.id}
-            type="button"
-            aria-pressed={isSelected}
-            aria-label={label}
-            style={{
-              ...styles.cardButton,
-              transform: `translateY(${y}px) scale(${scale})`,
-              transformOrigin: '50% 0%',
-              zIndex: pose.z,
-              transition,
-              touchAction: isSelected ? 'none' : 'manipulation',
-              cursor: isHeroDragging ? 'grabbing' : 'pointer',
-            }}
-            onClick={() => handleCardActivate(card.id)}
-            onPointerDown={isSelected ? handleHeroPointerDown : undefined}
-            onPointerMove={isSelected ? handleHeroPointerMove : undefined}
-            onPointerUp={isSelected ? handleHeroPointerEnd : undefined}
-            onPointerCancel={isSelected ? handleHeroPointerCancel : undefined}>
-            <FlipBody
-              card={card}
-              isFlipped={isSelected && isFlipped}
-              isFrozen={frozenIds.has(card.id)}
-              isDefault={defaultId === card.id}
-              isRevealed={isSelected && isRevealed}
-              isLifted={isSelected}
-              isReducedMotion={isReducedMotion}
-            />
-          </button>
-        );
-      })}
-    </div>
-  );
+  const restPocket = isNarrow ? 0 : Math.round(size.h * 0.38);
 
-  // ----- Hero action row (button twins for every gesture) -----
+  const poseOf = (index: number) => {
+    const mid = (count - 1) / 2;
+    const openIndex = cards.findIndex(card => card.id === openId);
+    if (openIndex === -1) {
+      if (isNarrow) return {x: (size.w - cardW) / 2, y: 64 + index * 58, r: 0, scale: 1, z: index + 1};
+      // A hand of cards: each turns about a point far below the stage.
+      const angle = (index - mid) * 10;
+      const reach = Math.max(260, (size.w / 2 - cardW * 0.6 - 24) / Math.sin((mid * 10 * Math.PI) / 180));
+      const rad = (angle * Math.PI) / 180;
+      return {
+        x: size.w / 2 - cardW / 2 + Math.sin(rad) * reach,
+        y: size.h - restPocket - cardH * 0.92 + (1 - Math.cos(rad)) * reach,
+        r: angle,
+        scale: 1,
+        z: index + 1,
+      };
+    }
+    if (index === openIndex) {
+      return {x: (size.w - cardW) / 2, y: heroTop + (cardH * (heroScale - 1)) / 2 + (dragY ?? 0), r: 0, scale: heroScale * (1 - Math.max(0, dragY ?? 0) / 2600), z: 20};
+    }
+    const order = index > openIndex ? index - 1 : index;
+    const spread = (count - 2) / 2;
+    const step = isNarrow ? 14 : 46;
+    return {
+      x: (size.w - cardW) / 2 + (order - spread) * step,
+      y: size.h - (isNarrow ? 104 : 128) + Math.abs(order - spread) * 5 - (dragY ?? 0) * 0.12,
+      r: (order - spread) * 3,
+      scale: isNarrow ? 0.86 : 0.9,
+      z: order + 1,
+    };
+  };
+  const stageHeight = isNarrow ? (openId ? heroTop + cardH * heroScale + 72 + 124 : 64 + (count - 1) * 58 + cardH + 28) : undefined;
 
-  const actionSize = isPhone ? 'lg' : 'md';
-  const heroActions = selectedCard != null && (
-    <div style={styles.actionRow}>
-      <Button
-        label={isFlipped ? 'Show front' : 'Flip card'}
-        variant="secondary"
-        size={actionSize}
-        icon={<Icon icon={RepeatIcon} size="sm" color="inherit" />}
-        onClick={flipCard}
-      />
-      <Button
-        label={isRevealed ? 'Mask details' : 'Reveal details'}
-        variant="secondary"
-        size={actionSize}
-        icon={
-          <Icon icon={isRevealed ? EyeOffIcon : EyeIcon} size="sm" color="inherit" />
-        }
-        onClick={toggleReveal}
-      />
-      <Button
-        label={frozenIds.has(selectedCard.id) ? 'Unfreeze' : 'Freeze'}
-        variant="secondary"
-        size={actionSize}
-        icon={<Icon icon={SnowflakeIcon} size="sm" color="inherit" />}
-        onClick={() => toggleFreeze(selectedCard.id)}
-      />
-      {selectedCard.kind !== 'loyalty' && (
-        <Button
-          label={defaultId === selectedCard.id ? 'Default card' : 'Make default'}
-          variant="secondary"
-          size={actionSize}
-          isDisabled={defaultId === selectedCard.id}
-          icon={<Icon icon={StarIcon} size="sm" color="inherit" />}
-          onClick={() => makeDefault(selectedCard.id)}
-        />
-      )}
-      <Button
-        label="Back to stack"
-        variant="ghost"
-        size={actionSize}
-        icon={<Icon icon={LayersIcon} size="sm" color="inherit" />}
-        onClick={() => collapseFan('button')}
-      />
-    </div>
-  );
+  // ---- the card in your hand ----
+  const hand = useRef<{y: number; x: number; moved: boolean; t: number} | null>(null);
+  const wasMoved = useRef(false);
+  const onHeroDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    hand.current = {y: e.clientY, x: e.clientX, moved: false, t: e.timeStamp};
+    wasMoved.current = false;
+  };
+  const onHeroMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const h = hand.current;
+    if (h) {
+      const dy = e.clientY - h.y;
+      if (!h.moved && Math.abs(dy) < 6) return;
+      h.moved = true;
+      wasMoved.current = true;
+      setDragY(dy < 0 ? dy * 0.22 : dy);
+      return;
+    }
+    if (isCalm || e.pointerType !== 'mouse') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    setTilt({x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height, isOn: true});
+  };
+  const onHeroUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const h = hand.current;
+    hand.current = null;
+    if (!h?.moved) return;
+    const dy = e.clientY - h.y;
+    const speed = dy / Math.max(1, e.timeStamp - h.t);
+    setDragY(null);
+    if (e.type !== 'pointercancel' && dy + speed * 120 > 130) pick(null);
+  };
 
-  // ----- Ledger -----
+  // ---- actions ----
+  const turnOver = () => {
+    setIsTurned(!isTurned);
+    if (isTurned) setIsShown(false);
+  };
+  const tapReader = () => {
+    if (!open) return;
+    const tap = TAP[open.kind];
+    payCount.current += 1;
+    const entry: Entry | null =
+      open.kind === 'pass'
+        ? null
+        : {id: `p${payCount.current}`, name: tap.entry, when: 'Just now', amount: open.kind === 'stamps' ? 1 : -tap.amount, icon: tap.icon, unit: open.kind === 'stamps' ? 'stamp' : undefined};
+    setCards(list =>
+      list.map(card => {
+        if (card.id !== open.id) return card;
+        const change = card.kind === 'pass' ? 0 : card.kind === 'stamps' ? (card.balance >= 10 ? -9 : 1) : card.limit !== undefined ? tap.amount : -tap.amount;
+        return {...card, balance: Math.round((card.balance + change) * 100) / 100, entries: entry ? [entry, ...card.entries] : card.entries};
+      }),
+    );
+    setPaid(open.id);
+    setMessage(`${tap.done} with ${open.brand}.`);
+  };
+  const topUp = () => {
+    if (!open) return;
+    payCount.current += 1;
+    setCards(list => list.map(card => (card.id === open.id ? {...card, balance: card.balance + 20, entries: [{id: `p${payCount.current}`, name: 'Added from Northpine', when: 'Just now', amount: 20, icon: PlusIcon}, ...card.entries]} : card.id === 'northpine' ? {...card, balance: card.balance - 20, entries: [{id: `q${payCount.current}`, name: 'Metroline card', when: 'Just now', amount: -20, icon: TramFrontIcon}, ...card.entries]} : card)));
+    setMessage('Added $20 from Northpine.');
+  };
 
-  const labels = filterLabels(selectedCard);
-  const ledgerTxns: Array<{txn: Txn; unit: Unit; cardId: string; cardName?: string}> =
-    selectedCard != null
-      ? selectedCard.txns
-          .filter(txn =>
-            ledgerFilter === 'all'
-              ? true
-              : ledgerFilter === 'out'
-                ? txn.amount < 0
-                : txn.amount > 0,
-          )
-          .map(txn => ({txn, unit: selectedCard.unit, cardId: selectedCard.id}))
-      : WALLET_FEED.filter(txn =>
-          ledgerFilter === 'all'
-            ? true
-            : ledgerFilter === 'out'
-              ? txn.amount < 0
-              : txn.amount > 0,
-        ).map(txn => ({
-          txn,
-          unit: txn.unit,
-          cardId: txn.cardId,
-          cardName: txn.cardName,
-        }));
-
-  const ledger = (
-    <Card>
-      <VStack gap={2}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Heading level={3}>
-                {selectedCard == null ? 'All cards' : selectedCard.name}
-              </Heading>
-              <Text type="supporting" color="secondary">
-                {selectedCard == null
-                  ? 'Recent activity across the wallet — promote a card to focus its ledger'
-                  : `Recent activity · ${selectedCard.issuerLine}`}
-              </Text>
-            </VStack>
-          </StackItem>
-          <SegmentedControl
-            value={ledgerFilter}
-            onChange={value => setLedgerFilter(value as LedgerFilter)}
-            label="Ledger filter"
-            size={isPhone ? 'lg' : 'md'}>
-            <SegmentedControlItem value="all" label={labels.all} />
-            <SegmentedControlItem value="out" label={labels.out} />
-            <SegmentedControlItem value="in" label={labels.in} />
-          </SegmentedControl>
-        </HStack>
-        {/* Remount on card/filter change so the cascade replays. */}
-        <VStack gap={0} key={`${selectedId ?? 'all'}:${ledgerFilter}`}>
-          {ledgerTxns.map((entry, index) => (
-            <VStack key={entry.txn.id} gap={0}>
-              <LedgerRow
-                txn={entry.txn}
-                unit={entry.unit}
-                cardId={entry.cardId}
-                cardName={entry.cardName}
-                index={index}
-                isReducedMotion={isReducedMotion}
-              />
-              {index < ledgerTxns.length - 1 && <Divider />}
-            </VStack>
-          ))}
-          {ledgerTxns.length === 0 && (
-            <Text type="supporting" color="secondary">
-              No {labels[ledgerFilter].toLowerCase()} on this card this month.
-            </Text>
-          )}
-        </VStack>
-      </VStack>
-    </Card>
-  );
-
-  // ----- Wallet summary (docked rail >900px, Card below the ledger
-  // otherwise) -----
-
-  const cashAvailable = CARDS.filter(
-    card => card.kind === 'debit',
-  ).reduce((sum, card) => sum + card.balance, 0);
-  const creditOwed = CARDS.filter(card => card.kind === 'credit').reduce(
-    (sum, card) => sum + card.balance,
-    0,
-  );
-
-  const walletSummary = (
-    <VStack gap={4}>
-      <HStack gap={2}>
-        <RailStat label="Cash available" value={formatUsd(cashAvailable)} />
-        <RailStat label="Card balances" value={formatUsd(creditOwed)} />
-      </HStack>
-      <Divider />
-      <VStack gap={0}>
-        <div style={styles.eyebrow}>Cards</div>
-        {CARDS.map(card => {
-          const gradient = GRADIENTS[card.gradient];
-          return (
-            <button
-              key={card.id}
-              type="button"
-              style={styles.railCardButton}
-              aria-pressed={selectedId === card.id}
-              onClick={() =>
-                selectedId === card.id
-                  ? collapseFan('summary')
-                  : promoteCard(card.id, 'summary')
-              }>
-              <HStack gap={2} vAlign="center">
-                <div
-                  aria-hidden
-                  style={{
-                    ...styles.railSwatch,
-                    background: `linear-gradient(135deg, ${gradient.from}, ${gradient.to})`,
-                  }}
-                />
-                <StackItem size="fill">
-                  <VStack gap={0}>
-                    <Text type="label" maxLines={1}>
-                      {card.name}
-                    </Text>
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {formatBalance(card)} · {card.balanceNote}
-                    </Text>
-                  </VStack>
-                </StackItem>
-                {defaultId === card.id && (
-                  <Badge label="Default" variant="success" />
-                )}
-                {frozenIds.has(card.id) && (
-                  <Badge label="Frozen" variant="neutral" />
-                )}
-              </HStack>
-            </button>
-          );
-        })}
-      </VStack>
-      <Divider />
-      <Text type="supporting" color="secondary">
-        Freezing a card declines new purchases instantly; recurring payments
-        on the default card keep going through. Loyalty cards never carry a
-        payment default.
-      </Text>
-    </VStack>
-  );
-
-  const heroHint =
-    selectedCard == null
-      ? isPhone
-        ? 'Tap a card to bring it forward'
-        : 'Tap a card to bring it forward, or press ↑ / ↓'
-      : isTuckArmed
-        ? 'Release to tuck the card away'
-        : isDragging
-          ? 'Keep dragging down to re-stack'
-          : isFlipped
-            ? 'Tap the card to see the front again'
-            : 'Tap the card to flip it, or drag it down to re-stack';
+  const isShort = open?.kind === 'transit' && open.balance < 2.75;
+  const amountText = (entry: Entry) =>
+    entry.unit === 'stamp' ? '1 stamp' : entry.amount === 0 ? '' : entry.amount > 0 ? `+${dollars(entry.amount)}` : dollars(entry.amount);
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <div style={styles.brandChip}>
-                  <Icon icon={WalletIcon} size="sm" color="inherit" />
-                </div>
-                <Heading level={1}>Wallet</Heading>
-                {!isPhone && (
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {CARDS.length} cards · {formatUsd(cashAvailable)} available
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            {frozenIds.size > 0 && (
-              <Badge
-                label={`${frozenIds.size} frozen`}
-                variant="neutral"
-              />
+    <div style={palette} {...stylex.props(s.page)}>
+      <main ref={mainRef} {...stylex.props(s.main)}>
+        <section ref={stageRef} aria-label="Your cards" style={{height: stageHeight}} {...stylex.props(s.stage)}>
+          <div {...stylex.props(s.brand)}>
+            <BillfoldMark />
+            <h1 {...stylex.props(s.brandName)}>Billfold</h1>
+            {open && (
+              <button type="button" onClick={() => pick(null)} {...stylex.props(s.tool, s.back)}>
+                All cards
+              </button>
             )}
-            <Badge
-              label={`Default · ${getCard(defaultId).name}`}
-              variant="success"
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      end={
-        isStacked ? undefined : (
-          <LayoutPanel width={320} label="Wallet summary">
-            <VStack gap={4}>
-              <Heading level={3}>Wallet summary</Heading>
-              {walletSummary}
-            </VStack>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={isPhone ? 4 : 6}>
-          <style>{LEDGER_KEYFRAMES}</style>
-          <div style={styles.page}>
-            <VStack gap={4}>
-              {fanStage}
-              <HStack hAlign="center">
-                <Text type="supporting" color="secondary">
-                  {heroHint}
-                </Text>
-              </HStack>
-              {heroActions}
-              {!isPhone && (
-                <HStack
-                  gap={3}
-                  vAlign="center"
-                  hAlign="center"
-                  style={styles.hintRow}>
-                  <HStack gap={1} vAlign="center">
-                    <Kbd keys="↑" />
-                    <Kbd keys="↓" />
-                    <Text type="supporting" color="secondary">
-                      cycle cards
-                    </Text>
-                  </HStack>
-                  <HStack gap={1} vAlign="center">
-                    <Kbd keys="f" />
-                    <Text type="supporting" color="secondary">
-                      flip
-                    </Text>
-                  </HStack>
-                  <HStack gap={1} vAlign="center">
-                    <Kbd keys="esc" />
-                    <Text type="supporting" color="secondary">
-                      re-stack
-                    </Text>
-                  </HStack>
-                </HStack>
-              )}
-              <HStack hAlign="center">
-                <Text type="supporting" color="secondary" role="status">
-                  {statusNote}
-                </Text>
-              </HStack>
-              {ledger}
-              {/* <=900px single-pane fallback: the docked rail's content
-                  joins the column as a Card instead. */}
-              {isStacked && (
-                <Card>
-                  <VStack gap={4}>
-                    <Heading level={3}>Wallet summary</Heading>
-                    {walletSummary}
-                  </VStack>
-                </Card>
-              )}
-            </VStack>
           </div>
-        </LayoutContent>
-      }
-    />
+
+          {size.w > 0 &&
+            cards.map((card, index) => {
+              const pose = poseOf(index);
+              const isHero = card.id === openId;
+              const isBack = isHero && isTurned;
+              const lean = isHero && tilt.isOn && dragY === null ? `rotateX(${(0.5 - tilt.y) * 14}deg) rotateY(${(tilt.x - 0.5) * 18}deg)` : undefined;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  aria-label={isHero ? `${card.brand}, turn over` : `${card.brand} ${card.label}, ${summary(card)}`}
+                  aria-pressed={isHero}
+                  onClick={() => {
+                    if (wasMoved.current) wasMoved.current = false;
+                    else if (isHero) turnOver();
+                    else pick(card.id);
+                  }}
+                  onPointerDown={isHero ? onHeroDown : undefined}
+                  onPointerMove={isHero ? onHeroMove : undefined}
+                  onPointerUp={isHero ? onHeroUp : undefined}
+                  onPointerCancel={isHero ? onHeroUp : undefined}
+                  onPointerLeave={isHero ? () => setTilt({x: 0.5, y: 0.5, isOn: false}) : undefined}
+                  style={{
+                    width: cardW,
+                    height: cardH,
+                    zIndex: pose.z,
+                    transform: `translate3d(${pose.x}px, ${pose.y}px, 0) rotate(${pose.r}deg) scale(${pose.scale})`,
+                    transitionDelay: dragY !== null || isCalm ? '0ms' : `${isHero ? 0 : index * 22}ms`,
+                  }}
+                  {...stylex.props(s.slot, isHero && s.slotLive, dragY !== null && s.slotHeld)}>
+                  <span style={lean ? {transform: lean} : undefined} {...stylex.props(s.lift, !isHero && !isNarrow && s.liftRest)}>
+                    <span {...stylex.props(s.turn, isBack && s.turned)}>
+                      <span style={{color: card.ink}} {...stylex.props(s.face)}>
+                        <Plate id={card.id} />
+                        <span style={{transform: `scale(${cardW / 340})`}} {...stylex.props(s.type)}>
+                          <span {...stylex.props(s.plateHead)}>
+                            <BrandGlyph id={card.id} />
+                            <span {...stylex.props(s.plateBrand)}>{card.brand}</span>
+                          </span>
+                          {card.kind === 'bank' && (
+                            <>
+                              <span {...stylex.props(s.plateChip)}>
+                                <Chip />
+                              </span>
+                              <span {...stylex.props(s.plateNumber)}>•••• {card.number.slice(-4)}</span>
+                            </>
+                          )}
+                          {card.kind === 'stamps' && (
+                            <span {...stylex.props(s.stamps)}>
+                              {Array.from({length: 10}, (_, i) => (
+                                <span key={i} {...stylex.props(s.stamp, i < card.balance && s.stampOn)}>
+                                  {i < card.balance && <Icon icon={CoffeeIcon} size="sm" color="inherit" />}
+                                </span>
+                              ))}
+                            </span>
+                          )}
+                          <span {...stylex.props(s.plateLabel)}>{card.kind === 'pass' ? HOLDER : card.label}</span>
+                        </span>
+                        <span style={{opacity: isHero && tilt.isOn ? 1 : 0.35, backgroundImage: `radial-gradient(circle at ${tilt.x * 100}% ${tilt.y * 100}%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 55%)`}} {...stylex.props(s.shine)} />
+                        <span {...stylex.props(s.edge)} />
+                        <span style={{opacity: frozen.has(card.id) ? 1 : 0}} {...stylex.props(s.frost)}>
+                          <Icon icon={SnowflakeIcon} size="lg" color="inherit" style={{width: 52, height: 52}} />
+                        </span>
+                      </span>
+                      <span aria-hidden={!isBack} {...stylex.props(s.face, s.faceBack)}>
+                        <span style={{transform: `scale(${cardW / 340})`}} {...stylex.props(s.type)}>
+                          {card.kind === 'bank' ? (
+                            <>
+                              <span {...stylex.props(s.stripe)} />
+                              <span style={{top: 78}} {...stylex.props(s.backRow)}>
+                                <span {...stylex.props(s.backLabel)}>Card number</span>
+                              </span>
+                              <span style={{top: 96}} {...stylex.props(s.backRow)}>
+                                <span {...stylex.props(s.backValue)}>{isHero && isShown ? card.number : `•••• •••• •••• ${card.number.slice(-4)}`}</span>
+                              </span>
+                              <span style={{top: 140, justifyContent: 'flex-start', gap: 36}} {...stylex.props(s.backRow)}>
+                                <span>
+                                  <span style={{display: 'block'}} {...stylex.props(s.backLabel)}>Expires</span>
+                                  <span {...stylex.props(s.backValue)}>{isHero && isShown ? card.expires : '••/••'}</span>
+                                </span>
+                                <span>
+                                  <span style={{display: 'block'}} {...stylex.props(s.backLabel)}>Security code</span>
+                                  <span {...stylex.props(s.backValue)}>{isHero && isShown ? card.code : '•••'}</span>
+                                </span>
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span style={{top: 22}} {...stylex.props(s.backRow)}>
+                                <span {...stylex.props(s.plateBrand)}>{card.brand}</span>
+                                <span {...stylex.props(s.backLabel)}>{card.label}</span>
+                              </span>
+                              <span {...stylex.props(s.codeBox)}>
+                                <CodeStrip seed={card.number} height={56} />
+                              </span>
+                              <span style={{top: 170}} {...stylex.props(s.backRow)}>
+                                <span {...stylex.props(s.backValue)}>{card.number}</span>
+                                <span {...stylex.props(s.backLabel)}>{HOLDER}</span>
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      </span>
+                    </span>
+                    <span aria-hidden="true" {...stylex.props(s.focus)} />
+                  </span>
+                </button>
+              );
+            })}
+
+          {open && dragY === null && (
+            <div key={open.id} style={{top: heroTop + cardH * heroScale + (isNarrow ? 14 : 24), left: 0, right: 0}} {...stylex.props(s.tools)}>
+              <button type="button" onClick={turnOver} {...stylex.props(s.tool)}>
+                <Icon icon={RefreshCwIcon} size="sm" color="inherit" />
+                Turn over
+              </button>
+              {open.kind === 'bank' && (
+                <button
+                  type="button"
+                  aria-pressed={isShown}
+                  onClick={() => {
+                    setIsShown(value => !value);
+                    setIsTurned(true);
+                  }}
+                  {...stylex.props(s.tool)}>
+                  <Icon icon={isShown ? EyeOffIcon : EyeIcon} size="sm" color="inherit" />
+                  {isShown ? 'Hide numbers' : 'Show numbers'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* The pocket the other cards tuck into. */}
+          <div aria-hidden="true" style={{height: Math.max(84, restPocket), transform: open ? `translateY(${Math.max(84, restPocket) - 84}px)` : isNarrow ? 'translateY(110%)' : 'translateY(0)'}} {...stylex.props(s.pocket)}>
+            <svg viewBox="0 0 1000 84" preserveAspectRatio="none" {...stylex.props(s.pocketSvg)}>
+              <path d="M0 30C160 30 340 30 420 30c30 0 36 18 80 18s50-18 80-18c80 0 260 0 420 0v54H0z" fill="var(--fold-leather)" />
+              <path d="M0 40H416c30 0 38 18 84 18s54-18 84-18h416" fill="none" stroke="var(--fold-stitch)" strokeWidth="2" strokeDasharray="9 7" vectorEffect="non-scaling-stroke" />
+            </svg>
+            <div {...stylex.props(s.leather)}>
+              <svg viewBox="0 0 30 30" width="44" height="44" fill="var(--fold-stitch)">
+                <path d="M5 9 18.500 1.500a2 2 0 0 1 2.800.8L25 9zM2 14a5 5 0 0 1 5-5h16a5 5 0 0 1 5 5v1.500h-6a3 3 0 0 0 0 6h6V22a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5z" />
+              </svg>
+            </div>
+          </div>
+        </section>
+
+        <aside aria-label={open ? open.brand : 'All cards'} {...stylex.props(s.panel)}>
+          {!open && (
+            <div key="all" {...stylex.props(s.panelIn)}>
+              <h2 {...stylex.props(s.heading)}>In checking</h2>
+              <p {...stylex.props(s.figure)}>{dollars(money)}</p>
+              <div {...stylex.props(s.secondary)}>{dollars(owed)} owed on credit</div>
+              <h2 {...stylex.props(s.heading, s.gapTop)}>Cards</h2>
+              <ul {...stylex.props(s.list)}>
+                {cards.map(card => (
+                  <li key={card.id}>
+                    <button type="button" onClick={() => pick(card.id)} {...stylex.props(s.row, s.rowButton)}>
+                      <span {...stylex.props(s.mini)}>
+                        <Plate id={card.id} />
+                      </span>
+                      <span {...stylex.props(s.grow)}>
+                        <span style={{display: 'block'}} {...stylex.props(s.strong, s.truncate)}>{card.brand}</span>
+                        <span style={{display: 'block'}} {...stylex.props(s.secondary, s.truncate)}>{frozen.has(card.id) ? 'Frozen' : mainCard === card.id ? `${card.label}, pays first` : card.label}</span>
+                      </span>
+                      <span {...stylex.props(s.rowAmount)}>{summary(card)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {open && (
+            <div key={open.id} {...stylex.props(s.panelIn)}>
+              <h2 {...stylex.props(s.heading)}>
+                {open.kind === 'stamps' ? 'Stamps' : open.kind === 'transit' ? 'Left on the card' : open.id === 'museum' ? 'Guests you can bring' : open.id === 'meridian' ? 'Miles' : open.limit ? 'You owe' : 'Available'}
+              </h2>
+              <p {...stylex.props(s.figure)}>{open.kind === 'stamps' ? `${open.balance} of 10` : open.kind === 'pass' ? open.balance.toLocaleString('en-US') : dollars(open.balance)}</p>
+              {(open.limit !== undefined || open.kind === 'stamps') && (
+                <>
+                  <div {...stylex.props(s.meter)}>
+                    <div style={{width: `${Math.min(100, (open.balance / (open.limit ?? 10)) * 100)}%`}} {...stylex.props(s.meterFill)} />
+                  </div>
+                  <div {...stylex.props(s.secondary)}>
+                    {open.limit !== undefined ? `${dollars(open.limit - open.balance)} left to spend` : open.balance >= 10 ? 'Your next coffee is free' : `${10 - open.balance} more for a free coffee`}
+                  </div>
+                </>
+              )}
+              {open.id === 'northpine' && <div {...stylex.props(s.secondary)}>Ends in {open.number.slice(-4)}</div>}
+
+              <div {...stylex.props(s.reader)}>
+                <span {...stylex.props(s.readerIcon)}>
+                  <Icon icon={TAP[open.kind].icon} size="md" color="inherit" />
+                  {paid === open.id && <span {...stylex.props(s.readerPing)} />}
+                </span>
+                <div {...stylex.props(s.grow)}>
+                  <div {...stylex.props(s.strong)}>{open.id === 'meridian' ? 'Gate A14' : TAP[open.kind].title}</div>
+                  <div {...stylex.props(s.secondary)}>{open.kind === 'stamps' && open.balance >= 10 ? 'This one is free' : TAP[open.kind].detail}</div>
+                </div>
+                {open.kind === 'transit' && <Button label="Add $20" variant="secondary" onClick={topUp} />}
+              </div>
+              <HoldButton
+                text={open.kind === 'stamps' && open.balance >= 10 ? 'Hold for a free coffee' : TAP[open.kind].hold}
+                done={TAP[open.kind].done}
+                isDone={paid === open.id}
+                isOff={isFrozen || isShort}
+                offText={isFrozen ? 'Unfreeze to use this card' : 'Add money to ride'}
+                onComplete={tapReader}
+              />
+
+              <h2 {...stylex.props(s.heading, s.gapTop)}>{open.id === 'meridian' ? 'Flights' : open.kind === 'pass' ? 'Membership' : 'Latest'}</h2>
+              <ul {...stylex.props(s.list)}>
+                {open.entries.map((entry, i) => (
+                  <li key={entry.id} {...stylex.props(s.row, i === 0 && entry.when === 'Just now' && s.newest)}>
+                    <span {...stylex.props(s.rowIcon)}>
+                      <Icon icon={entry.icon} size="sm" color="inherit" />
+                    </span>
+                    <div {...stylex.props(s.grow)}>
+                      <div {...stylex.props(s.strong, s.truncate)}>{entry.name}</div>
+                      <div {...stylex.props(s.secondary)}>{entry.when}</div>
+                    </div>
+                    <span {...stylex.props(s.rowAmount, entry.amount > 0 && s.credit)}>{amountText(entry)}</span>
+                  </li>
+                ))}
+              </ul>
+
+              {open.kind === 'bank' && (
+                <div {...stylex.props(s.settings)}>
+                  <Switch
+                    label="Pay with this card first"
+                    labelPosition="start"
+                    labelSpacing="spread"
+                    width="100%"
+                    value={mainCard === open.id}
+                    isDisabled={mainCard === open.id}
+                    onChange={() => setMainCard(open.id)}
+                  />
+                  <Switch
+                    label="Freeze card"
+                    description="Stops new charges until you turn it off"
+                    labelPosition="start"
+                    labelSpacing="spread"
+                    width="100%"
+                    value={isFrozen}
+                    onChange={() =>
+                      setFrozen(prev => {
+                        const next = new Set(prev);
+                        if (!next.delete(open.id)) next.add(open.id);
+                        return next;
+                      })
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </aside>
+      </main>
+      <div aria-live="polite" {...stylex.props(s.srOnly)}>{message}</div>
+    </div>
   );
 }

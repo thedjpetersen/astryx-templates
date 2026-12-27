@@ -3,85 +3,23 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one launch backlog — 10 feature cards
- *   with id, name, one-line summary, effort score in points, impact score
- *   out of 10, and an owner from a fixed 4-person team; a fixed initial
- *   order; three sprint-capacity presets 16/24/32 pts)
- * @output Drag-to-RANK board for sequencing a launch backlog: a header bar
- *   (list Icon + 'Launch priority' Heading + live 'top-3 load 16/24 pts'
- *   counter + 'Sort by ROI' / 'Reset' / 'Undo' Buttons), a vertical rank
- *   list where every card shows its live rank number, owner Avatar, and
- *   impact/effort mini meters, and a right analysis LayoutPanel whose
- *   top-3 effort-vs-capacity meter, top-3 impact-captured meter, owner
- *   load bars, and undoable move-history chips all re-derive from the
- *   current order after every drop. Reordering is a REAL pointer drag
- *   built from raw pointer events: the lifted card scales up under an
- *   elevated shadow and follows the pointer 1:1 while sibling cards
- *   FLIP-slide out of the way in real time to preview the drop slot, and
- *   release settles the card into place with a soft cubic-bezier
- *   overshoot. A grab-mode keyboard flow (Space lifts, Arrow/Home/End
- *   move, Space drops, Escape cancels) drives the identical FLIP commit
- *   path with spoken-order announcements, and long-press lifts on touch.
- *   A dashed 'Top 3 ships next sprint' cut line splits rank 3 from rank 4
- *   so every drop visibly changes the analysis, not just the list.
- * @position Page template; emitted by `astryx template drag-rank-list`
+ * Cutline: one ordered roadmap, and the line where the quarter runs out.
  *
- * Frame: Layout height="fill". LayoutHeader carries the board chrome
- * (title, live top-3 load counter, Sort by ROI / Reset / Undo Buttons).
- * LayoutContent is the scrolling rank list; LayoutPanel end 320 is the
- * analysis rail (capacity Selector, meters, owner load, move history).
- * Choose over kanban-board when the surface is ONE ordered list whose
- * sequence is the decision — not tasks flowing between status columns;
- * choose over slide-sorter when cards carry scores that feed a live
- * analysis rail rather than thumbnails in sections.
+ * Frame: header 64 | ranked list (fill) + outcome panel 360. The list is the
+ * decision. The capacity line sits between rows and moves while you drag,
+ * and the panel shows what the order you are holding would ship.
  *
- * Interaction contract (the sortable, with zero drag library):
- * - Pointer path: pointerdown on a card's grip handle captures the
- *   pointer; the card follows clientY 1:1 with scale(1.02) + lift
- *   shadow while siblings translate to their previewed slots (targets
- *   measured from real rects at drag start, so the cut line is
- *   accounted for). Release commits the projected order and a FLIP
- *   pass settles the card with an overshoot bezier; releasing on the
- *   origin slot springs the card back through the same pass. Escape
- *   mid-drag cancels and springs back.
- * - Touch path: long-press (260ms) on the handle arms then lifts the
- *   card; moving >8px before the timer fires cancels the lift. The
- *   handle is touch-action:none so the press never fights scrolling,
- *   and it grows to a 44px target at <=640px.
- * - Keyboard path (identical commit logic): the handle is a real
- *   button — Space/Enter lifts into grab mode, ArrowUp/ArrowDown move
- *   one slot (Home/End to the ends) through the same captureFlip →
- *   reorder path, Space drops (recording one history chip for the whole
- *   trip), Escape cancels back to the lift position. Every step is
- *   announced through a visually hidden aria-live region.
- * - Every committed move lands in the history strip as an undoable
- *   chip; clicking a chip rewinds through it (LIFO) and the reverse
- *   move animates through the same FLIP transition. Sort by ROI and
- *   Reset are batch chips that restore the full prior order.
+ * Drag: the lifted row follows the pointer 1:1, its neighbors make room with
+ * a short spring, and the list scrolls itself near its edges. The grip is
+ * also a keyboard control: Space lifts, arrows move, Space drops, Escape puts
+ * the row back. Every commit goes through one history, so Undo always works.
  *
  * Responsive contract:
- * - >960px: header | rank list (fill) + 320px end analysis panel.
- * - <=960px: the panel is omitted; a condensed analysis strip (both
- *   meters + capacity Selector) docks above the list and the history
- *   chips become a horizontal scroll strip (deliberate overflowX).
- * - <=640px: single pane at 375px; the per-card mini meters hide in
- *   favor of an inline 'E8 · I9' readout, grip handles grow from 36px
- *   to 44px tap targets, and header actions wrap below the title. No
- *   hover-only affordances anywhere — handles are always visible.
- * - prefers-reduced-motion: sibling previews jump instantly (no slide
- *   transitions), release skips the FLIP settle, and the moved card
- *   flashes a brief token-tinted highlight instead.
+ *   >=1024px  list beside the outcome panel, each scrolls alone
+ *   <1024px   one scroll: outcome strip, list, then the rest of the panel
+ *   <640px    revenue and effort move under the project name
  *
- * Container policy (ranked-row archetype): frame-first chrome; the rank
- * rows are hand-rolled bordered rows (uniform height so slot math stays
- * exact), the analysis rail is plain stacked sections inside LayoutPanel,
- * and the only Cards are none — rows and panels throughout.
- *
- * Color policy: token-pure. Every color is a var(--color-*) token, a
- * color-mix() over tokens, or an explicit light-dark() pair (top-3 band,
- * meter fills, lift shadow, flash tint), so the board survives the dark
- * toggle with its red/green/accent semantics intact.
+ * Fixture policy: ten fixed projects, no clocks, no randomness.
  */
 
 import {
@@ -92,1510 +30,823 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Kbd} from '@astryxdesign/core/Kbd';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {
-  ArrowDownWideNarrowIcon,
-  FlagIcon,
-  GripVerticalIcon,
-  ListOrderedIcon,
-  RotateCcwIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ArrowUpToLineIcon,
+  ArrowDownToLineIcon,
+  EllipsisIcon,
+  MinusIcon,
+  PlusIcon,
+  ScissorsLineDashedIcon,
+  TriangleAlertIcon,
   Undo2Icon,
 } from 'lucide-react';
 
-// ============= TOKEN-PURE COLOR PAIRS =============
-// Every literal below lives inside a light-dark() pair (documented gate);
-// everything else resolves through --color-* tokens or color-mix over them.
+// ============= DATA =============
 
-/** Top-3 band tint: accent wash that stays legible on both schemes. */
-const BAND_BG =
-  'light-dark(' +
-  'color-mix(in srgb, var(--color-accent) 7%, var(--color-background-card)), ' +
-  'color-mix(in srgb, var(--color-accent) 16%, var(--color-background-card)))';
+type TeamId = 'identity' | 'mobile' | 'collab' | 'payments' | 'platform';
 
-/** Lifted-card shadow: ink-tinted in light, deeper black in dark. */
-const LIFT_SHADOW =
-  '0 12px 28px -8px light-dark(' +
-  'color-mix(in srgb, var(--color-text-primary) 35%, transparent), ' +
-  'color-mix(in srgb, #000000 65%, transparent)), ' +
-  '0 2px 6px light-dark(' +
-  'color-mix(in srgb, var(--color-text-primary) 18%, transparent), ' +
-  'color-mix(in srgb, #000000 45%, transparent))';
+const TEAMS: Record<TeamId, {name: string; color: string}> = {
+  collab: {name: 'Collaboration', color: '#2F5FD9'},
+  mobile: {name: 'Mobile', color: '#0B7A6E'},
+  payments: {name: 'Payments', color: '#B4570F'},
+  identity: {name: 'Identity', color: '#7446C4'},
+  platform: {name: 'Platform', color: '#B32F62'},
+};
+const TEAM_IDS = Object.keys(TEAMS) as TeamId[];
 
-/** Impact meter fill (accent family). */
-const IMPACT_FILL =
-  'light-dark(' +
-  'color-mix(in srgb, var(--color-accent) 92%, var(--color-background-body)), ' +
-  'color-mix(in srgb, var(--color-accent) 80%, var(--color-background-body)))';
+interface Project {
+  id: string;
+  name: string;
+  team: TeamId;
+  owner: string;
+  weeks: number;
+  /** Expected new yearly revenue, in thousands of dollars. */
+  revenue: number;
+  needs?: string;
+}
 
-/** Effort meter fill while under capacity (success family). */
-const EFFORT_FILL =
-  'light-dark(' +
-  'color-mix(in srgb, var(--color-success) 88%, var(--color-background-body)), ' +
-  'color-mix(in srgb, var(--color-success) 76%, var(--color-background-body)))';
+const PROJECTS: Project[] = [
+  {id: 'spaces', name: 'Shared workspaces', team: 'collab', owner: 'Priya Nair', weeks: 10, revenue: 310},
+  {id: 'coldstart', name: 'Faster cold start', team: 'mobile', owner: 'Andre Okafor', weeks: 8, revenue: 180},
+  {id: 'billing', name: 'Usage-based billing', team: 'payments', owner: 'Ken Ito', weeks: 9, revenue: 260},
+  {id: 'passkeys', name: 'Passkey sign-in', team: 'identity', owner: 'Maya Chen', weeks: 6, revenue: 120},
+  {id: 'guests', name: 'Guest links', team: 'collab', owner: 'Sofia Ruiz', weeks: 4, revenue: 140, needs: 'spaces'},
+  {id: 'search', name: 'Search inside files', team: 'platform', owner: 'Grace Kim', weeks: 8, revenue: 150},
+  {id: 'audit', name: 'Admin audit log', team: 'identity', owner: 'Lena Fischer', weeks: 5, revenue: 110, needs: 'passkeys'},
+  {id: 'offline', name: 'Offline drafts', team: 'mobile', owner: 'Jonas Weber', weeks: 7, revenue: 95},
+  {id: 'invoices', name: 'Invoice exports', team: 'payments', owner: 'Omar Haddad', weeks: 3, revenue: 40, needs: 'billing'},
+  {id: 'themes', name: 'Custom themes', team: 'platform', owner: 'Theo Martin', weeks: 3, revenue: 25},
+];
+const BY_ID = new Map(PROJECTS.map(project => [project.id, project]));
+const MAX_REVENUE = Math.max(...PROJECTS.map(project => project.revenue));
 
-/** Effort meter fill once the top-3 load exceeds capacity. */
-const OVER_FILL =
-  'light-dark(' +
-  'var(--color-error), ' +
-  'color-mix(in srgb, var(--color-error) 88%, var(--color-background-body)))';
+const PUBLISHED = ['spaces', 'coldstart', 'passkeys', 'search', 'billing', 'offline', 'audit', 'guests', 'invoices', 'themes'];
 
-/** Owner-load bar fill (neutral, quieter than the headline meters). */
-const OWNER_FILL =
-  'light-dark(' +
-  'color-mix(in srgb, var(--color-text-secondary) 55%, var(--color-background-body)), ' +
-  'color-mix(in srgb, var(--color-text-secondary) 70%, var(--color-background-body)))';
+const move = (order: string[], id: string, to: number) => {
+  const next = order.filter(item => item !== id);
+  next.splice(to, 0, id);
+  return next;
+};
 
-/**
- * Reduced-motion flash + handle hover/focus rules. The keyframe is the
- * non-animated-slide equivalent: a brief token-tinted highlight on the
- * moved card instead of a FLIP slide.
- */
-const GLOBAL_CSS = `
-@keyframes drag-rank-flash {
-  0% {
-    background-color: light-dark(
-      color-mix(in srgb, var(--color-accent) 28%, transparent),
-      color-mix(in srgb, var(--color-accent) 38%, transparent));
+interface Change {
+  id: number;
+  text: string;
+  before: string[];
+}
+
+const AFTER_ONE = move(PUBLISHED, 'billing', 2);
+const SEED_ORDER = move(AFTER_ONE, 'guests', 1);
+const SEED_CHANGES: Change[] = [
+  {id: 2, text: 'Guest links, 8 to 2', before: AFTER_ONE},
+  {id: 1, text: 'Usage-based billing, 5 to 3', before: PUBLISHED},
+];
+
+/** Whole projects only: the line falls before the first one that won't fit. */
+function plan(order: string[], capacity: number) {
+  let used = 0;
+  let cut = 0;
+  let revenue = 0;
+  for (const id of order) {
+    const project = BY_ID.get(id)!;
+    if (used + project.weeks > capacity) break;
+    used += project.weeks;
+    revenue += project.revenue;
+    cut += 1;
   }
-  100% { background-color: transparent; }
+  return {used, cut, revenue};
 }
-.drag-rank-handle:hover {
-  background-color: var(--color-background-muted);
-}
-.drag-rank-handle:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
-}
-`;
+
+const money = (thousands: number) => (thousands >= 1000 ? `$${Number((thousands / 1000).toFixed(2))}M` : `$${thousands}K`);
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  list: {
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const PHONE = '@media (max-width: 639px)';
+const NARROW = '@media (max-width: 1023px)';
+
+const palette = {
+  '--cut': 'light-dark(#C8321F, #FF8A73)',
+  '--cut-soft': 'light-dark(#FBE7E2, #3A201B)',
+  '--cut-on': 'light-dark(#FFFFFF, #2B0A05)',
+  '--row-held': 'light-dark(#FFFFFF, #34363B)',
+} as CSSProperties;
+
+const SPRING = 'cubic-bezier(0.22, 1.18, 0.36, 1)';
+
+const s = stylex.create({
+  page: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 8,
-    // The list is the FLIP coordinate space; rows transform inside it.
-    position: 'relative',
+    height: '100dvh',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
   },
-  listDragging: {
-    // No accidental text selection while a card is in flight.
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    flexShrink: 0,
+    minHeight: 64,
+    boxSizing: 'border-box',
+    paddingInline: {default: 24, [PHONE]: 16},
+    backgroundColor: 'var(--color-background-surface)',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  mark: {display: 'block', width: 32, height: 32, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '1.0625rem', lineHeight: '22px', fontWeight: 700, letterSpacing: '-0.01em'},
+  secondary: {fontSize: '0.875rem', lineHeight: '20px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  truncate: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  headerActions: {display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0},
+
+  main: {display: {default: 'grid', [NARROW]: 'flex'}, flexDirection: 'column', gridTemplateColumns: {default: 'minmax(0, 1fr) 360px', [NARROW]: 'minmax(0, 1fr)'}, flexGrow: 1, minHeight: 0, overflowY: {default: 'hidden', [NARROW]: 'auto'}},
+  listPane: {minWidth: 0, minHeight: 0, flexShrink: 0, overflowY: {default: 'auto', [NARROW]: 'visible'}, order: {default: 0, [NARROW]: 1}},
+  listInner: {maxWidth: 880, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 12}, paddingTop: {default: 24, [PHONE]: 8}, paddingBottom: {default: 40, [PHONE]: 16}},
+  listHead: {display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, paddingInlineStart: {default: 0, [PHONE]: 4}},
+  hint: {display: {default: 'flex', [PHONE]: 'none'}, alignItems: 'center', gap: 6, flexGrow: 1, fontSize: '0.875rem', color: 'var(--color-text-secondary)'},
+  hintPhone: {display: {default: 'none', [PHONE]: 'block'}, flexGrow: 1, fontSize: '0.875rem', color: 'var(--color-text-secondary)'},
+
+  // ---- ranked rows ----
+  list: {position: 'relative', margin: 0, padding: 0, listStyle: 'none'},
+  slot: {
+    position: 'absolute',
+    insetInline: 0,
+    top: 0,
+    transitionProperty: 'transform',
+    transitionDuration: {default: '340ms', [CALM]: '0ms'},
+    transitionTimingFunction: SPRING,
+  },
+  slotHeld: {transitionDuration: '0ms'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: '44px 44px 52px minmax(0, 1fr) 148px 84px 40px', [PHONE]: '44px 32px minmax(0, 1fr) 44px'},
+    alignItems: 'center',
+    height: {default: 64, [PHONE]: 72},
+    boxSizing: 'border-box',
+    paddingInlineEnd: {default: 12, [PHONE]: 4},
+    borderRadius: 16,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+    cursor: 'grab',
     userSelect: 'none',
     WebkitUserSelect: 'none',
+    transitionProperty: 'background-color, box-shadow, scale, rotate',
+    transitionDuration: {default: '220ms', [CALM]: '0ms'},
+    transitionTimingFunction: 'ease-out',
   },
-  row: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    minHeight: 56,
-    boxSizing: 'border-box',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    position: 'relative',
-  },
-  rowBand: {
-    backgroundColor: BAND_BG,
-    borderColor: 'color-mix(in srgb, var(--color-accent) 35%, var(--color-border))',
-  },
-  rowLifted: {
-    boxShadow: LIFT_SHADOW,
-    zIndex: 5,
-  },
-  rowGrabbed: {
-    boxShadow: LIFT_SHADOW,
-    outline: '2px solid var(--color-accent)',
-    outlineOffset: 1,
-    zIndex: 5,
-  },
-  rowArmed: {
-    // Long-press in progress: a small cue that the lift is arming.
-    boxShadow: 'var(--shadow-med)',
-  },
-  rankChip: {
-    width: 28,
-    height: 28,
-    borderRadius: 'var(--radius-full)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 'var(--font-size-sm)',
-    fontWeight: 'var(--font-weight-semibold)' as CSSProperties['fontWeight'],
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-  },
-  rankChipTop: {
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  handle: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    border: 'none',
-    background: 'none',
-    padding: 0,
-    margin: 0,
-    borderRadius: 'var(--radius-control)',
-    color: 'var(--color-text-secondary)',
-    cursor: 'grab',
-    // Pointer gestures own this surface; scrolling starts elsewhere.
-    touchAction: 'none',
-  },
-  handleGrabbing: {
+  rowBelow: {backgroundColor: 'transparent'},
+  rowHeld: {
+    backgroundColor: 'var(--row-held)',
+    boxShadow: 'var(--shadow-high), 0 0 0 1px var(--color-border)',
+    scale: {default: '1.025', [CALM]: '1'},
     cursor: 'grabbing',
   },
-  rowMain: {
-    flex: 1,
-    minWidth: 0,
-  },
-  miniMeters: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    width: 132,
-    flexShrink: 0,
-  },
-  miniMeterRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-  },
-  miniMeterLabel: {
-    width: 14,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  miniTrack: {
-    flex: 1,
-    height: 4,
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  miniValue: {
-    width: 18,
-    fontSize: 11,
-    textAlign: 'right',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  cutLine: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: '2px 0',
-  },
-  cutRule: {
-    flex: 1,
-    borderTop: '2px dashed color-mix(in srgb, var(--color-accent) 55%, var(--color-border))',
-  },
-  meterTrack: {
-    height: 8,
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  ownerTrack: {
-    flex: 1,
-    height: 6,
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  panelScroll: {
+  rowKey: {boxShadow: 'var(--shadow-high), 0 0 0 2px var(--color-accent)'},
+  grip: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 44,
     height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    boxSizing: 'border-box',
-  },
-  historyStripRow: {
-    display: 'flex',
-    gap: 'var(--spacing-1)',
-    overflowX: 'auto',
-    // Deliberate overflowX: chips scroll horizontally at narrow widths.
-    paddingBottom: 2,
-  },
-  summaryStrip: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-3)',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
     padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: 'transparent',
+    color: {default: 'var(--color-text-disabled)', [HOVER]: {default: 'var(--color-text-disabled)', ':hover': 'var(--color-text-secondary)'}},
+    cursor: 'inherit',
+    touchAction: 'none',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -4,
   },
-};
-
-// ============= DATA =============
-// Deterministic fixtures: fixed scores, fixed initial order.
-// No clocks, no randomness, no network assets.
-
-interface FeatureCard {
-  id: string;
-  name: string;
-  summary: string;
-  effort: number; // story points, max 13 in the fixture
-  impact: number; // 0-10 product impact score
-  owner: string;
-}
-
-const EFFORT_MAX = 13;
-const IMPACT_MAX = 10;
-
-const FEATURES: FeatureCard[] = [
-  {
-    id: 'offline-mode',
-    name: 'Offline mode',
-    summary: 'Queue edits locally and sync on reconnect.',
-    effort: 8,
-    impact: 9,
-    owner: 'Priya Raman',
+  rank: {
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: '1.375rem',
+    lineHeight: 1,
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+    textAlign: 'center',
+    fontVariantNumeric: 'tabular-nums',
   },
-  {
-    id: 'sso-saml',
-    name: 'SAML single sign-on',
-    summary: 'Enterprise IdP login with SCIM provisioning.',
-    effort: 5,
-    impact: 8,
-    owner: 'Marcus Webb',
+  dim: {color: 'var(--color-text-secondary)'},
+  delta: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    justifySelf: 'center',
+    height: 22,
+    minWidth: 36,
+    boxSizing: 'border-box',
+    paddingInline: 6,
+    borderRadius: 'var(--radius-full)',
+    fontSize: '0.8125rem',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
   },
-  {
-    id: 'audit-log',
-    name: 'Audit log export',
-    summary: 'Filterable admin events with CSV download.',
-    effort: 3,
-    impact: 6,
-    owner: 'Sofia Ortiz',
+  deltaUp: {backgroundColor: 'var(--color-success-muted)', color: 'var(--color-text-success)'},
+  deltaDown: {backgroundColor: 'var(--color-background-muted)', color: 'var(--color-text-secondary)'},
+  deltaPhone: {display: {default: 'none', [PHONE]: 'inline-flex'}, flexShrink: 0, minWidth: 30, height: 20, paddingInline: 5},
+  nameLine: {display: 'flex', alignItems: 'center', gap: 8, minWidth: 0},
+  hideOnPhone: {display: {default: 'inline-flex', [PHONE]: 'none'}},
+  phoneInline: {display: {default: 'none', [PHONE]: 'inline'}},
+  deskInline: {display: {default: 'inline', [PHONE]: 'none'}},
+  text: {minWidth: 0, paddingInlineStart: 8},
+  name: {fontSize: '1rem', lineHeight: '22px', fontWeight: 600},
+  warn: {display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.875rem', lineHeight: '20px', color: 'var(--color-text-warning)', minWidth: 0},
+  fix: {
+    flexShrink: 0,
+    paddingBlock: 0,
+    paddingInline: 4,
+    borderWidth: 0,
+    borderRadius: 4,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    fontWeight: 600,
+    textDecorationLine: 'underline',
+    textUnderlineOffset: 3,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  {
-    id: 'mobile-widgets',
-    name: 'Home-screen widgets',
-    summary: 'Today view and quick-capture widgets.',
-    effort: 5,
-    impact: 5,
-    owner: 'Jonah Fields',
+  revenue: {display: {default: 'grid', [PHONE]: 'none'}, gridTemplateColumns: '56px minmax(0, 1fr)', alignItems: 'center', columnGap: 8, fontSize: '0.9375rem', fontVariantNumeric: 'tabular-nums'},
+  meter: {height: 6, borderRadius: 6, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden'},
+  meterFill: {height: '100%', borderRadius: 6, transitionProperty: 'width', transitionDuration: {default: '340ms', [CALM]: '0ms'}},
+  weeks: {display: {default: 'block', [PHONE]: 'none'}, fontSize: '0.9375rem', textAlign: 'end', paddingInlineEnd: 12, fontVariantNumeric: 'tabular-nums'},
+
+  // ---- the line ----
+  cut: {display: 'flex', alignItems: 'center', gap: 12, height: 44, paddingInline: 4, color: 'var(--cut)', fontSize: '0.875rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums', pointerEvents: 'none'},
+  cutRule: {flexGrow: 1, height: 0, borderTopWidth: 2, borderTopStyle: 'dashed', borderTopColor: 'var(--cut)', opacity: 0.55},
+
+  // ---- outcome panel ----
+  panel: {
+    minWidth: 0,
+    flexShrink: 0,
+    boxSizing: 'border-box',
+    padding: 24,
+    backgroundColor: 'var(--color-background-surface)',
+    borderInlineStartWidth: {default: 1, [NARROW]: 0},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+    overflowY: {default: 'auto', [NARROW]: 'visible'},
+    order: {default: 1, [NARROW]: 2},
+    paddingInline: {default: 24, [PHONE]: 16},
   },
-  {
-    id: 'ai-summaries',
-    name: 'AI thread summaries',
-    summary: 'One-tap recap of long comment threads.',
-    effort: 8,
-    impact: 7,
-    owner: 'Priya Raman',
+  strip: {
+    display: {default: 'none', [NARROW]: 'block'},
+    position: 'sticky',
+    top: 0,
+    zIndex: 5,
+    flexShrink: 0,
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlock: 12,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
   },
-  {
-    id: 'bulk-import',
-    name: 'CSV bulk import',
-    summary: 'Row-level validation with a failure report.',
-    effort: 2,
-    impact: 5,
-    owner: 'Sofia Ortiz',
+  stripTop: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 8},
+  stripBar: {display: 'flex', gap: 2, height: 10, borderRadius: 10, overflow: 'hidden', backgroundColor: 'var(--color-background-muted)'},
+  stripSeg: {height: '100%', transitionProperty: 'width', transitionDuration: {default: '260ms', [CALM]: '0ms'}},
+  figure: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '2.625rem', lineHeight: '48px', fontWeight: 700, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums'},
+  figureSmall: {fontFamily: 'var(--font-family-heading)', fontSize: '1.25rem', lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  figureHead: {margin: 0, fontSize: '0.9375rem', lineHeight: '22px', fontWeight: 600},
+  up: {color: 'var(--color-text-success)', fontWeight: 600},
+  down: {color: 'var(--color-text-error)', fontWeight: 600},
+  sectionHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 28, marginBottom: 12, minHeight: 32},
+  stepper: {display: 'flex', alignItems: 'center', gap: 4},
+  stepperValue: {minWidth: 76, textAlign: 'center', fontSize: '0.9375rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+
+  // The quarter, drawn as a column that projects are packed into.
+  bin: {position: 'relative', borderRadius: 14, backgroundColor: 'var(--color-background-muted)', boxShadow: 'inset 0 0 0 1px var(--color-border)', transitionProperty: 'height', transitionDuration: {default: '260ms', [CALM]: '0ms'}},
+  block: {
+    position: 'absolute',
+    insetInline: 3,
+    top: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    boxSizing: 'border-box',
+    paddingInline: 12,
+    borderRadius: 10,
+    color: '#FFFFFF',
+    fontSize: '0.8125rem',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    transitionProperty: 'transform, opacity',
+    transitionDuration: {default: '340ms', [CALM]: '0ms'},
+    transitionTimingFunction: SPRING,
   },
-  {
-    id: 'custom-themes',
-    name: 'Workspace themes',
-    summary: 'Brand colors and logo across the workspace.',
-    effort: 3,
-    impact: 4,
-    owner: 'Jonah Fields',
-  },
-  {
-    id: 'api-webhooks',
-    name: 'Outbound webhooks',
-    summary: 'Signed event callbacks with retry backoff.',
-    effort: 5,
-    impact: 7,
-    owner: 'Marcus Webb',
-  },
-  {
-    id: 'perf-startup',
-    name: 'Sub-second startup',
-    summary: 'Cold-start budget under 1s on mid-tier phones.',
-    effort: 8,
-    impact: 6,
-    owner: 'Priya Raman',
-  },
-  {
-    id: 'billing-tiers',
-    name: 'Usage-based billing',
-    summary: 'Metered tiers with proration and invoices.',
-    effort: 13,
-    impact: 9,
-    owner: 'Marcus Webb',
-  },
-];
+  blockGone: {opacity: 0},
+  spill: {marginTop: 12, display: 'flex', gap: 8, fontSize: '0.875rem', lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  teamRow: {display: 'grid', gridTemplateColumns: '112px minmax(0, 1fr) 76px', alignItems: 'center', columnGap: 12, minHeight: 32, fontSize: '0.875rem', fontVariantNumeric: 'tabular-nums'},
+  end: {textAlign: 'end'},
+  changes: {listStyle: 'none', margin: 0, padding: 0},
+  change: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 40, fontSize: '0.875rem', fontVariantNumeric: 'tabular-nums', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  srOnly: {position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap'},
+});
 
-const FEATURE_BY_ID = new Map(FEATURES.map(card => [card.id, card]));
-const INITIAL_ORDER = FEATURES.map(card => card.id);
-const TOTAL_IMPACT = FEATURES.reduce((sum, card) => sum + card.impact, 0);
-const TOP_COUNT = 3;
+// ============= PIECES =============
 
-const CAPACITY_OPTIONS = [
-  {value: '16', label: '16 pts — tight sprint'},
-  {value: '24', label: '24 pts — standard sprint'},
-  {value: '32', label: '32 pts — double sprint'},
-];
-
-// ============= HELPERS =============
-
-/** Immutable move: lift the item at `from` and re-insert it at `to`. */
-function arrayMove<T>(items: readonly T[], from: number, to: number): T[] {
-  const next = [...items];
-  const [item] = next.splice(from, 1);
-  next.splice(to, 0, item);
-  return next;
-}
-
-/** Impact-per-effort ("ROI") ordering, ties broken deterministically. */
-function roiOrder(order: readonly string[]): string[] {
-  return [...order].sort((a, b) => {
-    const cardA = FEATURE_BY_ID.get(a)!;
-    const cardB = FEATURE_BY_ID.get(b)!;
-    const roiA = cardA.impact / cardA.effort;
-    const roiB = cardB.impact / cardB.effort;
-    if (roiA !== roiB) {
-      return roiB - roiA;
-    }
-    if (cardA.impact !== cardB.impact) {
-      return cardB.impact - cardA.impact;
-    }
-    return cardA.name.localeCompare(cardB.name);
-  });
-}
-
-/** Live match for prefers-reduced-motion; SSR-safe default of false. */
-function usePrefersReducedMotion(): boolean {
-  const [prefers, setPrefers] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setPrefers(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setPrefers(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return prefers;
-}
-
-// ============= HISTORY =============
-
-type HistoryEntry =
-  | {kind: 'move'; seq: number; cardId: string; from: number; to: number}
-  | {kind: 'batch'; seq: number; label: string; prevOrder: string[]};
-
-function entryLabel(entry: HistoryEntry): string {
-  if (entry.kind === 'batch') {
-    return entry.label;
-  }
-  const name = FEATURE_BY_ID.get(entry.cardId)?.name ?? entry.cardId;
-  return `${name} ${entry.from + 1}→${entry.to + 1}`;
-}
-
-// ============= METER =============
-
-interface MeterBarProps {
-  label: string;
-  valueText: string;
-  value: number;
-  max: number;
-  fill: string;
-  hint?: string;
-  isOver?: boolean;
-}
-
-/** Hand-rolled labeled meter; fills are light-dark() pairs over tokens. */
-function MeterBar({label, valueText, value, max, fill, hint, isOver}: MeterBarProps) {
-  const pct = max <= 0 ? 0 : Math.min(100, (value / max) * 100);
+function CutlineMark() {
   return (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="label">{label}</Text>
-        </StackItem>
-        <Text
-          type="supporting"
-          color="secondary"
-          hasTabularNumbers
-          style={isOver ? {color: 'var(--color-text-red)'} : undefined}>
-          {valueText}
-        </Text>
-      </HStack>
-      <div
-        style={styles.meterTrack}
-        role="meter"
-        aria-valuemin={0}
-        aria-valuemax={max}
-        aria-valuenow={value}
-        aria-label={label}>
-        <div
-          style={{
-            width: `${pct.toFixed(2)}%`,
-            height: '100%',
-            borderRadius: 'inherit',
-            backgroundColor: fill,
-          }}
-        />
-      </div>
-      {hint != null && (
-        <Text
-          type="supporting"
-          color="secondary"
-          style={isOver ? {color: 'var(--color-text-red)'} : undefined}>
-          {hint}
-        </Text>
-      )}
-    </VStack>
+    <svg viewBox="0 0 32 32" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="32" height="32" rx="9" fill="var(--cut)" />
+      <g stroke="var(--cut-on)" strokeLinecap="round" fill="none">
+        <path d="M8 9h16M8 14.500h11" strokeWidth="3" />
+        <path d="M5 19.500h22" strokeWidth="2" strokeDasharray="0.1 4" />
+        <path d="M8 25h7" strokeWidth="3" opacity="0.55" />
+      </g>
+    </svg>
   );
 }
 
-// ============= ANALYSIS (derived live from the order) =============
-
-interface AnalysisProps {
-  order: string[];
-  capacity: number;
-  onCapacityChange: (value: string) => void;
-  isCondensed?: boolean;
+function GripGlyph() {
+  return (
+    <svg viewBox="0 0 12 20" width="12" height="20" aria-hidden="true" fill="currentColor">
+      {[4, 10, 16].map(y => (
+        <g key={y}>
+          <circle cx="3" cy={y} r="1.600" />
+          <circle cx="9" cy={y} r="1.600" />
+        </g>
+      ))}
+    </svg>
+  );
 }
 
-function AnalysisMeters({order, capacity, onCapacityChange, isCondensed}: AnalysisProps) {
-  const topCards = order.slice(0, TOP_COUNT).map(id => FEATURE_BY_ID.get(id)!);
-  const topEffort = topCards.reduce((sum, card) => sum + card.effort, 0);
-  const topImpact = topCards.reduce((sum, card) => sum + card.impact, 0);
-  const isOver = topEffort > capacity;
-  const impactShare = Math.round((topImpact / TOTAL_IMPACT) * 100);
+function Delta({by, isWide}: {by: number; isWide: boolean}) {
+  if (by === 0) return isWide ? <span {...stylex.props(s.hideOnPhone)} /> : null;
+  return (
+    <span
+      aria-label={by > 0 ? `Up ${by} since published` : `Down ${-by} since published`}
+      {...stylex.props(s.delta, by > 0 ? s.deltaUp : s.deltaDown, isWide ? s.hideOnPhone : s.deltaPhone)}>
+      <Icon icon={by > 0 ? ArrowUpIcon : ArrowDownIcon} size="xsm" color="inherit" strokeWidth={2.6} />
+      {Math.abs(by)}
+    </span>
+  );
+}
 
-  const meters = (
+interface Held {
+  id: string;
+  to: number;
+  /** Pixels from the top of the list. Null while held by the keyboard. */
+  y: number | null;
+}
+
+// ============= PAGE =============
+
+function CutlineBoard() {
+  const toast = useToast();
+  const isPhone = useMediaQuery('(max-width: 639px)');
+  const isNarrow = useMediaQuery('(max-width: 1023px)');
+  const rowHeight = isPhone ? 72 : 64;
+  const pitch = rowHeight + 8;
+  const CUT_HEIGHT = 52;
+
+  const [published, setPublished] = useState(PUBLISHED);
+  const [order, setOrder] = useState(SEED_ORDER);
+  const [domOrder, setDomOrder] = useState(SEED_ORDER);
+  const [changes, setChanges] = useState<Change[]>(SEED_CHANGES);
+  const [capacity, setCapacity] = useState(36);
+  const [held, setHeld] = useState<Held | null>(null);
+  const [settling, setSettling] = useState<string | null>(null);
+  const [message, setMessage] = useState('');
+
+  const mainRef = useRef<HTMLDivElement>(null);
+  const paneRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLOListElement>(null);
+  const nextChange = useRef(3);
+
+  // The order being shown: while a row is held, neighbors already make room.
+  const shown = useMemo(() => (held ? move(order, held.id, held.to) : order), [order, held]);
+  const now = useMemo(() => plan(shown, capacity), [shown, capacity]);
+  const before = useMemo(() => plan(published, capacity), [published, capacity]);
+  const gain = now.revenue - before.revenue;
+  const moved = order.filter((id, i) => published[i] !== id).length;
+
+  const slotTop = useCallback((index: number, cut: number) => index * pitch + (index >= cut ? CUT_HEIGHT : 0), [pitch]);
+
+  // DOM order follows the ranking once the slide is over, so Tab and screen
+  // readers walk the list top to bottom without breaking the animation.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSettling(null);
+      setDomOrder(order);
+    }, 360);
+    return () => window.clearTimeout(timer);
+  }, [order]);
+  const refocus = useRef<string | null>(null);
+  if (typeof document !== 'undefined') {
+    const active = document.activeElement?.getAttribute('data-grip');
+    if (active) refocus.current = active;
+  }
+  useLayoutEffect(() => {
+    if (refocus.current && !document.activeElement?.closest('button, input')) {
+      listRef.current?.querySelector<HTMLElement>(`[data-grip="${refocus.current}"]`)?.focus();
+    }
+  }, [domOrder]);
+
+  const commit = useCallback(
+    (next: string[], text: string) => {
+      if (next.join() === order.join()) return;
+      setChanges(list => [{id: nextChange.current++, text, before: order}, ...list]);
+      setOrder(next);
+    },
+    [order],
+  );
+  const place = useCallback(
+    (id: string, to: number) => {
+      const from = order.indexOf(id);
+      if (from === to) return;
+      setSettling(id);
+      commit(move(order, id, to), `${BY_ID.get(id)!.name}, ${from + 1} to ${to + 1}`);
+      setMessage(`${BY_ID.get(id)!.name} is now ranked ${to + 1} of ${order.length}.`);
+    },
+    [commit, order],
+  );
+  const undo = () => {
+    if (changes.length === 0) return;
+    setOrder(changes[0].before);
+    setMessage(`Undid: ${changes[0].text}.`);
+    setChanges(changes.slice(1));
+  };
+  const publish = () => {
+    setPublished(order);
+    setChanges([]);
+    toast({body: `Published. ${now.cut} projects ship this quarter.`});
+  };
+
+  // ---- pointer drag ----
+  const pointer = useRef({y: 0, grab: 0});
+  const heldRef = useRef(held);
+  heldRef.current = held;
+  const capacityRef = useRef(capacity);
+  capacityRef.current = capacity;
+
+  const lift = (id: string, clientY: number, startY: number) => {
+    const list = listRef.current;
+    if (!list) return;
+    const cut = plan(order, capacity).cut;
+    const index = order.indexOf(id);
+    pointer.current = {y: clientY, grab: startY - list.getBoundingClientRect().top - slotTop(index, cut)};
+    setHeld({id, to: index, y: slotTop(index, cut)});
+    let frame = 0;
+    const scroller = isNarrow ? mainRef.current : paneRef.current;
+    const track = () => {
+      const h = heldRef.current;
+      if (scroller && h) {
+        const box = scroller.getBoundingClientRect();
+        const top = box.top + (isNarrow ? 72 : 0);
+        const edge = 56;
+        if (pointer.current.y < top + edge) scroller.scrollTop -= (top + edge - pointer.current.y) * 0.22;
+        else if (pointer.current.y > box.bottom - edge) scroller.scrollTop += (pointer.current.y - box.bottom + edge) * 0.22;
+      }
+      const max = slotTop(order.length - 1, 0);
+      const raw = pointer.current.y - list.getBoundingClientRect().top - pointer.current.grab;
+      const y = raw < 0 ? raw * 0.3 : raw > max ? max + (raw - max) * 0.3 : raw;
+      setHeld(prev => {
+        if (!prev) return prev;
+        const liveCut = plan(move(order, prev.id, prev.to), capacityRef.current).cut;
+        let to = 0;
+        for (let i = 1; i < order.length; i++) {
+          if (Math.abs(slotTop(i, liveCut) - y) < Math.abs(slotTop(to, liveCut) - y)) to = i;
+        }
+        return prev.y === y && prev.to === to ? prev : {...prev, y, to};
+      });
+      frame = requestAnimationFrame(track);
+    };
+    frame = requestAnimationFrame(track);
+    const onMove = (e: PointerEvent) => {
+      pointer.current.y = e.clientY;
+    };
+    const finish = (isDrop: boolean) => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKey);
+      const h = heldRef.current;
+      setSettling(id);
+      setHeld(null);
+      if (isDrop && h) place(id, h.to);
+      else window.setTimeout(() => setSettling(null), 360);
+    };
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') finish(false);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKey);
+  };
+
+  const onRowDown = (e: ReactPointerEvent<HTMLElement>, id: string) => {
+    const target = e.target as HTMLElement;
+    const isGrip = target.closest('[data-grip]') !== null;
+    if (e.button !== 0 || held || (!isGrip && target.closest('button'))) return;
+    // On touch the row scrolls the page; only the grip lifts.
+    if (e.pointerType !== 'mouse' && !isGrip) return;
+    const startY = e.clientY;
+    const watch = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientY - startY) < 4) return;
+      stop();
+      lift(id, ev.clientY, startY);
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', watch);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+    window.addEventListener('pointermove', watch);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+  };
+
+  // ---- keyboard ----
+  const onGripKey = (e: ReactKeyboardEvent<HTMLButtonElement>, id: string) => {
+    const name = BY_ID.get(id)!.name;
+    const last = order.length - 1;
+    const isHolding = held?.id === id && held.y === null;
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (isHolding) {
+        setHeld(null);
+        place(id, held.to);
+        if (held.to === order.indexOf(id)) setMessage(`${name} dropped where it was.`);
+      } else {
+        setHeld({id, to: order.indexOf(id), y: null});
+        setMessage(`Holding ${name}, ranked ${order.indexOf(id) + 1}. Use the arrow keys to move it, Space to drop.`);
+      }
+      return;
+    }
+    const step = {ArrowUp: -1, ArrowDown: 1, Home: -last, End: last}[e.key];
+    if (step !== undefined && (isHolding || e.altKey)) {
+      e.preventDefault();
+      const to = clamp((isHolding ? held.to : order.indexOf(id)) + step, 0, last);
+      if (isHolding) {
+        setHeld({...held, to});
+        setMessage(`Ranked ${to + 1} of ${order.length}.`);
+      } else {
+        place(id, to);
+      }
+    }
+    if (e.key === 'Escape' && isHolding) {
+      setHeld(null);
+      setMessage(`${name} put back.`);
+    }
+  };
+
+  const sortBy = (text: string, score: (project: Project) => number) =>
+    commit([...order].sort((a, b) => score(BY_ID.get(b)!) - score(BY_ID.get(a)!)), text);
+
+  const spill = now.cut < shown.length ? BY_ID.get(shown[now.cut])! : null;
+  const spare = capacity - now.used;
+  const UNIT = 6.5;
+  let stacked = 0;
+  const blocks = shown.map((id, i) => {
+    const project = BY_ID.get(id)!;
+    const top = stacked;
+    stacked += project.weeks;
+    return {project, top, isIn: i < now.cut};
+  });
+  const outcome = (
     <>
-      <StackItem size="fill">
-        <MeterBar
-          label="Top-3 effort load"
-          valueText={`${topEffort}/${capacity} pts`}
-          value={topEffort}
-          max={capacity}
-          fill={isOver ? OVER_FILL : EFFORT_FILL}
-          isOver={isOver}
-          hint={
-            isOver
-              ? `Over capacity by ${topEffort - capacity} pts — demote something.`
-              : `${capacity - topEffort} pts of slack left in the sprint.`
-          }
-        />
-      </StackItem>
-      <StackItem size="fill">
-        <MeterBar
-          label="Top-3 impact captured"
-          valueText={`${topImpact}/${TOTAL_IMPACT} · ${impactShare}%`}
-          value={topImpact}
-          max={TOTAL_IMPACT}
-          fill={IMPACT_FILL}
-          hint={
-            isCondensed
-              ? undefined
-              : `Share of all backlog impact the next sprint ships.`
-          }
-        />
-      </StackItem>
+      {gain === 0 ? 'Same as the published order' : <><span {...stylex.props(gain > 0 ? s.up : s.down)}>{gain > 0 ? `${money(gain)} more` : `${money(-gain)} less`}</span> than the published order</>}
     </>
   );
 
   return (
-    <VStack gap={3}>
-      {isCondensed ? (
-        <HStack gap={4} vAlign="start" wrap="wrap">
-          {meters}
-        </HStack>
-      ) : (
-        <VStack gap={3}>{meters}</VStack>
-      )}
-      <Selector
-        label="Sprint capacity"
-        size="sm"
-        options={CAPACITY_OPTIONS}
-        value={String(capacity)}
-        onChange={onCapacityChange}
-      />
-    </VStack>
-  );
-}
+    <div style={palette} {...stylex.props(s.page)}>
+      <header {...stylex.props(s.header)}>
+        <CutlineMark />
+        <div {...stylex.props(s.grow)}>
+          <h1 {...stylex.props(s.title, s.truncate)}>Q3 roadmap</h1>
+          <div {...stylex.props(s.secondary, s.truncate)}>{moved === 0 ? 'Published' : `${changes.length} ${changes.length === 1 ? 'change' : 'changes'} not published`}</div>
+        </div>
+        <div {...stylex.props(s.headerActions)}>
+          <IconButton label="Undo last change" tooltip="Undo" variant="ghost" size="lg" isDisabled={changes.length === 0} icon={<Icon icon={Undo2Icon} size="sm" />} onClick={undo} />
+          <Button label={isPhone ? 'Publish' : 'Publish order'} variant="primary" size="lg" isDisabled={moved === 0} onClick={publish} />
+        </div>
+      </header>
 
-/** Per-owner effort inside the top 5 ranks — another live derivation. */
-function OwnerLoad({order}: {order: string[]}) {
-  const topFive = order.slice(0, 5).map(id => FEATURE_BY_ID.get(id)!);
-  const byOwner = new Map<string, number>();
-  for (const card of topFive) {
-    byOwner.set(card.owner, (byOwner.get(card.owner) ?? 0) + card.effort);
-  }
-  const rows = [...byOwner.entries()].sort(
-    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
-  );
-  const maxLoad = rows.length > 0 ? rows[0][1] : 1;
-  return (
-    <VStack gap={2}>
-      <Text type="label">Owner load · top 5 ranks</Text>
-      {rows.map(([owner, load]) => (
-        <HStack key={owner} gap={2} vAlign="center">
-          <Avatar name={owner} size="sm" />
-          <StackItem size="fill">
-            <div style={styles.ownerTrack} aria-hidden>
-              <div
-                style={{
-                  width: `${((load / maxLoad) * 100).toFixed(1)}%`,
-                  height: '100%',
-                  borderRadius: 'inherit',
-                  backgroundColor: OWNER_FILL,
-                }}
-              />
-            </div>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {load} pts
-          </Text>
-        </HStack>
-      ))}
-    </VStack>
-  );
-}
-
-// ============= HISTORY STRIP =============
-
-interface HistoryStripProps {
-  history: HistoryEntry[];
-  onUndoTo: (index: number) => void;
-  isHorizontal: boolean;
-}
-
-/**
- * Undoable chips, newest last. Clicking a chip rewinds through it (LIFO),
- * so clicking an older chip undoes every move made after it too.
- */
-function HistoryStrip({history, onUndoTo, isHorizontal}: HistoryStripProps) {
-  if (history.length === 0) {
-    return (
-      <Text type="supporting" color="secondary">
-        No moves yet — drag a card, or press Space on its handle.
-      </Text>
-    );
-  }
-  const chips = history.map((entry, index) => {
-    const isLatest = index === history.length - 1;
-    const undoCount = history.length - index;
-    return (
-      <Button
-        key={entry.seq}
-        label={entryLabel(entry)}
-        size="sm"
-        variant="ghost"
-        icon={
-          isLatest ? <Icon icon={Undo2Icon} size="sm" color="inherit" /> : undefined
-        }
-        tooltip={
-          undoCount === 1
-            ? 'Undo this move'
-            : `Undo this and the ${undoCount - 1} newer ${
-                undoCount - 1 === 1 ? 'move' : 'moves'
-              }`
-        }
-        onClick={() => onUndoTo(index)}
-      />
-    );
-  });
-  return isHorizontal ? (
-    <div style={styles.historyStripRow}>{chips}</div>
-  ) : (
-    <VStack gap={1} hAlign="start">
-      {chips}
-    </VStack>
-  );
-}
-
-// ============= RANK ROW =============
-
-interface RankRowProps {
-  card: FeatureCard;
-  rank: number; // 1-based, renumbers live from the committed order
-  isTop: boolean;
-  isDraggedCard: boolean;
-  isGrabbed: boolean;
-  isArmed: boolean;
-  isCompact: boolean;
-  transform: string | undefined;
-  transition: string | undefined;
-  registerNode: (id: string, node: HTMLDivElement | null) => void;
-  onHandlePointerDown: (event: ReactPointerEvent<HTMLButtonElement>, id: string) => void;
-  onHandlePointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onHandlePointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onHandlePointerCancel: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onHandleClick: (id: string) => void;
-  onHandleKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>, id: string) => void;
-  onHandleBlur: (id: string) => void;
-}
-
-function RankRow({
-  card,
-  rank,
-  isTop,
-  isDraggedCard,
-  isGrabbed,
-  isArmed,
-  isCompact,
-  transform,
-  transition,
-  registerNode,
-  onHandlePointerDown,
-  onHandlePointerMove,
-  onHandlePointerUp,
-  onHandlePointerCancel,
-  onHandleClick,
-  onHandleKeyDown,
-  onHandleBlur,
-}: RankRowProps) {
-  const handleSize = isCompact ? 44 : 36;
-  const isLifted = isDraggedCard || isGrabbed;
-  return (
-    <div
-      ref={node => registerNode(card.id, node)}
-      style={{
-        ...styles.row,
-        ...(isTop ? styles.rowBand : undefined),
-        ...(isArmed ? styles.rowArmed : undefined),
-        ...(isDraggedCard ? styles.rowLifted : undefined),
-        ...(isGrabbed ? styles.rowGrabbed : undefined),
-        ...(transform != null ? {transform} : undefined),
-        ...(transition != null ? {transition} : undefined),
-      }}>
-      <div
-        style={{...styles.rankChip, ...(isTop ? styles.rankChipTop : undefined)}}
-        aria-hidden>
-        {rank}
-      </div>
-      <Tooltip content="Drag to reorder · Space to grab, arrows to move">
-        <button
-          type="button"
-          className="drag-rank-handle"
-          style={{
-            ...styles.handle,
-            width: handleSize,
-            height: handleSize,
-            ...(isDraggedCard ? styles.handleGrabbing : undefined),
-          }}
-          aria-label={
-            isGrabbed
-              ? `${card.name}, lifted, position ${rank} of ${FEATURES.length}. ` +
-                'Arrow keys move, Space drops, Escape cancels.'
-              : `Reorder ${card.name}, position ${rank} of ${FEATURES.length}`
-          }
-          aria-pressed={isGrabbed}
-          aria-describedby="drag-rank-grab-help"
-          onPointerDown={event => onHandlePointerDown(event, card.id)}
-          onPointerMove={onHandlePointerMove}
-          onPointerUp={onHandlePointerUp}
-          onPointerCancel={onHandlePointerCancel}
-          onClick={() => onHandleClick(card.id)}
-          onKeyDown={event => onHandleKeyDown(event, card.id)}
-          onBlur={() => onHandleBlur(card.id)}>
-          <Icon icon={GripVerticalIcon} size="sm" color="inherit" />
-        </button>
-      </Tooltip>
-      <div style={styles.rowMain}>
-        <VStack gap={0.5}>
-          <Text type="body" maxLines={1}>
-            {card.name}
-          </Text>
-          <HStack gap={1} vAlign="center">
-            <Avatar name={card.owner} size="sm" />
-            <Text type="supporting" color="secondary" maxLines={1} hasTabularNumbers>
-              {card.owner}
-              {isCompact
-                ? ` · E${card.effort} · I${card.impact}`
-                : ` · ${card.summary}`}
-            </Text>
-          </HStack>
-        </VStack>
-      </div>
-      {!isCompact && (
-        <div style={styles.miniMeters} aria-hidden={isLifted}>
-          <div style={styles.miniMeterRow}>
-            <span style={styles.miniMeterLabel}>I</span>
-            <div style={styles.miniTrack}>
-              <div
-                style={{
-                  width: `${((card.impact / IMPACT_MAX) * 100).toFixed(1)}%`,
-                  height: '100%',
-                  borderRadius: 'inherit',
-                  backgroundColor: IMPACT_FILL,
-                }}
-              />
-            </div>
-            <span style={styles.miniValue}>{card.impact}</span>
+      <main ref={mainRef} {...stylex.props(s.main)}>
+        <div {...stylex.props(s.strip)}>
+          <div {...stylex.props(s.stripTop)}>
+            <span {...stylex.props(s.figureSmall)}>{money(now.revenue)}</span>
+            <span {...stylex.props(s.secondary)}>{now.used} of {capacity} weeks</span>
           </div>
-          <div style={styles.miniMeterRow}>
-            <span style={styles.miniMeterLabel}>E</span>
-            <div style={styles.miniTrack}>
-              <div
-                style={{
-                  width: `${((card.effort / EFFORT_MAX) * 100).toFixed(1)}%`,
-                  height: '100%',
-                  borderRadius: 'inherit',
-                  backgroundColor: EFFORT_FILL,
-                }}
-              />
-            </div>
-            <span style={styles.miniValue}>{card.effort}</span>
+          <div aria-hidden="true" {...stylex.props(s.stripBar)}>
+            {blocks.filter(block => block.isIn).map(({project}) => (
+              <div key={project.id} style={{width: `${(project.weeks / capacity) * 100}%`, backgroundColor: TEAMS[project.team].color}} {...stylex.props(s.stripSeg)} />
+            ))}
           </div>
         </div>
-      )}
+
+        <div ref={paneRef} {...stylex.props(s.listPane)}>
+          <div {...stylex.props(s.listInner)}>
+            <div {...stylex.props(s.listHead)}>
+              <span {...stylex.props(s.hint)}>
+                Drag a row, or press <Kbd keys="space" /> on a grip
+              </span>
+              <span {...stylex.props(s.hintPhone)}>Drag the grips to rank</span>
+              <DropdownMenu
+                button={{label: 'Arrange', variant: 'secondary'}}
+                alignment="end"
+                menuWidth={248}
+                items={[
+                  {label: 'Most revenue per week first', onClick: () => sortBy('Arranged by revenue per week', p => p.revenue / p.weeks)},
+                  {label: 'Most revenue first', onClick: () => sortBy('Arranged by revenue', p => p.revenue)},
+                  {label: 'Smallest first', onClick: () => sortBy('Arranged by size', p => -p.weeks)},
+                  {type: 'divider'},
+                  {label: 'Back to the published order', isDisabled: moved === 0, onClick: () => commit(published, 'Went back to published')},
+                ]}
+              />
+            </div>
+
+            <ol ref={listRef} aria-label="Ranked projects" style={{height: shown.length * pitch + CUT_HEIGHT}} {...stylex.props(s.list)}>
+              {domOrder.map(id => {
+                const project = BY_ID.get(id)!;
+                const index = shown.indexOf(id);
+                const isIn = index < now.cut;
+                const isHeld = held?.id === id;
+                const isPointer = isHeld && held.y !== null;
+                const y = isPointer ? held.y! : slotTop(index, now.cut);
+                const delta = published.indexOf(id) - index;
+                const needs = project.needs ? BY_ID.get(project.needs)! : null;
+                const needsAt = needs ? shown.indexOf(needs.id) : -1;
+                const isBlocked = needsAt > index;
+                return (
+                  <li
+                    key={id}
+                    aria-posinset={index + 1}
+                    aria-setsize={shown.length}
+                    style={{transform: `translate3d(0, ${y}px, 0)`, zIndex: isHeld ? 3 : settling === id ? 2 : 1}}
+                    {...stylex.props(s.slot, isPointer && s.slotHeld)}>
+                    <div onPointerDown={e => onRowDown(e, id)} {...stylex.props(s.row, !isIn && s.rowBelow, isHeld && s.rowHeld, isHeld && !isPointer && s.rowKey)}>
+                      <button
+                        type="button"
+                        data-grip={id}
+                        aria-label={`Move ${project.name}, ranked ${index + 1}`}
+                        aria-pressed={isHeld}
+                        onKeyDown={e => onGripKey(e, id)}
+                        onBlur={() => {
+                          if (held?.id === id && held.y === null) setHeld(null);
+                        }}
+                        {...stylex.props(s.grip)}>
+                        <GripGlyph />
+                      </button>
+                      <span {...stylex.props(s.rank, !isIn && s.dim)}>{index + 1}</span>
+                      <Delta by={delta} isWide />
+                      <div {...stylex.props(s.text)}>
+                        <div {...stylex.props(s.nameLine)}>
+                          <span {...stylex.props(s.name, s.truncate, !isIn && s.dim)}>{project.name}</span>
+                          <Delta by={delta} isWide={false} />
+                        </div>
+                        {isBlocked ? (
+                          <div {...stylex.props(s.warn)}>
+                            <Icon icon={TriangleAlertIcon} size="xsm" color="inherit" />
+                            <span {...stylex.props(s.truncate)}>
+                              <span {...stylex.props(s.deskInline)}>Needs {needs!.name} first, ranked {needsAt + 1}</span>
+                              <span {...stylex.props(s.phoneInline)}>Needs number {needsAt + 1} first</span>
+                            </span>
+                            <button type="button" aria-label={`Move ${project.name} below ${needs!.name}`} onClick={() => place(id, needsAt)} {...stylex.props(s.fix)}>
+                              Fix
+                            </button>
+                          </div>
+                        ) : (
+                          <div {...stylex.props(s.secondary, s.truncate)}>
+                            <span {...stylex.props(s.deskInline)}>{TEAMS[project.team].name}, {project.owner}</span>
+                            <span {...stylex.props(s.phoneInline)}>{money(project.revenue)}, {project.weeks} weeks</span>
+                          </div>
+                        )}
+                      </div>
+                      <div {...stylex.props(s.revenue, !isIn && s.dim)}>
+                        <span {...stylex.props(s.end)}>{money(project.revenue)}</span>
+                        <div {...stylex.props(s.meter)}>
+                          <div style={{width: `${(project.revenue / MAX_REVENUE) * 100}%`, backgroundColor: isIn ? TEAMS[project.team].color : 'var(--color-border-emphasized)'}} {...stylex.props(s.meterFill)} />
+                        </div>
+                      </div>
+                      <span {...stylex.props(s.weeks, !isIn && s.dim)}>{project.weeks} weeks</span>
+                      <DropdownMenu
+                        button={{label: `More for ${project.name}`, variant: 'ghost', isIconOnly: true, icon: <Icon icon={EllipsisIcon} size="sm" />}}
+                        hasChevron={false}
+                        alignment="end"
+                        items={[
+                          {label: 'Move to the top', icon: ArrowUpToLineIcon, isDisabled: index === 0, onClick: () => place(id, 0)},
+                          {label: isIn ? 'Move below the line' : 'Move above the line', icon: ScissorsLineDashedIcon, onClick: () => place(id, isIn ? Math.min(now.cut, order.length - 1) : Math.max(0, now.cut - 1))},
+                          {label: 'Move to the bottom', icon: ArrowDownToLineIcon, isDisabled: index === order.length - 1, onClick: () => place(id, order.length - 1)},
+                        ]}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+              <li aria-hidden="true" style={{transform: `translate3d(0, ${now.cut * pitch}px, 0)`}} {...stylex.props(s.slot)}>
+                <div {...stylex.props(s.cut)}>
+                  <Icon icon={ScissorsLineDashedIcon} size="sm" color="inherit" />
+                  <span>{now.cut === shown.length ? 'Everything fits' : `Q3 ends here`}</span>
+                  <span {...stylex.props(s.cutRule)} />
+                  <span>{spare === 0 ? 'No weeks left' : `${spare} ${spare === 1 ? 'week' : 'weeks'} left`}</span>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+
+        <aside aria-label="What this order ships" {...stylex.props(s.panel)}>
+          <h2 {...stylex.props(s.figureHead)}>New revenue this order ships</h2>
+          <p {...stylex.props(s.figure)}>{money(now.revenue)}</p>
+          <div {...stylex.props(s.secondary)}>{outcome}</div>
+
+          <div {...stylex.props(s.sectionHead)}>
+            <h2 {...stylex.props(s.figureHead)}>Q3 capacity</h2>
+            <div {...stylex.props(s.stepper)}>
+              <IconButton label="One week less" variant="ghost" isDisabled={capacity <= 12} icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => setCapacity(c => c - 1)} />
+              <span aria-live="polite" {...stylex.props(s.stepperValue)}>{capacity} weeks</span>
+              <IconButton label="One week more" variant="ghost" isDisabled={capacity >= 48} icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => setCapacity(c => c + 1)} />
+            </div>
+          </div>
+          <div role="img" aria-label={`${now.used} of ${capacity} weeks used by ${now.cut} projects`} style={{height: capacity * UNIT + 4}} {...stylex.props(s.bin)}>
+            {[...blocks].sort((a, b) => a.project.id.localeCompare(b.project.id)).map(({project, top, isIn}) => (
+              <div
+                key={project.id}
+                style={{height: project.weeks * UNIT - 2, transform: `translateY(${Math.min(top, capacity) * UNIT + 3}px)`, backgroundColor: TEAMS[project.team].color}}
+                {...stylex.props(s.block, !isIn && s.blockGone)}>
+                <span {...stylex.props(s.truncate)}>{project.name}</span>
+                <span>{project.weeks}</span>
+              </div>
+            ))}
+          </div>
+          {spill && (
+            <div {...stylex.props(s.spill)}>
+              {spill.name} is next. It needs {spill.weeks} weeks and {spare === 0 ? 'none are' : spare === 1 ? '1 is' : `${spare} are`} left.
+            </div>
+          )}
+
+          <div {...stylex.props(s.sectionHead)}>
+            <h2 {...stylex.props(s.figureHead)}>Weeks by team</h2>
+          </div>
+          {TEAM_IDS.map(team => {
+            const all = PROJECTS.filter(p => p.team === team).reduce((sum, p) => sum + p.weeks, 0);
+            const inside = blocks.filter(block => block.isIn && block.project.team === team).reduce((sum, block) => sum + block.project.weeks, 0);
+            return (
+              <div key={team} {...stylex.props(s.teamRow)}>
+                <span>{TEAMS[team].name}</span>
+                <div {...stylex.props(s.meter)}>
+                  <div style={{width: `${(inside / all) * 100}%`, backgroundColor: TEAMS[team].color}} {...stylex.props(s.meterFill)} />
+                </div>
+                <span {...stylex.props(s.end)}>{inside} of {all}</span>
+              </div>
+            );
+          })}
+
+          <div {...stylex.props(s.sectionHead)}>
+            <h2 {...stylex.props(s.figureHead)}>Changes</h2>
+          </div>
+          {changes.length === 0 ? (
+            <div {...stylex.props(s.secondary)}>None since you published.</div>
+          ) : (
+            <ul {...stylex.props(s.changes)}>
+              {changes.map((change, i) => (
+                <li key={change.id} {...stylex.props(s.change)}>
+                  <span {...stylex.props(s.truncate)}>{change.text}</span>
+                  {i === 0 && <Button label="Undo" variant="ghost" size="sm" onClick={undo} />}
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+      </main>
+      <div aria-live="assertive" {...stylex.props(s.srOnly)}>{message}</div>
     </div>
   );
 }
 
-/** The dashed rank-3/rank-4 cut line: everything above ships next sprint. */
-function CutLine() {
+export default function DragRankList() {
   return (
-    <div style={styles.cutLine} aria-hidden>
-      <div style={styles.cutRule} />
-      <Badge
-        label="Top 3 · ships next sprint"
-        variant="info"
-        icon={<Icon icon={FlagIcon} size="xsm" color="inherit" />}
-      />
-      <div style={styles.cutRule} />
-    </div>
-  );
-}
-
-// ============= DRAG STATE =============
-
-interface DragState {
-  id: string;
-  origin: number; // index at drag start
-  projected: number; // previewed drop slot
-  dy: number; // pointer delta from lift point
-  tops: number[]; // slot tops measured at drag start (cut line included)
-  height: number; // lifted card height
-}
-
-interface DragMeta {
-  pointerId: number;
-  startY: number;
-  moved: boolean;
-}
-
-interface PendingPress {
-  id: string;
-  pointerId: number;
-  startY: number;
-  timer: number;
-}
-
-interface GrabState {
-  id: string;
-  startIndex: number;
-}
-
-interface FlipSnapshot {
-  primaryId: string | null;
-  tops: Map<string, number>;
-}
-
-// Sibling slide-out preview while a card is in flight.
-const PREVIEW_TRANSITION = 'transform 200ms cubic-bezier(0.2, 0, 0, 1)';
-// Release settle: soft overshoot so the drop reads as one motion.
-const SETTLE_TRANSITION = 'transform 340ms cubic-bezier(0.24, 1.42, 0.4, 1)';
-// Non-primary FLIP participants (undo neighbors, batch sorts).
-const SHIFT_TRANSITION = 'transform 220ms cubic-bezier(0.2, 0, 0, 1)';
-const LONG_PRESS_MS = 260;
-const TOUCH_SLOP_PX = 8;
-
-// ============= PAGE =============
-
-export default function DragRankListTemplate() {
-  const [order, setOrder] = useState<string[]>(INITIAL_ORDER);
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [capacity, setCapacity] = useState(24);
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const [grabbed, setGrabbed] = useState<GrabState | null>(null);
-  const [armedId, setArmedId] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState('');
-  // Bumped alongside every captureFlip so the layout effect runs post-commit.
-  const [flipSeq, setFlipSeq] = useState(0);
-
-  const itemNodes = useRef(new Map<string, HTMLDivElement>());
-  const dragMetaRef = useRef<DragMeta | null>(null);
-  const pendingPressRef = useRef<PendingPress | null>(null);
-  const flipRef = useRef<FlipSnapshot | null>(null);
-  const suppressClickRef = useRef(false);
-  const historySeqRef = useRef(1);
-
-  const prefersReducedMotion = usePrefersReducedMotion();
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const isSinglePane = useMediaQuery('(max-width: 960px)');
-
-  const registerNode = useCallback((id: string, node: HTMLDivElement | null) => {
-    if (node == null) {
-      itemNodes.current.delete(id);
-    } else {
-      itemNodes.current.set(id, node);
-    }
-  }, []);
-
-  const announce = useCallback((message: string) => {
-    setAnnouncement(message);
-  }, []);
-
-  // ---- FLIP core: snapshot rects before a commit, invert after ----
-
-  /** Snapshot every row's visual top (transforms included) pre-commit. */
-  const captureFlip = useCallback(
-    (primaryId: string | null) => {
-      const tops = new Map<string, number>();
-      for (const [id, node] of itemNodes.current) {
-        tops.set(id, node.getBoundingClientRect().top);
-      }
-      flipRef.current = {primaryId, tops};
-      setFlipSeq(seq => seq + 1);
-    },
-    [],
-  );
-
-  useLayoutEffect(() => {
-    const flip = flipRef.current;
-    flipRef.current = null;
-    if (flip == null) {
-      return;
-    }
-    const animations: Array<{node: HTMLDivElement; isPrimary: boolean}> = [];
-    for (const [id, prevTop] of flip.tops) {
-      const node = itemNodes.current.get(id);
-      if (node == null) {
-        continue;
-      }
-      const isPrimary = id === flip.primaryId;
-      if (prefersReducedMotion) {
-        if (isPrimary) {
-          // Reduced motion: instant reflow + brief token-tinted highlight.
-          node.style.animation = 'none';
-          void node.offsetHeight;
-          node.style.animation = 'drag-rank-flash 700ms ease-out';
-        }
-        continue;
-      }
-      const delta = prevTop - node.getBoundingClientRect().top;
-      if (Math.abs(delta) < 1 && !isPrimary) {
-        continue;
-      }
-      // Invert: start from the pre-commit position (and lifted scale for
-      // the primary card) with no transition…
-      node.style.transition = 'none';
-      node.style.transform = `translateY(${delta}px)${isPrimary ? ' scale(1.02)' : ''}`;
-      animations.push({node, isPrimary});
-    }
-    if (animations.length === 0) {
-      return;
-    }
-    // …flush, then play everything to its natural slot.
-    void animations[0].node.offsetHeight;
-    for (const {node, isPrimary} of animations) {
-      node.style.transition = isPrimary ? SETTLE_TRANSITION : SHIFT_TRANSITION;
-      node.style.transform = '';
-      node.addEventListener(
-        'transitionend',
-        () => {
-          node.style.transition = '';
-        },
-        {once: true},
-      );
-    }
-  }, [flipSeq, prefersReducedMotion]);
-
-  // ---- shared commit path (pointer, keyboard, and undo all land here) ----
-
-  const pushMoveHistory = useCallback((cardId: string, from: number, to: number) => {
-    setHistory(prev => [
-      ...prev,
-      {kind: 'move', seq: historySeqRef.current++, cardId, from, to},
-    ]);
-  }, []);
-
-  // ---- keyboard grab mode (identical FLIP displacement path) ----
-
-  const endGrab = useCallback(
-    (id: string, commit: boolean) => {
-      if (grabbed == null || grabbed.id !== id) {
-        return;
-      }
-      const name = FEATURE_BY_ID.get(id)?.name ?? id;
-      const currentIndex = order.indexOf(id);
-      if (!commit) {
-        if (currentIndex !== grabbed.startIndex) {
-          captureFlip(id);
-          setOrder(current =>
-            arrayMove(current, current.indexOf(id), grabbed.startIndex),
-          );
-        }
-        announce(
-          `Cancelled. ${name} returned to position ${grabbed.startIndex + 1}.`,
-        );
-        setGrabbed(null);
-        return;
-      }
-      if (currentIndex !== grabbed.startIndex) {
-        // One chip for the whole keyboard trip: lift index → drop index.
-        pushMoveHistory(id, grabbed.startIndex, currentIndex);
-      }
-      announce(
-        `Dropped ${name} at position ${currentIndex + 1} of ${FEATURES.length}.`,
-      );
-      setGrabbed(null);
-    },
-    [announce, captureFlip, grabbed, order, pushMoveHistory],
-  );
-
-  const toggleGrab = useCallback(
-    (id: string) => {
-      if (grabbed?.id === id) {
-        endGrab(id, true);
-        return;
-      }
-      if (grabbed != null) {
-        endGrab(grabbed.id, true);
-      }
-      const index = order.indexOf(id);
-      const name = FEATURE_BY_ID.get(id)?.name ?? id;
-      setGrabbed({id, startIndex: index});
-      announce(
-        `Lifted ${name}, position ${index + 1} of ${FEATURES.length}. ` +
-          'Use arrow keys to move, Space to drop, Escape to cancel.',
-      );
-    },
-    [announce, endGrab, grabbed, order],
-  );
-
-  const moveGrabbed = useCallback(
-    (id: string, targetIndex: number) => {
-      const from = order.indexOf(id);
-      const to = Math.max(0, Math.min(FEATURES.length - 1, targetIndex));
-      if (from === to) {
-        return;
-      }
-      const name = FEATURE_BY_ID.get(id)?.name ?? id;
-      captureFlip(id);
-      setOrder(prev => arrayMove(prev, from, to));
-      announce(`${name}, position ${to + 1} of ${FEATURES.length}.`);
-    },
-    [announce, captureFlip, order],
-  );
-
-  // ---- pointer drag (raw pointer events, capture, zero drag library) ----
-
-  const clearPendingPress = useCallback(() => {
-    const pending = pendingPressRef.current;
-    if (pending != null) {
-      window.clearTimeout(pending.timer);
-      pendingPressRef.current = null;
-      setArmedId(null);
-    }
-  }, []);
-
-  /** Measure slots and lift the card; shared by mouse-down and long-press. */
-  const liftCard = useCallback(
-    (id: string, pointerId: number, startY: number) => {
-      if (grabbed != null) {
-        endGrab(grabbed.id, true);
-      }
-      const origin = order.indexOf(id);
-      const node = itemNodes.current.get(id);
-      if (origin < 0 || node == null) {
-        return;
-      }
-      // Real rects at drag start double as slot tops for the whole drag:
-      // rows are uniform height, and measuring includes the cut line.
-      const tops = order.map(cardId => {
-        const rowNode = itemNodes.current.get(cardId);
-        return rowNode == null ? 0 : rowNode.getBoundingClientRect().top;
-      });
-      dragMetaRef.current = {pointerId, startY, moved: false};
-      setDrag({
-        id,
-        origin,
-        projected: origin,
-        dy: 0,
-        tops,
-        height: node.getBoundingClientRect().height,
-      });
-    },
-    [endGrab, grabbed, order],
-  );
-
-  const handlePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLButtonElement>, id: string) => {
-      if (drag != null || pendingPressRef.current != null) {
-        return;
-      }
-      event.currentTarget.setPointerCapture(event.pointerId);
-      if (event.pointerType === 'touch') {
-        // Long-press arms the lift; moving past the slop cancels it.
-        const timer = window.setTimeout(() => {
-          const pending = pendingPressRef.current;
-          if (pending != null && pending.id === id) {
-            pendingPressRef.current = null;
-            setArmedId(null);
-            liftCard(id, pending.pointerId, pending.startY);
-          }
-        }, LONG_PRESS_MS);
-        pendingPressRef.current = {
-          id,
-          pointerId: event.pointerId,
-          startY: event.clientY,
-          timer,
-        };
-        setArmedId(id);
-        return;
-      }
-      liftCard(id, event.pointerId, event.clientY);
-    },
-    [drag, liftCard],
-  );
-
-  const handlePointerMove = useCallback(
-    (event: ReactPointerEvent<HTMLButtonElement>) => {
-      const pending = pendingPressRef.current;
-      if (pending != null && event.pointerId === pending.pointerId) {
-        if (Math.abs(event.clientY - pending.startY) > TOUCH_SLOP_PX) {
-          clearPendingPress();
-        }
-        return;
-      }
-      const meta = dragMetaRef.current;
-      if (meta == null || event.pointerId !== meta.pointerId) {
-        return;
-      }
-      const dy = event.clientY - meta.startY;
-      if (Math.abs(dy) > 4) {
-        meta.moved = true;
-      }
-      setDrag(prev => {
-        if (prev == null) {
-          return prev;
-        }
-        // Project the lifted card's center onto the nearest slot center.
-        const center = prev.tops[prev.origin] + dy + prev.height / 2;
-        let projected = 0;
-        let best = Number.POSITIVE_INFINITY;
-        for (let slot = 0; slot < prev.tops.length; slot++) {
-          const distance = Math.abs(center - (prev.tops[slot] + prev.height / 2));
-          if (distance < best) {
-            best = distance;
-            projected = slot;
-          }
-        }
-        return {...prev, dy, projected};
-      });
-    },
-    [clearPendingPress],
-  );
-
-  /** Release path: commit the projected slot (or spring back) via FLIP. */
-  const finishDrag = useCallback(
-    (commit: boolean) => {
-      const meta = dragMetaRef.current;
-      dragMetaRef.current = null;
-      if (drag == null) {
-        return;
-      }
-      suppressClickRef.current = meta?.moved ?? false;
-      const {id, origin, projected} = drag;
-      const name = FEATURE_BY_ID.get(id)?.name ?? id;
-      // Snapshot the lifted position (transform included) so the settle
-      // animates from under the pointer into the final slot.
-      captureFlip(id);
-      setDrag(null);
-      if (commit && projected !== origin) {
-        setOrder(prev => arrayMove(prev, origin, projected));
-        pushMoveHistory(id, origin, projected);
-        announce(
-          `Moved ${name} from position ${origin + 1} to position ${
-            projected + 1
-          } of ${FEATURES.length}.`,
-        );
-      } else if (commit) {
-        announce(`${name} stayed at position ${origin + 1}.`);
-      } else {
-        announce(`Drag cancelled. ${name} stayed at position ${origin + 1}.`);
-      }
-    },
-    [announce, captureFlip, drag, pushMoveHistory],
-  );
-
-  const handlePointerUp = useCallback(
-    (event: ReactPointerEvent<HTMLButtonElement>) => {
-      const pending = pendingPressRef.current;
-      if (pending != null && event.pointerId === pending.pointerId) {
-        // Released before the long-press armed: fall through to click,
-        // which toggles grab mode (the tap path on touch).
-        clearPendingPress();
-        return;
-      }
-      const meta = dragMetaRef.current;
-      if (meta != null && event.pointerId === meta.pointerId) {
-        finishDrag(true);
-      }
-    },
-    [clearPendingPress, finishDrag],
-  );
-
-  const handlePointerCancel = useCallback(
-    (event: ReactPointerEvent<HTMLButtonElement>) => {
-      const pending = pendingPressRef.current;
-      if (pending != null && event.pointerId === pending.pointerId) {
-        clearPendingPress();
-        return;
-      }
-      const meta = dragMetaRef.current;
-      if (meta != null && event.pointerId === meta.pointerId) {
-        finishDrag(false);
-      }
-    },
-    [clearPendingPress, finishDrag],
-  );
-
-  const handleHandleClick = useCallback(
-    (id: string) => {
-      if (suppressClickRef.current) {
-        // A real drag just ended; this click is its residue, not a grab.
-        suppressClickRef.current = false;
-        return;
-      }
-      toggleGrab(id);
-    },
-    [toggleGrab],
-  );
-
-  const handleHandleKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLButtonElement>, id: string) => {
-      if (drag != null && event.key === 'Escape') {
-        event.preventDefault();
-        finishDrag(false);
-        return;
-      }
-      if (grabbed?.id !== id) {
-        return;
-      }
-      const index = order.indexOf(id);
-      switch (event.key) {
-        case 'ArrowUp':
-          event.preventDefault();
-          moveGrabbed(id, index - 1);
-          break;
-        case 'ArrowDown':
-          event.preventDefault();
-          moveGrabbed(id, index + 1);
-          break;
-        case 'Home':
-          event.preventDefault();
-          moveGrabbed(id, 0);
-          break;
-        case 'End':
-          event.preventDefault();
-          moveGrabbed(id, FEATURES.length - 1);
-          break;
-        case 'Escape':
-          event.preventDefault();
-          endGrab(id, false);
-          break;
-        default:
-          break;
-      }
-    },
-    [drag, endGrab, finishDrag, grabbed, moveGrabbed, order],
-  );
-
-  const handleHandleBlur = useCallback(
-    (id: string) => {
-      // Focus left mid-grab: commit where it stands rather than trap state.
-      if (grabbed?.id === id) {
-        endGrab(id, true);
-      }
-    },
-    [endGrab, grabbed],
-  );
-
-  // ---- batch actions: sort, reset, undo ----
-
-  const applyBatch = useCallback(
-    (label: string, next: string[]) => {
-      if (next.join('\n') === order.join('\n')) {
-        announce(`${label}: order unchanged.`);
-        return;
-      }
-      const prevOrder = [...order];
-      captureFlip(null);
-      setOrder(next);
-      setHistory(prev => [
-        ...prev,
-        {kind: 'batch', seq: historySeqRef.current++, label, prevOrder},
-      ]);
-      announce(`${label}. Top card is now ${FEATURE_BY_ID.get(next[0])?.name}.`);
-    },
-    [announce, captureFlip, order],
-  );
-
-  const handleSortRoi = useCallback(() => {
-    applyBatch('Sorted by ROI', roiOrder(order));
-  }, [applyBatch, order]);
-
-  const handleReset = useCallback(() => {
-    applyBatch('Reset order', [...INITIAL_ORDER]);
-  }, [applyBatch]);
-
-  /** Rewind through chip `index` (and every newer chip) in reverse. */
-  const undoTo = useCallback(
-    (index: number) => {
-      const entries = history.slice(index);
-      if (entries.length === 0) {
-        return;
-      }
-      let next = [...order];
-      for (let i = entries.length - 1; i >= 0; i--) {
-        const entry = entries[i];
-        if (entry.kind === 'move') {
-          next = arrayMove(next, entry.to, entry.from);
-        } else {
-          next = [...entry.prevOrder];
-        }
-      }
-      const primary =
-        entries.length === 1 && entries[0].kind === 'move'
-          ? entries[0].cardId
-          : null;
-      captureFlip(primary);
-      setOrder(next);
-      setHistory(prev => prev.slice(0, index));
-      if (entries.length === 1) {
-        announce(`Undid ${entryLabel(entries[0])}.`);
-      } else {
-        announce(`Undid ${entries.length} moves.`);
-      }
-    },
-    [announce, captureFlip, history, order],
-  );
-
-  // ---- derived render state ----
-
-  const topEffort = order
-    .slice(0, TOP_COUNT)
-    .reduce((sum, id) => sum + (FEATURE_BY_ID.get(id)?.effort ?? 0), 0);
-
-  /**
-   * Per-row preview transform while a card is in flight. Slot targets are
-   * the rects measured at lift time, so displacement across the cut line
-   * is exact — siblings land on the previewed slot, then release commits.
-   */
-  const rowMotion = useMemo(() => {
-    const motion = new Map<string, {transform?: string; transition?: string}>();
-    if (drag == null) {
-      return motion;
-    }
-    const {id: dragId, origin, projected, dy, tops} = drag;
-    const previewTransition = prefersReducedMotion ? 'none' : PREVIEW_TRANSITION;
-    order.forEach((cardId, index) => {
-      if (cardId === dragId) {
-        motion.set(cardId, {
-          transform: `translateY(${dy}px) scale(1.02)`,
-          transition: 'none',
-        });
-        return;
-      }
-      let previewIndex = index;
-      if (origin < projected && index > origin && index <= projected) {
-        previewIndex = index - 1;
-      } else if (origin > projected && index >= projected && index < origin) {
-        previewIndex = index + 1;
-      }
-      const shift = tops[previewIndex] - tops[index];
-      motion.set(cardId, {
-        transform: shift === 0 ? undefined : `translateY(${shift}px)`,
-        transition: previewTransition,
-      });
-    });
-    return motion;
-  }, [drag, order, prefersReducedMotion]);
-
-  // ---- chrome ----
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center">
-            <Icon icon={ListOrderedIcon} size="md" color="secondary" />
-            <Heading level={1} maxLines={1}>
-              Launch priority
-            </Heading>
-            <Text type="supporting" color="secondary" hasTabularNumbers maxLines={1}>
-              · top-3 load {topEffort}/{capacity} pts
-            </Text>
-          </HStack>
-        </StackItem>
-        <Button
-          label="Sort by ROI"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={ArrowDownWideNarrowIcon} size="sm" color="inherit" />}
-          tooltip="Order by impact per effort point"
-          onClick={handleSortRoi}
-        />
-        <Button
-          label="Reset"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-          tooltip="Restore the original order"
-          onClick={handleReset}
-        />
-        <Button
-          label="Undo"
-          size="sm"
-          icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
-          isDisabled={history.length === 0}
-          tooltip={
-            history.length === 0
-              ? 'Nothing to undo'
-              : `Undo ${entryLabel(history[history.length - 1])}`
-          }
-          onClick={() => undoTo(history.length - 1)}
-        />
-      </HStack>
-    </LayoutHeader>
-  );
-
-  const rankList = (
-    <div
-      style={{
-        ...styles.list,
-        ...(drag != null ? styles.listDragging : undefined),
-      }}>
-      {order.map((cardId, index) => {
-        const card = FEATURE_BY_ID.get(cardId)!;
-        const motionEntry = rowMotion.get(cardId);
-        return (
-          <div key={cardId} style={{display: 'contents'}}>
-            {index === TOP_COUNT && <CutLine />}
-            <RankRow
-              card={card}
-              rank={index + 1}
-              isTop={index < TOP_COUNT}
-              isDraggedCard={drag?.id === cardId}
-              isGrabbed={grabbed?.id === cardId}
-              isArmed={armedId === cardId}
-              isCompact={isCompact}
-              transform={motionEntry?.transform}
-              transition={motionEntry?.transition}
-              registerNode={registerNode}
-              onHandlePointerDown={handlePointerDown}
-              onHandlePointerMove={handlePointerMove}
-              onHandlePointerUp={handlePointerUp}
-              onHandlePointerCancel={handlePointerCancel}
-              onHandleClick={handleHandleClick}
-              onHandleKeyDown={handleHandleKeyDown}
-              onHandleBlur={handleHandleBlur}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-
-  const analysisPanel = (
-    <LayoutPanel width={320} hasDivider padding={0} label="Ranking analysis">
-      <div style={styles.panelScroll}>
-        <VStack gap={4}>
-          <Heading level={2}>Launch analysis</Heading>
-          <AnalysisMeters
-            order={order}
-            capacity={capacity}
-            onCapacityChange={value => setCapacity(Number(value))}
-          />
-          <Divider />
-          <OwnerLoad order={order} />
-          <Divider />
-          <VStack gap={2}>
-            <Text type="label">Move history</Text>
-            <HistoryStrip history={history} onUndoTo={undoTo} isHorizontal={false} />
-          </VStack>
-        </VStack>
-      </div>
-    </LayoutPanel>
-  );
-
-  const condensedAnalysis = (
-    <VStack gap={2}>
-      <div style={styles.summaryStrip}>
-        <AnalysisMeters
-          order={order}
-          capacity={capacity}
-          onCapacityChange={value => setCapacity(Number(value))}
-          isCondensed
-        />
-      </div>
-      <HistoryStrip history={history} onUndoTo={undoTo} isHorizontal />
-    </VStack>
-  );
-
-  return (
-    <Layout
-      height="fill"
-      header={header}
-      end={!isSinglePane ? analysisPanel : undefined}
-      content={
-        <LayoutContent>
-          {/* Reduced-motion flash keyframe + handle hover/focus rules. */}
-          <style>{GLOBAL_CSS}</style>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          <div id="drag-rank-grab-help" style={styles.visuallyHidden}>
-            Press Space to lift the card, arrow keys to move it, Space again
-            to drop, Escape to cancel. On touch, press and hold to drag.
-          </div>
-          <VStack gap={3}>
-            {isSinglePane ? condensedAnalysis : null}
-            {rankList}
-          </VStack>
-        </LayoutContent>
-      }
-    />
+    <ToastViewport position="bottomStart">
+      <CutlineBoard />
+    </ToastViewport>
   );
 }
