@@ -3,1411 +3,1252 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one event — 'Northbeam Product Summit
- *   2026' on Thursday July 23 2026 at The Foundry, San Francisco — with fixed
- *   base response counts going 47 / maybe 12 / cannot go 5 against a
- *   180-seat capacity, 10 named attendees, a 7-session agenda with speaker
- *   names and track labels, venue facts, and 4 discussion comments with fixed
- *   ISO timestamps between 2026-06-29T18:05:00Z and 2026-07-01T15:12:00Z)
- * @output Event detail page with a live RSVP flow: a hero band painted with
- *   fixture CSS gradients (event chips, title, date/time/venue meta rows,
- *   hosted-by Avatars), a sticky RSVP Card with a Going/Maybe/Cannot-go
- *   SegmentedControl, a guest-count stepper (0–4, only counted while Going),
- *   a capacity ProgressBar, and an Add-to-calendar confirmation; an attendee
- *   section with an AvatarGroup + overflow and per-response count rows that
- *   recompute from your choice; an agenda List of sessions with time ranges,
- *   track Tokens, speaker Avatars, and working save-to-schedule bookmark
- *   toggles; a location block pairing a schematic CSS-drawn map placeholder
- *   (street grid, park, venue pin) with a venue MetadataList and
- *   directions/copy-address Buttons; and a small discussion thread with a
- *   TextArea composer that appends comments with a fixed literal timestamp
- * @position Page template; emitted by `astryx template event-detail-rsvp`
+ * Northbeam: the page for one event, built around one question.
  *
- * Frame: Layout height="fill". LayoutHeader carries Events breadcrumbs plus
- * Share and a MoreMenu; LayoutContent (padding 0) scrolls the document —
- * a full-bleed gradient hero band, then a centered 760px column for agenda,
- * location, and discussion. LayoutPanel end 340 docks the RSVP card
- * (position:sticky inside the panel scroll) above the attendee roster so the
- * response controls never scroll away while the page is browsed.
+ * Frame: top bar 56, then a 1080px document in two columns.
+ *   side 344   poster, hosts, replies by answer (sticky while reading)
+ *   main       title, when, where, "Are you coming?", agenda, link, map,
+ *              guest list, questions
  *
- * Interaction contract:
- * - The RSVP SegmentedControl is real state: picking Going/Maybe/Cannot go
- *   updates the response-count rows, the AvatarGroup (your Avatar joins the
- *   stack while Going), the capacity ProgressBar, and the status line.
- * - The guest stepper (0–4) only counts toward "going" while your response
- *   is Going; its buttons disable at the bounds and while not Going.
- * - Add to calendar flips to a confirmed state; Copy address flips to
- *   'Copied'; both are plain state flips — no clipboard or calendar APIs.
- * - Each agenda session has a bookmark toggle that adds/removes it from "My
- *   schedule" and updates the saved-count Badge in the section header.
- * - The discussion composer appends a comment as Maya Chen with the fixed
- *   literal timestamp 2026-07-02T16:00:00Z; Post disables while empty.
+ * One reply drives the page. Answering moves you between the counts, seats
+ * you in the room drawing, adds you to the guest list, and marks which parts
+ * of the day you can follow if you join online.
  *
  * Responsive contract:
- * - >900px: header | content column (hero band full width, sections capped
- *   at 760px and centered) | RSVP panel 340 (fixed, scrolls internally with
- *   the RSVP card sticky at its top). Only LayoutContent and the panel
- *   scroll.
- * - <=900px: the panel leaves the right edge and the page becomes a single
- *   pane — the RSVP card lands directly under the hero (still first in the
- *   reading order) with the attendee section after it, and LayoutContent
- *   scrolls everything as one document.
- * - <=640px: header chrome collapses — Share drops its label to an
- *   IconButton and the breadcrumb trail shortens to the current event; hero
- *   padding tightens and its title steps down; agenda rows restack with the
- *   time range above the session title instead of a left time column; the
- *   location facts collapse to one MetadataList column.
- * - Tap targets: the RSVP SegmentedControl is size="lg", and the guest
- *   stepper and agenda bookmark toggles are explicit 40px buttons at every
- *   width. Nothing is hover-only — Tooltips only annotate controls that
- *   also carry visible labels or aria-pressed state.
- * - No horizontal scroll surfaces: hero chips, meta rows, speaker lists,
- *   and action rows all wrap="wrap"; the schematic map and ProgressBar are
- *   fluid width, so the page holds at 375px with zero overflow-x.
+ *   >=960px  two columns, side column sticky
+ *   <960px   one column; the poster becomes a banner above the title
+ *   <600px   agenda times move above the session, reply buttons stay 48px
  *
- * Container policy (event-page archetype): the page chrome is frame-first;
- * Cards wrap the RSVP controls, attendee roster, agenda, location block, and
- * discussion. The hero band and map placeholder are painted with literal
- * fixture gradients (colorScheme-locked) — no clocks, no randomness, no
- * network assets or real imagery anywhere.
- *
- * Color policy: the hero band is the only scheme-locked surface — its dusk
- * indigo gradient stack, decorative rings, chips, and on-gradient text are
- * literal colors under colorScheme:'dark' so the hero art reads identically
- * in light and dark app themes (brand gradient poster art, not a themable
- * surface). Everything else is tokens, color-mix() over tokens, or explicit
- * light-dark() pairs (schematic map park/water tints).
+ * Fixture policy: fixed guest list and copy, generated SVG poster and map.
+ * No clocks, no randomness, no network.
  */
 
-import {useState, type CSSProperties} from 'react';
+import {useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {
-  AvatarGroup,
-  AvatarGroupOverflow,
-} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Breadcrumbs, BreadcrumbItem} from '@astryxdesign/core/Breadcrumbs';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  MetadataList,
-  MetadataListItem,
-} from '@astryxdesign/core/MetadataList';
 import {MoreMenu} from '@astryxdesign/core/MoreMenu';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {
-  BookmarkCheckIcon,
   BookmarkIcon,
-  CalendarDaysIcon,
   CalendarPlusIcon,
   CheckIcon,
-  CircleHelpIcon,
-  ClockIcon,
-  CoffeeIcon,
   CopyIcon,
-  MapPinIcon,
-  MessageSquareTextIcon,
-  MicIcon,
+  LinkIcon,
   MinusIcon,
   NavigationIcon,
   PlusIcon,
-  PresentationIcon,
-  SendIcon,
-  Share2Icon,
-  SparklesIcon,
-  UsersIcon,
-  UtensilsIcon,
-  WrenchIcon,
-  XIcon,
+  SearchIcon,
+  ShareIcon,
+  VideoIcon,
 } from 'lucide-react';
-import type {ComponentType, SVGProps} from 'react';
 
-// ============= HERO PAINT CONSTANTS =============
-// The hero band is a painted fixture surface: literal colors locked with
-// colorScheme:'dark' so it reads identically in light and dark app themes.
+// ============= DATA =============
 
-const HERO_TEXT = '#FFFFFF';
-const HERO_TEXT_SOFT = 'rgba(226, 230, 255, 0.86)';
-const HERO_TEXT_FAINT = 'rgba(226, 230, 255, 0.68)';
-const HERO_CHIP_BG = 'rgba(255, 255, 255, 0.14)';
-const HERO_CHIP_BORDER = 'rgba(255, 255, 255, 0.22)';
+type Answer = 'yes' | 'maybe' | 'no';
+type Reply = Answer | 'waiting';
+type Mode = 'room' | 'online';
+
+interface Guest {
+  name: string;
+  team: string;
+  reply: Reply;
+  mode?: Mode;
+  note?: string;
+}
+
+const SEATS = 24;
+const LINK = 'meet.northbeam.test/studio-day';
+const ADDRESS = '410 Mission Creek Way, San Francisco';
+
+const g = (name: string, team: string, reply: Reply, mode?: Mode, note?: string): Guest => ({
+  name,
+  team,
+  reply,
+  mode,
+  note,
+});
+
+const GUESTS: Guest[] = [
+  g('Dana Whitfield', 'Product', 'yes', 'room'),
+  g('Jonah Fields', 'Design', 'yes', 'room'),
+  g('Priya Nair', 'Pricing', 'yes', 'room', 'Can bring the pilot numbers'),
+  g('Sam Okafor', 'Growth', 'yes', 'room'),
+  g('Mei Tan', 'Engineering', 'yes', 'room'),
+  g('Jordan Ellis', 'Data', 'yes', 'online', 'In Chicago that week'),
+  g('Alex Kim', 'Platform', 'yes', 'room'),
+  g('Lena Koch', 'Support', 'yes', 'online'),
+  g('Tom Adeyemi', 'Sales', 'yes', 'room'),
+  g('Ruth Castellanos', 'Research', 'yes', 'room'),
+  g('Ivo Marek', 'Engineering', 'yes', 'room'),
+  g('Hana Watanabe', 'Design', 'yes', 'online', 'Joining from Osaka'),
+  g('Elias Berg', 'Engineering', 'yes', 'room'),
+  g('Noor Haddad', 'Marketing', 'yes', 'room'),
+  g('Caleb Stone', 'Finance', 'yes', 'room'),
+  g('Wren Holloway', 'Research', 'yes', 'room'),
+  g('Marcus Bell', 'Platform', 'maybe', undefined, 'Depends on the release'),
+  g('Sofia Ramos', 'Marketing', 'maybe'),
+  g('Ken Tanaka', 'Engineering', 'maybe'),
+  g('Ada Osei', 'Support', 'maybe', undefined, 'Will know on Monday'),
+  g('Jonas Weber', 'Data', 'no', undefined, 'On leave'),
+  g('Tessa Lund', 'Sales', 'no'),
+  g('Omar Farouk', 'Growth', 'waiting'),
+  g('Bea Lindholm', 'Design', 'waiting'),
+  g('Victor Hale', 'Finance', 'waiting'),
+];
+
+const YOU = 'Maya Chen';
+
+interface Session {
+  id: string;
+  from: string;
+  to: string;
+  title: string;
+  about: string;
+  people: string[];
+  isStreamed: boolean;
+}
+
+const SESSIONS: Session[] = [
+  {id: 's1', from: '10:00', to: '10:30', title: 'Coffee and hellos', about: 'Badges are at the door. Pastries go fast.', people: [], isStreamed: false},
+  {id: 's2', from: '10:30', to: '11:15', title: 'What Atlas taught us', about: 'Three things we got right and four we would do again differently.', people: ['Dana Whitfield'], isStreamed: true},
+  {id: 's3', from: '11:15', to: '12:30', title: 'Fix one rough edge', about: 'Pick a small annoyance from the wall, pair up, and ship it before lunch.', people: ['Jonah Fields', 'Mei Tan'], isStreamed: false},
+  {id: 's4', from: '12:30', to: '1:45', title: 'Lunch on the roof', about: 'Tacos. Tell us in the notes if you need something else.', people: [], isStreamed: false},
+  {id: 's5', from: '1:45', to: '3:00', title: 'Seven-minute talks', about: 'Pricing pilots, a support story, and why the map tiles were wrong.', people: ['Priya Nair', 'Lena Koch', 'Ivo Marek'], isStreamed: true},
+  {id: 's6', from: '3:15', to: '4:00', title: 'The autumn plan', about: 'A draft, on purpose. Bring the hard questions.', people: ['Dana Whitfield', 'Alex Kim'], isStreamed: true},
+  {id: 's7', from: '4:00', to: '5:00', title: 'Something cold', about: 'Stay for one, or stay until the lights go off.', people: [], isStreamed: false},
+];
+
+interface Question {
+  id: string;
+  name: string;
+  when: string;
+  text: string;
+}
+
+const QUESTIONS: Question[] = [
+  {id: 'q1', name: 'Tom Adeyemi', when: 'Tuesday', text: 'Is there somewhere to lock a bike?'},
+  {id: 'q2', name: 'Dana Whitfield', when: 'Tuesday', text: 'Yes, racks in the courtyard. The gate code is in your invitation.'},
+  {id: 'q3', name: 'Hana Watanabe', when: 'Yesterday', text: 'Will the talks be recorded? It is 2 AM here for the last one.'},
+  {id: 'q4', name: 'Jonah Fields', when: 'Yesterday', text: 'All three streamed sessions are recorded. Links go out the next morning.'},
+];
+
+const ANSWERS: Array<{id: Answer; label: string}> = [
+  {id: 'yes', label: 'Yes'},
+  {id: 'maybe', label: 'Maybe'},
+  {id: 'no', label: 'No'},
+];
+
+const REPLY_LABEL: Record<Reply, string> = {yes: 'Going', maybe: 'Maybe', no: 'Can’t go', waiting: 'No reply'};
+const REPLY_ORDER: Reply[] = ['yes', 'maybe', 'no', 'waiting'];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Hero band: layered fixture gradients — dusk indigo base with a warm
-  // top-right glow and a teal floor wash. Full bleed inside LayoutContent.
-  hero: {
-    position: 'relative',
-    overflow: 'hidden',
-    colorScheme: 'dark',
-    color: HERO_TEXT,
-    backgroundImage: [
-      'radial-gradient(90% 85% at 88% 8%, rgba(255, 173, 96, 0.30), transparent 58%)',
-      'radial-gradient(75% 95% at 6% 96%, rgba(94, 234, 212, 0.20), transparent 55%)',
-      'linear-gradient(135deg, #312E81 0%, #4338CA 48%, #6D28D9 100%)',
-    ].join(', '),
-    padding: 'var(--spacing-8) var(--spacing-6)',
+const PALETTE = {
+  '--nb-brand': 'light-dark(#B8430F, #FFA36B)',
+  '--nb-on-brand': 'light-dark(#FFFFFF, #331202)',
+  '--nb-soft': 'light-dark(#FCEBE0, #43281A)',
+  '--nb-ink': 'light-dark(#7D2C07, #FFD2B5)',
+  '--nb-yes': 'light-dark(#1F8A5B, #55C894)',
+  '--nb-maybe': 'light-dark(#DD9416, #F1B749)',
+  '--nb-no': 'light-dark(#8A97A5, #7C858F)',
+  '--nb-waiting': 'light-dark(#D8DFE6, #43474D)',
+  '--nb-land': 'light-dark(#EEF1EC, #24282A)',
+  '--nb-block': 'light-dark(#E1E6DF, #2D3234)',
+  '--nb-road': 'light-dark(#FFFFFF, #3A4043)',
+  '--nb-water': 'light-dark(#C9E1EE, #1B3442)',
+  '--nb-park': 'light-dark(#CDE6CB, #23412F)',
+  '--nb-map-ink': 'light-dark(#5C6B70, #A5B1B6)',
+} as CSSProperties;
+
+const REPLY_COLOR: Record<Reply, string> = {
+  yes: 'var(--nb-yes)',
+  maybe: 'var(--nb-maybe)',
+  no: 'var(--nb-no)',
+  waiting: 'var(--nb-waiting)',
+};
+
+const STACK = '@media (max-width: 959px)';
+const PHONE = '@media (max-width: 599px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+
+const reveal = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(-4px)'},
+  to: {opacity: 1, transform: 'none'},
+});
+
+const s = stylex.create({
+  page: {
+    minHeight: '100dvh',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 15,
+    lineHeight: '22px',
   },
-  heroCompact: {
-    padding: 'var(--spacing-6) var(--spacing-4)',
+  bar: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 5,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    height: 56,
+    paddingInline: {default: 20, [PHONE]: 16},
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
   },
-  // Decorative concentric ring anchored off the hero's right edge.
-  heroRing: {
-    position: 'absolute',
-    right: -80,
-    top: -110,
-    width: 280,
-    height: 280,
-    borderRadius: '50%',
-    border: '1.5px solid rgba(255, 255, 255, 0.16)',
-    pointerEvents: 'none',
-  },
-  heroRingInner: {
-    position: 'absolute',
-    right: -20,
-    top: -50,
-    width: 160,
-    height: 160,
-    borderRadius: '50%',
-    border: '1.5px solid rgba(255, 255, 255, 0.10)',
-    pointerEvents: 'none',
-  },
-  // Hero inner column shares the 760px content cap so the band and the
-  // sections below align on the same rails.
-  heroInner: {
-    position: 'relative',
-    width: '100%',
-    maxWidth: 760,
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontWeight: 600, marginInlineEnd: 'auto'},
+  mark: {width: 26, height: 26},
+
+  doc: {
+    display: 'grid',
+    gridTemplateColumns: {default: '344px minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'},
+    columnGap: 56,
+    rowGap: 28,
+    alignItems: 'start',
+    maxWidth: {default: 1080, [STACK]: 680},
     marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingInline: {default: 20, [PHONE]: 16},
+    paddingBlockStart: {default: 36, [PHONE]: 16},
+    paddingBlockEnd: 96,
+  },
+  side: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 'var(--spacing-4)',
+    gap: 28,
+    position: {default: 'sticky', [STACK]: 'static'},
+    insetBlockStart: 92,
+    minWidth: 0,
   },
-  heroChipRow: {
+  poster: {
+    display: 'block',
+    width: '100%',
+    aspectRatio: {default: '1 / 1', [STACK]: '2 / 1'},
+    borderRadius: 'var(--radius-page)',
+    overflow: 'hidden',
+  },
+  main: {display: 'flex', flexDirection: 'column', gap: 44, minWidth: 0},
+
+  intro: {display: 'flex', flexDirection: 'column', gap: 20},
+  title: {
+    margin: 0,
+    fontSize: {default: 46, [PHONE]: 34},
+    lineHeight: {default: '50px', [PHONE]: '38px'},
+    letterSpacing: '-0.03em',
+    textWrap: 'balance',
+  },
+  facts: {display: 'flex', flexDirection: 'column', gap: 14},
+  fact: {display: 'flex', alignItems: 'center', gap: 14},
+  tile: {
     display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-2)',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 46,
+    height: 46,
+    flexShrink: 0,
+    overflow: 'hidden',
+    boxSizing: 'border-box',
+    borderRadius: 'var(--radius-element)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
   },
-  heroChip: {
+  tileMonth: {
+    width: '100%',
+    textAlign: 'center',
+    fontSize: 11,
+    lineHeight: '16px',
+    fontWeight: 600,
+    backgroundColor: 'var(--nb-soft)',
+    color: 'var(--nb-ink)',
+  },
+  tileDate: {flexGrow: 1, fontSize: 18, lineHeight: '28px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  factMain: {fontWeight: 600},
+  muted: {color: 'var(--color-text-secondary)', margin: 0},
+  small: {fontSize: 13, lineHeight: '18px'},
+  numbers: {fontVariantNumeric: 'tabular-nums'},
+  prose: {margin: 0, maxWidth: '62ch', textWrap: 'pretty'},
+
+  reply: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 20,
+    padding: {default: 24, [PHONE]: 16},
+    borderRadius: 'var(--radius-page)',
+    backgroundColor: 'var(--color-background-body)',
+  },
+  replyHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap'},
+  h2: {fontSize: 20, lineHeight: '26px', letterSpacing: '-0.01em'},
+  answers: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8},
+  answer: {
+    appearance: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 48,
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {
+      default: 'var(--color-background-surface)',
+      [HOVER]: {default: 'var(--color-background-surface)', ':hover': 'var(--nb-soft)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: 2,
+  },
+  answerOn: {
+    borderColor: 'transparent',
+    backgroundColor: {
+      default: 'var(--nb-brand)',
+      [HOVER]: {default: 'var(--nb-brand)', ':hover': 'var(--nb-brand)'},
+    },
+    color: 'var(--nb-on-brand)',
+  },
+  follow: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 18,
+    animationName: reveal,
+    animationDuration: {default: '180ms', [CALM]: '0s'},
+  },
+  followRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap'},
+  stepper: {display: 'flex', alignItems: 'center', gap: 4},
+  stepValue: {minWidth: 28, textAlign: 'center', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  room: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 20,
+    paddingBlockStart: 18,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  roomArt: {width: {default: 212, [PHONE]: 150}, flexShrink: 0},
+
+  section: {display: 'flex', flexDirection: 'column', gap: 16},
+  sectionHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12},
+  sessions: {display: 'flex', flexDirection: 'column'},
+  session: {
+    display: 'grid',
+    gridTemplateColumns: {default: '104px minmax(0, 1fr) auto', [PHONE]: 'minmax(0, 1fr) auto'},
+    columnGap: 16,
+    paddingBlock: 16,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  sessionTime: {
+    gridColumn: {default: 'auto', [PHONE]: '1'},
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    fontSize: 14,
+  },
+  sessionBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+    minWidth: 0,
+    gridColumn: {default: 'auto', [PHONE]: '1'},
+  },
+  sessionTitle: {fontWeight: 600, fontSize: 16},
+  sessionOff: {opacity: 0.55},
+  sessionSave: {
+    gridColumn: {default: 'auto', [PHONE]: '2'},
+    gridRow: {default: 'auto', [PHONE]: '1 / 3'},
+  },
+  people: {display: 'flex', flexWrap: 'wrap', gap: 14, paddingBlockStart: 6},
+  person: {display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14},
+  saveMark: {color: 'var(--nb-brand)', fill: 'currentColor'},
+  tag: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 5,
+    marginInlineStart: 8,
+    fontSize: 13,
+    fontWeight: 500,
+    color: 'var(--nb-ink)',
+    whiteSpace: 'nowrap',
+  },
+  tagOff: {color: 'var(--color-text-secondary)'},
+
+  linkRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 14,
+    flexWrap: 'wrap',
+    padding: 16,
+    borderRadius: 'var(--radius-container)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+  },
+  linkBadge: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 40,
+    height: 40,
+    flexShrink: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--nb-soft)',
+    color: 'var(--nb-ink)',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+  linkText: {fontWeight: 600, overflowWrap: 'anywhere'},
+
+  map: {
+    display: 'block',
+    width: '100%',
+    height: 'auto',
+    borderRadius: 'var(--radius-container)',
+    overflow: 'hidden',
+  },
+  mapEnd: {display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap'},
+
+  spread: {display: 'flex', gap: 2, height: 10, borderRadius: 'var(--radius-full)', overflow: 'hidden'},
+  spreadPart: {
+    height: '100%',
+    minWidth: 3,
+    transitionProperty: 'flex-grow',
+    transitionDuration: {default: '260ms', [CALM]: '0s'},
+  },
+  counts: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', marginInline: -8},
+  count: {
+    appearance: 'none',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 2,
+    minWidth: 0,
+    padding: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
+  },
+  countValue: {fontSize: 24, lineHeight: '28px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  countLabel: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
-    padding: '4px 12px',
-    borderRadius: 999,
-    backgroundColor: HERO_CHIP_BG,
-    border: `1px solid ${HERO_CHIP_BORDER}`,
     fontSize: 13,
-    fontWeight: 600,
-    lineHeight: '20px',
-    color: HERO_TEXT,
+    lineHeight: '18px',
     whiteSpace: 'nowrap',
-  },
-  heroTitle: {
-    fontSize: 40,
-    fontWeight: 700,
-    lineHeight: 1.15,
-    letterSpacing: '-0.02em',
-    margin: 0,
-  },
-  heroTitleCompact: {
-    fontSize: 28,
-  },
-  heroMetaList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  heroMetaRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    fontSize: 15,
-    color: HERO_TEXT_SOFT,
-    flexWrap: 'wrap',
-  },
-  heroMetaStrong: {
-    color: HERO_TEXT,
-    fontWeight: 600,
-  },
-  heroHostRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    fontSize: 14,
-    color: HERO_TEXT_FAINT,
-  },
-  // Content column below the hero: same 760px cap, page gutters.
-  column: {
-    width: '100%',
-    maxWidth: 760,
-    marginInline: 'auto',
-    padding: 'var(--spacing-6)',
-  },
-  columnCompact: {
-    padding: 'var(--spacing-4)',
-  },
-  // Docked RSVP panel: the scroll container owns the height; the RSVP card
-  // wrapper is sticky so response controls stay put while the roster
-  // scrolls beneath it.
-  panelScroll: {
-    height: '100%',
-    overflowY: 'auto',
-  },
-  panelSticky: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 2,
-    padding: 'var(--spacing-3)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  panelRest: {
-    padding: 'var(--spacing-3)',
-    paddingTop: 0,
-  },
-  // Guest stepper: explicit 40px buttons so the touch targets clear ~40px
-  // at every viewport width (Button caps at 36px).
-  stepButton: {
-    width: 40,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text)',
-    cursor: 'pointer',
-    padding: 0,
-    flexShrink: 0,
-  },
-  stepButtonDisabled: {
-    opacity: 0.4,
-    cursor: 'default',
-  },
-  stepValue: {
-    minWidth: 48,
-    textAlign: 'center',
-  },
-  // RSVP segments: labels must never wrap — a wrapped "Can't go" spills
-  // out of the pill in the 340px panel. whiteSpace inherits into the
-  // segment buttons.
-  rsvpSegments: {whiteSpace: 'nowrap'},
-  // Response-count rows: small tinted icon discs keyed to each response.
-  responseDisc: {
-    width: 32,
-    height: 32,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  // Agenda: 40px bookmark toggle, session icon disc, muted time column.
-  agendaTime: {
-    width: 88,
-    flexShrink: 0,
-  },
-  agendaIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  bookmarkButton: {
-    width: 40,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
     color: 'var(--color-text-secondary)',
-    cursor: 'pointer',
-    padding: 0,
-    flexShrink: 0,
   },
-  bookmarkButtonActive: {
-    color: 'var(--color-accent)',
-    backgroundColor: 'var(--color-accent-muted)',
+  dot: {width: 8, height: 8, flexShrink: 0, borderRadius: '50%'},
+
+  hosts: {display: 'flex', flexDirection: 'column', gap: 12},
+  host: {display: 'flex', alignItems: 'center', gap: 12},
+
+  tools: {display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap'},
+  search: {width: {default: 220, [PHONE]: '100%'}},
+  guests: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 48,
   },
-  // Schematic map placeholder: a CSS street grid, no tiles or imagery.
-  map: {
-    position: 'relative',
-    height: 220,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage: [
-      'repeating-linear-gradient(0deg, transparent 0px, transparent 44px, var(--color-border) 44px, var(--color-border) 47px)',
-      'repeating-linear-gradient(90deg, transparent 0px, transparent 58px, var(--color-border) 58px, var(--color-border) 61px)',
-    ].join(', '),
-  },
-  // Two wider "avenues" crossing the block grid.
-  mapAvenueH: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: '52%',
-    height: 10,
-    backgroundColor: 'var(--color-background-body)',
-    borderTop: '1px solid var(--color-border)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  mapAvenueV: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: '30%',
-    width: 10,
-    backgroundColor: 'var(--color-background-body)',
-    borderLeft: '1px solid var(--color-border)',
-    borderRight: '1px solid var(--color-border)',
-  },
-  // A park block and a waterline corner give the schematic some anatomy.
-  mapPark: {
-    position: 'absolute',
-    left: '8%',
-    top: '14%',
-    width: '16%',
-    height: '30%',
-    borderRadius: 8,
-    backgroundColor:
-      'light-dark(rgba(52, 168, 83, 0.18), rgba(52, 168, 83, 0.26))',
-    border:
-      '1px solid light-dark(rgba(52, 168, 83, 0.35), rgba(129, 201, 149, 0.40))',
-  },
-  mapWater: {
-    position: 'absolute',
-    right: '-6%',
-    bottom: '-18%',
-    width: '34%',
-    height: '52%',
-    borderRadius: '50%',
-    backgroundColor:
-      'light-dark(rgba(66, 133, 244, 0.16), rgba(66, 133, 244, 0.24))',
-    border:
-      '1px solid light-dark(rgba(66, 133, 244, 0.30), rgba(138, 180, 248, 0.40))',
-  },
-  // Venue pin: accent disc centered on the block east of the avenue
-  // crossing, with a label chip pinned beneath it.
-  mapPin: {
-    position: 'absolute',
-    left: '58%',
-    top: '38%',
-    transform: 'translate(-50%, -50%)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 6,
-  },
-  mapPinDot: {
-    width: 40,
-    height: 40,
-    borderRadius: '50% 50% 50% 4px',
-    transform: 'rotate(-45deg)',
-    backgroundColor: 'var(--color-accent)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    boxShadow: 'var(--shadow-med)',
-  },
-  mapPinGlyph: {
-    transform: 'rotate(45deg)',
-    color: 'var(--color-on-accent)',
-    display: 'flex',
-  },
-  mapPinLabel: {
-    padding: '2px 10px',
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
+  guest: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 56, minWidth: 0},
+  guestName: {fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8},
+  you: {
+    paddingInline: 7,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--nb-soft)',
+    color: 'var(--nb-ink)',
     fontSize: 12,
+    lineHeight: '18px',
     fontWeight: 600,
-    whiteSpace: 'nowrap',
-    boxShadow: 'var(--shadow-low)',
   },
-  mapCorner: {
-    position: 'absolute',
-    left: 10,
-    bottom: 10,
-    padding: '2px 8px',
-    borderRadius: 6,
-    backgroundColor: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
-    fontSize: 11,
-  },
-  commentBody: {whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+
+  thread: {display: 'flex', flexDirection: 'column', gap: 20},
+  comment: {display: 'flex', gap: 12},
+  commentHead: {display: 'flex', alignItems: 'baseline', gap: 8},
+  composer: {display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-end'},
+  full: {width: '100%'},
+});
+
+// ============= ART =============
+
+type TileKind = 'sun' | 'quarter' | 'half' | 'stripes' | 'dots' | 'leaf' | 'steps' | 'ring';
+
+const INKS = {
+  coral: '#F0683A',
+  sun: '#FFC145',
+  cream: '#FFF1DC',
+  plum: '#4A1E3A',
+  teal: '#1F7A78',
+  sky: '#9AD4D6',
 };
 
-// ============= EVENT DATA =============
-// Deterministic fixtures: fixed counts, names, and ISO timestamps.
-// No clocks, no randomness, no network assets.
-
-const EVENT = {
-  title: 'Northbeam Product Summit 2026',
-  series: 'Northbeam Events',
-  dateLine: 'Thursday, July 23, 2026',
-  timeLine: '9:00 AM – 4:30 PM PT',
-  venueLine: 'The Foundry · 500 Harrison St, San Francisco',
-  rsvpDeadline: 'RSVP by July 16',
-  hostTeam: 'Developer Platform',
-  hosts: ['Dana Whitfield', 'Alex Kim'],
-};
-
-// "Maybe" disc tint: --color-warning barely dims in dark mode, so at full
-// strength the yellow glyph glows next to the muted Going/Cannot-go discs —
-// mute it toward the card surface in dark only.
-const MAYBE_TINT =
-  'light-dark(var(--color-warning), color-mix(in srgb, var(--color-warning) 70%, var(--color-background-surface)))';
-
-const CURRENT_USER = 'Maya Chen';
-const CAPACITY = 180;
-const MAX_GUESTS = 4;
-const POST_TIMESTAMP = '2026-07-02T16:00:00Z'; // fixed literal for new comments
-
-// Base counts EXCLUDE the current user; her response and guests are layered
-// on top so every total on the page reacts to the RSVP controls.
-const BASE_COUNTS = {going: 47, maybe: 12, declined: 5} as const;
-
-// Named attendees for the avatar stack — all part of the "going" base.
-const GOING_ATTENDEES: readonly string[] = [
-  'Priya Nair',
-  'Jordan Ellis',
-  'Sam Okafor',
-  'Dana Whitfield',
-  'Alex Kim',
-  'Jonah Fields',
-  'Sofia Ortiz',
-  'Ravi Patel',
-  'Elena Vasquez',
-  'Marcus Webb',
-];
-const AVATAR_STACK_LIMIT = 6;
-
-type RsvpChoice = 'going' | 'maybe' | 'declined';
-type RsvpValue = RsvpChoice | 'none';
-
-// ============= AGENDA DATA =============
-
-interface Speaker {
-  name: string;
-  role: string;
-}
-
-interface AgendaSession {
-  id: string;
-  start: string;
-  end: string;
-  title: string;
-  description: string;
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  track: string;
-  trackColor: 'gray' | 'purple' | 'blue' | 'orange' | 'teal' | 'green';
-  speakers: Speaker[];
-}
-
-const AGENDA: readonly AgendaSession[] = [
-  {
-    id: 'session-1',
-    start: '9:00 AM',
-    end: '9:45 AM',
-    title: 'Registration & coffee',
-    description: 'Badge pickup on the mezzanine; pastries until they run out.',
-    icon: CoffeeIcon,
-    track: 'Welcome',
-    trackColor: 'gray',
-    speakers: [],
-  },
-  {
-    id: 'session-2',
-    start: '9:45 AM',
-    end: '10:30 AM',
-    title: 'Keynote: The next platform year',
-    description:
-      'Where the developer platform is headed — APIs, extensibility, and the partner marketplace.',
-    icon: PresentationIcon,
-    track: 'Keynote',
-    trackColor: 'purple',
-    speakers: [{name: 'Dana Whitfield', role: 'VP Product'}],
-  },
-  {
-    id: 'session-3',
-    start: '10:45 AM',
-    end: '12:00 PM',
-    title: 'Workshop: Shipping with the design system',
-    description:
-      'Hands-on with Meridian components — bring a laptop with the sandbox repo cloned.',
-    icon: WrenchIcon,
-    track: 'Workshop',
-    trackColor: 'blue',
-    speakers: [
-      {name: 'Maya Chen', role: 'Staff Product Designer'},
-      {name: 'Jonah Fields', role: 'Design Engineer'},
-    ],
-  },
-  {
-    id: 'session-4',
-    start: '12:00 PM',
-    end: '1:00 PM',
-    title: 'Lunch',
-    description: 'Catered on the terrace; dietary options labeled at each station.',
-    icon: UtensilsIcon,
-    track: 'Break',
-    trackColor: 'gray',
-    speakers: [],
-  },
-  {
-    id: 'session-5',
-    start: '1:00 PM',
-    end: '2:15 PM',
-    title: 'Panel: Pricing the platform',
-    description:
-      'The pricing refresh team debates tiers, migration, and what the council pushed back on.',
-    icon: MicIcon,
-    track: 'Panel',
-    trackColor: 'orange',
-    speakers: [
-      {name: 'Priya Nair', role: 'Monetization Lead'},
-      {name: 'Sam Okafor', role: 'Growth PM'},
-      {name: 'Jordan Ellis', role: 'Data Science'},
-    ],
-  },
-  {
-    id: 'session-6',
-    start: '2:30 PM',
-    end: '3:45 PM',
-    title: 'Roadmap AMA',
-    description:
-      'Open floor with product leadership — questions collected in the event thread below.',
-    icon: MessageSquareTextIcon,
-    track: 'AMA',
-    trackColor: 'teal',
-    speakers: [
-      {name: 'Dana Whitfield', role: 'VP Product'},
-      {name: 'Alex Kim', role: 'Platform PM'},
-    ],
-  },
-  {
-    id: 'session-7',
-    start: '3:45 PM',
-    end: '4:30 PM',
-    title: 'Closing social',
-    description: 'Wind down on the terrace; shuttle passes at the front desk.',
-    icon: SparklesIcon,
-    track: 'Social',
-    trackColor: 'green',
-    speakers: [],
-  },
+const POSTER: Array<[TileKind, string, string, number]> = [
+  ['quarter', INKS.sun, INKS.coral, 0],
+  ['sun', INKS.cream, INKS.coral, 0],
+  ['stripes', INKS.teal, INKS.sky, 0],
+  ['half', INKS.plum, INKS.sun, 180],
+  ['leaf', INKS.sky, INKS.teal, 0],
+  ['steps', INKS.coral, INKS.cream, 0],
+  ['quarter', INKS.sun, INKS.plum, 180],
+  ['dots', INKS.cream, INKS.teal, 0],
+  ['half', INKS.cream, INKS.plum, 90],
+  ['ring', INKS.sun, INKS.teal, 0],
+  ['leaf', INKS.plum, INKS.coral, 90],
+  ['quarter', INKS.sky, INKS.cream, 270],
+  ['dots', INKS.plum, INKS.sun, 0],
+  ['quarter', INKS.teal, INKS.sky, 90],
+  ['sun', INKS.coral, INKS.cream, 0],
+  ['stripes', INKS.sun, INKS.plum, 90],
 ];
 
-const INITIALLY_SAVED_SESSIONS = ['session-3'];
-
-// ============= VENUE DATA =============
-
-const VENUE_FACTS: ReadonlyArray<{label: string; value: string}> = [
-  {label: 'Venue', value: 'The Foundry — Main Hall'},
-  {label: 'Address', value: '500 Harrison St, San Francisco, CA 94105'},
-  {label: 'Room', value: 'Main Hall, 2nd floor (elevator by the atrium)'},
-  {label: 'Doors open', value: '8:30 AM — badge required after 10:00'},
-  {label: 'Transit', value: 'Salesforce Transit Center · 8 min walk'},
-  {label: 'Parking', value: 'Sterling Garage on 2nd St · $28/day'},
-];
-
-const VENUE_ADDRESS = '500 Harrison St, San Francisco, CA 94105';
-
-// ============= DISCUSSION DATA =============
-
-interface EventComment {
-  id: string;
-  author: string;
-  ts: string; // fixed ISO timestamp
-  body: string;
-}
-
-const COMMENTS: readonly EventComment[] = [
-  {
-    id: 'comment-1',
-    author: 'Priya Nair',
-    ts: '2026-06-29T18:05:00Z',
-    body: 'Will the keynote be recorded? Half my team is remote that week.',
-  },
-  {
-    id: 'comment-2',
-    author: 'Alex Kim',
-    ts: '2026-06-30T09:20:00Z',
-    body: 'Yes — keynote and the AMA both stream, workshop is in-person only. Links go out the morning of.',
-  },
-  {
-    id: 'comment-3',
-    author: 'Jordan Ellis',
-    ts: '2026-06-30T16:44:00Z',
-    body: 'Heads up that the Harrison St entrance is closed for construction; use the 2nd St doors and take the atrium elevator.',
-  },
-  {
-    id: 'comment-4',
-    author: 'Sofia Ortiz',
-    ts: '2026-07-01T15:12:00Z',
-    body: 'Bringing two folks from the partner team for the pricing panel — added them as guests on my RSVP.',
-  },
-];
-
-// ============= SMALL PIECES =============
-
-/** Hero chip: icon + label pill painted on the gradient band. */
-function HeroChip({
-  icon,
-  label,
-}: {
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  label: string;
-}) {
-  return (
-    <span style={styles.heroChip}>
-      <Icon icon={icon} size="xsm" color="inherit" />
-      {label}
-    </span>
-  );
-}
-
-/** One icon + count row in the attendee section; highlights your response. */
-function ResponseCountRow({
-  icon,
-  tint,
-  tintBg,
-  label,
-  count,
-  isYou,
-  youNote,
-}: {
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  tint: string;
-  tintBg: string;
-  label: string;
-  count: number;
-  isYou: boolean;
-  youNote: string;
-}) {
-  return (
-    <HStack gap={3} vAlign="center">
-      <div style={{...styles.responseDisc, backgroundColor: tintBg, color: tint}}>
-        <Icon icon={icon} size="sm" color="inherit" />
-      </div>
-      <StackItem size="fill">
-        <HStack gap={2} vAlign="center">
-          <Text type="body">{label}</Text>
-          {isYou && <Token label={youNote} size="sm" color="blue" />}
-        </HStack>
-      </StackItem>
-      <Text type="body" weight="bold" hasTabularNumbers>
-        {count}
-      </Text>
-    </HStack>
-  );
-}
-
-/** One agenda row; time column on wide viewports, stacked on phones. */
-function AgendaRow({
-  session,
-  isSaved,
-  isCompact,
-  onToggleSaved,
-}: {
-  session: AgendaSession;
-  isSaved: boolean;
-  isCompact: boolean;
-  onToggleSaved: (id: string) => void;
-}) {
-  const timeRange = `${session.start} – ${session.end}`;
-
-  const bookmark = (
-    <Tooltip
-      content={isSaved ? 'Remove from my schedule' : 'Add to my schedule'}>
-      <button
-        type="button"
-        aria-label={
-          isSaved
-            ? `Remove ${session.title} from my schedule`
-            : `Add ${session.title} to my schedule`
-        }
-        aria-pressed={isSaved}
-        onClick={() => onToggleSaved(session.id)}
-        style={{
-          ...styles.bookmarkButton,
-          ...(isSaved ? styles.bookmarkButtonActive : null),
-        }}>
-        <Icon
-          icon={isSaved ? BookmarkCheckIcon : BookmarkIcon}
-          size="sm"
-          color="inherit"
-        />
-      </button>
-    </Tooltip>
-  );
-
-  const detail = (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Text type="body" weight="bold">
-          {session.title}
-        </Text>
-        <Token label={session.track} size="sm" color={session.trackColor} />
-      </HStack>
-      <Text type="supporting" color="secondary">
-        {session.description}
-      </Text>
-      {session.speakers.length > 0 && (
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          {session.speakers.map(speaker => (
-            <HStack key={speaker.name} gap={1} vAlign="center">
-              <Avatar name={speaker.name} size="sm" />
-              <Text type="supporting" color="secondary">
-                {speaker.name} · {speaker.role}
-              </Text>
-            </HStack>
+function TileArt({kind, color}: {kind: TileKind; color: string}) {
+  switch (kind) {
+    case 'sun':
+      return <circle cx="50" cy="50" r="34" fill={color} />;
+    case 'ring':
+      return <circle cx="50" cy="50" r="27" fill="none" stroke={color} strokeWidth="18" />;
+    case 'quarter':
+      return <path d="M0 0h100A100 100 0 0 1 0 100z" fill={color} />;
+    case 'half':
+      return <path d="M0 50a50 50 0 0 1 100 0z M0 100a50 50 0 0 1 100 0z" fill={color} />;
+    case 'leaf':
+      return <path d="M0 100V50A50 50 0 0 1 50 0h50v50a50 50 0 0 1-50 50z" fill={color} />;
+    case 'steps':
+      return <path d="M0 100V75h25V50h25V25h25V0h25v100z" fill={color} />;
+    case 'stripes':
+      return <path d="M0 10h100v15H0zM0 42h100v15H0zM0 74h100v15H0z" fill={color} />;
+    case 'dots':
+      return (
+        <>
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => (
+            <circle key={i} cx={20 + (i % 3) * 30} cy={20 + Math.floor(i / 3) * 30} r="8" fill={color} />
           ))}
-        </HStack>
-      )}
-    </VStack>
-  );
-
-  if (isCompact) {
-    // <=640px: the time range moves above the title; the bookmark keeps its
-    // 40px hit box pinned to the right of the time row.
-    return (
-      <HStack gap={3} vAlign="start">
-        <div style={styles.agendaIcon}>
-          <Icon icon={session.icon} size="sm" color="secondary" />
-        </div>
-        <StackItem size="fill">
-          <VStack gap={1}>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {timeRange}
-            </Text>
-            {detail}
-          </VStack>
-        </StackItem>
-        {bookmark}
-      </HStack>
-    );
+        </>
+      );
   }
+}
 
+function Poster({isBanner}: {isBanner: boolean}) {
+  const tiles = isBanner ? POSTER.slice(0, 8) : POSTER;
   return (
-    <HStack gap={3} vAlign="start">
-      <div style={styles.agendaTime}>
-        <VStack gap={0}>
-          <Text type="supporting" weight="bold" hasTabularNumbers>
-            {session.start}
-          </Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {session.end}
-          </Text>
-        </VStack>
-      </div>
-      <div style={styles.agendaIcon}>
-        <Icon icon={session.icon} size="sm" color="secondary" />
-      </div>
-      <StackItem size="fill">{detail}</StackItem>
-      {bookmark}
-    </HStack>
+    <svg
+      viewBox={isBanner ? '0 0 400 200' : '0 0 400 400'}
+      role="img"
+      aria-label="Poster: a quilt of suns, leaves and stripes"
+      {...stylex.props(s.poster)}>
+      {tiles.map(([kind, back, front, turn], i) => (
+        <g key={i} transform={`translate(${(i % 4) * 100} ${Math.floor(i / 4) * 100})`}>
+          <rect width="100.5" height="100.5" fill={back} />
+          <g transform={`rotate(${turn} 50 50)`}>
+            <TileArt kind={kind} color={front} />
+          </g>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function NorthbeamMark() {
+  return (
+    <svg viewBox="0 0 26 26" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="26" height="26" rx="8" fill="var(--nb-brand)" />
+      <path d="M13 5l6.5 15.5L13 16.6l-6.5 3.9z" fill="var(--nb-on-brand)" />
+    </svg>
+  );
+}
+
+/** The room from above: long tables, one circle per seat. */
+function RoomPlan({taken, yours}: {taken: number; yours: number}) {
+  return (
+    <svg
+      viewBox="0 0 212 84"
+      role="img"
+      aria-label={`${taken + yours} of ${SEATS} seats taken${yours > 0 ? `, ${yours} for you` : ''}`}
+      {...stylex.props(s.roomArt)}>
+      {[0, 1].map(table => (
+        <rect
+          key={table}
+          x={table * 110 + 2}
+          y="24"
+          width="98"
+          height="36"
+          rx="8"
+          fill="var(--color-background-surface)"
+          stroke="var(--color-border-emphasized)"
+        />
+      ))}
+      {Array.from({length: SEATS}, (_, i) => {
+        const table = Math.floor(i / 12);
+        const seat = i % 12;
+        const isYours = i >= taken && i < taken + yours;
+        const isTaken = i < taken;
+        return (
+          <circle
+            key={i}
+            cx={table * 110 + 11 + (seat % 6) * 16}
+            cy={seat < 6 ? 13 : 71}
+            r={isYours ? 6.5 : 5.5}
+            fill={isYours ? 'var(--nb-brand)' : isTaken ? 'var(--nb-no)' : 'none'}
+            stroke={isYours ? 'var(--nb-brand)' : isTaken ? 'var(--nb-no)' : 'var(--color-border-emphasized)'}
+            strokeWidth="1.4"
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function VenueMap({isPhone}: {isPhone: boolean}) {
+  return (
+    <svg
+      viewBox={isPhone ? '130 0 440 260' : '0 0 640 260'}
+      role="img"
+      aria-label="Map: seven minutes on foot from 4th and King station, along the creek"
+      {...stylex.props(s.map)}>
+      <rect width="640" height="260" fill="var(--nb-land)" />
+      <g fill="var(--nb-block)">
+        <path d="M18 14h118v58H18zM154 14h96v58h-96zM268 14h112v58H268zM398 14h94v58h-94zM510 14h112v58H510z" />
+        <path d="M18 90h118v52H18zM268 90h112v52H268zM398 90h94v52h-94zM510 90h112v52H510z" />
+      </g>
+      <rect x="154" y="90" width="96" height="52" rx="6" fill="var(--nb-park)" />
+      <path d="M0 214c90-26 170 4 262-10s150-30 230-14 100 6 148-8v78H0z" fill="var(--nb-water)" />
+      <path d="M0 166h640" stroke="var(--nb-road)" strokeWidth="14" />
+      <path d="M259 0v166M389 0v166M0 81h640M501 0v166M145 0v166" stroke="var(--nb-road)" strokeWidth="10" fill="none" />
+      <g fill="var(--nb-map-ink)" fontSize="11" fontFamily="var(--font-family-body)">
+        <text x="516" y="170">
+          Mission Creek Way
+        </text>
+        <text x="300" y="234">
+          Mission Creek
+        </text>
+        <text x="172" y="120">
+          Courtyard
+        </text>
+      </g>
+      <path
+        d="M196 60V81h63v85h176v-16"
+        fill="none"
+        stroke="var(--nb-brand)"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeDasharray="1 8"
+      />
+      <circle cx="196" cy="48" r="13" fill="var(--color-background-inverted)" />
+      <path
+        d="M191 43.5h10v7h-10zM192 53.5l-1.5 2M200 53.5l1.5 2"
+        stroke="var(--color-background-surface)"
+        strokeWidth="1.6"
+        fill="none"
+        strokeLinecap="round"
+      />
+      <text x="215" y="46" fontSize="12" fontWeight="600" fill="var(--color-text-primary)" fontFamily="var(--font-family-body)">
+        4th
+      </text>
+      <text x="215" y="60" fontSize="12" fontWeight="600" fill="var(--color-text-primary)" fontFamily="var(--font-family-body)">
+        and King
+      </text>
+      <path d="M435 150c-14-18-21-28-21-39a21 21 0 1 1 42 0c0 11-7 21-21 39z" fill="var(--nb-brand)" />
+      <circle cx="435" cy="111" r="8" fill="var(--nb-on-brand)" />
+    </svg>
   );
 }
 
 // ============= PAGE =============
 
-export default function EventDetailRsvpTemplate() {
-  // ---- RSVP state ----
-  const [rsvp, setRsvp] = useState<RsvpValue>('none');
-  const [guests, setGuests] = useState(0);
-  const [isCalendarAdded, setIsCalendarAdded] = useState(false);
-  // ---- section state ----
-  const [savedSessionIds, setSavedSessionIds] = useState<Set<string>>(
-    () => new Set(INITIALLY_SAVED_SESSIONS),
+function Section({title, aside, children}: {title: string; aside?: ReactNode; children: ReactNode}) {
+  return (
+    <section aria-label={title} {...stylex.props(s.section)}>
+      <div {...stylex.props(s.sectionHead)}>
+        <Heading level={2} xstyle={s.h2}>
+          {title}
+        </Heading>
+        {aside}
+      </div>
+      {children}
+    </section>
   );
-  const [isAddressCopied, setIsAddressCopied] = useState(false);
-  const [comments, setComments] = useState<EventComment[]>(() => [
-    ...COMMENTS,
-  ]);
+}
+
+function EventPage() {
+  const toast = useToast();
+  const isStacked = useMediaQuery('(max-width: 959px)');
+  const isPhone = useMediaQuery('(max-width: 599px)');
+  const guestsRef = useRef<HTMLDivElement>(null);
+
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [mode, setMode] = useState<Mode>('room');
+  const [plus, setPlus] = useState(0);
+  const [knowBy, setKnowBy] = useState('monday');
+  const [regret, setRegret] = useState('');
+  const [saved, setSaved] = useState<Set<string>>(() => new Set(['s2']));
+  const [filter, setFilter] = useState<Reply | 'all'>('all');
+  const [query, setQuery] = useState('');
+  const [isListOpen, setIsListOpen] = useState(false);
+  const [questions, setQuestions] = useState(QUESTIONS);
   const [draft, setDraft] = useState('');
+  const [copied, setCopied] = useState<'link' | 'address' | null>(null);
 
-  // Responsive contract: <=900px the RSVP panel stacks into the document
-  // under the hero; <=640px header chrome and agenda rows compress.
-  const isStacked = useMediaQuery('(max-width: 900px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
+  const guests = useMemo<Guest[]>(() => {
+    const you: Guest = {
+      name: YOU,
+      team: 'Design',
+      reply: answer ?? 'waiting',
+      mode: answer === 'yes' ? mode : undefined,
+      note:
+        answer === 'yes' && mode === 'room' && plus > 0
+          ? `Bringing ${plus}`
+          : answer === 'maybe'
+            ? `Will know by ${knowBy === 'monday' ? 'Monday' : knowBy === 'wednesday' ? 'Wednesday' : 'the morning'}`
+            : answer === 'no' && regret.trim()
+              ? regret.trim()
+              : undefined,
+    };
+    return [you, ...GUESTS];
+  }, [answer, mode, plus, knowBy, regret]);
 
-  // ---- derived counts ----
-  // Guests only count while Going; your own seat counts for Going or Maybe.
-  const goingTotal =
-    BASE_COUNTS.going + (rsvp === 'going' ? 1 + guests : 0);
-  const maybeTotal = BASE_COUNTS.maybe + (rsvp === 'maybe' ? 1 : 0);
-  const declinedTotal = BASE_COUNTS.declined + (rsvp === 'declined' ? 1 : 0);
-  const spotsLeft = CAPACITY - goingTotal;
-  const savedCount = savedSessionIds.size;
+  const yours = answer === 'yes' && mode === 'room' ? 1 + plus : 0;
+  const othersInRoom = GUESTS.filter(guest => guest.reply === 'yes' && guest.mode === 'room').length;
+  const seatsLeft = SEATS - othersInRoom - yours;
+  const extra = answer === 'yes' && mode === 'room' ? plus : 0;
+  const total = (reply: Reply) => guests.filter(guest => guest.reply === reply).length + (reply === 'yes' ? extra : 0);
 
-  const stackNames =
-    rsvp === 'going'
-      ? [CURRENT_USER, ...GOING_ATTENDEES]
-      : [...GOING_ATTENDEES];
-  const visibleStack = stackNames.slice(0, AVATAR_STACK_LIMIT);
-  const stackOverflow = goingTotal - visibleStack.length;
+  const words = query.trim().toLowerCase();
+  const listed = guests.filter(
+    guest =>
+      (filter === 'all' || guest.reply === filter) &&
+      (words === '' || guest.name.toLowerCase().includes(words) || guest.team.toLowerCase().includes(words)),
+  );
 
-  const statusLine =
-    rsvp === 'going'
-      ? guests > 0
-        ? `You're going with ${guests} ${guests === 1 ? 'guest' : 'guests'} — see you July 23.`
-        : "You're going — see you July 23."
-      : rsvp === 'maybe'
-        ? "Marked as maybe — we'll nudge you again on July 9."
-        : rsvp === 'declined'
-          ? "You can't make it — thanks for letting us know."
-          : `${EVENT.rsvpDeadline} · ${spotsLeft} spots left.`;
+  const listLimit = isPhone ? 8 : 12;
+  const isListCut = !isListOpen && listed.length > listLimit + 2;
+  const isOnline = answer === 'yes' && mode === 'online';
+  const savedCount = SESSIONS.filter(session => saved.has(session.id) && (!isOnline || session.isStreamed)).length;
 
-  // ---- interactions ----
-  const changeRsvp = (value: string) => {
-    const next = value as RsvpChoice;
-    setRsvp(next);
-    // Leaving "Going" clears the party size and the calendar confirmation
-    // so re-responding always starts from a clean slate.
-    if (next !== 'going') {
-      setGuests(0);
-      setIsCalendarAdded(false);
-    }
+  const status =
+    answer === 'yes'
+      ? mode === 'online'
+        ? 'You’re joining online'
+        : plus > 0
+          ? `You’re in, with ${plus} ${plus === 1 ? 'guest' : 'guests'}`
+          : 'You’re in'
+      : answer === 'maybe'
+        ? 'We’ll hold a seat'
+        : answer === 'no'
+          ? 'Thanks for telling us'
+          : 'Reply by Monday, July 20';
+
+  const copy = (what: 'link' | 'address') => {
+    setCopied(what);
+    toast({body: what === 'link' ? 'Link copied' : 'Address copied'});
   };
 
-  const stepGuests = (delta: number) => {
-    setGuests(prev => Math.min(MAX_GUESTS, Math.max(0, prev + delta)));
+  const showGuests = (reply: Reply) => {
+    setFilter(reply);
+    setQuery('');
+    guestsRef.current?.scrollIntoView({block: 'start', behavior: 'smooth'});
   };
 
-  const toggleSaved = (id: string) => {
-    setSavedSessionIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  /** Post appends a comment with the fixed literal timestamp. */
-  const postComment = () => {
-    const body = draft.trim();
-    if (body.length === 0) {
-      return;
-    }
-    setComments(prev => [
-      ...prev,
-      {
-        id: `comment-${prev.length + 1}`,
-        author: CURRENT_USER,
-        ts: POST_TIMESTAMP,
-        body,
-      },
-    ]);
+  const post = () => {
+    const text = draft.trim();
+    if (!text) return;
+    setQuestions(all => [...all, {id: `mine-${all.length}`, name: YOU, when: 'Just now', text}]);
     setDraft('');
   };
 
-  const canStepDown = rsvp === 'going' && guests > 0;
-  const canStepUp = rsvp === 'going' && guests < MAX_GUESTS;
-  const canPost = draft.trim().length > 0;
-
-  // ---- hero band ----
-  const hero = (
-    <div style={{...styles.hero, ...(isPhone ? styles.heroCompact : null)}}>
-      <div aria-hidden style={styles.heroRing} />
-      <div aria-hidden style={styles.heroRingInner} />
-      <div style={styles.heroInner}>
-        <div style={styles.heroChipRow}>
-          <HeroChip icon={CalendarDaysIcon} label="In-person event" />
-          <HeroChip icon={UsersIcon} label={`${goingTotal} going`} />
-          <HeroChip icon={ClockIcon} label={EVENT.rsvpDeadline} />
-        </div>
-        <h1
-          style={{
-            ...styles.heroTitle,
-            ...(isPhone ? styles.heroTitleCompact : null),
-          }}>
-          {EVENT.title}
-        </h1>
-        <div style={styles.heroMetaList}>
-          <div style={styles.heroMetaRow}>
-            <Icon icon={CalendarDaysIcon} size="sm" color="inherit" />
-            <span style={styles.heroMetaStrong}>{EVENT.dateLine}</span>
-            <span>· {EVENT.timeLine}</span>
-          </div>
-          <div style={styles.heroMetaRow}>
-            <Icon icon={MapPinIcon} size="sm" color="inherit" />
-            <span>{EVENT.venueLine}</span>
-          </div>
-        </div>
-        <div style={styles.heroHostRow}>
-          <AvatarGroup size="sm" aria-label="Event hosts">
-            {EVENT.hosts.map(host => (
-              <Avatar key={host} name={host} />
-            ))}
-          </AvatarGroup>
-          <span>
-            Hosted by {EVENT.hostTeam} · {EVENT.hosts.join(' & ')}
-          </span>
-        </div>
+  const breakdown = (
+    <section aria-label="Replies" {...stylex.props(s.section)}>
+      <Heading level={2} xstyle={s.h2}>
+        Replies
+      </Heading>
+      <div aria-hidden="true" {...stylex.props(s.spread)}>
+        {REPLY_ORDER.map(reply => (
+          <span key={reply} style={{flexGrow: total(reply), background: REPLY_COLOR[reply]}} {...stylex.props(s.spreadPart)} />
+        ))}
       </div>
-    </div>
-  );
-
-  // ---- RSVP card ----
-  const rsvpCard = (
-    <Card padding={4}>
-      <VStack gap={4}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Heading level={2}>Are you going?</Heading>
-            </StackItem>
-            {rsvp === 'going' && <Badge label="Going" variant="green" />}
-            {rsvp === 'maybe' && <Badge label="Maybe" variant="info" />}
-          </HStack>
-          <Text type="supporting" color="secondary">
-            {statusLine}
-          </Text>
-        </VStack>
-
-        {/* Text-only segments: icon + label cannot fit three-up on one
-            line inside the 340px panel at size="lg", so the segments carry
-            labels alone (the response rows keep the icons). */}
-        <SegmentedControl
-          label="Your RSVP"
-          value={rsvp}
-          onChange={changeRsvp}
-          size="lg"
-          layout="fill"
-          style={styles.rsvpSegments}>
-          <SegmentedControlItem value="going" label="Going" />
-          <SegmentedControlItem value="maybe" label="Maybe" />
-          <SegmentedControlItem value="declined" label="Can't go" />
-        </SegmentedControl>
-
-        {/* Guest stepper — enabled only while Going; counts into totals. */}
-        <HStack gap={3} vAlign="center">
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Text type="body" weight="bold">
-                Guests
-              </Text>
-              <Text type="supporting" color="secondary">
-                {rsvp === 'going'
-                  ? guests === 0
-                    ? 'Just you'
-                    : `You + ${guests} ${guests === 1 ? 'guest' : 'guests'}`
-                  : 'Respond "Going" to bring guests'}
-              </Text>
-            </VStack>
-          </StackItem>
+      <div {...stylex.props(s.counts)}>
+        {REPLY_ORDER.map(reply => (
           <button
+            key={reply}
             type="button"
-            aria-label="Remove a guest"
-            disabled={!canStepDown}
-            onClick={() => stepGuests(-1)}
-            style={{
-              ...styles.stepButton,
-              ...(canStepDown ? null : styles.stepButtonDisabled),
-            }}>
-            <Icon icon={MinusIcon} size="sm" color="inherit" />
+            aria-label={`${total(reply)} ${REPLY_LABEL[reply]}, show them`}
+            onClick={() => showGuests(reply)}
+            {...stylex.props(s.count)}>
+            <span {...stylex.props(s.countValue)}>{total(reply)}</span>
+            <span {...stylex.props(s.countLabel)}>
+              <span style={{background: REPLY_COLOR[reply]}} {...stylex.props(s.dot)} />
+              {REPLY_LABEL[reply]}
+            </span>
           </button>
-          <div style={styles.stepValue} aria-live="polite">
-            <Text type="body" weight="bold" hasTabularNumbers>
-              {guests}
-            </Text>
+        ))}
+      </div>
+    </section>
+  );
+
+  const hosts = (
+    <section aria-label="Hosts" {...stylex.props(s.hosts)}>
+      {[
+        ['Dana Whitfield', 'Host'],
+        ['Jonah Fields', 'Host, runs the workshop'],
+      ].map(([name, role]) => (
+        <div key={name} {...stylex.props(s.host)}>
+          <Avatar name={name} size={36} />
+          <div>
+            <div {...stylex.props(s.factMain)}>{name}</div>
+            <div {...stylex.props(s.muted, s.small)}>{role}</div>
           </div>
-          <button
-            type="button"
-            aria-label="Add a guest"
-            disabled={!canStepUp}
-            onClick={() => stepGuests(1)}
-            style={{
-              ...styles.stepButton,
-              ...(canStepUp ? null : styles.stepButtonDisabled),
-            }}>
-            <Icon icon={PlusIcon} size="sm" color="inherit" />
-          </button>
-        </HStack>
-
-        <ProgressBar
-          label="Capacity"
-          value={goingTotal}
-          max={CAPACITY}
-          hasValueLabel
-          formatValueLabel={(value, max) => `${max - value} spots left`}
-          variant={spotsLeft <= 20 ? 'warning' : 'accent'}
-        />
-
-        {(rsvp === 'going' || rsvp === 'maybe') && (
-          <Button
-            label={isCalendarAdded ? 'Added to calendar' : 'Add to calendar'}
-            variant={isCalendarAdded ? 'secondary' : 'primary'}
-            icon={
-              <Icon
-                icon={isCalendarAdded ? CheckIcon : CalendarPlusIcon}
-                size="sm"
-                color="inherit"
-              />
-            }
-            isDisabled={isCalendarAdded}
-            onClick={() => setIsCalendarAdded(true)}
-          />
-        )}
-      </VStack>
-    </Card>
-  );
-
-  // ---- attendee section ----
-  const attendeeCard = (
-    <Card padding={4}>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Who's coming</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {goingTotal + maybeTotal} responses
-          </Text>
-        </HStack>
-
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <AvatarGroup size="md" aria-label="Attendees going">
-            {visibleStack.map(name => (
-              <Avatar key={name} name={name} />
-            ))}
-            {stackOverflow > 0 && (
-              <AvatarGroupOverflow count={stackOverflow} />
-            )}
-          </AvatarGroup>
-          <Text type="supporting" color="secondary">
-            {rsvp === 'going'
-              ? `You, ${GOING_ATTENDEES[0]}, ${GOING_ATTENDEES[1]}, and ${
-                  goingTotal - 3
-                } others`
-              : `${GOING_ATTENDEES[0]}, ${GOING_ATTENDEES[1]}, and ${
-                  goingTotal - 2
-                } others`}
-          </Text>
-        </HStack>
-
-        <Divider />
-
-        <VStack gap={3}>
-          <ResponseCountRow
-            icon={CheckIcon}
-            tint="var(--color-success)"
-            tintBg="color-mix(in srgb, var(--color-success) 14%, transparent)"
-            label="Going"
-            count={goingTotal}
-            isYou={rsvp === 'going'}
-            youNote={guests > 0 ? `You +${guests}` : 'You'}
-          />
-          <ResponseCountRow
-            icon={CircleHelpIcon}
-            tint={MAYBE_TINT}
-            tintBg="color-mix(in srgb, var(--color-warning) 16%, transparent)"
-            label="Maybe"
-            count={maybeTotal}
-            isYou={rsvp === 'maybe'}
-            youNote="You"
-          />
-          <ResponseCountRow
-            icon={XIcon}
-            tint="var(--color-error)"
-            tintBg="color-mix(in srgb, var(--color-error) 12%, transparent)"
-            label="Cannot go"
-            count={declinedTotal}
-            isYou={rsvp === 'declined'}
-            youNote="You"
-          />
-        </VStack>
-      </VStack>
-    </Card>
-  );
-
-  // ---- agenda section ----
-  const agendaCard = (
-    <Card padding={4}>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Heading level={2}>Agenda</Heading>
-          </StackItem>
-          <Badge
-            label={`${savedCount} saved`}
-            variant={savedCount > 0 ? 'info' : undefined}
-          />
-        </HStack>
-        <VStack gap={0}>
-          {AGENDA.map((session, index) => (
-            <VStack key={session.id} gap={0}>
-              {index > 0 && (
-                <div style={{paddingBlock: 'var(--spacing-3)'}}>
-                  <Divider />
-                </div>
-              )}
-              <AgendaRow
-                session={session}
-                isSaved={savedSessionIds.has(session.id)}
-                isCompact={isPhone}
-                onToggleSaved={toggleSaved}
-              />
-            </VStack>
-          ))}
-        </VStack>
-      </VStack>
-    </Card>
-  );
-
-  // ---- location section ----
-  const locationCard = (
-    <Card padding={4}>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Getting there</Heading>
-          </StackItem>
-        </HStack>
-
-        {/* Schematic map placeholder: pure CSS street grid, park, water,
-            and a venue pin. Decorative — the facts below carry the info. */}
-        <div
-          style={styles.map}
-          role="img"
-          aria-label="Schematic map showing The Foundry at 500 Harrison St, one block east of the avenue crossing">
-          <div aria-hidden style={styles.mapPark} />
-          <div aria-hidden style={styles.mapWater} />
-          <div aria-hidden style={styles.mapAvenueH} />
-          <div aria-hidden style={styles.mapAvenueV} />
-          <div aria-hidden style={styles.mapPin}>
-            <div style={styles.mapPinDot}>
-              <span style={styles.mapPinGlyph}>
-                <Icon icon={MapPinIcon} size="sm" color="inherit" />
-              </span>
-            </div>
-            <span style={styles.mapPinLabel}>The Foundry</span>
-          </div>
-          <span aria-hidden style={styles.mapCorner}>
-            Schematic — not to scale
-          </span>
         </div>
-
-        <MetadataList columns={isPhone ? 'single' : 'multi'}>
-          {VENUE_FACTS.map(fact => (
-            <MetadataListItem key={fact.label} label={fact.label}>
-              {fact.value}
-            </MetadataListItem>
-          ))}
-        </MetadataList>
-
-        <HStack gap={2} wrap="wrap">
-          <Button
-            label="Get directions"
-            variant="secondary"
-            icon={<Icon icon={NavigationIcon} size="sm" color="inherit" />}
-          />
-          <Button
-            label={isAddressCopied ? 'Copied' : 'Copy address'}
-            variant="secondary"
-            icon={
-              <Icon
-                icon={isAddressCopied ? CheckIcon : CopyIcon}
-                size="sm"
-                color="inherit"
-              />
-            }
-            tooltip={VENUE_ADDRESS}
-            onClick={() => setIsAddressCopied(true)}
-          />
-        </HStack>
-      </VStack>
-    </Card>
+      ))}
+    </section>
   );
 
-  // ---- discussion section ----
-  const discussionCard = (
-    <Card padding={4}>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Discussion</Heading>
-          </StackItem>
-          <Badge label={String(comments.length)} />
-        </HStack>
+  const replyCard = (
+    <section aria-label="Your reply" {...stylex.props(s.reply)}>
+      <div {...stylex.props(s.replyHead)}>
+        <Heading level={2} xstyle={s.h2}>
+          Are you coming?
+        </Heading>
+        <span aria-live="polite" {...stylex.props(s.muted, s.small)}>
+          {status}
+        </span>
+      </div>
+      <div role="group" aria-label="Your answer" {...stylex.props(s.answers)}>
+        {ANSWERS.map(option => {
+          const isOn = answer === option.id;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={isOn}
+              onClick={() => setAnswer(isOn ? null : option.id)}
+              {...stylex.props(s.answer, isOn && s.answerOn)}>
+              {isOn && <Icon icon={CheckIcon} size="sm" color="inherit" />}
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
 
-        <VStack gap={4}>
-          {comments.map(comment => (
-            <HStack key={comment.id} gap={3} vAlign="start">
-              <Avatar name={comment.author} size="md" />
-              <StackItem size="fill">
-                <VStack gap={1}>
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Text type="body" weight="bold">
-                      {comment.author}
-                    </Text>
-                    <Timestamp
-                      value={comment.ts}
-                      format="date_time"
-                      type="supporting"
-                      color="secondary"
-                    />
-                    {comment.author === CURRENT_USER && (
-                      <Token label="You" size="sm" color="blue" />
-                    )}
-                  </HStack>
-                  <Text type="body" style={styles.commentBody}>
-                    {comment.body}
-                  </Text>
-                </VStack>
-              </StackItem>
-            </HStack>
-          ))}
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <TextArea
-            label="Add to the discussion"
-            isLabelHidden
-            placeholder="Ask the hosts a question…"
-            rows={2}
-            value={draft}
-            onChange={setDraft}
-          />
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                Posting as {CURRENT_USER}
-              </Text>
-            </StackItem>
-            <Button
-              label="Post"
-              variant="primary"
-              icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-              isDisabled={!canPost}
-              onClick={postComment}
-            />
-          </HStack>
-        </VStack>
-      </VStack>
-    </Card>
-  );
-
-  // ---- frame ----
-  return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <Breadcrumbs label="Events">
-                {!isPhone && <BreadcrumbItem href="#">Events</BreadcrumbItem>}
-                {!isPhone && (
-                  <BreadcrumbItem href="#">{EVENT.series}</BreadcrumbItem>
-                )}
-                <BreadcrumbItem isCurrent>{EVENT.title}</BreadcrumbItem>
-              </Breadcrumbs>
-            </StackItem>
-            {isPhone ? (
-              <IconButton
-                label="Share event"
-                tooltip="Share event"
-                variant="secondary"
-                size="sm"
-                icon={<Icon icon={Share2Icon} size="sm" color="inherit" />}
-              />
-            ) : (
-              <Button
-                label="Share"
-                variant="secondary"
-                size="sm"
-                icon={<Icon icon={Share2Icon} size="sm" color="inherit" />}
-              />
-            )}
-            <MoreMenu
-              label="Event options"
-              size="sm"
-              items={[
-                {label: 'Copy event link', onClick: () => {}},
-                {label: 'Download .ics', onClick: () => {}},
-                {label: 'Contact hosts', onClick: () => {}},
-                {label: 'Report event', onClick: () => {}},
-              ]}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      end={
-        isStacked ? undefined : (
-          <LayoutPanel width={340} padding={0} label="RSVP and attendees">
-            <div style={styles.panelScroll}>
-              {/* Sticky RSVP card: stays pinned while the roster scrolls. */}
-              <div style={styles.panelSticky}>{rsvpCard}</div>
-              <div style={styles.panelRest}>
-                <VStack gap={3}>{attendeeCard}</VStack>
+      {answer === 'yes' && (
+        <div key="yes" {...stylex.props(s.follow)}>
+          <div {...stylex.props(s.followRow)}>
+            <span>How will you join?</span>
+            <SegmentedControl label="How will you join?" value={mode} onChange={value => setMode(value as Mode)}>
+              <SegmentedControlItem value="room" label="In the room" />
+              <SegmentedControlItem value="online" label="Online" />
+            </SegmentedControl>
+          </div>
+          {mode === 'room' ? (
+            <div {...stylex.props(s.followRow)}>
+              <span>Bringing anyone?</span>
+              <div {...stylex.props(s.stepper)}>
+                <IconButton
+                  label="One guest fewer"
+                  variant="secondary"
+                  icon={<Icon icon={MinusIcon} size="sm" />}
+                  isDisabled={plus === 0}
+                  onClick={() => setPlus(plus - 1)}
+                />
+                <span aria-live="polite" {...stylex.props(s.stepValue)}>
+                  {plus}
+                </span>
+                <IconButton
+                  label="One guest more"
+                  variant="secondary"
+                  icon={<Icon icon={PlusIcon} size="sm" />}
+                  isDisabled={plus === 3 || seatsLeft === 0}
+                  onClick={() => setPlus(plus + 1)}
+                />
               </div>
             </div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0}>
-          <VStack gap={0}>
-            {hero}
-            <div
-              style={{
-                ...styles.column,
-                ...(isPhone ? styles.columnCompact : null),
-              }}>
-              <VStack gap={4}>
-                {/* <=900px: single pane — RSVP and attendees join the
-                    document right under the hero, keeping the response
-                    controls first in the reading order. */}
-                {isStacked && rsvpCard}
-                {isStacked && attendeeCard}
-                {agendaCard}
-                {locationCard}
-                {discussionCard}
-              </VStack>
+          ) : (
+            <p {...stylex.props(s.muted)}>Three sessions are streamed. The rest only happen in the room.</p>
+          )}
+        </div>
+      )}
+      {answer === 'maybe' && (
+        <div key="maybe" {...stylex.props(s.follow)}>
+          <Selector
+            label="When will you know?"
+            size="lg"
+            value={knowBy}
+            onChange={setKnowBy}
+            options={[
+              {value: 'monday', label: 'By Monday, July 20'},
+              {value: 'wednesday', label: 'By Wednesday, July 22'},
+              {value: 'morning', label: 'That morning'},
+            ]}
+          />
+        </div>
+      )}
+      {answer === 'no' && (
+        <div key="no" {...stylex.props(s.follow)}>
+          <TextInput
+            label="Tell Dana why"
+            isOptional
+            size="lg"
+            placeholder="I’m away that week"
+            value={regret}
+            onChange={setRegret}
+          />
+        </div>
+      )}
+
+      <div {...stylex.props(s.room)}>
+        <RoomPlan taken={othersInRoom} yours={yours} />
+        <div {...stylex.props(s.grow)}>
+          <div {...stylex.props(s.factMain, s.numbers)}>
+            {seatsLeft} {seatsLeft === 1 ? 'seat' : 'seats'} left
+          </div>
+          <div {...stylex.props(s.muted, s.small)}>
+            {yours > 1 ? 'Your seats are filled in' : yours === 1 ? 'Your seat is filled in' : `The room holds ${SEATS}`}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+
+  return (
+    <div style={PALETTE} {...stylex.props(s.page)}>
+      <header {...stylex.props(s.bar)}>
+        <span {...stylex.props(s.brand)}>
+          <NorthbeamMark />
+          Northbeam
+        </span>
+        {isPhone ? (
+          <IconButton
+            label="Share"
+            variant="ghost"
+            icon={<Icon icon={ShareIcon} size="sm" />}
+            onClick={() => copy('link')}
+          />
+        ) : (
+          <Button
+            label="Share"
+            variant="ghost"
+            icon={<Icon icon={ShareIcon} size="sm" />}
+            onClick={() => copy('link')}
+          />
+        )}
+        <DropdownMenu
+          button={{
+            label: isPhone ? 'Add' : 'Add to calendar',
+            variant: answer === 'yes' ? 'primary' : 'secondary',
+            icon: <Icon icon={CalendarPlusIcon} size="sm" />,
+          }}
+          items={['Google Calendar', 'Outlook', 'Apple Calendar'].map(label => ({
+            label,
+            onClick: () => toast({body: `Added to ${label}`}),
+          }))}
+        />
+        <MoreMenu
+          label="More"
+          items={[
+            {label: 'Message the hosts', onClick: () => toast({body: 'Opening a message to Dana and Jonah'})},
+            {label: 'Mute this event', onClick: () => toast({body: 'You won’t get updates about this event'})},
+          ]}
+        />
+      </header>
+
+      <main {...stylex.props(s.doc)}>
+        <aside {...stylex.props(s.side)}>
+          <Poster isBanner={isStacked} />
+          {!isStacked && hosts}
+          {!isStacked && breakdown}
+        </aside>
+
+        <div {...stylex.props(s.main)}>
+          <div {...stylex.props(s.intro)}>
+            <Heading level={1} xstyle={s.title}>
+              Summer studio day
+            </Heading>
+            <div {...stylex.props(s.facts)}>
+              <div {...stylex.props(s.fact)}>
+                <div aria-hidden="true" {...stylex.props(s.tile)}>
+                  <span {...stylex.props(s.tileMonth)}>Jul</span>
+                  <span {...stylex.props(s.tileDate)}>23</span>
+                </div>
+                <div>
+                  <div {...stylex.props(s.factMain)}>Thursday, July 23</div>
+                  <div {...stylex.props(s.muted, s.numbers)}>10:00 AM to 5:00 PM, San Francisco time</div>
+                </div>
+              </div>
+              <div {...stylex.props(s.fact)}>
+                <div aria-hidden="true" {...stylex.props(s.tile)}>
+                  <svg width="22" height="22" viewBox="0 0 22 22">
+                    <path
+                      d="M11 20c-4.6-5.2-7-8.6-7-11.6a7 7 0 1 1 14 0c0 3-2.4 6.4-7 11.6z"
+                      fill="var(--nb-soft)"
+                      stroke="var(--nb-brand)"
+                      strokeWidth="1.6"
+                    />
+                    <circle cx="11" cy="8.6" r="2.4" fill="var(--nb-brand)" />
+                  </svg>
+                </div>
+                <div>
+                  <div {...stylex.props(s.factMain)}>The Foundry, second floor</div>
+                  <div {...stylex.props(s.muted)}>{ADDRESS}</div>
+                </div>
+              </div>
             </div>
-          </VStack>
-        </LayoutContent>
-      }
-    />
+            <p {...stylex.props(s.prose)}>
+              One day away from the backlog. We look back at Atlas while it is fresh, fix something small together, and
+              read the autumn plan before it is finished. Come for all of it or for the part you care about.
+            </p>
+          </div>
+
+          {replyCard}
+          {isStacked && breakdown}
+          {isStacked && hosts}
+
+          <Section
+            title="The day"
+            aside={
+              <span {...stylex.props(s.muted, s.small, s.numbers)}>
+                {savedCount === 0 ? 'Save the parts you want' : `${savedCount} saved`}
+              </span>
+            }>
+            <div {...stylex.props(s.sessions)}>
+              {SESSIONS.map(session => {
+                const isSaved = saved.has(session.id);
+                const isOut = isOnline && !session.isStreamed;
+                return (
+                  <article key={session.id} {...stylex.props(s.session)}>
+                    <span {...stylex.props(s.sessionTime, isOut && s.sessionOff)}>
+                      {session.from} to {session.to}
+                    </span>
+                    <div {...stylex.props(s.sessionBody, isOut && s.sessionOff)}>
+                      <div>
+                        <span {...stylex.props(s.sessionTitle)}>{session.title}</span>
+                        {isOnline && (
+                          <span {...stylex.props(s.tag, isOut && s.tagOff)}>
+                            {session.isStreamed && <Icon icon={VideoIcon} size="sm" color="inherit" />}
+                            {session.isStreamed ? 'Streamed' : 'In the room only'}
+                          </span>
+                        )}
+                      </div>
+                      <p {...stylex.props(s.muted)}>{session.about}</p>
+                      {session.people.length > 0 && (
+                        <div {...stylex.props(s.people)}>
+                          {session.people.map(name => (
+                            <span key={name} {...stylex.props(s.person)}>
+                              <Avatar name={name} size={24} />
+                              {name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <span {...stylex.props(s.sessionSave)}>
+                      <IconButton
+                        label={isSaved ? `Remove ${session.title} from your day` : `Save ${session.title}`}
+                        aria-pressed={isSaved}
+                        variant="ghost"
+                        isDisabled={isOut}
+                        icon={
+                          <Icon
+                            icon={BookmarkIcon}
+                            size="sm"
+                            color={isSaved && !isOut ? 'inherit' : 'secondary'}
+                            xstyle={isSaved && !isOut ? s.saveMark : undefined}
+                          />
+                        }
+                        onClick={() =>
+                          setSaved(all => {
+                            const next = new Set(all);
+                            if (!next.delete(session.id)) next.add(session.id);
+                            return next;
+                          })
+                        }
+                      />
+                    </span>
+                  </article>
+                );
+              })}
+            </div>
+          </Section>
+
+          <Section title="Joining online">
+            <div {...stylex.props(s.linkRow)}>
+              <span {...stylex.props(s.linkBadge)}>
+                <Icon icon={VideoIcon} size="md" color="inherit" />
+              </span>
+              <div {...stylex.props(s.grow)}>
+                <div {...stylex.props(s.linkText)}>{LINK}</div>
+                <div {...stylex.props(s.muted, s.small)}>Opens at 10:20 AM on the day. Passcode 4417.</div>
+              </div>
+              <Button
+                label={copied === 'link' ? 'Copied' : 'Copy link'}
+                variant="secondary"
+                icon={<Icon icon={copied === 'link' ? CheckIcon : LinkIcon} size="sm" />}
+                onClick={() => copy('link')}
+              />
+            </div>
+          </Section>
+
+          <Section title="Getting there">
+            <VenueMap isPhone={isPhone} />
+            <div {...stylex.props(s.mapEnd)}>
+              <div {...stylex.props(s.grow)}>
+                <div {...stylex.props(s.factMain)}>{ADDRESS}</div>
+                <div {...stylex.props(s.muted, s.small)}>Seven minutes on foot from 4th and King</div>
+              </div>
+              <Button
+                label={copied === 'address' ? 'Copied' : 'Copy address'}
+                variant="ghost"
+                icon={<Icon icon={copied === 'address' ? CheckIcon : CopyIcon} size="sm" />}
+                onClick={() => copy('address')}
+              />
+              <Button
+                label="Directions"
+                variant="secondary"
+                icon={<Icon icon={NavigationIcon} size="sm" />}
+                onClick={() => toast({body: 'Opening directions'})}
+              />
+            </div>
+          </Section>
+
+          <div ref={guestsRef} style={{scrollMarginTop: 80}}>
+            <Section title="Guests">
+              <div {...stylex.props(s.tools)}>
+                <SegmentedControl
+                  label="Show"
+                  size={isPhone ? 'sm' : 'md'}
+                  value={filter}
+                  onChange={value => setFilter(value as Reply | 'all')}>
+                  <SegmentedControlItem value="all" label="All" />
+                  {REPLY_ORDER.map(reply => (
+                    <SegmentedControlItem key={reply} value={reply} label={REPLY_LABEL[reply]} />
+                  ))}
+                </SegmentedControl>
+                <div {...stylex.props(s.search)}>
+                  <TextInput
+                    label="Find a guest"
+                    isLabelHidden
+                    placeholder="Name or team"
+                    startIcon={SearchIcon}
+                    value={query}
+                    onChange={setQuery}
+                    hasClear
+                    width="100%"
+                  />
+                </div>
+              </div>
+              {listed.length === 0 ? (
+                <EmptyState
+                  isCompact
+                  headingLevel={3}
+                  title="Nobody matches"
+                  description="Try another name, or show everyone."
+                  actions={
+                    <Button
+                      label="Show everyone"
+                      variant="secondary"
+                      onClick={() => {
+                        setFilter('all');
+                        setQuery('');
+                      }}
+                    />
+                  }
+                />
+              ) : (
+                <div {...stylex.props(s.guests)}>
+                  {(isListCut ? listed.slice(0, listLimit) : listed).map(guest => (
+                    <div key={guest.name} {...stylex.props(s.guest)}>
+                      <Avatar name={guest.name} size={36} />
+                      <div {...stylex.props(s.grow)}>
+                        <div {...stylex.props(s.guestName)}>
+                          {guest.name}
+                          {guest.name === YOU && <span {...stylex.props(s.you)}>You</span>}
+                        </div>
+                        <div {...stylex.props(s.muted, s.small, s.clip)}>{guest.note ?? guest.team}</div>
+                      </div>
+                      <span {...stylex.props(s.countLabel)}>
+                        <span style={{background: REPLY_COLOR[guest.reply]}} {...stylex.props(s.dot)} />
+                        {guest.mode === 'online' ? 'Online' : REPLY_LABEL[guest.reply]}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {isListCut && (
+                <div>
+                  <Button label={`Show all ${listed.length}`} variant="secondary" onClick={() => setIsListOpen(true)} />
+                </div>
+              )}
+            </Section>
+          </div>
+
+          <Section title="Questions">
+            <div {...stylex.props(s.thread)}>
+              {questions.map(question => (
+                <div key={question.id} {...stylex.props(s.comment)}>
+                  <Avatar name={question.name} size={36} />
+                  <div>
+                    <div {...stylex.props(s.commentHead)}>
+                      <span {...stylex.props(s.factMain)}>{question.name}</span>
+                      <span {...stylex.props(s.muted, s.small)}>{question.when}</span>
+                    </div>
+                    <p {...stylex.props(s.prose)}>{question.text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div {...stylex.props(s.composer)}>
+              <div {...stylex.props(s.full)}>
+                <TextArea
+                  label="Ask the hosts"
+                  rows={2}
+                  placeholder="Everyone invited can see this"
+                  value={draft}
+                  onChange={setDraft}
+                />
+              </div>
+              <Button label="Post" variant="primary" isDisabled={draft.trim() === ''} onClick={post} />
+            </div>
+          </Section>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default function EventDetailRsvp() {
+  return (
+    <ToastViewport position="bottomEnd">
+      <EventPage />
+    </ToastViewport>
   );
 }

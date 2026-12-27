@@ -3,1626 +3,1422 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (three PTO balance banks with accrual
- *   notes, a six-person team roster, eight July 2026 time-off requests in
- *   pending/approved/denied states, and a fixed company-holiday list —
- *   Jul 3, 2026 observed)
- * @output Time-Off Planner PTO surface: header count summary ("8 requests ·
- *   3 pending · 4 approved") with a July 2026 chip and a Policies button;
- *   three balance Cards (vacation / sick / personal) with remaining-day
- *   values, used-vs-annual ProgressBars, accrual notes, and live "scheduled"
- *   lines; a docked new-request form (type Selector with remaining-balance
- *   labels, start/end DateInputs, half-day Switch, note TextArea) that
- *   computes business days excluding weekends and the fixture holiday and
- *   validates against the remaining balance; a horizontally scrollable team
- *   absence strip painting who is out on which July days (approved solid,
- *   pending dashed) with tap-to-inspect bars; and a requests table with
- *   status Badges plus approve/deny actions for direct reports and cancel
- *   for the viewer's own pending rows, both guarded by AlertDialog
- * @position Page template; emitted by `astryx template time-off-planner`
+ * Away: a team's time off, planned against one rule: at most three at once.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (title,
- * colored count summary, "July 2026" month chip, Policies button).
- * LayoutContent scrolls a max-w-4xl (896px) column: balance card Grid, team
- * absence strip, then the requests table with its review-scope
- * SegmentedControl. The end LayoutPanel (~360px, scrollable) hosts the
- * new-request form.
+ * Frame: header 60 | balances and team timeline (fill) | review panel 336.
+ * The timeline shows five weeks, one row per person. Solid bars are approved,
+ * hatched bars are waiting. The bottom row counts who is away each working day
+ * and turns red past the limit, so a clash is visible before anyone reads it.
+ *
+ * Asking for days: press Request, or drag across your own row. The drawer
+ * counts working days (no weekends, no company day), previews the balance that
+ * would be left, and names the people it overlaps. The draft appears on the
+ * timeline while the form is open.
  *
  * Responsive contract:
- * - > 1024px: header | content (fill) | new-request panel 360.
- * - <= 1024px: the form leaves the `end` slot and renders as a Card between
- *   the balance cards and the absence strip, so the page stays single-pane.
- * - Balance cards: Grid columns={{minWidth: 220, max: 3}} — 3-up on wide
- *   viewports, reflowing to 2-up and 1-up as the viewport narrows.
- * - Absence strip: the 31-day July grid keeps a fixed 26px/day width and
- *   scrolls horizontally inside its own overflow-x container; the teammate
- *   name column is sticky-left with an opaque background so rows stay
- *   labelled mid-scroll. Bars select on tap/click and via keyboard focus +
- *   Enter (aria-pressed), never hover-only; the detail caption renders
- *   below the strip so it works at any width.
- * - <= 640px: the requests table swaps to stacked request cards (single-pane
- *   fallback); approve/deny/cancel and the submit button render size="lg"
- *   (40px) so primary tap targets stay touch-friendly; header chrome wraps
- *   (wrap="wrap") so the month chip and Policies button drop below the
- *   title instead of overflowing it. Usable at 375px wide.
+ *   >=1100px  review panel docked beside the timeline
+ *   <1100px   review panel moves above the timeline
+ *   <720px    names shrink to first names and stay pinned; the timeline pans
  *
- * Container policy: balances are Stat-like Cards in a Grid; the absence
- * strip is a bordered custom month grid (not a Table — cells are painted
- * spans, not records); requests are a Table on wide viewports and stacked
- * Cards on phones; the form lives in the docked LayoutPanel, falling back
- * to an inline Card when the panel stacks.
- *
- * Fixture policy: fixed ISO dates and copy only — no Date.now, no
- * randomness, no network assets. "Today" is the fixture date Jul 1, 2026
- * and appears only as copy. Business-day math is pure arithmetic over the
- * fixed ISO strings.
+ * Fixture policy: today is Thursday 9 July 2026. Days are integers counted
+ * from 1 July 2026. No clocks, no randomness, no network.
  */
 
-import {useRef, useState, type CSSProperties} from 'react';
-
 import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react';
+import * as stylex from '@stylexjs/stylex';
+
 import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {DateInput} from '@astryxdesign/core/DateInput';
-import type {ISODateString} from '@astryxdesign/core/Calendar';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {FieldStatus} from '@astryxdesign/core/FieldStatus';
-import {Grid} from '@astryxdesign/core/Grid';
-import {Icon} from '@astryxdesign/core/Icon';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Switch} from '@astryxdesign/core/Switch';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {TextArea} from '@astryxdesign/core/TextArea';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
+import {DateInput, type DateInputProps} from '@astryxdesign/core/DateInput';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  CalendarDaysIcon,
-  CoffeeIcon,
-  HeartPulseIcon,
-  PalmtreeIcon,
-  ScrollTextIcon,
-  SendIcon,
-  UsersIcon,
-} from 'lucide-react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Popover} from '@astryxdesign/core/Popover';
+import {Switch} from '@astryxdesign/core/Switch';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
+import {ChevronLeftIcon, ChevronRightIcon, PlusIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= DATES =============
 
-// Absence type colors via Astryx data-viz tokens (CSS custom properties).
-const typeColors: Record<string, string> = {
-  vacation: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4DA3FF))',
-  sick: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF963B))',
-  personal:
-    'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-};
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LONG_MONTHS: Record<number, string> = {5: 'June', 6: 'July', 7: 'August', 8: 'September', 9: 'October'};
+const ORIGIN = Date.UTC(2026, 6, 1);
+const TODAY = 8;
+const COMPANY_DAY = 30;
+const SPAN = 35;
+const FIRST_WINDOW = 5;
 
-// July 2026 strip geometry: 31 fixed-width day columns behind a sticky
-// name rail. The grid never reflows — it scrolls horizontally instead.
-const DAY_WIDTH = 26;
-const NAME_RAIL_WIDTH = 168;
-const DAYS_IN_JULY = 31;
+type IsoDate = NonNullable<DateInputProps['value']>;
 
-const styles: Record<string, CSSProperties> = {
-  // max-w-4xl content column, centered next to the docked form panel.
-  contentColumn: {
-    width: '100%',
-    maxWidth: 896,
-    marginInline: 'auto',
-  },
-  headerRow: {flexWrap: 'wrap'},
-  countPending: {color: 'var(--color-text-yellow)'},
-  countApproved: {color: 'var(--color-text-green)'},
-  // Balance cards.
-  balanceValue: {fontVariantNumeric: 'tabular-nums'},
-  accrualNote: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-  },
-  // ----- Absence strip -----
-  // The scroller owns horizontal overflow; the page never widens for it.
-  stripScroller: {
-    overflowX: 'auto',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-  },
-  stripInner: {
-    minWidth: NAME_RAIL_WIDTH + DAY_WIDTH * DAYS_IN_JULY,
-  },
-  stripRow: {
-    display: 'flex',
-    alignItems: 'stretch',
-  },
-  // Sticky name rail: opaque background so day cells slide underneath.
-  nameCell: {
-    position: 'sticky',
-    left: 0,
-    zIndex: 2,
-    width: NAME_RAIL_WIDTH,
-    minWidth: NAME_RAIL_WIDTH,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    padding: '0 var(--spacing-3)',
-    backgroundColor: 'var(--color-background-body)',
-    borderRight: '1px solid var(--color-border)',
-  },
-  dayGrid: {
-    position: 'relative',
-    display: 'grid',
-    gridTemplateColumns: `repeat(${DAYS_IN_JULY}, ${DAY_WIDTH}px)`,
-    alignItems: 'center',
-    height: 40,
-  },
-  dayHeaderGrid: {
-    display: 'grid',
-    gridTemplateColumns: `repeat(${DAYS_IN_JULY}, ${DAY_WIDTH}px)`,
-    height: 32,
-    alignItems: 'center',
-  },
-  dayHeaderCell: {
-    textAlign: 'center',
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  dayHeaderWeekend: {
-    color: 'var(--color-text-tertiary, var(--color-text-secondary))',
-    opacity: 0.6,
-  },
-  weekendCell: {
-    gridRow: 1,
-    alignSelf: 'stretch',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  holidayCell: {
-    gridRow: 1,
-    alignSelf: 'stretch',
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage:
-      'repeating-linear-gradient(135deg, transparent, transparent 3px, var(--color-border) 3px, var(--color-border) 4px)',
-  },
-  rowDivider: {borderTop: '1px solid var(--color-border)'},
-  // Absence bars are real buttons: tap/click or focus + Enter selects them
-  // (aria-pressed carries the state); nothing on the strip is hover-only.
-  bar: {
-    gridRow: 1,
-    zIndex: 1,
-    height: 24,
-    marginInline: 2,
-    borderRadius: 6,
-    border: 'none',
-    cursor: 'pointer',
-    // Bar-label text over the solid categorical fill: white on the saturated
-    // light-mode fills, near-black on the lighter dark-mode fills.
-    color: 'light-dark(#fff, #0B1220)',
-    fontSize: 11,
-    lineHeight: '24px',
-    overflow: 'hidden',
-    whiteSpace: 'nowrap',
-    textOverflow: 'ellipsis',
-    padding: '0 6px',
-    textAlign: 'left',
-  },
-  // Pending bars are hollow: dashed outline, tinted text, muted fill.
-  barPending: {
-    backgroundColor: 'transparent',
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    lineHeight: '20px',
-  },
-  barSelected: {
-    outline: '2px solid var(--color-border-emphasized)',
-    outlineOffset: 1,
-  },
-  legendSwatch: {
-    display: 'inline-block',
-    width: 12,
-    height: 12,
-    borderRadius: 4,
-    flexShrink: 0,
-  },
-  legendSwatchPending: {
-    display: 'inline-block',
-    width: 12,
-    height: 12,
-    borderRadius: 4,
-    flexShrink: 0,
-    backgroundColor: 'transparent',
-    border: '2px dashed var(--color-border-emphasized)',
-  },
-  legendSwatchHoliday: {
-    display: 'inline-block',
-    width: 12,
-    height: 12,
-    borderRadius: 4,
-    flexShrink: 0,
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage:
-      'repeating-linear-gradient(135deg, transparent, transparent 3px, var(--color-border) 3px, var(--color-border) 4px)',
-    border: '1px solid var(--color-border)',
-  },
-  legendRow: {flexWrap: 'wrap'},
-  captionBox: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  // ----- Requests table -----
-  numericCell: {fontVariantNumeric: 'tabular-nums'},
-  tableToolbar: {flexWrap: 'wrap'},
-  // ----- New-request form -----
-  formPanel: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  daysPreview: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-};
-
-// ============= DATA =============
-// Deterministic fixtures: the "current" month is July 2026 and "today" is
-// Jul 1, 2026 — copy only, never read from a clock.
-
-type PtoType = 'vacation' | 'sick' | 'personal';
-type RequestStatus = 'pending' | 'approved' | 'denied';
-
-interface PtoBalance {
-  type: PtoType;
-  label: string;
-  /** Days in the bank before scheduled requests are subtracted. */
-  bank: number;
-  /** Days already taken this year (paints the ProgressBar). */
-  used: number;
-  /** Annual allotment (ProgressBar max). */
-  annual: number;
-  accrualNote: string;
-  icon: typeof PalmtreeIcon;
+function civil(day: number) {
+  const at = new Date(ORIGIN + day * 86_400_000);
+  return {month: at.getUTCMonth(), date: at.getUTCDate(), weekday: at.getUTCDay()};
 }
+const toIso = (day: number) => new Date(ORIGIN + day * 86_400_000).toISOString().slice(0, 10) as IsoDate;
+const fromIso = (iso: string) => {
+  const [year, month, date] = iso.split('-').map(Number);
+  return Math.round((Date.UTC(year, month - 1, date) - ORIGIN) / 86_400_000);
+};
+const shortDay = (day: number) => {
+  const c = civil(day);
+  return `${MONTHS[c.month]} ${c.date}`;
+};
+const longDay = (day: number) => `${WEEKDAYS[civil(day).weekday].slice(0, 3)}, ${shortDay(day)}`;
+function rangeLabel(from: number, to: number): string {
+  if (from === to) return longDay(from);
+  return civil(from).month === civil(to).month
+    ? `${shortDay(from)} to ${civil(to).date}`
+    : `${shortDay(from)} to ${shortDay(to)}`;
+}
+const mondayOf = (day: number) => day - ((civil(day).weekday + 6) % 7);
+function isWorkday(day: number): boolean {
+  const {weekday} = civil(day);
+  return weekday !== 0 && weekday !== 6 && day !== COMPANY_DAY;
+}
+function workdays(from: number, to: number): number[] {
+  const days: number[] = [];
+  for (let day = from; day <= to; day++) if (isWorkday(day)) days.push(day);
+  return days;
+}
+const daysLabel = (count: number) => `${count} ${count === 1 ? 'day' : 'days'}`;
 
-const BALANCES: PtoBalance[] = [
-  {
-    type: 'vacation',
-    label: 'Vacation',
-    bank: 17.5,
-    used: 2.5,
-    annual: 20,
-    accrualNote: 'Accrues 1.25 days monthly · caps at 30 days',
-    icon: PalmtreeIcon,
-  },
-  {
-    type: 'sick',
-    label: 'Sick',
-    bank: 6,
-    used: 4,
-    annual: 10,
-    accrualNote: 'Resets Jan 1 · no carryover',
-    icon: HeartPulseIcon,
-  },
-  {
-    type: 'personal',
-    label: 'Personal',
-    bank: 2,
-    used: 1,
-    annual: 3,
-    accrualNote: 'Granted Jan 1 · use by Dec 31',
-    icon: CoffeeIcon,
-  },
-];
+// ============= PEOPLE AND REQUESTS =============
 
-interface Person {
+interface Member {
   id: string;
   name: string;
-  /** True for the viewer's direct reports — unlocks approve/deny. */
   isReport: boolean;
 }
-
-const PEOPLE: Person[] = [
-  {id: 'you', name: 'You', isReport: false},
-  {id: 'priya', name: 'Priya Natarajan', isReport: true},
+const TEAM: Member[] = [
+  {id: 'you', name: 'Maya Chen', isReport: false},
+  {id: 'priya', name: 'Priya Nair', isReport: true},
   {id: 'marcus', name: 'Marcus Bell', isReport: true},
+  {id: 'ken', name: 'Ken Tanaka', isReport: true},
   {id: 'tessa', name: 'Tessa Okafor', isReport: true},
   {id: 'jonah', name: 'Jonah Reyes', isReport: false},
   {id: 'elin', name: 'Elin Sørensen', isReport: false},
+  {id: 'ada', name: 'Ada Osei', isReport: false},
 ];
+const LIMIT = 3;
+const memberOf = (id: string) => TEAM.find(member => member.id === id) ?? TEAM[0];
+const firstName = (id: string) => (id === 'you' ? 'you' : memberOf(id).name.split(' ')[0]);
 
-const PERSON_BY_ID: Record<string, Person> = Object.fromEntries(
-  PEOPLE.map(person => [person.id, person]),
-);
-
-interface CompanyHoliday {
-  date: string;
-  label: string;
-}
-
-const COMPANY_HOLIDAYS: CompanyHoliday[] = [
-  {date: '2026-07-03', label: 'Independence Day (observed)'},
-];
-
-interface TimeOffRequest extends Record<string, unknown> {
-  id: string;
-  personId: string;
-  type: PtoType;
-  /** ISO start date (YYYY-MM-DD). */
-  start: string;
-  /** ISO end date, inclusive. */
-  end: string;
-  /** Business days requested (already excludes weekends + holidays). */
-  days: number;
-  isHalfDay: boolean;
-  note: string;
-  status: RequestStatus;
-  submittedAt: string;
-}
-
-const INITIAL_REQUESTS: TimeOffRequest[] = [
-  {
-    id: 'req-priya-vacation',
-    personId: 'priya',
-    type: 'vacation',
-    start: '2026-07-06',
-    end: '2026-07-10',
-    days: 5,
-    isHalfDay: false,
-    note: 'Family trip — fully offline, Ravi covers on-call.',
-    status: 'pending',
-    submittedAt: '2026-06-24T15:10:00Z',
-  },
-  {
-    id: 'req-tessa-half',
-    personId: 'tessa',
-    type: 'personal',
-    start: '2026-07-08',
-    end: '2026-07-08',
-    days: 0.5,
-    isHalfDay: true,
-    note: 'Morning appointment; online after 1 PM.',
-    status: 'pending',
-    submittedAt: '2026-06-29T11:42:00Z',
-  },
-  {
-    id: 'req-you-personal',
-    personId: 'you',
-    type: 'personal',
-    start: '2026-07-31',
-    end: '2026-07-31',
-    days: 1,
-    isHalfDay: false,
-    note: 'Moving day.',
-    status: 'pending',
-    submittedAt: '2026-06-30T18:05:00Z',
-  },
-  {
-    id: 'req-marcus-sick',
-    personId: 'marcus',
-    type: 'sick',
-    start: '2026-07-01',
-    end: '2026-07-02',
-    days: 2,
-    isHalfDay: false,
-    note: '',
-    status: 'approved',
-    submittedAt: '2026-07-01T08:12:00Z',
-  },
-  {
-    id: 'req-jonah-vacation',
-    personId: 'jonah',
-    type: 'vacation',
-    start: '2026-07-13',
-    end: '2026-07-17',
-    days: 5,
-    isHalfDay: false,
-    note: 'Hiking the Dolomites.',
-    status: 'approved',
-    submittedAt: '2026-05-30T09:00:00Z',
-  },
-  {
-    id: 'req-you-vacation',
-    personId: 'you',
-    type: 'vacation',
-    start: '2026-07-20',
-    end: '2026-07-24',
-    days: 5,
-    isHalfDay: false,
-    note: 'Cabin week with family.',
-    status: 'approved',
-    submittedAt: '2026-06-02T14:30:00Z',
-  },
-  {
-    id: 'req-elin-personal',
-    personId: 'elin',
-    type: 'personal',
-    start: '2026-07-27',
-    end: '2026-07-28',
-    days: 2,
-    isHalfDay: false,
-    note: 'Apartment handover.',
-    status: 'approved',
-    submittedAt: '2026-06-18T10:20:00Z',
-  },
-  {
-    id: 'req-marcus-vacation',
-    personId: 'marcus',
-    type: 'vacation',
-    start: '2026-07-27',
-    end: '2026-07-31',
-    days: 5,
-    isHalfDay: false,
-    note: 'Overlaps the release freeze.',
-    status: 'denied',
-    submittedAt: '2026-06-10T16:45:00Z',
-  },
-];
-
-const TYPE_LABEL: Record<PtoType, string> = {
+type Kind = 'vacation' | 'personal' | 'sick' | 'parental';
+type BankId = 'vacation' | 'personal' | 'sick';
+const KINDS: Record<Kind, string> = {
   vacation: 'Vacation',
-  sick: 'Sick',
   personal: 'Personal',
+  sick: 'Sick',
+  parental: 'Parental leave',
 };
+type Status = 'pending' | 'approved' | 'declined';
 
-const TYPE_BADGE: Record<PtoType, 'blue' | 'orange' | 'purple'> = {
-  vacation: 'blue',
-  sick: 'orange',
-  personal: 'purple',
-};
-
-const STATUS_BADGE: Record<RequestStatus, 'warning' | 'success' | 'error'> = {
-  pending: 'warning',
-  approved: 'success',
-  denied: 'error',
-};
-
-const STATUS_LABEL: Record<RequestStatus, string> = {
-  pending: 'Pending',
-  approved: 'Approved',
-  denied: 'Denied',
-};
-
-// Jul 1, 2026 is a Wednesday; weekends fall on 4/5, 11/12, 18/19, 25/26.
-const WEEKEND_DAYS_JULY = [4, 5, 11, 12, 18, 19, 25, 26];
-const HOLIDAY_DAYS_JULY = [3];
-
-// ============= DATE HELPERS =============
-// Pure arithmetic over fixed ISO strings — no clocks involved.
-
-const MONTH_ABBR = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-const MS_PER_DAY = 86_400_000;
-
-function isoToUtcMs(iso: string): number {
-  const [year, month, day] = iso.split('-').map(Number);
-  return Date.UTC(year, month - 1, day);
-}
-
-function isWeekendMs(ms: number): boolean {
-  const dow = new Date(ms).getUTCDay();
-  return dow === 0 || dow === 6;
-}
-
-function msToIso(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
-}
-
-/**
- * Inclusive business-day count: skips Saturdays, Sundays, and company
- * holidays. Returns 0 for inverted ranges (ISO strings compare
- * lexicographically, so `start > end` is safe).
- */
-function countBusinessDays(start: string, end: string): number {
-  if (start > end) {
-    return 0;
-  }
-  let count = 0;
-  const endMs = isoToUtcMs(end);
-  for (let ms = isoToUtcMs(start); ms <= endMs; ms += MS_PER_DAY) {
-    if (isWeekendMs(ms)) {
-      continue;
-    }
-    const iso = msToIso(ms);
-    if (COMPANY_HOLIDAYS.some(holiday => holiday.date === iso)) {
-      continue;
-    }
-    count += 1;
-  }
-  return count;
-}
-
-/** "2026-07-06" -> "Jul 6". */
-function formatIsoDate(iso: string): string {
-  const [, month, day] = iso.split('-').map(Number);
-  return `${MONTH_ABBR[month - 1]} ${day}`;
-}
-
-/** "Jul 6" or "Jul 6 – Jul 10" for a request's inclusive range. */
-function formatIsoRange(start: string, end: string): string {
-  return start === end
-    ? formatIsoDate(start)
-    : `${formatIsoDate(start)} – ${formatIsoDate(end)}`;
-}
-
-/** 4.5 -> "4.5", 5 -> "5". */
-function formatDays(days: number): string {
-  return Number.isInteger(days) ? String(days) : days.toFixed(1);
-}
-
-/**
- * Clamp a request's range to July 2026 day-of-month indices for the strip.
- * Returns null when the request doesn't touch the fixture month.
- */
-function julySegment(request: TimeOffRequest): {from: number; to: number} | null {
-  if (request.end < '2026-07-01' || request.start > '2026-07-31') {
-    return null;
-  }
-  const from =
-    request.start < '2026-07-01' ? 1 : Number(request.start.slice(8, 10));
-  const to = request.end > '2026-07-31' ? 31 : Number(request.end.slice(8, 10));
-  return {from, to};
-}
-
-// ============= BALANCE CARDS =============
-
-function BalanceCard({
-  balance,
-  scheduled,
-}: {
-  balance: PtoBalance;
-  /** Non-denied days the viewer has on the books for this type. */
-  scheduled: number;
-}) {
-  const remaining = balance.bank - scheduled;
-  return (
-    <Card>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={balance.icon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Text type="label">{balance.label}</Text>
-          </StackItem>
-          {scheduled > 0 && (
-            <Badge
-              label={`${formatDays(scheduled)} scheduled`}
-              variant="neutral"
-            />
-          )}
-        </HStack>
-        <HStack gap={1} vAlign="end">
-          <span style={styles.balanceValue}>
-            <Heading level={2}>{formatDays(remaining)}</Heading>
-          </span>
-          <Text type="supporting" color="secondary">
-            {remaining === 1 ? 'day' : 'days'} available
-          </Text>
-        </HStack>
-        <ProgressBar
-          label={`${balance.label} used this year`}
-          isLabelHidden
-          value={balance.used}
-          max={balance.annual}
-        />
-        <Text type="supporting" color="secondary">
-          {formatDays(balance.used)} of {formatDays(balance.annual)} used as of
-          Jul 1, 2026
-        </Text>
-        <div style={styles.accrualNote}>
-          <Text type="supporting" color="secondary">
-            {balance.accrualNote}
-          </Text>
-        </div>
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= TEAM ABSENCE STRIP =============
-
-interface StripSegment {
-  requestId: string;
-  personId: string;
-  type: PtoType;
-  status: RequestStatus;
-  isHalfDay: boolean;
+interface Request {
+  id: string;
+  who: string;
+  kind: Kind;
   from: number;
   to: number;
+  status: Status;
+  isHalf?: boolean;
+  note?: string;
+}
+
+const INITIAL: Request[] = [
+  {id: 'r1', who: 'jonah', kind: 'parental', from: 2, to: 36, status: 'approved', note: 'Back on August 7'},
+  {id: 'r2', who: 'ken', kind: 'sick', from: 7, to: 8, status: 'approved'},
+  {id: 'r3', who: 'marcus', kind: 'vacation', from: 12, to: 16, status: 'approved', note: 'Climbing in the Dolomites'},
+  {id: 'r4', who: 'priya', kind: 'vacation', from: 15, to: 23, status: 'pending', note: 'My sister’s wedding in Jaipur'},
+  {id: 'r5', who: 'elin', kind: 'vacation', from: 19, to: 29, status: 'approved', note: 'Family in Bergen'},
+  {id: 'r6', who: 'you', kind: 'vacation', from: 22, to: 23, status: 'approved', note: 'Long weekend at the lake'},
+  {id: 'r7', who: 'ken', kind: 'vacation', from: 21, to: 23, status: 'pending', note: 'Friends are in town'},
+  {id: 'r8', who: 'tessa', kind: 'personal', from: 13, to: 13, status: 'pending', isHalf: true, note: 'Moving apartments, morning only'},
+  {id: 'r9', who: 'tessa', kind: 'vacation', from: 26, to: 28, status: 'approved'},
+  {id: 'r10', who: 'you', kind: 'personal', from: 34, to: 34, status: 'pending', note: 'Citizenship interview'},
+  {id: 'r11', who: 'ada', kind: 'vacation', from: 35, to: 44, status: 'approved', note: 'Accra'},
+  {id: 'r12', who: 'marcus', kind: 'personal', from: 33, to: 33, status: 'approved'},
+];
+
+const BANKS: Array<{id: BankId; name: string; total: number; used: number; note: string}> = [
+  {id: 'vacation', name: 'Vacation', total: 20, used: 7, note: '5 can roll over to 2027'},
+  {id: 'personal', name: 'Personal', total: 4, used: 1, note: 'Resets in January'},
+  {id: 'sick', name: 'Sick', total: 10, used: 2.5, note: 'No approval needed'},
+];
+
+function costOf(request: Pick<Request, 'from' | 'to' | 'isHalf'>): number {
+  const count = workdays(request.from, request.to).length;
+  return request.isHalf && count === 1 ? 0.5 : count;
+}
+
+/** Everyone else with approved days in the range, and the days past the limit. */
+function clashesFor(all: Request[], who: string, from: number, to: number) {
+  const others = all.filter(r => r.who !== who && r.status === 'approved' && r.from <= to && r.to >= from);
+  const crowded = workdays(from, to).filter(
+    day => new Set(others.filter(r => r.from <= day && r.to >= day).map(r => r.who)).size + 1 > LIMIT,
+  );
+  const names = Array.from(
+    new Set(others.filter(r => crowded.some(day => r.from <= day && r.to >= day)).map(r => r.who)),
+  );
+  return {crowded, names};
+}
+
+function joinWords(words: string[]): string {
+  return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+const crowdText = (days: number[]) =>
+  days.length > 2 ? `on ${days.length} of these days` : `on ${joinWords(days.map(shortDay))}`;
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--aw-brand': 'light-dark(#8D2F75, #EE9BD6)',
+  '--aw-on-brand': 'light-dark(#FFFFFF, #33082A)',
+  '--aw-vacation': 'light-dark(#8D2F75, #EE9BD6)',
+  '--aw-vacation-fill': 'light-dark(#F3D9EC, #512643)',
+  '--aw-vacation-ink': 'light-dark(#65194F, #FFD6F2)',
+  '--aw-personal': 'light-dark(#B96A00, #F2B552)',
+  '--aw-personal-fill': 'light-dark(#FBE6C5, #4C3815)',
+  '--aw-personal-ink': 'light-dark(#6E3F00, #FFE1AC)',
+  '--aw-sick': 'light-dark(#2F6FBA, #8AB8F2)',
+  '--aw-sick-fill': 'light-dark(#DAE8F8, #223A56)',
+  '--aw-sick-ink': 'light-dark(#174679, #CFE3FB)',
+  '--aw-parental': 'light-dark(#3C8052, #83CC9A)',
+  '--aw-parental-fill': 'light-dark(#DCEFE1, #234131)',
+  '--aw-parental-ink': 'light-dark(#1F5532, #C9EED4)',
+  '--aw-weekend': 'light-dark(#F2F5F8, #18181A)',
+  '--aw-line': 'light-dark(rgba(5, 54, 89, 0.09), rgba(242, 244, 246, 0.08))',
+  '--aw-over': 'light-dark(#C9283F, #FF7F8E)',
+  '--aw-over-fill': 'light-dark(rgba(201, 40, 63, 0.09), rgba(255, 127, 142, 0.13))',
+  '--aw-some': 'light-dark(#B9C5D0, #575D65)',
+  '--aw-rest': 'light-dark(#E4E9EE, #34363B)',
+  '--aw-used': 'light-dark(#8C99A6, #7D858E)',
+} as CSSProperties;
+
+function tint(kind: Kind): CSSProperties {
+  return {
+    '--tone': `var(--aw-${kind})`,
+    '--fill': `var(--aw-${kind}-fill)`,
+    '--ink': `var(--aw-${kind}-ink)`,
+  } as CSSProperties;
+}
+
+const DOCK = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 719px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const NAMES = 176;
+const PHONE_NAMES = 92;
+const PHONE_DAY = 30;
+const HEAD = 54;
+/** Height of one person in the "away each day" row. */
+const UNIT = 8;
+const COVER = 74;
+
+const s = stylex.create({
+  frame: {
+    height: '100dvh',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 12, minWidth: 0},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  titles: {marginInlineEnd: 'auto', minWidth: 0},
+  title: {fontSize: 17, lineHeight: '22px', letterSpacing: '-0.01em'},
+  muted: {color: 'var(--color-text-secondary)', margin: 0},
+  small: {fontSize: 12, lineHeight: '16px'},
+  strong: {fontWeight: 600},
+  numbers: {fontVariantNumeric: 'tabular-nums'},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  grow: {flexGrow: 1, minWidth: 0},
+
+  main: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 28,
+    padding: {default: 20, [PHONE]: 16},
+    minWidth: 0,
+  },
+  banks: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    gap: {default: 12, [PHONE]: 8},
+  },
+  bank: {
+    display: 'flex',
+    flexDirection: {default: 'row', [PHONE]: 'column'},
+    alignItems: 'center',
+    gap: {default: 16, [PHONE]: 8},
+    padding: {default: 16, [PHONE]: 10},
+    minWidth: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-container)',
+    textAlign: {default: 'start', [PHONE]: 'center'},
+  },
+  gauge: {width: 84, height: 84, flexShrink: 0},
+  arc: {
+    transitionProperty: 'stroke-dasharray, stroke-dashoffset',
+    transitionDuration: {default: '300ms', [CALM]: '0s'},
+  },
+  gaugeValue: {fontSize: 24, fontWeight: 600, fill: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', letterSpacing: '-0.02em'},
+  gaugeWord: {fontSize: 11, fill: 'var(--color-text-secondary)', fontFamily: 'var(--font-family-body)'},
+  bankWords: {display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0},
+  bankName: {fontSize: 16, lineHeight: '22px', fontWeight: 600},
+  bankLine: {display: {default: 'flex', [PHONE]: 'none'}, alignItems: 'center', gap: 6, whiteSpace: 'nowrap'},
+  bankNote: {display: {default: 'block', [PHONE]: 'none'}},
+  dot: {width: 8, height: 8, flexShrink: 0, borderRadius: '50%'},
+
+  section: {display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0},
+  sectionHead: {display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, flexWrap: 'wrap'},
+  sectionTitle: {fontSize: 16, lineHeight: '22px'},
+
+  pan: {
+    overflowX: {default: 'visible', [PHONE]: 'auto'},
+    marginInline: {default: 0, [PHONE]: -16},
+    overscrollBehaviorX: 'contain',
+  },
+  board: {
+    position: 'relative',
+    width: {default: '100%', [PHONE]: PHONE_NAMES + SPAN * PHONE_DAY},
+    userSelect: 'none',
+  },
+  days: {display: 'flex', marginInlineStart: {default: NAMES, [PHONE]: PHONE_NAMES}, height: HEAD, position: 'relative', zIndex: 1},
+  dayHead: {
+    flexGrow: 1,
+    flexBasis: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 2,
+    paddingBlockEnd: 4,
+    fontSize: 11,
+    lineHeight: '14px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+    position: 'relative',
+  },
+  dayQuiet: {color: 'var(--color-text-disabled)'},
+  dayDate: {display: 'grid', placeItems: 'center', minWidth: 20, height: 18},
+  dayToday: {
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--aw-brand)',
+    color: 'var(--aw-on-brand)',
+    fontWeight: 600,
+  },
+  monthTag: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    insetInlineStart: 3,
+    fontSize: 12,
+    lineHeight: '14px',
+    fontWeight: 600,
+    color: 'var(--color-text-primary)',
+    whiteSpace: 'nowrap',
+  },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: `${NAMES}px minmax(0, 1fr)`, [PHONE]: `${PHONE_NAMES}px minmax(0, 1fr)`},
+    height: 48,
+    position: 'relative',
+    zIndex: 1,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  who: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    minWidth: 0,
+    paddingInlineStart: {default: 0, [PHONE]: 16},
+    paddingInlineEnd: 8,
+    position: {default: 'static', [PHONE]: 'sticky'},
+    insetInlineStart: 0,
+    zIndex: 4,
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  whoFace: {display: {default: 'flex', [PHONE]: 'none'}},
+  track: {position: 'relative', minWidth: 0},
+  trackYours: {cursor: 'cell'},
+  back: {
+    position: 'absolute',
+    insetBlockStart: HEAD,
+    insetBlockEnd: 0,
+    zIndex: 0,
+    insetInlineStart: {default: NAMES, [PHONE]: PHONE_NAMES},
+    insetInlineEnd: 0,
+    display: 'flex',
+    pointerEvents: 'none',
+  },
+  backDay: {
+    flexGrow: 1,
+    flexBasis: 0,
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'transparent',
+  },
+  backMonday: {borderInlineStartColor: 'var(--aw-line)'},
+  backWeekend: {backgroundColor: 'var(--aw-weekend)'},
+  backOver: {backgroundColor: 'var(--aw-over-fill)'},
+  now: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    insetBlockEnd: COVER,
+    width: 2,
+    marginInlineStart: -1,
+    backgroundColor: 'var(--aw-brand)',
+    borderRadius: 1,
+    opacity: 0.8,
+  },
+  bar: {
+    appearance: 'none',
+    position: 'absolute',
+    insetBlockStart: 9,
+    height: 29,
+    display: 'flex',
+    alignItems: 'center',
+    boxSizing: 'border-box',
+    minWidth: 0,
+    paddingBlock: 0,
+    paddingInline: 8,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    borderRadius: 8,
+    backgroundColor: 'var(--fill)',
+    color: 'var(--ink)',
+    fontFamily: 'inherit',
+    fontSize: 12,
+    lineHeight: '16px',
+    fontWeight: 600,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: 1,
+    zIndex: 1,
+    filter: {default: 'none', [HOVER]: {default: 'none', ':hover': 'brightness(0.95)'}},
+  },
+  barPending: {
+    borderStyle: 'dashed',
+    borderColor: 'var(--tone)',
+    backgroundColor: 'var(--color-background-surface)',
+    backgroundImage:
+      'repeating-linear-gradient(135deg, var(--fill) 0, var(--fill) 5px, transparent 5px, transparent 9px)',
+  },
+  barDraft: {
+    borderWidth: 2,
+    borderColor: 'var(--tone)',
+    pointerEvents: 'none',
+    zIndex: 2,
+  },
+  barOpen: {boxShadow: '0 0 0 2px var(--tone)'},
+  barTiny: {paddingInline: 0, justifyContent: 'center'},
+  cutStart: {borderStartStartRadius: 0, borderEndStartRadius: 0},
+  cutEnd: {borderStartEndRadius: 0, borderEndEndRadius: 0},
+  barLabel: {
+    paddingInline: 3,
+    borderRadius: 4,
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  barLabelPending: {backgroundColor: 'var(--color-background-surface)'},
+
+  coverRow: {height: COVER, borderBlockStartColor: 'var(--color-border-emphasized)'},
+  cover: {display: 'flex', alignItems: 'flex-end', height: COVER - 1, minWidth: 0, position: 'relative'},
+  coverDay: {
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 3,
+    height: '100%',
+    boxSizing: 'border-box',
+    paddingBlockEnd: 6,
+    fontSize: 11,
+    lineHeight: '12px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  coverOver: {color: 'var(--aw-over)', fontWeight: 700},
+  coverStack: {width: '56%', maxWidth: 16, display: 'flex', flexDirection: 'column', gap: 1},
+  coverBar: {borderRadius: 3, backgroundColor: 'var(--aw-some)'},
+  coverWait: {
+    boxSizing: 'border-box',
+    borderRadius: 3,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'var(--aw-used)',
+  },
+  limit: {
+    position: 'absolute',
+    insetInline: 0,
+    insetBlockEnd: 6 + 12 + 3 + LIMIT * UNIT + 1,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'dashed',
+    borderBlockStartColor: 'var(--aw-over)',
+    pointerEvents: 'none',
+  },
+  coverBarOver: {backgroundColor: 'var(--aw-over)'},
+  legend: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: 18,
+    rowGap: 6,
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+    paddingInlineStart: {default: NAMES, [PHONE]: 0},
+  },
+  key: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  swatch: {width: 18, height: 12, borderRadius: 4, boxSizing: 'border-box', backgroundColor: 'var(--fill)'},
+  swatchWait: {
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'var(--tone)',
+    backgroundColor: 'transparent',
+  },
+
+  panel: {display: 'flex', flexDirection: 'column', gap: 28, padding: {default: 16, [DOCK]: 0}},
+  cards: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr)', [DOCK]: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))'},
+    gap: 12,
+  },
+  card: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-container)',
+  },
+  cardHead: {display: 'flex', alignItems: 'center', gap: 10},
+  cardWhen: {fontSize: 16, lineHeight: '22px', fontWeight: 600, letterSpacing: '-0.005em', fontVariantNumeric: 'tabular-nums'},
+  cardEnd: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBlockStart: 'auto'},
+  warn: {
+    margin: 0,
+    paddingInlineStart: 10,
+    borderInlineStartWidth: 3,
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--aw-over)',
+    fontSize: 13,
+    lineHeight: '18px',
+  },
+  calm: {borderInlineStartColor: 'var(--aw-parental)', color: 'var(--color-text-secondary)'},
+  lines: {display: 'flex', flexDirection: 'column'},
+  line: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 52,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  peek: {display: 'flex', flexDirection: 'column', gap: 14},
+
+  formHead: {padding: 16},
+  form: {display: 'flex', flexDirection: 'column', gap: 22, paddingInline: 16, paddingBlockEnd: 24},
+  kinds: {display: 'flex', flexDirection: 'column', gap: 6},
+  kind: {
+    appearance: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    height: 44,
+    paddingBlock: 0,
+    paddingInline: 14,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: 2,
+  },
+  kindOn: {borderColor: 'var(--tone)', backgroundColor: 'var(--fill)', color: 'var(--ink)', fontWeight: 600},
+  dates: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', columnGap: 10, rowGap: 16},
+  sum: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 10,
+    padding: 14,
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--fill)',
+    color: 'var(--ink)',
+  },
+  sumTop: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8},
+  sumBig: {fontSize: 22, lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.01em', fontVariantNumeric: 'tabular-nums'},
+  meter: {display: 'flex', gap: 2, height: 8, borderRadius: 4, overflow: 'hidden'},
+  meterPart: {height: '100%', flexBasis: 0},
+  mini: {display: 'flex', gap: 3, alignItems: 'flex-end', height: 48},
+  miniDay: {flexGrow: 1, flexBasis: 0, maxWidth: 34, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, fontSize: 11, lineHeight: '12px'},
+  miniStack: {display: 'flex', flexDirection: 'column-reverse', gap: 2, width: '100%', alignItems: 'center'},
+  miniUnit: {width: '100%', height: 5, borderRadius: 2, backgroundColor: 'var(--aw-some)'},
+  miniYou: {backgroundColor: 'var(--tone)'},
+  miniOver: {backgroundColor: 'var(--aw-over)'},
+  formEnd: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+});
+
+const pct = (days: number) => `${(days / SPAN) * 100}%`;
+
+// ============= PIECES =============
+
+function AwayMark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--aw-brand)" />
+      <path d="M8 17a6 6 0 0 1 12 0z" fill="var(--aw-on-brand)" />
+      <path
+        d="M5.5 20.5h17M14 6.5v2M7.2 9.4l1.3 1.4M20.8 9.4l-1.3 1.4"
+        stroke="var(--aw-on-brand)"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+interface GaugeProps {
+  kind: BankId;
+  total: number;
+  used: number;
+  booked: number;
+  waiting: number;
   label: string;
 }
 
-/** Weekend + holiday shading painted behind a single strip row. */
-function DayShading() {
+/** Three quarters of a ring: used, booked, waiting, then what is left. */
+function Gauge({kind, total, used, booked, waiting, label}: GaugeProps) {
+  const radius = 36;
+  const full = 2 * Math.PI * radius;
+  const sweep = full * 0.75;
+  const gap = 2.5;
+  let offset = 0;
+  const parts = [
+    {id: 'used', size: used, color: 'var(--aw-used)', opacity: 1},
+    {id: 'booked', size: booked, color: `var(--aw-${kind})`, opacity: 1},
+    {id: 'waiting', size: waiting, color: `var(--aw-${kind})`, opacity: 0.45},
+  ];
+  const left = Math.max(0, total - used - booked - waiting);
   return (
-    <>
-      {WEEKEND_DAYS_JULY.map(day => (
-        <div
-          key={`weekend-${day}`}
-          style={{...styles.weekendCell, gridColumn: day}}
-          aria-hidden
-        />
-      ))}
-      {HOLIDAY_DAYS_JULY.map(day => (
-        <div
-          key={`holiday-${day}`}
-          style={{...styles.holidayCell, gridColumn: day}}
-          aria-hidden
-        />
-      ))}
-    </>
-  );
-}
-
-function AbsenceBar({
-  segment,
-  isSelected,
-  onSelect,
-}: {
-  segment: StripSegment;
-  isSelected: boolean;
-  onSelect: (requestId: string) => void;
-}) {
-  const color = typeColors[segment.type];
-  const pending = segment.status === 'pending';
-  // Single-day bars (~26px) can't fit a readable label — a clipped "P…"
-  // reads as broken, so rely on the aria-label alone for those.
-  const showLabel = segment.to - segment.from >= 1;
-  return (
-    <button
-      type="button"
-      style={{
-        ...styles.bar,
-        gridColumn: `${segment.from} / ${segment.to + 1}`,
-        ...(pending
-          ? {...styles.barPending, borderColor: color, color}
-          : {backgroundColor: color}),
-        ...(isSelected ? styles.barSelected : undefined),
-      }}
-      aria-label={segment.label}
-      aria-pressed={isSelected}
-      onClick={() => onSelect(segment.requestId)}>
-      {showLabel ? TYPE_LABEL[segment.type] : null}
-    </button>
-  );
-}
-
-function TeamAbsenceStrip({
-  requests,
-  selectedRequestId,
-  onSelectRequest,
-}: {
-  requests: TimeOffRequest[];
-  selectedRequestId: string | null;
-  onSelectRequest: (requestId: string | null) => void;
-}) {
-  // Approved requests paint solid; pending paint dashed; denied are hidden.
-  // The strip re-derives from live request state, so approving a pending
-  // row in the table below immediately solidifies its bar up here.
-  const segments: StripSegment[] = [];
-  for (const request of requests) {
-    if (request.status === 'denied') {
-      continue;
-    }
-    const clamped = julySegment(request);
-    if (clamped == null) {
-      continue;
-    }
-    const person = PERSON_BY_ID[request.personId];
-    segments.push({
-      requestId: request.id,
-      personId: request.personId,
-      type: request.type,
-      status: request.status,
-      isHalfDay: request.isHalfDay,
-      from: clamped.from,
-      to: clamped.to,
-      label:
-        `${person.name} — ${TYPE_LABEL[request.type]}, ` +
-        `${formatIsoRange(request.start, request.end)}, ` +
-        STATUS_LABEL[request.status].toLowerCase(),
-    });
-  }
-
-  // Row order follows the fixture roster, skipping people with no July
-  // absences so the strip stays dense.
-  const rows = PEOPLE.filter(person =>
-    segments.some(segment => segment.personId === person.id),
-  );
-
-  const selectedSegment =
-    segments.find(segment => segment.requestId === selectedRequestId) ?? null;
-  const selectedRequest =
-    requests.find(request => request.id === selectedRequestId) ?? null;
-
-  const dayNumbers = Array.from({length: DAYS_IN_JULY}, (_, i) => i + 1);
-
-  return (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={UsersIcon} size="sm" color="secondary" />
-        <Heading level={3}>Team absences — July 2026</Heading>
-      </HStack>
-
-      {/* Horizontal scroller: the 31-day grid keeps fixed width; the name
-          rail stays pinned left while day columns slide underneath. */}
-      <div style={styles.stripScroller}>
-        <div style={styles.stripInner}>
-          {/* Day-number header row. */}
-          <div style={styles.stripRow}>
-            <div style={styles.nameCell}>
-              <Text type="supporting" color="secondary">
-                Teammate
-              </Text>
-            </div>
-            <div style={styles.dayHeaderGrid}>
-              {dayNumbers.map(day => (
-                <div
-                  key={day}
-                  style={{
-                    ...styles.dayHeaderCell,
-                    ...(WEEKEND_DAYS_JULY.includes(day)
-                      ? styles.dayHeaderWeekend
-                      : undefined),
-                  }}>
-                  {day}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {rows.map(person => (
-            <div
-              key={person.id}
-              style={{...styles.stripRow, ...styles.rowDivider}}>
-              <div style={styles.nameCell}>
-                <Avatar name={person.name} size={24} />
-                <Text type="supporting" maxLines={1}>
-                  {person.name}
-                </Text>
-              </div>
-              <div style={styles.dayGrid}>
-                <DayShading />
-                {segments
-                  .filter(segment => segment.personId === person.id)
-                  .map(segment => (
-                    <AbsenceBar
-                      key={segment.requestId}
-                      segment={segment}
-                      isSelected={segment.requestId === selectedRequestId}
-                      onSelect={requestId =>
-                        onSelectRequest(
-                          requestId === selectedRequestId ? null : requestId,
-                        )
-                      }
-                    />
-                  ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Selection caption: works on tap and keyboard focus — the strip
-          never depends on hover to reveal details. */}
-      {selectedSegment != null && selectedRequest != null ? (
-        <div style={styles.captionBox}>
-          <HStack gap={2} vAlign="center" style={styles.legendRow}>
-            <Badge
-              label={TYPE_LABEL[selectedSegment.type]}
-              variant={TYPE_BADGE[selectedSegment.type]}
+    <svg viewBox="0 0 84 84" role="img" aria-label={label} {...stylex.props(s.gauge)}>
+      <g transform="rotate(135 42 42)" fill="none" strokeWidth="8">
+        <circle cx="42" cy="42" r={radius} stroke="var(--aw-rest)" strokeDasharray={`${sweep} ${full}`} />
+        {parts.map(part => {
+          const size = (Math.min(part.size, total) / total) * sweep;
+          const from = offset;
+          offset += size;
+          return (
+            <circle
+              key={part.id}
+              cx="42"
+              cy="42"
+              r={radius}
+              stroke={part.color}
+              strokeOpacity={part.opacity}
+              strokeDasharray={`${Math.max(0, size - gap)} ${full}`}
+              strokeDashoffset={-from}
+              {...stylex.props(s.arc)}
             />
-            <Text type="supporting">
-              {PERSON_BY_ID[selectedSegment.personId].name} ·{' '}
-              {formatIsoRange(selectedRequest.start, selectedRequest.end)} ·{' '}
-              {formatDays(selectedRequest.days)}{' '}
-              {selectedRequest.days === 1 ? 'day' : 'days'}
-              {selectedSegment.isHalfDay ? ' (half day)' : ''} ·{' '}
-              {STATUS_LABEL[selectedSegment.status].toLowerCase()}
-            </Text>
-          </HStack>
-        </div>
-      ) : (
-        <Text type="supporting" color="secondary">
-          Select a bar to see who is out and when.
-        </Text>
-      )}
-
-      {/* Legend — includes the holiday hatch so the Jul 3 column reads. */}
-      <HStack gap={4} vAlign="center" style={styles.legendRow}>
-        {(Object.keys(TYPE_LABEL) as PtoType[]).map(type => (
-          <HStack key={type} gap={1} vAlign="center">
-            <span
-              style={{
-                ...styles.legendSwatch,
-                backgroundColor: typeColors[type],
-              }}
-              aria-hidden
-            />
-            <Text type="supporting" color="secondary">
-              {TYPE_LABEL[type]}
-            </Text>
-          </HStack>
-        ))}
-        <HStack gap={1} vAlign="center">
-          <span style={styles.legendSwatchPending} aria-hidden />
-          <Text type="supporting" color="secondary">
-            Pending
-          </Text>
-        </HStack>
-        <HStack gap={1} vAlign="center">
-          <span style={styles.legendSwatchHoliday} aria-hidden />
-          <Text type="supporting" color="secondary">
-            Jul 3 — Independence Day (observed)
-          </Text>
-        </HStack>
-      </HStack>
-    </VStack>
-  );
-}
-
-// ============= NEW-REQUEST FORM =============
-
-interface RequestDraft {
-  type: PtoType;
-  start: ISODateString | undefined;
-  end: ISODateString | undefined;
-  isHalfDay: boolean;
-  note: string;
-}
-
-const EMPTY_DRAFT: RequestDraft = {
-  type: 'vacation',
-  start: undefined,
-  end: undefined,
-  isHalfDay: false,
-  note: '',
-};
-
-/**
- * Business days the draft would consume: weekends and the Jul 3 holiday
- * are excluded, and the half-day toggle shaves 0.5 off the first day.
- */
-function draftDays(draft: RequestDraft): number {
-  if (draft.start == null || draft.end == null) {
-    return 0;
-  }
-  const businessDays = countBusinessDays(draft.start, draft.end);
-  if (businessDays === 0) {
-    return 0;
-  }
-  return draft.isHalfDay ? businessDays - 0.5 : businessDays;
-}
-
-function NewRequestForm({
-  remainingByType,
-  wasSubmitted,
-  isTouch,
-  onSubmit,
-  onDirty,
-}: {
-  remainingByType: Record<PtoType, number>;
-  /** True right after a successful submit; cleared on the next edit. */
-  wasSubmitted: boolean;
-  /** <=640px: the submit button grows to size="lg" (40px). */
-  isTouch: boolean;
-  onSubmit: (draft: RequestDraft, days: number) => void;
-  onDirty: () => void;
-}) {
-  const [draft, setDraft] = useState<RequestDraft>(EMPTY_DRAFT);
-
-  const patch = (partial: Partial<RequestDraft>) => {
-    setDraft(prev => ({...prev, ...partial}));
-    onDirty();
-  };
-
-  const days = draftDays(draft);
-  const remaining = remainingByType[draft.type];
-  const hasRange = draft.start != null && draft.end != null;
-  const isInverted = hasRange && draft.start! > draft.end!;
-  const hasNoBusinessDays = hasRange && !isInverted && days === 0;
-  const exceedsBalance = hasRange && !isInverted && days > remaining;
-  const canSubmit = hasRange && !isInverted && days > 0 && !exceedsBalance;
-
-  // Type options teach the remaining balance inline so pickers don't need
-  // to glance back at the cards.
-  const typeOptions = (Object.keys(TYPE_LABEL) as PtoType[]).map(type => ({
-    value: type,
-    label: `${TYPE_LABEL[type]} — ${formatDays(remainingByType[type])} days left`,
-  }));
-
-  const submit = () => {
-    if (!canSubmit) {
-      return;
-    }
-    onSubmit(draft, days);
-    setDraft(EMPTY_DRAFT);
-  };
-
-  return (
-    <VStack gap={4}>
-      <VStack gap={1}>
-        <Heading level={3}>New request</Heading>
-        <Text type="supporting" color="secondary">
-          Business days are computed for you — weekends and company holidays
-          don't count against your balance.
-        </Text>
-      </VStack>
-
-      <Selector
-        label="Type"
-        options={typeOptions}
-        value={draft.type}
-        onChange={value => patch({type: value as PtoType})}
-      />
-
-      <DateInput
-        label="First day"
-        value={draft.start}
-        onChange={value => patch({start: value})}
-        min="2026-07-01"
-        max="2026-12-31"
-        placeholder="Select a date"
-      />
-      <DateInput
-        label="Last day"
-        value={draft.end}
-        onChange={value => patch({end: value})}
-        min="2026-07-01"
-        max="2026-12-31"
-        placeholder="Select a date"
-        status={
-          isInverted
-            ? {type: 'error', message: 'Last day is before the first day.'}
-            : undefined
-        }
-      />
-
-      <Switch
-        label="Half day"
-        description="Take only half of the first day (−0.5 day)."
-        value={draft.isHalfDay}
-        onChange={checked => patch({isHalfDay: checked})}
-      />
-
-      <TextArea
-        label="Note for your approver"
-        rows={3}
-        value={draft.note}
-        onChange={value => patch({note: value})}
-        placeholder="Coverage plan, context, travel dates…"
-      />
-
-      {/* Computed business days, live as the range changes. */}
-      <div style={styles.daysPreview}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={CalendarDaysIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Text type="label">
-              {hasRange && !isInverted
-                ? `${formatDays(days)} business ${days === 1 ? 'day' : 'days'}`
-                : 'Pick a date range'}
-            </Text>
-          </StackItem>
-          {hasRange && !isInverted && (
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              of {formatDays(remaining)} left
-            </Text>
-          )}
-        </HStack>
-      </div>
-
-      {hasNoBusinessDays && (
-        <FieldStatus
-          type="warning"
-          variant="detached"
-          message="That range only covers weekends or holidays."
-        />
-      )}
-      {exceedsBalance && (
-        <FieldStatus
-          type="error"
-          variant="detached"
-          message={`Exceeds your remaining ${TYPE_LABEL[draft.type].toLowerCase()} balance (${formatDays(remaining)} days).`}
-        />
-      )}
-      {wasSubmitted && (
-        <FieldStatus
-          type="success"
-          variant="detached"
-          message="Request submitted — it's pending in the table below."
-        />
-      )}
-
-      <Button
-        label="Submit request"
-        variant="primary"
-        size={isTouch ? 'lg' : 'md'}
-        icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-        isDisabled={!canSubmit}
-        onClick={submit}
-      />
-    </VStack>
-  );
-}
-
-// ============= REQUEST CARD (MOBILE FALLBACK) =============
-
-function RequestActions({
-  request,
-  isTouch,
-  onApprove,
-  onDenyRequest,
-  onCancelRequest,
-}: {
-  request: TimeOffRequest;
-  isTouch: boolean;
-  onApprove: (id: string) => void;
-  onDenyRequest: (id: string) => void;
-  onCancelRequest: (id: string) => void;
-}) {
-  const person = PERSON_BY_ID[request.personId];
-  const size = isTouch ? 'lg' : 'sm';
-
-  if (request.status !== 'pending') {
-    return (
-      <Text type="supporting" color="secondary">
-        —
-      </Text>
-    );
-  }
-  // Approve/deny only for the viewer's direct reports.
-  if (person.isReport) {
-    return (
-      <HStack gap={2}>
-        <Button
-          label="Approve"
-          variant="secondary"
-          size={size}
-          onClick={() => onApprove(request.id)}
-        />
-        <Button
-          label="Deny"
-          variant="ghost"
-          size={size}
-          onClick={() => onDenyRequest(request.id)}
-        />
-      </HStack>
-    );
-  }
-  // The viewer can withdraw their own pending requests.
-  if (request.personId === 'you') {
-    return (
-      <Button
-        label="Cancel"
-        variant="ghost"
-        size={size}
-        onClick={() => onCancelRequest(request.id)}
-      />
-    );
-  }
-  // Pending requests from peers are visible but read-only.
-  return (
-    <Text type="supporting" color="secondary">
-      Awaiting their manager
-    </Text>
-  );
-}
-
-function RequestCard({
-  request,
-  isTouch,
-  onApprove,
-  onDenyRequest,
-  onCancelRequest,
-}: {
-  request: TimeOffRequest;
-  isTouch: boolean;
-  onApprove: (id: string) => void;
-  onDenyRequest: (id: string) => void;
-  onCancelRequest: (id: string) => void;
-}) {
-  const person = PERSON_BY_ID[request.personId];
-  return (
-    <Card>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Avatar name={person.name} size={24} />
-          <StackItem size="fill">
-            <Text type="label" maxLines={1}>
-              {person.name}
-            </Text>
-          </StackItem>
-          <Badge
-            label={STATUS_LABEL[request.status]}
-            variant={STATUS_BADGE[request.status]}
-          />
-        </HStack>
-        <HStack gap={2} vAlign="center" style={styles.legendRow}>
-          <Badge label={TYPE_LABEL[request.type]} variant={TYPE_BADGE[request.type]} />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {formatIsoRange(request.start, request.end)} ·{' '}
-            {formatDays(request.days)} {request.days === 1 ? 'day' : 'days'}
-            {request.isHalfDay ? ' (half)' : ''}
-          </Text>
-        </HStack>
-        {request.note !== '' && (
-          <Text type="supporting" color="secondary" maxLines={2}>
-            {request.note}
-          </Text>
-        )}
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <HStack gap={1} vAlign="center">
-              <Text type="supporting" color="secondary">
-                Requested
-              </Text>
-              <Timestamp
-                value={request.submittedAt}
-                format="date"
-                color="secondary"
-              />
-            </HStack>
-          </StackItem>
-          <RequestActions
-            request={request}
-            isTouch={isTouch}
-            onApprove={onApprove}
-            onDenyRequest={onDenyRequest}
-            onCancelRequest={onCancelRequest}
-          />
-        </HStack>
-      </VStack>
-    </Card>
+          );
+        })}
+      </g>
+      <text x="42" y="48" textAnchor="middle" {...stylex.props(s.gaugeValue)}>
+        {left}
+      </text>
+      <text x="42" y="70" textAnchor="middle" {...stylex.props(s.gaugeWord)}>
+        left
+      </text>
+    </svg>
   );
 }
 
 // ============= PAGE =============
 
-type TableScope = 'all' | 'review' | 'mine';
+interface Draft {
+  kind: BankId;
+  from: number;
+  to: number;
+  isHalf: boolean;
+  note: string;
+}
 
-const STATUS_RANK: Record<RequestStatus, number> = {
-  pending: 0,
-  approved: 1,
-  denied: 2,
-};
+function PlannerPage() {
+  const toast = useToast();
+  const isPhone = useMediaQuery('(max-width: 719px)');
+  const isDocked = useMediaQuery('(min-width: 1100px)', true);
 
-export default function TimeOffPlannerPage() {
-  const [requests, setRequests] = useState(INITIAL_REQUESTS);
-  const [scope, setScope] = useState<string>('all');
-  const [selectedAbsenceId, setSelectedAbsenceId] = useState<string | null>(
-    'req-priya-vacation',
-  );
-  // Deny/cancel are two-step destructive actions guarded by AlertDialog.
-  const [pendingAction, setPendingAction] = useState<{
-    kind: 'deny' | 'cancel';
-    requestId: string;
-  } | null>(null);
-  const [wasSubmitted, setWasSubmitted] = useState(false);
-  // Deterministic ids for newly submitted requests.
-  const nextIdRef = useRef(1);
+  const [requests, setRequests] = useState(INITIAL);
+  const [first, setFirst] = useState(FIRST_WINDOW);
+  const [draft, setDraft] = useState<Draft>({kind: 'vacation', from: 35, to: 37, isHalf: false, note: ''});
+  const [isAsking, setIsAsking] = useState(false);
+  const [sweep, setSweep] = useState<{from: number; to: number} | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [cancelId, setCancelId] = useState<string | null>(null);
 
-  // Responsive contract: below 1024px the form leaves the `end` slot and
-  // renders inline as a Card between the balances and the absence strip.
-  const isStacked = useMediaQuery('(max-width: 1024px)');
-  // <=640px: the table swaps to stacked cards and primary tap targets grow.
-  const isTouch = useMediaQuery('(max-width: 640px)');
+  const anchor = useRef<HTMLElement | null>(null);
+  const yourTrack = useRef<HTMLDivElement>(null);
+  const pan = useRef<HTMLDivElement>(null);
+  const nextId = useRef(1);
 
-  // ----- Derived balances -----
-  // "Scheduled" = the viewer's own non-denied days per type, so submitting
-  // or cancelling a request immediately moves the balance cards.
-  const scheduledByType = (type: PtoType) =>
+  const last = first + SPAN - 1;
+  const days = Array.from({length: SPAN}, (_, i) => first + i);
+
+  useLayoutEffect(() => {
+    if (isPhone && pan.current) pan.current.scrollLeft = Math.max(0, (TODAY - first - 2) * PHONE_DAY);
+  }, [isPhone, first]);
+
+  const live = requests.filter(r => r.status !== 'declined');
+
+  /** Approved and waiting people per working day. */
+  const cover = useMemo(() => {
+    const map = new Map<number, {away: number; waiting: number}>();
+    for (let day = first; day <= last; day++) {
+      if (!isWorkday(day)) continue;
+      const on = requests.filter(r => r.from <= day && r.to >= day);
+      map.set(day, {
+        away: new Set(on.filter(r => r.status === 'approved').map(r => r.who)).size,
+        waiting: new Set(on.filter(r => r.status === 'pending').map(r => r.who)).size,
+      });
+    }
+    return map;
+  }, [requests, first, last]);
+
+  const sumFor = (kind: BankId, status: Status) =>
     requests
-      .filter(
-        request =>
-          request.personId === 'you' &&
-          request.status !== 'denied' &&
-          request.type === type,
-      )
-      .reduce((sum, request) => sum + request.days, 0);
+      .filter(r => r.who === 'you' && r.kind === kind && r.status === status)
+      .reduce((sum, r) => sum + costOf(r), 0);
 
-  const remainingByType = Object.fromEntries(
-    BALANCES.map(balance => [
-      balance.type,
-      balance.bank - scheduledByType(balance.type),
-    ]),
-  ) as Record<PtoType, number>;
+  const toReview = requests.filter(r => r.status === 'pending' && memberOf(r.who).isReport);
+  const yours = requests.filter(r => r.who === 'you').sort((a, b) => a.from - b.from);
+  const awayToday = live.filter(r => r.status === 'approved' && r.from <= TODAY && r.to >= TODAY);
 
-  const pendingCount = requests.filter(
-    request => request.status === 'pending',
-  ).length;
-  const approvedCount = requests.filter(
-    request => request.status === 'approved',
-  ).length;
-  const reviewCount = requests.filter(
-    request =>
-      request.status === 'pending' && PERSON_BY_ID[request.personId].isReport,
-  ).length;
-
-  // ----- Table rows: scope filter, then pending-first ordering -----
-  const scoped = requests.filter(request => {
-    if (scope === 'review') {
-      return (
-        request.status === 'pending' && PERSON_BY_ID[request.personId].isReport
-      );
-    }
-    if (scope === 'mine') {
-      return request.personId === 'you';
-    }
-    return true;
-  });
-  const visible = [...scoped].sort(
-    (a, b) =>
-      STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
-      a.start.localeCompare(b.start),
-  );
-
-  // ----- Actions -----
-  const approve = (id: string) => {
-    setRequests(prev =>
-      prev.map(request =>
-        request.id === id ? {...request, status: 'approved' as const} : request,
+  const answer = (request: Request, status: Status) => {
+    setOpenId(null);
+    setRequests(all => all.map(r => (r.id === request.id ? {...r, status} : r)));
+    toast({
+      body: `${status === 'approved' ? 'Approved' : 'Declined'} ${firstName(request.who)}, ${rangeLabel(request.from, request.to)}`,
+      endContent: (
+        <Button
+          label="Undo"
+          variant="ghost"
+          size="sm"
+          onClick={() => setRequests(all => all.map(r => (r.id === request.id ? {...r, status: 'pending'} : r)))}
+        />
       ),
+    });
+  };
+
+  const ask = (from: number, to: number) => {
+    setDraft(current => ({...current, from, to, isHalf: false}));
+    setOpenId(null);
+    setIsAsking(true);
+  };
+
+  const dayAt = (x: number) => {
+    const box = yourTrack.current?.getBoundingClientRect();
+    if (!box) return first;
+    return Math.min(last, Math.max(first, first + Math.floor(((x - box.left) / box.width) * SPAN)));
+  };
+
+  const beginSweep = (e: ReactPointerEvent) => {
+    if (e.button !== 0 || e.pointerType === 'touch') return;
+    const from = Math.max(TODAY, dayAt(e.clientX));
+    let to = from;
+    setSweep({from, to});
+    const move = (p: PointerEvent) => {
+      to = Math.max(TODAY, dayAt(p.clientX));
+      setSweep({from: Math.min(from, to), to: Math.max(from, to)});
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      setSweep(null);
+      window.setTimeout(() => ask(Math.min(from, to), Math.max(from, to)), 0);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+
+  // ---- draft numbers ----
+  const bank = BANKS.find(b => b.id === draft.kind) ?? BANKS[0];
+  const cost = costOf(draft);
+  const free = bank.total - bank.used - sumFor(draft.kind, 'approved') - sumFor(draft.kind, 'pending');
+  const after = free - cost;
+  const isBackwards = draft.to < draft.from;
+  const doubled = live.find(r => r.who === 'you' && r.from <= draft.to && r.to >= draft.from);
+  const draftClash = clashesFor(requests, 'you', draft.from, draft.to);
+  const problem = isBackwards
+    ? 'The last day is before the first.'
+    : cost === 0
+      ? 'These days are already off for everyone.'
+      : doubled
+        ? `You already asked for ${rangeLabel(doubled.from, doubled.to)}.`
+        : after < 0
+          ? `That is ${daysLabel(-after)} more than you have.`
+          : null;
+
+  const submit = () => {
+    if (problem) return;
+    const id = `new-${nextId.current++}`;
+    const isSick = draft.kind === 'sick';
+    setRequests(all => [
+      ...all,
+      {
+        id,
+        who: 'you',
+        kind: draft.kind,
+        from: draft.from,
+        to: draft.to,
+        isHalf: draft.isHalf && cost <= 1,
+        status: isSick ? 'approved' : 'pending',
+        note: draft.note.trim() || undefined,
+      },
+    ]);
+    setIsAsking(false);
+    setDraft(current => ({...current, note: ''}));
+    // Keep the new bar in view, with as much of the current weeks as possible.
+    if (draft.to > last) setFirst(mondayOf(draft.to) + 7 - SPAN);
+    else if (draft.from < first) setFirst(mondayOf(draft.from));
+    toast({body: isSick ? 'Marked as sick. Feel better soon.' : `Sent. Dana will answer ${rangeLabel(draft.from, draft.to)}.`});
+  };
+
+  const opened = requests.find(r => r.id === openId);
+  const cancelling = requests.find(r => r.id === cancelId);
+  const ghost = sweep ?? (isAsking && !isBackwards ? draft : null);
+
+  const isOverLimit = (request: Request) =>
+    clashesFor(requests, request.who, request.from, request.to).crowded.length > 0;
+
+  const clashNote = (request: Request) => {
+    const {crowded, names} = clashesFor(requests, request.who, request.from, request.to);
+    return crowded.length > 0 ? (
+      <p {...stylex.props(s.warn)}>
+        Over the limit {crowdText(crowded)}: {joinWords(names.map(firstName))} {names.length === 1 && names[0] !== 'you' ? 'is' : 'are'}{' '}
+        away too.
+      </p>
+    ) : (
+      <p {...stylex.props(s.warn, s.calm)}>Enough people stay.</p>
     );
   };
 
-  const confirmPendingAction = () => {
-    if (pendingAction == null) {
-      return;
-    }
-    if (pendingAction.kind === 'deny') {
-      setRequests(prev =>
-        prev.map(request =>
-          request.id === pendingAction.requestId
-            ? {...request, status: 'denied' as const}
-            : request,
-        ),
-      );
-    } else {
-      // Cancel removes the viewer's own pending request entirely.
-      setRequests(prev =>
-        prev.filter(request => request.id !== pendingAction.requestId),
-      );
-      if (selectedAbsenceId === pendingAction.requestId) {
-        setSelectedAbsenceId(null);
-      }
-    }
-    setPendingAction(null);
-  };
-
-  const submitDraft = (draft: RequestDraft, days: number) => {
-    const id = `req-new-${nextIdRef.current}`;
-    nextIdRef.current += 1;
-    setRequests(prev => [
-      ...prev,
-      {
-        id,
-        personId: 'you',
-        type: draft.type,
-        start: draft.start!,
-        end: draft.end!,
-        days,
-        isHalfDay: draft.isHalfDay,
-        note: draft.note,
-        status: 'pending' as const,
-        // Fixture clock: submissions land "now" on the fixture date.
-        submittedAt: '2026-07-01T09:00:00Z',
-      },
-    ]);
-    setWasSubmitted(true);
-  };
-
-  const actionTarget =
-    requests.find(request => request.id === pendingAction?.requestId) ?? null;
-
-  // ----- Table columns (closures over the action handlers) -----
-  const columns: TableColumn<TimeOffRequest>[] = [
-    {
-      key: 'person',
-      header: 'Person',
-      width: proportional(2),
-      renderCell: (item: TimeOffRequest) => {
-        const person = PERSON_BY_ID[item.personId];
-        return (
-          <HStack gap={2} vAlign="center">
-            <Avatar name={person.name} size={24} />
-            <StackItem size="fill">
-              {/* Name on its own line, badge below — an inline badge would
-                  squeeze the name out at this column width. */}
-              <VStack gap={1}>
-                <Text type="body" maxLines={1}>
-                  {person.name}
-                </Text>
-                {person.isReport && (
-                  <HStack gap={1}>
-                    <Badge label="report" variant="neutral" />
-                  </HStack>
-                )}
-              </VStack>
-            </StackItem>
-          </HStack>
-        );
-      },
-    },
-    {
-      key: 'type',
-      header: 'Type',
-      width: pixel(92),
-      renderCell: (item: TimeOffRequest) => (
-        <Badge label={TYPE_LABEL[item.type]} variant={TYPE_BADGE[item.type]} />
-      ),
-    },
-    {
-      key: 'dates',
-      header: 'Dates',
-      width: pixel(120),
-      renderCell: (item: TimeOffRequest) => (
-        <span style={styles.numericCell}>
-          <Text type="body">{formatIsoRange(item.start, item.end)}</Text>
-        </span>
-      ),
-    },
-    {
-      key: 'days',
-      header: 'Days',
-      width: pixel(52),
-      renderCell: (item: TimeOffRequest) => (
-        <span style={styles.numericCell}>
-          <Text type="body">{formatDays(item.days)}</Text>
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      width: pixel(100),
-      renderCell: (item: TimeOffRequest) => (
-        <Badge
-          label={STATUS_LABEL[item.status]}
-          variant={STATUS_BADGE[item.status]}
-        />
-      ),
-    },
-    {
-      key: 'actions',
-      header: 'Actions',
-      width: pixel(156),
-      renderCell: (item: TimeOffRequest) => (
-        <RequestActions
-          request={item}
-          isTouch={false}
-          onApprove={approve}
-          onDenyRequest={id => setPendingAction({kind: 'deny', requestId: id})}
-          onCancelRequest={id =>
-            setPendingAction({kind: 'cancel', requestId: id})
-          }
-        />
-      ),
-    },
-  ];
-
-  const form = (
-    <NewRequestForm
-      remainingByType={remainingByType}
-      wasSubmitted={wasSubmitted}
-      isTouch={isTouch}
-      onSubmit={submitDraft}
-      onDirty={() => setWasSubmitted(false)}
-    />
-  );
-
-  const requestsSection = (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center" style={styles.tableToolbar}>
-        <StackItem size="fill">
-          <Heading level={3}>Requests</Heading>
-        </StackItem>
-        <SegmentedControl
-          label="Request scope"
-          value={scope}
-          onChange={setScope}
-          size={isTouch ? 'lg' : 'sm'}>
-          <SegmentedControlItem label="All" value="all" />
-          <SegmentedControlItem
-            label={`Needs review${reviewCount > 0 ? ` (${reviewCount})` : ''}`}
-            value="review"
-          />
-          <SegmentedControlItem label="Mine" value="mine" />
-        </SegmentedControl>
-      </HStack>
-
-      {visible.length === 0 ? (
-        <EmptyState
-          title={
-            scope === 'review' ? 'Nothing to review' : 'No requests in view'
-          }
-          description={
-            scope === 'review'
-              ? "You've cleared the queue — every report's request has an answer."
-              : 'Switch scopes or submit a new request from the form.'
-          }
-          icon={<Icon icon={CalendarDaysIcon} size="lg" />}
-          isCompact
-        />
-      ) : isTouch ? (
-        // <=640px single-pane fallback: stacked cards instead of a table.
-        <VStack gap={2}>
-          {visible.map(request => (
-            <RequestCard
-              key={request.id}
-              request={request}
-              isTouch={isTouch}
-              onApprove={approve}
-              onDenyRequest={id =>
-                setPendingAction({kind: 'deny', requestId: id})
-              }
-              onCancelRequest={id =>
-                setPendingAction({kind: 'cancel', requestId: id})
-              }
-            />
-          ))}
-        </VStack>
+  const review = (
+    <section {...stylex.props(s.section)}>
+      <div {...stylex.props(s.sectionHead)}>
+        <Heading level={2} xstyle={s.sectionTitle}>
+          {toReview.length === 0 ? 'Nothing to answer' : `${toReview.length} to answer`}
+        </Heading>
+      </div>
+      {toReview.length === 0 ? (
+        <p {...stylex.props(s.muted)}>New requests from your team show up here.</p>
       ) : (
-        <Table<TimeOffRequest>
-          data={visible}
-          columns={columns}
-          idKey="id"
-          density="compact"
-          dividers="rows"
-          hasHover
-        />
+        <div {...stylex.props(s.cards)}>
+          {toReview.map(request => {
+            const isOver = isOverLimit(request);
+            const name = memberOf(request.who).name;
+            return (
+              <article key={request.id} {...stylex.props(s.card)}>
+                <div {...stylex.props(s.cardHead)}>
+                  <Avatar name={name} size={32} />
+                  <div {...stylex.props(s.grow)}>
+                    <div {...stylex.props(s.strong)}>{name}</div>
+                    <div {...stylex.props(s.muted, s.small)}>
+                      {KINDS[request.kind]}, {request.isHalf ? 'half a day' : daysLabel(costOf(request))}
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <div {...stylex.props(s.cardWhen)}>{rangeLabel(request.from, request.to)}</div>
+                  {request.note && <p {...stylex.props(s.muted)}>{request.note}</p>}
+                </div>
+                {clashNote(request)}
+                <div {...stylex.props(s.cardEnd)}>
+                  <Button
+                    label={`Decline ${name}`}
+                    variant="secondary"
+                    onClick={() => answer(request, 'declined')}>
+                    Decline
+                  </Button>
+                  <Button
+                    label={`Approve ${name}`}
+                    variant={isOver ? 'secondary' : 'primary'}
+                    onClick={() => answer(request, 'approved')}>
+                    {isOver ? 'Approve anyway' : 'Approve'}
+                  </Button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
-    </VStack>
+    </section>
   );
+
+  const mine = (
+    <section {...stylex.props(s.section)}>
+      <Heading level={2} xstyle={s.sectionTitle}>
+        Your days
+      </Heading>
+      {yours.length === 0 ? (
+        <p {...stylex.props(s.muted)}>You have nothing booked. Take a break?</p>
+      ) : (
+        <div {...stylex.props(s.lines)}>
+          {yours.map(request => (
+            <div key={request.id} style={tint(request.kind)} {...stylex.props(s.line)}>
+              <span
+                style={{background: request.status === 'approved' ? 'var(--tone)' : 'transparent', boxShadow: 'inset 0 0 0 2px var(--tone)'}}
+                {...stylex.props(s.dot)}
+              />
+              <div {...stylex.props(s.grow)}>
+                <div {...stylex.props(s.strong, s.numbers)}>{rangeLabel(request.from, request.to)}</div>
+                <div {...stylex.props(s.muted, s.small, s.clip)}>
+                  {request.status === 'pending' ? 'Waiting for Dana' : (request.note ?? KINDS[request.kind])}
+                </div>
+              </div>
+              <Button
+                label={`Cancel ${rangeLabel(request.from, request.to)}`}
+                variant="ghost"
+                size="sm"
+                onClick={() => setCancelId(request.id)}>
+                Cancel
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+
+  const barFor = (request: Request) => {
+    const from = Math.max(first, request.from);
+    const to = Math.min(last, request.to);
+    if (to < from) return null;
+    const width = to - from + 1;
+    const isTiny = width < 3;
+    const isPending = request.status === 'pending';
+    return (
+      <button
+        key={request.id}
+        type="button"
+        aria-label={`${memberOf(request.who).name}, ${KINDS[request.kind]}, ${rangeLabel(request.from, request.to)}, ${isPending ? 'waiting' : 'approved'}`}
+        style={{
+          ...tint(request.kind),
+          insetInlineStart: `calc(${pct(from - first)} + 2px)`,
+          width: `calc(${pct(request.isHalf ? 0.6 : width)} - 3px)`,
+        }}
+        onPointerDown={e => e.stopPropagation()}
+        onClick={e => {
+          anchor.current = e.currentTarget;
+          setOpenId(request.id);
+        }}
+        {...stylex.props(
+          s.bar,
+          isPending && s.barPending,
+          isTiny && s.barTiny,
+          request.from < first && s.cutStart,
+          request.to > last && s.cutEnd,
+          openId === request.id && s.barOpen,
+        )}>
+        {!isTiny && (
+          <span {...stylex.props(s.barLabel, isPending && s.barLabelPending)}>{KINDS[request.kind]}</span>
+        )}
+      </button>
+    );
+  };
+
+  const windowTitle = `${LONG_MONTHS[civil(first).month] ?? MONTHS[civil(first).month]}${
+    civil(first).month === civil(last).month ? '' : ` to ${LONG_MONTHS[civil(last).month] ?? MONTHS[civil(last).month]}`
+  }`;
+
+  const timeline = (
+    <section aria-label="Team timeline" {...stylex.props(s.section)}>
+      <div {...stylex.props(s.sectionHead)}>
+        <div {...stylex.props(s.grow)}>
+          <Heading level={2} xstyle={s.sectionTitle}>
+            {windowTitle}
+          </Heading>
+          <div {...stylex.props(s.muted, s.small)}>
+            {isPhone ? `At most ${LIMIT} away at once` : `At most ${LIMIT} of ${TEAM.length} away at once. Drag across your row to ask for days.`}
+          </div>
+        </div>
+        <IconButton
+          label="One week back"
+          variant="ghost"
+          icon={<Icon icon={ChevronLeftIcon} size="sm" />}
+          isDisabled={first <= -9}
+          onClick={() => setFirst(first - 7)}
+        />
+        <Button label="Today" variant="secondary" size="sm" onClick={() => setFirst(FIRST_WINDOW)} />
+        <IconButton
+          label="One week forward"
+          variant="ghost"
+          icon={<Icon icon={ChevronRightIcon} size="sm" />}
+          isDisabled={first >= 61}
+          onClick={() => setFirst(first + 7)}
+        />
+      </div>
+
+      <div ref={pan} {...stylex.props(s.pan)}>
+        <div {...stylex.props(s.board)}>
+          <div aria-hidden="true" {...stylex.props(s.back)}>
+            {days.map(day => {
+              const {weekday} = civil(day);
+              return (
+                <span
+                  key={day}
+                  {...stylex.props(
+                    s.backDay,
+                    weekday === 1 && s.backMonday,
+                    !isWorkday(day) && s.backWeekend,
+                    (cover.get(day)?.away ?? 0) > LIMIT && s.backOver,
+                  )}
+                />
+              );
+            })}
+            {TODAY >= first && TODAY <= last && (
+              <span style={{insetInlineStart: pct(TODAY - first + 0.5)}} {...stylex.props(s.now)} />
+            )}
+          </div>
+
+          <div aria-hidden="true" {...stylex.props(s.days)}>
+            {days.map(day => {
+              const c = civil(day);
+              return (
+                <span key={day} {...stylex.props(s.dayHead, !isWorkday(day) && s.dayQuiet)}>
+                  {c.date === 1 && <span {...stylex.props(s.monthTag)}>{MONTHS[c.month]}</span>}
+                  {WEEKDAYS[c.weekday][0]}
+                  <span {...stylex.props(s.dayDate, day === TODAY && s.dayToday)}>{c.date}</span>
+                </span>
+              );
+            })}
+          </div>
+
+          {TEAM.map(member => (
+            <div key={member.id} {...stylex.props(s.row)}>
+              <div {...stylex.props(s.who)}>
+                <span {...stylex.props(s.whoFace)}>
+                  <Avatar name={member.name} size={24} />
+                </span>
+                <span {...stylex.props(s.clip, member.id === 'you' && s.strong)}>
+                  {member.id === 'you' ? 'You' : isPhone ? firstName(member.id) : member.name}
+                </span>
+              </div>
+              <div
+                ref={member.id === 'you' ? yourTrack : undefined}
+                onPointerDown={member.id === 'you' ? beginSweep : undefined}
+                {...stylex.props(s.track, member.id === 'you' && s.trackYours)}>
+                {live.filter(r => r.who === member.id).map(barFor)}
+                {member.id === 'you' && ghost && ghost.to >= first && ghost.from <= last && (
+                  <span
+                    style={{
+                      ...tint(draft.kind),
+                      insetInlineStart: `calc(${pct(Math.max(first, ghost.from) - first)} + 2px)`,
+                      width: `calc(${pct(Math.min(last, ghost.to) - Math.max(first, ghost.from) + 1)} - 3px)`,
+                    }}
+                    {...stylex.props(s.bar, s.barPending, s.barDraft)}
+                  />
+                )}
+              </div>
+            </div>
+          ))}
+
+          <div {...stylex.props(s.row, s.coverRow)}>
+            <div {...stylex.props(s.who)}>
+              <span {...stylex.props(s.small)}>
+                {isPhone ? 'Away' : 'Away each day'}
+                <br />
+                <span {...stylex.props(s.muted)}>Limit {LIMIT}</span>
+              </span>
+            </div>
+            <div {...stylex.props(s.cover)}>
+              {days.map(day => {
+                const count = cover.get(day);
+                const away = count?.away ?? 0;
+                const waiting = count?.waiting ?? 0;
+                const isOver = away > LIMIT;
+                return (
+                  <span
+                    key={day}
+                    title={count ? `${longDay(day)}: ${away} away, ${count.waiting} waiting` : longDay(day)}
+                    {...stylex.props(s.coverDay, isOver && s.coverOver)}>
+                    {away + waiting > 0 && (
+                      <>
+                        <span {...stylex.props(s.coverStack)}>
+                          {waiting > 0 && <span style={{height: waiting * UNIT - 1}} {...stylex.props(s.coverWait)} />}
+                          {away > 0 && (
+                            <span style={{height: away * UNIT}} {...stylex.props(s.coverBar, isOver && s.coverBarOver)} />
+                          )}
+                        </span>
+                        {away}
+                      </>
+                    )}
+                  </span>
+                );
+              })}
+              <span aria-hidden="true" {...stylex.props(s.limit)} />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div {...stylex.props(s.legend)}>
+        {(['vacation', 'personal', 'sick', 'parental'] as Kind[]).map(kind => (
+          <span key={kind} style={tint(kind)} {...stylex.props(s.key)}>
+            <span {...stylex.props(s.swatch)} />
+            {KINDS[kind]}
+          </span>
+        ))}
+        <span style={tint('vacation')} {...stylex.props(s.key)}>
+          <span {...stylex.props(s.swatch, s.swatchWait)} />
+          Waiting
+        </span>
+        <span {...stylex.props(s.key)}>
+          <span style={{background: 'var(--aw-weekend)', boxShadow: 'inset 0 0 0 1px var(--color-border)'}} {...stylex.props(s.swatch)} />
+          Weekend, and company day on July 31
+        </span>
+      </div>
+    </section>
+  );
+
+  const draftDays = isBackwards ? [] : workdays(draft.from, draft.to);
 
   return (
-    <>
+    <div style={PALETTE} {...stylex.props(s.frame)}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center" style={styles.headerRow}>
-              <StackItem size="fill">
-                <VStack gap={1}>
-                  <Heading level={1}>Time off</Heading>
-                  <Text type="supporting" color="secondary">
-                    {requests.length}{' '}
-                    {requests.length === 1 ? 'request' : 'requests'} ·{' '}
-                    <span style={styles.countPending}>
-                      {pendingCount} pending
-                    </span>{' '}
-                    ·{' '}
-                    <span style={styles.countApproved}>
-                      {approvedCount} approved
-                    </span>
-                  </Text>
-                </VStack>
-              </StackItem>
-              <Badge
-                label="July 2026"
-                variant="neutral"
-                icon={<Icon icon={CalendarDaysIcon} size="sm" color="inherit" />}
-              />
+          <LayoutHeader hasDivider padding={3}>
+            <div {...stylex.props(s.header)}>
+              <AwayMark />
+              <div {...stylex.props(s.titles)}>
+                <Heading level={1} xstyle={s.title}>
+                  Time off
+                </Heading>
+                <div {...stylex.props(s.muted, s.small, s.clip)}>
+                  {awayToday.length === 0
+                    ? 'Everyone is in today'
+                    : `${joinWords(awayToday.map(r => (r.who === 'you' ? 'You' : firstName(r.who))))} ${awayToday.length === 1 && awayToday[0].who !== 'you' ? 'is' : 'are'} away today`}
+                </div>
+              </div>
               <Button
-                label="Policies"
-                variant="secondary"
-                size={isTouch ? 'lg' : 'sm'}
-                icon={<Icon icon={ScrollTextIcon} size="sm" color="inherit" />}
+                label={isPhone ? 'Request' : 'Request time off'}
+                variant="primary"
+                icon={<Icon icon={PlusIcon} size="sm" />}
+                onClick={() => ask(35, 37)}
               />
-            </HStack>
+            </div>
           </LayoutHeader>
         }
+        end={
+          isDocked ? (
+            <LayoutPanel width={336} padding={0} hasDivider isScrollable label="Requests">
+              <div {...stylex.props(s.panel)}>
+                {review}
+                {mine}
+              </div>
+            </LayoutPanel>
+          ) : undefined
+        }
         content={
-          <LayoutContent padding={6}>
-            <VStack gap={6} style={styles.contentColumn}>
-              {/* Balance cards — remaining days react to submits/cancels. */}
-              <Grid columns={{minWidth: 220, max: 3}} gap={4}>
-                {BALANCES.map(balance => (
-                  <BalanceCard
-                    key={balance.type}
-                    balance={balance}
-                    scheduled={scheduledByType(balance.type)}
-                  />
-                ))}
-              </Grid>
-
-              {/* <=1024px: the new-request form stacks inline here. */}
-              {isStacked && (
-                <Card>
-                  {form}
-                </Card>
-              )}
-
-              <Divider />
-
-              <TeamAbsenceStrip
-                requests={requests}
-                selectedRequestId={selectedAbsenceId}
-                onSelectRequest={setSelectedAbsenceId}
-              />
-
-              <Divider />
-
-              {requestsSection}
-            </VStack>
+          <LayoutContent padding={0} isScrollable label="Balances and timeline">
+            <div {...stylex.props(s.main)}>
+              <section aria-label="Your balances" {...stylex.props(s.banks)}>
+                {BANKS.map(item => {
+                  const booked = sumFor(item.id, 'approved');
+                  const waiting = sumFor(item.id, 'pending');
+                  const left = item.total - item.used - booked - waiting;
+                  return (
+                    <div key={item.id} {...stylex.props(s.bank)}>
+                      <Gauge
+                        kind={item.id}
+                        total={item.total}
+                        used={item.used}
+                        booked={booked}
+                        waiting={waiting}
+                        label={`${item.name}: ${left} of ${item.total} days left`}
+                      />
+                      <div {...stylex.props(s.bankWords)}>
+                        <span {...stylex.props(s.bankName)}>{item.name}</span>
+                        <span {...stylex.props(s.bankLine, s.muted, s.small, s.numbers)}>
+                          <span style={{background: 'var(--aw-used)'}} {...stylex.props(s.dot)} />
+                          {item.used} of {item.total} used
+                        </span>
+                        {(booked > 0 || waiting > 0) && (
+                          <span {...stylex.props(s.bankLine, s.muted, s.small, s.numbers)}>
+                            <span style={{background: `var(--aw-${item.id})`}} {...stylex.props(s.dot)} />
+                            {[booked > 0 && `${booked} booked`, waiting > 0 && `${waiting} waiting`]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </span>
+                        )}
+                        <span {...stylex.props(s.bankNote, s.muted, s.small)}>{item.note}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+              {!isDocked && review}
+              {timeline}
+              {!isDocked && mine}
+            </div>
           </LayoutContent>
         }
-        end={
-          isStacked ? undefined : (
-            <LayoutPanel width={360} padding={0} label="New time-off request">
-              <div style={styles.formPanel}>{form}</div>
-            </LayoutPanel>
-          )
-        }
       />
 
-      {/* Two-step destructive: deny/cancel only land after this confirm. */}
-      <AlertDialog
-        isOpen={pendingAction != null && actionTarget != null}
-        onOpenChange={isOpen => {
-          if (!isOpen) {
-            setPendingAction(null);
+      {opened && (
+        <Popover
+          key={opened.id}
+          anchorRef={anchor as RefObject<HTMLElement>}
+          isOpen
+          onOpenChange={isOpen => !isOpen && setOpenId(null)}
+          width={300}
+          padding={4}
+          label="Time off"
+          content={
+            <div style={{...PALETTE, ...tint(opened.kind)}} {...stylex.props(s.peek)}>
+              <div {...stylex.props(s.cardHead)}>
+                <Avatar name={memberOf(opened.who).name} size={32} />
+                <div {...stylex.props(s.grow)}>
+                  <div {...stylex.props(s.strong)}>{memberOf(opened.who).name}</div>
+                  <div {...stylex.props(s.muted, s.small)}>
+                    {KINDS[opened.kind]}, {opened.isHalf ? 'half a day' : daysLabel(costOf(opened))},{' '}
+                    {opened.status === 'pending' ? 'waiting' : 'approved'}
+                  </div>
+                </div>
+              </div>
+              <div>
+                <div {...stylex.props(s.cardWhen)}>{rangeLabel(opened.from, opened.to)}</div>
+                {opened.note && <p {...stylex.props(s.muted)}>{opened.note}</p>}
+              </div>
+              {opened.status === 'pending' && clashNote(opened)}
+              {opened.status === 'pending' && memberOf(opened.who).isReport && (
+                <div {...stylex.props(s.cardEnd)}>
+                  <Button label="Decline" variant="secondary" onClick={() => answer(opened, 'declined')} />
+                  <Button
+                    label={isOverLimit(opened) ? 'Approve anyway' : 'Approve'}
+                    variant={isOverLimit(opened) ? 'secondary' : 'primary'}
+                    onClick={() => answer(opened, 'approved')}
+                  />
+                </div>
+              )}
+              {opened.who === 'you' && (
+                <Button
+                  label="Cancel these days"
+                  variant="secondary"
+                  onClick={() => {
+                    setOpenId(null);
+                    setCancelId(opened.id);
+                  }}
+                />
+              )}
+            </div>
           }
-        }}
-        title={
-          pendingAction?.kind === 'deny'
-            ? 'Deny time-off request?'
-            : 'Cancel your request?'
-        }
+        />
+      )}
+
+      <Drawer
+        isOpen={isAsking}
+        onOpenChange={setIsAsking}
+        side="end"
+        width={416}
+        padding={0}
+        hasScrim={!isDocked}
+        experimental={{isFullWidthOnMobile: true}}
+        label="Request time off">
+        <div style={{...PALETTE, ...tint(draft.kind)}}>
+          <div {...stylex.props(s.formHead)}>
+            <DrawerHeader title="Request time off" subtitle="Dana Whitfield approves" onOpenChange={setIsAsking} />
+          </div>
+          <form
+            noValidate
+            onSubmit={e => {
+              e.preventDefault();
+              submit();
+            }}
+            {...stylex.props(s.form)}>
+            <div role="group" aria-label="Kind of time off" {...stylex.props(s.kinds)}>
+              {BANKS.map(item => {
+                const left = item.total - item.used - sumFor(item.id, 'approved') - sumFor(item.id, 'pending');
+                const isOn = item.id === draft.kind;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={isOn}
+                    style={tint(item.id)}
+                    onClick={() => setDraft({...draft, kind: item.id})}
+                    {...stylex.props(s.kind, isOn && s.kindOn)}>
+                    <span style={{background: 'var(--tone)'}} {...stylex.props(s.dot)} />
+                    <span {...stylex.props(s.grow)}>{item.name}</span>
+                    <span {...stylex.props(s.numbers)}>{left} left</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div {...stylex.props(s.dates)}>
+              <DateInput
+                label="First day"
+                value={toIso(draft.from)}
+                min={toIso(TODAY)}
+                width="100%"
+                onChange={value => {
+                  if (!value) return;
+                  const from = fromIso(value);
+                  setDraft({...draft, from, to: Math.max(from, draft.to)});
+                }}
+              />
+              <DateInput
+                label="Last day"
+                value={toIso(draft.to)}
+                min={toIso(draft.from)}
+                width="100%"
+                onChange={value => value && setDraft({...draft, to: fromIso(value)})}
+              />
+            </div>
+            {draft.from === draft.to && (
+              <Switch
+                label="Only half the day"
+                value={draft.isHalf}
+                onChange={isHalf => setDraft({...draft, isHalf})}
+              />
+            )}
+
+            <div aria-live="polite" {...stylex.props(s.sum)}>
+              <div {...stylex.props(s.sumTop)}>
+                <span {...stylex.props(s.sumBig)}>{cost === 0.5 ? 'Half a day' : daysLabel(cost)}</span>
+                <span {...stylex.props(s.numbers)}>
+                  {after < 0 ? 'Not enough left' : `${after} left after`}
+                </span>
+              </div>
+              <div aria-hidden="true" {...stylex.props(s.meter)}>
+                <span style={{flexGrow: bank.total - free, background: 'var(--aw-used)'}} {...stylex.props(s.meterPart)} />
+                <span style={{flexGrow: Math.min(cost, free), background: 'var(--tone)'}} {...stylex.props(s.meterPart)} />
+                <span
+                  style={{flexGrow: Math.max(0, after), background: 'var(--color-background-surface)'}}
+                  {...stylex.props(s.meterPart)}
+                />
+              </div>
+              {problem && <span {...stylex.props(s.strong)}>{problem}</span>}
+            </div>
+
+            {draftDays.length > 0 && !problem && (
+              <div {...stylex.props(s.section)}>
+                {draftClash.crowded.length > 0 ? (
+                  <p {...stylex.props(s.warn)}>
+                    Over the limit {crowdText(draftClash.crowded)}. {joinWords(draftClash.names.map(firstName))}{' '}
+                    {draftClash.names.length === 1 ? 'is' : 'are'} away too, so Dana may ask you to move.
+                  </p>
+                ) : (
+                  <p {...stylex.props(s.warn, s.calm)}>Enough people stay on every day.</p>
+                )}
+                <div role="img" aria-label="People away on each day" {...stylex.props(s.mini)}>
+                  {draftDays.slice(0, 10).map(day => {
+                    const others = new Set(
+                      requests
+                        .filter(r => r.who !== 'you' && r.status === 'approved' && r.from <= day && r.to >= day)
+                        .map(r => r.who),
+                    ).size;
+                    return (
+                      <span key={day} {...stylex.props(s.miniDay)}>
+                        <span {...stylex.props(s.miniStack)}>
+                          {Array.from({length: others}, (_, i) => (
+                            <span key={i} {...stylex.props(s.miniUnit)} />
+                          ))}
+                          <span {...stylex.props(s.miniUnit, s.miniYou, others + 1 > LIMIT && s.miniOver)} />
+                        </span>
+                        <span {...stylex.props(s.muted)}>{civil(day).date}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <TextInput
+              label="Note"
+              isOptional
+              placeholder="Anything Dana should know"
+              value={draft.note}
+              onChange={note => setDraft({...draft, note})}
+            />
+            <div {...stylex.props(s.formEnd)}>
+              <Button label="Close" variant="ghost" size="lg" onClick={() => setIsAsking(false)} />
+              <Button
+                label={draft.kind === 'sick' ? 'Mark as sick' : 'Send request'}
+                type="submit"
+                variant="primary"
+                size="lg"
+                isDisabled={problem != null}
+              />
+            </div>
+          </form>
+        </div>
+      </Drawer>
+
+      <AlertDialog
+        isOpen={cancelling != null}
+        onOpenChange={isOpen => !isOpen && setCancelId(null)}
+        title="Cancel these days?"
         description={
-          actionTarget != null
-            ? pendingAction?.kind === 'deny'
-              ? `${PERSON_BY_ID[actionTarget.personId].name}'s ${TYPE_LABEL[
-                  actionTarget.type
-                ].toLowerCase()} request for ${formatIsoRange(
-                  actionTarget.start,
-                  actionTarget.end,
-                )} (${formatDays(actionTarget.days)} ${
-                  actionTarget.days === 1 ? 'day' : 'days'
-                }) will be denied. They'll be notified with your decision.`
-              : `Your ${TYPE_LABEL[actionTarget.type].toLowerCase()} request for ${formatIsoRange(
-                  actionTarget.start,
-                  actionTarget.end,
-                )} will be withdrawn and the ${formatDays(
-                  actionTarget.days,
-                )} ${actionTarget.days === 1 ? 'day' : 'days'} returned to your balance.`
+          cancelling
+            ? `${rangeLabel(cancelling.from, cancelling.to)} goes back to your ${KINDS[cancelling.kind].toLowerCase()} balance.`
             : ''
         }
-        actionLabel={
-          pendingAction?.kind === 'deny' ? 'Deny request' : 'Withdraw request'
-        }
-        onAction={confirmPendingAction}
+        cancelLabel="Keep them"
+        actionLabel="Cancel days"
+        onAction={() => {
+          setRequests(all => all.filter(r => r.id !== cancelId));
+          setCancelId(null);
+          toast({body: 'Cancelled. The days are back in your balance.'});
+        }}
       />
-    </>
+    </div>
+  );
+}
+
+export default function TimeOffPlanner() {
+  return (
+    <ToastViewport position="bottomEnd">
+      <PlannerPage />
+    </ToastViewport>
   );
 }

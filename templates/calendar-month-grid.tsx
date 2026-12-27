@@ -3,1572 +3,1498 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (three fixture months — June, July, and
- *   August 2026 — with a fixed "today" of Wednesday, July 8, 2026; five
- *   calendar categories mapped to categorical color tokens; and ~45 events
- *   with fixed days, start times, durations, and locations spread across the
- *   three months, including two intentionally overloaded days that exercise
- *   the "+N more" overflow path)
- * @output Month-view CALENDAR surface: a header (Calendar Heading + visible
- *   event count, ChevronLeft/ChevronRight IconButtons flanking a fixed-width
- *   month label, a "Today" Button, and a category filter legend of
- *   ToggleButton chips with colored swatch dots), a 7-column day grid whose
- *   cells are full-bleed buttons — weekend columns and out-of-month days
- *   shaded, today's date wearing an accent ring, the selected day an inset
- *   accent outline — carrying up to three solid category-colored event chips
- *   plus a "+N more" overflow line, and a docked 320px selected-day panel
- *   listing that day's events as Cards (color bar, title, time · duration,
- *   location, category Token). Prev/next paging swaps between the three
- *   fixture months; leading/trailing cells that belong to a fixture month
- *   navigate there on tap; legend toggles hide categories everywhere at once
- * @position Page template; emitted by `astryx template calendar-month-grid`
+ * Daybook: a month calendar you edit in place.
  *
- * Frame: Layout height="fill". LayoutHeader carries the calendar chrome
- * (title + count, month pager, Today, category legend). LayoutContent
- * (padding 0) stacks the weekday header row over the day grid; the grid rows
- * stretch to fill the viewport and scroll internally when crushed.
- * LayoutPanel end 320 hosts the selected-day event list. Choose this over a
- * dashboard or table when the surface is a month-at-a-glance schedule —
- * day cells, event chips, category filters — rather than rows or widgets.
+ * Frame: header 60 | rail 264 (mini month, calendars, chosen day) | month grid.
+ * Events are laid out per week. Each one takes a lane, and an event that lasts
+ * several days is one bar across the cells it covers. The number of lanes is
+ * measured from the real row height, so "3 more" appears only when a day is
+ * truly full.
+ *
+ * Direct manipulation (mouse): click a day to add an event there, drag across
+ * days to add a longer one, drag an event to move it. Every one of these also
+ * works from the keyboard or from the New event button.
  *
  * Responsive contract:
- * - >640px: header | weekday row | day grid (fills height, rows
- *   minmax(112px, 1fr), grid scrolls internally on short viewports) |
- *   selected-day panel 320 (fixed, scrolls vertically). Day cells show up to
- *   three title chips; overloaded days swap the third chip for "+N more".
- * - <=640px (usable at 375px): the panel leaves the right edge and stacks
- *   below the grid as a full-width section; the column flows at natural
- *   height and LayoutContent scrolls it as one page. Event chips collapse to
- *   category-colored dots (up to four, then a "+N" count) so seven columns
- *   fit a 375px viewport; weekday labels shrink to single letters; the
- *   legend row becomes a horizontal scroller instead of wrapping; legend
- *   toggles and pager buttons upsize to "md" (~40px tap targets).
- * - Header rows are wrap="wrap", so the pager + Today cluster drops below
- *   the title instead of clipping; the month label keeps a fixed width so
- *   paging never shifts the pager buttons under a moving finger.
- * - No hover-only interactions: every day cell is a real button (tap,
- *   focus, and Enter all select), legend toggles are ToggleButtons with
- *   aria-pressed, and month changes are announced via a visually-hidden
- *   aria-live region.
- * - The grid never forces horizontal overflow: columns are
- *   minmax(0, 1fr) and chips truncate with ellipsis inside their cell.
+ *   >=1024px  rail beside the grid
+ *   <1024px   the rail moves into a drawer behind the calendars button
+ *   <720px    events shrink to thin colored bars; the chosen day is listed
+ *             under the grid and the page scrolls as one document
  *
- * Container policy (calendar archetype): the page chrome is frame-first
- * rows and panels; the day grid is a bespoke bordered CSS grid (gap-line
- * technique over --color-border) because no core component models a month
- * matrix; Cards are reserved for the selected-day event list. All counts
- * (header total, "+N more", panel list) recompute live from the category
- * filter. Fixtures are fixed calendar dates — Date is used only to derive
- * weekday alignment for those fixed dates, never to read a clock.
+ * Fixture policy: today is Thursday 9 July 2026. Days are integers counted
+ * from 1 July 2026. No clocks, no randomness, no network.
  */
 
-import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
-
 import {
-  VStack,
-  HStack,
-  StackItem,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react';
+import * as stylex from '@stylexjs/stylex';
+
+import {Avatar} from '@astryxdesign/core/Avatar';
+import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Popover} from '@astryxdesign/core/Popover';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
+import {VisuallyHidden} from '@astryxdesign/core/VisuallyHidden';
 import {
-  CalendarDaysIcon,
-  CalendarOffIcon,
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
+  ListFilterIcon,
   MapPinIcon,
+  PlusIcon,
+  SearchIcon,
+  Trash2Icon,
+  UsersIcon,
 } from 'lucide-react';
+
+// ============= DATES =============
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+const DAY_MS = 86_400_000;
+const ORIGIN = Date.UTC(2026, 6, 1);
+const TODAY = 8;
+
+function civil(day: number) {
+  const at = new Date(ORIGIN + day * DAY_MS);
+  return {month: at.getUTCMonth(), date: at.getUTCDate(), weekday: at.getUTCDay()};
+}
+/** First day of a month, as a day number. Month 6 is July 2026. */
+function monthStart(month: number): number {
+  return Math.round((Date.UTC(2026, month, 1) - ORIGIN) / DAY_MS);
+}
+const dayName = (day: number) => {
+  const c = civil(day);
+  return `${WEEKDAYS[c.weekday]}, ${MONTHS[c.month]} ${c.date}`;
+};
+const shortDay = (day: number) => {
+  const c = civil(day);
+  return `${WEEKDAYS[c.weekday].slice(0, 3)}, ${MONTHS[c.month].slice(0, 3)} ${c.date}`;
+};
+
+function timeLabel(minute: number, isShort = false): string {
+  const hour = Math.floor(minute / 60) % 24;
+  const rest = minute % 60;
+  const h = hour % 12 === 0 ? 12 : hour % 12;
+  if (isShort) return `${h}${rest ? `:${String(rest).padStart(2, '0')}` : ''}${hour < 12 ? 'a' : 'p'}`;
+  return `${h}:${String(rest).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+/** "10:00 to 10:45 AM": the half of the day is named once when it is shared. */
+function timeRange(from: number, length: number): string {
+  const to = from + length;
+  const start = timeLabel(from);
+  return `${Math.floor(from / 720) === Math.floor(to / 720) ? start.slice(0, -3) : start} to ${timeLabel(to)}`;
+}
+
+// ============= EVENTS =============
+
+type CalendarId = 'work' | 'launch' | 'home' | 'away' | 'holiday';
+
+const CALENDARS: Array<{id: CalendarId; name: string}> = [
+  {id: 'work', name: 'Work'},
+  {id: 'launch', name: 'Atlas launch'},
+  {id: 'home', name: 'Home'},
+  {id: 'away', name: 'Team away'},
+  {id: 'holiday', name: 'Holidays'},
+];
+
+interface CalEvent {
+  id: string;
+  title: string;
+  calendar: CalendarId;
+  start: number;
+  end: number;
+  /** Minutes from midnight. Absent for all-day events. */
+  at?: number;
+  length?: number;
+  place?: string;
+  guests?: string[];
+}
+
+const allDay = (
+  id: string,
+  calendar: CalendarId,
+  title: string,
+  start: number,
+  end = start,
+  extra: Partial<CalEvent> = {},
+): CalEvent => ({id, calendar, title, start, end, ...extra});
+
+const timed = (
+  id: string,
+  calendar: CalendarId,
+  title: string,
+  day: number,
+  at: number,
+  length: number,
+  extra: Partial<CalEvent> = {},
+): CalEvent => ({id, calendar, title, start: day, end: day, at, length, ...extra});
+
+const INITIAL_EVENTS: CalEvent[] = [
+  // June
+  allDay('j1', 'launch', 'Atlas design freeze', -9, -7),
+  timed('j2', 'work', 'Quarterly planning', -8, 600, 90, {place: 'Room Birch', guests: ['Priya Raman', 'Jonas Weber', 'Mei Tan']}),
+  timed('j3', 'home', 'Piano recital', -4, 1050, 90, {place: 'St Mark’s Hall'}),
+  allDay('j4', 'away', 'Jonas in Lisbon', -13, -10),
+  timed('j5', 'work', 'Budget sign-off', -2, 840, 45),
+  timed('j6', 'home', 'Vet, Olive', -15, 990, 30, {place: 'Harbor Animal Clinic'}),
+  timed('j7', 'launch', 'Beta feedback review', -1, 780, 60, {guests: ['Mei Tan', 'Sam Ortiz']}),
+  // July
+  timed('a1', 'work', 'Team planning', 0, 570, 60, {place: 'Room Birch', guests: ['Priya Raman', 'Jonas Weber', 'Mei Tan', 'Sam Ortiz']}),
+  timed('a2', 'home', 'Pick up the grill', 1, 1080, 30, {place: 'Corner Hardware'}),
+  allDay('a3', 'holiday', 'Independence Day, office closed', 2),
+  allDay('a4', 'home', 'Lake house with the Okafors', 2, 4, {place: 'Lake Winnisquam'}),
+  allDay('a5', 'launch', 'Beta opens to 500 teams', 5, 9, {guests: ['Mei Tan', 'Sam Ortiz']}),
+  timed('a6', 'work', 'Standup', 5, 600, 15),
+  timed('a7', 'work', 'Interview, product designer', 6, 660, 60, {place: 'Video call', guests: ['Priya Raman']}),
+  timed('a8', 'work', 'One-on-one with Priya', 7, 900, 30, {guests: ['Priya Raman']}),
+  timed('a9', 'work', 'Pricing review', 8, 600, 45, {place: 'Room Birch', guests: ['Jonas Weber', 'Mei Tan', 'Lena Koch']}),
+  timed('a10', 'launch', 'Launch film rough cut', 8, 780, 30, {place: 'Screening room', guests: ['Sam Ortiz']}),
+  timed('a11', 'home', 'Dinner at Ferro', 8, 1170, 120, {place: '18 Dock Street', guests: ['Ana Duarte']}),
+  timed('a12', 'work', 'Design critique', 9, 840, 60, {guests: ['Priya Raman', 'Mei Tan']}),
+  timed('a13', 'home', 'Farmers market', 10, 540, 60),
+  allDay('a14', 'away', 'Priya in Kyoto', 12, 21),
+  timed('a15', 'work', 'Standup', 12, 600, 15),
+  timed('a16', 'launch', 'Press briefing dry run', 13, 660, 60, {place: 'Video call', guests: ['Sam Ortiz', 'Lena Koch']}),
+  timed('a17', 'home', 'Physio', 13, 1020, 45, {place: 'Pine Street Clinic'}),
+  allDay('a18', 'work', 'Offsite in Denver', 14, 16, {place: 'The Maven, Denver', guests: ['Jonas Weber', 'Mei Tan', 'Lena Koch', 'Sam Ortiz']}),
+  timed('a19', 'work', 'Flight to Denver', 14, 435, 150, {place: 'Gate B12'}),
+  timed('a20', 'work', 'Offsite dinner', 15, 1140, 120, {place: 'Tavernetta'}),
+  timed('a21', 'home', 'Ana’s birthday', 17, 1080, 180),
+  allDay('a22', 'launch', 'Atlas launch week', 19, 23, {guests: ['Mei Tan', 'Sam Ortiz', 'Lena Koch']}),
+  timed('a23', 'launch', 'Go or no-go', 19, 540, 30, {guests: ['Mei Tan', 'Lena Koch']}),
+  timed('a24', 'launch', 'Doors open', 20, 540, 60),
+  timed('a25', 'work', 'Support handoff', 20, 660, 30),
+  timed('a26', 'launch', 'Customer livestream', 20, 720, 45, {place: 'Studio A'}),
+  timed('a27', 'work', 'Metrics check', 20, 840, 15),
+  timed('a28', 'launch', 'Press calls', 20, 900, 90),
+  timed('a29', 'home', 'Swim class', 20, 1050, 45),
+  timed('a30', 'work', 'Launch drinks', 20, 1110, 120, {place: 'Roof'}),
+  timed('a31', 'work', 'Interview debrief', 21, 660, 30),
+  allDay('a32', 'away', 'Mei on leave', 26, 32),
+  timed('a33', 'work', 'Launch retro', 27, 600, 60, {place: 'Room Birch', guests: ['Jonas Weber', 'Sam Ortiz']}),
+  timed('a34', 'home', 'Car inspection', 28, 510, 30),
+  timed('a35', 'work', 'Roadmap for autumn', 29, 780, 90, {guests: ['Jonas Weber', 'Lena Koch']}),
+  allDay('a36', 'home', 'Camping, Pine Notch', 30, 32),
+  // August
+  timed('u1', 'work', 'Standup', 33, 600, 15),
+  allDay('u2', 'home', 'Summer break in Maine', 40, 47),
+  timed('u3', 'work', 'Budget midpoint', 36, 840, 60),
+  allDay('u4', 'launch', 'Atlas mobile beta', 54, 58),
+  timed('u5', 'home', 'Dentist', 55, 540, 45),
+  allDay('u6', 'holiday', 'Labor Day', 68),
+];
+
+const isAllDay = (event: CalEvent) => event.at == null;
+
+function whenText(event: CalEvent): string {
+  if (event.start !== event.end) return `${shortDay(event.start)} to ${shortDay(event.end)}`;
+  if (event.at == null) return `${dayName(event.start)}, all day`;
+  return `${shortDay(event.start)}, ${timeRange(event.at, event.length ?? 30)}`;
+}
+
+const byLane = (a: CalEvent, b: CalEvent) =>
+  a.start - b.start ||
+  b.end - b.start - (a.end - a.start) ||
+  Number(b.at == null) - Number(a.at == null) ||
+  (a.at ?? 0) - (b.at ?? 0) ||
+  a.id.localeCompare(b.id);
+
+const byTime = (a: CalEvent, b: CalEvent) =>
+  Number(b.at == null) - Number(a.at == null) || (a.at ?? 0) - (b.at ?? 0) || byLane(a, b);
+
+interface Segment {
+  event: CalEvent;
+  lane: number;
+  column: number;
+  span: number;
+  startsHere: boolean;
+  endsHere: boolean;
+}
+
+interface WeekPlan {
+  segments: Segment[];
+  /** Hidden events per weekday column. */
+  hidden: number[];
+}
+
+/** Gives every event in a week a lane, then hides what does not fit. */
+function planWeek(events: CalEvent[], first: number, capacity: number): WeekPlan {
+  const last = first + 6;
+  const lanes: boolean[][] = [];
+  const all: Segment[] = events
+    .filter(event => event.start <= last && event.end >= first)
+    .sort(byLane)
+    .map(event => {
+      const column = Math.max(0, event.start - first);
+      const span = Math.min(6, event.end - first) - column + 1;
+      let lane = 0;
+      for (; ; lane++) {
+        lanes[lane] ??= Array<boolean>(7).fill(false);
+        if (!lanes[lane].slice(column, column + span).some(Boolean)) break;
+      }
+      lanes[lane].fill(true, column, column + span);
+      return {event, lane, column, span, startsHere: event.start >= first, endsHere: event.end <= last};
+    });
+
+  const isFull = Array.from({length: 7}, (_, column) => lanes.slice(capacity).some(lane => lane[column]));
+  const hidden = Array<number>(7).fill(0);
+  const segments = all.filter(segment => {
+    const columns = Array.from({length: segment.span}, (_, i) => segment.column + i);
+    const fits =
+      segment.lane < capacity - 1 || (segment.lane === capacity - 1 && !columns.some(column => isFull[column]));
+    if (!fits) columns.forEach(column => (hidden[column] += 1));
+    return fits;
+  });
+  return {segments, hidden};
+}
+
+/** Reads "Lunch with Ines 12:30pm" as a title and a time. */
+function readTitle(text: string): {title: string; at?: number} {
+  const match = text.match(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  if (!match) return {title: text.trim()};
+  const hour = Number(match[1]) % 12;
+  const minute = Number(match[2] ?? 0);
+  if (Number(match[1]) > 12 || minute > 59) return {title: text.trim()};
+  const at = (hour + (match[3].toLowerCase() === 'pm' ? 12 : 0)) * 60 + minute;
+  return {title: text.replace(match[0], '').replace(/\s+/g, ' ').trim(), at};
+}
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  fill: {height: '100%', minHeight: 0},
-  // Desktop: the grid area is the only scroller between header and panel.
-  gridScroll: {minHeight: 0, overflowY: 'auto'},
-  // Weekday header row mirrors the grid's 7 columns + 1px gaps so labels
-  // sit exactly above their column of day cells.
-  weekdayRow: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-    gap: 1,
-    flexShrink: 0,
-    padding: '0 0 var(--spacing-1)',
-  },
-  weekdayCell: {
-    padding: 'var(--spacing-1) var(--spacing-2) 0',
-    minWidth: 0,
-    overflow: 'hidden',
-  },
-  // Gap-line technique: the grid's background paints the 1px cell borders.
-  monthGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-    gap: 1,
-    backgroundColor: 'var(--color-border)',
-    borderTop: '1px solid var(--color-border)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  monthGridFill: {minHeight: '100%'},
-  // Day cells are real buttons: tap anywhere in the cell to select the day.
-  cell: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 2,
-    minWidth: 0,
-    minHeight: 0,
-    margin: 0,
-    border: 'none',
-    padding: 'var(--spacing-1)',
-    font: 'inherit',
-    textAlign: 'left',
-    color: 'inherit',
-    backgroundColor: 'var(--color-background-surface)',
-    overflow: 'hidden',
-  },
-  cellInteractive: {cursor: 'pointer'},
-  // Weekend columns and out-of-month days share the muted wash; out-of-month
-  // days are additionally distinguished by a faint day number and no chips.
-  // The wash is layered over the surface fill (not swapped in for it) so the
-  // translucent muted token reads in dark mode too.
-  cellShaded: {
-    backgroundImage:
-      'linear-gradient(var(--color-background-muted), var(--color-background-muted))',
-  },
-  cellSelected: {boxShadow: 'inset 0 0 0 2px var(--color-accent)'},
-  dayNumberRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 4,
-    flexShrink: 0,
-  },
-  dayNumber: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 24,
-    height: 24,
-    borderRadius: '50%',
-    fontSize: 12,
-    fontWeight: 600,
+const PALETTE = {
+  '--db-brand': 'light-dark(#D23C2A, #FF8370)',
+  '--db-on-brand': 'light-dark(#FFFFFF, #2F0A04)',
+  '--db-weekend': 'light-dark(rgba(5, 54, 89, 0.028), rgba(255, 255, 255, 0.022))',
+  '--db-pick': 'light-dark(rgba(210, 60, 42, 0.08), rgba(255, 131, 112, 0.12))',
+  '--db-work-fill': 'light-dark(#DCE7FF, #263A66)',
+  '--db-work-ink': 'light-dark(#1B3F94, #CADAFF)',
+  '--db-work-dot': 'light-dark(#3B6FE0, #82A6FF)',
+  '--db-launch-fill': 'light-dark(#EADFFD, #3D2C63)',
+  '--db-launch-ink': 'light-dark(#5326A8, #DFCFFF)',
+  '--db-launch-dot': 'light-dark(#8750E6, #B392FF)',
+  '--db-home-fill': 'light-dark(#D8F0DD, #1F4532)',
+  '--db-home-ink': 'light-dark(#1A5A31, #BDEDCB)',
+  '--db-home-dot': 'light-dark(#2E9E57, #62CD8A)',
+  '--db-away-fill': 'light-dark(#FBE8C6, #4C3916)',
+  '--db-away-ink': 'light-dark(#744604, #FFE0A6)',
+  '--db-away-dot': 'light-dark(#D98A12, #F0B048)',
+  '--db-holiday-fill': 'light-dark(#FBDDE2, #542A36)',
+  '--db-holiday-ink': 'light-dark(#8E1F3A, #FFCAD5)',
+  '--db-holiday-dot': 'light-dark(#D9476A, #FF8DA4)',
+} as CSSProperties;
+
+const TINT: Record<CalendarId, CSSProperties> = {
+  work: {'--fill': 'var(--db-work-fill)', '--ink': 'var(--db-work-ink)', '--dot': 'var(--db-work-dot)'},
+  launch: {'--fill': 'var(--db-launch-fill)', '--ink': 'var(--db-launch-ink)', '--dot': 'var(--db-launch-dot)'},
+  home: {'--fill': 'var(--db-home-fill)', '--ink': 'var(--db-home-ink)', '--dot': 'var(--db-home-dot)'},
+  away: {'--fill': 'var(--db-away-fill)', '--ink': 'var(--db-away-ink)', '--dot': 'var(--db-away-dot)'},
+  holiday: {'--fill': 'var(--db-holiday-fill)', '--ink': 'var(--db-holiday-ink)', '--dot': 'var(--db-holiday-dot)'},
+} as Record<CalendarId, CSSProperties>;
+
+const DOCK = '@media (max-width: 1023px)';
+const PHONE = '@media (max-width: 719px)';
+const HOVER = '@media (hover: hover)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+
+const TOP = 34;
+const LANE = 23;
+const THIN_TOP = 34;
+const THIN_LANE = 6;
+
+const s = stylex.create({
+  frame: {
+    height: '100dvh',
     color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: {default: 8, [PHONE]: 4}, minWidth: 0},
+  mark: {width: 28, height: 28, flexShrink: 0, marginInlineEnd: 4},
+  monthTitle: {
+    fontSize: {default: 22, [PHONE]: 19},
+    lineHeight: '28px',
+    letterSpacing: '-0.015em',
+    minWidth: {default: 176, [PHONE]: 0},
+    whiteSpace: 'nowrap',
+  },
+  titleSoft: {color: 'var(--color-text-secondary)', fontWeight: 400},
+  push: {marginInlineStart: 'auto'},
+  search: {width: 220},
+
+  rail: {display: 'flex', flexDirection: 'column', gap: 28, padding: 16},
+  block: {display: 'flex', flexDirection: 'column', gap: 8},
+  blockHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 24},
+  blockTitle: {fontSize: 14, lineHeight: '20px'},
+  mini: {display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', justifyItems: 'center', rowGap: 2},
+  miniHead: {
+    fontSize: 12,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  miniDay: {
+    appearance: 'none',
+    position: 'relative',
+    width: 30,
+    height: 30,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 12,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
+  },
+  miniOut: {color: 'var(--color-text-disabled)'},
+  miniPicked: {backgroundColor: 'var(--color-overlay-pressed)', fontWeight: 600},
+  miniToday: {backgroundColor: 'var(--db-brand)', color: 'var(--db-on-brand)', fontWeight: 600},
+  miniDot: {
+    position: 'absolute',
+    insetBlockEnd: 3,
+    insetInlineStart: '50%',
+    marginInlineStart: -1.5,
+    width: 3,
+    height: 3,
+    borderRadius: '50%',
+    backgroundColor: 'currentColor',
+    opacity: 0.55,
+  },
+
+  toggles: {display: 'flex', flexDirection: 'column', marginInline: -8},
+  toggle: {
+    appearance: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    height: {default: 32, [PHONE]: 44},
+    paddingBlock: 0,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
+  },
+  toggleOff: {color: 'var(--color-text-secondary)'},
+  box: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 16,
+    height: 16,
     flexShrink: 0,
+    boxSizing: 'border-box',
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--dot)',
+    color: 'var(--color-background-surface)',
   },
-  dayNumberOutside: {color: 'var(--color-text-secondary)', opacity: 0.6},
-  // Today wears a 2px accent ring around the day number, not the cell, so
-  // it stays legible even when today is also the selected day.
-  dayNumberToday: {
-    boxShadow: 'inset 0 0 0 2px var(--color-accent)',
-    color: 'var(--color-accent)',
+  boxOn: {backgroundColor: 'var(--dot)'},
+  toggleName: {flexGrow: 1, minWidth: 0},
+  count: {fontSize: 12, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+
+  agenda: {display: 'flex', flexDirection: 'column', gap: 2, marginInline: -8},
+  agendaRow: {
+    appearance: 'none',
+    display: 'grid',
+    gridTemplateColumns: '3px minmax(0, 1fr)',
+    columnGap: 10,
+    width: '100%',
+    paddingBlock: 6,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
   },
-  chipStack: {
+  spine: {gridRow: '1 / 3', borderRadius: 2, backgroundColor: 'var(--dot)'},
+  agendaTitle: {fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  agendaWhen: {
+    gridColumn: 2,
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  quiet: {color: 'var(--color-text-secondary)', margin: 0},
+
+  month: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 2,
+    height: {default: '100%', [PHONE]: 'auto'},
     minWidth: 0,
-    overflow: 'hidden',
   },
-  chip: {
-    display: 'block',
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontSize: 11,
-    lineHeight: '16px',
-    fontWeight: 500,
-    // Light text on solid categorical chips; slightly dimmed in dark mode
-    // to cut glare against the saturated chip fills.
-    color: 'light-dark(#FFFFFF, rgba(255, 255, 255, 0.92))',
-    borderRadius: 4,
-    padding: '1px 6px',
+  heads: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
   },
-  moreLabel: {
-    fontSize: 11,
+  head: {
+    paddingBlock: 8,
+    paddingInline: 10,
+    fontSize: 12,
     lineHeight: '16px',
     fontWeight: 500,
     color: 'var(--color-text-secondary)',
-    padding: '0 6px',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
+    textAlign: {default: 'start', [PHONE]: 'center'},
   },
-  // <=640px: chips collapse to dots so seven columns fit a 375px viewport.
-  dotRow: {
+  headToday: {color: 'var(--db-brand)'},
+  weeks: {
+    flexGrow: 1,
+    minHeight: 0,
+    display: 'grid',
+    gridAutoRows: {default: 'minmax(104px, 1fr)', [PHONE]: '68px'},
+    overflowY: {default: 'auto', [PHONE]: 'visible'},
+    userSelect: 'none',
+  },
+  weekRow: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+    minHeight: 0,
+  },
+  weekRowLast: {borderBlockEndWidth: {default: 0, [PHONE]: 1}},
+  cell: {
+    appearance: 'none',
     display: 'flex',
-    alignItems: 'center',
-    gap: 3,
+    alignItems: 'flex-start',
+    justifyContent: {default: 'flex-start', [PHONE]: 'center'},
     minWidth: 0,
-    overflow: 'hidden',
+    padding: 5,
+    borderWidth: 0,
+    borderInlineEndWidth: {default: 1, [PHONE]: 0},
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
+    borderRadius: 0,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
   },
-  eventDot: {
-    width: 6,
-    height: 6,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  dotOverflow: {
-    fontSize: 10,
-    lineHeight: '12px',
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  // Legend swatches inside the ToggleButton chips: filled while the
-  // category is visible, hollow while hidden.
-  legendSwatch: {
-    display: 'inline-block',
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  // <=640px the legend scrolls horizontally instead of wrapping into a
-  // tall header block.
-  legendScroll: {
-    display: 'flex',
+  cellLast: {borderInlineEndWidth: 0},
+  cellWeekend: {backgroundColor: 'var(--db-weekend)'},
+  cellPicked: {backgroundColor: 'var(--db-pick)'},
+  number: {
+    display: 'inline-grid',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    overflowX: 'auto',
-    paddingBottom: 2,
+    justifyItems: {default: 'start', [PHONE]: 'center'},
+    minWidth: 24,
+    height: 24,
+    boxSizing: 'border-box',
+    paddingInline: 5,
+    borderRadius: 'var(--radius-full)',
+    fontSize: 13,
+    fontWeight: 500,
+    fontVariantNumeric: 'tabular-nums',
   },
-  // Fixed-width month label so paging never shifts the pager buttons.
-  monthLabel: {textAlign: 'center', flexShrink: 0},
-  panelScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  panelStacked: {padding: 'var(--spacing-4)'},
-  // Colored spine on each panel event card.
-  eventBar: {
-    width: 4,
-    borderRadius: 2,
-    alignSelf: 'stretch',
-    flexShrink: 0,
-  },
-  visuallyHidden: {
+  numberOut: {color: 'var(--color-text-disabled)'},
+  numberToday: {justifyItems: 'center', backgroundColor: 'var(--db-brand)', color: 'var(--db-on-brand)', fontWeight: 600},
+
+  segment: {
+    appearance: 'none',
     position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 5,
+    height: 20,
+    boxSizing: 'border-box',
+    paddingBlock: 0,
+    paddingInline: 6,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: {
+      default: 'transparent',
+      [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-pressed)'},
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 12,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: 1,
+    zIndex: 1,
+  },
+  bar: {
+    backgroundColor: 'var(--fill)',
+    color: 'var(--ink)',
+    fontWeight: 500,
+    filter: {default: 'none', [HOVER]: {default: 'none', ':hover': 'brightness(0.96)'}},
+  },
+  flatStart: {borderStartStartRadius: 0, borderEndStartRadius: 0},
+  flatEnd: {borderStartEndRadius: 0, borderEndEndRadius: 0},
+  segmentOut: {opacity: 0.5},
+  segmentOpen: {boxShadow: '0 0 0 2px var(--dot)'},
+  segmentHeld: {cursor: 'grabbing', boxShadow: 'var(--shadow-med)', backgroundColor: 'var(--fill)', color: 'var(--ink)', zIndex: 3},
+  segmentDraft: {
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'var(--dot)',
+    color: 'var(--ink)',
+    fontWeight: 500,
+    pointerEvents: 'none',
+  },
+  thin: {height: 4, padding: 0, borderRadius: 2, backgroundColor: 'var(--dot)', pointerEvents: 'none'},
+  dot: {width: 7, height: 7, flexShrink: 0, borderRadius: '50%', backgroundColor: 'var(--dot)'},
+  segmentTitle: {minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  segmentTime: {
+    marginInlineStart: 'auto',
+    flexShrink: 0,
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  more: {color: 'var(--color-text-secondary)', fontWeight: 500},
+
+  phoneDay: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+    paddingBlock: 20,
+    paddingInline: 16,
+  },
+
+  card: {display: 'flex', flexDirection: 'column', gap: 14},
+  cardHead: {display: 'flex', alignItems: 'flex-start', gap: 10},
+  cardDot: {width: 10, height: 10, borderRadius: 3, marginBlockStart: 6, flexShrink: 0, backgroundColor: 'var(--dot)'},
+  cardTitle: {fontSize: 17, lineHeight: '22px', overflowWrap: 'anywhere'},
+  cardWords: {flexGrow: 1, minWidth: 0},
+  facts: {display: 'flex', flexDirection: 'column', gap: 10},
+  fact: {display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, color: 'var(--color-text-secondary)'},
+  factText: {color: 'var(--color-text-primary)', minWidth: 0},
+  cardEnd: {display: 'flex', alignItems: 'flex-end', gap: 8},
+  grow: {flexGrow: 1, minWidth: 0},
+  swatches: {display: 'flex', gap: 6},
+  swatch: {
+    appearance: 'none',
+    width: 28,
+    height: 28,
     padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
+    display: 'grid',
+    placeItems: 'center',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--fill)',
+    color: 'var(--ink)',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: 2,
   },
-};
+  swatchDot: {width: 10, height: 10, borderRadius: '50%', backgroundColor: 'var(--dot)'},
+});
 
-// ============= DATA =============
+/** Places a bar over its columns. A side that continues runs to the edge. */
+const at = (column: number, span: number, top: number, start: number, end = start): CSSProperties => ({
+  insetInlineStart: `calc(${(column / 7) * 100}% + ${start}px)`,
+  width: `calc(${(span / 7) * 100}% - ${start + end + (end ? 1 : 0)}px)`,
+  top,
+});
 
-type CategoryId = 'work' | 'team' | 'personal' | 'deadline' | 'travel';
-type TokenColor = 'blue' | 'purple' | 'green' | 'orange' | 'teal';
+// ============= PIECES =============
 
-interface CalendarCategory {
-  id: CategoryId;
-  label: string;
-  /** Solid chip / dot / bar color — light-dark-aware categorical token. */
-  color: string;
-  /** Matching Token color for the selected-day panel. */
-  token: TokenColor;
-}
-
-const CATEGORIES: readonly CalendarCategory[] = [
-  {
-    id: 'work',
-    label: 'Work',
-    color: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-    token: 'blue',
-  },
-  {
-    id: 'team',
-    label: 'Team',
-    color:
-      'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-    token: 'purple',
-  },
-  {
-    id: 'personal',
-    label: 'Personal',
-    color: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-    token: 'green',
-  },
-  {
-    id: 'deadline',
-    label: 'Deadlines',
-    color:
-      'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-    token: 'orange',
-  },
-  {
-    id: 'travel',
-    label: 'Travel',
-    color: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-    token: 'teal',
-  },
-];
-
-const CATEGORY_BY_ID = new Map(CATEGORIES.map(cat => [cat.id, cat]));
-
-interface MonthFixture {
-  key: string;
-  /** Month name alone, for selected-day headings ("July 8"). */
-  name: string;
-  /** Month + year, for the header pager ("July 2026"). */
-  label: string;
-  year: number;
-  /** 0-based month for calendar math. */
-  month: number;
-}
-
-// Three fixture months; paging is clamped to this window.
-const MONTHS: readonly MonthFixture[] = [
-  {key: '2026-06', name: 'June', label: 'June 2026', year: 2026, month: 5},
-  {key: '2026-07', name: 'July', label: 'July 2026', year: 2026, month: 6},
-  {key: '2026-08', name: 'August', label: 'August 2026', year: 2026, month: 7},
-];
-
-// Fixed fixture "today": Wednesday, July 8, 2026. Never read from a clock.
-const TODAY_MONTH_INDEX = 1;
-const TODAY_DAY = 8;
-
-const WEEKDAYS = [
-  {full: 'Sunday', short: 'Sun', min: 'S'},
-  {full: 'Monday', short: 'Mon', min: 'M'},
-  {full: 'Tuesday', short: 'Tue', min: 'T'},
-  {full: 'Wednesday', short: 'Wed', min: 'W'},
-  {full: 'Thursday', short: 'Thu', min: 'T'},
-  {full: 'Friday', short: 'Fri', min: 'F'},
-  {full: 'Saturday', short: 'Sat', min: 'S'},
-] as const;
-
-interface CalendarEvent {
-  id: string;
-  /** Index into MONTHS. */
-  monthIndex: number;
-  day: number;
-  title: string;
-  categoryId: CategoryId;
-  /** All-day events sort first and render "All day" instead of a time. */
-  allDay?: boolean;
-  time?: string;
-  /** Minutes past midnight, for in-day ordering; 0 for all-day events. */
-  startMin: number;
-  duration?: string;
-  location?: string;
-}
-
-// A product team's summer: sprint rituals (work/team), releases and due
-// dates (deadline), appointments and PTO (personal), flights and offsites
-// (travel). July 8 (today) carries 5 events and July 14 carries 4, so both
-// exercise the "+N more" overflow; weekends carry personal/travel events so
-// the weekend shading reads under real chips.
-const EVENTS: readonly CalendarEvent[] = [
-  // ---- June 2026 ----
-  {
-    id: 'jun-02-planning',
-    monthIndex: 0,
-    day: 2,
-    title: 'Sprint 25 planning',
-    categoryId: 'work',
-    time: '9:30 AM',
-    startMin: 570,
-    duration: '90 min',
-    location: 'Sky room',
-  },
-  {
-    id: 'jun-04-design-review',
-    monthIndex: 0,
-    day: 4,
-    title: 'Design review — checkout flow',
-    categoryId: 'work',
-    time: '11:00 AM',
-    startMin: 660,
-    duration: '1 hr',
-    location: 'Harbor room',
-  },
-  {
-    id: 'jun-04-dentist',
-    monthIndex: 0,
-    day: 4,
-    title: 'Dentist',
-    categoryId: 'personal',
-    time: '3:00 PM',
-    startMin: 900,
-    duration: '45 min',
-    location: 'Grove Dental',
-  },
-  {
-    id: 'jun-08-roadmap',
-    monthIndex: 0,
-    day: 8,
-    title: 'Quarterly roadmap readout',
-    categoryId: 'work',
-    time: '9:00 AM',
-    startMin: 540,
-    duration: '1 hr',
-  },
-  {
-    id: 'jun-10-lunch',
-    monthIndex: 0,
-    day: 10,
-    title: 'Team lunch — new-hire welcome',
-    categoryId: 'team',
-    time: '12:00 PM',
-    startMin: 720,
-    duration: '1 hr',
-    location: 'Field Kitchen',
-  },
-  {
-    id: 'jun-12-brief-due',
-    monthIndex: 0,
-    day: 12,
-    title: 'Pricing brief due',
-    categoryId: 'deadline',
-    allDay: true,
-    startMin: 0,
-  },
-  {
-    id: 'jun-13-trail-run',
-    monthIndex: 0,
-    day: 13,
-    title: 'Trail run with the club',
-    categoryId: 'personal',
-    time: '8:00 AM',
-    startMin: 480,
-    duration: '2 hr',
-    location: 'Tilden Park',
-  },
-  {
-    id: 'jun-15-vendor-demo',
-    monthIndex: 0,
-    day: 15,
-    title: 'Vendor demo — analytics suite',
-    categoryId: 'work',
-    time: '10:00 AM',
-    startMin: 600,
-    duration: '1 hr',
-  },
-  {
-    id: 'jun-17-one-on-one',
-    monthIndex: 0,
-    day: 17,
-    title: '1:1 with Priya',
-    categoryId: 'work',
-    time: '4:00 PM',
-    startMin: 960,
-    duration: '30 min',
-  },
-  {
-    id: 'jun-22-offsite-flight',
-    monthIndex: 0,
-    day: 22,
-    title: 'Flight SFO → DEN, offsite',
-    categoryId: 'travel',
-    time: '7:05 AM',
-    startMin: 425,
-    duration: '2.5 hr',
-    location: 'SFO Terminal 3',
-  },
-  {
-    id: 'jun-23-offsite-day',
-    monthIndex: 0,
-    day: 23,
-    title: 'Denver offsite — planning day',
-    categoryId: 'team',
-    allDay: true,
-    startMin: 0,
-    location: 'Basecamp Hotel',
-  },
-  {
-    id: 'jun-25-retro',
-    monthIndex: 0,
-    day: 25,
-    title: 'Retro — sprint 25',
-    categoryId: 'team',
-    time: '2:00 PM',
-    startMin: 840,
-    duration: '1 hr',
-  },
-  {
-    id: 'jun-30-code-freeze',
-    monthIndex: 0,
-    day: 30,
-    title: 'Sprint 26 code freeze',
-    categoryId: 'deadline',
-    allDay: true,
-    startMin: 0,
-  },
-  // ---- July 2026 ----
-  {
-    id: 'jul-01-planning',
-    monthIndex: 1,
-    day: 1,
-    title: 'Sprint 26 planning',
-    categoryId: 'work',
-    time: '9:30 AM',
-    startMin: 570,
-    duration: '90 min',
-    location: 'Sky room',
-  },
-  {
-    id: 'jul-02-growth-sync',
-    monthIndex: 1,
-    day: 2,
-    title: 'Growth sync',
-    categoryId: 'work',
-    time: '11:00 AM',
-    startMin: 660,
-    duration: '30 min',
-  },
-  {
-    id: 'jul-03-holiday',
-    monthIndex: 1,
-    day: 3,
-    title: 'Office closed — holiday',
-    categoryId: 'personal',
-    allDay: true,
-    startMin: 0,
-  },
-  {
-    id: 'jul-04-lake-day',
-    monthIndex: 1,
-    day: 4,
-    title: 'Lake day with family',
-    categoryId: 'personal',
-    time: '11:00 AM',
-    startMin: 660,
-    duration: '5 hr',
-    location: 'Shadow Cliffs',
-  },
-  {
-    id: 'jul-06-portfolio',
-    monthIndex: 1,
-    day: 6,
-    title: 'Portfolio review',
-    categoryId: 'work',
-    time: '10:00 AM',
-    startMin: 600,
-    duration: '1 hr',
-  },
-  {
-    id: 'jul-07-interview',
-    monthIndex: 1,
-    day: 7,
-    title: 'Interview — product designer',
-    categoryId: 'work',
-    time: '2:00 PM',
-    startMin: 840,
-    duration: '1 hr',
-    location: 'Zoom',
-  },
-  {
-    id: 'jul-07-climbing',
-    monthIndex: 1,
-    day: 7,
-    title: 'Climbing gym',
-    categoryId: 'personal',
-    time: '5:30 PM',
-    startMin: 1050,
-    duration: '90 min',
-  },
-  // Today — five events, so the cell shows two chips + "+3 more".
-  {
-    id: 'jul-08-rc-cut',
-    monthIndex: 1,
-    day: 8,
-    title: 'v2.1 release candidate cut',
-    categoryId: 'deadline',
-    allDay: true,
-    startMin: 0,
-  },
-  {
-    id: 'jul-08-design-crit',
-    monthIndex: 1,
-    day: 8,
-    title: 'Design crit — mobile nav',
-    categoryId: 'work',
-    time: '9:00 AM',
-    startMin: 540,
-    duration: '1 hr',
-    location: 'Harbor room',
-  },
-  {
-    id: 'jul-08-one-on-one',
-    monthIndex: 1,
-    day: 8,
-    title: '1:1 with Marcus',
-    categoryId: 'work',
-    time: '10:30 AM',
-    startMin: 630,
-    duration: '30 min',
-  },
-  {
-    id: 'jul-08-birthday-lunch',
-    monthIndex: 1,
-    day: 8,
-    title: 'Team lunch — July birthdays',
-    categoryId: 'team',
-    time: '12:00 PM',
-    startMin: 720,
-    duration: '1 hr',
-    location: 'Souvla',
-  },
-  {
-    id: 'jul-08-debrief',
-    monthIndex: 1,
-    day: 8,
-    title: 'Interview debrief',
-    categoryId: 'work',
-    time: '2:00 PM',
-    startMin: 840,
-    duration: '45 min',
-  },
-  {
-    id: 'jul-09-triage',
-    monthIndex: 1,
-    day: 9,
-    title: 'Support triage rotation',
-    categoryId: 'work',
-    time: '11:00 AM',
-    startMin: 660,
-    duration: '1 hr',
-  },
-  {
-    id: 'jul-10-demo-dry-run',
-    monthIndex: 1,
-    day: 10,
-    title: 'Sprint 26 demo dry-run',
-    categoryId: 'team',
-    time: '3:00 PM',
-    startMin: 900,
-    duration: '1 hr',
-  },
-  {
-    id: 'jul-11-farmers-market',
-    monthIndex: 1,
-    day: 11,
-    title: 'Farmers market',
-    categoryId: 'personal',
-    time: '9:00 AM',
-    startMin: 540,
-    duration: '1 hr',
-    location: 'Ferry Building',
-  },
-  // July 14 — four events, so the cell shows two chips + "+2 more".
-  {
-    id: 'jul-14-readiness',
-    monthIndex: 1,
-    day: 14,
-    title: 'Launch readiness review',
-    categoryId: 'work',
-    time: '9:30 AM',
-    startMin: 570,
-    duration: '1 hr',
-    location: 'Sky room',
-  },
-  {
-    id: 'jul-14-lunch-ana',
-    monthIndex: 1,
-    day: 14,
-    title: 'Lunch with Ana',
-    categoryId: 'personal',
-    time: '12:30 PM',
-    startMin: 750,
-    duration: '1 hr',
-    location: 'Tartine',
-  },
-  {
-    id: 'jul-14-a11y-audit',
-    monthIndex: 1,
-    day: 14,
-    title: 'A11y audit walkthrough',
-    categoryId: 'work',
-    time: '3:00 PM',
-    startMin: 900,
-    duration: '1 hr',
-  },
-  {
-    id: 'jul-14-pack',
-    monthIndex: 1,
-    day: 14,
-    title: 'Pack for Lisbon',
-    categoryId: 'personal',
-    time: '7:00 PM',
-    startMin: 1140,
-    duration: '1 hr',
-  },
-  {
-    id: 'jul-15-launch',
-    monthIndex: 1,
-    day: 15,
-    title: 'v2.1 launch',
-    categoryId: 'deadline',
-    allDay: true,
-    startMin: 0,
-  },
-  {
-    id: 'jul-16-flight-out',
-    monthIndex: 1,
-    day: 16,
-    title: 'Flight SFO → LIS',
-    categoryId: 'travel',
-    time: '7:40 AM',
-    startMin: 460,
-    duration: '11 hr',
-    location: 'SFO International',
-  },
-  {
-    id: 'jul-17-pto',
-    monthIndex: 1,
-    day: 17,
-    title: 'PTO — Lisbon',
-    categoryId: 'travel',
-    allDay: true,
-    startMin: 0,
-  },
-  {
-    id: 'jul-20-pto',
-    monthIndex: 1,
-    day: 20,
-    title: 'PTO — Lisbon',
-    categoryId: 'travel',
-    allDay: true,
-    startMin: 0,
-  },
-  {
-    id: 'jul-21-flight-back',
-    monthIndex: 1,
-    day: 21,
-    title: 'Flight LIS → SFO',
-    categoryId: 'travel',
-    time: '3:10 PM',
-    startMin: 910,
-    duration: '12 hr',
-    location: 'Humberto Delgado',
-  },
-  {
-    id: 'jul-23-planning',
-    monthIndex: 1,
-    day: 23,
-    title: 'Sprint 27 planning',
-    categoryId: 'work',
-    time: '9:30 AM',
-    startMin: 570,
-    duration: '90 min',
-    location: 'Sky room',
-  },
-  {
-    id: 'jul-24-retro',
-    monthIndex: 1,
-    day: 24,
-    title: 'Retro — sprint 26',
-    categoryId: 'team',
-    time: '2:00 PM',
-    startMin: 840,
-    duration: '1 hr',
-  },
-  {
-    id: 'jul-28-pricing-readout',
-    monthIndex: 1,
-    day: 28,
-    title: 'Pricing experiment readout',
-    categoryId: 'work',
-    time: '10:00 AM',
-    startMin: 600,
-    duration: '45 min',
-  },
-  {
-    id: 'jul-31-okr-checkin',
-    monthIndex: 1,
-    day: 31,
-    title: 'Q3 OKR check-in due',
-    categoryId: 'deadline',
-    allDay: true,
-    startMin: 0,
-  },
-  // ---- August 2026 ----
-  {
-    id: 'aug-01-beach-cleanup',
-    monthIndex: 2,
-    day: 1,
-    title: 'Beach cleanup volunteer',
-    categoryId: 'personal',
-    time: '10:00 AM',
-    startMin: 600,
-    duration: '2 hr',
-    location: 'Ocean Beach',
-  },
-  {
-    id: 'aug-03-migration-kickoff',
-    monthIndex: 2,
-    day: 3,
-    title: 'Platform migration kickoff',
-    categoryId: 'work',
-    time: '10:00 AM',
-    startMin: 600,
-    duration: '1 hr',
-    location: 'Sky room',
-  },
-  {
-    id: 'aug-05-office-hours',
-    monthIndex: 2,
-    day: 5,
-    title: 'Design system office hours',
-    categoryId: 'work',
-    time: '11:00 AM',
-    startMin: 660,
-    duration: '1 hr',
-  },
-  {
-    id: 'aug-05-concert',
-    monthIndex: 2,
-    day: 5,
-    title: 'Concert — Greek Theatre',
-    categoryId: 'personal',
-    time: '6:00 PM',
-    startMin: 1080,
-    duration: '3 hr',
-    location: 'Berkeley',
-  },
-  {
-    id: 'aug-07-demo-day',
-    monthIndex: 2,
-    day: 7,
-    title: 'Team demo day',
-    categoryId: 'team',
-    time: '12:00 PM',
-    startMin: 720,
-    duration: '2 hr',
-    location: 'All-hands space',
-  },
-  {
-    id: 'aug-10-arch-review',
-    monthIndex: 2,
-    day: 10,
-    title: 'Architecture review — billing',
-    categoryId: 'work',
-    time: '9:00 AM',
-    startMin: 540,
-    duration: '90 min',
-  },
-  {
-    id: 'aug-12-phase-1-due',
-    monthIndex: 2,
-    day: 12,
-    title: 'Migration phase 1 due',
-    categoryId: 'deadline',
-    allDay: true,
-    startMin: 0,
-  },
-  {
-    id: 'aug-14-one-on-one',
-    monthIndex: 2,
-    day: 14,
-    title: '1:1 with Priya',
-    categoryId: 'work',
-    time: '3:00 PM',
-    startMin: 900,
-    duration: '30 min',
-  },
-  {
-    id: 'aug-17-flight-ord',
-    monthIndex: 2,
-    day: 17,
-    title: 'Flight SFO → ORD, CustomerCon',
-    categoryId: 'travel',
-    time: '8:20 AM',
-    startMin: 500,
-    duration: '4.5 hr',
-    location: 'SFO Terminal 1',
-  },
-  {
-    id: 'aug-18-booth-duty',
-    monthIndex: 2,
-    day: 18,
-    title: 'CustomerCon booth duty',
-    categoryId: 'team',
-    allDay: true,
-    startMin: 0,
-    location: 'McCormick Place',
-  },
-  {
-    id: 'aug-19-flight-home',
-    monthIndex: 2,
-    day: 19,
-    title: 'Flight ORD → SFO',
-    categoryId: 'travel',
-    time: '6:15 PM',
-    startMin: 1095,
-    duration: '4.5 hr',
-  },
-  {
-    id: 'aug-21-retro',
-    monthIndex: 2,
-    day: 21,
-    title: 'Retro — sprint 27',
-    categoryId: 'team',
-    time: '2:00 PM',
-    startMin: 840,
-    duration: '1 hr',
-  },
-  {
-    id: 'aug-26-pre-read',
-    monthIndex: 2,
-    day: 26,
-    title: 'Roadmap pre-read review',
-    categoryId: 'work',
-    time: '10:00 AM',
-    startMin: 600,
-    duration: '1 hr',
-  },
-  {
-    id: 'aug-31-self-assessments',
-    monthIndex: 2,
-    day: 31,
-    title: 'Perf self-assessments due',
-    categoryId: 'deadline',
-    allDay: true,
-    startMin: 0,
-  },
-];
-
-// ============= CALENDAR MATH =============
-// Date is used only to derive weekday alignment and month lengths for the
-// FIXED fixture dates above — never Date.now() or any clock read.
-
-/** Day of week (0 = Sunday) for a fixed fixture date. */
-function dayOfWeek(year: number, month: number, day: number): number {
-  return new Date(Date.UTC(year, month, day)).getUTCDay();
-}
-
-/** Number of days in a (0-based) month. */
-function daysInMonth(year: number, month: number): number {
-  return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-}
-
-interface DayCell {
-  id: string;
-  /** Day-of-month number shown in the cell. */
-  day: number;
-  /**
-   * Index into MONTHS for the month this cell's date belongs to, or null
-   * when the date falls outside the fixture window (May / September) —
-   * those cells render shaded and inert.
-   */
-  monthIndex: number | null;
-  /** True for leading/trailing days that belong to an adjacent month. */
-  isOutside: boolean;
-  isWeekend: boolean;
-}
-
-/** Builds the padded 7xN cell matrix for one fixture month. */
-function buildMonthCells(viewIndex: number): DayCell[] {
-  const view = MONTHS[viewIndex];
-  const lead = dayOfWeek(view.year, view.month, 1);
-  const days = daysInMonth(view.year, view.month);
-  const total = Math.ceil((lead + days) / 7) * 7;
-  const prevIndex = viewIndex > 0 ? viewIndex - 1 : null;
-  const nextIndex = viewIndex < MONTHS.length - 1 ? viewIndex + 1 : null;
-  const daysInPrev = daysInMonth(view.year, view.month - 1);
-  const cells: DayCell[] = [];
-  for (let i = 0; i < total; i += 1) {
-    const column = i % 7;
-    const isWeekend = column === 0 || column === 6;
-    if (i < lead) {
-      cells.push({
-        id: `lead-${i}`,
-        day: daysInPrev - lead + 1 + i,
-        monthIndex: prevIndex,
-        isOutside: true,
-        isWeekend,
-      });
-    } else if (i < lead + days) {
-      cells.push({
-        id: `day-${i - lead + 1}`,
-        day: i - lead + 1,
-        monthIndex: viewIndex,
-        isOutside: false,
-        isWeekend,
-      });
-    } else {
-      cells.push({
-        id: `trail-${i}`,
-        day: i - lead - days + 1,
-        monthIndex: nextIndex,
-        isOutside: true,
-        isWeekend,
-      });
-    }
-  }
-  return cells;
-}
-
-// Events grouped once by "monthIndex:day", sorted all-day first then by
-// start time; every render path filters this map by the category toggles.
-const EVENTS_BY_DAY: ReadonlyMap<string, CalendarEvent[]> = (() => {
-  const map = new Map<string, CalendarEvent[]>();
-  for (const event of EVENTS) {
-    const key = `${event.monthIndex}:${event.day}`;
-    const list = map.get(key);
-    if (list) {
-      list.push(event);
-    } else {
-      map.set(key, [event]);
-    }
-  }
-  for (const list of map.values()) {
-    list.sort((a, b) => a.startMin - b.startMin);
-  }
-  return map;
-})();
-
-function eventsOn(monthIndex: number, day: number): readonly CalendarEvent[] {
-  return EVENTS_BY_DAY.get(`${monthIndex}:${day}`) ?? [];
-}
-
-// Cells show at most three chips; overloaded days trade the third chip for
-// a "+N more" line (selecting the day reveals everything in the panel).
-const MAX_CHIPS = 3;
-const MAX_DOTS = 4;
-
-// ============= DAY CELL =============
-
-interface DaySelection {
-  monthIndex: number;
-  day: number;
-}
-
-function DayCellButton({
-  cell,
-  events,
-  isToday,
-  isSelected,
-  isNarrow,
-  onSelect,
-}: {
-  cell: DayCell;
-  events: readonly CalendarEvent[];
-  isToday: boolean;
-  isSelected: boolean;
-  isNarrow: boolean;
-  onSelect: (cell: DayCell) => void;
-}) {
-  const isInteractive = cell.monthIndex !== null;
-  const isShaded = cell.isWeekend || cell.isOutside;
-  const cellStyle: CSSProperties = {
-    ...styles.cell,
-    ...(isInteractive ? styles.cellInteractive : undefined),
-    ...(isShaded ? styles.cellShaded : undefined),
-    ...(isSelected ? styles.cellSelected : undefined),
-  };
-  const numberStyle: CSSProperties = {
-    ...styles.dayNumber,
-    ...(cell.isOutside ? styles.dayNumberOutside : undefined),
-    ...(isToday ? styles.dayNumberToday : undefined),
-  };
-
-  const dayNumber = <span style={numberStyle}>{cell.day}</span>;
-
-  // Out-of-month cells stay chip-free: their events render once the user
-  // taps through to that month.
-  let body: ReactNode = null;
-  if (!cell.isOutside && events.length > 0) {
-    if (isNarrow) {
-      const dots = events.slice(0, MAX_DOTS);
-      const extra = events.length - dots.length;
-      body = (
-        <div style={styles.dotRow}>
-          {dots.map(event => {
-            const category = CATEGORY_BY_ID.get(event.categoryId);
-            return (
-              <span
-                key={event.id}
-                style={{
-                  ...styles.eventDot,
-                  backgroundColor: category?.color,
-                }}
-              />
-            );
-          })}
-          {extra > 0 ? <span style={styles.dotOverflow}>+{extra}</span> : null}
-        </div>
-      );
-    } else {
-      const visible =
-        events.length > MAX_CHIPS ? events.slice(0, MAX_CHIPS - 1) : events;
-      const extra = events.length - visible.length;
-      body = (
-        <div style={styles.chipStack}>
-          {visible.map(event => {
-            const category = CATEGORY_BY_ID.get(event.categoryId);
-            return (
-              <span
-                key={event.id}
-                style={{...styles.chip, backgroundColor: category?.color}}>
-                {event.title}
-              </span>
-            );
-          })}
-          {extra > 0 ? (
-            <span style={styles.moreLabel}>+{extra} more</span>
-          ) : null}
-        </div>
-      );
-    }
-  }
-
-  if (!isInteractive) {
-    // May / September filler days: shaded, numbered, inert.
-    return (
-      <div style={cellStyle} aria-hidden="true">
-        <div style={styles.dayNumberRow}>{dayNumber}</div>
-      </div>
-    );
-  }
-
-  const month = MONTHS[cell.monthIndex as number];
-  const weekday = WEEKDAYS[dayOfWeek(month.year, month.month, cell.day)];
-  const countText =
-    events.length === 0
-      ? 'no events'
-      : `${events.length} event${events.length === 1 ? '' : 's'}`;
-  const label = [
-    `${weekday.full}, ${month.name} ${cell.day}`,
-    isToday ? 'today' : null,
-    countText,
-    cell.isOutside ? `in ${month.label}` : null,
-  ]
-    .filter(Boolean)
-    .join(', ');
-
+function DaybookMark() {
+  const {date} = civil(TODAY);
   return (
-    <button
-      type="button"
-      style={cellStyle}
-      aria-label={label}
-      aria-pressed={isSelected}
-      onClick={() => onSelect(cell)}>
-      <div style={styles.dayNumberRow}>{dayNumber}</div>
-      {body}
-    </button>
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--db-brand)" />
+      <path d="M7 9.5h14" stroke="var(--db-on-brand)" strokeWidth="1.8" strokeLinecap="round" opacity="0.6" />
+      <text
+        x="14"
+        y="21.5"
+        textAnchor="middle"
+        fontSize="11.5"
+        fontWeight="700"
+        fill="var(--db-on-brand)"
+        fontFamily="var(--font-family-body)">
+        {date}
+      </text>
+    </svg>
   );
 }
 
-// ============= SELECTED-DAY PANEL =============
-
-function SelectedDayPanel({
-  selection,
-  events,
-  hiddenEventCount,
-  isToday,
+function MiniMonth({
+  month,
+  selected,
+  busy,
+  onPick,
 }: {
-  selection: DaySelection;
-  events: readonly CalendarEvent[];
-  /** Events on this day suppressed by the category toggles. */
-  hiddenEventCount: number;
-  isToday: boolean;
+  month: number;
+  selected: number;
+  busy: Set<number>;
+  onPick: (day: number) => void;
 }) {
-  const month = MONTHS[selection.monthIndex];
-  const weekday = WEEKDAYS[dayOfWeek(month.year, month.month, selection.day)];
-  const countText =
-    events.length === 0
-      ? 'No events'
-      : `${events.length} event${events.length === 1 ? '' : 's'}`;
+  const first = monthStart(month);
+  const lead = first - civil(first).weekday;
+  return (
+    <div {...stylex.props(s.mini)}>
+      {WEEKDAYS.map(name => (
+        <span key={name} aria-hidden="true" {...stylex.props(s.miniHead)}>
+          {name.slice(0, 2)}
+        </span>
+      ))}
+      {Array.from({length: 42}, (_, i) => {
+        const day = lead + i;
+        const c = civil(day);
+        const isToday = day === TODAY;
+        return (
+          <button
+            key={day}
+            type="button"
+            aria-label={dayName(day)}
+            aria-current={isToday ? 'date' : undefined}
+            onClick={() => onPick(day)}
+            {...stylex.props(
+              s.miniDay,
+              c.month !== month && s.miniOut,
+              day === selected && s.miniPicked,
+              isToday && s.miniToday,
+            )}>
+            {c.date}
+            {busy.has(day) && !isToday && <span {...stylex.props(s.miniDot)} />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function DayList({events, onOpen}: {events: CalEvent[]; onOpen: (event: CalEvent, el: HTMLElement) => void}) {
+  return (
+    <div {...stylex.props(s.agenda)}>
+      {events.map(event => (
+        <button
+          key={event.id}
+          type="button"
+          style={TINT[event.calendar]}
+          onClick={e => onOpen(event, e.currentTarget)}
+          {...stylex.props(s.agendaRow)}>
+          <span {...stylex.props(s.spine)} />
+          <span {...stylex.props(s.agendaTitle)}>{event.title}</span>
+          <span {...stylex.props(s.agendaWhen)}>
+            {event.at != null
+              ? timeRange(event.at, event.length ?? 30)
+              : event.start === event.end
+                ? 'All day'
+                : `Until ${shortDay(event.end)}`}
+            {event.place ? `, ${event.place}` : ''}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function EventCard({
+  event,
+  onDelete,
+  onRecolor,
+}: {
+  event: CalEvent;
+  onDelete: () => void;
+  onRecolor: (calendar: CalendarId) => void;
+}) {
+  return (
+    <div style={TINT[event.calendar]} {...stylex.props(s.card)}>
+      <div {...stylex.props(s.cardHead)}>
+        <span {...stylex.props(s.cardDot)} />
+        <Heading level={3} xstyle={[s.cardTitle, s.cardWords]}>
+          {event.title}
+        </Heading>
+      </div>
+      <div {...stylex.props(s.facts)}>
+        <div {...stylex.props(s.fact)}>
+          <Icon icon={ClockIcon} size="sm" color="inherit" />
+          <span {...stylex.props(s.factText)}>{whenText(event)}</span>
+        </div>
+        {event.place && (
+          <div {...stylex.props(s.fact)}>
+            <Icon icon={MapPinIcon} size="sm" color="inherit" />
+            <span {...stylex.props(s.factText)}>{event.place}</span>
+          </div>
+        )}
+        {event.guests && (
+          <div {...stylex.props(s.fact)}>
+            <Icon icon={UsersIcon} size="sm" color="inherit" />
+            <AvatarGroup size={24} aria-label={event.guests.join(', ')}>
+              {event.guests.map(name => (
+                <Avatar key={name} name={name} tooltip />
+              ))}
+            </AvatarGroup>
+          </div>
+        )}
+      </div>
+      <div {...stylex.props(s.cardEnd)}>
+        <div {...stylex.props(s.grow)}>
+          <Selector
+            label="Calendar"
+            size="sm"
+            value={event.calendar}
+            onChange={value => onRecolor(value as CalendarId)}
+            options={CALENDARS.map(c => ({value: c.id, label: c.name}))}
+          />
+        </div>
+        <IconButton
+          label="Delete event"
+          variant="ghost"
+          size="sm"
+          icon={<Icon icon={Trash2Icon} size="sm" />}
+          onClick={onDelete}
+        />
+      </div>
+    </div>
+  );
+}
+
+const START_TIMES = Array.from({length: 27}, (_, i) => 420 + i * 30);
+
+interface Draft {
+  from: number;
+  to: number;
+  calendar: CalendarId;
+  title: string;
+}
+
+function QuickCreate({
+  draft,
+  onChange,
+  onCreate,
+}: {
+  draft: Draft;
+  onChange: (patch: Partial<Draft>) => void;
+  onCreate: (event: Omit<CalEvent, 'id'>) => void;
+}) {
+  const [time, setTime] = useState('all');
+  const read = readTitle(draft.title);
+  const isRange = draft.from !== draft.to;
+  const start = isRange ? undefined : (read.at ?? (time === 'all' ? undefined : Number(time)));
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onCreate({
+      title: read.title || 'Untitled event',
+      calendar: draft.calendar,
+      start: draft.from,
+      end: draft.to,
+      ...(start == null ? {} : {at: start, length: 60}),
+    });
+  };
 
   return (
-    <VStack gap={3}>
-      <VStack gap={0.5}>
-        <HStack gap={2} vAlign="center">
-          <Heading level={2}>
-            {weekday.full}, {month.name} {selection.day}
-          </Heading>
-          {isToday ? <Badge label="Today" variant="info" /> : null}
-        </HStack>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {month.label} · {countText}
-          {hiddenEventCount > 0
-            ? ` · ${hiddenEventCount} hidden by filters`
-            : ''}
-        </Text>
-      </VStack>
-      {events.length === 0 ? (
-        <EmptyState
-          isCompact
-          icon={<Icon icon={CalendarOffIcon} size="lg" />}
-          title="Nothing scheduled"
-          description={
-            hiddenEventCount > 0
-              ? 'Every event on this day is hidden by the category filters.'
-              : 'Pick another day, or enjoy the open calendar.'
-          }
+    <form onSubmit={submit} {...stylex.props(s.card)}>
+      <TextInput
+        label="New event"
+        placeholder="Lunch with Ines 12:30pm"
+        value={draft.title}
+        onChange={title => onChange({title})}
+        hasAutoFocus
+      />
+      <div {...stylex.props(s.facts)}>
+        <div {...stylex.props(s.fact)}>
+          <Icon icon={ClockIcon} size="sm" color="inherit" />
+          <span {...stylex.props(s.factText)}>
+            {isRange ? `${shortDay(draft.from)} to ${shortDay(draft.to)}` : dayName(draft.from)}
+            {start != null && `, ${timeLabel(start)}`}
+          </span>
+        </div>
+      </div>
+      {!isRange && read.at == null && (
+        <Selector
+          label="Starts"
+          isLabelHidden
+          size="sm"
+          value={time}
+          onChange={setTime}
+          options={[
+            {value: 'all', label: 'All day'},
+            ...START_TIMES.map(minute => ({value: String(minute), label: timeLabel(minute)})),
+          ]}
         />
-      ) : (
-        events.map(event => {
-          const category = CATEGORY_BY_ID.get(event.categoryId);
-          return (
-            <Card key={event.id} padding={3}>
-              <HStack gap={3} vAlign="start">
-                <div
-                  style={{
-                    ...styles.eventBar,
-                    backgroundColor: category?.color,
-                  }}
-                  aria-hidden="true"
-                />
-                <StackItem size="fill">
-                  <VStack gap={1}>
-                    <HStack gap={2} vAlign="start">
-                      <StackItem size="fill">
-                        <Text type="body" maxLines={2}>
-                          {event.title}
-                        </Text>
-                      </StackItem>
-                      {category ? (
-                        <Token
-                          label={category.label}
-                          color={category.token}
-                          size="sm"
-                        />
-                      ) : null}
-                    </HStack>
-                    <HStack gap={1} vAlign="center">
-                      <Icon icon={ClockIcon} size="sm" color="secondary" />
-                      <Text
-                        type="supporting"
-                        color="secondary"
-                        hasTabularNumbers>
-                        {event.allDay
-                          ? 'All day'
-                          : `${event.time} · ${event.duration}`}
-                      </Text>
-                    </HStack>
-                    {event.location ? (
-                      <HStack gap={1} vAlign="center">
-                        <Icon icon={MapPinIcon} size="sm" color="secondary" />
-                        <Text type="supporting" color="secondary" maxLines={1}>
-                          {event.location}
-                        </Text>
-                      </HStack>
-                    ) : null}
-                  </VStack>
-                </StackItem>
-              </HStack>
-            </Card>
-          );
-        })
       )}
-    </VStack>
+      <div {...stylex.props(s.cardEnd)}>
+        <div role="group" aria-label="Calendar" {...stylex.props(s.swatches, s.grow)}>
+          {CALENDARS.filter(c => c.id !== 'holiday').map(c => (
+            <button
+              key={c.id}
+              type="button"
+              aria-label={c.name}
+              aria-pressed={draft.calendar === c.id}
+              title={c.name}
+              style={TINT[c.id]}
+              onClick={() => onChange({calendar: c.id})}
+              {...stylex.props(s.swatch)}>
+              {draft.calendar === c.id ? (
+                <Icon icon={CheckIcon} size="sm" color="inherit" />
+              ) : (
+                <span {...stylex.props(s.swatchDot)} />
+              )}
+            </button>
+          ))}
+        </div>
+        <Button label="Add" type="submit" variant="primary" size="sm" />
+      </div>
+    </form>
   );
 }
 
 // ============= PAGE =============
 
-export default function CalendarMonthGridTemplate() {
-  const [viewIndex, setViewIndex] = useState(TODAY_MONTH_INDEX);
-  const [selected, setSelected] = useState<DaySelection>({
-    monthIndex: TODAY_MONTH_INDEX,
-    day: TODAY_DAY,
-  });
-  // Category ids currently hidden by the legend toggles.
-  const [hidden, setHidden] = useState<ReadonlySet<CategoryId>>(new Set());
-  const [announcement, setAnnouncement] = useState('');
+type Layer = {kind: 'create'} | {kind: 'event'; id: string} | {kind: 'more'; day: number};
 
-  // <=640px: dots instead of chips, stacked panel, single-letter weekday
-  // labels, horizontally scrolling legend, ~40px controls.
-  const isNarrow = useMediaQuery('(max-width: 640px)');
+type Drag = {kind: 'range'; from: number; to: number} | {kind: 'move'; id: string; delta: number};
 
-  const view = MONTHS[viewIndex];
-  const cells = useMemo(() => buildMonthCells(viewIndex), [viewIndex]);
+function dayUnder(x: number, y: number): number | null {
+  const el = document
+    .elementsFromPoint(x, y)
+    .find((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.day != null);
+  return el ? Number(el.dataset.day) : null;
+}
 
-  const visibleEventsOn = (monthIndex: number, day: number) =>
-    eventsOn(monthIndex, day).filter(event => !hidden.has(event.categoryId));
+function MonthPage() {
+  const toast = useToast();
+  const isPhone = useMediaQuery('(max-width: 719px)');
+  const isDocked = useMediaQuery('(min-width: 1024px)', true);
 
-  const monthEventCount = useMemo(
-    () =>
-      EVENTS.filter(
+  const [events, setEvents] = useState(INITIAL_EVENTS);
+  const [month, setMonth] = useState(6);
+  const [selected, setSelected] = useState(TODAY);
+  const [off, setOff] = useState<Set<CalendarId>>(() => new Set());
+  const [query, setQuery] = useState('');
+  const [isRailOpen, setIsRailOpen] = useState(false);
+  const [layer, setLayer] = useState<Layer | null>(null);
+  const [draft, setDraft] = useState<Draft>({from: TODAY, to: TODAY, calendar: 'work', title: ''});
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [capacity, setCapacity] = useState(5);
+
+  const anchor = useRef<HTMLElement | null>(null);
+  const weeksRef = useRef<HTMLDivElement>(null);
+  const nextId = useRef(1);
+  const didDrag = useRef(false);
+
+  const first = monthStart(month) - civil(monthStart(month)).weekday;
+  const weekCount = Math.ceil((monthStart(month + 1) - first) / 7);
+
+  useLayoutEffect(() => {
+    const node = weeksRef.current;
+    if (!node) return;
+    const measure = () => {
+      const row = node.firstElementChild;
+      if (row) setCapacity(Math.max(2, Math.floor((row.clientHeight - TOP - 3) / LANE)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [weekCount]);
+
+  const shown = useMemo(() => {
+    const words = query.trim().toLowerCase();
+    return events
+      .filter(
         event =>
-          event.monthIndex === viewIndex && !hidden.has(event.categoryId),
-      ).length,
-    [viewIndex, hidden],
-  );
+          !off.has(event.calendar) &&
+          (words === '' ||
+            event.title.toLowerCase().includes(words) ||
+            (event.place ?? '').toLowerCase().includes(words) ||
+            (event.guests ?? []).some(name => name.toLowerCase().includes(words))),
+      )
+      .map(event =>
+        drag?.kind === 'move' && drag.id === event.id
+          ? {...event, start: event.start + drag.delta, end: event.end + drag.delta}
+          : event,
+      );
+  }, [events, off, query, drag]);
 
-  const selectedDayAll = eventsOn(selected.monthIndex, selected.day);
-  const selectedDayVisible = selectedDayAll.filter(
-    event => !hidden.has(event.categoryId),
-  );
-  const isSelectedToday =
-    selected.monthIndex === TODAY_MONTH_INDEX && selected.day === TODAY_DAY;
+  const busy = useMemo(() => {
+    const days = new Set<number>();
+    for (const event of shown) for (let d = event.start; d <= event.end; d++) days.add(d);
+    return days;
+  }, [shown]);
 
-  const goToMonth = (index: number) => {
-    if (index < 0 || index >= MONTHS.length || index === viewIndex) {
-      return;
-    }
-    setViewIndex(index);
-    setAnnouncement(`Showing ${MONTHS[index].label}`);
+  const eventsOn = (day: number) => shown.filter(e => e.start <= day && e.end >= day).sort(byTime);
+  const inMonth = shown.filter(e => e.start < monthStart(month + 1) && e.end >= monthStart(month));
+
+  const goTo = useCallback((next: number) => {
+    setMonth(next);
+    setLayer(null);
+  }, []);
+
+  const pick = (day: number) => {
+    setSelected(day);
+    setMonth(civil(day).month);
   };
 
-  const goToToday = () => {
-    setViewIndex(TODAY_MONTH_INDEX);
-    setSelected({monthIndex: TODAY_MONTH_INDEX, day: TODAY_DAY});
-    setAnnouncement(
-      `Showing ${MONTHS[TODAY_MONTH_INDEX].label}, selected today`,
-    );
+  const openAt = (el: HTMLElement | null, next: Layer) => {
+    anchor.current = el;
+    setLayer(next);
   };
 
-  const selectCell = (cell: DayCell) => {
-    if (cell.monthIndex === null) {
-      return;
-    }
-    setSelected({monthIndex: cell.monthIndex, day: cell.day});
-    if (cell.monthIndex !== viewIndex) {
-      // Leading/trailing day of an adjacent fixture month: follow it.
-      setViewIndex(cell.monthIndex);
-      setAnnouncement(`Showing ${MONTHS[cell.monthIndex].label}`);
-    }
+  const startCreate = (from: number, to: number, el: HTMLElement | null) => {
+    setSelected(from);
+    setDraft(current => ({...current, from, to, title: ''}));
+    openAt(el, {kind: 'create'});
   };
 
-  const toggleCategory = (categoryId: CategoryId, nextVisible: boolean) => {
-    setHidden(prev => {
-      const next = new Set(prev);
-      if (nextVisible) {
-        next.delete(categoryId);
-      } else {
-        next.add(categoryId);
+  const openEvent = (event: CalEvent, el: HTMLElement) => openAt(el, {kind: 'event', id: event.id});
+
+  /** One pointer gesture: sweep days to make an event, or carry one elsewhere. */
+  const beginDrag = (e: ReactPointerEvent, origin: {kind: 'range'; from: number} | {kind: 'move'; id: string}) => {
+    if (e.pointerType === 'touch' || e.button !== 0) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const grabbed = dayUnder(startX, startY);
+    didDrag.current = false;
+    let last: Drag | null = null;
+
+    const move = (ev: PointerEvent) => {
+      if (!didDrag.current && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+      const over = dayUnder(ev.clientX, ev.clientY);
+      if (over == null || grabbed == null) return;
+      didDrag.current = true;
+      last =
+        origin.kind === 'range'
+          ? {kind: 'range', from: Math.min(origin.from, over), to: Math.max(origin.from, over)}
+          : {kind: 'move', id: origin.id, delta: over - grabbed};
+      setLayer(null);
+      setDrag(last);
+    };
+    const finish = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      const result = last;
+      setDrag(null);
+      if (result?.kind === 'move' && result.delta !== 0) {
+        const {id, delta} = result;
+        setEvents(all => all.map(ev => (ev.id === id ? {...ev, start: ev.start + delta, end: ev.end + delta} : ev)));
+        toast({
+          body: 'Event moved',
+          endContent: (
+            <Button
+              label="Undo"
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                setEvents(all =>
+                  all.map(ev => (ev.id === id ? {...ev, start: ev.start - delta, end: ev.end - delta} : ev)),
+                )
+              }
+            />
+          ),
+        });
       }
+      // The release must finish first, or it dismisses the popover it opens.
+      window.setTimeout(() => {
+        if (result?.kind === 'range') {
+          startCreate(result.from, result.to, document.querySelector<HTMLElement>(`[data-day="${result.to}"]`));
+        }
+        didDrag.current = false;
+      }, 0);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  };
+
+  const create = (input: Omit<CalEvent, 'id'>) => {
+    const id = `new-${nextId.current++}`;
+    setEvents(all => [...all, {...input, id}]);
+    setOff(current => {
+      const next = new Set(current);
+      next.delete(input.calendar);
       return next;
     });
-    const category = CATEGORY_BY_ID.get(categoryId);
-    if (category) {
-      setAnnouncement(
-        nextVisible
-          ? `Showing ${category.label} events`
-          : `Hid ${category.label} events`,
-      );
-    }
+    setQuery('');
+    setLayer(null);
+    toast({body: `Added ${input.title} on ${shortDay(input.start)}`});
   };
 
-  const showAllCategories = () => {
-    setHidden(new Set());
-    setAnnouncement('Showing all categories');
+  const remove = (event: CalEvent) => {
+    setLayer(null);
+    setEvents(all => all.filter(e => e.id !== event.id));
+    toast({
+      body: `Deleted ${event.title}`,
+      endContent: (
+        <Button label="Undo" variant="ghost" size="sm" onClick={() => setEvents(all => [...all, event])} />
+      ),
+    });
   };
 
-  // ---- weekday header row ----
-  const weekdayRow = (
-    <div style={styles.weekdayRow} aria-hidden="true">
-      {WEEKDAYS.map((weekday, index) => (
-        <div key={weekday.full} style={styles.weekdayCell}>
-          <Text
-            type="supporting"
-            color={index === 0 || index === 6 ? 'secondary' : undefined}>
-            {isNarrow ? weekday.min : weekday.short}
-          </Text>
-        </div>
-      ))}
+  const toggleCalendar = (id: CalendarId) =>
+    setOff(current => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, dialog, [popover]') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ArrowLeft') goTo(month - 1);
+      if (e.key === 'ArrowRight') goTo(month + 1);
+      if (e.key === 't') {
+        goTo(6);
+        setSelected(TODAY);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [goTo, month]);
+
+  const openedEvent = layer?.kind === 'event' ? events.find(e => e.id === layer.id) : undefined;
+  const selectedEvents = eventsOn(selected);
+  const range = drag?.kind === 'range' ? drag : layer?.kind === 'create' && !isPhone ? draft : null;
+  const title = civil(monthStart(month));
+
+  const calendarList = (
+    <div {...stylex.props(s.block)}>
+      <div {...stylex.props(s.blockHead)}>
+        <Heading level={2} xstyle={s.blockTitle}>
+          Calendars
+        </Heading>
+        {off.size > 0 && <Button label="Show all" variant="ghost" size="sm" onClick={() => setOff(new Set())} />}
+      </div>
+      <div {...stylex.props(s.toggles)}>
+        {CALENDARS.map(calendar => {
+          const isOn = !off.has(calendar.id);
+          const total = events.filter(
+            e => e.calendar === calendar.id && e.start < monthStart(month + 1) && e.end >= monthStart(month),
+          ).length;
+          return (
+            <button
+              key={calendar.id}
+              type="button"
+              role="checkbox"
+              aria-checked={isOn}
+              style={TINT[calendar.id]}
+              onClick={() => toggleCalendar(calendar.id)}
+              {...stylex.props(s.toggle, !isOn && s.toggleOff)}>
+              <span {...stylex.props(s.box, isOn && s.boxOn)}>
+                {isOn && (
+                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                    <path d="M2 5.3l2 2L8 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                )}
+              </span>
+              <span {...stylex.props(s.toggleName)}>{calendar.name}</span>
+              <span {...stylex.props(s.count)}>{total}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 
-  // ---- day grid ----
-  const grid = (
-    <div
-      role="grid"
-      aria-label={`${view.label} calendar`}
-      style={{
-        ...styles.monthGrid,
-        ...(isNarrow ? undefined : styles.monthGridFill),
-        gridAutoRows: isNarrow ? 'minmax(72px, auto)' : 'minmax(112px, 1fr)',
-      }}>
-      {cells.map(cell => {
-        const events =
-          cell.monthIndex === null
-            ? []
-            : visibleEventsOn(cell.monthIndex, cell.day);
-        const isToday =
-          cell.monthIndex === TODAY_MONTH_INDEX && cell.day === TODAY_DAY;
-        const isSelected =
-          cell.monthIndex === selected.monthIndex &&
-          cell.day === selected.day &&
-          cell.monthIndex !== null;
-        return (
-          <DayCellButton
-            key={cell.id}
-            cell={cell}
-            events={events}
-            isToday={isToday}
-            isSelected={isSelected}
-            isNarrow={isNarrow}
-            onSelect={selectCell}
-          />
-        );
-      })}
+  const dayBlock = (
+    <div {...stylex.props(s.block)}>
+      <div {...stylex.props(s.blockHead)}>
+        <Heading level={2} xstyle={s.blockTitle}>
+          {selected === TODAY ? `Today, ${MONTHS[civil(TODAY).month]} ${civil(TODAY).date}` : dayName(selected)}
+        </Heading>
+      </div>
+      {selectedEvents.length === 0 ? (
+        <p {...stylex.props(s.quiet)}>Nothing planned.</p>
+      ) : (
+        <DayList events={selectedEvents} onOpen={openEvent} />
+      )}
     </div>
   );
 
-  // ---- category legend ----
-  const legendToggles = CATEGORIES.map(category => {
-    const isVisible = !hidden.has(category.id);
-    return (
-      <ToggleButton
-        key={category.id}
-        label={category.label}
-        size={isNarrow ? 'md' : 'sm'}
-        isPressed={isVisible}
-        onPressedChange={next => toggleCategory(category.id, next)}
-        tooltip={
-          isVisible
-            ? `Hide ${category.label} events`
-            : `Show ${category.label} events`
-        }
-        icon={
-          <span
-            style={{
-              ...styles.legendSwatch,
-              // Filled swatch while visible, hollow while hidden.
-              backgroundColor: isVisible ? category.color : 'transparent',
-              boxShadow: isVisible
-                ? undefined
-                : `inset 0 0 0 2px ${category.color}`,
-            }}
-            aria-hidden="true"
-          />
-        }
-      />
-    );
-  });
-
-  const legend = isNarrow ? (
-    <div style={styles.legendScroll}>
-      {legendToggles}
-      {hidden.size > 0 ? (
-        <Button label="Show all" variant="ghost" onClick={showAllCategories} />
-      ) : null}
-    </div>
-  ) : (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      {legendToggles}
-      {hidden.size > 0 ? (
-        <Button
-          label="Show all"
-          variant="ghost"
-          size="sm"
-          onClick={showAllCategories}
-        />
-      ) : null}
-    </HStack>
-  );
-
-  // ---- selected-day panel (docked >640px, stacked below the grid at
-  // narrower widths) ----
-  const dayPanel = (
-    <SelectedDayPanel
-      selection={selected}
-      events={selectedDayVisible}
-      hiddenEventCount={selectedDayAll.length - selectedDayVisible.length}
-      isToday={isSelectedToday}
+  const search = (
+    <TextInput
+      label="Search events"
+      isLabelHidden
+      startIcon={SearchIcon}
+      placeholder="Search events"
+      value={query}
+      onChange={setQuery}
+      hasClear
     />
+  );
+
+  const rail = (
+    <div {...stylex.props(s.rail)}>
+      {!isDocked && search}
+      <MiniMonth month={month} selected={selected} busy={busy} onPick={pick} />
+      {calendarList}
+      {!isPhone && dayBlock}
+    </div>
+  );
+
+  const pager = (
+    <>
+      <IconButton
+        label="Previous month"
+        variant="ghost"
+        icon={<Icon icon={ChevronLeftIcon} size="sm" />}
+        onClick={() => goTo(month - 1)}
+        isDisabled={month <= 0}
+      />
+      <IconButton
+        label="Next month"
+        variant="ghost"
+        icon={<Icon icon={ChevronRightIcon} size="sm" />}
+        onClick={() => goTo(month + 1)}
+        isDisabled={month >= 11}
+      />
+    </>
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <VStack gap={2}>
-            {/* wrap="wrap" drops the pager cluster below the title on
-                narrow viewports instead of clipping. */}
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <HStack gap={2} vAlign="center">
-                  <Icon icon={CalendarDaysIcon} size="md" color="secondary" />
-                  <Heading level={1}>Calendar</Heading>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {monthEventCount} event{monthEventCount === 1 ? '' : 's'}
-                  </Text>
-                </HStack>
-              </StackItem>
-              <HStack gap={1} vAlign="center">
-                <IconButton
-                  label="Previous month"
-                  icon={<Icon icon={ChevronLeftIcon} size="sm" />}
-                  variant="ghost"
-                  size={isNarrow ? 'md' : 'sm'}
-                  isDisabled={viewIndex === 0}
-                  onClick={() => goToMonth(viewIndex - 1)}
-                />
-                <div
-                  style={{
-                    ...styles.monthLabel,
-                    width: isNarrow ? 108 : 132,
-                  }}>
-                  <Heading level={2}>{view.label}</Heading>
-                </div>
-                <IconButton
-                  label="Next month"
-                  icon={<Icon icon={ChevronRightIcon} size="sm" />}
-                  variant="ghost"
-                  size={isNarrow ? 'md' : 'sm'}
-                  isDisabled={viewIndex === MONTHS.length - 1}
-                  onClick={() => goToMonth(viewIndex + 1)}
-                />
+    <div style={PALETTE} {...stylex.props(s.frame)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={3}>
+            <div {...stylex.props(s.header)}>
+              {!isPhone && <DaybookMark />}
+              <Heading level={1} xstyle={s.monthTitle}>
+                {MONTHS[title.month]} <span {...stylex.props(s.titleSoft)}>2026</span>
+              </Heading>
+              {pager}
+              {!isPhone && (
                 <Button
                   label="Today"
-                  size={isNarrow ? 'md' : 'sm'}
-                  onClick={goToToday}
+                  variant="secondary"
+                  onClick={() => {
+                    goTo(6);
+                    setSelected(TODAY);
+                  }}
                 />
-              </HStack>
-            </HStack>
-            {legend}
-          </VStack>
-        </LayoutHeader>
-      }
-      end={
-        isNarrow ? undefined : (
-          <LayoutPanel width={320} padding={0} label="Selected day events">
-            <div style={styles.panelScroll}>{dayPanel}</div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          {/* Stacked mode flows at natural height so LayoutContent scrolls
-              weekday row + grid + panel as one page; docked mode locks the
-              column to the frame and scrolls only the grid. */}
-          <VStack gap={0} style={isNarrow ? undefined : styles.fill}>
-            {weekdayRow}
-            {isNarrow ? (
-              grid
-            ) : (
-              <StackItem size="fill" style={styles.gridScroll}>
-                {grid}
-              </StackItem>
-            )}
-            {isNarrow ? (
-              <>
-                <Divider />
-                <div style={styles.panelStacked}>{dayPanel}</div>
-              </>
-            ) : null}
-          </VStack>
-        </LayoutContent>
-      }
-    />
+              )}
+              <span {...stylex.props(s.push)} />
+              {isDocked && (
+                <div {...stylex.props(s.search)}>{search}</div>
+              )}
+              {!isDocked && (
+                <IconButton
+                  label="Calendars"
+                  variant="ghost"
+                  icon={<Icon icon={ListFilterIcon} size="sm" />}
+                  onClick={() => setIsRailOpen(true)}
+                />
+              )}
+              {isPhone ? (
+                <IconButton
+                  label="New event"
+                  variant="primary"
+                  icon={<Icon icon={PlusIcon} size="sm" />}
+                  onClick={e => startCreate(selected, selected, e.currentTarget)}
+                />
+              ) : (
+                <Button
+                  label="New event"
+                  variant="primary"
+                  icon={<Icon icon={PlusIcon} size="sm" />}
+                  onClick={e => startCreate(selected, selected, e.currentTarget)}
+                />
+              )}
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          isDocked ? (
+            <LayoutPanel width={264} padding={0} hasDivider isScrollable label="Calendars and chosen day">
+              {rail}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={isPhone} label="Month">
+            <div {...stylex.props(s.month)}>
+              <div {...stylex.props(s.heads)}>
+                {WEEKDAYS.map((name, i) => (
+                  <span
+                    key={name}
+                    {...stylex.props(s.head, month === civil(TODAY).month && civil(TODAY).weekday === i && s.headToday)}>
+                    {isPhone ? name[0] : name.slice(0, 3)}
+                  </span>
+                ))}
+              </div>
+              <div ref={weeksRef} {...stylex.props(s.weeks)}>
+                {Array.from({length: weekCount}, (_, w) => {
+                  const weekFirst = first + w * 7;
+                  const plan = planWeek(shown, weekFirst, isPhone ? 5 : capacity);
+                  const lane = isPhone ? THIN_LANE : LANE;
+                  const top = isPhone ? THIN_TOP : TOP;
+                  const draftLane = range
+                    ? Math.min(
+                        capacity - 1,
+                        plan.segments
+                          .filter(
+                            seg =>
+                              weekFirst + seg.column <= range.to && weekFirst + seg.column + seg.span - 1 >= range.from,
+                          )
+                          .reduce((max, seg) => Math.max(max, seg.lane + 1), 0),
+                      )
+                    : 0;
+                  const draftFrom = range ? Math.max(range.from, weekFirst) : 0;
+                  const draftTo = range ? Math.min(range.to, weekFirst + 6) : -1;
+                  return (
+                    <div key={weekFirst} {...stylex.props(s.weekRow, w === weekCount - 1 && s.weekRowLast)}>
+                      {Array.from({length: 7}, (_, i) => {
+                        const day = weekFirst + i;
+                        const c = civil(day);
+                        const isOut = c.month !== title.month;
+                        const isInRange = range != null && day >= range.from && day <= range.to;
+                        const count = busy.has(day) ? eventsOn(day).length : 0;
+                        return (
+                          <button
+                            key={day}
+                            type="button"
+                            data-day={day}
+                            aria-label={`${dayName(day)}, ${count === 0 ? 'nothing planned' : `${count} ${count === 1 ? 'event' : 'events'}`}`}
+                            aria-current={day === TODAY ? 'date' : undefined}
+                            aria-pressed={day === selected}
+                            onPointerDown={e => !isPhone && beginDrag(e, {kind: 'range', from: day})}
+                            onClick={e => {
+                              if (didDrag.current) return;
+                              if (isPhone) pick(day);
+                              else startCreate(day, day, e.currentTarget);
+                            }}
+                            {...stylex.props(
+                              s.cell,
+                              i === 6 && s.cellLast,
+                              (i === 0 || i === 6) && s.cellWeekend,
+                              (isInRange || (isPhone && day === selected)) && s.cellPicked,
+                            )}>
+                            <span
+                              {...stylex.props(s.number, isOut && s.numberOut, day === TODAY && s.numberToday)}>
+                              {c.date === 1 && !isPhone ? `${MONTHS[c.month].slice(0, 3)} 1` : c.date}
+                            </span>
+                          </button>
+                        );
+                      })}
+
+                      {plan.segments.map(segment => {
+                        const {event} = segment;
+                        const isBar = isAllDay(event);
+                        const isOut =
+                          civil(event.end).month !== title.month && civil(event.start).month !== title.month;
+                        const isHeld = drag?.kind === 'move' && drag.id === event.id;
+                        const position = at(
+                          segment.column,
+                          segment.span,
+                          top + segment.lane * lane,
+                          segment.startsHere ? (isPhone ? 5 : 4) : 0,
+                          segment.endsHere ? (isPhone ? 5 : 4) : 0,
+                        );
+                        if (isPhone) {
+                          return (
+                            <span
+                              key={event.id}
+                              style={{...TINT[event.calendar], ...position}}
+                              {...stylex.props(
+                                s.segment,
+                                s.thin,
+                                !segment.startsHere && s.flatStart,
+                                !segment.endsHere && s.flatEnd,
+                                isOut && s.segmentOut,
+                              )}
+                            />
+                          );
+                        }
+                        return (
+                          <button
+                            key={event.id}
+                            type="button"
+                            aria-label={`${event.title}, ${whenText(event)}`}
+                            style={{...TINT[event.calendar], ...position}}
+                            onPointerDown={e => beginDrag(e, {kind: 'move', id: event.id})}
+                            onClick={e => {
+                              if (!didDrag.current) openEvent(event, e.currentTarget);
+                            }}
+                            {...stylex.props(
+                              s.segment,
+                              isBar && s.bar,
+                              isBar && !segment.startsHere && s.flatStart,
+                              isBar && !segment.endsHere && s.flatEnd,
+                              isOut && s.segmentOut,
+                              openedEvent?.id === event.id && s.segmentOpen,
+                              isHeld && s.segmentHeld,
+                            )}>
+                            {!isBar && <span {...stylex.props(s.dot)} />}
+                            <span {...stylex.props(s.segmentTitle)}>{event.title}</span>
+                            {event.at != null && (
+                              <span {...stylex.props(s.segmentTime)}>{timeLabel(event.at, true)}</span>
+                            )}
+                          </button>
+                        );
+                      })}
+
+                      {!isPhone &&
+                        plan.hidden.map((count, column) =>
+                          count === 0 ? null : (
+                            <button
+                              key={`more-${column}`}
+                              type="button"
+                              aria-label={`${count} more on ${dayName(weekFirst + column)}`}
+                              style={at(column, 1, TOP + (capacity - 1) * LANE, 4)}
+                              onClick={e => openAt(e.currentTarget, {kind: 'more', day: weekFirst + column})}
+                              {...stylex.props(s.segment, s.more)}>
+                              {count} more
+                            </button>
+                          ),
+                        )}
+
+                      {range != null && draftFrom <= draftTo && (
+                        <span
+                          style={{
+                            ...TINT[draft.calendar],
+                            ...at(draftFrom - weekFirst, draftTo - draftFrom + 1, TOP + draftLane * LANE, 4),
+                          }}
+                          {...stylex.props(s.segment, s.segmentDraft)}>
+                          <span {...stylex.props(s.segmentTitle)}>
+                            {(drag == null && readTitle(draft.title).title) || 'New event'}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {isPhone && <div {...stylex.props(s.phoneDay)}>{dayBlock}</div>}
+            </div>
+          </LayoutContent>
+        }
+      />
+
+      {!isDocked && (
+        <Drawer isOpen={isRailOpen} onOpenChange={setIsRailOpen} side="start" width={300} padding={0} label="Calendars">
+          {rail}
+        </Drawer>
+      )}
+
+      {layer != null && (
+        <Popover
+          key={layer.kind === 'event' ? layer.id : layer.kind === 'more' ? `more-${layer.day}` : `create-${draft.from}-${draft.to}`}
+          anchorRef={anchor as RefObject<HTMLElement>}
+          isOpen
+          onOpenChange={isOpen => !isOpen && setLayer(null)}
+          placement="below"
+          alignment="start"
+          width={300}
+          padding={4}
+          label={layer.kind === 'create' ? 'New event' : layer.kind === 'more' ? dayName(layer.day) : 'Event'}
+          content={
+            <div style={PALETTE}>
+              {layer.kind === 'create' && (
+                <QuickCreate
+                  draft={draft}
+                  onChange={patch => setDraft(current => ({...current, ...patch}))}
+                  onCreate={create}
+                />
+              )}
+              {layer.kind === 'more' && (
+                <div {...stylex.props(s.block)}>
+                  <Heading level={3} xstyle={s.blockTitle}>
+                    {dayName(layer.day)}
+                  </Heading>
+                  <DayList events={eventsOn(layer.day)} onOpen={event => setLayer({kind: 'event', id: event.id})} />
+                </div>
+              )}
+              {openedEvent && (
+                <EventCard
+                  event={openedEvent}
+                  onDelete={() => remove(openedEvent)}
+                  onRecolor={calendar =>
+                    setEvents(all => all.map(e => (e.id === openedEvent.id ? {...e, calendar} : e)))
+                  }
+                />
+              )}
+            </div>
+          }
+        />
+      )}
+
+      <VisuallyHidden>
+        <span aria-live="polite">
+          {MONTHS[title.month]} 2026, {inMonth.length} events
+        </span>
+      </VisuallyHidden>
+    </div>
+  );
+}
+
+export default function CalendarMonthGrid() {
+  return (
+    <ToastViewport position="bottomEnd">
+      <MonthPage />
+    </ToastViewport>
   );
 }
