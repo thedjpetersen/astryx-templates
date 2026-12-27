@@ -4,17 +4,20 @@ const template = {
   type: 'page',
   name: 'Table with Linked Chart',
   description:
-    'Retail sales analysis surface: a weekly store-total chart stacked above its underlying product table, with a SegmentedControl metric switch (revenue/units) that re-renders the chart series and shifts column emphasis, and row selection that highlights the row and overlays that product on the chart.',
+    'Retail sales workbench linking an interactive SVG multi-series line chart to a sortable product table: metric tabs double as a live summary strip, hovering or pinning a row, line, or label highlights that product everywhere, a week cursor on the chart drives a table column, and category, search, and last-year comparison apply to both.',
   category: 'Table - Chart',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Card',
-    'IconButton',
+    'EmptyState',
+    'Heading',
+    'Icon',
     'Layout',
+    'LayoutContent',
+    'LayoutHeader',
     'SegmentedControl',
-    'Table',
-    'Token',
+    'SegmentedControlItem',
+    'Switch',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 
