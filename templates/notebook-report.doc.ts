@@ -4,19 +4,22 @@ const template = {
   type: 'page',
   name: 'Notebook / Report Page',
   description:
-    'Analytics notebook report: pinned header with title, author, Timestamp, and Run all above a centered document column of framed blocks — Markdown prose, a SQL CodeBlock with rendered result output, a ChartV2 trend chart, and a data Table — each with a hover-revealed run/MoreMenu block toolbar.',
+    'Analytics notebook with SQL that actually runs: text, input, SQL, chart and table cells in one document column, a syntax-highlighted SQL editor with inline errors, dependency-ordered reruns with stale markers, a chart and a bar table that read query results, and an outline rail that draws cell dependencies and reorders by drag or keyboard. A Report view hides the code. Choose over dashboard templates when the reasoning and the queries need to sit beside the numbers.',
   category: 'Tools - Notebook/Report Page',
   componentsUsed: [
-    'Avatar',
-    'Badge',
     'Button',
-    'CodeBlock',
+    'DropdownMenu',
+    'Heading',
+    'Icon',
     'IconButton',
     'Layout',
     'Markdown',
     'MoreMenu',
-    'Table',
-    'Timestamp',
+    'SegmentedControl',
+    'Selector',
+    'Spinner',
+    'TextArea',
+    'ToggleButton',
   ],
 } satisfies AstryxPageTemplate;
 

@@ -3,938 +3,1286 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (14 feature gates across two rollout
- *   batches plus unbatched strays, fixed 24-hour telemetry counts bucketed
- *   hourly, ranked by-gate/by-event/suppressed count lists, a fixed
- *   last-changed audit line)
- * @output Runtime kill-switch ops console for gated fixes: header with a
- *   gate-count caption and Refresh/Open Sentry ButtonGroup; a 3-card KPI
- *   Grid (Gate State with ProgressBar, Last Changed audit line, Telemetry
- *   Window MetadataList); two rollout-batch Cards with "x/y enabled"
- *   Badges, per-gate Tokens, and Enable/Disable batch Buttons; an amber
- *   "Telemetry degraded" Banner; a dependency-free telemetry Card — 24
- *   vertical div bars in an emerald chart over the mono Sentry query,
- *   beside three ranked count lists whose rows pair a mono label, tabular
- *   count, and thin proportional bar; and a master gate Table combining a
- *   5-state dot health vocabulary (Healthy/Warning/Suppressing/Off/No
- *   signal), Enabled/Disabled Badges, batch Tokens, a prose risk column,
- *   mono Sentry-query Links, and right-aligned Switches
- * @position Page template; emitted by `astryx template feature-gate-console`
+ * Sluice: a runtime console for feature gates.
  *
- * Frame: Layout height="fill" contentWidth={1120}. LayoutHeader carries the
- * chrome (icon + "Gates" title, enabled-count caption, Refresh/Sentry
- * ButtonGroup). LayoutContent is one scroll column: KPI Grid, batch Cards,
- * warning Banner, telemetry Card, gate Table.
+ * Frame: Layout height="fill". 56px header | gate table grouped by area |
+ * 420px panel for the selected gate.
+ *
+ * The table answers "is anything wrong?"; the panel answers "how bad, and what
+ * do I do?". Turning a gate off is the safe move, so the switch acts at once.
+ * Raising a rollout is not, so the slider only stages a change until Apply.
+ *
+ * Telemetry is generated from each gate's rollout history. Switch a gate off or
+ * change its rollout, press Refresh, and the next five-minute bar reflects it:
+ * the on share, the error rates and the status all follow.
  *
  * Interaction contract:
- * - Health is *derived*, never stored: enabled + events = Healthy, enabled
- *   + thin traffic = Warning, disabled + suppressed events = Suppressing
- *   (the bug is still firing), disabled + quiet = Off, no metrics = No
- *   signal. Flipping a Switch recomputes the dot, the Badges, the KPI
- *   count, and the batch cards in one pass.
- * - Batch buttons enable/disable every gate in the batch; each button
- *   disables itself once the batch is already fully in that state (Batch 1
- *   starts 5/5, so only "Disable this batch" is active).
- * - One row (fix_emoji_strip) is frozen mid-save: Switch isLoading +
- *   isDisabled with a "Saving…" Badge — the optimistic-update moment.
- * - Refresh restores the initial fixture state.
+ *   row             opens the gate in the panel
+ *   switch          turns a gate off, or back on at its last rollout
+ *   area menu       turns a whole area on or off; off asks first
+ *   slider, Apply   stages, then commits a rollout and logs who did it
+ *   hover chart     reads one five-minute window in both charts
  *
  * Responsive contract:
- * - Column: contentWidth 1120 centers the stack; KPI Grid is 3-across and
- *   wraps to 1 column below ~840px; batch Cards sit 2-across and stack —
- *   at <=640px they force a single full-width column (the 420px track
- *   minimum would otherwise overflow a phone).
- * - Header: <=640px the Refresh and Open Sentry buttons collapse to
- *   icon-only; labels stay as accessible names and tooltips.
- * - Telemetry Card: internal 1.4fr/0.6fr grid (chart | count lists); at
- *   <=900px it stacks to a single column, chart first.
- * - Gate Table: <=900px hides the Risk and Query columns; at <=640px the
- *   Batch column folds into the Gate cell as a Token and Health narrows,
- *   so Gate, Health, and the Switch fit a phone without horizontal scroll.
+ *   >=1180px  table | panel
+ *   <1180px   panel opens in a Drawer
+ *   <760px    table drops traffic and error columns; status moves under the name
+ *
+ * Fixture policy: the clock starts at 14:20 and moves only on Refresh.
  */
 
-import {useState, type CSSProperties} from 'react';
-
 import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from 'react';
+import * as stylex from '@stylexjs/stylex';
+
+import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {Button} from '@astryxdesign/core/Button';
-import {ButtonGroup} from '@astryxdesign/core/ButtonGroup';
-import {Card} from '@astryxdesign/core/Card';
-import {Code} from '@astryxdesign/core/Code';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Link} from '@astryxdesign/core/Link';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {MoreMenu} from '@astryxdesign/core/MoreMenu';
 import {
-  MetadataList,
-  MetadataListItem,
-} from '@astryxdesign/core/MetadataList';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@astryxdesign/core/SegmentedControl';
+import {Slider} from '@astryxdesign/core/Slider';
 import {Switch} from '@astryxdesign/core/Switch';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Heading} from '@astryxdesign/core/Text';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {
-  ExternalLinkIcon,
+  CircleAlertIcon,
+  PowerIcon,
   RefreshCwIcon,
-  ShieldCheckIcon,
+  SearchIcon,
+  XIcon,
 } from 'lucide-react';
+
+// ============= GATES =============
+
+type Area = 'Streaming' | 'Feedback' | 'Editor';
+
+interface LogEntry {
+  at: string;
+  who: string;
+  what: string;
+}
+
+interface Gate {
+  id: string;
+  area: Area;
+  summary: string;
+  owner: string;
+  /** Rollout in percent. Kept while the gate is off, so on means "resume". */
+  rollout: number;
+  isOn: boolean;
+  /** Requests per five minutes that reach the gate. Zero: no telemetry. */
+  traffic: number;
+  /** Error rate in percent, with the gate off and on. */
+  errorOff: number;
+  errorOn: number;
+  /** Share of traffic that got the gate in each window, oldest first. */
+  served: number[];
+  log: LogEntry[];
+}
+
+const WINDOWS = 24;
+const WINDOW_MINUTES = 5;
+const START_MINUTE = 14 * 60 + 20;
+const steady = (percent: number) => new Array<number>(WINDOWS).fill(percent);
+/** `[windows ago, percent]` steps, oldest first. */
+const stepped = (first: number, ...steps: Array<[number, number]>) =>
+  steady(first).map((_, i) =>
+    steps.reduce((now, [ago, percent]) => (i >= WINDOWS - ago ? percent : now), first),
+  );
+
+const INITIAL_GATES: Gate[] = [
+  {
+    id: 'stream-resume',
+    area: 'Streaming',
+    summary: 'Pick up a dropped reply where it stopped',
+    owner: 'Amara Diallo',
+    rollout: 100,
+    isOn: true,
+    traffic: 11800,
+    errorOff: 1.4,
+    errorOn: 0.5,
+    served: steady(100),
+    log: [
+      {at: 'Jun 24, 10:02', who: 'Amara Diallo', what: '50% to 100%'},
+      {at: 'Jun 22, 09:40', who: 'Amara Diallo', what: '10% to 50%'},
+    ],
+  },
+  {
+    id: 'tool-retry-backoff',
+    area: 'Streaming',
+    summary: 'Wait longer between retries of a failed tool call',
+    owner: 'Jonas Weil',
+    rollout: 50,
+    isOn: true,
+    traffic: 6400,
+    errorOff: 1.1,
+    errorOn: 4.6,
+    served: stepped(10, [9, 50]),
+    log: [
+      {at: 'Today, 13:35', who: 'Jonas Weil', what: '10% to 50%'},
+      {at: 'Yesterday, 16:10', who: 'Jonas Weil', what: 'Turned on at 10%'},
+    ],
+  },
+  {
+    id: 'partial-json-repair',
+    area: 'Streaming',
+    summary: 'Close truncated tool arguments instead of failing',
+    owner: 'Mei Santos',
+    rollout: 25,
+    isOn: true,
+    traffic: 6400,
+    errorOff: 1.2,
+    errorOn: 0.7,
+    served: stepped(5, [15, 25]),
+    log: [{at: 'Today, 13:05', who: 'Mei Santos', what: '5% to 25%'}],
+  },
+  {
+    id: 'chunk-dedupe',
+    area: 'Streaming',
+    summary: 'Drop repeated chunks after a reconnect',
+    owner: 'Amara Diallo',
+    rollout: 100,
+    isOn: true,
+    traffic: 11800,
+    errorOff: 0.6,
+    errorOn: 0.5,
+    served: steady(100),
+    log: [{at: 'May 30, 11:15', who: 'Amara Diallo', what: '50% to 100%'}],
+  },
+  {
+    id: 'abort-cleanup',
+    area: 'Streaming',
+    summary: 'Free the worker when someone stops a reply',
+    owner: 'Jonas Weil',
+    rollout: 50,
+    isOn: true,
+    traffic: 0,
+    errorOff: 0,
+    errorOn: 0,
+    served: steady(50),
+    log: [{at: 'Jun 12, 15:20', who: 'Jonas Weil', what: 'Turned on at 50%'}],
+  },
+  {
+    id: 'compaction-merge',
+    area: 'Streaming',
+    summary: 'Merge overlapping turns when history is compacted',
+    owner: 'Mei Santos',
+    rollout: 10,
+    isOn: false,
+    traffic: 2100,
+    errorOff: 0.9,
+    errorOn: 3.2,
+    served: stepped(10, [20, 0]),
+    log: [
+      {at: 'Today, 12:40', who: 'Mei Santos', what: 'Turned off'},
+      {at: 'Today, 11:55', who: 'Mei Santos', what: 'Turned on at 10%'},
+    ],
+  },
+  {
+    id: 'mention-rewrite',
+    area: 'Feedback',
+    summary: 'Turn bare @names into real mentions in threads',
+    owner: 'Tom Alder',
+    rollout: 100,
+    isOn: true,
+    traffic: 3300,
+    errorOff: 0.8,
+    errorOn: 0.4,
+    served: steady(100),
+    log: [{at: 'Jun 18, 14:00', who: 'Tom Alder', what: '25% to 100%'}],
+  },
+  {
+    id: 'feedback-queue',
+    area: 'Feedback',
+    summary: 'Write ratings one at a time to stop lost votes',
+    owner: 'Priya Nair',
+    rollout: 5,
+    isOn: false,
+    traffic: 940,
+    errorOff: 0.7,
+    errorOn: 0.6,
+    served: steady(0),
+    log: [{at: 'Jun 28, 17:30', who: 'Priya Nair', what: 'Turned off'}],
+  },
+  {
+    id: 'double-tap-guard',
+    area: 'Feedback',
+    summary: 'Count two quick taps on a rating once',
+    owner: 'Priya Nair',
+    rollout: 50,
+    isOn: true,
+    traffic: 940,
+    errorOff: 0.5,
+    errorOn: 0.5,
+    served: steady(50),
+    log: [{at: 'Jun 25, 10:45', who: 'Priya Nair', what: '10% to 50%'}],
+  },
+  {
+    id: 'token-meter-v2',
+    area: 'Editor',
+    summary: 'Show context use from the server, not an estimate',
+    owner: 'Tom Alder',
+    rollout: 25,
+    isOn: true,
+    traffic: 5200,
+    errorOff: 0.6,
+    errorOn: 0.6,
+    served: steady(25),
+    log: [{at: 'Jun 27, 09:10', who: 'Tom Alder', what: '10% to 25%'}],
+  },
+  {
+    id: 'scroll-anchor',
+    area: 'Editor',
+    summary: 'Hold the reading position while a reply streams',
+    owner: 'Priya Nair',
+    rollout: 100,
+    isOn: true,
+    traffic: 5200,
+    errorOff: 0.4,
+    errorOn: 0.3,
+    served: steady(100),
+    log: [{at: 'Jun 11, 13:25', who: 'Priya Nair', what: '50% to 100%'}],
+  },
+  {
+    id: 'legacy-paste',
+    area: 'Editor',
+    summary: 'Old rich-text paste, kept as a way back',
+    owner: 'Tom Alder',
+    rollout: 100,
+    isOn: false,
+    traffic: 1700,
+    errorOff: 0.3,
+    errorOn: 1.1,
+    served: steady(0),
+    log: [{at: 'May 12, 16:05', who: 'Tom Alder', what: 'Turned off'}],
+  },
+];
+
+const AREAS: Area[] = ['Streaming', 'Feedback', 'Editor'];
+const STAGES = [1, 5, 10, 25, 50, 100];
+
+// ============= TELEMETRY =============
+
+/** Fixed wobble so traffic and errors look measured. */
+const TRAFFIC_WOBBLE = [
+  42, 18, -25, 6, 31, 54, -12, -38, 9, 22, -6, 47, 61, 12, -29, -8, 35, 26, -17, 3, 40, -21, 14, 28,
+];
+const ERROR_WOBBLE = [
+  -90, 60, 120, -40, 10, -130, 70, 150, -20, -80, 30, 110, -60, 90, -110, 40, 130, -30, 20, -70, 100, 50, -120, 80,
+];
+
+interface Bucket {
+  label: string;
+  on: number;
+  off: number;
+  /** Percent, or null when that side had no traffic. */
+  errorOn: number | null;
+  errorOff: number | null;
+}
+
+const clock = (minute: number) => {
+  const m = minute % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+};
+
+function bucketsOf(gate: Gate, ticks: number): Bucket[] {
+  return gate.served.map((percent, i) => {
+    const n = (i + ticks + gate.id.length * 5) % WINDOWS;
+    const total = Math.round(gate.traffic * (1 + TRAFFIC_WOBBLE[n] / 350));
+    const on = Math.round((total * percent) / 100);
+    const drift = 1 + ERROR_WOBBLE[n] / 1000;
+    return {
+      label: clock(START_MINUTE + (ticks - (WINDOWS - 1 - i)) * WINDOW_MINUTES),
+      on,
+      off: total - on,
+      errorOn: on > 0 ? gate.errorOn * drift : null,
+      errorOff: total - on > 0 ? gate.errorOff * (2 - drift) : null,
+    };
+  });
+}
+
+type Health = 'failing' | 'healthy' | 'silent' | 'off';
+const HEALTH: Record<Health, {label: string}> = {
+  failing: {label: 'Failing'},
+  healthy: {label: 'Healthy'},
+  silent: {label: 'No data'},
+  off: {label: 'Off'},
+};
+
+/** Clearly more errors with the gate than without, whether or not it is on now. */
+const isWorse = (gate: Gate) =>
+  gate.errorOn > gate.errorOff * 1.5 && gate.errorOn - gate.errorOff > 0.5;
+
+function healthOf(gate: Gate): Health {
+  if (!gate.isOn) {
+    return 'off';
+  }
+  if (gate.traffic === 0) {
+    return 'silent';
+  }
+  return isWorse(gate) ? 'failing' : 'healthy';
+}
+
+const compact = (value: number) =>
+  value >= 10_000 ? `${(value / 1000).toFixed(1)}K` : value.toLocaleString('en-US');
+const percent = (value: number | null) => (value === null ? 'none' : `${value.toFixed(1)}%`);
 
 // ============= STYLES =============
 
-const CHART_HEIGHT = 148;
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const PALETTE = {
+  '--fg-brand': 'light-dark(#0F7A5C, #4FD0A3)',
+  '--fg-brand-wash': 'light-dark(rgba(15, 122, 92, 0.08), rgba(79, 208, 163, 0.1))',
+  '--fg-on': 'light-dark(#1C9270, #3FBF93)',
+  '--fg-off': 'light-dark(#C5D0DB, #4A4F57)',
+  '--fg-bad': 'light-dark(#D0203C, #FF6B7D)',
+  '--fg-bad-wash': 'light-dark(#FDECEE, #3A171D)',
+  '--fg-bad-text': 'light-dark(#A3132B, #FFA3AE)',
+  '--fg-hairline': 'light-dark(rgba(5, 54, 89, 0.07), rgba(242, 244, 246, 0.07))',
+  '--fg-track': 'light-dark(rgba(5, 54, 89, 0.1), rgba(242, 244, 246, 0.13))',
+} as CSSProperties;
 
-const styles: Record<string, CSSProperties> = {
-  // Telemetry card interior: chart column is ~2.3x the count-list column.
-  telemetryGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 0.6fr)',
-    gap: 'var(--spacing-4)',
+const FOCUS = '2px solid var(--color-accent)';
+const NARROW = '@media (max-width: 759px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden', fontSize: 14},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  brandMark: {width: 26, height: 26, flexShrink: 0, color: 'var(--fg-brand)'},
+  title: {display: 'flex', alignItems: 'baseline', gap: 'var(--spacing-2)', minWidth: 0, marginInlineEnd: 'auto'},
+  env: {fontSize: 13, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
+  updated: {
+    display: {default: 'inline', [NARROW]: 'none'},
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
   },
-  telemetryGridStacked: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr)',
-    gap: 'var(--spacing-4)',
-  },
-  // 24 hourly bars, baseline-aligned; pure divs, no chart dependency.
-  chart: {
+  // ---- list ----
+  scroller: {height: '100%', overflowY: 'auto', backgroundColor: 'var(--color-background-surface)'},
+  summary: {
     display: 'flex',
-    alignItems: 'flex-end',
-    gap: 3,
-    height: CHART_HEIGHT,
+    flexWrap: 'wrap',
+    columnGap: {default: 'var(--spacing-10)', [NARROW]: 'var(--spacing-6)'},
+    rowGap: 'var(--spacing-3)',
+    paddingBlockStart: 'var(--spacing-5)',
+    paddingBlockEnd: 'var(--spacing-4)',
+    paddingInline: {default: 'var(--spacing-5)', [NARROW]: 'var(--spacing-4)'},
   },
-  chartBarCell: {
-    flex: 1,
-    minWidth: 0,
+  stat: {display: 'flex', flexDirection: 'column'},
+  statValue: {fontSize: 24, lineHeight: '30px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-primary)'},
+  statOf: {fontSize: 16, lineHeight: 1, fontWeight: 400, color: 'var(--color-text-secondary)'},
+  statBad: {color: 'var(--fg-bad-text)'},
+  statLabel: {fontSize: 13, color: 'var(--color-text-secondary)'},
+  tools: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 3,
     display: 'flex',
-    alignItems: 'flex-end',
-    height: '100%',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-2)',
+    paddingInline: {default: 'var(--spacing-5)', [NARROW]: 'var(--spacing-4)'},
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'inset 0 -1px 0 var(--color-border)',
   },
-  chartBar: {
-    width: '100%',
-    borderRadius: '2px 2px 0 0',
-    backgroundColor: 'var(--color-icon-green)',
+  toolSearch: {flexGrow: 1, flexBasis: 200, maxWidth: {default: 320, [NARROW]: 'none'}},
+  columns: {
+    display: 'grid',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-4)',
+    gridTemplateColumns: {
+      default: 'minmax(180px, 1fr) 92px 132px 118px 104px 44px',
+      [NARROW]: 'minmax(0, 1fr) 76px 44px',
+    },
+    paddingInline: {default: 'var(--spacing-5)', [NARROW]: 'var(--spacing-4)'},
   },
-  chartBarQuiet: {opacity: 0.45},
-  // Thin proportional bar under each ranked-count row.
-  countTrack: {
-    height: 3,
-    borderRadius: 2,
+  columnHead: {
+    display: {default: 'grid', [NARROW]: 'none'},
+    height: 32,
+    fontSize: 12,
+    fontWeight: 500,
+    color: 'var(--color-text-secondary)',
+  },
+  areaHead: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-2)',
+    minHeight: 40,
+    paddingInlineStart: {default: 'var(--spacing-5)', [NARROW]: 'var(--spacing-4)'},
+    paddingInlineEnd: {default: 'var(--spacing-5)', [NARROW]: 'var(--spacing-4)'},
     backgroundColor: 'var(--color-background-muted)',
+    borderBlockWidth: 1,
+    borderBlockStyle: 'solid',
+    borderBlockColor: 'var(--fg-hairline)',
+  },
+  areaName: {margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--color-text-primary)'},
+  areaCount: {fontSize: 13, fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)', marginInlineEnd: 'auto'},
+  row: {
+    position: 'relative',
+    minHeight: 60,
+    paddingBlock: 'var(--spacing-2)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--fg-hairline)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  rowOn: {backgroundColor: 'var(--fg-brand-wash)'},
+  nameCell: {minWidth: 0},
+  name: {
+    display: 'block',
+    maxWidth: '100%',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '20px',
+    fontWeight: 600,
+    textAlign: 'start',
+    color: 'var(--color-text-primary)',
     overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: 'none',
+    // The name is the control; its hit area is the whole row.
+    '::after': {
+      content: '""',
+      position: 'absolute',
+      inset: 0,
+      outline: {default: 'none', ':focus-visible': FOCUS},
+      outlineOffset: -2,
+    },
   },
-  countFill: {
+  gateSummary: {
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: {default: 'nowrap', [NARROW]: 'normal'},
+  },
+  onlyWide: {display: {default: 'block', [NARROW]: 'none'}},
+  onlyNarrow: {display: {default: 'none', [NARROW]: 'inline-flex'}, marginBlockStart: 4},
+  above: {position: 'relative', zIndex: 1, display: 'inline-flex', justifyContent: 'flex-end'},
+  health: {display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap', color: 'var(--color-text-secondary)'},
+  healthBad: {color: 'var(--fg-bad-text)', fontWeight: 600},
+  meter: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', fontSize: 13, fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-primary)'},
+  meterTrack: {flexGrow: 1, minWidth: 24, height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: 'var(--fg-track)'},
+  meterFill: {
     height: '100%',
-    borderRadius: 2,
-    backgroundColor: 'var(--color-icon-green)',
+    borderRadius: 3,
+    backgroundColor: 'var(--fg-on)',
+    transitionProperty: 'width',
+    transitionDuration: {default: '240ms', [REDUCED]: '0s'},
   },
-  kpiBar: {maxWidth: 220},
-  tokenWrap: {flexWrap: 'wrap'},
-  queryCell: {minWidth: 0},
-};
-
-// ============= DATA =============
-// Deterministic fixtures: fixed timestamps and counts, no clocks, no
-// randomness, no network assets.
-
-const UPDATED_AT = '6/30/2026 2:14 PM';
-const UPDATED_BY = 'djp@acme.dev';
-
-type BatchId = 'batch-1' | 'batch-2';
-
-// What the gate saw in the last 24h window. Health is derived from this
-// plus the enabled bit — see healthOf().
-type Telemetry =
-  | {kind: 'events'; count: number} // firing normally
-  | {kind: 'low'; count: number} // traffic below the alert floor
-  | {kind: 'suppressed'; count: number} // bug still firing behind an off gate
-  | {kind: 'none'}; // no metrics reported
-
-interface Gate extends Record<string, unknown> {
-  id: string;
-  name: string;
-  batch?: BatchId;
-  enabled: boolean;
-  isSaving?: boolean; // optimistic toggle in flight; Switch locked
-  telemetry: Telemetry;
-  risk: string;
-  note?: string; // extra signal caption for Off gates
-}
-
-const BATCHES: Array<{id: BatchId; label: string; description: string}> = [
-  {
-    id: 'batch-1',
-    label: 'Batch 1 — Streaming fixes May',
-    description: 'Token-stream reliability fixes shipped behind gates in May.',
+  meterValue: {width: 38, textAlign: 'end'},
+  muted: {color: 'var(--color-text-secondary)'},
+  errors: {display: 'grid', fontSize: 13, lineHeight: '18px', fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-primary)'},
+  errorsBase: {fontSize: 12, color: 'var(--color-text-secondary)'},
+  empty: {display: 'grid', placeItems: 'center', minHeight: 320},
+  // ---- panel ----
+  panel: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-6)', padding: 'var(--spacing-5)'},
+  panelTop: {display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-2)'},
+  panelName: {margin: 0, fontFamily: 'var(--font-family-code)', fontSize: 18, lineHeight: '26px', fontWeight: 600, color: 'var(--color-text-primary)', overflowWrap: 'anywhere'},
+  panelMeta: {margin: 0, marginBlockStart: 2, fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  alarm: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 'var(--spacing-3)',
+    marginBlockStart: 'var(--spacing-4)',
+    padding: 'var(--spacing-4)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--fg-bad-wash)',
+    fontSize: 14,
+    lineHeight: '21px',
+    color: 'var(--color-text-primary)',
   },
-  {
-    id: 'batch-2',
-    label: 'Batch 2 — Feedback fixes June',
-    description: 'Feedback and mention handling fixes from the June push.',
+  alarmHead: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', fontWeight: 600, color: 'var(--fg-bad-text)'},
+  power: {marginBlockStart: 'var(--spacing-4)'},
+  sectionHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 'var(--spacing-3)', marginBlockEnd: 'var(--spacing-2)'},
+  sectionTitle: {margin: 0, fontSize: 14, lineHeight: '20px', fontWeight: 600, color: 'var(--color-text-primary)'},
+  sectionNote: {fontSize: 13, fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)'},
+  rolloutNow: {display: 'flex', alignItems: 'baseline', gap: 'var(--spacing-2)', fontSize: 28, lineHeight: '34px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-primary)'},
+  rolloutWas: {fontSize: 13, fontWeight: 400, color: 'var(--color-text-secondary)'},
+  stages: {display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 6, marginBlockStart: 'var(--spacing-3)'},
+  stage: {
+    height: {default: 30, '@media (hover: none)': 40},
+    padding: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-primary)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
   },
-];
-
-const BATCH_TOKEN: Record<BatchId, {short: string; color: 'blue' | 'purple'}> =
-  {
-    'batch-1': {short: 'batch 1', color: 'blue'},
-    'batch-2': {short: 'batch 2', color: 'purple'},
-  };
-
-// 14 gates, 11 enabled. Rows exercise all five health states.
-const INITIAL_GATES: Gate[] = [
-  // --- Batch 1 — Streaming fixes May (5/5 enabled) ---
-  {
-    id: 'g-01',
-    name: 'fix_tool_retry_loop',
-    batch: 'batch-1',
-    enabled: true,
-    telemetry: {kind: 'events', count: 37},
-    risk: 'Retries stalled tool calls; off restores the raw failure path.',
+  stageOn: {borderColor: 'var(--fg-brand)', backgroundColor: 'var(--fg-brand-wash)', color: 'var(--fg-brand)', fontWeight: 600},
+  staged: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-2)', marginBlockStart: 'var(--spacing-3)'},
+  stagedText: {flexBasis: '100%', margin: 0, fontSize: 13, lineHeight: '19px', color: 'var(--color-text-secondary)'},
+  // ---- charts ----
+  readout: {display: 'flex', flexWrap: 'wrap', columnGap: 'var(--spacing-4)', fontSize: 13, lineHeight: '20px', fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)', marginBlockEnd: 'var(--spacing-1)'},
+  key: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  keyValue: {color: 'var(--color-text-primary)', fontWeight: 600},
+  swatch: {width: 8, height: 8, borderRadius: 2},
+  plot: {display: 'block', width: '100%', cursor: 'crosshair', touchAction: 'pan-y'},
+  axisText: {fontSize: 11, fill: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  baseline: {stroke: 'var(--color-border-emphasized)'},
+  gridline: {stroke: 'var(--fg-hairline)'},
+  chartGap: {marginBlockStart: 'var(--spacing-5)'},
+  note: {margin: 0, fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  // ---- log ----
+  log: {listStyle: 'none', margin: 0, padding: 0},
+  logRow: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    columnGap: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-2)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--fg-hairline)',
+    fontSize: 13,
+    lineHeight: '19px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-primary)',
   },
-  {
-    id: 'g-02',
-    name: 'fix_stream_abort',
-    batch: 'batch-1',
-    enabled: true,
-    telemetry: {kind: 'none'},
-    risk: 'Cleans up aborted streams; regression risk is orphaned readers.',
-  },
-  {
-    id: 'g-03',
-    name: 'fix_sse_reconnect',
-    batch: 'batch-1',
-    enabled: true,
-    telemetry: {kind: 'events', count: 18},
-    risk: 'Resumes dropped SSE sessions; off means silent mid-reply stalls.',
-  },
-  {
-    id: 'g-04',
-    name: 'fix_partial_json',
-    batch: 'batch-1',
-    enabled: true,
-    telemetry: {kind: 'events', count: 9},
-    risk: 'Repairs truncated tool JSON; off surfaces parse errors to users.',
-  },
-  {
-    id: 'g-05',
-    name: 'fix_stream_dedupe',
-    batch: 'batch-1',
-    enabled: true,
-    telemetry: {kind: 'low', count: 2},
-    risk: 'Drops duplicate chunks; traffic is thin, watch before relying.',
-  },
-  // --- Batch 2 — Feedback fixes June (3/5 enabled) ---
-  {
-    id: 'g-06',
-    name: 'fix_compaction_dupe',
-    batch: 'batch-2',
-    enabled: false,
-    telemetry: {kind: 'suppressed', count: 12},
-    risk: 'Dedupes compacted turns; suppression means the bug still fires.',
-  },
-  {
-    id: 'g-07',
-    name: 'fix_gchat_mentions',
-    batch: 'batch-2',
-    enabled: true,
-    telemetry: {kind: 'events', count: 8},
-    risk: 'Rewrites bare @mentions; off breaks pings in threaded rooms.',
-  },
-  {
-    id: 'g-08',
-    name: 'fix_feedback_race',
-    batch: 'batch-2',
-    enabled: false,
-    telemetry: {kind: 'events', count: 0},
-    risk: 'Serializes thumb writes; held off pending the store migration.',
-    note: 'Disabled 6/28',
-  },
-  {
-    id: 'g-09',
-    name: 'fix_thumb_double',
-    batch: 'batch-2',
-    enabled: true,
-    telemetry: {kind: 'events', count: 5},
-    risk: 'Debounces double thumb taps; off double-counts feedback.',
-  },
-  {
-    id: 'g-10',
-    name: 'fix_emoji_strip',
-    batch: 'batch-2',
-    enabled: true,
-    isSaving: true,
-    telemetry: {kind: 'events', count: 3},
-    risk: 'Strips unsupported emoji before send; toggle is mid-save.',
-  },
-  // --- Unbatched strays ---
-  {
-    id: 'g-11',
-    name: 'fix_token_meter',
-    enabled: true,
-    telemetry: {kind: 'events', count: 11},
-    risk: 'Corrects context-meter drift; off shows stale percentages.',
-  },
-  {
-    id: 'g-12',
-    name: 'fix_scroll_anchor',
-    enabled: true,
-    telemetry: {kind: 'low', count: 1},
-    risk: 'Pins scroll during streaming; one event all day — near-dead path.',
-  },
-  {
-    id: 'g-13',
-    name: 'fix_lang_detect',
-    enabled: true,
-    telemetry: {kind: 'none'},
-    risk: 'Re-detects reply language; emits no telemetry until v2 lands.',
-  },
-  {
-    id: 'g-14',
-    name: 'fix_legacy_paste',
-    enabled: false,
-    telemetry: {kind: 'events', count: 0},
-    risk: 'Old rich-paste shim; superseded, kept only as a rollback path.',
-    note: 'Disabled 5/12',
-  },
-];
+});
 
-const GATE_COUNT = INITIAL_GATES.length;
+// ============= PIECES =============
 
-// 24 fixed hourly gate-event counts (00:00 → 23:00), peaking at 41 during
-// the 09:00 bucket. Sums to 219 — the same "219 in window" the Telemetry
-// Window KPI and the By-event list (204 + 12 + 3) report.
-const HOURLY_EVENTS = [
-  3, 2, 2, 1, 1, 2, 4, 7, 14, 41, 24, 16, 13, 11, 10, 9, 11, 12, 10, 8, 6, 5,
-  4, 3,
-];
-const HOURLY_MAX = 41;
-
-const SENTRY_QUERY =
-  'event.type:[gate_evaluated,gate_suppressed] tags[service]:navi';
-
-interface RankedCount {
-  label: string;
-  count: number;
-}
-
-const COUNTS_BY_GATE: RankedCount[] = [
-  {label: 'fix_tool_retry_loop', count: 37},
-  {label: 'fix_compaction_dupe', count: 12},
-  {label: 'fix_gchat_mentions', count: 8},
-];
-
-const COUNTS_BY_EVENT: RankedCount[] = [
-  {label: 'gate_evaluated', count: 204},
-  {label: 'gate_suppressed', count: 12},
-  {label: 'admin_update', count: 3},
-];
-
-const COUNTS_SUPPRESSED: RankedCount[] = [
-  {label: 'fix_compaction_dupe', count: 12},
-];
-
-// ============= HEALTH VOCABULARY =============
-// Exactly five states: Healthy emerald, Warning amber, Suppressing amber,
-// Off muted, No signal muted.
-
-type Health = 'healthy' | 'warning' | 'suppressing' | 'off' | 'nosignal';
-
-const HEALTH: Record<
-  Health,
-  {label: string; dot: 'success' | 'warning' | 'neutral'}
-> = {
-  healthy: {label: 'Healthy', dot: 'success'},
-  warning: {label: 'Warning', dot: 'warning'},
-  suppressing: {label: 'Suppressing', dot: 'warning'},
-  off: {label: 'Off', dot: 'neutral'},
-  nosignal: {label: 'No signal', dot: 'neutral'},
-};
-
-/** Derive health so Switch flips move the dot coherently. */
-function healthOf(gate: Gate): Health {
-  if (gate.telemetry.kind === 'none') {
-    return 'nosignal';
-  }
-  if (!gate.enabled) {
-    return gate.telemetry.kind === 'suppressed' && gate.telemetry.count > 0
-      ? 'suppressing'
-      : 'off';
-  }
-  if (gate.telemetry.kind === 'low') {
-    return 'warning';
-  }
-  // An enabled gate still counting suppressions has a mixed window.
-  if (gate.telemetry.kind === 'suppressed') {
-    return 'warning';
-  }
-  return 'healthy';
-}
-
-function signalOf(gate: Gate): string {
-  switch (gate.telemetry.kind) {
-    case 'none':
-      return 'Metrics unavailable';
-    case 'suppressed':
-      return `${gate.telemetry.count} suppressed / 24h`;
-    case 'low':
-      return `${gate.telemetry.count} events / 24h · below floor`;
-    case 'events':
-      if (!gate.enabled) {
-        return gate.note ?? 'Gate off · 0 events / 24h';
-      }
-      return `${gate.telemetry.count} events / 24h`;
-  }
-}
-
-function queryOf(gate: Gate): string {
-  return `tags[gate]:${gate.name}`;
-}
-
-// ============= TELEMETRY BITS =============
-
-function hourLabel(hour: number): string {
-  return `${String(hour).padStart(2, '0')}:00`;
-}
-
-/** 24 emerald div bars; quiet hours (<25% of peak) render dimmed. */
-function HourlyBarChart() {
+/** A channel with its gate half raised. */
+function BrandMark() {
   return (
-    <div
-      style={styles.chart}
-      role="img"
-      aria-label="Hourly gate events over the last 24 hours, peaking at 41 events in the 09:00 bucket">
-      {HOURLY_EVENTS.map((count, hour) => (
-        <div key={hour} style={styles.chartBarCell}>
-          <Tooltip content={`${hourLabel(hour)} — ${count} events`}>
-            <div
-              style={{
-                ...styles.chartBar,
-                ...(count < HOURLY_MAX * 0.25 ? styles.chartBarQuiet : {}),
-                height: Math.max(
-                  4,
-                  Math.round((count / HOURLY_MAX) * CHART_HEIGHT),
-                ),
-              }}
-              aria-hidden
+    <svg viewBox="0 0 26 26" fill="none" aria-hidden {...stylex.props(s.brandMark)}>
+      <path d="M3 3v20M23 3v20" stroke="currentColor" strokeWidth={3} strokeLinecap="round" />
+      <rect x="6.500" y="3" width="13" height="9" rx="2" fill="currentColor" />
+      <path d="M7 17.500c2 0 2 1.500 4 1.500s2-1.500 4-1.500 2 1.500 4 1.500" stroke="currentColor" strokeWidth={2} strokeLinecap="round" opacity={0.55} />
+    </svg>
+  );
+}
+
+/** Each state has its own shape, so the column reads without colour. */
+function HealthLabel({health}: {health: Health}) {
+  return (
+    <span {...stylex.props(s.health, health === 'failing' && s.healthBad)}>
+      <svg width={12} height={12} viewBox="0 0 12 12" aria-hidden>
+        {health === 'failing' ? (
+          <path d="M6 .8 11.600 11H.4Z" style={{fill: 'var(--fg-bad)'}} />
+        ) : health === 'healthy' ? (
+          <circle cx={6} cy={6} r={4.500} style={{fill: 'var(--fg-on)'}} />
+        ) : health === 'silent' ? (
+          <circle cx={6} cy={6} r={4} fill="none" strokeWidth={1.500} strokeDasharray="2.200 2" style={{stroke: 'var(--color-text-secondary)'}} />
+        ) : (
+          <circle cx={6} cy={6} r={4} fill="none" strokeWidth={1.500} style={{stroke: 'var(--color-text-secondary)'}} />
+        )}
+      </svg>
+      {HEALTH[health].label}
+    </span>
+  );
+}
+
+function RolloutMeter({gate}: {gate: Gate}) {
+  return (
+    <span {...stylex.props(s.meter, !gate.isOn && s.muted)}>
+      <span {...stylex.props(s.meterTrack)}>
+        <span style={{display: 'block', width: `${gate.isOn ? gate.rollout : 0}%`}} {...stylex.props(s.meterFill)} />
+      </span>
+      <span {...stylex.props(s.meterValue)}>{gate.isOn ? `${gate.rollout}%` : 'Off'}</span>
+    </span>
+  );
+}
+
+/** Two hours of traffic, five minutes a bar; the filled part got the gate. */
+function TrafficSpark({buckets}: {buckets: Bucket[]}) {
+  const top = Math.max(1, ...buckets.map(b => b.on + b.off));
+  return (
+    <svg width={118} height={28} aria-hidden>
+      {buckets.map((bucket, i) => {
+        const total = ((bucket.on + bucket.off) / top) * 27;
+        const on = (bucket.on / top) * 27;
+        return (
+          <g key={i}>
+            <rect x={i * 5} y={28 - total} width={3.500} height={Math.max(0, total)} rx={0.500} style={{fill: 'var(--fg-off)'}} />
+            <rect x={i * 5} y={28 - on} width={3.500} height={on} rx={0.500} style={{fill: 'var(--fg-on)'}} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function useWidth(initial: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(initial);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) {
+      return;
+    }
+    const observer = new ResizeObserver(() => setWidth(box.clientWidth));
+    observer.observe(box);
+    setWidth(box.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+function niceTop(value: number): number {
+  const power = 10 ** Math.floor(Math.log10(Math.max(value, 0.1)));
+  return ([1, 1.5, 2, 3, 4, 5, 6, 8, 10].find(x => x * power >= value) ?? 10) * power;
+}
+
+const LEFT = 38;
+const TRAFFIC_HEIGHT = 124;
+const ERROR_HEIGHT = 92;
+
+/** Traffic split and error rates over one shared two-hour axis. */
+function Telemetry({buckets, isWorse}: {buckets: Bucket[]; isWorse: boolean}) {
+  const onColor = isWorse ? 'var(--fg-bad)' : 'var(--fg-on)';
+  const [ref, width] = useWidth(378);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const slot = Math.max(3, (width - LEFT) / buckets.length);
+  const focus = hovered ?? buckets.length - 1;
+  const bucket = buckets[focus];
+  const total = bucket.on + bucket.off;
+
+  const trafficTop = niceTop(Math.max(...buckets.map(b => b.on + b.off)));
+  const errorTop = niceTop(Math.max(...buckets.flatMap(b => [b.errorOn ?? 0, b.errorOff ?? 0])));
+  const ty = (value: number) => 6 + (TRAFFIC_HEIGHT - 6) * (1 - value / trafficTop);
+  const ey = (value: number) => 6 + (ERROR_HEIGHT - 26) * (1 - value / errorTop);
+  const x = (i: number) => LEFT + slot * i;
+  const line = (key: 'errorOn' | 'errorOff') =>
+    buckets
+      .map((b, i) => {
+        const value = b[key];
+        return value === null
+          ? ''
+          : `${i === 0 || buckets[i - 1][key] === null ? 'M' : 'L'}${x(i) + slot / 2} ${ey(value)}`;
+      })
+      .join('');
+
+  const plotProps = {
+    onPointerMove: (event: PointerEvent<SVGSVGElement>) => {
+      const box = event.currentTarget.getBoundingClientRect();
+      const i = Math.floor((event.clientX - box.left - LEFT) / slot);
+      setHovered(Math.max(0, Math.min(buckets.length - 1, i)));
+    },
+    onPointerLeave: () => setHovered(null),
+  };
+  const cursor = (height: number) => (
+    <rect
+      x={x(focus)}
+      y={0}
+      width={slot}
+      height={height}
+      style={{fill: 'var(--color-overlay-hover)', opacity: hovered === null ? 0 : 1}}
+    />
+  );
+
+  return (
+    <div ref={ref}>
+      <div {...stylex.props(s.sectionHead)}>
+        <h3 {...stylex.props(s.sectionTitle)}>Requests</h3>
+        <span {...stylex.props(s.sectionNote)}>5 minutes to {bucket.label}</span>
+      </div>
+      <div {...stylex.props(s.readout)}>
+        <span {...stylex.props(s.key)}>
+          <span style={{backgroundColor: 'var(--fg-on)'}} {...stylex.props(s.swatch)} />
+          On <span {...stylex.props(s.keyValue)}>{bucket.on.toLocaleString('en-US')}</span>
+        </span>
+        <span {...stylex.props(s.key)}>
+          <span style={{backgroundColor: 'var(--fg-off)'}} {...stylex.props(s.swatch)} />
+          Off <span {...stylex.props(s.keyValue)}>{bucket.off.toLocaleString('en-US')}</span>
+        </span>
+        <span>{Math.round((bucket.on / Math.max(1, total)) * 100)}% on</span>
+      </div>
+      <svg
+        width={width}
+        height={TRAFFIC_HEIGHT}
+        role="img"
+        aria-label={`Requests per five minutes over two hours, ${bucket.on} of ${total} with the gate on in the latest window`}
+        {...plotProps}
+        {...stylex.props(s.plot)}>
+        {[trafficTop, trafficTop / 2].map(tick => (
+          <g key={tick}>
+            <line x1={LEFT} x2={width} y1={ty(tick)} y2={ty(tick)} {...stylex.props(s.gridline)} />
+            <text x={LEFT - 8} y={ty(tick) + 4} textAnchor="end" {...stylex.props(s.axisText)}>
+              {tick >= 1000 ? `${tick / 1000}K` : tick}
+            </text>
+          </g>
+        ))}
+        {cursor(TRAFFIC_HEIGHT)}
+        {buckets.map((b, i) => (
+          <g key={i}>
+            <rect
+              x={x(i) + 1}
+              y={ty(b.on + b.off)}
+              width={Math.max(1, slot - 2)}
+              height={TRAFFIC_HEIGHT - ty(b.on + b.off)}
+              rx={1.5}
+              style={{fill: 'var(--fg-off)'}}
             />
-          </Tooltip>
-        </div>
-      ))}
+            <rect
+              x={x(i) + 1}
+              y={ty(b.on)}
+              width={Math.max(1, slot - 2)}
+              height={TRAFFIC_HEIGHT - ty(b.on)}
+              rx={1.5}
+              style={{fill: 'var(--fg-on)'}}
+            />
+          </g>
+        ))}
+        <line x1={LEFT} x2={width} y1={TRAFFIC_HEIGHT - 0.5} y2={TRAFFIC_HEIGHT - 0.5} {...stylex.props(s.baseline)} />
+      </svg>
+
+      <div {...stylex.props(s.sectionHead, s.chartGap)}>
+        <h3 {...stylex.props(s.sectionTitle)}>Error rate</h3>
+      </div>
+      <div {...stylex.props(s.readout)}>
+        <span {...stylex.props(s.key)}>
+          <svg width={14} height={8} aria-hidden>
+            <line x1={1} x2={13} y1={4} y2={4} strokeWidth={2.5} strokeLinecap="round" style={{stroke: onColor}} />
+          </svg>
+          On <span {...stylex.props(s.keyValue)}>{percent(bucket.errorOn)}</span>
+        </span>
+        <span {...stylex.props(s.key)}>
+          <svg width={14} height={8} aria-hidden>
+            <line x1={1} x2={13} y1={4} y2={4} strokeWidth={2} strokeDasharray="3 3" style={{stroke: 'var(--color-text-secondary)'}} />
+          </svg>
+          Off <span {...stylex.props(s.keyValue)}>{percent(bucket.errorOff)}</span>
+        </span>
+      </div>
+      <svg
+        width={width}
+        height={ERROR_HEIGHT}
+        role="img"
+        aria-label={`Error rate, ${percent(bucket.errorOn)} with the gate on and ${percent(bucket.errorOff)} with it off`}
+        {...plotProps}
+        {...stylex.props(s.plot)}>
+        {[errorTop, errorTop / 2].map(tick => (
+          <g key={tick}>
+            <line x1={LEFT} x2={width} y1={ey(tick)} y2={ey(tick)} {...stylex.props(s.gridline)} />
+            <text x={LEFT - 8} y={ey(tick) + 4} textAnchor="end" {...stylex.props(s.axisText)}>
+              {Number(tick.toFixed(2))}%
+            </text>
+          </g>
+        ))}
+        {cursor(ERROR_HEIGHT - 20)}
+        <line x1={LEFT} x2={width} y1={ey(0)} y2={ey(0)} {...stylex.props(s.baseline)} />
+        <path d={line('errorOff')} fill="none" strokeWidth={2} strokeDasharray="4 4" style={{stroke: 'var(--color-text-secondary)'}} />
+        <path d={line('errorOn')} fill="none" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" style={{stroke: onColor}} />
+        {[0, 6, 12, 18, 23].map(i => (
+          <text
+            key={i}
+            x={i === 23 ? width : x(i)}
+            y={ERROR_HEIGHT - 4}
+            textAnchor={i === 23 ? 'end' : 'start'}
+            {...stylex.props(s.axisText)}>
+            {buckets[i].label}
+          </text>
+        ))}
+      </svg>
     </div>
   );
 }
 
-/** Ranked count list: mono label, tabular count, thin proportional bar. */
-function CountList({
-  title,
-  items,
-  footer,
+function GatePanel({
+  gate,
+  ticks,
+  onPower,
+  onRollout,
+  onClose,
 }: {
-  title: string;
-  items: RankedCount[];
-  footer?: string;
+  gate: Gate;
+  ticks: number;
+  onPower: (isOn: boolean) => void;
+  onRollout: (percent: number) => void;
+  onClose?: () => void;
 }) {
-  const max = Math.max(...items.map(item => item.count));
-  return (
-    <Card variant="muted" padding={3}>
-      <VStack gap={2}>
-        <Text type="label" size="sm" color="secondary">
-          {title}
-        </Text>
-        {items.map(item => (
-          <VStack key={item.label} gap={1}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Text type="code" size="sm" maxLines={1}>
-                  {item.label}
-                </Text>
-              </StackItem>
-              <Text type="supporting" hasTabularNumbers>
-                {item.count}
-              </Text>
-            </HStack>
-            <div style={styles.countTrack} aria-hidden>
-              <div
-                style={{
-                  ...styles.countFill,
-                  width: `${Math.round((item.count / max) * 100)}%`,
-                }}
-              />
-            </div>
-          </VStack>
-        ))}
-        {footer != null && (
-          <Text type="supporting" size="sm" color="secondary">
-            {footer}
-          </Text>
-        )}
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= BATCH CARD =============
-
-function BatchCard({
-  batch,
-  gates,
-  onSetBatch,
-}: {
-  batch: {id: BatchId; label: string; description: string};
-  gates: Gate[];
-  onSetBatch: (batch: BatchId, enabled: boolean) => void;
-}) {
-  const members = gates.filter(gate => gate.batch === batch.id);
-  const enabledCount = members.filter(gate => gate.enabled).length;
-  const allOn = enabledCount === members.length;
-  const allOff = enabledCount === 0;
+  const [draft, setDraft] = useState(gate.rollout);
+  const buckets = useMemo(() => bucketsOf(gate, ticks), [gate, ticks]);
+  const health = healthOf(gate);
+  const change = draft - gate.rollout;
+  const reach = Math.round((gate.traffic * Math.abs(change)) / 100);
+  const times = gate.errorOn / Math.max(0.1, gate.errorOff);
 
   return (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={3}>{batch.label}</Heading>
-          </StackItem>
-          <Badge
-            variant={allOn ? 'success' : 'neutral'}
-            label={`${enabledCount}/${members.length} enabled`}
-          />
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {batch.description}
-        </Text>
-        <ProgressBar
-          value={enabledCount}
-          max={members.length}
-          label={`${batch.label}: ${enabledCount} of ${members.length} gates enabled`}
-          isLabelHidden
-          variant="success"
-        />
-        <HStack gap={1} style={styles.tokenWrap}>
-          {members.map(gate => (
-            <Token
-              key={gate.id}
-              label={gate.name}
-              size="sm"
-              color={gate.enabled ? 'green' : 'gray'}
+    <div {...stylex.props(s.panel)}>
+      <section>
+        <div {...stylex.props(s.panelTop)}>
+          <div style={{flexGrow: 1, minWidth: 0}}>
+            <h2 {...stylex.props(s.panelName)}>{gate.id}</h2>
+            <p {...stylex.props(s.panelMeta)}>{gate.summary}</p>
+            <p {...stylex.props(s.panelMeta)}>Owned by {gate.owner}</p>
+          </div>
+          {onClose ? (
+            <IconButton size="sm" variant="ghost" label="Close gate" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />
+          ) : (
+            <HealthLabel health={health} />
+          )}
+        </div>
+        {health === 'failing' ? (
+          <div {...stylex.props(s.alarm)}>
+            <span {...stylex.props(s.alarmHead)}>
+              <Icon icon={CircleAlertIcon} size="sm" color="inherit" />
+              {times.toFixed(1)}× the errors with this gate on
+            </span>
+            <span>
+              About {Math.round((gate.traffic * gate.rollout * (gate.errorOn - gate.errorOff)) / 10_000)} extra failed
+              requests every five minutes at {gate.rollout}%.
+            </span>
+            <Button
+              variant="destructive"
+              label="Turn off now"
+              icon={<Icon icon={PowerIcon} size="sm" />}
+              onClick={() => onPower(false)}
             />
+          </div>
+        ) : (
+          <div {...stylex.props(s.power)}>
+            <Button
+              variant="secondary"
+              label={gate.isOn ? 'Turn off' : `Turn back on at ${gate.rollout}%`}
+              icon={<Icon icon={PowerIcon} size="sm" />}
+              onClick={() => onPower(!gate.isOn)}
+            />
+          </div>
+        )}
+      </section>
+
+      <section>
+        <div {...stylex.props(s.sectionHead)}>
+          <h3 {...stylex.props(s.sectionTitle)}>Rollout</h3>
+        </div>
+        <div {...stylex.props(s.rolloutNow)}>
+          {draft}%
+          <span {...stylex.props(s.rolloutWas)}>
+            {change !== 0
+              ? `from ${gate.rollout}%, not applied yet`
+              : gate.isOn
+                ? 'of requests'
+                : 'of requests, once it is back on'}
+          </span>
+        </div>
+        <Slider
+          label={`Rollout for ${gate.id}`}
+          isLabelHidden
+          min={0}
+          max={100}
+          step={1}
+          valueDisplay="none"
+          formatValue={value => `${value}%`}
+          value={draft}
+          onChange={(value: number) => setDraft(value)}
+        />
+        <div role="group" aria-label="Common rollout steps" {...stylex.props(s.stages)}>
+          {STAGES.map(stage => (
+            <button
+              key={stage}
+              type="button"
+              aria-pressed={draft === stage}
+              onClick={() => setDraft(stage)}
+              {...stylex.props(s.stage, draft === stage && s.stageOn)}>
+              {stage}%
+            </button>
           ))}
-        </HStack>
-        <Divider />
-        <HStack gap={2}>
-          <Button
-            label="Enable this batch"
-            variant="secondary"
-            size="sm"
-            isDisabled={allOn}
-            onClick={() => onSetBatch(batch.id, true)}
-          />
-          <Button
-            label="Disable this batch"
-            variant="ghost"
-            size="sm"
-            isDisabled={allOff}
-            onClick={() => onSetBatch(batch.id, false)}
-          />
-        </HStack>
-      </VStack>
-    </Card>
+        </div>
+        {change !== 0 && (
+          <div {...stylex.props(s.staged)}>
+            <p aria-live="polite" {...stylex.props(s.stagedText)}>
+              {gate.traffic === 0
+                ? 'This gate reports no traffic, so its effect cannot be measured.'
+                : `${change > 0 ? 'Adds' : 'Removes'} about ${compact(reach)} requests every five minutes.`}
+              {change > 0 && health === 'failing' && ' This gate is failing. Raising it will spread the errors.'}
+            </p>
+            <Button size="sm" variant="ghost" label="Discard" onClick={() => setDraft(gate.rollout)} />
+            <Button size="sm" variant="primary" label={`Apply ${draft}%`} onClick={() => onRollout(draft)} />
+          </div>
+        )}
+      </section>
+
+      <section>
+        {gate.traffic === 0 ? (
+          <>
+            <div {...stylex.props(s.sectionHead)}>
+              <h3 {...stylex.props(s.sectionTitle)}>Requests</h3>
+            </div>
+            <p {...stylex.props(s.note)}>
+              Nothing reported in the last two hours. Check that the service logs this gate before you rely on it.
+            </p>
+          </>
+        ) : (
+          <Telemetry buckets={buckets} isWorse={isWorse(gate)} />
+        )}
+      </section>
+
+      <section>
+        <div {...stylex.props(s.sectionHead)}>
+          <h3 {...stylex.props(s.sectionTitle)}>Changes</h3>
+        </div>
+        <ol {...stylex.props(s.log)}>
+          {gate.log.map((entry, i) => (
+            <li key={gate.log.length - i} {...stylex.props(s.logRow)}>
+              <span>{entry.what}</span>
+              <span {...stylex.props(s.muted)}>{entry.at}</span>
+              <span {...stylex.props(s.muted)}>{entry.who}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
+type Show = 'all' | 'on' | 'off' | 'failing';
+
 export default function FeatureGateConsoleTemplate() {
-  const [gates, setGates] = useState<Gate[]>(INITIAL_GATES);
+  const hasPanel = useMediaQuery('(min-width: 1180px)');
+  const [gates, setGates] = useState(INITIAL_GATES);
+  const [ticks, setTicks] = useState(0);
+  const [selectedId, setSelectedId] = useState('tool-retry-backoff');
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [show, setShow] = useState<Show>('all');
+  const [closingArea, setClosingArea] = useState<Area | null>(null);
 
-  // <=900px: telemetry grid stacks and the Risk/Query columns hide.
-  const isCompact = useMediaQuery('(max-width: 900px)');
-  // <=640px: header buttons go icon-only, batch Cards force one full-width
-  // column, and the table folds Batch into the Gate cell so the Switch
-  // column stays on-screen without horizontal scroll.
-  const isMobile = useMediaQuery('(max-width: 640px)');
+  const now = clock(START_MINUTE + ticks * WINDOW_MINUTES);
+  const selected = gates.find(gate => gate.id === selectedId) ?? gates[0];
+  const onCount = gates.filter(gate => gate.isOn).length;
+  const failing = gates.filter(gate => healthOf(gate) === 'failing');
+  const latest = gates.reduce((sum, gate) => {
+    const last = bucketsOf(gate, ticks)[WINDOWS - 1];
+    return sum + last.on + last.off;
+  }, 0);
 
-  const enabledCount = gates.filter(gate => gate.enabled).length;
+  const search = query.trim().toLowerCase();
+  const visible = gates.filter(
+    gate =>
+      (show === 'all' ||
+        (show === 'on' && gate.isOn) ||
+        (show === 'off' && !gate.isOn) ||
+        (show === 'failing' && healthOf(gate) === 'failing')) &&
+      `${gate.id} ${gate.summary} ${gate.owner}`.toLowerCase().includes(search),
+  );
 
-  const toggleGate = (id: string, enabled: boolean) => {
-    setGates(prev =>
-      prev.map(gate => (gate.id === id ? {...gate, enabled} : gate)),
-    );
-  };
-
-  // Batch actions skip the row that is frozen mid-save.
-  const setBatch = (batch: BatchId, enabled: boolean) => {
-    setGates(prev =>
-      prev.map(gate =>
-        gate.batch === batch && gate.isSaving !== true
-          ? {...gate, enabled}
+  const change = (test: (gate: Gate) => boolean, apply: (gate: Gate) => Partial<Gate>, what: (gate: Gate) => string) =>
+    setGates(previous =>
+      previous.map(gate =>
+        test(gate)
+          ? {...gate, ...apply(gate), log: [{at: `Today, ${now}`, who: 'You', what: what(gate)}, ...gate.log]}
           : gate,
       ),
     );
-  };
-
+  const setPower = (id: string, isOn: boolean) =>
+    change(
+      gate => gate.id === id && gate.isOn !== isOn,
+      () => ({isOn}),
+      gate => (isOn ? `Turned on at ${gate.rollout}%` : 'Turned off'),
+    );
+  const setAreaPower = (area: Area, isOn: boolean) =>
+    change(
+      gate => gate.area === area && gate.isOn !== isOn,
+      () => ({isOn}),
+      gate => (isOn ? `Turned on at ${gate.rollout}% with ${area}` : `Turned off with ${area}`),
+    );
+  const setRollout = (id: string, rollout: number) =>
+    change(
+      gate => gate.id === id,
+      () => ({rollout}),
+      gate => `${gate.rollout}% to ${rollout}%`,
+    );
   const refresh = () => {
-    setGates(INITIAL_GATES.map(gate => ({...gate})));
-  };
-
-  const healthCell = (gate: Gate) => {
-    const health = healthOf(gate);
-    return (
-      <HStack gap={2} vAlign="center">
-        <StatusDot
-          variant={HEALTH[health].dot}
-          label={`${HEALTH[health].label}: ${gate.name}`}
-        />
-        <VStack gap={0}>
-          <Text size="sm">{HEALTH[health].label}</Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {signalOf(gate)}
-          </Text>
-        </VStack>
-      </HStack>
+    setTicks(ticks + 1);
+    setGates(previous =>
+      previous.map(gate => ({
+        ...gate,
+        served: [...gate.served.slice(1), gate.isOn ? gate.rollout : 0],
+      })),
     );
   };
+  const open = (id: string) => {
+    setSelectedId(id);
+    if (!hasPanel) {
+      setIsPanelOpen(true);
+    }
+  };
+
+  const panel = (onClose?: () => void) => (
+    <GatePanel
+      // A committed rollout or a new gate starts a fresh draft.
+      key={`${selected.id}:${selected.rollout}`}
+      gate={selected}
+      ticks={ticks}
+      onPower={isOn => setPower(selected.id, isOn)}
+      onRollout={percentage => setRollout(selected.id, percentage)}
+      onClose={onClose}
+    />
+  );
+  const closingCount = gates.filter(gate => gate.area === closingArea && gate.isOn).length;
 
   return (
-    <Layout
-      height="fill"
-      contentWidth={1120}
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center">
-            <Icon icon={ShieldCheckIcon} size="md" color="secondary" />
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Heading level={1}>Gates</Heading>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {enabledCount} of {GATE_COUNT} gates enabled
-                </Text>
-              </HStack>
-            </StackItem>
-            <ButtonGroup label="Gate console actions" size="sm">
+    <div style={PALETTE} {...stylex.props(s.page)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={3}>
+            <div {...stylex.props(s.header)}>
+              <BrandMark />
+              <div {...stylex.props(s.title)}>
+                <Heading level={1} style={{fontSize: 16, lineHeight: '24px'}}>
+                  Sluice
+                </Heading>
+                <span {...stylex.props(s.env)}>navi-api, production</span>
+              </div>
+              <span role="status" {...stylex.props(s.updated)}>
+                Updated {now}
+              </span>
               <Button
-                label="Refresh"
-                variant="secondary"
                 size="sm"
-                isIconOnly={isMobile}
-                tooltip={isMobile ? 'Refresh' : undefined}
-                icon={<Icon icon={RefreshCwIcon} size="sm" color="inherit" />}
+                variant="secondary"
+                label="Refresh"
+                icon={<Icon icon={RefreshCwIcon} size="sm" />}
                 onClick={refresh}
               />
-              <Button
-                label="Open Sentry"
-                variant="secondary"
-                size="sm"
-                isIconOnly={isMobile}
-                tooltip={isMobile ? 'Open Sentry' : undefined}
-                icon={
-                  <Icon icon={ExternalLinkIcon} size="sm" color="inherit" />
-                }
-                onClick={() => {}}
-              />
-            </ButtonGroup>
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent>
-          <VStack gap={4}>
-            <Text type="supporting" color="secondary">
-              Every gated fix ships dark behind a runtime kill switch. Flip a
-              gate off and the fix stops applying within one poll interval —
-              no deploy, no restart. Telemetry below is the last 24 hours of
-              Sentry gate events.
-            </Text>
-
-            {/* KPI row: 3 across, stacks on mobile. */}
-            <Grid columns={{minWidth: 260, max: 3}} gap={3}>
-              <Card padding={4}>
-                <VStack gap={1}>
-                  <Text type="supporting" color="secondary">
-                    Gate State
-                  </Text>
-                  <Heading level={2}>
-                    {enabledCount}/{GATE_COUNT} enabled
-                  </Heading>
-                  <div style={styles.kpiBar}>
-                    <ProgressBar
-                      value={enabledCount}
-                      max={GATE_COUNT}
-                      label="Share of gates enabled"
-                      isLabelHidden
-                      variant="success"
-                    />
-                  </div>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {GATE_COUNT - enabledCount} gates dark
-                  </Text>
-                </VStack>
-              </Card>
-              <Card padding={4}>
-                <VStack gap={1}>
-                  <Text type="supporting" color="secondary">
-                    Last Changed
-                  </Text>
-                  <Heading level={2}>{UPDATED_AT}</Heading>
-                  <Text type="supporting" color="secondary">
-                    by <Code>{UPDATED_BY}</Code> · admin_update
-                  </Text>
-                </VStack>
-              </Card>
-              <Card padding={4}>
-                <VStack gap={1}>
-                  <Text type="supporting" color="secondary">
-                    Telemetry Window
-                  </Text>
-                  <Heading level={2}>Last 24h · 1h buckets</Heading>
-                  <MetadataList label={{position: 'start', width: 64}}>
-                    <MetadataListItem label="Source">
-                      Sentry gate events
-                    </MetadataListItem>
-                    <MetadataListItem label="Events">
-                      219 in window
-                    </MetadataListItem>
-                  </MetadataList>
-                </VStack>
-              </Card>
-            </Grid>
-
-            {/* Rollout batches: enable/disable a whole wave at once. The
-                420px track minimum overflows a phone, so <=640px pins a
-                single full-width column instead. */}
-            <Grid
-              columns={isMobile ? 1 : {minWidth: 420, max: 2}}
-              gap={3}>
-              {BATCHES.map(batch => (
-                <BatchCard
-                  key={batch.id}
-                  batch={batch}
-                  gates={gates}
-                  onSetBatch={setBatch}
-                />
-              ))}
-            </Grid>
-
-            <Banner
-              status="warning"
-              title="Telemetry degraded — metrics may lag"
-              description="Sentry ingest is running ~22 minutes behind; the newest hourly bucket may under-report."
-              isDismissable
-            />
-
-            {/* Telemetry: emerald bar chart + ranked count lists. */}
-            <Card padding={4}>
-              <VStack gap={3}>
-                <HStack gap={2} vAlign="center">
-                  <StackItem size="fill">
-                    <Heading level={3}>Gate telemetry</Heading>
-                  </StackItem>
-                  <Badge variant="neutral" label="Last 24h" />
-                  <IconButton
-                    label="Open this query in Sentry"
-                    tooltip="Open in Sentry"
-                    icon={
-                      <Icon
-                        icon={ExternalLinkIcon}
-                        size="sm"
-                        color="inherit"
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false} role="main">
+            <div {...stylex.props(s.scroller)}>
+              <div {...stylex.props(s.summary)}>
+                <div {...stylex.props(s.stat)}>
+                  <span {...stylex.props(s.statValue)}>
+                    {onCount} <span {...stylex.props(s.statOf)}>of {gates.length}</span>
+                  </span>
+                  <span {...stylex.props(s.statLabel)}>gates on</span>
+                </div>
+                <div {...stylex.props(s.stat)}>
+                  <span {...stylex.props(s.statValue, failing.length > 0 && s.statBad)}>{failing.length}</span>
+                  <span {...stylex.props(s.statLabel)}>failing</span>
+                </div>
+                <div {...stylex.props(s.stat)}>
+                  <span {...stylex.props(s.statValue)}>{compact(latest)}</span>
+                  <span {...stylex.props(s.statLabel)}>checks in 5 minutes</span>
+                </div>
+              </div>
+              <div {...stylex.props(s.tools)}>
+                <div {...stylex.props(s.toolSearch)}>
+                  <TextInput
+                    label="Find a gate"
+                    isLabelHidden
+                    width="100%"
+                    placeholder="Find a gate or owner"
+                    startIcon={SearchIcon}
+                    hasClear
+                    value={query}
+                    onChange={setQuery}
+                  />
+                </div>
+                <SegmentedControl
+                  size="sm"
+                  label="Show"
+                  style={{fontSize: 13}}
+                  value={show}
+                  onChange={value => setShow(value as Show)}>
+                  <SegmentedControlItem value="all" label="All" />
+                  <SegmentedControlItem value="on" label="On" />
+                  <SegmentedControlItem value="off" label="Off" />
+                  <SegmentedControlItem value="failing" label="Failing" />
+                </SegmentedControl>
+              </div>
+              {visible.length === 0 ? (
+                <div {...stylex.props(s.empty)}>
+                  <EmptyState
+                    title={show === 'failing' && !search ? 'Nothing is failing' : 'No gates match'}
+                    description={
+                      show === 'failing' && !search
+                        ? 'Every gate that is on has a normal error rate.'
+                        : 'Try another name, or show all gates.'
+                    }
+                    actions={
+                      <Button
+                        variant="secondary"
+                        label="Show all gates"
+                        onClick={() => {
+                          setShow('all');
+                          setQuery('');
+                        }}
                       />
                     }
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {}}
                   />
-                </HStack>
-                <div
-                  style={
-                    isCompact ? styles.telemetryGridStacked : styles.telemetryGrid
-                  }>
-                  <VStack gap={2}>
-                    <HourlyBarChart />
-                    <HStack gap={2} vAlign="center" hAlign="between">
-                      {[0, 6, 12, 18, 23].map(hour => (
-                        <Text
-                          key={hour}
-                          type="supporting"
-                          size="sm"
-                          color="secondary"
-                          hasTabularNumbers>
-                          {hourLabel(hour)}
-                        </Text>
-                      ))}
-                    </HStack>
-                    <Divider />
-                    <Text type="supporting" color="secondary">
-                      Query: <Code>{SENTRY_QUERY}</Code>
-                    </Text>
-                  </VStack>
-                  <VStack gap={2}>
-                    <CountList title="By gate" items={COUNTS_BY_GATE} />
-                    <CountList title="By event" items={COUNTS_BY_EVENT} />
-                    <CountList
-                      title="Suppressed"
-                      items={COUNTS_SUPPRESSED}
-                      footer="No other gates suppressed events."
-                    />
-                  </VStack>
                 </div>
-              </VStack>
-            </Card>
-
-            {/* Master gate table: one row per kill switch. */}
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <Heading level={3}>All gates</Heading>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {GATE_COUNT} gates · {enabledCount} enabled
-                </Text>
-              </HStack>
-              <Table
-                data={gates}
-                idKey="id"
-                density="compact"
-                hasHover
-                textOverflow="truncate"
-                columns={[
-                  {
-                    key: 'name',
-                    header: 'Gate',
-                    width: proportional(1.2),
-                    renderCell: gate => (
-                      <VStack gap={1}>
-                        <Text type="code" size="sm" maxLines={1}>
-                          {gate.name}
-                        </Text>
-                        <HStack
-                          gap={1}
-                          vAlign="center"
-                          style={styles.tokenWrap}>
-                          {gate.isSaving === true ? (
-                            <Badge variant="warning" label="Saving…" />
-                          ) : (
-                            <Badge
-                              variant={gate.enabled ? 'success' : 'neutral'}
-                              label={gate.enabled ? 'Enabled' : 'Disabled'}
-                            />
-                          )}
-                          {/* <=640px: the Batch column is hidden, so the
-                              batch Token folds in here. */}
-                          {isMobile && gate.batch != null && (
-                            <Token
-                              label={BATCH_TOKEN[gate.batch].short}
-                              size="sm"
-                              color={BATCH_TOKEN[gate.batch].color}
-                            />
-                          )}
-                        </HStack>
-                      </VStack>
-                    ),
-                  },
-                  {
-                    key: 'health',
-                    header: 'Health',
-                    width: isMobile ? pixel(150) : pixel(190),
-                    renderCell: healthCell,
-                  },
-                  ...(isMobile
-                    ? []
-                    : [
-                        {
-                          key: 'batch',
-                          header: 'Batch',
-                          width: pixel(100),
-                          renderCell: (gate: Gate) =>
-                            gate.batch != null ? (
-                              <Token
-                                label={BATCH_TOKEN[gate.batch].short}
-                                size="sm"
-                                color={BATCH_TOKEN[gate.batch].color}
-                              />
-                            ) : (
-                              <Text type="supporting" color="secondary">
-                                —
-                              </Text>
-                            ),
-                        },
-                      ]),
-                  ...(isCompact
-                    ? []
-                    : [
-                        {
-                          key: 'risk',
-                          header: 'Risk',
-                          width: proportional(1.5),
-                          renderCell: (gate: Gate) => (
-                            <Text type="supporting" color="secondary">
-                              {gate.risk}
-                            </Text>
-                          ),
-                        },
-                        {
-                          key: 'query',
-                          header: 'Sentry query',
-                          width: proportional(1),
-                          renderCell: (gate: Gate) => (
-                            <div style={styles.queryCell}>
-                              <Link
-                                href="#"
-                                type="code"
-                                size="sm"
-                                maxLines={1}
-                                tooltip="Open gate events in Sentry">
-                                {queryOf(gate)}
-                              </Link>
+              ) : (
+                <>
+                  <div aria-hidden {...stylex.props(s.columns, s.columnHead)}>
+                    <span>Gate</span>
+                    <span>Status</span>
+                    <span>Rollout</span>
+                    <span>Last 2 hours</span>
+                    <span>Average errors</span>
+                    <span />
+                  </div>
+                  {AREAS.map(area => {
+                    const rows = visible.filter(gate => gate.area === area);
+                    const all = gates.filter(gate => gate.area === area);
+                    const areaOn = all.filter(gate => gate.isOn).length;
+                    if (rows.length === 0) {
+                      return null;
+                    }
+                    return (
+                      <section key={area} aria-label={area}>
+                        <div {...stylex.props(s.areaHead)}>
+                          <h2 {...stylex.props(s.areaName)}>{area}</h2>
+                          <span {...stylex.props(s.areaCount)}>
+                            {areaOn} of {all.length} on
+                          </span>
+                          <MoreMenu
+                            size="sm"
+                            variant="ghost"
+                            label={`${area} options`}
+                            items={[
+                              {
+                                label: 'Turn all on',
+                                isDisabled: areaOn === all.length,
+                                onClick: () => setAreaPower(area, true),
+                              },
+                              {
+                                label: 'Turn all off',
+                                variant: 'destructive',
+                                isDisabled: areaOn === 0,
+                                onClick: () => setClosingArea(area),
+                              },
+                            ]}
+                          />
+                        </div>
+                        {rows.map(gate => {
+                          const health = healthOf(gate);
+                          return (
+                            <div
+                              key={gate.id}
+                              {...stylex.props(
+                                s.columns,
+                                s.row,
+                                hasPanel && gate.id === selected.id && s.rowOn,
+                              )}>
+                              <div {...stylex.props(s.nameCell)}>
+                                <button
+                                  type="button"
+                                  aria-current={hasPanel && gate.id === selected.id ? 'true' : undefined}
+                                  onClick={() => open(gate.id)}
+                                  {...stylex.props(s.name)}>
+                                  {gate.id}
+                                </button>
+                                <div {...stylex.props(s.gateSummary)}>{gate.summary}</div>
+                                <div {...stylex.props(s.onlyNarrow)}>
+                                  <HealthLabel health={health} />
+                                </div>
+                              </div>
+                              <div {...stylex.props(s.onlyWide)}>
+                                <HealthLabel health={health} />
+                              </div>
+                              <RolloutMeter gate={gate} />
+                              <div {...stylex.props(s.onlyWide)}>
+                                {gate.traffic > 0 ? (
+                                  <TrafficSpark buckets={bucketsOf(gate, ticks)} />
+                                ) : (
+                                  <span {...stylex.props(s.health)}>No traffic</span>
+                                )}
+                              </div>
+                              <div {...stylex.props(s.onlyWide)}>
+                                {gate.traffic > 0 && gate.isOn && (
+                                  <span {...stylex.props(s.errors)}>
+                                    <span {...stylex.props(health === 'failing' && s.healthBad)}>
+                                      {gate.errorOn.toFixed(1)}%
+                                    </span>
+                                    <span {...stylex.props(s.errorsBase)}>
+                                      {gate.errorOff.toFixed(1)}% {gate.rollout === 100 ? 'before' : 'off'}
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
+                              <span {...stylex.props(s.above)}>
+                                <Switch
+                                  size="sm"
+                                  label={gate.id}
+                                  isLabelHidden
+                                  value={gate.isOn}
+                                  onChange={isOn => setPower(gate.id, isOn)}
+                                />
+                              </span>
                             </div>
-                          ),
-                        },
-                      ]),
-                  {
-                    key: 'enabled',
-                    header: '',
-                    width: pixel(72),
-                    align: 'end',
-                    resizable: false,
-                    renderCell: gate => (
-                      <Switch
-                        label={
-                          gate.enabled
-                            ? `Disable ${gate.name}`
-                            : `Enable ${gate.name}`
-                        }
-                        isLabelHidden
-                        value={gate.enabled}
-                        onChange={checked => toggleGate(gate.id, checked)}
-                        isLoading={gate.isSaving === true}
-                        isDisabled={gate.isSaving === true}
-                      />
-                    ),
-                  },
-                ]}
-              />
-              <Text type="supporting" size="sm" color="secondary">
-                Toggles apply optimistically and propagate to clients within
-                one 60s poll. Suppressing means the underlying bug is still
-                firing behind an off gate — usually the strongest signal to
-                re-enable.
-              </Text>
-            </VStack>
-          </VStack>
-        </LayoutContent>
-      }
-    />
+                          );
+                        })}
+                      </section>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+            {!hasPanel && (
+              <Drawer
+                isOpen={isPanelOpen}
+                onOpenChange={setIsPanelOpen}
+                side="end"
+                width={440}
+                experimental={{isFullWidthOnMobile: true}}
+                padding={0}
+                label={selected.id}>
+                {isPanelOpen && panel(() => setIsPanelOpen(false))}
+              </Drawer>
+            )}
+            <AlertDialog
+              isOpen={closingArea !== null}
+              onOpenChange={isOpen => {
+                if (!isOpen) {
+                  setClosingArea(null);
+                }
+              }}
+              title={`Turn off all of ${closingArea ?? ''}?`}
+              description={`${closingCount} ${closingCount === 1 ? 'gate goes' : 'gates go'} to 0% at once. Each keeps its rollout, so you can turn it back on where it was.`}
+              actionLabel="Turn off"
+              actionVariant="destructive"
+              onAction={() => {
+                if (closingArea) {
+                  setAreaPower(closingArea, false);
+                }
+                setClosingArea(null);
+              }}
+            />
+          </LayoutContent>
+        }
+        end={
+          hasPanel ? (
+            <LayoutPanel hasDivider width={420} padding={0} role="complementary" label="Selected gate">
+              {panel()}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }
