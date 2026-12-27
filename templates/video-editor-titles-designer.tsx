@@ -3,1515 +3,2250 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (title comp 'Act I — Cold Open' for
- *   the documentary 'Harbor Light': four text layers with fixed typography/
- *   fill/stroke/shadow/anchor/animation defaults, a named six-swatch stage
- *   palette, six lower-third gallery templates)
- * @output Titles & Graphics designer surface for an NLE: a 52px header
- *   (project name, Autosaved Badge, inspector toggle, Save style + Add to
- *   timeline Buttons), a 248px left text-layers panel (kind glyph, name,
- *   EyeIcon/LockIcon toggles per layer), a center canvas — 16:9
- *   scheme-locked dark stage frozen on PGM 00:04:12:10 with dashed
- *   title/action safe-area guides, live click-to-select text layers in a
- *   3x3 anchor grid with container-query (cqw) font scaling — over a
- *   guides/backdrop toolbar, a 320px right inspector (text TextInput, font
- *   Selector, size/tracking/leading Sliders, weight SegmentedControl,
- *   fill/stroke/shadow swatch sections with Switch enables and NumberInput
- *   steppers, 3x3 alignment grid, animation preset chips with In/Out
- *   steppers and an In-Hold-Out timing bar), and the defining region: a
- *   fixed 216px bottom lower-thirds gallery dock of six CSS-mocked
- *   template cards with an Applied badge.
- * @position Page template; emitted by `astryx template
- *   video-editor-titles-designer`
+ * Titles Designer: build the name card that sits over an interview.
  *
- * Frame: Layout height="fill" inside a 100dvh root div, zero page scroll.
- * LayoutHeader carries project chrome. Middle band: LayoutPanel start 248
- * (text layers, fixed), LayoutContent (canvas stage, flexible), LayoutPanel
- * end 320 (inspector, collapsible via the header toggle). LayoutFooter
- * height 216 hosts the lower-thirds gallery dock: a Toolbar caption row and
- * one horizontally scrolling card rail. The stage uses containerType:
- * 'inline-size' so every layer's font size, stroke width, and shadow
- * offsets are cqw fractions of the 1920px design width — resizing the
- * stage keeps the composition proportionally registered.
+ * Frame: LayoutHeader 52 | LayoutContent split into a work column (layers and
+ * test shots beside the stage, timing strip, then the style shelf) and a 316px
+ * inspector for the selected layer.
+ *
+ * Every title is a list of layers in 1920 × 1080 units. The stage, the shelf
+ * thumbnails and playback all draw that same list, so the shelf always shows
+ * your words in each style. Layers drag on the stage and catch on the safe
+ * area and the center lines. Text that leaves the title safe area is called out.
+ *
+ * Keyboard: Space plays, arrows nudge the selected layer (Shift for ten),
+ * Delete removes an added layer, Cmd or Ctrl + Z undoes.
  *
  * Responsive contract:
- * - >1100px: header | layers 248 | canvas (fill) | inspector 320 | dock 216.
- * - <=1100px: the layers panel drops out; a compact layer Selector appears
- *   in the canvas toolbar so selection stays reachable.
- * - <=768px: the inspector drops out (its header toggle disables) and the
- *   header hides comp metadata; the header row wraps instead of clipping.
- * - The gallery rail scrolls horizontally at every width by design — six
- *   176px cards outgrow a phone viewport; the caption row never scrolls.
+ * - >=1120px: layers, stage, shelf and inspector all visible.
+ * - 760 to 1119px: the layers column drops and the stage bar picks layers.
+ * - <760px: stage and timing on top, then Styles, Edit or Layers.
  *
- * Container policy (tool-dock archetype): frame-first rows and panels
- * everywhere; no Cards — layer rows, inspector sections, and gallery cards
- * are styled divs/buttons on panel surfaces. The stage and gallery
- * thumbnails are styled divs with CSS gradients — never <video> or network
- * media.
+ * Color policy: the stage and shelf thumbnails are picture and stay dark in
+ * both schemes, and layer colors are the exact colors in the file. Everything
+ * else is Astryx tokens.
  *
- * Color policy: the canvas stage and gallery thumbnails are deliberately
- * scheme-locked dark (colorScheme: 'dark') — they stand in for rendered
- * program frames, so their gradients, guide strokes, and scrim text are
- * intentional literals. The fill/stroke/shadow swatches are literal by
- * design too: they are the exact colors composited onto that dark frame
- * ('Paper' #F5F1E8, 'Harbor Gold' #E8B34B, …), not UI chrome, so they must
- * not flip with the theme. Everything else is token-pure (var(--color-*));
- * the only non-stage literal pair is the light-dark(#0171E3, #4C9EFF)
- * accent fallback on the anchor dots and timing bar.
+ * Fixture policy: fixed text, styles and shots. No clocks, no network.
  */
 
-import {useState, type CSSProperties} from 'react';
-
 import {
-  ClapperboardIcon,
-  DownloadIcon,
-  EyeIcon,
-  EyeOffIcon,
-  LayersIcon,
-  LockIcon,
-  LockOpenIcon,
-  PanelRightCloseIcon,
-  PanelRightOpenIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  SparklesIcon,
-  TagIcon,
-  TextIcon,
-  TypeIcon,
-  UserIcon,
-} from 'lucide-react';
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {NumberInput} from '@astryxdesign/core/NumberInput';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
 import {Slider} from '@astryxdesign/core/Slider';
 import {Switch} from '@astryxdesign/core/Switch';
 import {TextInput} from '@astryxdesign/core/TextInput';
+import {useToast} from '@astryxdesign/core/Toast';
 import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Toolbar} from '@astryxdesign/core/Toolbar';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {
+  AlignCenterIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FrameIcon,
+  LockIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  Redo2Icon,
+  Trash2Icon,
+  TriangleAlertIcon,
+  Undo2Icon,
+  UnlockIcon,
+} from 'lucide-react';
 
-// ============= COMPOSITION CONSTANTS =============
+// ============= FOOTAGE =============
+// Colors are literal here: this is picture, not chrome.
 
-const PROJECT_NAME = 'Harbor Light';
-const COMP_NAME = 'Act I — Cold Open';
-const FRAME_TC = '00:04:12:10'; // frozen program frame under the titles
-const COMP_DURATION_SEC = 6; // every title layer renders for 6s on the V2 track
-
-const MONO = 'var(--font-family-code, monospace)';
-
-// Design-resolution width the cqw math resolves against: a font size of
-// 96 design-px renders at (96 / 1920 * 100)cqw of the stage width.
-const DESIGN_W = 1920;
-const cq = (designPx: number) => `${((designPx / DESIGN_W) * 100).toFixed(4)}cqw`;
-
-// Fixed panel geometry.
-const LAYERS_PANEL_W = 248;
-const INSPECTOR_W = 320;
-const GALLERY_DOCK_H = 216;
-const GALLERY_CARD_W = 176;
-
-// ============= FIXTURES =============
-// Fixed layer styles, palette, and gallery rows — no clocks, no randomness.
-
-type FontId = 'archivo' | 'source-serif' | 'inter' | 'plex-mono' | 'marcellus';
-type SwatchId =
-  | 'paper'
-  | 'harbor-gold'
-  | 'signal-red'
-  | 'tide-teal'
-  | 'fog-grey'
-  | 'ink';
-type AnchorH = 'start' | 'center' | 'end';
-type AnchorV = 'top' | 'middle' | 'bottom';
-type AnimPreset = 'none' | 'fade' | 'slide' | 'typewriter';
-type Backdrop = 'frame' | 'checker' | 'black';
-
-const FONT_OPTIONS: {value: FontId; label: string}[] = [
-  {value: 'archivo', label: 'Archivo Grotesk'},
-  {value: 'source-serif', label: 'Source Serif 4'},
-  {value: 'inter', label: 'Inter'},
-  {value: 'plex-mono', label: 'IBM Plex Mono'},
-  {value: 'marcellus', label: 'Marcellus Display'},
+const GLITTER = [
+  [236, 60],
+  [241, 34],
+  [246, 78],
+  [252, 46],
+  [258, 96],
+  [265, 58],
+  [272, 110],
+  [280, 70],
+  [289, 128],
+  [299, 84],
+  [310, 146],
+  [322, 92],
+  [335, 160],
+  [348, 108],
+];
+const MASTS = [
+  [92, 70, 1],
+  [170, 108, 0.7],
+  [262, 40, 1.25],
+  [372, 96, 0.8],
+  [448, 62, 1.05],
+  [548, 104, 0.72],
 ];
 
-// Preview stacks: each id maps to an installed-or-fallback CSS stack so the
-// canvas visibly changes when the Selector changes.
-const FONT_STACKS: Record<FontId, string> = {
-  archivo: "'Archivo', 'Helvetica Neue', Arial, sans-serif",
-  'source-serif': "'Source Serif 4', Georgia, 'Times New Roman', serif",
-  inter: "'Inter', 'Segoe UI', system-ui, sans-serif",
-  'plex-mono': "'IBM Plex Mono', 'SF Mono', Menlo, monospace",
-  marcellus: "'Marcellus', 'Palatino Linotype', 'Book Antiqua', serif",
-};
-
-// Stage palette: literal by design (colors composited onto the dark frame,
-// never theme-flipped — see the header Color policy).
-const SWATCHES: {id: SwatchId; label: string; value: string}[] = [
-  {id: 'paper', label: 'Paper', value: '#F5F1E8'},
-  {id: 'harbor-gold', label: 'Harbor Gold', value: '#E8B34B'},
-  {id: 'signal-red', label: 'Signal Red', value: '#E4572E'},
-  {id: 'tide-teal', label: 'Tide Teal', value: '#4FB8C5'},
-  {id: 'fog-grey', label: 'Fog Grey', value: '#9AA5B1'},
-  {id: 'ink', label: 'Ink', value: '#10151D'},
-];
-
-const swatchValue = (id: SwatchId): string =>
-  SWATCHES.find(s => s.id === id)?.value ?? '#F5F1E8';
-
-const swatchLabel = (id: SwatchId): string =>
-  SWATCHES.find(s => s.id === id)?.label ?? 'Paper';
-
-/** Full editable style for one text layer; inspector edits write back per
- * layer id and Reset restores these fixture defaults. */
-interface LayerStyle {
-  fontId: FontId;
-  sizePx: number; // design px against the 1920 stage width
-  weight: 400 | 500 | 600 | 700;
-  tracking: number; // 1/1000 em
-  leading: number; // percent
-  fillId: SwatchId;
-  strokeOn: boolean;
-  strokeId: SwatchId;
-  strokeWidth: number; // design px
-  shadowOn: boolean;
-  shadowId: SwatchId;
-  shadowBlur: number; // design px
-  shadowY: number; // design px
-  anchorH: AnchorH;
-  anchorV: AnchorV;
-  preset: AnimPreset;
-  inSec: number;
-  outSec: number;
+/** Every shot is drawn once here and re-used wherever a frame is shown. */
+function Footage() {
+  return (
+    <svg width="0" height="0" aria-hidden="true" style={{position: 'absolute'}}>
+      <defs>
+        <linearGradient id="ve-tower" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#3a2f3c" />
+          <stop offset="1" stopColor="#18141d" />
+        </linearGradient>
+        <linearGradient id="ve-skin2" x1="0" y1="0" x2="1" y2="0.1">
+          <stop offset="0" stopColor="#d69a6c" />
+          <stop offset="0.55" stopColor="#a9693f" />
+          <stop offset="1" stopColor="#70402a" />
+        </linearGradient>
+        <linearGradient id="hl-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#1d2850" />
+          <stop offset="0.38" stopColor="#4d4577" />
+          <stop offset="0.66" stopColor="#b2607c" />
+          <stop offset="0.86" stopColor="#ec9067" />
+          <stop offset="1" stopColor="#ffcb86" />
+        </linearGradient>
+        <linearGradient id="hl-sea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#c97a68" />
+          <stop offset="0.3" stopColor="#6d4f74" />
+          <stop offset="1" stopColor="#161d3d" />
+        </linearGradient>
+        <radialGradient id="hl-sun">
+          <stop offset="0" stopColor="#fff2cf" stopOpacity="0.95" />
+          <stop offset="0.2" stopColor="#ffd792" stopOpacity="0.6" />
+          <stop offset="1" stopColor="#ff9b66" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="hl-beam" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff3c9" stopOpacity="0.75" />
+          <stop offset="1" stopColor="#fff3c9" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="hl-tower" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#6c5570" />
+          <stop offset="0.6" stopColor="#d9b8a8" />
+          <stop offset="1" stopColor="#ffdcb4" />
+        </linearGradient>
+        <linearGradient id="hl-fogsky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#8fa6ac" />
+          <stop offset="0.6" stopColor="#c3cfca" />
+          <stop offset="1" stopColor="#dfe3d8" />
+        </linearGradient>
+        <radialGradient id="hl-moon">
+          <stop offset="0" stopColor="#fbf7e6" stopOpacity="0.75" />
+          <stop offset="1" stopColor="#fbf7e6" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="hl-fogsea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#cfd8d1" />
+          <stop offset="1" stopColor="#4f6d76" />
+        </linearGradient>
+        <linearGradient id="hl-room" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#25343c" />
+          <stop offset="1" stopColor="#0f161b" />
+        </linearGradient>
+        <linearGradient id="hl-glass" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#b9d3d8" />
+          <stop offset="0.58" stopColor="#e9e2cc" />
+          <stop offset="0.6" stopColor="#7ba0a8" />
+          <stop offset="1" stopColor="#3f6470" />
+        </linearGradient>
+        <linearGradient id="hl-skin" x1="0" y1="0" x2="1" y2="0.15">
+          <stop offset="0" stopColor="#8a523c" />
+          <stop offset="0.45" stopColor="#c98a68" />
+          <stop offset="1" stopColor="#efbf98" />
+        </linearGradient>
+        <linearGradient id="hl-coat" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#8b5f14" />
+          <stop offset="0.5" stopColor="#d99a22" />
+          <stop offset="1" stopColor="#f6c653" />
+        </linearGradient>
+        <linearGradient id="hl-knit" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#141f33" />
+          <stop offset="1" stopColor="#3d5680" />
+        </linearGradient>
+        <filter id="hl-soft" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+        <filter id="hl-haze" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="14" />
+        </filter>
+        <symbol id="shot-lighthouse" viewBox="0 0 640 360">
+          <rect width="640" height="236" fill="url(#hl-sky)" />
+          <circle cx="446" cy="222" r="230" fill="url(#hl-sun)" />
+          <g fill="#f3a083" opacity="0.55">
+            <path d="M250 118c60-12 130-9 214-3 50 4 96 1 176-7v9c-70 10-130 10-190 7-80-4-130-2-200-6z" />
+            <path d="M338 152c50-7 90-6 140-2 60 5 100 2 162-5v7c-60 8-110 10-164 7-50-3-90-2-138-7z" />
+          </g>
+          <path
+            d="M0 88c80-14 150-10 236-2l-10 6C150 88 70 94 0 100z"
+            fill="#8c6189"
+            opacity="0.5"
+          />
+          <circle cx="446" cy="223" r="20" fill="#fff4d6" />
+          <path
+            d="M640 236V196c-40-4-60 8-96 12-34 4-60 16-92 18-30 2-60 8-90 10z"
+            fill="#7c5273"
+            opacity="0.8"
+          />
+          <path d="M640 236v-22c-26 0-52 6-78 12-20 5-50 8-72 10z" fill="#46355f" />
+          <rect y="234" width="640" height="126" fill="url(#hl-sea)" />
+          <g fill="#ffd9a0">
+            {GLITTER.map(([y, w], i) => (
+              <rect
+                key={y}
+                x={446 - w / 2 + (i % 3) * 5 - 5}
+                y={y}
+                width={w}
+                height={1.6 + i * 0.16}
+                rx="1.4"
+                opacity={0.85 - i * 0.045}
+              />
+            ))}
+          </g>
+          <g fill="#1a1c38">
+            <path d="M306 252h44l-7 9h-31z" />
+            <path d="M327 214v37h2v-37zM330 219l15 29h-15zM326 224l-12 24h12z" />
+          </g>
+          <path d="M150 88L640 30v74z" fill="url(#hl-beam)" />
+          <path d="M150 88L0 66v42z" fill="#fff3c9" opacity="0.14" />
+          <path
+            d="M0 272c34-22 60-26 92-28 40-3 74-2 104 10 24 10 44 26 78 34 30 8 40 26 62 34 24 9 40 22 52 38H0z"
+            fill="#10132a"
+          />
+          <path
+            d="M60 250c40-9 90-10 134 3 26 8 46 24 78 33-50-12-70-18-104-22-40-5-70-6-108-14z"
+            fill="#6b4a63"
+            opacity="0.6"
+          />
+          <path d="M132 252l8-148h20l9 148z" fill="url(#hl-tower)" />
+          <path
+            d="M137.6 148h25.1l1.9 32h-28.7zM133.7 218h33.3l1.9 32h-36.9z"
+            fill="#a03a3f"
+            opacity="0.85"
+          />
+          <rect x="134" y="99" width="32" height="6" rx="1.5" fill="#23203c" />
+          <rect x="141" y="78" width="18" height="21" fill="#fff0bf" />
+          <path d="M140 78h20l-10-13z" fill="#23203c" />
+          <path d="M150 65v-8" stroke="#23203c" strokeWidth="1.6" />
+          <circle cx="150" cy="88" r="26" fill="url(#hl-sun)" />
+          <path d="M182 254v-22l17-13 18 13v24z" fill="#2c2543" />
+          <path d="M178 234l21-17 22 17" fill="none" stroke="#c0787a" strokeWidth="2.4" />
+          <rect x="194" y="236" width="9" height="9" fill="#ffcf7d" />
+        </symbol>
+        <symbol id="shot-wheelhouse" viewBox="0 0 640 360">
+          <rect width="640" height="360" fill="url(#hl-room)" />
+          <g filter="url(#hl-soft)">
+            <path d="M298 34h370v196H298z" fill="url(#hl-glass)" />
+            <path d="M298 150c70-26 120-18 170-22 60-5 100-20 200-14v36H298z" fill="#6f8a8c" />
+            <circle cx="566" cy="86" r="40" fill="#fff3d2" opacity="0.85" />
+          </g>
+          <path
+            d="M452 28h12v208h-12zM288 24h352v12H288zM288 228h352v14H288zM288 24h12v218h-12z"
+            fill="#1a2329"
+          />
+          <path d="M288 240h352v120H288z" fill="#141c21" />
+          <g opacity="0.9">
+            <circle cx="540" cy="296" r="52" fill="none" stroke="#6b4a30" strokeWidth="9" />
+            <path
+              d="M540 236v120M480 296h120M498 254l84 84M582 254l-84 84"
+              stroke="#6b4a30"
+              strokeWidth="6"
+            />
+            <circle cx="540" cy="296" r="11" fill="#c0975a" />
+          </g>
+          <g filter="url(#hl-soft)" opacity="0.9">
+            <rect x="26" y="66" width="104" height="150" rx="4" fill="#31454e" />
+            <circle cx="60" cy="110" r="7" fill="#e06a3c" />
+            <circle cx="92" cy="110" r="7" fill="#e9b24c" />
+            <rect x="46" y="140" width="62" height="40" fill="#5b7f83" />
+          </g>
+          <path
+            d="M94 360c4-62 30-88 82-102l44-16h62l44 18c50 14 76 42 82 100z"
+            fill="url(#hl-coat)"
+          />
+          <path d="M214 246l34 60 36-60 22 8-22 106h-72l-22-104z" fill="#22303f" />
+          <path
+            d="M196 252l-20 108M302 252l22 108"
+            stroke="#7a520e"
+            strokeWidth="3"
+            opacity="0.7"
+            fill="none"
+          />
+          <path d="M218 206h64v36c-8 20-22 30-33 30s-25-12-31-30z" fill="#9b6047" />
+          <path d="M220 222c20 18 42 20 62 2v16c-20 18-42 16-62 0z" fill="#5d3426" opacity="0.7" />
+          <path
+            d="M190 122c0-46 26-70 60-70s60 24 60 70c0 54-24 104-60 104s-60-50-60-104z"
+            fill="url(#hl-skin)"
+          />
+          <path
+            d="M190 122c0-46 26-70 60-70-26 24-30 60-26 96 3 34 12 62 26 78-36 0-60-50-60-104z"
+            fill="#5a2f24"
+            opacity="0.4"
+          />
+          <path
+            d="M196 146c2 50 22 84 54 84s53-34 55-86c-7 18-13 28-22 32-8-8-20-11-33-11s-26 3-33 11c-10-4-16-14-21-30z"
+            fill="#8f7c70"
+          />
+          <path d="M228 183c14-6 30-6 45 0-12 9-34 9-45 0z" fill="#7c3f36" />
+          <path
+            d="M250 126c-3 18-10 26-9 32 3 5 14 6 20 1"
+            fill="none"
+            stroke="#8d5439"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <path
+            d="M212 118c8-6 18-6 25-1M262 117c8-5 18-5 26 1"
+            fill="none"
+            stroke="#5a4a44"
+            strokeWidth="5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M214 130c7-5 15-5 21 0-7 4-15 4-21 0zM264 130c7-5 15-5 21 0-7 4-15 4-21 0z"
+            fill="#f0dcc8"
+          />
+          <circle cx="225" cy="130" r="3.4" fill="#24343c" />
+          <circle cx="275" cy="130" r="3.4" fill="#24343c" />
+          <path
+            d="M184 112c-4-54 24-84 66-84s70 30 66 84c-40-13-92-13-132 0z"
+            fill="url(#hl-knit)"
+          />
+          <path
+            d="M182 114c-1-12 0-20 3-26 42-13 88-13 130 0 3 6 4 14 3 26-42-14-94-14-136 0z"
+            fill="#2a3e62"
+          />
+          <path
+            d="M200 88v18M216 84v19M233 82v19M250 81v19M267 82v19M284 84v19M300 88v18"
+            stroke="#16233b"
+            strokeWidth="2.4"
+            opacity="0.7"
+          />
+          <path
+            d="M309 128c4 34-8 74-34 92M326 260c40 14 60 34 74 82"
+            fill="none"
+            stroke="#ffe6b8"
+            strokeWidth="2.6"
+            opacity="0.65"
+            strokeLinecap="round"
+          />
+        </symbol>
+        <symbol id="shot-priya" viewBox="0 0 640 360">
+          <rect width="640" height="360" fill="url(#ve-tower)" />
+          <g filter="url(#hl-soft)">
+            <path d="M0 26h300v210H0z" fill="url(#hl-glass)" />
+            <path d="M0 160c70-20 150-10 300-24v100H0z" fill="#5d8790" />
+            <circle cx="70" cy="86" r="44" fill="#fff0cc" opacity="0.8" />
+          </g>
+          <path d="M142 18h12v226h-12zM0 14h308v14H0zM0 236h316v14H0zM300 14h14v236h-14z" fill="#141018" />
+          <path d="M0 250h640v110H0z" fill="#120e15" />
+          <g filter="url(#hl-soft)" opacity="0.95">
+            <rect x="516" y="70" width="110" height="130" rx="5" fill="#33505a" />
+            <rect x="528" y="84" width="86" height="42" fill="#7fb7ad" />
+            <circle cx="540" cy="150" r="7" fill="#f08a4b" />
+            <circle cx="566" cy="150" r="7" fill="#f2c65a" />
+            <circle cx="592" cy="150" r="7" fill="#7dc48a" />
+            <rect x="528" y="172" width="86" height="12" fill="#22363e" />
+          </g>
+          <path
+            d="M300 106c-6-54 30-86 80-86 54 0 84 36 78 92 14 50 6 96-10 128H314c-22-34-28-84-14-134z"
+            fill="#1f141b"
+          />
+          <circle cx="396" cy="22" r="26" fill="#1f141b" />
+          <path
+            d="M218 360c4-58 30-86 82-98l46-18h66l46 18c52 14 78 42 84 98z"
+            fill="#2f6f73"
+          />
+          <path d="M218 360c4-58 30-86 82-98l24-10-26 108z" fill="#54a3a0" opacity="0.8" />
+          <path d="M344 206h68v44c-6 24-22 36-36 36s-28-14-32-36z" fill="#8a5232" />
+          <path d="M332 246c30 26 66 26 94 0l12 16c-10 32-34 46-60 46s-50-16-58-46z" fill="#e6b54a" />
+          <path d="M332 246c14 14 30 20 48 20-22 12-46 6-58-6z" fill="#fbd987" opacity="0.8" />
+          <path
+            d="M316 124c0-46 26-72 62-72s62 26 62 72c0 54-26 104-62 104s-62-50-62-104z"
+            fill="url(#ve-skin2)"
+          />
+          <path
+            d="M308 134c-4-58 26-92 70-92 46 0 74 32 70 92-10-24-22-42-34-54-30 16-68 20-88 18-8 10-14 22-18 36z"
+            fill="#2b1c24"
+          />
+          <path d="M340 120c8-6 18-6 25-1M392 119c8-5 18-5 25 1" fill="none" stroke="#2b1a18" strokeWidth="4.6" strokeLinecap="round" />
+          <path d="M341 133c7-6 15-6 21 0-7 4-15 4-21 0zM394 133c7-6 15-6 21 0-7 4-15 4-21 0z" fill="#f6e6d4" />
+          <circle cx="351" cy="133" r="3.6" fill="#2a1614" />
+          <circle cx="405" cy="133" r="3.6" fill="#2a1614" />
+          <path d="M378 130c-2 18-8 26-7 32 3 5 12 6 18 1" fill="none" stroke="#7a4427" strokeWidth="3" strokeLinecap="round" />
+          <path d="M354 184c14-7 34-7 48 0-12 13-36 13-48 0z" fill="#9c3f3a" />
+          <path d="M354 184c14 3 34 3 48 0" fill="none" stroke="#6b2726" strokeWidth="2" />
+          <circle cx="315" cy="166" r="5" fill="#f2c65a" />
+          <path d="M316 128c0 40 14 76 36 94" fill="none" stroke="#ffe4bd" strokeWidth="2.8" opacity="0.6" strokeLinecap="round" />
+        </symbol>
+        <symbol id="shot-fog" viewBox="0 0 640 360">
+          <rect width="640" height="230" fill="url(#hl-fogsky)" />
+          <circle cx="470" cy="92" r="26" fill="#fbf7e6" opacity="0.9" />
+          <circle cx="470" cy="92" r="150" fill="url(#hl-moon)" />
+          <path
+            d="M0 206c70-40 120-34 180-30 50 4 80-22 150-20 60 2 90 26 160 22 60-4 100-16 150-8v44H0z"
+            fill="#a3b6b6"
+            opacity="0.75"
+          />
+          <rect y="212" width="640" height="148" fill="url(#hl-fogsea)" />
+          <rect
+            y="190"
+            width="640"
+            height="36"
+            fill="#dfe5db"
+            opacity="0.6"
+            filter="url(#hl-haze)"
+          />
+          {MASTS.map(([x, top, k]) => (
+            <g key={x} opacity={0.42 + k * 0.42}>
+              <g fill="#24434c" stroke="#24434c">
+                <path
+                  d={`M${x - 46 * k} ${212 + 20 * k}h${92 * k}l${-12 * k} ${20 * k}h${-68 * k}z`}
+                  strokeWidth="0"
+                />
+                <path
+                  d={`M${x - 14 * k} ${212 + 20 * k}v${-10 * k}h${26 * k}l${6 * k} ${10 * k}z`}
+                  strokeWidth="0"
+                  fill="#e9e4d3"
+                />
+                <path d={`M${x} ${top}V${212 + 20 * k}`} strokeWidth={2.6 * k} />
+                <path
+                  d={`M${x} ${top}L${x - 42 * k} ${212 + 20 * k}M${x} ${top}L${x + 42 * k} ${212 + 20 * k}`}
+                  strokeWidth={0.8 * k}
+                  fill="none"
+                />
+                <path
+                  d={`M${x} ${212 + 4 * k}h${34 * k}`}
+                  strokeWidth={4 * k}
+                  strokeLinecap="round"
+                />
+              </g>
+              <path
+                d={`M${x} ${214 + 42 * k}c${5 * k} 14 ${-5 * k} 26 0 ${40 * k} ${4 * k} 14 ${-4 * k} 22 1 ${34 * k}`}
+                stroke="#24434c"
+                strokeWidth={2.4 * k}
+                fill="none"
+                opacity="0.5"
+              />
+              <path
+                d={`M${x - 36 * k} ${214 + 42 * k}h${72 * k}l${-16 * k} ${16 * k}h${-42 * k}z`}
+                fill="#24434c"
+                opacity="0.32"
+              />
+            </g>
+          ))}
+          <g fill="#c4412f">
+            <path d="M118 316l14-36 14 36z" />
+            <ellipse cx="132" cy="318" rx="22" ry="7" />
+          </g>
+          <path d="M116 326h32l-8 18h-16z" fill="#c4412f" opacity="0.3" />
+          <path
+            d="M0 262h90M180 286h140M380 270h120M430 318h170M240 336h110"
+            stroke="#eef0e4"
+            strokeWidth="1.6"
+            opacity="0.4"
+          />
+        </symbol>
+      </defs>
+    </svg>
+  );
 }
 
-interface TitleLayer {
+
+type ShotId = 'wheelhouse' | 'priya' | 'lighthouse' | 'fog';
+
+const SHOTS: Array<{id: ShotId; name: string}> = [
+  {id: 'wheelhouse', name: 'Anders'},
+  {id: 'priya', name: 'Priya'},
+  {id: 'lighthouse', name: 'Last light'},
+  {id: 'fog', name: 'Fog, bright'},
+];
+
+// ============= LAYERS =============
+
+type FontId = 'sans' | 'serif' | 'mono' | 'poster';
+type Align = 'left' | 'center' | 'right';
+
+interface Layer {
   id: string;
+  kind: 'text' | 'shape';
   name: string;
-  kind: 'Title' | 'Subtitle' | 'Credit' | 'Tag';
   text: string;
-  style: LayerStyle;
+  /** Anchor point in 1920 × 1080 units. Text hangs from it by its alignment. */
+  x: number;
+  y: number;
+  align: Align;
+  font: FontId;
+  weight: number;
+  size: number;
+  tracking: number;
+  leading: number;
+  color: string;
+  /** Shapes only. */
+  w: number;
+  h: number;
+  radius: number;
+  /** A filled plate behind the text, or none. */
+  plate: string | null;
+  outline: boolean;
+  shadow: boolean;
+  isHidden: boolean;
+  isLocked: boolean;
 }
 
-// Main-title defaults; every other layer overrides only what differs.
-const BASE_STYLE: LayerStyle = {
-  fontId: 'archivo',
-  sizePx: 118,
-  weight: 700,
-  tracking: 28,
-  leading: 104,
-  fillId: 'paper',
-  strokeOn: false,
-  strokeId: 'ink',
-  strokeWidth: 2,
-  shadowOn: true,
-  shadowId: 'ink',
-  shadowBlur: 28,
-  shadowY: 8,
-  anchorH: 'center',
-  anchorV: 'middle',
-  preset: 'fade',
-  inSec: 1.2,
-  outSec: 0.8,
+const FONTS: Record<FontId, {name: string; stack: string}> = {
+  sans: {name: 'Figtree', stack: 'Figtree, system-ui, sans-serif'},
+  serif: {name: 'Georgia', stack: 'Georgia, "Times New Roman", serif'},
+  mono: {name: 'SF Mono', stack: '"SF Mono", Menlo, Consolas, monospace'},
+  poster: {name: 'Avenir Condensed', stack: '"Avenir Next Condensed", "Arial Narrow", Impact, sans-serif'},
 };
-const ls = (overrides: Partial<LayerStyle>): LayerStyle => ({
-  ...BASE_STYLE,
-  ...overrides,
+
+const COLORS: Array<{name: string; value: string}> = [
+  {name: 'White', value: '#ffffff'},
+  {name: 'Paper', value: '#f6eedc'},
+  {name: 'Amber', value: '#f3b54a'},
+  {name: 'Coral', value: '#e8583d'},
+  {name: 'Sea glass', value: '#7fd0c4'},
+  {name: 'Deep sea', value: '#12525c'},
+  {name: 'Ink', value: '#0f171d'},
+];
+
+const BLANK: Layer = {
+  id: '',
+  kind: 'text',
+  name: '',
+  text: '',
+  x: 96,
+  y: 860,
+  align: 'left',
+  font: 'sans',
+  weight: 700,
+  size: 64,
+  tracking: 0,
+  leading: 1.15,
+  color: '#ffffff',
+  w: 100,
+  h: 10,
+  radius: 0,
+  plate: null,
+  outline: false,
+  shadow: false,
+  isHidden: false,
+  isLocked: false,
+};
+
+const NAME = 'Anders Holm';
+const ROLE = 'Keeper, third generation';
+
+const nameLayer = (rest: Partial<Layer>): Layer => ({
+  ...BLANK,
+  id: 'name',
+  name: 'Name',
+  text: NAME,
+  ...rest,
+});
+const roleLayer = (rest: Partial<Layer>): Layer => ({
+  ...BLANK,
+  id: 'role',
+  name: 'Role',
+  text: ROLE,
+  weight: 500,
+  size: 36,
+  ...rest,
+});
+const shapeLayer = (id: string, name: string, rest: Partial<Layer>): Layer => ({
+  ...BLANK,
+  id,
+  name,
+  kind: 'shape',
+  ...rest,
 });
 
-const LAYERS: TitleLayer[] = [
-  {
-    id: 'main-title',
-    name: 'Main title',
-    kind: 'Title',
-    text: 'HARBOR LIGHT',
-    style: ls({}),
-  },
-  {
-    id: 'subtitle',
-    name: 'Subtitle',
-    kind: 'Subtitle',
-    text: 'Three seasons on a working waterfront',
-    style: ls({
-      fontId: 'source-serif', sizePx: 42, weight: 400, tracking: 8,
-      leading: 130, fillId: 'harbor-gold', strokeWidth: 1, shadowBlur: 16,
-      shadowY: 4, inSec: 1.6,
-    }),
-  },
-  {
-    id: 'director-credit',
-    name: 'Director credit',
-    kind: 'Credit',
-    text: 'A film by Mara Ellison',
-    style: ls({
-      fontId: 'inter', sizePx: 30, weight: 500, tracking: 16, leading: 120,
-      fillId: 'fog-grey', strokeWidth: 1, shadowBlur: 12, shadowY: 3,
-      anchorH: 'start', anchorV: 'bottom', preset: 'slide', inSec: 0.6,
-      outSec: 0.4,
-    }),
-  },
-  {
-    id: 'date-tag',
-    name: 'Date tag',
-    kind: 'Tag',
-    text: 'SPRING 2027',
-    style: ls({
-      fontId: 'plex-mono', sizePx: 26, weight: 600, tracking: 44,
-      leading: 110, fillId: 'tide-teal', strokeWidth: 1, shadowOn: false,
-      shadowBlur: 10, shadowY: 2, anchorH: 'end', anchorV: 'bottom',
-      preset: 'typewriter', inSec: 0.9, outSec: 0.3,
-    }),
-  },
-];
-
-const INITIAL_SELECTED_LAYER = 'main-title';
-
-const DEFAULT_STYLES: Record<string, LayerStyle> = Object.fromEntries(
-  LAYERS.map(layer => [layer.id, layer.style]),
-);
-const DEFAULT_TEXTS: Record<string, string> = Object.fromEntries(
-  LAYERS.map(layer => [layer.id, layer.text]),
-);
-
-const LAYER_KIND_ICON: Record<TitleLayer['kind'], typeof TypeIcon> = {
-  Title: TypeIcon,
-  Subtitle: TextIcon,
-  Credit: UserIcon,
-  Tag: TagIcon,
-};
-
-const ANIM_PRESETS: {id: AnimPreset; label: string; blurb: string}[] = [
-  {id: 'none', label: 'None', blurb: 'Cuts in and out with the clip.'},
-  {id: 'fade', label: 'Fade', blurb: 'Opacity ramps over the In/Out times.'},
-  {id: 'slide', label: 'Slide', blurb: 'Rises 40px while fading in.'},
-  {id: 'typewriter', label: 'Typewriter', blurb: 'Characters reveal over the In time.'},
-];
-
-/** Lower-thirds gallery: each variant drives a distinct CSS mock. */
-interface LowerThirdTemplate {
+interface TitleStyle {
   id: string;
   name: string;
-  caption: string;
-  accent: string; // literal — composited onto the dark thumbnail
-  variant: 'bar' | 'line' | 'box' | 'chip' | 'split' | 'minimal';
+  /** Which part of the frame the shelf thumbnail looks at. */
+  look: 'low' | 'middle';
+  layers: Layer[];
 }
 
-const LOWER_THIRDS: LowerThirdTemplate[] = [
-  {id: 'lt-interview', name: 'Interview Classic', caption: 'Name over role, gold rule',
-    accent: '#E8B34B', variant: 'bar'},
-  {id: 'lt-line', name: 'Line Accent', caption: 'Single underline, no plate',
-    accent: '#4FB8C5', variant: 'line'},
-  {id: 'lt-box', name: 'Boxed Caption', caption: 'Solid plate, high legibility',
-    accent: '#F5F1E8', variant: 'box'},
-  {id: 'lt-chip', name: 'Locator Tag', caption: 'Compact place/date chip',
-    accent: '#E4572E', variant: 'chip'},
-  {id: 'lt-split', name: 'Split Rule', caption: 'Name left, role right',
-    accent: '#9AA5B1', variant: 'split'},
-  {id: 'lt-minimal', name: 'Ticker Minimal', caption: 'Hairline text, no accent',
-    accent: '#F5F1E8', variant: 'minimal'},
+const STYLES: TitleStyle[] = [
+  {
+    id: 'harbor',
+    name: 'Harbor',
+    look: 'low',
+    layers: [
+      shapeLayer('bar', 'Bar', {x: 96, y: 822, w: 12, h: 164, color: '#f3b54a'}),
+      nameLayer({x: 136, y: 806, size: 88, tracking: -1, shadow: true}),
+      roleLayer({x: 138, y: 934, size: 42, color: '#f6eedc', shadow: true}),
+    ],
+  },
+  {
+    id: 'plate',
+    name: 'Stacked plates',
+    look: 'low',
+    layers: [
+      nameLayer({x: 96, y: 810, size: 76, color: '#0f171d', plate: '#f6eedc'}),
+      roleLayer({x: 96, y: 922, size: 38, weight: 600, color: '#ffffff', plate: '#e8583d'}),
+    ],
+  },
+  {
+    id: 'letter',
+    name: 'Letterpress',
+    look: 'low',
+    layers: [
+      nameLayer({x: 1824, y: 802, align: 'right', font: 'serif', weight: 400, size: 92, color: '#f6eedc', shadow: true}),
+      shapeLayer('bar', 'Rule', {x: 1624, y: 926, w: 200, h: 3, color: '#f3b54a'}),
+      roleLayer({x: 1824, y: 946, align: 'right', font: 'serif', weight: 400, size: 44, color: '#f6eedc', shadow: true}),
+    ],
+  },
+  {
+    id: 'strip',
+    name: 'Ship’s strip',
+    look: 'low',
+    layers: [
+      shapeLayer('bar', 'Strip', {x: 0, y: 872, w: 1920, h: 124, color: '#12525c'}),
+      shapeLayer('edge', 'Edge', {x: 0, y: 864, w: 1920, h: 8, color: '#f3b54a'}),
+      nameLayer({x: 120, y: 892, size: 72}),
+      roleLayer({x: 1800, y: 910, align: 'right', size: 40, color: '#7fd0c4'}),
+    ],
+  },
+  {
+    id: 'log',
+    name: 'Logbook',
+    look: 'low',
+    layers: [
+      nameLayer({x: 96, y: 860, font: 'mono', weight: 600, size: 58, color: '#7fd0c4', plate: '#0f171d'}),
+      roleLayer({x: 96, y: 950, font: 'mono', weight: 400, size: 32, color: '#ffffff', plate: '#0f171d'}),
+    ],
+  },
+  {
+    id: 'poster',
+    name: 'Poster',
+    look: 'low',
+    layers: [
+      nameLayer({x: 960, y: 706, align: 'center', font: 'poster', weight: 800, size: 220, tracking: 2, leading: 1, color: '#ffffff', shadow: true}),
+      roleLayer({x: 960, y: 938, align: 'center', size: 46, color: '#0f171d', weight: 600, plate: '#f3b54a'}),
+    ],
+  },
+  {
+    id: 'outline',
+    name: 'Open outline',
+    look: 'low',
+    layers: [
+      nameLayer({x: 96, y: 762, font: 'poster', weight: 800, size: 176, leading: 1, color: '#f6eedc', outline: true}),
+      roleLayer({x: 102, y: 950, size: 38, weight: 600, color: '#f6eedc', shadow: true}),
+    ],
+  },
 ];
 
-const INITIAL_APPLIED_TEMPLATE = 'lt-interview';
+/** Puts a style on while keeping the words, and any layers added by hand. */
+function dress(style: TitleStyle, now: Layer[]): Layer[] {
+  const extra = now.filter(l => l.id.startsWith('added'));
+  return [
+    ...style.layers.map(l => ({...l, text: now.find(o => o.id === l.id)?.text ?? l.text})),
+    ...extra.filter(l => !style.layers.some(o => o.id === l.id)),
+  ];
+}
+
+// ============= MOTION =============
+
+type MotionId = 'rise' | 'fade' | 'wipe' | 'slide' | 'spread' | 'type';
+
+const MOTIONS: Array<{id: MotionId; name: string}> = [
+  {id: 'rise', name: 'Rise'},
+  {id: 'fade', name: 'Fade'},
+  {id: 'wipe', name: 'Wipe'},
+  {id: 'slide', name: 'Slide'},
+  {id: 'spread', name: 'Letters spread'},
+  {id: 'type', name: 'Typed'},
+];
+
+interface Timing {
+  motion: MotionId;
+  length: number;
+  arrive: number;
+  leave: number;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const settle = (p: number) => 1 - (1 - p) ** 3;
+
+/** How far a layer has arrived at time t, 0 to 1. Later layers follow a beat behind. */
+function presence(timing: Timing, t: number, order: number): number {
+  const wait = order * Math.min(0.14, timing.arrive / 5);
+  const span = Math.max(0.05, timing.arrive - wait);
+  const inward = clamp((t - wait) / span, 0, 1);
+  const outward = clamp((timing.length - t) / Math.max(0.05, timing.leave), 0, 1);
+  return Math.min(settle(inward), settle(outward));
+}
+
+const cq = (units: number) => `${units / 19.2}cqw`;
+
+function moving(motion: MotionId, p: number): CSSProperties {
+  if (p >= 1) return {};
+  if (motion === 'fade') return {opacity: p};
+  if (motion === 'rise') return {opacity: p, translate: `0 ${cq((1 - p) * 56)}`};
+  if (motion === 'slide') return {opacity: p, translate: `${cq((p - 1) * 150)} 0`};
+  if (motion === 'spread') return {opacity: p};
+  return {clipPath: `inset(-20% ${(1 - p) * 101}% -20% -2%)`};
+}
+
+function layerStyle(l: Layer, timing: Timing, p: number): CSSProperties {
+  const shift = {left: '0', center: '-50%', right: '-100%'}[l.align];
+  if (l.kind === 'shape') {
+    return {
+      left: cq(l.x),
+      top: cq(l.y),
+      width: cq(l.w),
+      height: cq(l.h),
+      borderRadius: cq(l.radius),
+      backgroundColor: l.color,
+      ...moving(timing.motion === 'rise' || timing.motion === 'spread' ? 'wipe' : timing.motion, p),
+    };
+  }
+  const extra = timing.motion === 'spread' ? (1 - p) * 0.35 : 0;
+  return {
+    left: cq(l.x),
+    top: cq(l.y),
+    transform: `translateX(${shift})`,
+    fontFamily: FONTS[l.font].stack,
+    fontWeight: l.weight,
+    fontSize: cq(l.size),
+    lineHeight: l.leading,
+    letterSpacing: `calc(${cq(l.tracking)} + ${extra}em)`,
+    textAlign: l.align,
+    color: l.outline ? 'transparent' : l.color,
+    WebkitTextStroke: l.outline ? `${cq(4.4)} ${l.color}` : undefined,
+    textShadow: l.shadow
+      ? `0 ${cq(2)} ${cq(5)} rgba(0,0,0,.5), 0 0 ${cq(26)} rgba(0,0,0,.38)`
+      : undefined,
+    backgroundColor: l.plate ?? undefined,
+    padding: l.plate == null ? undefined : `${cq(l.size * 0.16)} ${cq(l.size * 0.38)}`,
+    ...moving(timing.motion, p),
+  };
+}
+
+function lettering(l: Layer, timing: Timing, p: number): string {
+  if (timing.motion !== 'type' || p >= 1) return l.text;
+  return l.text.slice(0, Math.ceil(l.text.length * p));
+}
+
+// ============= SAFE AREA =============
+
+// Title safe is the middle 90 percent of the frame, action safe the middle 93.
+const SAFE = {left: 96, right: 1824, top: 54, bottom: 1026};
+
+interface Box {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+}
+
+function isOutside(b: Box): boolean {
+  return b.l < SAFE.left - 2 || b.r > SAFE.right + 2 || b.t < SAFE.top - 2 || b.b > SAFE.bottom + 2;
+}
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  root: {height: '100dvh', width: '100%'},
-  mono: {fontFamily: MONO},
-  // Header controls wrap onto a second row instead of clipping at phone
-  // widths — the title cluster holds row one, buttons flow to row two.
-  headerRow: {flexWrap: 'wrap', rowGap: 'var(--spacing-2)'},
-  // ---- Layers panel ----
-  panelScroll: {height: '100%', overflowY: 'auto', padding: 'var(--spacing-3)'},
-  // Row is a div (the eye/lock ToggleButtons live inside it); the select
-  // hit-area is its own nested-button-free <button>.
-  layerRow: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-1)',
-    width: '100%', padding: 'var(--spacing-1) var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid transparent',
+const BRAND = {
+  '--td-brand': 'light-dark(#96600a, #f7c46a)',
+  '--td-brand-soft': 'light-dark(#fbf0da, #392b12)',
+  '--td-ring': 'light-dark(#c98412, #f0b144)',
+  '--td-bad': 'light-dark(#c23529, #ff8074)',
+} as CSSProperties;
+
+const MID = '@media (max-width: 1119px)';
+const NARROW = '@media (max-width: 759px)';
+const FOCUS = '2px solid var(--color-accent)';
+
+const s = stylex.create({
+  // ---- shared editor chrome ----
+  head: {display: 'flex', alignItems: 'center', gap: 10, height: 52, paddingInline: 14},
+  mark: {width: 26, height: 26, flexShrink: 0},
+  quiet: {
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
   },
-  layerSelect: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)',
-    flex: 1, minWidth: 0, background: 'none', border: 'none',
-    padding: 'var(--spacing-1) 0', cursor: 'pointer', textAlign: 'left',
-    font: 'inherit', color: 'inherit',
+  gap: {flex: 1, minWidth: 0},
+  cut: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  art: {display: 'block', width: '100%', height: '100%'},
+  wide: {display: {default: 'inline-flex', [NARROW]: 'none'}},
+
+  // ---- frame ----
+  frame: {
+    display: 'grid',
+    height: '100%',
+    minHeight: 0,
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 316px', [MID]: 'minmax(0, 1fr) 284px', [NARROW]: 'minmax(0, 1fr)'},
   },
-  layerRowSelected: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderColor: 'var(--color-border)',
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
+  work: {
+    display: 'grid',
+    minWidth: 0,
+    minHeight: 0,
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    gridTemplateRows: 'minmax(0, 1fr) 196px',
   },
-  layerRowHidden: {opacity: 0.55},
-  layerRowText: {minWidth: 0, flex: 1},
-  // ---- Canvas ----
-  canvasBackdrop: {
-    height: '100%', overflowY: 'auto', padding: 'var(--spacing-4)',
-    backgroundColor: 'var(--color-background-muted)',
-    display: 'flex', flexDirection: 'column',
+  upper: {
+    display: 'grid',
+    minHeight: 0,
+    gridTemplateColumns: {default: '228px minmax(0, 1fr)', [MID]: 'minmax(0, 1fr)'},
   },
-  canvasColumn: {
-    width: '100%', maxWidth: 860, marginInline: 'auto', marginBlock: 'auto',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)',
+
+  // ---- layers ----
+  layers: {
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingInline: 8,
+    paddingBlock: '8px 14px',
+    borderInlineEndWidth: 1,
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
   },
-  canvasToolbarRow: {flexWrap: 'wrap', rowGap: 'var(--spacing-2)'},
-  // 16:9 stage — scheme-locked dark (see the header Color policy); a CSS
-  // gradient stands in for the frozen program frame. containerType makes
-  // the cqw font math resolve against the rendered stage width.
+  panelHead: {
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: 36,
+    paddingInlineStart: 8,
+  },
+  h2: {
+    margin: 0,
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    color: 'var(--color-text-primary)',
+  },
+  layer: {display: 'flex', alignItems: 'center', height: 40, borderRadius: 9},
+  layerOn: {backgroundColor: 'var(--td-brand-soft)'},
+  layerHit: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+    height: '100%',
+    paddingInline: '8px 4px',
+    borderWidth: 0,
+    borderRadius: 9,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  layerOff: {color: 'var(--color-text-disabled)'},
+  layerGlyph: {
+    display: 'grid',
+    placeItems: 'center',
+    flexShrink: 0,
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+    fontSize: 14,
+    fontWeight: 600,
+    color: 'var(--color-text-secondary)',
+  },
+  shapeGlyph: {width: 12, height: 12, borderRadius: 3, boxShadow: '0 0 0 1px var(--color-border)'},
+  tests: {marginBlockStart: 'auto', paddingBlockStart: 18},
+  testGrid: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, paddingInline: 8},
+  test: {
+    display: 'block',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 7,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 3,
+  },
+  testArt: {
+    display: 'block',
+    aspectRatio: '16 / 9',
+    marginBlockEnd: 4,
+    borderRadius: 7,
+    overflow: 'hidden',
+    boxShadow: '0 0 0 1px var(--color-border)',
+  },
+  ringOn: {boxShadow: '0 0 0 2px var(--color-background-surface), 0 0 0 4px var(--td-ring)'},
+
+  // ---- stage ----
+  center: {
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+    minHeight: 0,
+  },
+  stageBar: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+    minHeight: 44,
+    paddingInline: 14,
+  },
+  warn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    minWidth: 0,
+    fontSize: 13,
+    color: 'var(--td-bad)',
+  },
+  well: {
+    containerType: {default: 'size', [NARROW]: 'inline-size'},
+    display: 'grid',
+    placeItems: 'center',
+    flex: {default: 1, [NARROW]: 'none'},
+    minHeight: 0,
+    marginInline: {default: 14, [NARROW]: 0},
+    borderRadius: {default: 10, [NARROW]: 0},
+    backgroundColor: '#08090b',
+    overflow: 'hidden',
+  },
   stage: {
     position: 'relative',
+    width: {default: 'min(100cqw, 177.778cqh)', [NARROW]: '100cqw'},
     aspectRatio: '16 / 9',
-    borderRadius: 'var(--radius-container)',
     overflow: 'hidden',
-    colorScheme: 'dark',
-    containerType: 'inline-size',
-    boxShadow: 'var(--shadow-high)',
   },
-  // Harbor-at-dusk frame: horizon band, water sheen, vignette corners.
-  stageFrame: {
-    background:
-      'linear-gradient(180deg, #2B3A52 0%, #3D4E66 34%, #1C2A3E 46%, #101B2C 62%, #0A1220 100%)',
+  sheet: {position: 'absolute', inset: 0, containerType: 'inline-size', overflow: 'hidden'},
+  piece: {position: 'absolute', whiteSpace: 'pre', width: 'max-content', boxSizing: 'border-box'},
+  live: {
+    cursor: 'move',
+    touchAction: 'none',
+    userSelect: 'none',
+    outlineWidth: 1,
+    outlineStyle: 'solid',
+    outlineColor: {default: 'transparent', ':hover': 'rgba(255,255,255,.7)'},
+    outlineOffset: 3,
   },
-  stageChecker: {
-    backgroundColor: '#1A2130', backgroundSize: '24px 24px',
-    backgroundImage: 'repeating-conic-gradient(#242E42 0% 25%, #1A2130 0% 50%)',
+  liveOn: {outlineWidth: 2, outlineColor: '#f0b144'},
+  inert: {pointerEvents: 'none'},
+  guides: {position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none'},
+
+  // ---- timing ----
+  timing: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'auto minmax(0, 1fr) auto', [NARROW]: 'auto minmax(0, 1fr)'},
+    alignItems: 'center',
+    gap: 12,
+    flexShrink: 0,
+    paddingInline: 14,
+    paddingBlock: '12px',
   },
-  stageBlack: {backgroundColor: '#05080E'},
-  stageScrimTop: {
-    position: 'absolute', top: 8, left: 12, right: 12,
-    display: 'flex', justifyContent: 'space-between', gap: 12,
-    fontFamily: MONO, fontSize: 11, letterSpacing: '0.06em',
-    color: 'rgba(226, 232, 240, 0.75)', pointerEvents: 'none', zIndex: 4,
+  playGroup: {display: 'flex', alignItems: 'center', gap: 10},
+  clock: {
+    minWidth: 42,
+    fontSize: 14,
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  // Burn-in plates behind the scrim readouts: the action-safe guide's top
-  // edge crosses this band at every stage size, so each span carries its
-  // own dark plate to stay legible where the dashed stroke passes under.
-  scrimPlate: {
-    backgroundColor: 'rgba(5, 8, 14, 0.68)', padding: '1px 6px',
-    borderRadius: 3, whiteSpace: 'nowrap',
+  motionPick: {width: {default: 158, [NARROW]: 'auto'}},
+  strip: {position: 'relative', height: 38, touchAction: 'none', cursor: 'pointer'},
+  stripSvg: {display: 'block', width: '100%', height: '100%', overflow: 'visible'},
+  stripGrip: {
+    position: 'absolute',
+    insetBlock: 2,
+    width: 24,
+    marginInlineStart: -12,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: 'ew-resize',
+    touchAction: 'none',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    borderRadius: 6,
+    '::after': {
+      content: '""',
+      position: 'absolute',
+      insetBlock: 5,
+      insetInlineStart: 10,
+      width: 4,
+      borderRadius: 2,
+      backgroundColor: 'var(--color-background-surface)',
+      boxShadow: '0 0 0 2px var(--td-ring)',
+    },
   },
-  // Safe-area guides: dashed literal strokes on the locked-dark stage.
-  // Action safe insets 5%, title safe 10% — title safe is labeled at its
-  // top-left corner, action safe at its bottom-right, so neither label
-  // collides with the burn-in scrim band along the top edge.
-  actionSafe: {
-    position: 'absolute', inset: '5%', borderRadius: 2,
-    border: '1px dashed rgba(148, 163, 184, 0.35)',
-    pointerEvents: 'none', zIndex: 3,
+  stripText: {
+    position: 'absolute',
+    insetBlock: 0,
+    display: 'grid',
+    placeItems: 'center',
+    fontSize: 12,
+    fontWeight: 500,
+    color: 'var(--td-brand)',
+    pointerEvents: 'none',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
   },
-  titleSafe: {
-    position: 'absolute', inset: '10%', borderRadius: 2,
-    border: '1px dashed rgba(94, 178, 197, 0.45)',
-    pointerEvents: 'none', zIndex: 3,
+  head2: {
+    position: 'absolute',
+    insetBlock: -3,
+    width: 2,
+    marginInlineStart: -1,
+    borderRadius: 1,
+    backgroundColor: '#e8483c',
+    pointerEvents: 'none',
   },
-  safeLabel: {
-    position: 'absolute', top: 3, left: 8, fontFamily: MONO, fontSize: 9,
-    lineHeight: 1, letterSpacing: '0.14em',
-    color: 'rgba(148, 163, 184, 0.7)', whiteSpace: 'nowrap',
-  },
-  // Sits in the band between the title-safe and action-safe bottom edges,
-  // fully below the title-safe rect so no dashed stroke crosses the text.
-  safeLabelBottomRight: {top: 'auto', left: 'auto', bottom: 2, right: 8},
-  safeLabelTitle: {color: 'rgba(94, 178, 197, 0.8)'},
-  // Layer plotting: a 3x3 grid filling the title-safe area; each cell
-  // stacks its layers in a column so two layers sharing an anchor never
-  // overlap — they flow like a caption stack.
-  anchorGridStage: {
-    position: 'absolute', inset: '10%', display: 'grid', zIndex: 2,
-    gridTemplateColumns: '1fr 1fr 1fr', gridTemplateRows: '1fr 1fr 1fr',
-  },
-  anchorCell: {
-    display: 'flex', flexDirection: 'column', gap: cq(18),
-    minWidth: 0, minHeight: 0,
-  },
-  // Each rendered layer is a real button so the canvas is click-to-select;
-  // all chrome is stripped and typography comes from the layer style.
-  layerTextButton: {
-    display: 'block', background: 'none', border: 'none', padding: 2,
-    margin: 0, cursor: 'pointer', whiteSpace: 'pre-wrap', maxWidth: '100%',
-  },
-  layerTextSelected: {
-    outline: '1px dashed rgba(94, 178, 197, 0.9)',
-    outlineOffset: 4, borderRadius: 2,
-  },
-  // ---- Inspector ----
-  inspectorScroll: {height: '100%', overflowY: 'auto', padding: 'var(--spacing-3)'},
-  sectionLabelRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)'},
-  swatchRow: {display: 'flex', gap: 'var(--spacing-1)', flexWrap: 'wrap'},
-  // The inset hairline keeps near-background swatches ('Ink' in dark,
-  // 'Paper' in light) legible as tiles; the selected ring replaces it.
-  swatch: {
-    width: 28, height: 28, borderRadius: 'var(--radius-control, 6px)',
-    border: 'var(--border-width) solid var(--color-border)',
-    boxShadow:
-      'inset 0 0 0 1px light-dark(rgba(16, 21, 29, 0.08), rgba(245, 241, 232, 0.28))',
-    cursor: 'pointer', padding: 0,
-  },
-  swatchSelected: {
-    boxShadow:
-      'inset 0 0 0 2px var(--color-background-card), 0 0 0 2px var(--color-accent)',
-  },
-  swatchDisabled: {opacity: 0.4, cursor: 'not-allowed'},
-  anchorGridControl: {
-    display: 'grid', gap: 4,
-    gridTemplateColumns: 'repeat(3, 28px)', gridTemplateRows: 'repeat(3, 28px)',
-  },
-  anchorButton: {
-    width: 28, height: 28, borderRadius: 'var(--radius-control, 6px)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)', cursor: 'pointer',
-    display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0,
-  },
-  anchorButtonActive: {
-    borderColor: 'var(--color-accent)',
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-  },
-  anchorDot: {width: 6, height: 6, borderRadius: 999, backgroundColor: 'var(--color-border)'},
-  anchorDotActive: {backgroundColor: 'var(--color-accent, light-dark(#0171E3, #4C9EFF))'},
-  presetChipRow: {display: 'flex', gap: 'var(--spacing-1)', flexWrap: 'wrap'},
-  // Timing bar: In / Hold / Out segments share one 6s scale; labels sit
-  // under their segments so the readout never needs a legend lookup.
-  timingBar: {
-    display: 'flex', height: 8, borderRadius: 999, overflow: 'hidden',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  timingIn: {backgroundColor: 'var(--color-accent, light-dark(#0171E3, #4C9EFF))'},
-  timingHold: {backgroundColor: 'var(--color-background-muted)'},
-  timingOut: {
-    backgroundColor: 'var(--color-accent, light-dark(#0171E3, #4C9EFF))',
-    opacity: 0.55,
-  },
-  timingLabels: {
-    display: 'flex', fontFamily: MONO, fontSize: 10,
-    fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)',
-  },
-  // ---- Lower-thirds gallery dock ----
-  dock: {height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0},
-  galleryRail: {
-    flex: 1, minHeight: 0, display: 'flex', gap: 'var(--spacing-2)',
-    overflowX: 'auto', overflowY: 'hidden', alignItems: 'stretch',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  galleryCard: {
-    width: GALLERY_CARD_W, flexShrink: 0, display: 'flex',
-    flexDirection: 'column', gap: 4, padding: 6,
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
+
+  // ---- shelf ----
+  shelf: {
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: 0,
+    minWidth: 0,
+    borderBlockStartWidth: {default: 1, [NARROW]: 0},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
     backgroundColor: 'var(--color-background-surface)',
-    cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit',
   },
-  galleryCardApplied: {boxShadow: 'inset 0 0 0 1px var(--color-accent)'},
-  // Thumbnail: scheme-locked dark mini program frame (same policy as the
-  // stage); the lower-third mock inside uses the template's literal accent.
-  galleryThumb: {
-    position: 'relative', aspectRatio: '16 / 9', borderRadius: 4,
-    overflow: 'hidden', colorScheme: 'dark',
-    background: 'linear-gradient(150deg, #2B3A52 0%, #16233A 60%, #0A1220 100%)',
+  /** Lines ghost button text up with the edge of the shelf. */
+  flush: {display: 'inline-flex', marginInlineEnd: -12},
+  shelfBar: {display: 'flex', alignItems: 'center', gap: 8, height: 44, flexShrink: 0, paddingInline: 16},
+  rail: {
+    display: {default: 'flex', [NARROW]: 'grid'},
+    gridTemplateColumns: {default: null, [NARROW]: 'minmax(0, 1fr) minmax(0, 1fr)'},
+    gap: 12,
+    paddingInline: 16,
+    paddingBlock: '4px 14px',
+    overflowX: {default: 'auto', [NARROW]: 'visible'},
+    scrollbarWidth: 'none',
   },
-  galleryNameRow: {display: 'flex', alignItems: 'center', gap: 6, minWidth: 0},
-  // Mock lower-third primitives (positioned inside the thumbnail).
-  ltZone: {position: 'absolute', left: '8%', right: '8%', bottom: '10%'},
-  ltBarAccent: {width: 3, alignSelf: 'stretch', borderRadius: 1},
-  ltNameLine: {height: 5, borderRadius: 2, backgroundColor: 'rgba(241, 245, 249, 0.92)'},
-  ltRoleLine: {height: 3, borderRadius: 2, backgroundColor: 'rgba(148, 163, 184, 0.75)'},
-};
+  card: {
+    flex: {default: '0 0 204px', [NARROW]: '1 1 auto'},
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 9,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 4,
+  },
+  cardArt: {
+    position: 'relative',
+    display: 'block',
+    aspectRatio: '204 / 100',
+    marginBlockEnd: 7,
+    borderRadius: 9,
+    overflow: 'hidden',
+    backgroundColor: '#08090b',
+    boxShadow: {
+      default: '0 0 0 1px var(--color-border)',
+      ':hover': '0 0 0 2px var(--color-border-emphasized)',
+    },
+  },
+  cardFrame: {position: 'absolute', aspectRatio: '16 / 9'},
+  cardOn: {fontWeight: 600},
 
-// ============= STYLE MATH =============
+  // ---- inspector ----
+  side: {
+    minHeight: 0,
+    overflowY: {default: 'auto', [NARROW]: 'visible'},
+    paddingInline: 16,
+    paddingBlock: '10px 20px',
+    borderInlineStartWidth: {default: 1, [NARROW]: 0},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  sideHead: {display: 'flex', alignItems: 'center', gap: 6, minHeight: 40},
+  sideTitle: {
+    margin: 0,
+    fontSize: 16,
+    lineHeight: '22px',
+    fontWeight: 600,
+    color: 'var(--color-text-primary)',
+  },
+  field: {
+    display: 'grid',
+    gridTemplateColumns: '78px minmax(0, 1fr)',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: {default: 40, [NARROW]: 46},
+    fontSize: 14,
+    color: 'var(--color-text-primary)',
+  },
+  dial: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 44px', alignItems: 'center', gap: 10},
+  end: {textAlign: 'end'},
+  endRow: {display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8},
+  rule: {height: 1, marginBlock: 10, backgroundColor: 'var(--color-border)'},
+  swatches: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(8, minmax(0, 1fr))',
+    gap: {default: 6, [NARROW]: 9},
+    paddingBlock: 6,
+  },
+  swatch: {
+    aspectRatio: '1',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: '30%',
+    boxShadow: 'inset 0 0 0 1px rgba(128,138,148,.55)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 3,
+  },
+  swatchOn: {
+    boxShadow:
+      'inset 0 0 0 1px rgba(128,138,148,.55), 0 0 0 2px var(--color-background-surface), 0 0 0 4px var(--td-ring)',
+  },
+  noPlate: {
+    backgroundImage:
+      'linear-gradient(to top right, transparent calc(50% - 1px), var(--td-bad) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px))',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  place: {display: 'flex', gap: 16, alignItems: 'center', paddingBlock: '10px 4px'},
+  placeGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, 1fr)',
+    gridTemplateRows: 'repeat(3, 1fr)',
+    width: {default: 132, [NARROW]: 176},
+    aspectRatio: '16 / 10',
+    padding: 4,
+    borderRadius: 9,
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    flexShrink: 0,
+  },
+  placeSpot: {
+    display: 'grid',
+    placeItems: 'center',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--td-brand-soft)'},
+    color: {default: 'var(--color-text-secondary)', ':hover': 'var(--td-brand)'},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  note: {
+    margin: 0,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
 
-/** Compose the live CSS for one rendered layer from its editable style.
- * Every length is a cqw fraction of the 1920px design width so the text
- * scales with the stage. */
-function layerTextCss(style: LayerStyle): CSSProperties {
-  const fill = swatchValue(style.fillId);
-  const css: CSSProperties = {
-    fontFamily: FONT_STACKS[style.fontId],
-    fontSize: cq(style.sizePx),
-    fontWeight: style.weight,
-    letterSpacing: `${(style.tracking / 1000).toFixed(3)}em`,
-    lineHeight: style.leading / 100,
-    color: fill,
-  };
-  if (style.strokeOn) {
-    css.WebkitTextStroke = `${cq(style.strokeWidth)} ${swatchValue(style.strokeId)}`;
-  }
-  if (style.shadowOn) {
-    // 'CC' alpha keeps the drop readable without going fully opaque.
-    css.textShadow = `0 ${cq(style.shadowY)} ${cq(style.shadowBlur)} ${swatchValue(
-      style.shadowId,
-    )}CC`;
-  }
-  return css;
-}
+  // ---- phone ----
+  phone: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  phoneTabs: {paddingInline: 14, paddingBlock: '2px 10px', flexShrink: 0},
+  phoneBody: {
+    flex: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  phoneLayers: {padding: 8},
+});
 
-const ANCHOR_JUSTIFY: Record<AnchorV, CSSProperties['justifyContent']> = {
-  top: 'flex-start',
-  middle: 'center',
-  bottom: 'flex-end',
-};
-const ANCHOR_ALIGN: Record<AnchorH, CSSProperties['alignItems']> = {
-  start: 'flex-start',
-  center: 'center',
-  end: 'flex-end',
-};
-const ANCHOR_TEXT_ALIGN: Record<AnchorH, CSSProperties['textAlign']> = {
-  start: 'left',
-  center: 'center',
-  end: 'right',
-};
+// ============= STAGE =============
 
-const ANCHOR_H_ORDER: AnchorH[] = ['start', 'center', 'end'];
-const ANCHOR_V_ORDER: AnchorV[] = ['top', 'middle', 'bottom'];
-
-const ANCHOR_NAME: Record<AnchorV, Record<AnchorH, string>> = {
-  top: {start: 'Top left', center: 'Top center', end: 'Top right'},
-  middle: {start: 'Middle left', center: 'Middle center', end: 'Middle right'},
-  bottom: {start: 'Bottom left', center: 'Bottom center', end: 'Bottom right'},
-};
-
-// ============= SMALL CONTROLS =============
-
-/** Literal color swatch grid; the pressed swatch carries a token ring. */
-function SwatchGrid({
-  group,
-  selectedId,
-  isDisabled,
-  onSelect,
-}: {
-  group: string;
-  selectedId: SwatchId;
-  isDisabled?: boolean;
-  onSelect: (id: SwatchId) => void;
-}) {
+function BrandMark() {
   return (
-    <div style={styles.swatchRow} role="radiogroup" aria-label={`${group} color`}>
-      {SWATCHES.map(swatch => {
-        const isActive = swatch.id === selectedId;
-        return (
-          <Tooltip key={swatch.id} content={`${swatch.label} ${swatch.value}`}>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={isActive}
-              aria-label={`${group}: ${swatch.label}`}
-              disabled={isDisabled}
-              style={{
-                ...styles.swatch, backgroundColor: swatch.value,
-                ...(isActive ? styles.swatchSelected : undefined),
-                ...(isDisabled ? styles.swatchDisabled : undefined),
-              }}
-              onClick={() => onSelect(swatch.id)}
-            />
-          </Tooltip>
-        );
-      })}
-    </div>
+    <svg viewBox="0 0 26 26" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="26" height="26" rx="7" fill="#1d2429" />
+      <path d="M7.4 6.5h11.2M13 6.5v9" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
+      <rect x="5.4" y="18" width="15.2" height="3.4" rx="1.4" fill="#f3b54a" />
+    </svg>
   );
 }
 
-/** 3x3 anchor grid — the alignment control the canvas cells mirror. */
-function AnchorGridControl({
-  anchorH,
-  anchorV,
-  isDisabled,
-  onChange,
-}: {
-  anchorH: AnchorH;
-  anchorV: AnchorV;
-  isDisabled?: boolean;
-  onChange: (h: AnchorH, v: AnchorV) => void;
-}) {
+function Shot({id}: {id: ShotId}) {
   return (
-    <div style={styles.anchorGridControl} role="radiogroup" aria-label="Layer anchor">
-      {ANCHOR_V_ORDER.map(v =>
-        ANCHOR_H_ORDER.map(h => {
-          const isActive = h === anchorH && v === anchorV;
-          return (
-            <button
-              key={`${v}-${h}`}
-              type="button"
-              role="radio"
-              aria-checked={isActive}
-              aria-label={`Anchor ${ANCHOR_NAME[v][h]}`}
-              disabled={isDisabled}
-              style={{
-                ...styles.anchorButton,
-                ...(isActive ? styles.anchorButtonActive : undefined),
-                ...(isDisabled ? styles.swatchDisabled : undefined),
-              }}
-              onClick={() => onChange(h, v)}>
-              <span
-                style={{...styles.anchorDot, ...(isActive ? styles.anchorDotActive : undefined)}}
-              />
-            </button>
-          );
-        }),
-      )}
-    </div>
+    <svg
+      viewBox="0 0 640 360"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+      {...stylex.props(s.art)}>
+      <use href={`#shot-${id}`} />
+    </svg>
   );
 }
 
-/** In / Hold / Out segments on one fixed 6s scale with a labeled readout —
- * never an unlabeled bar. */
-function TimingBar({inSec, outSec}: {inSec: number; outSec: number}) {
-  const holdSec = Math.max(0, COMP_DURATION_SEC - inSec - outSec);
-  const pct = (sec: number) => `${((sec / COMP_DURATION_SEC) * 100).toFixed(2)}%`;
+const STILL: Timing = {motion: 'fade', length: 10, arrive: 0.1, leave: 0.1};
+
+/** The title with nothing to grab: used by the style shelf. */
+function Printed({layers}: {layers: Layer[]}) {
   return (
-    <VStack gap={1}>
-      <div
-        style={styles.timingBar}
-        role="img"
-        aria-label={`Timing: in ${inSec.toFixed(1)}s, hold ${holdSec.toFixed(1)}s, out ${outSec.toFixed(1)}s of ${COMP_DURATION_SEC}s`}>
-        <div style={{...styles.timingIn, width: pct(inSec)}} />
-        <div style={{...styles.timingHold, width: pct(holdSec)}} />
-        <div style={{...styles.timingOut, width: pct(outSec)}} />
-      </div>
-      <div style={{...styles.timingLabels, justifyContent: 'space-between'}}>
-        <span>In {inSec.toFixed(1)}s</span>
-        <span>Hold {holdSec.toFixed(1)}s</span>
-        <span>Out {outSec.toFixed(1)}s</span>
-      </div>
-    </VStack>
+    <span aria-hidden="true" {...stylex.props(s.sheet)}>
+      {layers
+        .filter(l => !l.isHidden)
+        .map(l => (
+          <span key={l.id} {...stylex.props(s.piece)} style={layerStyle(l, STILL, 1)}>
+            {l.kind === 'text' ? l.text : null}
+          </span>
+        ))}
+    </span>
   );
 }
 
-// ============= LAYERS PANEL =============
+function Guides({snapX, snapY}: {snapX: number | null; snapY: number | null}) {
+  return (
+    <svg viewBox="0 0 1920 1080" {...stylex.props(s.guides)}>
+      <g fill="none" stroke="#ffffff" strokeWidth="2.4">
+        <rect x="67" y="38" width="1786" height="1004" opacity="0.32" />
+        <rect
+          x={SAFE.left}
+          y={SAFE.top}
+          width={SAFE.right - SAFE.left}
+          height={SAFE.bottom - SAFE.top}
+          strokeDasharray="14 10"
+          opacity="0.72"
+        />
+        <path d="M936 540h48M960 516v48" opacity="0.72" />
+      </g>
+      <g stroke="#f0b144" strokeWidth="3.4">
+        {snapX != null && <path d={`M${snapX} 0V1080`} />}
+        {snapY != null && <path d={`M0 ${snapY}H1920`} />}
+      </g>
+    </svg>
+  );
+}
 
-function LayerRow({
+function Piece({
   layer,
-  text,
-  isSelected,
-  isHidden,
-  isLocked,
-  onSelect,
-  onHiddenChange,
-  onLockedChange,
+  timing,
+  p,
+  isOn,
+  hold,
+  handlers,
 }: {
-  layer: TitleLayer;
-  text: string;
-  isSelected: boolean;
-  isHidden: boolean;
-  isLocked: boolean;
-  onSelect: (id: string) => void;
-  onHiddenChange: (isPressed: boolean) => void;
-  onLockedChange: (isPressed: boolean) => void;
+  layer: Layer;
+  timing: Timing;
+  p: number;
+  isOn: boolean;
+  hold: (id: string, el: HTMLElement | null) => void;
+  handlers: {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => void;
+    onPointerUp: () => void;
+    onDoubleClick: () => void;
+  };
 }) {
-  const KindIcon = LAYER_KIND_ICON[layer.kind];
+  const id = layer.id;
+  const ref = useCallback((el: HTMLDivElement | null) => hold(id, el), [hold, id]);
   return (
     <div
-      style={{
-        ...styles.layerRow,
-        ...(isSelected ? styles.layerRowSelected : undefined),
-        ...(isHidden ? styles.layerRowHidden : undefined),
-      }}>
-      <button
-        type="button"
-        style={styles.layerSelect}
-        aria-pressed={isSelected}
-        aria-label={`Select layer ${layer.name}`}
-        onClick={() => onSelect(layer.id)}>
-        <Icon icon={KindIcon} size="sm" color="secondary" />
-        <span style={styles.layerRowText}>
-          <VStack gap={0}>
-            <Text type="body" weight={isSelected ? 'semibold' : 'normal'} maxLines={1}>
-              {layer.name}
-            </Text>
-            <Text type="supporting" color="secondary" maxLines={1}>{text}</Text>
-          </VStack>
-        </span>
-      </button>
-      <ToggleButton
-        label={`Hide ${layer.name}`}
-        size="sm"
-        isIconOnly
-        isPressed={isHidden}
-        onPressedChange={onHiddenChange}
-        icon={<Icon icon={EyeIcon} size="sm" color="inherit" />}
-        pressedIcon={<Icon icon={EyeOffIcon} size="sm" color="inherit" />}
-      />
-      <ToggleButton
-        label={`Lock ${layer.name}`}
-        size="sm"
-        isIconOnly
-        isPressed={isLocked}
-        onPressedChange={onLockedChange}
-        icon={<Icon icon={LockOpenIcon} size="sm" color="inherit" />}
-        pressedIcon={<Icon icon={LockIcon} size="sm" color="inherit" />}
-      />
+      ref={ref}
+      {...(layer.isLocked ? {} : handlers)}
+      {...stylex.props(s.piece, s.live, isOn && s.liveOn, layer.isLocked && s.inert)}
+      style={layerStyle(layer, timing, p)}>
+      {layer.kind === 'text' ? lettering(layer, timing, p) : null}
     </div>
   );
 }
 
-// ============= LOWER-THIRDS GALLERY =============
+// ============= TIMING STRIP =============
 
-// Shared shorthands for the mock rows.
-const ltCol: CSSProperties = {display: 'flex', flexDirection: 'column', gap: 3};
-const ltPlate: CSSProperties = {backgroundColor: 'rgba(10, 18, 32, 0.85)'};
-
-/** CSS mock of one lower-third design inside a locked-dark thumbnail. */
-function LowerThirdMock({template}: {template: LowerThirdTemplate}) {
-  const {accent, variant} = template;
-  if (variant === 'bar') {
-    return (
-      <div style={{...styles.ltZone, display: 'flex', gap: 5}}>
-        <span style={{...styles.ltBarAccent, backgroundColor: accent}} />
-        <span style={{...ltCol, flex: 1}}>
-          <span style={{...styles.ltNameLine, width: '62%'}} />
-          <span style={{...styles.ltRoleLine, width: '40%'}} />
-        </span>
-      </div>
-    );
-  }
-  if (variant === 'line') {
-    return (
-      <div style={{...styles.ltZone, ...ltCol}}>
-        <span style={{...styles.ltNameLine, width: '52%'}} />
-        <span style={{height: 2, width: '70%', borderRadius: 1, backgroundColor: accent}} />
-      </div>
-    );
-  }
-  if (variant === 'box') {
-    return (
-      <div
-        style={{
-          ...styles.ltZone, ...ltCol, ...ltPlate, width: '58%', right: 'auto',
-          padding: 5, borderRadius: 2, border: `1px solid ${accent}`,
-        }}>
-        <span style={{...styles.ltNameLine, width: '80%'}} />
-        <span style={{...styles.ltRoleLine, width: '55%'}} />
-      </div>
-    );
-  }
-  if (variant === 'chip') {
-    return (
-      <div style={{...styles.ltZone, display: 'flex'}}>
-        <span
-          style={{
-            ...ltPlate, display: 'inline-flex', alignItems: 'center',
-            gap: 4, padding: '3px 6px', borderRadius: 999,
-          }}>
-          <span style={{width: 5, height: 5, borderRadius: 999, backgroundColor: accent}} />
-          <span style={{...styles.ltRoleLine, width: 34}} />
-        </span>
-      </div>
-    );
-  }
-  if (variant === 'split') {
-    return (
-      <div style={{...styles.ltZone, display: 'flex', alignItems: 'center', gap: 5}}>
-        <span style={{...styles.ltNameLine, width: '38%'}} />
-        <span style={{flex: 1, height: 1, backgroundColor: accent}} />
-        <span style={{...styles.ltRoleLine, width: '24%'}} />
-      </div>
-    );
-  }
-  // 'minimal'
-  return (
-    <div style={{...styles.ltZone, ...ltCol}}>
-      <span style={{...styles.ltRoleLine, width: '46%'}} />
-    </div>
-  );
-}
-
-function GalleryCard({
-  template,
-  isApplied,
-  onApply,
+function TimingStrip({
+  timing,
+  t,
+  onSeek,
+  onTiming,
 }: {
-  template: LowerThirdTemplate;
-  isApplied: boolean;
-  onApply: (id: string) => void;
+  timing: Timing;
+  t: number;
+  onSeek: (t: number) => void;
+  onTiming: (change: Partial<Timing>) => void;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const {length, arrive, leave} = timing;
+  const where = (x: number) => {
+    const box = strip.current?.getBoundingClientRect();
+    return box == null ? 0 : clamp((x - box.left) / box.width, 0, 1) * length;
+  };
+  const a = (arrive / length) * 100;
+  const b = 100 - (leave / length) * 100;
+  const setArrive = (v: number) => onTiming({arrive: clamp(Math.round(v * 10) / 10, 0.1, 2)});
+  const setLeave = (v: number) => onTiming({leave: clamp(Math.round(v * 10) / 10, 0.1, 2)});
+  const grip = (which: 'arrive' | 'leave') => {
+    const value = which === 'arrive' ? arrive : leave;
+    const set = which === 'arrive' ? setArrive : setLeave;
+    return {
+      role: 'slider',
+      'aria-label': which === 'arrive' ? 'Time to arrive' : 'Time to leave',
+      'aria-valuemin': 0.1,
+      'aria-valuemax': 2,
+      'aria-valuenow': value,
+      'aria-valuetext': `${value.toFixed(1)} seconds`,
+      onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+      },
+      onPointerMove: (e: ReactPointerEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        const at = where(e.clientX);
+        set(which === 'arrive' ? at : length - at);
+      },
+      onKeyDown: (e: ReactKeyboardEvent) => {
+        const step = {ArrowLeft: -0.1, ArrowRight: 0.1}[e.key];
+        if (step == null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        set(value + (which === 'arrive' ? step : -step));
+      },
+    };
+  };
   return (
-    <button
-      type="button"
-      style={{
-        ...styles.galleryCard,
-        ...(isApplied ? styles.galleryCardApplied : undefined),
+    <div
+      ref={strip}
+      onPointerDown={e => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        onSeek(where(e.clientX));
       }}
-      aria-pressed={isApplied}
-      aria-label={`Apply lower third ${template.name}`}
-      onClick={() => onApply(template.id)}>
-      <div style={styles.galleryThumb} aria-hidden>
-        <LowerThirdMock template={template} />
-      </div>
-      <div style={styles.galleryNameRow}>
-        <StackItem size="fill">
-          <Text type="supporting" weight="semibold" maxLines={1}>{template.name}</Text>
-        </StackItem>
-        {isApplied ? <Badge label="Applied" variant="info" /> : null}
-      </div>
-      <Text type="supporting" color="secondary" maxLines={1}>{template.caption}</Text>
-    </button>
+      onPointerMove={e => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) onSeek(where(e.clientX));
+      }}
+      {...stylex.props(s.strip)}>
+      <svg viewBox="0 0 100 38" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.stripSvg)}>
+        <rect y="2" width="100" height="34" fill="var(--color-background-muted)" />
+        <path
+          d={`M0 36C${a * 0.4} 36 ${a * 0.5} 2 ${a} 2H${b}C${b + (100 - b) * 0.5} 2 ${b + (100 - b) * 0.6} 36 100 36z`}
+          fill="var(--td-brand-soft)"
+          stroke="var(--td-ring)"
+          strokeWidth="1.6"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <span {...stylex.props(s.stripText)} style={{left: `${a}%`, right: `${100 - b}%`}}>
+        Holds for {(length - arrive - leave).toFixed(1)} s
+      </span>
+      <button type="button" {...grip('arrive')} {...stylex.props(s.stripGrip)} style={{left: `${a}%`}} />
+      <button type="button" {...grip('leave')} {...stylex.props(s.stripGrip)} style={{left: `${b}%`}} />
+      <span {...stylex.props(s.head2)} style={{left: `${(t / length) * 100}%`}} />
+    </div>
   );
 }
 
 // ============= INSPECTOR =============
 
+function Field({name, children}: {name: string; children: ReactNode}) {
+  return (
+    <div {...stylex.props(s.field)}>
+      <span aria-hidden="true">{name}</span>
+      {children}
+    </div>
+  );
+}
+
+function Dial({
+  name,
+  value,
+  min,
+  max,
+  step,
+  show,
+  onChange,
+}: {
+  name: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  show?: (v: number) => string;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <Field name={name}>
+      <div {...stylex.props(s.dial)}>
+        <Slider
+          label={name}
+          isLabelHidden
+          valueDisplay="none"
+          min={min}
+          max={max}
+          step={step ?? 1}
+          value={value}
+          onChange={(v: number) => onChange(v)}
+        />
+        <span {...stylex.props(s.num, s.end)}>{show == null ? value : show(value)}</span>
+      </div>
+    </Field>
+  );
+}
+
+function Swatches({
+  label,
+  value,
+  allowsNone,
+  onPick,
+}: {
+  label: string;
+  value: string | null;
+  allowsNone?: boolean;
+  onPick: (color: string | null) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} {...stylex.props(s.swatches)}>
+      {COLORS.map(c => (
+        <button
+          key={c.value}
+          type="button"
+          aria-label={c.name}
+          title={c.name}
+          aria-pressed={value === c.value}
+          onClick={() => onPick(c.value)}
+          {...stylex.props(s.swatch, value === c.value && s.swatchOn)}
+          style={{backgroundColor: c.value}}
+        />
+      ))}
+      {allowsNone === true && (
+        <button
+          type="button"
+          aria-label="None"
+          aria-pressed={value == null}
+          onClick={() => onPick(null)}
+          {...stylex.props(s.swatch, s.noPlate, value == null && s.swatchOn)}
+        />
+      )}
+    </div>
+  );
+}
+
 function Inspector({
   layer,
-  text,
-  style,
-  isLocked,
-  onText,
-  onPatch,
-  onReset,
+  canRemove,
+  onChange,
+  onRemove,
 }: {
-  layer: TitleLayer | null;
-  text: string;
-  style: LayerStyle | null;
-  isLocked: boolean;
-  onText: (value: string) => void;
-  onPatch: (patch: Partial<LayerStyle>) => void;
-  onReset: () => void;
+  layer: Layer;
+  canRemove: boolean;
+  onChange: (change: Partial<Layer>) => void;
+  onRemove: () => void;
 }) {
-  if (layer == null || style == null) {
-    return (
-      <div style={styles.inspectorScroll}>
-        <VStack gap={1} hAlign="center" style={{paddingTop: 'var(--spacing-8)'}}>
-          <Text type="body" weight="semibold">No layer selected</Text>
-          <Text type="supporting" color="secondary">
-            Pick a text layer on the canvas or in the layers list.
-          </Text>
-        </VStack>
-      </div>
-    );
-  }
-  const disabled = isLocked;
+  const isText = layer.kind === 'text';
   return (
-    <div style={styles.inspectorScroll}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Text type="body" weight="semibold" maxLines={1}>{layer.name}</Text>
-              <Text type="supporting" color="secondary">
-                {layer.kind} layer{isLocked ? ' · locked' : ''}
-              </Text>
-            </VStack>
-          </StackItem>
-          <Tooltip content="Reset to template defaults">
-            <IconButton
-              label={`Reset ${layer.name} style`}
-              icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-              variant="ghost" size="sm" isDisabled={disabled}
-              onClick={onReset}
-            />
-          </Tooltip>
-        </HStack>
-
-        <TextInput
-          label="Text"
-          value={text}
-          size="sm"
-          isDisabled={disabled}
-          onChange={onText}
-        />
-
-        <Divider />
-
-        <VStack gap={2}>
-          <Text type="label" color="secondary">Typography</Text>
-          <Selector
-            label="Font family"
+    <>
+      <div {...stylex.props(s.sideHead)}>
+        <h2 {...stylex.props(s.sideTitle, s.cut)}>{layer.name}</h2>
+        <span {...stylex.props(s.gap)} />
+        {canRemove && (
+          <IconButton
+            label={`Remove ${layer.name}`}
+            tooltip="Remove"
             size="sm"
-            options={FONT_OPTIONS}
-            value={style.fontId}
-            isDisabled={disabled}
-            onChange={value => onPatch({fontId: value as FontId})}
+            variant="ghost"
+            icon={<Icon icon={Trash2Icon} size="sm" />}
+            onClick={onRemove}
           />
-          <Slider
-            label="Size"
-            value={style.sizePx}
-            min={12} max={220} step={2}
-            isDisabled={disabled}
-            valueDisplay="text"
-            formatValue={v => `${v} px`}
-            onChange={(v: number) => onPatch({sizePx: v})}
-          />
-          <SegmentedControl
-            value={String(style.weight)}
-            onChange={v => onPatch({weight: Number(v) as LayerStyle['weight']})}
-            label="Weight"
-            size="sm"
-            layout="fill"
-            isDisabled={disabled}>
-            <SegmentedControlItem value="400" label="400" />
-            <SegmentedControlItem value="500" label="500" />
-            <SegmentedControlItem value="600" label="600" />
-            <SegmentedControlItem value="700" label="700" />
-          </SegmentedControl>
-          <Slider
-            label="Tracking"
-            value={style.tracking}
-            min={-20} max={60} step={2}
-            isDisabled={disabled}
-            valueDisplay="text"
-            formatValue={v => `${v >= 0 ? '+' : ''}${v}`}
-            onChange={(v: number) => onPatch({tracking: v})}
-          />
-          <Slider
-            label="Leading"
-            value={style.leading}
-            min={90} max={200} step={2}
-            isDisabled={disabled}
-            valueDisplay="text"
-            formatValue={v => `${v}%`}
-            onChange={(v: number) => onPatch({leading: v})}
-          />
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label" color="secondary">Fill</Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" style={styles.mono}>
-              {swatchLabel(style.fillId)} {swatchValue(style.fillId)}
-            </Text>
-          </HStack>
-          <SwatchGrid
-            group="Fill"
-            selectedId={style.fillId}
-            isDisabled={disabled}
-            onSelect={id => onPatch({fillId: id})}
-          />
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label" color="secondary">Stroke</Text>
-            </StackItem>
-            <Switch
-              label="Stroke enabled"
+        )}
+      </div>
+      {isText ? (
+        <>
+          <div style={{paddingBlockEnd: 8}}>
+            <TextInput
+              label="Words"
               isLabelHidden
-              value={style.strokeOn}
-              isDisabled={disabled}
-              onChange={value => onPatch({strokeOn: value})}
+              width="100%"
+              value={layer.text}
+              onChange={v => onChange({text: v})}
             />
-          </HStack>
-          <NumberInput
-            label="Stroke width"
-            value={style.strokeWidth}
-            min={0.5} max={12} step={0.5} units="px" size="sm"
-            isDisabled={disabled || !style.strokeOn}
-            onChange={v => onPatch({strokeWidth: v})}
-          />
-          <SwatchGrid
-            group="Stroke"
-            selectedId={style.strokeId}
-            isDisabled={disabled || !style.strokeOn}
-            onSelect={id => onPatch({strokeId: id})}
-          />
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label" color="secondary">Shadow</Text>
-            </StackItem>
-            <Switch
-              label="Shadow enabled"
-              isLabelHidden
-              value={style.shadowOn}
-              isDisabled={disabled}
-              onChange={value => onPatch({shadowOn: value})}
-            />
-          </HStack>
-          <HStack gap={2}>
-            <NumberInput
-              label="Blur"
-              value={style.shadowBlur}
-              min={0} max={64} step={2} units="px" size="sm"
-              isDisabled={disabled || !style.shadowOn}
-              onChange={v => onPatch({shadowBlur: v})}
-            />
-            <NumberInput
-              label="Offset Y"
-              value={style.shadowY}
-              min={-24} max={24} step={1} units="px" size="sm"
-              isDisabled={disabled || !style.shadowOn}
-              onChange={v => onPatch({shadowY: v})}
-            />
-          </HStack>
-          <SwatchGrid
-            group="Shadow"
-            selectedId={style.shadowId}
-            isDisabled={disabled || !style.shadowOn}
-            onSelect={id => onPatch({shadowId: id})}
-          />
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label" color="secondary">Alignment</Text>
-            </StackItem>
-            <Text type="supporting" color="secondary">
-              {ANCHOR_NAME[style.anchorV][style.anchorH]}
-            </Text>
-          </HStack>
-          <AnchorGridControl
-            anchorH={style.anchorH}
-            anchorV={style.anchorV}
-            isDisabled={disabled}
-            onChange={(h, v) => onPatch({anchorH: h, anchorV: v})}
-          />
-          <Text type="supporting" color="secondary">
-            Anchors snap to the title-safe area; stacked layers share a cell.
-          </Text>
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <div style={styles.sectionLabelRow}>
-            <Icon icon={SparklesIcon} size="sm" color="secondary" />
-            <Text type="label" color="secondary">Animation</Text>
           </div>
-          <div style={styles.presetChipRow} role="radiogroup" aria-label="Animation preset">
-            {ANIM_PRESETS.map(preset => (
-              <ToggleButton
-                key={preset.id}
-                label={preset.label}
-                size="sm"
-                isPressed={style.preset === preset.id}
-                isDisabled={disabled}
-                tooltip={preset.blurb}
-                onPressedChange={() => onPatch({preset: preset.id})}
+          <Field name="Font">
+            <Selector
+              label="Font"
+              isLabelHidden
+              width="100%"
+              value={layer.font}
+              onChange={v => onChange({font: v as FontId})}
+              options={(Object.keys(FONTS) as FontId[]).map(id => ({value: id, label: FONTS[id].name}))}
+            />
+          </Field>
+          <Field name="Weight">
+            <Selector
+              label="Weight"
+              isLabelHidden
+              width="100%"
+              value={String(layer.weight)}
+              onChange={v => onChange({weight: Number(v)})}
+              options={[
+                {value: '400', label: 'Regular'},
+                {value: '500', label: 'Medium'},
+                {value: '600', label: 'Semibold'},
+                {value: '700', label: 'Bold'},
+                {value: '800', label: 'Extra bold'},
+              ]}
+            />
+          </Field>
+          <Field name="Align">
+            <SegmentedControl
+              label="Align"
+              size="sm"
+              layout="fill"
+              value={layer.align}
+              onChange={v => onChange({align: v as Align})}>
+              <SegmentedControlItem
+                value="left"
+                label="Left"
+                isLabelHidden
+                icon={<Icon icon={AlignLeftIcon} size="sm" />}
               />
-            ))}
-          </div>
-          <HStack gap={2}>
-            <NumberInput
-              label="In"
-              value={style.inSec}
-              min={0} max={3} step={0.1} units="s" size="sm"
-              isDisabled={disabled || style.preset === 'none'}
-              onChange={v => onPatch({inSec: Math.round(v * 10) / 10})}
+              <SegmentedControlItem
+                value="center"
+                label="Center"
+                isLabelHidden
+                icon={<Icon icon={AlignCenterIcon} size="sm" />}
+              />
+              <SegmentedControlItem
+                value="right"
+                label="Right"
+                isLabelHidden
+                icon={<Icon icon={AlignRightIcon} size="sm" />}
+              />
+            </SegmentedControl>
+          </Field>
+          <Dial name="Size" min={20} max={260} value={layer.size} onChange={v => onChange({size: v})} />
+          <Dial
+            name="Tracking"
+            min={-6}
+            max={40}
+            value={layer.tracking}
+            onChange={v => onChange({tracking: v})}
+          />
+          <div {...stylex.props(s.rule)} />
+          <Field name="Color">
+            <Swatches
+              label="Text color"
+              value={layer.color}
+              onPick={c => c != null && onChange({color: c})}
             />
-            <NumberInput
-              label="Out"
-              value={style.outSec}
-              min={0} max={3} step={0.1} units="s" size="sm"
-              isDisabled={disabled || style.preset === 'none'}
-              onChange={v => onPatch({outSec: Math.round(v * 10) / 10})}
+          </Field>
+          <Field name="Plate">
+            <Swatches
+              label="Plate behind the text"
+              value={layer.plate}
+              allowsNone
+              onPick={c => onChange({plate: c})}
             />
-          </HStack>
-          {style.preset === 'none' ? (
-            <Text type="supporting" color="secondary">
-              No animation — the layer cuts with the {COMP_DURATION_SEC}s clip.
-            </Text>
-          ) : (
-            <TimingBar inSec={style.inSec} outSec={style.outSec} />
-          )}
-        </VStack>
-      </VStack>
+          </Field>
+          <Field name="Outline">
+            <span {...stylex.props(s.endRow)}>
+              <Switch
+                label="Outline only"
+                isLabelHidden
+                value={layer.outline}
+                onChange={v => onChange({outline: v})}
+              />
+            </span>
+          </Field>
+          <Field name="Shadow">
+            <span {...stylex.props(s.endRow)}>
+              <Switch
+                label="Shadow"
+                isLabelHidden
+                value={layer.shadow}
+                onChange={v => onChange({shadow: v})}
+              />
+            </span>
+          </Field>
+        </>
+      ) : (
+        <>
+          <Field name="Color">
+            <Swatches
+              label="Shape color"
+              value={layer.color}
+              onPick={c => c != null && onChange({color: c})}
+            />
+          </Field>
+          <Dial name="Width" min={2} max={1920} value={layer.w} onChange={v => onChange({w: v})} />
+          <Dial name="Height" min={2} max={400} value={layer.h} onChange={v => onChange({h: v})} />
+          <Dial name="Corners" min={0} max={60} value={layer.radius} onChange={v => onChange({radius: v})} />
+        </>
+      )}
+    </>
+  );
+}
+
+function PlaceGrid({onPlace}: {onPlace: (col: number, row: number) => void}) {
+  const rows = ['Top', 'Middle', 'Bottom'];
+  const cols = ['left', 'center', 'right'];
+  return (
+    <div role="group" aria-label="Place the title" {...stylex.props(s.placeGrid)}>
+      {rows.map((r, row) =>
+        cols.map((c, col) => (
+          <button
+            key={`${r}${c}`}
+            type="button"
+            aria-label={`${r} ${c}`}
+            onClick={() => onPlace(col, row)}
+            {...stylex.props(s.placeSpot)}>
+            <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true">
+              <path
+                d={[
+                  'M2 3.5h16M2 8.5h9',
+                  'M3 3.5h16M6.5 8.5h9',
+                  'M4 3.5h16M11 8.5h9',
+                ][col]}
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        )),
+      )}
     </div>
   );
 }
 
 // ============= PAGE =============
 
-const BACKDROP_STYLE: Record<Backdrop, CSSProperties> = {
-  frame: styles.stageFrame,
-  checker: styles.stageChecker,
-  black: styles.stageBlack,
-};
+export default function VideoEditorTitlesDesigner() {
+  const toast = useToast();
+  const isMid = useMediaQuery('(max-width: 1119px)');
+  const isPhone = useMediaQuery('(max-width: 759px)');
+  const [layers, setLayers] = useState<Layer[]>(STYLES[0].layers);
+  const [past, setPast] = useState<Layer[][]>([]);
+  const [future, setFuture] = useState<{at: Layer[] | null; list: Layer[][]}>({at: null, list: []});
+  const [styles, setStyles] = useState(STYLES);
+  const [styleId, setStyleId] = useState('harbor');
+  const [pickedId, setPickedId] = useState('name');
+  const [shot, setShot] = useState<ShotId>('wheelhouse');
+  const [hasGuides, setHasGuides] = useState(true);
+  const [snapLine, setSnapLine] = useState<[number | null, number | null]>([null, null]);
+  const [timing, setTiming] = useState<Timing>({motion: 'rise', length: 6, arrive: 0.8, leave: 0.6});
+  const [t, setT] = useState(1.4);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [outside, setOutside] = useState<string[]>([]);
+  const [made, setMade] = useState(1);
+  const [tab, setTab] = useState('styles');
 
-const LAYER_SELECT_OPTIONS = LAYERS.map(layer => ({
-  value: layer.id,
-  label: layer.name,
-}));
+  const stage = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLDivElement>(null);
+  const pieces = useRef(new Map<string, HTMLElement>());
+  const drag = useRef<{x: number; y: number; layer: Layer; box: Box} | null>(null);
+  const hold = useCallback((id: string, el: HTMLElement | null) => {
+    if (el == null) pieces.current.delete(id);
+    else pieces.current.set(id, el);
+  }, []);
 
-export default function VideoEditorTitlesDesignerTemplate() {
-  const [selectedLayerId, setSelectedLayerId] = useState<string>(
-    INITIAL_SELECTED_LAYER,
+  const picked = layers.find(l => l.id === pickedId) ?? layers[0];
+
+  // ---- history ----
+  // Redo holds only while the page still shows what undo left behind, so a
+  // click that changes nothing never throws it away.
+  const ahead = future.at === layers ? future.list : [];
+  const mark = useCallback(() => {
+    setPast(list => (list[list.length - 1] === layers ? list : [...list.slice(-40), layers]));
+  }, [layers]);
+  const undo = useCallback(() => {
+    const steps = past.filter(p => p !== layers);
+    const last = steps[steps.length - 1];
+    if (last == null) return;
+    setFuture({at: last, list: [...(future.at === layers ? future.list : []), layers]});
+    setPast(steps.slice(0, -1));
+    setLayers(last);
+  }, [past, future, layers]);
+  const redo = useCallback(() => {
+    const last = future.list[future.list.length - 1];
+    if (last == null || future.at !== layers) return;
+    setPast(list => [...list.filter(p => p !== layers), layers]);
+    setFuture({at: last, list: future.list.slice(0, -1)});
+    setLayers(last);
+  }, [future, layers]);
+  const canUndo = past.some(p => p !== layers);
+
+  const change = useCallback(
+    (id: string, next: Partial<Layer>) =>
+      setLayers(list => list.map(l => (l.id === id ? {...l, ...next} : l))),
+    [],
   );
-  const [layerStyles, setLayerStyles] =
-    useState<Record<string, LayerStyle>>(DEFAULT_STYLES);
-  const [layerTexts, setLayerTexts] =
-    useState<Record<string, string>>(DEFAULT_TEXTS);
-  const [hiddenLayers, setHiddenLayers] = useState<Record<string, boolean>>({});
-  const [lockedLayers, setLockedLayers] = useState<Record<string, boolean>>({});
-  const [showTitleSafe, setShowTitleSafe] = useState(true);
-  const [showActionSafe, setShowActionSafe] = useState(true);
-  const [backdrop, setBackdrop] = useState<Backdrop>('frame');
-  const [isInspectorOpen, setIsInspectorOpen] = useState(true);
-  const [appliedTemplateId, setAppliedTemplateId] = useState(
-    INITIAL_APPLIED_TEMPLATE,
-  );
 
-  // <=1100px the layers panel drops (a Selector replaces it in the canvas
-  // toolbar); <=768px the inspector drops too and header metadata hides.
-  const isNarrow = useMediaQuery('(max-width: 1100px)');
-  const isCompact = useMediaQuery('(max-width: 768px)');
-
-  const selectedLayer = LAYERS.find(l => l.id === selectedLayerId) ?? null;
-  const selectedStyle =
-    selectedLayer != null ? layerStyles[selectedLayer.id] : null;
-  const isSelectedLocked =
-    selectedLayer != null && (lockedLayers[selectedLayer.id] ?? false);
-
-  const patchSelectedStyle = (patch: Partial<LayerStyle>) => {
-    if (selectedLayer == null) {
-      return;
-    }
-    const id = selectedLayer.id;
-    setLayerStyles(prev => ({...prev, [id]: {...prev[id], ...patch}}));
+  // ---- measuring, in 1920 × 1080 units ----
+  const boxOf = (id: string): Box | null => {
+    const el = pieces.current.get(id);
+    const frame = stage.current?.getBoundingClientRect();
+    if (el == null || frame == null || frame.width === 0) return null;
+    const r = el.getBoundingClientRect();
+    const k = 1920 / frame.width;
+    return {
+      l: (r.left - frame.left) * k,
+      t: (r.top - frame.top) * k,
+      r: (r.right - frame.left) * k,
+      b: (r.bottom - frame.top) * k,
+    };
   };
-  const setSelectedText = (value: string) => {
-    if (selectedLayer == null) {
-      return;
+  const isResting = t > timing.arrive && t < timing.length - timing.leave;
+  useLayoutEffect(() => {
+    if (!isResting) return;
+    const bad = layers
+      .filter(l => l.kind === 'text' && !l.isHidden && l.text !== '')
+      .filter(l => {
+        const b = boxOf(l.id);
+        return b != null && isOutside(b);
+      })
+      .map(l => l.name);
+    setOutside(old => (old.join() === bad.join() ? old : bad));
+  }, [layers, isResting]);
+
+  // ---- playback ----
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    let last = 0;
+    let frame = requestAnimationFrame(function step(now) {
+      const passed = last === 0 ? 0 : (now - last) / 1000;
+      last = now;
+      setT(v => (v + passed) % timing.length);
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isPlaying, timing.length]);
+
+  const removePicked = useCallback(() => {
+    if (!pickedId.startsWith('added')) return;
+    mark();
+    setLayers(list => list.filter(l => l.id !== pickedId));
+    setPickedId('name');
+  }, [pickedId, mark]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest('input, textarea, [role="listbox"], [role="radiogroup"], [role="slider"]') != null) {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === ' ' && el.closest('button') == null) {
+        e.preventDefault();
+        setIsPlaying(on => !on);
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') removePicked();
+      const far = e.shiftKey ? 10 : 1;
+      const dir = {ArrowLeft: [-far, 0], ArrowRight: [far, 0], ArrowUp: [0, -far], ArrowDown: [0, far]}[
+        e.key
+      ];
+      if (dir != null && !picked.isLocked) {
+        e.preventDefault();
+        mark();
+        change(picked.id, {x: picked.x + dir[0], y: picked.y + dir[1]});
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo, removePicked, mark, change, picked]);
+
+  // ---- dragging ----
+  const catchLine = (edges: number[], lines: number[]): [number, number | null] => {
+    let best: [number, number | null] = [0, null];
+    let near = 14;
+    for (const line of lines) {
+      for (const edge of edges) {
+        const gap = line - edge;
+        if (Math.abs(gap) < near) {
+          near = Math.abs(gap);
+          best = [gap, line];
+        }
+      }
     }
-    const id = selectedLayer.id;
-    setLayerTexts(prev => ({...prev, [id]: value}));
+    return best;
   };
-  const resetSelected = () => {
-    if (selectedLayer == null) {
-      return;
-    }
-    const id = selectedLayer.id;
-    setLayerStyles(prev => ({...prev, [id]: DEFAULT_STYLES[id]}));
-    setLayerTexts(prev => ({...prev, [id]: DEFAULT_TEXTS[id]}));
+  const handlersFor = (layer: Layer) => ({
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      e.preventDefault();
+      setPickedId(layer.id);
+      const box = boxOf(layer.id);
+      if (box == null) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setIsPlaying(false);
+      mark();
+      drag.current = {x: e.clientX, y: e.clientY, layer, box};
+    },
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => {
+      const d = drag.current;
+      const width = stage.current?.getBoundingClientRect().width ?? 0;
+      if (d == null || width === 0 || d.layer.id !== layer.id) return;
+      const k = 1920 / width;
+      const dx = (e.clientX - d.x) * k;
+      const dy = (e.clientY - d.y) * k;
+      const {l, r, t: top, b} = d.box;
+      const [sx, lineX] = catchLine(
+        [l + dx, (l + r) / 2 + dx, r + dx],
+        [SAFE.left, 960, SAFE.right],
+      );
+      const [sy, lineY] = catchLine(
+        [top + dy, (top + b) / 2 + dy, b + dy],
+        [SAFE.top, 540, SAFE.bottom],
+      );
+      setSnapLine([lineX, lineY]);
+      change(layer.id, {
+        x: Math.round(d.layer.x + dx + sx),
+        y: Math.round(d.layer.y + dy + sy),
+      });
+    },
+    onPointerUp: () => {
+      drag.current = null;
+      setSnapLine([null, null]);
+    },
+    onDoubleClick: () => {
+      if (isPhone) setTab('layer');
+      document.querySelector<HTMLInputElement>('[data-words] input')?.focus();
+    },
+  });
+
+  /** Moves every unlocked layer together, so the title keeps its shape. */
+  const place = (col: number, row: number) => {
+    const free = layers.filter(l => !l.isLocked && !l.isHidden);
+    const boxes = free.map(l => boxOf(l.id)).filter((b): b is Box => b != null);
+    if (boxes.length === 0) return;
+    const l = Math.min(...boxes.map(b => b.l));
+    const r = Math.max(...boxes.map(b => b.r));
+    const top = Math.min(...boxes.map(b => b.t));
+    const b = Math.max(...boxes.map(x => x.b));
+    const isFull = r - l > SAFE.right - SAFE.left;
+    const dx = isFull ? 0 : [SAFE.left - l, 960 - (l + r) / 2, SAFE.right - r][col];
+    const dy = [SAFE.top - top, 540 - (top + b) / 2, SAFE.bottom - b][row];
+    mark();
+    setLayers(list =>
+      list.map(x =>
+        free.includes(x) ? {...x, x: Math.round(x.x + dx), y: Math.round(x.y + dy)} : x,
+      ),
+    );
   };
 
-  // Visible layers grouped into their 3x3 anchor cell, fixture order kept,
-  // so two layers sharing an anchor stack instead of overlapping.
-  const cellLayers = new Map<string, TitleLayer[]>();
-  for (const layer of LAYERS) {
-    if (hiddenLayers[layer.id] ?? false) {
-      continue;
-    }
-    const s = layerStyles[layer.id];
-    const key = `${s.anchorV}-${s.anchorH}`;
-    const bucket = cellLayers.get(key);
-    if (bucket == null) {
-      cellLayers.set(key, [layer]);
-    } else {
-      bucket.push(layer);
-    }
-  }
+  const addText = () => {
+    const id = `added${made}`;
+    setMade(made + 1);
+    mark();
+    setLayers(list => [
+      ...list,
+      {...BLANK, id, name: `Text ${made}`, text: 'New line', x: 96, y: 90 + ((made - 1) % 5) * 84, size: 54, shadow: true},
+    ]);
+    setPickedId(id);
+  };
 
-  const visibleCount = LAYERS.filter(l => !(hiddenLayers[l.id] ?? false)).length;
-  const appliedTemplate =
-    LOWER_THIRDS.find(t => t.id === appliedTemplateId) ?? LOWER_THIRDS[0];
+  const wear = (style: TitleStyle) => {
+    mark();
+    setLayers(dress(style, layers));
+    setStyleId(style.id);
+    if (!style.layers.some(l => l.id === pickedId)) setPickedId('name');
+  };
 
-  // ----- Header -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={2} vAlign="center" style={styles.headerRow}>
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center">
-            <Icon icon={ClapperboardIcon} size="md" color="secondary" />
-            <Heading level={1}>{PROJECT_NAME}</Heading>
-            <Badge label="Autosaved" variant="success" />
-            {!isCompact && (
-              <Text type="supporting" color="secondary">
-                Titles &amp; Graphics · {COMP_NAME} · 1920×1080 · 24 fps
-              </Text>
-            )}
-          </HStack>
-        </StackItem>
+  const saveStyle = () => {
+    const mine = styles.length - STYLES.length + 1;
+    const style: TitleStyle = {
+      id: `mine${mine}`,
+      name: `My style ${mine}`,
+      look: layers.some(l => l.kind === 'text' && l.y > 620) ? 'low' : 'middle',
+      layers: layers.filter(l => !l.id.startsWith('added')),
+    };
+    setStyles([style, ...styles]);
+    setStyleId(style.id);
+    // New styles go first, so bring the start of the shelf back into view.
+    rail.current?.scrollTo({left: 0});
+    toast({body: `${style.name} saved to the shelf`});
+  };
+
+  // ---- pieces of the page ----
+  const layerList = (
+    <>
+      <div {...stylex.props(s.panelHead)}>
+        <h2 {...stylex.props(s.h2)}>Layers</h2>
+        <span {...stylex.props(s.gap)} />
         <IconButton
-          label="Export still frame"
-          tooltip="Export still (PNG)"
-          icon={<Icon icon={DownloadIcon} size="sm" color="inherit" />}
-          variant="ghost" size="sm"
-          onClick={() => {}}
+          label="Add text"
+          tooltip="Add text"
+          size="sm"
+          variant="ghost"
+          icon={<Icon icon={PlusIcon} size="sm" />}
+          onClick={addText}
         />
-        <IconButton
-          label={isInspectorOpen ? 'Hide inspector' : 'Show inspector'}
-          tooltip={isInspectorOpen ? 'Hide inspector' : 'Show inspector'}
-          icon={
-            <Icon
-              icon={isInspectorOpen ? PanelRightCloseIcon : PanelRightOpenIcon}
-              size="sm" color="inherit"
-            />
-          }
-          variant="ghost" size="sm" isDisabled={isCompact}
-          onClick={() => setIsInspectorOpen(prev => !prev)}
-        />
-        <Button label="Save style" variant="secondary" size="sm" onClick={() => {}} />
-        <Button label="Add to timeline" variant="primary" size="sm" onClick={() => {}} />
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- Layers panel (248px, drops <=1100px) -----
-  const layersPanel = isNarrow ? undefined : (
-    <LayoutPanel width={LAYERS_PANEL_W} padding={0} hasDivider label="Text layers">
-      <div style={styles.panelScroll}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={LayersIcon} size="sm" color="secondary" />
-            <StackItem size="fill">
-              <Text type="body" weight="semibold">Text layers</Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {visibleCount}/{LAYERS.length}
-            </Text>
-            <IconButton
-              label="Add text layer"
-              tooltip="Add text layer"
-              icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-              variant="ghost" size="sm"
-              onClick={() => {}}
-            />
-          </HStack>
-          <VStack gap={1}>
-            {LAYERS.map(layer => (
-              <LayerRow
-                key={layer.id}
-                layer={layer}
-                text={layerTexts[layer.id]}
-                isSelected={layer.id === selectedLayerId}
-                isHidden={hiddenLayers[layer.id] ?? false}
-                isLocked={lockedLayers[layer.id] ?? false}
-                onSelect={setSelectedLayerId}
-                onHiddenChange={isPressed =>
-                  setHiddenLayers(prev => ({...prev, [layer.id]: isPressed}))
-                }
-                onLockedChange={isPressed =>
-                  setLockedLayers(prev => ({...prev, [layer.id]: isPressed}))
-                }
-              />
-            ))}
-          </VStack>
-          <Divider />
-          <Text type="supporting" color="secondary">
-            Renders on V2 · {COMP_DURATION_SEC.toFixed(0)}s at {FRAME_TC}
-          </Text>
-        </VStack>
       </div>
-    </LayoutPanel>
+      {[...layers].reverse().map(l => (
+        <div key={l.id} {...stylex.props(s.layer, l.id === picked.id && s.layerOn)}>
+          <button
+            type="button"
+            aria-pressed={l.id === picked.id}
+            onClick={() => setPickedId(l.id)}
+            {...stylex.props(s.layerHit, l.isHidden && s.layerOff)}>
+            <span aria-hidden="true" {...stylex.props(s.layerGlyph)}>
+              {l.kind === 'text' ? (
+                'T'
+              ) : (
+                <span {...stylex.props(s.shapeGlyph)} style={{backgroundColor: l.color}} />
+              )}
+            </span>
+            <span {...stylex.props(s.cut)}>{l.name}</span>
+          </button>
+          <IconButton
+            label={l.isLocked ? `Unlock ${l.name}` : `Lock ${l.name}`}
+            size="sm"
+            variant="ghost"
+            icon={
+              <Icon
+                icon={l.isLocked ? LockIcon : UnlockIcon}
+                size="sm"
+                color={l.isLocked ? 'primary' : 'secondary'}
+              />
+            }
+            onClick={() => {
+              mark();
+              change(l.id, {isLocked: !l.isLocked});
+            }}
+          />
+          <IconButton
+            label={l.isHidden ? `Show ${l.name}` : `Hide ${l.name}`}
+            size="sm"
+            variant="ghost"
+            icon={
+              <Icon
+                icon={l.isHidden ? EyeOffIcon : EyeIcon}
+                size="sm"
+                color={l.isHidden ? 'primary' : 'secondary'}
+              />
+            }
+            onClick={() => {
+              mark();
+              change(l.id, {isHidden: !l.isHidden});
+            }}
+          />
+        </div>
+      ))}
+    </>
   );
 
-  // ----- Canvas -----
+  const tests = (
+    <div {...stylex.props(s.tests)}>
+      <div {...stylex.props(s.panelHead)}>
+        <h2 {...stylex.props(s.h2)}>Try it over</h2>
+      </div>
+      <div {...stylex.props(s.testGrid)}>
+        {SHOTS.map(x => (
+          <button
+            key={x.id}
+            type="button"
+            aria-pressed={x.id === shot}
+            onClick={() => setShot(x.id)}
+            {...stylex.props(s.test)}>
+            <span {...stylex.props(s.testArt, x.id === shot && s.ringOn)}>
+              <Shot id={x.id} />
+            </span>
+            {x.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   const canvas = (
-    <LayoutContent padding={0}>
-      <div style={styles.canvasBackdrop}>
-        <div style={styles.canvasColumn}>
-          <Toolbar
-            label="Canvas options"
-            size="sm"
-            gap={1}
-            startContent={
-              <>
-                {isNarrow && (
-                  <Selector
-                    label="Layer"
-                    isLabelHidden
-                    size="sm"
-                    width={168}
-                    options={LAYER_SELECT_OPTIONS}
-                    value={selectedLayerId}
-                    onChange={value => setSelectedLayerId(String(value))}
-                  />
-                )}
-                <ToggleButton
-                  label="Title safe"
-                  size="sm"
-                  isPressed={showTitleSafe}
-                  tooltip="Title-safe guide (80% box)"
-                  onPressedChange={setShowTitleSafe}
-                />
-                <ToggleButton
-                  label="Action safe"
-                  size="sm"
-                  isPressed={showActionSafe}
-                  tooltip="Action-safe guide (90% box)"
-                  onPressedChange={setShowActionSafe}
-                />
-              </>
-            }
-            endContent={
-              <SegmentedControl
-                value={backdrop}
-                onChange={v => setBackdrop(v as Backdrop)}
-                label="Canvas backdrop"
-                size="sm">
-                <SegmentedControlItem value="frame" label="Frame" />
-                <SegmentedControlItem value="checker" label="Checker" />
-                <SegmentedControlItem value="black" label="Black" />
-              </SegmentedControl>
-            }
-          />
-          <div style={{...styles.stage, ...BACKDROP_STYLE[backdrop]}}>
-            <div style={styles.stageScrimTop}>
-              <span style={styles.scrimPlate}>PGM {FRAME_TC}</span>
-              <span style={styles.scrimPlate}>
-                {backdrop === 'frame' ? 'V1 UNDER' : 'MATTE'} · 1920×1080
-              </span>
-            </div>
-            {showActionSafe && (
-              <div style={styles.actionSafe}>
-                <span style={{...styles.safeLabel, ...styles.safeLabelBottomRight}}>
-                  ACTION SAFE 90%
-                </span>
-              </div>
-            )}
-            {showTitleSafe && (
-              <div style={styles.titleSafe}>
-                <span style={{...styles.safeLabel, ...styles.safeLabelTitle}}>
-                  TITLE SAFE 80%
-                </span>
-              </div>
-            )}
-            {/* Live text layers, plotted into the 3x3 anchor grid over the
-                title-safe area; click-to-select mirrors the layers list. */}
-            <div style={styles.anchorGridStage}>
-              {ANCHOR_V_ORDER.map(v =>
-                ANCHOR_H_ORDER.map(h => {
-                  const bucket = cellLayers.get(`${v}-${h}`) ?? [];
-                  return (
-                    <div
-                      key={`${v}-${h}`}
-                      style={{
-                        ...styles.anchorCell,
-                        justifyContent: ANCHOR_JUSTIFY[v],
-                        alignItems: ANCHOR_ALIGN[h],
-                        textAlign: ANCHOR_TEXT_ALIGN[h],
-                      }}>
-                      {bucket.map(layer => {
-                        const isSelected = layer.id === selectedLayerId;
-                        const isLocked = lockedLayers[layer.id] ?? false;
-                        return (
-                          <button
-                            key={layer.id}
-                            type="button"
-                            disabled={isLocked}
-                            aria-pressed={isSelected}
-                            aria-label={`Select layer ${layer.name} on canvas`}
-                            style={{
-                              ...styles.layerTextButton,
-                              ...layerTextCss(layerStyles[layer.id]),
-                              textAlign: ANCHOR_TEXT_ALIGN[h],
-                              cursor: isLocked ? 'not-allowed' : 'pointer',
-                              ...(isSelected
-                                ? styles.layerTextSelected
-                                : undefined),
-                            }}
-                            onClick={() => setSelectedLayerId(layer.id)}>
-                            {layerTexts[layer.id]}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                }),
-              )}
-            </div>
-          </div>
-          {selectedLayer != null && selectedStyle != null && (
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  Selected: {selectedLayer.name} ·{' '}
-                  {FONT_OPTIONS.find(f => f.value === selectedStyle.fontId)?.label}{' '}
-                  {selectedStyle.sizePx}px · {swatchLabel(selectedStyle.fillId)}
-                </Text>
-              </StackItem>
-              <Text type="supporting" color="secondary" hasTabularNumbers style={styles.mono}>
-                {FRAME_TC}
-              </Text>
-            </HStack>
+    <div {...stylex.props(s.well)}>
+      <div ref={stage} {...stylex.props(s.stage)}>
+        <Shot id={shot} />
+        <div {...stylex.props(s.sheet)}>
+          {layers.map((l, i) =>
+            l.isHidden ? null : (
+              <Piece
+                key={l.id}
+                layer={l}
+                timing={timing}
+                p={presence(timing, t, i)}
+                isOn={l.id === picked.id && !isPlaying}
+                hold={hold}
+                handlers={handlersFor(l)}
+              />
+            ),
           )}
         </div>
+        {hasGuides && !isPlaying && <Guides snapX={snapLine[0]} snapY={snapLine[1]} />}
       </div>
-    </LayoutContent>
+    </div>
   );
 
-  // ----- Inspector (320px, collapsible; drops <=768px) -----
-  const inspectorPanel =
-    isInspectorOpen && !isCompact ? (
-      <LayoutPanel width={INSPECTOR_W} padding={0} hasDivider label="Layer inspector">
-        <Inspector
-          layer={selectedLayer}
-          text={selectedLayer != null ? layerTexts[selectedLayer.id] : ''}
-          style={selectedStyle}
-          isLocked={isSelectedLocked}
-          onText={setSelectedText}
-          onPatch={patchSelectedStyle}
-          onReset={resetSelected}
-        />
-      </LayoutPanel>
-    ) : undefined;
-
-  // ----- Lower-thirds gallery dock (148px) -----
-  const galleryDock = (
-    <LayoutFooter hasDivider height={GALLERY_DOCK_H} padding={0} label="Lower thirds">
-      <div style={styles.dock}>
-        <Toolbar
-          label="Lower-third templates"
-          size="sm"
-          gap={1}
-          dividers={['bottom']}
-          startContent={
-            <>
-              <Text type="body" weight="semibold">Lower thirds</Text>
-              <Text type="supporting" color="secondary">
-                {LOWER_THIRDS.length} templates · applied: {appliedTemplate.name}
-              </Text>
-            </>
-          }
-          endContent={
-            <Button label="Browse library" variant="ghost" size="sm" onClick={() => {}} />
-          }
-        />
-        <div style={styles.galleryRail}>
-          {LOWER_THIRDS.map(template => (
-            <GalleryCard
-              key={template.id}
-              template={template}
-              isApplied={template.id === appliedTemplateId}
-              onApply={setAppliedTemplateId}
-            />
-          ))}
-        </div>
-      </div>
-    </LayoutFooter>
-  );
-
-  return (
-    <div style={styles.root}>
-      <Layout
-        height="fill"
-        header={header}
-        start={layersPanel}
-        content={canvas}
-        end={inspectorPanel}
-        footer={galleryDock}
+  const motion = (
+    <div {...stylex.props(s.motionPick)}>
+      <Selector
+        label="Motion"
+        isLabelHidden
+        width="100%"
+        value={timing.motion}
+        onChange={v => {
+          setTiming(old => ({...old, motion: v as MotionId}));
+          setT(0);
+          setIsPlaying(true);
+        }}
+        options={MOTIONS.map(m => ({value: m.id, label: m.name}))}
       />
     </div>
+  );
+
+  const timingRow = (
+    <div {...stylex.props(s.timing)}>
+      <div {...stylex.props(s.playGroup)}>
+        <IconButton
+          label={isPlaying ? 'Pause' : 'Play'}
+          tooltip={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+          variant="secondary"
+          icon={<Icon icon={isPlaying ? PauseIcon : PlayIcon} size="sm" />}
+          onClick={() => {
+            if (!isPlaying) setT(0);
+            setIsPlaying(!isPlaying);
+          }}
+        />
+        <span {...stylex.props(s.clock)}>{t.toFixed(1)} s</span>
+      </div>
+      <TimingStrip
+        timing={timing}
+        t={t}
+        onSeek={v => {
+          setIsPlaying(false);
+          setT(v);
+        }}
+        onTiming={next => setTiming(old => ({...old, ...next}))}
+      />
+      {!isPhone && motion}
+    </div>
+  );
+
+  const shelf = (
+    <section aria-label="Styles" {...stylex.props(s.shelf)}>
+      <div {...stylex.props(s.shelfBar)}>
+        <h2 {...stylex.props(s.h2)}>Styles</h2>
+        <span {...stylex.props(s.gap)} />
+        <span {...stylex.props(s.flush)}>
+          <Button label="Save this style" variant="ghost" size="sm" onClick={saveStyle} />
+        </span>
+      </div>
+      <div ref={rail} {...stylex.props(s.rail)}>
+        {styles.map(x => (
+          <button
+            key={x.id}
+            type="button"
+            aria-pressed={x.id === styleId}
+            onClick={() => wear(x)}
+            {...stylex.props(s.card, x.id === styleId && s.cardOn)}>
+            <span {...stylex.props(s.cardArt, x.id === styleId && s.ringOn)}>
+              <StyleThumb style={x} shot={shot} now={layers} />
+            </span>
+            {x.name}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+
+  const inspector = (
+    <div data-words="" onPointerDownCapture={mark} onKeyDownCapture={mark}>
+      <Inspector
+        layer={picked}
+        canRemove={picked.id.startsWith('added')}
+        onChange={next => {
+          // Pasted and dictated words arrive without a key press.
+          if ('text' in next) mark();
+          change(picked.id, next);
+        }}
+        onRemove={removePicked}
+      />
+    </div>
+  );
+
+  const placing = (
+    <div>
+      <h2 {...stylex.props(s.h2)}>Place the title</h2>
+      <div {...stylex.props(s.place)}>
+        <PlaceGrid onPlace={place} />
+        <p {...stylex.props(s.note)}>Every unlocked layer moves together, inside the safe area.</p>
+      </div>
+    </div>
+  );
+
+  const warning =
+    outside.length > 0 ? (
+      <span role="status" {...stylex.props(s.warn)}>
+        <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
+        <span {...stylex.props(s.cut)}>
+          {outside.join(' and ')} {outside.length === 1 ? 'sits' : 'sit'} outside the title safe area
+        </span>
+      </span>
+    ) : null;
+
+  return (
+    <Layout
+      height="fill"
+      style={{...BRAND, height: '100dvh', fontSize: 14}}
+      header={
+        <LayoutHeader hasDivider padding={0}>
+          <div {...stylex.props(s.head)}>
+            <BrandMark />
+            <Heading level={1} style={{fontSize: 15, lineHeight: '20px', whiteSpace: 'nowrap'}}>
+              Harbor Light
+            </Heading>
+            <span {...stylex.props(s.quiet, s.cut)}>Titles</span>
+            <span {...stylex.props(s.gap)} />
+            <IconButton
+              label="Undo"
+              tooltip="Undo"
+              variant="ghost"
+              icon={<Icon icon={Undo2Icon} size="sm" />}
+              isDisabled={!canUndo}
+              onClick={undo}
+            />
+            <IconButton
+              label="Redo"
+              tooltip="Redo"
+              variant="ghost"
+              icon={<Icon icon={Redo2Icon} size="sm" />}
+              isDisabled={ahead.length === 0}
+              onClick={redo}
+            />
+            <Button
+              label={isPhone ? 'Add' : 'Add to timeline'}
+              variant="primary"
+              isDisabled={layers.every(l => l.kind === 'shape' || l.isHidden || l.text.trim() === '')}
+              onClick={() =>
+                toast({
+                  body: `${layers.find(l => l.id === 'name')?.text ?? 'Title'} added to Reel 2 at 00:10:18`,
+                })
+              }
+            />
+          </div>
+        </LayoutHeader>
+      }
+      content={
+        <LayoutContent padding={0} isScrollable={false}>
+          <Footage />
+          {isPhone ? (
+            <div {...stylex.props(s.phone)}>
+              {canvas}
+              {timingRow}
+              <div {...stylex.props(s.phoneTabs)}>
+                <SegmentedControl label="Tools" layout="fill" value={tab} onChange={setTab}>
+                  <SegmentedControlItem value="styles" label="Styles" />
+                  <SegmentedControlItem value="layer" label="Edit" />
+                  <SegmentedControlItem value="place" label="Layers" />
+                </SegmentedControl>
+              </div>
+              <div {...stylex.props(s.phoneBody)}>
+                {tab === 'styles' && shelf}
+                {tab === 'layer' && <div {...stylex.props(s.side)}>{inspector}</div>}
+                {tab === 'place' && (
+                  <div {...stylex.props(s.phoneLayers)}>
+                    {layerList}
+                    <div style={{padding: '16px 8px 0'}}>
+                      {warning}
+                      {placing}
+                      <div style={{paddingBlockStart: 14}}>
+                        <Field name="Motion">{motion}</Field>
+                      </div>
+                    </div>
+                    {tests}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div {...stylex.props(s.frame)}>
+              <div {...stylex.props(s.work)}>
+                <div {...stylex.props(s.upper)}>
+                  {!isMid && (
+                    <section aria-label="Layers" {...stylex.props(s.layers)}>
+                      {layerList}
+                      {tests}
+                    </section>
+                  )}
+                  <section aria-label="Stage" {...stylex.props(s.center)}>
+                    <div {...stylex.props(s.stageBar)}>
+                      {isMid && (
+                        <Selector
+                          label="Layer"
+                          isLabelHidden
+                          size="sm"
+                          width={180}
+                          value={picked.id}
+                          onChange={v => setPickedId(v)}
+                          options={layers.map(l => ({value: l.id, label: l.name}))}
+                        />
+                      )}
+                      {warning ?? <span {...stylex.props(s.quiet, s.cut)}>1920 × 1080, 24 fps</span>}
+                      <span {...stylex.props(s.gap)} />
+                      <ToggleButton
+                        label="Safe areas"
+                        size="sm"
+                        isPressed={hasGuides}
+                        onPressedChange={setHasGuides}
+                        icon={<Icon icon={FrameIcon} size="sm" />}
+                      />
+                    </div>
+                    {canvas}
+                    {timingRow}
+                  </section>
+                </div>
+                {shelf}
+              </div>
+              <section aria-label="Selected layer" {...stylex.props(s.side)}>
+                {inspector}
+                <div {...stylex.props(s.rule)} />
+                {placing}
+              </section>
+            </div>
+          )}
+        </LayoutContent>
+      }
+    />
+  );
+}
+
+/** A close crop of the frame, dressed in one style with the current words. */
+function StyleThumb({style, shot, now}: {style: TitleStyle; shot: ShotId; now: Layer[]}) {
+  const isLow = style.look === 'low';
+  const isRight = style.layers.some(l => l.id === 'name' && l.align === 'right');
+  const isCentered = style.layers.some(l => l.id === 'name' && l.align === 'center');
+  const isWide = style.layers.some(l => l.w >= 1900 && !l.isHidden);
+  const zoom = isWide ? 100 : isCentered ? 128 : 168;
+  return (
+    <span
+      {...stylex.props(s.cardFrame)}
+      style={{
+        width: `${zoom}%`,
+        left: isCentered || isWide ? `${(100 - zoom) / 2}%` : isRight ? `${102 - zoom}%` : '-2%',
+        ...(isLow ? {bottom: 0} : {top: '-22%'}),
+      }}>
+      <Shot id={shot} />
+      <Printed layers={dress(style, now).filter(l => !l.id.startsWith('added'))} />
+    </span>
   );
 }
