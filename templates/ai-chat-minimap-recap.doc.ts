@@ -4,19 +4,15 @@ const template = {
   type: 'page',
   name: 'Chat Navigator Furniture',
   description:
-    'Long chat transcript (14 turns) demonstrating navigation furniture: a right-edge minimap of per-message bars that expands on hover into a 64-char preview navigator and scrolls to the clicked message; an aria-live RECAP card pinned above the composer with a Clock icon, uppercase eyebrow, and X dismiss; and a floating bottom-right session-changes pill that reveals "4 files changed" on hover and opens a Dialog of changed files with per-file status dots and a left-placed close X. Choose over ai-chat-tool-stream when the story is orienting inside a long conversation, not tool execution.',
+    'Long AI chat with three linked ways to find your place: a recap panel with a short summary, one open task and a timeline of milestones; the transcript, opened at the first message you missed; and a minimap rail drawn from the measured transcript with a draggable window and hover previews. The timeline fills as you read past each milestone, and choosing a milestone or dragging the minimap moves everything together. A files dialog lists changes with diffs that link back to the message that made them. Narrow widths replace the panel with a segmented milestone strip. Choose over ai-chat-tool-stream when the story is orienting inside a long conversation, not tool execution.',
   category: 'AI Chat - Navigation',
   componentsUsed: [
-    'Avatar',
-    'Card',
-    'Chat',
+    'Button',
     'Dialog',
-    'Divider',
+    'Heading',
+    'Icon',
     'IconButton',
     'Layout',
-    'StatusDot',
-    'TextArea',
-    'Timestamp',
   ],
 } satisfies AstryxPageTemplate;
 
