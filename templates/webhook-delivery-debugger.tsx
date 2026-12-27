@@ -3,2379 +3,1919 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (4 registered webhook endpoints — an
- *   order-sync partner, a billing bridge, an analytics firehose, and a
- *   failing legacy ERP connector with exhausted retries — plus 30 outbound
- *   deliveries across 6 event types, each carrying a JSON payload, canned
- *   response headers/body, HMAC signature details, and an attempt history
- *   with backoff intervals)
- * @output Outbound-webhook inspection console: left, an endpoints rail with
- *   live health percentages derived from delivery outcomes; center, a
- *   delivery feed filterable by response-status class (2xx / 4xx / 5xx /
- *   timeout) and by event-type chips whose available set mirrors the scoped
- *   endpoints' subscriptions; right, a detail pane with Payload / Response /
- *   Signature / Attempts tabs — the payload renders as a collapsible JSON
- *   tree with a select-key copy-path affordance, and the attempt timeline
- *   interleaves backoff-wait rows between attempts. Replay enqueues a
- *   pending attempt that resolves to a canned success, updating the
- *   delivery's status chip and the endpoint's health percentage in one
- *   pass. A settings drawer (docked in the detail region) edits the retry
- *   policy and toggles event-type subscriptions, with the feed's chip row
- *   reflecting subscription changes immediately.
- * @position Page template; emitted by `astryx template webhook-delivery-debugger`
+ * Webhook Delivery Debugger — find out why a webhook failed, then resend it.
  *
- * Frame: a 100dvh root div gives Layout height="fill" a definite height in
- * auto-height hosts. LayoutHeader carries the console title, a
- * delivered-count summary, and (in single-pane mode) the Endpoints / Feed /
- * Detail SegmentedControl. The endpoints rail is a fixed-width start
- * LayoutPanel; LayoutContent owns the feed column (filter bar pinned above
- * a scrolling delivery list); the detail pane / settings drawer share a
- * fixed-width end LayoutPanel. Rail, feed, and detail scroll independently.
+ * Frame: LayoutHeader (mark, title, clock) | endpoint rail (LayoutPanel start,
+ * 264px) | delivery feed under a one-hour outcome chart | delivery inspector
+ * (LayoutPanel end, 480px: Attempts, Payload, Signature).
+ *
+ * Three causes are planted in the hour: an ERP outage that answered 503, an
+ * invoice payload whose `tax` field changed shape, and a billing endpoint that
+ * verified with a retired secret. The inspector has a tool for each: a retry
+ * timeline with the response to every attempt, a shape diff against the
+ * last delivered payload, and a verifier that computes real HMAC-SHA256 in the page.
  *
  * Responsive contract:
- * - >1240px: endpoints rail 260px, detail pane 440px, feed fills the rest.
- * - 641-1240px: rail narrows to 230px and the detail pane to 360px; the
- *   feed keeps fill and its filter bar wraps onto extra rows as needed.
- * - <=640px: single-pane mode — both panels unmount and an Endpoints /
- *   Feed / Detail SegmentedControl in the header swaps the three surfaces.
- *   Picking an endpoint jumps to Feed; picking a delivery (or opening
- *   endpoint settings) jumps to Detail so nothing lands off-screen. Filter
- *   chips, segmented controls, tabs, JSON toggles, and key-select buttons
- *   all grow to ~40px hit areas via the local size token or explicit
- *   min-heights; nothing is hover-only — every reveal (select, replay,
- *   copy, collapse) is click/tap driven.
- * - Usable at 375px: the header sheds the summary badge and truncates the
- *   title; the filter bar wraps; feed rows keep single-line truncated
- *   labels; the payload/response code blocks scroll horizontally
- *   inside their own bodies (whiteSpace pre + overflowX auto) rather than
- *   widening the page; the attempt timeline wraps its metadata line.
+ * - >=1240px: rail, feed, and inspector are docked.
+ * - 940-1239px: the rail becomes a Selector above the feed.
+ * - <940px: the inspector opens in a Drawer when a delivery is picked.
+ * - <=600px: feed rows keep outcome, event, and time; attempts and duration
+ *   leave the row and stay in the inspector.
  *
- * Container policy (operations console archetype): dense rows and panels,
- * not Cards — the rail and feed are List rows, the detail pane is plain
- * frame rows with two code surfaces (payload JSON tree and raw response
- * body) on a syntax palette that follows the active scheme. MetadataList
- * carries response headers and signature fields.
+ * Container policy: panes and rows divided by hairlines, no cards. Payload,
+ * response, and signature blocks are code surfaces that follow the scheme.
  *
- * Color policy: token-first — chrome colors come from var(--color-*) tokens
- * or explicit light-dark() pairs. The two code blocks (payload JSON tree
- * and raw response body) paint from the CODE table below, whose entries are
- * all light-dark() pairs (paper-light editor colors in light mode,
- * terminal-dark in dark mode), so syntax contrast is guaranteed in either
- * theme without scheme-locking the surface.
- *
- * Fixture policy: fixed data only — no Date.now, no Math.random, no
- * network assets. Attempt clocks are pre-formatted strings; retry clocks
- * inside a run derive from the previous attempt plus its fixed backoff;
- * replay timestamps advance deterministically from a frozen session clock
- * in fixed 47-second steps; the replay animation is a single fixed-length
- * timeout, not a clock read. Health percentages, status counts, and chip
- * sets are all derived from state so replays and subscription edits
- * recompute them live.
+ * Fixture policy: deliveries come from an integer hash at module scope. The
+ * page opens at 14:30:00 and counts from mount; no wall clock or network.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import {useEffect, useMemo, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  Stack,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useClipboard, useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {LayerProvider} from '@astryxdesign/core/Layer';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {Spinner} from '@astryxdesign/core/Spinner';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
 import {Switch} from '@astryxdesign/core/Switch';
 import {Tab, TabList} from '@astryxdesign/core/TabList';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {useToast} from '@astryxdesign/core/Toast';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {
+  CheckIcon,
   CopyIcon,
   RotateCwIcon,
-  Settings2Icon,
-  ShieldAlertIcon,
+  SearchIcon,
+  SearchXIcon,
+  SendIcon,
   ShieldCheckIcon,
-  WebhookIcon,
+  ShieldXIcon,
   XIcon,
 } from 'lucide-react';
 
-// ============= CODE PALETTE =============
-// Themed code surface (see "Color policy" in the header): the payload JSON
-// tree and the raw response body follow the active scheme via light-dark()
-// pairs — a paper-light editor palette in light mode, terminal-dark in dark
-// mode. Every color painted on the surface (including the selection
-// highlight) comes from this table so syntax contrast is guaranteed on
-// both backgrounds.
+// ============= SHA-256 =============
+// A compact synchronous implementation, so the verifier recomputes on every
+// keystroke and works without a secure context.
 
-const CODE = {
-  bg: 'light-dark(#f6f8fa, #0d1117)',
-  border: 'light-dark(#d0d7de, #22272e)',
-  base: 'light-dark(#1f2328, #c9d1d9)',
-  dim: 'light-dark(#59636e, #768390)',
-  string: 'light-dark(#0a3069, #a5d6ff)',
-  number: 'light-dark(#0550ae, #79c0ff)',
-  keyword: 'light-dark(#cf222e, #ff7b72)',
-  prop: 'light-dark(#116329, #7ee787)',
-  selected: 'light-dark(rgba(84, 174, 255, 0.28), rgba(56, 139, 253, 0.22))',
-} as const;
+const ROUND = (() => {
+  const words: number[] = [];
+  const primes: number[] = [];
+  for (let n = 2; primes.length < 64; n++) {
+    if (primes.every(p => n % p !== 0)) {
+      primes.push(n);
+      const root = Math.cbrt(n);
+      words.push(((root - Math.floor(root)) * 4294967296) | 0);
+    }
+  }
+  const initial = primes.slice(0, 8).map(p => {
+    const root = Math.sqrt(p);
+    return ((root - Math.floor(root)) * 4294967296) | 0;
+  });
+  return {words, initial};
+})();
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  // Definite height so Layout height="fill" resolves even when the host
-  // container is auto-height; the rail, feed, and detail columns scroll
-  // internally instead of the page stretching to the full feed length.
-  root: {
-    height: '100dvh',
-    width: '100%',
-  },
-  // Rail / feed / detail columns fill their region; bodies scroll inside.
-  pane: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
-  },
-  paneScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-  },
-  paneScrollPadded: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: '0 var(--spacing-3) var(--spacing-3)',
-  },
-  railHeader: {padding: 'var(--spacing-3) var(--spacing-3) var(--spacing-2)'},
-  railFootnote: {padding: 'var(--spacing-2) var(--spacing-3)'},
-  filterBar: {
-    padding: 'var(--spacing-3) var(--spacing-3) var(--spacing-2)',
-  },
-  chipsRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-1)',
-    alignItems: 'center',
-  },
-  // Event-type filter chips: native toggle buttons (aria-pressed), never
-  // hover-only, grown to 40px hit areas in single-pane mode.
-  chip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 28,
-    padding: '2px 10px',
-    borderRadius: 999,
-    border: '1px solid var(--color-border)',
-    background: 'transparent',
-    color: 'var(--color-text-secondary)',
-    fontFamily: MONO_FONT,
-    fontSize: 11.5,
-    cursor: 'pointer',
-  },
-  chipActive: {
-    border:
-      '1px solid var(--color-border-accent, light-dark(#388bfd, #58a6ff))',
-    background:
-      'var(--color-background-accent-subtle, light-dark(rgba(56, 139, 253, 0.12), rgba(56, 139, 253, 0.24)))',
-    color: 'var(--color-text)',
-  },
-  chipCompact: {minHeight: 40},
-  // Segment labels must never wrap — a wrapped label spills below the
-  // active pill (the item has a fixed height). whiteSpace inherits into
-  // the segment buttons.
-  statusSegments: {whiteSpace: 'nowrap'},
-  mono: {fontFamily: MONO_FONT},
-  monoSmall: {fontFamily: MONO_FONT, fontSize: 11.5},
-  eventId: {
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-  },
-  detailHeader: {
-    padding: 'var(--spacing-3) var(--spacing-3) var(--spacing-2)',
-  },
-  detailTabs: {paddingInline: 'var(--spacing-3)'},
-  detailSection: {padding: 'var(--spacing-3)'},
-  // Code surfaces: mono, scroll in x inside their own bodies. Colors come
-  // from the CODE light-dark() table, so the block (and its native
-  // scrollbars/selection) follows the ambient color-scheme.
-  codeBlock: {
-    borderRadius: 6,
-    backgroundColor: CODE.bg,
-    border: `1px solid ${CODE.border}`,
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    lineHeight: 1.7,
-    color: CODE.base,
-    padding: 'var(--spacing-3)',
-    overflowX: 'auto',
-  },
-  rawBody: {
-    margin: 0,
-    whiteSpace: 'pre',
-  },
-  jsonLine: {display: 'flex', alignItems: 'center', whiteSpace: 'pre'},
-  jsonLineSelected: {
-    display: 'flex',
-    alignItems: 'center',
-    whiteSpace: 'pre',
-    backgroundColor: CODE.selected,
-    borderRadius: 3,
-  },
-  // Unstyled native buttons inside the JSON tree: collapse toggles and
-  // key-select (copy-path) affordances, both with real focus targets.
-  jsonToggle: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 20,
-    minHeight: 24,
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    color: CODE.dim,
-    cursor: 'pointer',
-  },
-  jsonToggleCompact: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 40,
-    minHeight: 40,
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    color: CODE.dim,
-    cursor: 'pointer',
-  },
-  jsonToggleSpacer: {display: 'inline-block', width: 20, flex: 'none'},
-  jsonToggleSpacerCompact: {display: 'inline-block', width: 40, flex: 'none'},
-  jsonKeyButton: {
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: CODE.prop,
-    cursor: 'pointer',
-    minHeight: 24,
-  },
-  jsonKeyButtonCompact: {
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: CODE.prop,
-    cursor: 'pointer',
-    minHeight: 40,
-  },
-  pathBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  pathText: {
-    fontFamily: MONO_FONT,
-    fontSize: 11.5,
-    color: 'var(--color-text-secondary)',
-    wordBreak: 'break-all',
-  },
-  // Attempt timeline: attempt rows with backoff-wait rows interleaved.
-  timelineWait: {
-    paddingInlineStart: 22,
-    borderInlineStart: '2px dotted var(--color-border)',
-    marginInlineStart: 5,
-  },
-  timelineRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  sigDigest: {
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    wordBreak: 'break-all',
-  },
-  // ~40px touch targets in single-pane mode (size="sm" renders 28px).
-  buttonTapTarget: {height: 40},
-  iconTapTarget: {width: 40, height: 40},
-  selectorTapTarget: {height: 40},
-  tabsTapTarget: {'--size-element-sm': '40px'} as CSSProperties,
-  segmentedTapTarget: {'--size-element-sm': '40px'} as CSSProperties,
-  headerTitle: {minWidth: 0},
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
-
-// ============= DATA =============
-// Deterministic fixtures: 4 endpoints, 6 event types, and 30 deliveries
-// with fixed attempt histories, payloads, responses, and signatures.
-
-type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | {[key: string]: JsonValue};
-
-const EVENT_TYPES = [
-  'order.created',
-  'order.fulfilled',
-  'invoice.paid',
-  'invoice.payment_failed',
-  'customer.updated',
-  'refund.created',
-] as const;
-
-type EventType = (typeof EVENT_TYPES)[number];
-
-type EndpointId = 'ep-orders' | 'ep-billing' | 'ep-analytics' | 'ep-legacy';
-
-type StatusClass = '2xx' | '4xx' | '5xx' | 'timeout';
-type AttemptOutcome = StatusClass | 'pending';
-
-type BackoffMode = 'linear' | 'exponential';
-
-interface EndpointFixture {
-  id: EndpointId;
-  name: string;
-  url: string;
-  maxAttempts: number;
-  backoffMode: BackoffMode;
-  subscriptions: EventType[];
+function sha256(bytes: Uint8Array): Uint8Array {
+  const state = [...ROUND.initial];
+  const length = Math.ceil((bytes.length + 9) / 64) * 64;
+  const data = new Uint8Array(length);
+  data.set(bytes);
+  data[bytes.length] = 0x80;
+  const view = new DataView(data.buffer);
+  view.setUint32(length - 4, bytes.length * 8);
+  const turn = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+  const w = new Int32Array(64);
+  for (let block = 0; block < length; block += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getInt32(block + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const a = w[i - 15];
+      const b = w[i - 2];
+      const s0 = turn(a, 7) ^ turn(a, 18) ^ (a >>> 3);
+      const s1 = turn(b, 17) ^ turn(b, 19) ^ (b >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    let [a, b, c, d, e, f, g, h] = state;
+    for (let i = 0; i < 64; i++) {
+      const s1 = turn(e, 6) ^ turn(e, 11) ^ turn(e, 25);
+      const t1 = (h + s1 + ((e & f) ^ (~e & g)) + ROUND.words[i] + w[i]) | 0;
+      const s0 = turn(a, 2) ^ turn(a, 13) ^ turn(a, 22);
+      const t2 = (s0 + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      [h, g, f, e, d, c, b, a] = [g, f, e, (d + t1) | 0, c, b, a, (t1 + t2) | 0];
+    }
+    [a, b, c, d, e, f, g, h].forEach((value, i) => {
+      state[i] = (state[i] + value) | 0;
+    });
+  }
+  const out = new Uint8Array(32);
+  const outView = new DataView(out.buffer);
+  state.forEach((value, i) => outView.setInt32(i * 4, value));
+  return out;
 }
 
-/** Mutable per-endpoint settings edited in the drawer. */
-interface EndpointSettings {
-  maxAttempts: number;
-  backoffMode: BackoffMode;
-  subscriptions: EventType[];
+function hmac(secret: string, message: string): string {
+  const encoder = new TextEncoder();
+  let key = encoder.encode(secret);
+  if (key.length > 64) key = sha256(key) as Uint8Array<ArrayBuffer>;
+  const text = encoder.encode(message);
+  const inner = new Uint8Array(64 + text.length).fill(0x36, 0, 64);
+  const outer = new Uint8Array(96).fill(0x5c, 0, 64);
+  key.forEach((byte, i) => {
+    inner[i] ^= byte;
+    outer[i] ^= byte;
+  });
+  inner.set(text, 64);
+  outer.set(sha256(inner), 64);
+  return Array.from(sha256(outer), byte => byte.toString(16).padStart(2, '0')).join('');
 }
+
+// ============= FIXTURES =============
+
+type Json = string | number | boolean | null | Json[] | {[key: string]: Json};
+type JsonRecord = {[key: string]: Json};
+type Outcome = 'delivered' | 'retrying' | 'failed';
+type EventType =
+  | 'order.created'
+  | 'order.shipped'
+  | 'invoice.paid'
+  | 'invoice.updated'
+  | 'customer.updated'
+  | 'refund.created';
 
 interface Attempt {
-  id: string;
-  number: number;
-  clock: string;
-  outcome: AttemptOutcome;
-  httpStatus: number | null;
-  durationMs: number | null;
-  /** Seconds waited before this attempt (null for attempt 1 / replays). */
-  backoffBeforeS: number | null;
-  isReplay?: boolean;
-}
-
-interface ResponseFixture {
-  headers: Array<{key: string; value: string}>;
-  body: string;
+  at: number;
+  /** Zero means the endpoint never answered. */
+  status: number;
+  ms: number;
+  isManual?: boolean;
 }
 
 interface Delivery {
   id: string;
-  eventId: string;
-  endpointId: EndpointId;
-  eventType: EventType;
-  clock: string;
+  event: EventType;
+  endpointId: string;
+  at: number;
+  payload: JsonRecord;
   attempts: Attempt[];
-  payload: JsonValue;
-  /** Response from the last fixture attempt; null when it timed out. */
-  response: ResponseFixture | null;
-  signature: {keyId: string; timestamp: string; digest: string};
-  sigStatus: 'verified' | 'mismatch';
+  nextAt: number | null;
+  isSending: boolean;
+  /** The secret the endpoint verified with, when it was not the current one. */
+  usedOldSecret: boolean;
 }
 
-const ENDPOINTS: EndpointFixture[] = [
-  {
-    id: 'ep-orders',
-    name: 'Order sync — Shopfront',
-    url: 'https://hooks.shopfront.example/webhooks/acme',
-    maxAttempts: 5,
-    backoffMode: 'exponential',
-    subscriptions: ['order.created', 'order.fulfilled', 'customer.updated'],
-  },
-  {
-    id: 'ep-billing',
-    name: 'Billing bridge — Ledgerly',
-    url: 'https://api.ledgerly.example/ingest/webhooks',
-    maxAttempts: 5,
-    backoffMode: 'exponential',
-    subscriptions: ['invoice.paid', 'invoice.payment_failed', 'refund.created'],
-  },
-  {
-    id: 'ep-analytics',
-    name: 'Analytics firehose',
-    url: 'https://collect.metricsbay.example/v2/hooks',
-    maxAttempts: 3,
-    backoffMode: 'linear',
-    subscriptions: ['order.created', 'invoice.paid', 'customer.updated'],
-  },
-  {
-    id: 'ep-legacy',
-    name: 'Legacy ERP connector',
-    url: 'https://erp.internal.acme.example:8443/hook',
-    maxAttempts: 5,
-    backoffMode: 'exponential',
-    subscriptions: ['order.created', 'order.fulfilled'],
-  },
+interface Endpoint {
+  id: string;
+  name: string;
+  url: string;
+  secret: string;
+  oldSecret?: string;
+  events: EventType[];
+  isOn: boolean;
+}
+
+const hms = (h: number, m: number, sec = 0) => h * 3600 + m * 60 + sec;
+const START = hms(14, 30);
+const FROM = hms(13, 30);
+const EPOCH = 1782864000;
+const WAITS = [0, 10, 60, 180, 480];
+const WAIT_LABELS = ['', '10s', '1m', '3m', '8m'];
+
+const EVENTS: EventType[] = [
+  'order.created',
+  'order.shipped',
+  'invoice.paid',
+  'invoice.updated',
+  'customer.updated',
+  'refund.created',
 ];
 
-// ---- clock arithmetic (fixture-only; no runtime clocks) ----
+const ENDPOINTS: Endpoint[] = [
+  {
+    id: 'orders',
+    name: 'Order sync',
+    url: 'https://hooks.fulfil.example/tideline',
+    secret: 'whsec_3nQ8vLw2',
+    events: ['order.created', 'order.shipped', 'refund.created'],
+    isOn: true,
+  },
+  {
+    id: 'billing',
+    name: 'Billing bridge',
+    url: 'https://billing.northpass.example/webhooks',
+    secret: 'whsec_9kTz40Rb',
+    oldSecret: 'whsec_1aFe77Uc',
+    events: ['invoice.paid', 'refund.created'],
+    isOn: true,
+  },
+  {
+    id: 'erp',
+    name: 'Legacy ERP',
+    url: 'https://erp.oldmill.example/in/events',
+    secret: 'whsec_7hGm15Xd',
+    events: ['invoice.updated', 'order.created'],
+    isOn: true,
+  },
+  {
+    id: 'analytics',
+    name: 'Analytics stream',
+    url: 'https://collect.brightline.example/v2',
+    secret: 'whsec_5cPy62Jq',
+    events: ['customer.updated', 'order.shipped', 'invoice.paid'],
+    isOn: true,
+  },
+];
+const ENDPOINT = new Map(ENDPOINTS.map(item => [item.id, item]));
 
-function parseClock(clock: string): number {
-  const [h, m, s] = clock.split(':').map(Number);
-  return h * 3600 + m * 60 + s;
+const OUTAGE = [hms(13, 52), hms(14, 21)];
+const SECRET_LAG = [hms(14, 5), hms(14, 19)];
+const TAX_CHANGE = hms(14, 8);
+
+function hash(n: number): number {
+  let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35);
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
 }
 
-function formatClock(totalSeconds: number): string {
-  const pad = (part: number) => String(part).padStart(2, '0');
-  const hours = Math.floor(totalSeconds / 3600) % 24;
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-}
+const code = (seed: number) =>
+  Math.floor(hash(seed) * 60466176)
+    .toString(36)
+    .padStart(5, '0');
 
-function formatWait(seconds: number): string {
-  if (seconds < 60) {
-    return `${seconds}s`;
-  }
-  if (seconds < 3600) {
-    return `${Math.round(seconds / 60)}m`;
-  }
-  return `${Math.round(seconds / 3600)}h`;
-}
-
-// ---- attempt builders ----
-
-function okAttempt(n: number, a: number, clock: string, ms: number): Attempt {
-  return {
-    id: `d${n}-a${a}`,
-    number: a,
-    clock,
-    outcome: '2xx',
-    httpStatus: 200,
-    durationMs: ms,
-    backoffBeforeS: null,
-  };
-}
-
-function errAttempt(
-  n: number,
-  a: number,
-  clock: string,
-  code: number,
-  ms: number,
-  backoffBeforeS: number | null,
-): Attempt {
-  return {
-    id: `d${n}-a${a}`,
-    number: a,
-    clock,
-    outcome: code >= 500 ? '5xx' : '4xx',
-    httpStatus: code,
-    durationMs: ms,
-    backoffBeforeS,
-  };
-}
-
-function timeoutAttempt(
-  n: number,
-  a: number,
-  clock: string,
-  backoffBeforeS: number | null,
-): Attempt {
-  return {
-    id: `d${n}-a${a}`,
-    number: a,
-    clock,
-    outcome: 'timeout',
-    httpStatus: null,
-    durationMs: 10000,
-    backoffBeforeS,
-  };
-}
-
-const EXP_BACKOFFS = [30, 120, 480, 1920];
-const LINEAR_BACKOFFS = [30, 60, 90, 120];
-
-/**
- * A fully exhausted retry run for the legacy connector: five attempts on
- * exponential backoff, mixing 503s and timeouts, clocks derived from the
- * start clock plus the fixed backoff intervals.
- */
-function exhaustedRun(
-  n: number,
-  startClock: string,
-  pattern: Array<'503' | 'timeout'>,
-): Attempt[] {
-  const attempts: Attempt[] = [];
-  let at = parseClock(startClock);
-  for (let index = 0; index < pattern.length; index += 1) {
-    const backoff = index === 0 ? null : EXP_BACKOFFS[index - 1];
-    if (backoff !== null) {
-      at += backoff;
-    }
-    const clock = formatClock(at);
-    attempts.push(
-      pattern[index] === '503'
-        ? errAttempt(n, index + 1, clock, 503, 2100 + index * 140, backoff)
-        : timeoutAttempt(n, index + 1, clock, backoff),
-    );
-  }
-  return attempts;
-}
-
-/** Analytics timeout run: three attempts on linear backoff, all timeouts. */
-function timeoutRun(n: number, startClock: string): Attempt[] {
-  const attempts: Attempt[] = [];
-  let at = parseClock(startClock);
-  for (let index = 0; index < 3; index += 1) {
-    const backoff = index === 0 ? null : LINEAR_BACKOFFS[index - 1];
-    if (backoff !== null) {
-      at += backoff;
-    }
-    attempts.push(timeoutAttempt(n, index + 1, formatClock(at), backoff));
-  }
-  return attempts;
-}
-
-// ---- payload builders (deterministic per-delivery arguments) ----
-
-function orderPayload(
-  eventId: string,
-  type: EventType,
-  orderId: string,
-  amountCents: number,
-  customer: string,
-  items: Array<{sku: string; qty: number; priceCents: number}>,
-): JsonValue {
-  return {
-    api_version: '2026-05-01',
-    id: eventId,
-    type,
-    created: '2026-07-02T14:00:00Z',
-    data: {
-      object: {
-        id: orderId,
-        object: 'order',
-        amount_cents: amountCents,
+function payloadOf(event: EventType, seed: number, at: number): JsonRecord {
+  const h = (salt: number) => hash(seed * 31 + salt);
+  const amount = 900 + Math.floor(h(1) * 240) * 50;
+  const base: JsonRecord = {id: `evt_${code(seed)}`, type: event, created: EPOCH + at};
+  if (event === 'order.created' || event === 'order.shipped') {
+    const lines = 1 + Math.floor(h(2) * 2);
+    return {
+      ...base,
+      data: {
+        id: `ord_${code(seed + 900)}`,
+        status: event === 'order.created' ? 'open' : 'shipped',
         currency: 'usd',
-        customer,
-        items: items.map(item => ({
-          sku: item.sku,
-          quantity: item.qty,
-          unit_price_cents: item.priceCents,
+        total: amount * lines,
+        items: Array.from({length: lines}, (_, i) => ({
+          sku: ['FG-201', 'MP-044', 'NB-118'][Math.floor(h(3 + i) * 3)],
+          quantity: 1 + Math.floor(h(6 + i) * 3),
         })),
-        shipping: {method: 'ground', eta_days: 4},
+        ...(event === 'order.shipped' ? {tracking: `1Z${code(seed + 40).toUpperCase()}`} : {}),
       },
-    },
-  };
-}
-
-function invoicePayload(
-  eventId: string,
-  type: EventType,
-  invoiceId: string,
-  amountCents: number,
-  customer: string,
-  attemptCount: number,
-): JsonValue {
+    };
+  }
+  if (event === 'invoice.updated' || event === 'invoice.paid') {
+    const tax = Math.round(amount * 0.19);
+    return {
+      ...base,
+      data: {
+        id: `inv_${code(seed + 500)}`,
+        status: event === 'invoice.paid' ? 'paid' : 'open',
+        currency: 'eur',
+        subtotal: amount,
+        tax:
+          event === 'invoice.updated' && at >= TAX_CHANGE
+            ? {amount: tax, rate: '0.19', country: 'DE'}
+            : tax,
+        customer: `cus_${code(seed + 77)}`,
+      },
+    };
+  }
+  if (event === 'customer.updated') {
+    return {
+      ...base,
+      data: {
+        id: `cus_${code(seed + 77)}`,
+        email: 'accounts@juniperhale.example',
+        locale: 'en-US',
+        marketing: h(4) > 0.5,
+      },
+    };
+  }
   return {
-    api_version: '2026-05-01',
-    id: eventId,
-    type,
-    created: '2026-07-02T14:00:00Z',
+    ...base,
     data: {
-      object: {
-        id: invoiceId,
-        object: 'invoice',
-        amount_due_cents: amountCents,
-        currency: 'usd',
-        customer,
-        status: type === 'invoice.paid' ? 'paid' : 'past_due',
-        payment_attempts: attemptCount,
-        lines: [
-          {description: 'Pro plan — monthly', amount_cents: amountCents},
-        ],
-      },
+      id: `ref_${code(seed + 12)}`,
+      amount,
+      currency: 'usd',
+      reason: h(5) > 0.5 ? 'damaged' : 'requested_by_customer',
     },
   };
 }
 
-function customerPayload(
-  eventId: string,
-  customerId: string,
-  name: string,
-  plan: string,
-  changed: string[],
-): JsonValue {
-  return {
-    api_version: '2026-05-01',
-    id: eventId,
-    type: 'customer.updated',
-    created: '2026-07-02T14:00:00Z',
-    data: {
-      object: {
-        id: customerId,
-        object: 'customer',
-        name,
-        plan,
-        delinquent: false,
-      },
-      previous_attributes: Object.fromEntries(
-        changed.map(field => [field, `previous_${field}`]),
-      ) as JsonValue,
-    },
-  };
+/** What the endpoint answers at a given moment. */
+function answerAt(
+  delivery: Pick<Delivery, 'endpointId' | 'event' | 'payload'>,
+  at: number,
+): number {
+  if (delivery.endpointId === 'erp') {
+    if (at >= OUTAGE[0] && at < OUTAGE[1]) return at % 3 === 0 ? 0 : 503;
+    const data = delivery.payload.data as JsonRecord;
+    if (data.tax != null && typeof data.tax === 'object') return 400;
+  }
+  if (delivery.endpointId === 'billing' && at >= SECRET_LAG[0] && at < SECRET_LAG[1]) return 401;
+  return delivery.endpointId === 'analytics' ? 202 : 200;
 }
 
-function refundPayload(
-  eventId: string,
-  refundId: string,
-  chargeId: string,
-  amountCents: number,
-  reason: string,
-): JsonValue {
-  return {
-    api_version: '2026-05-01',
-    id: eventId,
-    type: 'refund.created',
-    created: '2026-07-02T14:00:00Z',
-    data: {
-      object: {
-        id: refundId,
-        object: 'refund',
-        charge: chargeId,
-        amount_cents: amountCents,
-        reason,
-        status: 'succeeded',
-      },
-    },
+function buildDeliveries(): Delivery[] {
+  const result: Delivery[] = [];
+  const add = (seed: number, endpointId: string, event: EventType, at: number) => {
+    const payload = payloadOf(event, seed, at);
+    const draft = {endpointId, event, payload};
+    const attempts: Attempt[] = [];
+    let when = at;
+    let nextAt: number | null = null;
+    for (let i = 0; i < WAITS.length; i++) {
+      when += WAITS[i];
+      if (when > START) {
+        nextAt = when;
+        break;
+      }
+      const status = answerAt(draft, when);
+      const roll = hash(seed * 7 + i);
+      attempts.push({
+        at: when,
+        status,
+        ms: status === 0 ? 10000 : Math.round((endpointId === 'erp' ? 420 : 60) + roll * 260),
+      });
+      if (status >= 200 && status < 300) break;
+    }
+    result.push({
+      id: payload.id as string,
+      event,
+      endpointId,
+      at,
+      payload,
+      attempts,
+      nextAt,
+      isSending: false,
+      usedOldSecret: attempts.some(attempt => attempt.status === 401),
+    });
   };
+  const mix = ['orders', 'analytics', 'erp', 'billing', 'orders', 'analytics', 'erp', 'orders'];
+  for (let i = 0; i < 108; i++) {
+    const endpointId = mix[i % mix.length];
+    const {events} = ENDPOINT.get(endpointId)!;
+    const at = FROM + 12 + i * 32 + Math.floor(hash(i + 400) * 95);
+    add(i + 1, endpointId, events[Math.floor(hash(i + 60) * events.length)], at);
+  }
+  // Pinned so the opening view shows the changed tax field mid-retry.
+  add(301, 'erp', 'invoice.updated', hms(14, 24, 36));
+  return result.sort((a, b) => b.at - a.at);
 }
 
-// ---- response builders ----
+const INITIAL = buildDeliveries();
+const FIRST_PICK = INITIAL.find(
+  item => item.endpointId === 'erp' && item.attempts.some(attempt => attempt.status === 400),
+)!.id;
 
-function okResponse(requestId: string): ResponseFixture {
-  return {
-    headers: [
-      {key: 'content-type', value: 'application/json'},
-      {key: 'x-request-id', value: requestId},
-      {key: 'server', value: 'nginx/1.27'},
-      {key: 'connection', value: 'keep-alive'},
-    ],
-    body: `{\n  "received": true,\n  "request_id": "${requestId}"\n}`,
-  };
+function outcomeOf(delivery: Delivery): Outcome {
+  const last = delivery.attempts.at(-1);
+  if (last != null && last.status >= 200 && last.status < 300) return 'delivered';
+  return delivery.nextAt != null || delivery.isSending ? 'retrying' : 'failed';
 }
 
-function badRequestResponse(requestId: string, message: string): ResponseFixture {
-  return {
-    headers: [
-      {key: 'content-type', value: 'application/json'},
-      {key: 'x-request-id', value: requestId},
-      {key: 'server', value: 'nginx/1.27'},
-    ],
-    body: `{\n  "error": "unprocessable_entity",\n  "message": "${message}",\n  "request_id": "${requestId}"\n}`,
-  };
-}
-
-function unauthorizedResponse(requestId: string): ResponseFixture {
-  return {
-    headers: [
-      {key: 'content-type', value: 'application/json'},
-      {key: 'x-request-id', value: requestId},
-      {key: 'www-authenticate', value: 'Signature realm="webhooks"'},
-    ],
-    body: `{\n  "error": "invalid_signature",\n  "message": "HMAC digest did not match the shared secret.",\n  "request_id": "${requestId}"\n}`,
-  };
-}
-
-const LEGACY_503_RESPONSE: ResponseFixture = {
-  headers: [
-    {key: 'content-type', value: 'text/html'},
-    {key: 'server', value: 'IBM_HTTP_Server/8.5'},
-    {key: 'retry-after', value: '120'},
-  ],
-  body: '<html>\n  <head><title>503 Service Unavailable</title></head>\n  <body>ERP maintenance window in progress.</body>\n</html>',
+const OUTCOME_LABEL: Record<Outcome, string> = {
+  delivered: 'Delivered',
+  retrying: 'Retrying',
+  failed: 'Failed',
 };
 
-/** Canned response every successful replay resolves to. */
-const REPLAY_RESPONSE: ResponseFixture = okResponse('req_replay_2601');
-
-function sig(timestamp: string, digest: string): Delivery['signature'] {
-  return {keyId: 'whsec_key_2026_04', timestamp, digest};
-}
-
-const DELIVERIES: Delivery[] = [
-  {
-    id: 'dlv-01',
-    eventId: 'evt_7101',
-    endpointId: 'ep-orders',
-    eventType: 'order.created',
-    clock: '14:21:08',
-    attempts: [okAttempt(1, 1, '14:21:08', 188)],
-    payload: orderPayload('evt_7101', 'order.created', 'ord_88231', 12900, 'cus_2214', [
-      {sku: 'SKU-TRAIL-01', qty: 1, priceCents: 12900},
-    ]),
-    response: okResponse('req_a1f204'),
-    signature: sig('1751464868', 'v1=8f3a1cbb92e4d0a75f6c1e2b9d804a3317c5e6f2a8b94d1c0e7f3a5b6c8d9e01'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-02',
-    eventId: 'evt_7098',
-    endpointId: 'ep-billing',
-    eventType: 'invoice.paid',
-    clock: '14:19:41',
-    attempts: [
-      errAttempt(2, 1, '14:19:41', 503, 2410, null),
-      okAttempt(2, 2, '14:20:11', 342),
-    ],
-    payload: invoicePayload('evt_7098', 'invoice.paid', 'inv_5512', 4900, 'cus_1180', 1),
-    response: okResponse('req_b7c118'),
-    signature: sig('1751464781', 'v1=2c9e4f7a1b8d6053e2f9a4c7b1d8e60f3a5c9b2e7d4f8a1c6b3e9d0f5a2c8b41'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-03',
-    eventId: 'evt_7095',
-    endpointId: 'ep-analytics',
-    eventType: 'order.created',
-    clock: '14:18:57',
-    attempts: [okAttempt(3, 1, '14:18:57', 96)],
-    payload: orderPayload('evt_7095', 'order.created', 'ord_88229', 45800, 'cus_3307', [
-      {sku: 'SKU-CANYON-04', qty: 2, priceCents: 18900},
-      {sku: 'SKU-STRAP-11', qty: 1, priceCents: 8000},
-    ]),
-    response: okResponse('req_c0d955'),
-    signature: sig('1751464737', 'v1=6a1d8e3f9c2b7405a8e1f6c3d9b2e7a405f8c1d6b3a9e2f7c4d0b5a8e1f6c392'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-04',
-    eventId: 'evt_7093',
-    endpointId: 'ep-legacy',
-    eventType: 'order.created',
-    clock: '14:18:22',
-    attempts: exhaustedRun(4, '14:18:22', ['503', '503', 'timeout', '503', 'timeout']),
-    payload: orderPayload('evt_7093', 'order.created', 'ord_88229', 45800, 'cus_3307', [
-      {sku: 'SKU-CANYON-04', qty: 2, priceCents: 18900},
-      {sku: 'SKU-STRAP-11', qty: 1, priceCents: 8000},
-    ]),
-    response: null,
-    signature: sig('1751464702', 'v1=9d2f7a4c1e8b6350f9a2d7c4e1b8f6a3059c2d7f4a1e8b6c3f0a5d9c2e7b4183'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-05',
-    eventId: 'evt_7089',
-    endpointId: 'ep-orders',
-    eventType: 'order.fulfilled',
-    clock: '14:16:03',
-    attempts: [okAttempt(5, 1, '14:16:03', 214)],
-    payload: orderPayload('evt_7089', 'order.fulfilled', 'ord_88214', 8600, 'cus_1042', [
-      {sku: 'SKU-FIELD-07', qty: 1, priceCents: 8600},
-    ]),
-    response: okResponse('req_d4e611'),
-    signature: sig('1751464563', 'v1=4b8e1f6c3a9d2e7f0c5b8a1d6e3f9c2b7405d8a1f6e3c9b2d7f4a0c5e8b1d674'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-06',
-    eventId: 'evt_7085',
-    endpointId: 'ep-orders',
-    eventType: 'customer.updated',
-    clock: '14:14:47',
-    attempts: [okAttempt(6, 1, '14:14:47', 173)],
-    payload: customerPayload('evt_7085', 'cus_2214', 'Rivertown Outfitters', 'pro', [
-      'shipping_address',
-    ]),
-    response: okResponse('req_e2a780'),
-    signature: sig('1751464487', 'v1=1e6c3f9a2d7b4e8f0a5c1d6b3e9f2c7a405b8d1e6f3a9c2b7d4e0f5a8c1b6d93'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-07',
-    eventId: 'evt_7082',
-    endpointId: 'ep-billing',
-    eventType: 'invoice.payment_failed',
-    clock: '14:12:30',
-    attempts: [okAttempt(7, 1, '14:12:30', 391)],
-    payload: invoicePayload('evt_7082', 'invoice.payment_failed', 'inv_5509', 24900, 'cus_2891', 3),
-    response: okResponse('req_f9b342'),
-    signature: sig('1751464350', 'v1=7c4a0e5d9b2f8a1c6e3d0f5b8a2c7e4109d6b3f8a1e5c0d7b4f9a2e6c3d8b510'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-08',
-    eventId: 'evt_7078',
-    endpointId: 'ep-analytics',
-    eventType: 'invoice.paid',
-    clock: '14:11:02',
-    attempts: [okAttempt(8, 1, '14:11:02', 88)],
-    payload: invoicePayload('evt_7078', 'invoice.paid', 'inv_5508', 9900, 'cus_1180', 1),
-    response: okResponse('req_g1c093'),
-    signature: sig('1751464262', 'v1=3f9c2b7d4a0e5f8c1b6d3a9e2f7c40b5d8a1e6f3c9b2d7a4e0f5c8b1d6a3e972'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-09',
-    eventId: 'evt_7075',
-    endpointId: 'ep-legacy',
-    eventType: 'order.fulfilled',
-    clock: '14:09:55',
-    attempts: exhaustedRun(9, '14:09:55', ['timeout', '503', '503', 'timeout', '503']),
-    payload: orderPayload('evt_7075', 'order.fulfilled', 'ord_88198', 21400, 'cus_0977', [
-      {sku: 'SKU-RIDGE-02', qty: 1, priceCents: 21400},
-    ]),
-    response: LEGACY_503_RESPONSE,
-    signature: sig('1751464195', 'v1=8a1c6e3d0f5b2a7c4e9d1f6b3a8e2c705f4d9b1a6c3e8f2d7b4a0c5e9d1f6b34'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-10',
-    eventId: 'evt_7071',
-    endpointId: 'ep-orders',
-    eventType: 'order.created',
-    clock: '14:08:19',
-    attempts: [errAttempt(10, 1, '14:08:19', 422, 260, null)],
-    payload: orderPayload('evt_7071', 'order.created', 'ord_88190', 0, 'cus_3418', []),
-    response: badRequestResponse('req_h6d227', 'items must contain at least one line'),
-    signature: sig('1751464099', 'v1=5d9b2f8a1c6e3d0f7b4a9c2e5f8d1b60a3c7e4f9d2b5a8c1e6f3d0b7a4c9e215'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-11',
-    eventId: 'evt_7068',
-    endpointId: 'ep-billing',
-    eventType: 'refund.created',
-    clock: '14:06:44',
-    attempts: [okAttempt(11, 1, '14:06:44', 245)],
-    payload: refundPayload('evt_7068', 'ref_1204', 'ch_66102', 12900, 'requested_by_customer'),
-    response: okResponse('req_i3e514'),
-    signature: sig('1751464004', 'v1=0f5b8a2c7e4d1f6b9a3c8e2d5f0b7a4c1e6d9f3b8a5c2e7d4f1b0a6c3e9d5f82'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-12',
-    eventId: 'evt_7064',
-    endpointId: 'ep-analytics',
-    eventType: 'customer.updated',
-    clock: '14:05:21',
-    attempts: timeoutRun(12, '14:05:21'),
-    payload: customerPayload('evt_7064', 'cus_2891', 'Northgate Labs', 'scale', [
-      'plan',
-      'billing_email',
-    ]),
-    response: null,
-    signature: sig('1751463921', 'v1=2b7d4a0e5f9c1b6d3a8e2f7c4d09b5a1e6f3c8d2b7a4e0f5d9c1b6a3e8f2d701'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-13',
-    eventId: 'evt_7061',
-    endpointId: 'ep-orders',
-    eventType: 'order.created',
-    clock: '14:03:58',
-    attempts: [okAttempt(13, 1, '14:03:58', 162)],
-    payload: orderPayload('evt_7061', 'order.created', 'ord_88184', 15700, 'cus_0451', [
-      {sku: 'SKU-TIMBER-09', qty: 1, priceCents: 15700},
-    ]),
-    response: okResponse('req_j8f930'),
-    signature: sig('1751463838', 'v1=6e3d0f5b9a2c7e4f1d8b6a3c0e5f9d2b7a4c1e8f6d3b0a5c9e2f7d4b1a6c3e85'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-14',
-    eventId: 'evt_7058',
-    endpointId: 'ep-legacy',
-    eventType: 'order.created',
-    clock: '14:02:36',
-    attempts: exhaustedRun(14, '14:02:36', ['503', 'timeout', '503', 'timeout', 'timeout']),
-    payload: orderPayload('evt_7058', 'order.created', 'ord_88184', 15700, 'cus_0451', [
-      {sku: 'SKU-TIMBER-09', qty: 1, priceCents: 15700},
-    ]),
-    response: null,
-    signature: sig('1751463756', 'v1=9c2e5f8d1b6a3c7e4d0f9b2a5c8e1f6d3b0a7c4e9f2d5b8a1c6e3f0d7b4a2c96'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-15',
-    eventId: 'evt_7054',
-    endpointId: 'ep-orders',
-    eventType: 'order.fulfilled',
-    clock: '14:01:12',
-    attempts: [okAttempt(15, 1, '14:01:12', 199)],
-    payload: orderPayload('evt_7054', 'order.fulfilled', 'ord_88171', 33200, 'cus_2740', [
-      {sku: 'SKU-SUMMIT-03', qty: 1, priceCents: 33200},
-    ]),
-    response: okResponse('req_k2g418'),
-    signature: sig('1751463672', 'v1=4d1f6b0a5c9e2f7d4b8a3c6e1f0d5b9a2c7e4f8d1b6a0c3e5f9d2b7a4c1e6f03'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-16',
-    eventId: 'evt_7050',
-    endpointId: 'ep-billing',
-    eventType: 'invoice.paid',
-    clock: '13:59:47',
-    attempts: [errAttempt(16, 1, '13:59:47', 401, 187, null)],
-    payload: invoicePayload('evt_7050', 'invoice.paid', 'inv_5502', 42000, 'cus_3307', 1),
-    response: unauthorizedResponse('req_l5h772'),
-    signature: sig('1751463587', 'v1=deadbeef00c7e4f1d8b6a3c0e5f9d2b7a4c1e8f6d3b0a5c9e2f7d4b1a6c3e800'),
-    sigStatus: 'mismatch',
-  },
-  {
-    id: 'dlv-17',
-    eventId: 'evt_7047',
-    endpointId: 'ep-analytics',
-    eventType: 'order.created',
-    clock: '13:58:16',
-    attempts: [okAttempt(17, 1, '13:58:16', 104)],
-    payload: orderPayload('evt_7047', 'order.created', 'ord_88163', 7400, 'cus_1599', [
-      {sku: 'SKU-CREEK-12', qty: 2, priceCents: 3700},
-    ]),
-    response: okResponse('req_m9i035'),
-    signature: sig('1751463496', 'v1=1b6a3c8e2d5f0b7a4c9e1f6d3b8a5c2e7d4f0b9a6c3e8f2d5b1a7c4e0f9d6b32'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-18',
-    eventId: 'evt_7043',
-    endpointId: 'ep-orders',
-    eventType: 'customer.updated',
-    clock: '13:56:40',
-    attempts: [okAttempt(18, 1, '13:56:40', 151)],
-    payload: customerPayload('evt_7043', 'cus_0977', 'Bluewater Kayaks', 'starter', [
-      'name',
-    ]),
-    response: okResponse('req_n1j608'),
-    signature: sig('1751463400', 'v1=8e2d5f0b9a6c3e7f4d1b8a5c0e9f2d6b3a7c4e1f8d5b0a9c6e3f2d7b4a1c5e97'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-19',
-    eventId: 'evt_7039',
-    endpointId: 'ep-legacy',
-    eventType: 'order.fulfilled',
-    clock: '13:55:09',
-    attempts: exhaustedRun(19, '13:55:09', ['503', '503', '503', 'timeout', '503']),
-    payload: orderPayload('evt_7039', 'order.fulfilled', 'ord_88151', 5900, 'cus_2103', [
-      {sku: 'SKU-DUNE-06', qty: 1, priceCents: 5900},
-    ]),
-    response: LEGACY_503_RESPONSE,
-    signature: sig('1751463309', 'v1=5f0b7a4c9e2d1f6b3a8e5c0d9f2b7a4e1c6f3d8b0a5c9e2f7d4b1a6c3e8f0d54'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-20',
-    eventId: 'evt_7036',
-    endpointId: 'ep-billing',
-    eventType: 'invoice.paid',
-    clock: '13:53:31',
-    attempts: [okAttempt(20, 1, '13:53:31', 233)],
-    payload: invoicePayload('evt_7036', 'invoice.paid', 'inv_5498', 9900, 'cus_1042', 1),
-    response: okResponse('req_o7k184'),
-    signature: sig('1751463211', 'v1=0d9f2b6a3c7e4f1d5b8a0c9e6f3d2b7a4c1e8f5d0b9a6c3e2f7d4b1a8c5e0f93'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-21',
-    eventId: 'evt_7032',
-    endpointId: 'ep-orders',
-    eventType: 'order.created',
-    clock: '13:51:54',
-    attempts: [okAttempt(21, 1, '13:51:54', 178)],
-    payload: orderPayload('evt_7032', 'order.created', 'ord_88147', 26300, 'cus_2740', [
-      {sku: 'SKU-GLACIER-08', qty: 1, priceCents: 26300},
-    ]),
-    response: okResponse('req_p3l461'),
-    signature: sig('1751463114', 'v1=7a4c1e8f5d2b9a6c0e3f7d4b1a8c5e2f9d6b3a0c7e4f1d8b5a2c9e6f3d0b7a45'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-22',
-    eventId: 'evt_7029',
-    endpointId: 'ep-analytics',
-    eventType: 'invoice.paid',
-    clock: '13:50:28',
-    attempts: [okAttempt(22, 1, '13:50:28', 91)],
-    payload: invoicePayload('evt_7029', 'invoice.paid', 'inv_5495', 4900, 'cus_1599', 2),
-    response: okResponse('req_q6m209'),
-    signature: sig('1751463028', 'v1=3c7e4f0d9b2a5c8e1f6d3b0a7c4e9f2d5b8a1c6e3f0d7b4a9c2e5f8d1b6a3c02'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-23',
-    eventId: 'evt_7025',
-    endpointId: 'ep-orders',
-    eventType: 'order.fulfilled',
-    clock: '13:48:50',
-    attempts: [okAttempt(23, 1, '13:48:50', 205)],
-    payload: orderPayload('evt_7025', 'order.fulfilled', 'ord_88139', 11800, 'cus_1180', [
-      {sku: 'SKU-MESA-05', qty: 2, priceCents: 5900},
-    ]),
-    response: okResponse('req_r0n847'),
-    signature: sig('1751462930', 'v1=9e2f7d4b1a6c3e8f0d5b2a9c6e1f4d7b0a3c8e5f2d9b6a1c4e7f0d3b8a5c2e61'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-24',
-    eventId: 'evt_7021',
-    endpointId: 'ep-billing',
-    eventType: 'invoice.payment_failed',
-    clock: '13:47:13',
-    attempts: [okAttempt(24, 1, '13:47:13', 276)],
-    payload: invoicePayload('evt_7021', 'invoice.payment_failed', 'inv_5493', 18700, 'cus_2103', 2),
-    response: okResponse('req_s4o526'),
-    signature: sig('1751462833', 'v1=6b3a0c7e4f9d2b5a8c1e6f3d0b7a4c9e2f5d8b1a6c3e0f7d4b9a2c5e8f1d6b30'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-25',
-    eventId: 'evt_7018',
-    endpointId: 'ep-legacy',
-    eventType: 'order.created',
-    clock: '13:45:39',
-    attempts: exhaustedRun(25, '13:45:39', ['timeout', 'timeout', '503', '503', '503']),
-    payload: orderPayload('evt_7018', 'order.created', 'ord_88131', 9200, 'cus_3418', [
-      {sku: 'SKU-DELTA-10', qty: 1, priceCents: 9200},
-    ]),
-    response: LEGACY_503_RESPONSE,
-    signature: sig('1751462739', 'v1=2d5b8a1c6e3f0d9b4a7c2e5f8d1b6a3c0e7f4d1b8a5c2e9f6d3b0a7c4e1f8d52'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-26',
-    eventId: 'evt_7014',
-    endpointId: 'ep-orders',
-    eventType: 'order.created',
-    clock: '13:44:02',
-    attempts: [okAttempt(26, 1, '13:44:02', 169)],
-    payload: orderPayload('evt_7014', 'order.created', 'ord_88127', 41100, 'cus_2891', [
-      {sku: 'SKU-CANYON-04', qty: 1, priceCents: 18900},
-      {sku: 'SKU-SUMMIT-03', qty: 1, priceCents: 22200},
-    ]),
-    response: okResponse('req_t8p194'),
-    signature: sig('1751462642', 'v1=8f1d6b3a0c5e9f2d7b4a1c8e5f0d3b6a9c2e7f4d1b0a5c8e3f6d9b2a7c4e0f11'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-27',
-    eventId: 'evt_7011',
-    endpointId: 'ep-billing',
-    eventType: 'refund.created',
-    clock: '13:42:27',
-    attempts: [okAttempt(27, 1, '13:42:27', 258)],
-    payload: refundPayload('evt_7011', 'ref_1201', 'ch_65994', 4900, 'duplicate'),
-    response: okResponse('req_u2q073'),
-    signature: sig('1751462547', 'v1=4a7c2e9f6d1b8a3c0e5f2d7b4a9c6e1f8d5b0a3c7e4f9d2b5a8c1e6f3d0b7a92'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-28',
-    eventId: 'evt_7007',
-    endpointId: 'ep-orders',
-    eventType: 'customer.updated',
-    clock: '13:40:51',
-    attempts: [okAttempt(28, 1, '13:40:51', 147)],
-    payload: customerPayload('evt_7007', 'cus_1042', 'Foglift Coffee Co.', 'pro', [
-      'plan',
-    ]),
-    response: okResponse('req_v6r381'),
-    signature: sig('1751462451', 'v1=0c5e9f4d2b7a1c6e3f8d0b5a9c2e7f4d1b8a6c3e0f5d9b2a7c4e1f8d6b3a0c53'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-29',
-    eventId: 'evt_7003',
-    endpointId: 'ep-legacy',
-    eventType: 'order.fulfilled',
-    clock: '13:39:18',
-    attempts: exhaustedRun(29, '13:39:18', ['503', '503', 'timeout', 'timeout', '503']),
-    payload: orderPayload('evt_7003', 'order.fulfilled', 'ord_88119', 12900, 'cus_2214', [
-      {sku: 'SKU-TRAIL-01', qty: 1, priceCents: 12900},
-    ]),
-    response: LEGACY_503_RESPONSE,
-    signature: sig('1751462358', 'v1=7d4b0a9c6e2f5d8b1a4c7e0f3d9b6a2c5e8f1d4b7a0c3e9f6d2b5a8c1e4f0d76'),
-    sigStatus: 'verified',
-  },
-  {
-    id: 'dlv-30',
-    eventId: 'evt_6999',
-    endpointId: 'ep-orders',
-    eventType: 'order.created',
-    clock: '13:37:44',
-    attempts: [okAttempt(30, 1, '13:37:44', 183)],
-    payload: orderPayload('evt_6999', 'order.created', 'ord_88112', 6200, 'cus_0451', [
-      {sku: 'SKU-CREEK-12', qty: 1, priceCents: 3700},
-      {sku: 'SKU-STRAP-11', qty: 1, priceCents: 2500},
-    ]),
-    response: okResponse('req_w9s640'),
-    signature: sig('1751462264', 'v1=3e8f2d5b9a6c1e4f7d0b3a8c5e2f9d6b1a4c7e0f5d8b2a9c6e3f0d7b4a1c8e54'),
-    sigStatus: 'verified',
-  },
-];
-
-// Replay clocks: frozen session start, fixed 47-second steps per replay.
-const REPLAY_CLOCK_START = 14 * 3600 + 26 * 60 + 5; // 14:26:05
-const REPLAY_CLOCK_STEP = 47;
-const REPLAY_ANIMATION_MS = 900;
-const REPLAY_DURATION_MS = 142;
-
-// ============= HELPERS =============
-
-const STATUS_CLASSES: StatusClass[] = ['2xx', '4xx', '5xx', 'timeout'];
-
-const STATUS_BADGE_VARIANT: Record<
-  StatusClass,
-  'success' | 'warning' | 'error'
-> = {
-  '2xx': 'success',
-  '4xx': 'warning',
-  '5xx': 'error',
-  timeout: 'error',
+const ANSWERS: Record<number, {text: string; body: string}> = {
+  0: {text: 'Timed out', body: ''},
+  200: {text: 'OK', body: '{"received": true}'},
+  202: {text: 'Accepted', body: '{"queued": 1}'},
+  400: {text: 'Bad Request', body: '{"error": "tax: expected integer, got object"}'},
+  401: {text: 'Unauthorized', body: '{"error": "signature mismatch"}'},
+  503: {text: 'Service Unavailable', body: '<h1>503 Service Unavailable</h1>'},
 };
 
-const STATUS_DOT_VARIANT: Record<
-  AttemptOutcome,
-  'success' | 'warning' | 'error' | 'neutral'
-> = {
-  '2xx': 'success',
-  '4xx': 'warning',
-  '5xx': 'error',
-  timeout: 'error',
-  pending: 'neutral',
+function diagnosis(delivery: Delivery): {text: string; tab?: string; action?: string} {
+  const last = delivery.attempts.at(-1);
+  const outcome = outcomeOf(delivery);
+  if (outcome === 'delivered') {
+    const count = delivery.attempts.length;
+    return {
+      text: count === 1 ? 'Delivered on the first attempt.' : `Delivered on attempt ${count}.`,
+    };
+  }
+  if (last?.status === 400) {
+    return {
+      text: 'The endpoint rejected the tax field. Its shape changed at 14:08, so a resend will fail too.',
+      tab: 'payload',
+      action: 'Compare payloads',
+    };
+  }
+  if (last?.status === 401) {
+    return {
+      text: 'The endpoint checked this with the secret you retired at 14:05. It has used the new one since 14:19.',
+      tab: 'signature',
+      action: 'Check signature',
+    };
+  }
+  if (last == null) return {text: 'Waiting for the first attempt.'};
+  return {
+    text: 'The endpoint was down from 13:52 to 14:21. It is answering again, so a resend should work.',
+  };
+}
+
+// ============= FORMAT =============
+
+const pad = (value: number) => String(value).padStart(2, '0');
+const clock = (at: number) =>
+  `${pad(Math.floor(at / 3600))}:${pad(Math.floor((at % 3600) / 60))}:${pad(at % 60)}`;
+const span = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+const until = (seconds: number) =>
+  seconds < 60 ? `${Math.max(0, seconds)}s` : `${Math.floor(seconds / 60)}m ${pad(seconds % 60)}s`;
+const compact = (value: Json) => JSON.stringify(value);
+const pretty = (value: Json) => JSON.stringify(value, null, 2);
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--wh-brand': 'light-dark(#0E6E86, #63CDE4)',
+  '--wh-brand-ink': 'light-dark(#FFFFFF, #04222B)',
+  '--wh-delivered': 'light-dark(#2E9E62, #46B37A)',
+  '--wh-delivered-fill': 'light-dark(#A5D8BC, #2C5C43)',
+  '--wh-delivered-text': 'light-dark(#0B6E3B, #7FD9A6)',
+  '--wh-delivered-soft': 'light-dark(#DDF3E6, #1D3A2A)',
+  '--wh-retrying': 'light-dark(#EDA41B, #F0B54A)',
+  '--wh-retrying-text': 'light-dark(#8A5300, #F0B54A)',
+  '--wh-failed': 'light-dark(#D3203B, #FF6B7D)',
+  '--wh-failed-text': 'light-dark(#B5152E, #FF8C9A)',
+  '--wh-failed-soft': 'light-dark(#FCE4E7, #47202A)',
+  '--wh-code': 'light-dark(#F8FAFC, #17171A)',
+  '--wh-quiet': 'light-dark(rgba(5, 54, 89, 0.08), rgba(242, 244, 246, 0.1))',
+  '--wh-json-key': 'light-dark(#1D4E89, #8FC7FF)',
+  '--wh-json-string': 'light-dark(#0B6E3B, #8FDBA8)',
+  '--wh-json-number': 'light-dark(#9A4A00, #FFB673)',
+  '--wh-json-word': 'light-dark(#7A35B8, #CDA5FF)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 600px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+const MONO = 'var(--font-family-code)';
+
+const pulse = stylex.keyframes({
+  '0%': {opacity: 1},
+  '50%': {opacity: 0.25},
+  '100%': {opacity: 1},
+});
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  mono: {fontFamily: MONO, fontVariantNumeric: 'tabular-nums'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  strong: {color: 'var(--color-text-primary)', fontWeight: 600},
+  ellipsis: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px', marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
+  now: {
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+
+  // ---- endpoint rail ----
+  rail: {display: 'flex', flexDirection: 'column', gap: 2, padding: 'var(--spacing-2)'},
+  railRow: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    width: '100%',
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-3)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 12,
+    lineHeight: '16px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  railOn: {backgroundColor: 'var(--color-overlay-pressed)'},
+  railHead: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-2)',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  bad: {color: 'var(--wh-failed-text)', fontWeight: 600},
+  health: {display: 'flex', gap: 2, height: 16},
+  healthTick: {flexGrow: 1, flexBasis: 0, borderRadius: 1.5},
+
+  // ---- feed ----
+  feed: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    minHeight: 0,
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  feedTop: {
+    flexShrink: 0,
+    paddingBlockStart: 'var(--spacing-4)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  scopeRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minHeight: 36,
+  },
+  // A small basis lets the URL truncate before the actions wrap.
+  scopeText: {
+    display: 'flex',
+    flexDirection: 'column',
+    flexGrow: 1,
+    flexBasis: 160,
+    minWidth: 0,
+  },
+  scopeName: {fontSize: 18, lineHeight: '24px'},
+  scopeUrl: {
+    fontFamily: MONO,
+    fontSize: 12,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  chart: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 3,
+    height: 72,
+    marginBlockStart: 'var(--spacing-4)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border-emphasized)',
+  },
+  column: {
+    display: 'flex',
+    flexDirection: 'column-reverse',
+    gap: 1,
+    flexGrow: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    height: '100%',
+    paddingBlock: 0,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderStartStartRadius: 3,
+    borderStartEndRadius: 3,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 1,
+  },
+  columnOn: {backgroundColor: 'var(--color-overlay-pressed)'},
+  columnDim: {opacity: 0.35},
+  block: {width: '100%', height: 9, borderRadius: 2, flexShrink: 0},
+  axis: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    paddingBlockStart: 6,
+    fontSize: 12,
+    lineHeight: '16px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  filters: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 'var(--spacing-2)',
+    paddingBlock: 'var(--spacing-3)',
+  },
+  search: {
+    flexGrow: 1,
+    flexBasis: {default: 140, [PHONE]: '100%'},
+    minWidth: 0,
+    order: {default: 0, [PHONE]: 1},
+  },
+  list: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '16px minmax(0, 1fr) 64px 76px 60px 64px',
+      [PHONE]: '16px minmax(0, 1fr) 64px',
+    },
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    width: '100%',
+    height: {default: 48, [PHONE]: 56},
+    paddingBlock: 0,
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    borderWidth: 0,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  rowOn: {
+    backgroundColor: 'var(--color-overlay-pressed)',
+    boxShadow: 'inset 2px 0 0 var(--wh-brand)',
+  },
+  rowText: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  rowEvent: {fontFamily: MONO, fontSize: 12.5, color: 'var(--color-text-primary)'},
+  rowMeta: {fontSize: 12, lineHeight: '16px'},
+  wide: {display: {default: 'inline-flex', [PHONE]: 'none'}, alignItems: 'center', gap: 3},
+  end: {textAlign: 'end', justifyContent: 'flex-end'},
+  statusCode: {fontFamily: MONO, fontSize: 12.5},
+  pip: {width: 10, height: 10, borderRadius: 3, flexShrink: 0},
+  pipFuture: {
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+  },
+  pipBusy: {
+    backgroundColor: 'var(--wh-retrying)',
+    animationName: {default: pulse, [REDUCED]: 'none'},
+    animationDuration: '0.9s',
+    animationIterationCount: 'infinite',
+  },
+  empty: {padding: 'var(--spacing-8)'},
+
+  // ---- inspector ----
+  inspector: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  inspectorTop: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-3)',
+    flexShrink: 0,
+    paddingBlockStart: 'var(--spacing-4)',
+    paddingBlockEnd: 'var(--spacing-2)',
+    paddingInline: 'var(--spacing-5)',
+  },
+  inspectorHead: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)'},
+  inspectorTitle: {fontFamily: MONO, fontSize: 16, lineHeight: '24px', fontWeight: 600},
+  inspectorMeta: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: 'var(--spacing-3)',
+    fontSize: 13,
+    lineHeight: '20px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  reason: {
+    display: 'grid',
+    gridTemplateColumns: '3px minmax(0, 1fr)',
+    columnGap: 'var(--spacing-3)',
+    fontSize: 14,
+    lineHeight: '20px',
+    textWrap: 'pretty',
+  },
+  reasonBar: {borderRadius: 2},
+  inspectorTabs: {
+    flexShrink: 0,
+    paddingInline: 'var(--spacing-3)',
+    paddingBlockStart: 'var(--spacing-1)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  body: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-5)',
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    padding: 'var(--spacing-5)',
+  },
+
+  // ---- retry timeline ----
+  timeline: {display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))'},
+  stop: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 4,
+    paddingBlockStart: 22,
+    paddingBlockEnd: 6,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover:not(:disabled)': 'var(--color-overlay-hover)',
+    },
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 12,
+    lineHeight: '16px',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  stopOn: {backgroundColor: 'var(--color-overlay-pressed)'},
+  link: {
+    position: 'absolute',
+    insetBlockStart: 35,
+    insetInlineStart: 'calc(-50% + 17px)',
+    width: 'calc(100% - 34px)',
+    height: 2,
+    backgroundColor: 'var(--color-border-emphasized)',
+  },
+  linkFuture: {
+    backgroundColor: 'transparent',
+    backgroundImage:
+      'repeating-linear-gradient(90deg, var(--color-border-emphasized) 0 4px, transparent 4px 8px)',
+  },
+  waitLabel: {
+    position: 'absolute',
+    insetBlockStart: 12,
+    insetInlineStart: 'calc(-50% + 13px)',
+    width: 'calc(100% - 26px)',
+    fontSize: 11,
+    textAlign: 'center',
+    whiteSpace: 'nowrap',
+  },
+  node: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    color: 'var(--color-background-card)',
+  },
+  nodeFuture: {
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: 'var(--color-border-emphasized)',
+    backgroundColor: 'transparent',
+  },
+  stopCode: {fontFamily: MONO, fontSize: 13, lineHeight: '18px', fontWeight: 600},
+  section: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)', minWidth: 0},
+  sectionHead: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-2)',
+    minHeight: 28,
+    fontSize: 13,
+    lineHeight: '20px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  sectionTitle: {fontSize: 14, lineHeight: '20px'},
+  limit: {position: 'relative', height: 8, borderRadius: 4, backgroundColor: 'var(--wh-quiet)'},
+  limitFill: {height: '100%', minWidth: 4, borderRadius: 4},
+
+  // ---- code ----
+  codeBlock: {
+    margin: 0,
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-element)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    backgroundColor: 'var(--wh-code)',
+    color: 'var(--color-text-secondary)',
+    fontFamily: MONO,
+    fontSize: 12,
+    lineHeight: '19px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
+  codeFlush: {paddingInline: 0},
+  diffLine: {
+    display: 'grid',
+    gridTemplateColumns: '34px 14px minmax(0, 1fr)',
+    paddingInlineEnd: 'var(--spacing-3)',
+  },
+  gutter: {
+    textAlign: 'end',
+    paddingInlineEnd: 'var(--spacing-2)',
+    color: 'var(--color-text-disabled)',
+    userSelect: 'none',
+  },
+  added: {backgroundColor: 'var(--wh-delivered-soft)'},
+  removed: {backgroundColor: 'var(--wh-failed-soft)'},
+
+  // ---- signature ----
+  verdict: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    padding: 'var(--spacing-4)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--wh-failed-soft)',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  verdictGood: {backgroundColor: 'var(--wh-delivered-soft)'},
+  verdictTitle: {
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 600,
+    color: 'var(--color-text-primary)',
+  },
+  digest: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+    gap: 4,
+    fontFamily: MONO,
+    fontSize: {default: 12.5, [PHONE]: 11.5},
+    lineHeight: '24px',
+  },
+  chunk: {
+    borderRadius: 5,
+    textAlign: 'center',
+    backgroundColor: 'var(--wh-failed-soft)',
+    color: 'var(--wh-failed-text)',
+  },
+  chunkGood: {
+    backgroundColor: 'var(--wh-delivered-soft)',
+    color: 'var(--wh-delivered-text)',
+  },
+  chunkPlain: {backgroundColor: 'var(--wh-quiet)', color: 'var(--color-text-primary)'},
+  hint: {fontSize: 13, lineHeight: '19px', color: 'var(--color-text-secondary)', margin: 0},
+  secretRow: {display: 'flex', alignItems: 'flex-end', gap: 'var(--spacing-2)'},
+  grow: {flexGrow: 1, minWidth: 0},
+});
+
+const OUTCOME_FILL: Record<Outcome, string> = {
+  delivered: 'var(--wh-delivered)',
+  retrying: 'var(--wh-retrying)',
+  failed: 'var(--wh-failed)',
+};
+/** Charts use a quieter green so the failures carry the eye. */
+const CHART_FILL: Record<Outcome, string> = {
+  ...OUTCOME_FILL,
+  delivered: 'var(--wh-delivered-fill)',
+};
+const OUTCOME_TEXT: Record<Outcome, string> = {
+  delivered: 'var(--color-text-secondary)',
+  retrying: 'var(--wh-retrying-text)',
+  failed: 'var(--wh-failed-text)',
 };
 
-function endpointOf(id: EndpointId): EndpointFixture {
-  return ENDPOINTS.find(endpoint => endpoint.id === id) ?? ENDPOINTS[0];
+// ============= SMALL PIECES =============
+
+function HookMark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--wh-brand)" />
+      <g fill="none" stroke="var(--wh-brand-ink)" strokeWidth="2" strokeLinecap="round">
+        <path d="M11 6.5v9a4 4 0 0 0 8 0V13" />
+        <path d="M16.4 15.2L19 12.4l2.6 2.8" strokeLinejoin="round" />
+      </g>
+      <circle cx="11" cy="7" r="2" fill="var(--wh-brand-ink)" />
+    </svg>
+  );
 }
 
-function deliveryOf(id: string): Delivery {
-  return DELIVERIES.find(delivery => delivery.id === id) ?? DELIVERIES[0];
+/** Shape repeats what the color says: check, dashed ring, cross. */
+function OutcomeGlyph({outcome}: {outcome: Outcome}) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" role="img" aria-label={OUTCOME_LABEL[outcome]}>
+      {outcome === 'retrying' ? (
+        <circle
+          cx="8"
+          cy="8"
+          r="6"
+          fill="none"
+          stroke={OUTCOME_FILL.retrying}
+          strokeWidth="2.5"
+          strokeDasharray="6.6 2.8"
+        />
+      ) : (
+        <circle cx="8" cy="8" r="7.5" fill={OUTCOME_FILL[outcome]} />
+      )}
+      {outcome !== 'retrying' && (
+        <path
+          d={outcome === 'delivered' ? 'M4.8 8.2l2.2 2.2 4.2-4.6' : 'M5.5 5.5l5 5m0-5l-5 5'}
+          fill="none"
+          stroke="var(--color-background-card)"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
+  );
 }
 
-/** Delivery outcome = outcome of the newest attempt (pending wins). */
-function outcomeOf(attempts: Attempt[]): AttemptOutcome {
-  const last = attempts[attempts.length - 1];
-  return last === undefined ? 'pending' : last.outcome;
+const isOk = (status: number) => status >= 200 && status < 300;
+
+function AttemptPips({delivery}: {delivery: Delivery}) {
+  const {attempts, nextAt, isSending} = delivery;
+  return (
+    <span
+      role="img"
+      aria-label={`${attempts.length} attempt${attempts.length === 1 ? '' : 's'}`}
+      {...stylex.props(s.wide)}>
+      {attempts.slice(-5).map((attempt, index) => (
+        <span
+          key={index}
+          {...stylex.props(s.pip)}
+          style={{
+            backgroundColor: isOk(attempt.status) ? OUTCOME_FILL.delivered : OUTCOME_FILL.failed,
+          }}
+        />
+      ))}
+      {isSending ? (
+        <span {...stylex.props(s.pip, s.pipBusy)} />
+      ) : (
+        nextAt != null && <span {...stylex.props(s.pip, s.pipFuture)} />
+      )}
+    </span>
+  );
 }
 
-function outcomeLabel(attempts: Attempt[]): string {
-  const last = attempts[attempts.length - 1];
-  if (last === undefined || last.outcome === 'pending') {
-    return 'Pending';
-  }
-  if (last.outcome === 'timeout') {
-    return 'Timeout';
-  }
-  return `HTTP ${last.httpStatus ?? '—'}`;
+function CopyButton({text, label}: {text: string; label: string}) {
+  const {copy, isCopied} = useClipboard();
+  return (
+    <IconButton
+      label={isCopied ? 'Copied' : label}
+      tooltip={isCopied ? 'Copied' : label}
+      size="sm"
+      variant="ghost"
+      icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
+      onClick={() => void copy(text)}
+    />
+  );
 }
 
-function healthVariant(pct: number): 'success' | 'warning' | 'error' {
-  if (pct >= 95) {
-    return 'success';
-  }
-  if (pct >= 80) {
-    return 'warning';
-  }
-  return 'error';
-}
-
-/** Backoff-wait preview strings for the settings drawer. */
-function backoffPreview(mode: BackoffMode, maxAttempts: number): string {
-  const table = mode === 'exponential' ? EXP_BACKOFFS : LINEAR_BACKOFFS;
-  const waits: string[] = [];
-  for (let index = 0; index < maxAttempts - 1; index += 1) {
-    const seconds =
-      mode === 'exponential'
-        ? table[Math.min(index, table.length - 1)] *
-          (index >= table.length ? 4 ** (index - table.length + 1) : 1)
-        : 30 * (index + 1);
-    waits.push(formatWait(seconds));
-  }
-  return waits.join(' → ');
-}
-
-function hostOf(url: string): string {
-  return url.replace(/^https?:\/\//, '').split('/')[0];
-}
-
-// ============= JSON TREE =============
-// Collapsible payload tree. Toggles are real buttons (aria-expanded) and
-// every named key is a select button — selecting a key surfaces its
-// JSONPath in the bar above the tree, where a copy affordance lives. No
-// hover-only reveals; touch layouts get >=40px targets.
-
-function primitiveColor(value: string | number | boolean | null): string {
-  if (typeof value === 'string') {
-    return CODE.string;
-  }
-  if (typeof value === 'number') {
-    return CODE.number;
-  }
-  return CODE.keyword;
-}
-
-function formatPrimitive(value: string | number | boolean | null): string {
-  return value === null ? 'null' : JSON.stringify(value);
-}
-
-interface JsonNodeProps {
-  value: JsonValue;
-  name: string | null;
-  path: string;
-  depth: number;
-  isLast: boolean;
-  collapsedPaths: Record<string, boolean>;
-  selectedPath: string | null;
-  isCompact: boolean;
-  onToggle: (path: string) => void;
-  onSelectPath: (path: string) => void;
-}
-
-function JsonNode({
-  value,
-  name,
-  path,
-  depth,
-  isLast,
-  collapsedPaths,
-  selectedPath,
-  isCompact,
-  onToggle,
-  onSelectPath,
-}: JsonNodeProps) {
-  const spacerStyle = isCompact
-    ? styles.jsonToggleSpacerCompact
-    : styles.jsonToggleSpacer;
-  const indentStyle: CSSProperties = {paddingLeft: depth * 14};
-  const lineStyle =
-    selectedPath === path ? styles.jsonLineSelected : styles.jsonLine;
-  const comma = isLast ? '' : ',';
-  const keyNode =
-    name !== null ? (
-      <>
-        <button
-          type="button"
-          aria-label={`Select path ${path}`}
-          style={isCompact ? styles.jsonKeyButtonCompact : styles.jsonKeyButton}
-          onClick={() => onSelectPath(path)}>
-          &quot;{name}&quot;
-        </button>
-        <span>: </span>
-      </>
-    ) : null;
-
-  if (value === null || typeof value !== 'object') {
-    return (
-      <div style={{...lineStyle, ...indentStyle}}>
-        <span style={spacerStyle} aria-hidden />
-        {keyNode}
-        <span>
-          <span style={{color: primitiveColor(value)}}>
-            {formatPrimitive(value)}
-          </span>
-          {comma}
-        </span>
-      </div>
+function paintJson(text: string): ReactNode[] {
+  const pattern = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?)|\b(true|false|null)\b/g;
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    const color =
+      match[1] != null
+        ? match[2] != null
+          ? 'var(--wh-json-key)'
+          : 'var(--wh-json-string)'
+        : match[3] != null
+          ? 'var(--wh-json-number)'
+          : 'var(--wh-json-word)';
+    parts.push(
+      <span key={match.index} style={{color}}>
+        {match[1] ?? match[0]}
+      </span>,
     );
+    if (match[2] != null) parts.push(match[2]);
+    last = match.index + match[0].length;
   }
+  parts.push(text.slice(last));
+  return parts;
+}
 
-  const isArray = Array.isArray(value);
-  const entries: Array<[string | null, JsonValue]> = isArray
-    ? value.map((item): [string | null, JsonValue] => [null, item])
-    : Object.entries(value);
-  const open = isArray ? '[' : '{';
-  const close = isArray ? ']' : '}';
-  const isCollapsed = collapsedPaths[path] === true;
-  const summary = isArray
-    ? `${entries.length} ${entries.length === 1 ? 'item' : 'items'}`
-    : `${entries.length} ${entries.length === 1 ? 'key' : 'keys'}`;
+// ============= ATTEMPTS =============
+
+function AttemptsTab({delivery, now}: {delivery: Delivery; now: number}) {
+  const {attempts, nextAt, isSending} = delivery;
+  const [chosen, setChosen] = useState<number | null>(null);
+  // Manual resends can push past five; the timeline then shows the latest five.
+  const skip = Math.max(0, attempts.length + (isSending ? 1 : 0) - WAITS.length);
+  const at = Math.min(chosen ?? attempts.length - 1, attempts.length - 1);
+  const shown = attempts[at];
+  const isDelivered = outcomeOf(delivery) === 'delivered';
 
   return (
-    <div>
-      <div style={{...lineStyle, ...indentStyle}}>
-        <button
-          type="button"
-          aria-expanded={!isCollapsed}
-          aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${
-            name ?? 'payload root'
-          }`}
-          style={isCompact ? styles.jsonToggleCompact : styles.jsonToggle}
-          onClick={() => onToggle(path)}>
-          {isCollapsed ? '▸' : '▾'}
-        </button>
-        {keyNode}
-        <span>
-          {open}
-          {isCollapsed && (
-            <span style={{color: CODE.dim}}>
-              {' … '}
-              {summary} {close}
-            </span>
-          )}
-          {isCollapsed && comma}
-        </span>
-      </div>
-      {!isCollapsed && (
-        <>
-          {entries.map(([childName, childValue], index) => {
-            const childPath = isArray
-              ? `${path}[${index}]`
-              : `${path}.${childName ?? index}`;
+    <>
+      <section {...stylex.props(s.section)}>
+        {!isDelivered && (
+          <Heading level={3} xstyle={s.sectionTitle}>
+            Retry schedule
+          </Heading>
+        )}
+        <div {...stylex.props(s.timeline)}>
+          {WAITS.map((_, slot) => {
+            const index = slot + skip;
+            const attempt = attempts[index];
+            const isNext = attempt == null && index === attempts.length;
+            const isBusy = isNext && isSending;
+            const isScheduled = isNext && !isSending && nextAt != null;
+            const isUnused = attempt == null && !isBusy && !isScheduled;
+            if (isUnused && (isDelivered || nextAt == null)) return <span key={slot} />;
+            const wait =
+              index === 0
+                ? null
+                : attempt == null
+                  ? WAIT_LABELS[slot]
+                  : until(attempt.at - attempts[index - 1].at).replace(/m 00s$/, 'm');
             return (
-              <JsonNode
-                key={childPath}
-                value={childValue}
-                name={childName}
-                path={childPath}
-                depth={depth + 1}
-                isLast={index === entries.length - 1}
-                collapsedPaths={collapsedPaths}
-                selectedPath={selectedPath}
-                isCompact={isCompact}
-                onToggle={onToggle}
-                onSelectPath={onSelectPath}
-              />
+              <button
+                key={slot}
+                type="button"
+                disabled={attempt == null}
+                aria-pressed={attempt != null && index === at}
+                aria-label={
+                  attempt == null
+                    ? `Attempt ${index + 1}, not sent yet`
+                    : `Attempt ${index + 1}, ${attempt.status || 'no answer'} at ${clock(attempt.at)}`
+                }
+                onClick={() => setChosen(index)}
+                {...stylex.props(s.stop, attempt != null && index === at && s.stopOn)}>
+                {slot > 0 && (
+                  <>
+                    <span {...stylex.props(s.waitLabel)}>{wait}</span>
+                    <span {...stylex.props(s.link, attempt == null && s.linkFuture)} />
+                  </>
+                )}
+                {attempt == null ? (
+                  <span {...stylex.props(s.node, s.nodeFuture, isBusy && s.pipBusy)} />
+                ) : (
+                  <span
+                    {...stylex.props(s.node)}
+                    style={{
+                      backgroundColor: isOk(attempt.status)
+                        ? OUTCOME_FILL.delivered
+                        : OUTCOME_FILL.failed,
+                    }}>
+                    <Icon icon={isOk(attempt.status) ? CheckIcon : XIcon} size="sm" />
+                  </span>
+                )}
+                <span {...stylex.props(s.stopCode, attempt != null && s.strong)}>
+                  {attempt == null
+                    ? isBusy
+                      ? 'Sending'
+                      : isScheduled
+                        ? 'Next'
+                        : ''
+                    : attempt.status === 0
+                      ? 'Timeout'
+                      : attempt.status}
+                </span>
+                <span>
+                  {attempt != null
+                    ? clock(attempt.at)
+                    : isScheduled
+                      ? `in ${until(nextAt - now)}`
+                      : ''}
+                </span>
+              </button>
             );
           })}
-          <div style={{...styles.jsonLine, ...indentStyle}}>
-            <span style={spacerStyle} aria-hidden />
-            <span>
-              {close}
-              {comma}
-            </span>
+        </div>
+      </section>
+
+      {shown != null && (
+        <section {...stylex.props(s.section)}>
+          <div {...stylex.props(s.sectionHead)}>
+            <Heading level={3} xstyle={s.sectionTitle}>
+              Attempt {at + 1}: {shown.status === 0 ? '' : `${shown.status} `}
+              {ANSWERS[shown.status].text}
+            </Heading>
+            <span>{shown.isManual === true ? 'Sent by you' : 'Automatic'}</span>
           </div>
-        </>
+          <div {...stylex.props(s.limit)}>
+            <div
+              {...stylex.props(s.limitFill)}
+              style={{
+                width: `${Math.min(100, (shown.ms / 10000) * 100)}%`,
+                backgroundColor: shown.status === 0 ? 'var(--wh-failed)' : 'var(--wh-brand)',
+              }}
+            />
+          </div>
+          <div {...stylex.props(s.sectionHead)} style={{minHeight: 0}}>
+            <span>
+              {shown.status === 0 ? 'Gave up after 10 s' : `Answered in ${span(shown.ms)}`}
+            </span>
+            <span>10 s limit</span>
+          </div>
+          {ANSWERS[shown.status].body !== '' && (
+            <pre {...stylex.props(s.codeBlock)}>
+              {ANSWERS[shown.status].body.startsWith('{')
+                ? paintJson(ANSWERS[shown.status].body)
+                : ANSWERS[shown.status].body}
+            </pre>
+          )}
+        </section>
       )}
+    </>
+  );
+}
+
+// ============= PAYLOAD =============
+
+interface DiffLine {
+  kind: 'same' | 'added' | 'removed';
+  text: string;
+}
+
+const isRecord = (value: Json | undefined): value is JsonRecord =>
+  value != null && typeof value === 'object' && !Array.isArray(value);
+const kindOf = (value: Json) =>
+  value === null ? 'null' : Array.isArray(value) ? 'list' : typeof value;
+
+/**
+ * Compares shape, not values. Two events of one type always differ in IDs and
+ * amounts; what breaks a consumer is a field that changed type, appeared, or
+ * went away, so only those lines are marked.
+ */
+function shapeDiff(
+  before: JsonRecord | null,
+  after: JsonRecord,
+): {lines: DiffLine[]; fields: string[]} {
+  const lines: DiffLine[] = [];
+  const fields: string[] = [];
+  const print = (
+    value: Json,
+    name: string,
+    depth: number,
+    comma: string,
+    kind: DiffLine['kind'],
+  ) => {
+    const pad = '  '.repeat(depth);
+    `${JSON.stringify(name)}: ${pretty(value)}${comma}`
+      .split('\n')
+      .forEach(text => lines.push({kind, text: pad + text}));
+  };
+  const walk = (left: JsonRecord | null, right: JsonRecord, depth: number) => {
+    const names = Object.keys(right);
+    const gone = left == null ? [] : Object.keys(left).filter(name => !(name in right));
+    for (const name of gone) {
+      fields.push(name);
+      print(left![name], name, depth, ',', 'removed');
+    }
+    names.forEach((name, index) => {
+      const next = right[name];
+      const prior = left?.[name];
+      const comma = index < names.length - 1 ? ',' : '';
+      if (isRecord(next) && isRecord(prior)) {
+        lines.push({kind: 'same', text: `${'  '.repeat(depth)}${JSON.stringify(name)}: {`});
+        walk(prior, next, depth + 1);
+        lines.push({kind: 'same', text: `${'  '.repeat(depth)}}${comma}`});
+      } else if (left == null || (prior !== undefined && kindOf(prior) === kindOf(next))) {
+        print(next, name, depth, comma, 'same');
+      } else {
+        fields.push(name);
+        if (prior !== undefined) print(prior, name, depth, comma, 'removed');
+        print(next, name, depth, comma, 'added');
+      }
+    });
+  };
+  lines.push({kind: 'same', text: '{'});
+  walk(before, after, 1);
+  lines.push({kind: 'same', text: '}'});
+  return {lines, fields};
+}
+
+function PayloadTab({
+  delivery,
+  baseline,
+  view,
+  onViewChange,
+}: {
+  delivery: Delivery;
+  baseline: Delivery | undefined;
+  view: string;
+  onViewChange: (view: string) => void;
+}) {
+  const isComparing = view === 'compare' && baseline != null;
+  const {lines, fields} = useMemo(
+    () => shapeDiff(isComparing && baseline != null ? baseline.payload : null, delivery.payload),
+    [delivery, baseline, isComparing],
+  );
+  let number = 0;
+  const signs = {same: '', added: '+', removed: '−'};
+  return (
+    <section {...stylex.props(s.section)}>
+      <div {...stylex.props(s.sectionHead)}>
+        <SegmentedControl label="Payload view" size="sm" value={view} onChange={onViewChange}>
+          <SegmentedControlItem value="payload" label="Payload" />
+          <SegmentedControlItem value="compare" label="Compare" isDisabled={baseline == null} />
+        </SegmentedControl>
+        <CopyButton text={pretty(delivery.payload)} label="Copy payload" />
+      </div>
+      <p {...stylex.props(s.hint)}>
+        {baseline == null
+          ? `No other ${delivery.event} has been delivered here yet.`
+          : isComparing
+            ? `Since ${baseline.id}, the last ${delivery.event} accepted here, ${
+                fields.length === 0
+                  ? 'no field changed type'
+                  : `${fields.join(' and ')} changed type`
+              }.`
+            : `Compare it with the last ${delivery.event} this endpoint accepted.`}
+      </p>
+      <div {...stylex.props(s.codeBlock, s.codeFlush)}>
+        {lines.map((line, index) => {
+          if (line.kind !== 'removed') number++;
+          return (
+            <div
+              key={index}
+              {...stylex.props(
+                s.diffLine,
+                line.kind === 'added' && s.added,
+                line.kind === 'removed' && s.removed,
+              )}>
+              <span aria-hidden="true" {...stylex.props(s.gutter)}>
+                {line.kind === 'removed' ? '' : number}
+              </span>
+              <span>{signs[line.kind]}</span>
+              <span>{paintJson(line.text)}</span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+// ============= SIGNATURE =============
+
+const BODY_FORMS = [
+  {value: 'raw', label: 'Raw body, as sent'},
+  {value: 'parsed', label: 'Parsed, then written out again'},
+  {value: 'newline', label: 'With a newline at the end'},
+];
+
+function Digest({value, against}: {value: string; against?: string}) {
+  return (
+    <div {...stylex.props(s.digest)}>
+      {Array.from({length: 8}, (_, index) => {
+        const chunk = value.slice(index * 8, index * 8 + 8);
+        const isSame = against?.slice(index * 8, index * 8 + 8) === chunk;
+        return (
+          <span
+            key={index}
+            {...stylex.props(s.chunk, isSame && s.chunkGood, against == null && s.chunkPlain)}>
+            {chunk}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function SignatureTab({delivery, endpoint}: {delivery: Delivery; endpoint: Endpoint}) {
+  const [secret, setSecret] = useState(
+    delivery.usedOldSecret && outcomeOf(delivery) !== 'delivered'
+      ? (endpoint.oldSecret ?? endpoint.secret)
+      : endpoint.secret,
+  );
+  const [form, setForm] = useState('raw');
+  const raw = compact(delivery.payload);
+  const stamp = EPOCH + delivery.at;
+  const checked = form === 'raw' ? raw : form === 'parsed' ? pretty(delivery.payload) : `${raw}\n`;
+  const received = useMemo(
+    () => hmac(endpoint.secret, `${stamp}.${raw}`),
+    [endpoint.secret, stamp, raw],
+  );
+  const computed = useMemo(() => hmac(secret, `${stamp}.${checked}`), [secret, stamp, checked]);
+  const isMatch = received === computed;
+  const isWrongSecret = secret !== endpoint.secret;
+
+  return (
+    <>
+      <div role="status" {...stylex.props(s.verdict, isMatch && s.verdictGood)}>
+        <span style={{color: isMatch ? 'var(--wh-delivered-text)' : 'var(--wh-failed-text)'}}>
+          <Icon icon={isMatch ? ShieldCheckIcon : ShieldXIcon} size="lg" />
+        </span>
+        <span>
+          <span {...stylex.props(s.verdictTitle)}>
+            {isMatch ? 'Signatures match' : 'Signatures do not match'}
+          </span>
+          <br />
+          {isMatch
+            ? 'This secret and body produce the signature we sent.'
+            : isWrongSecret
+              ? secret === endpoint.oldSecret
+                ? 'This is the secret you retired at 14:05.'
+                : 'This is not the secret for this endpoint.'
+              : 'The secret is right. The body changed before it was checked.'}
+        </span>
+      </div>
+
+      <div {...stylex.props(s.secretRow)}>
+        <div {...stylex.props(s.grow)}>
+          <TextInput
+            label="Secret your endpoint uses"
+            width="100%"
+            value={secret}
+            onChange={setSecret}
+            autoComplete="off"
+          />
+        </div>
+        <Button
+          label="Use current"
+          isDisabled={!isWrongSecret}
+          onClick={() => setSecret(endpoint.secret)}
+        />
+      </div>
+      <Selector
+        label="Body your endpoint checks"
+        width="100%"
+        options={BODY_FORMS}
+        value={form}
+        onChange={setForm}
+      />
+
+      <section {...stylex.props(s.section)}>
+        <div {...stylex.props(s.sectionHead)}>
+          <Heading level={3} xstyle={s.sectionTitle}>
+            We sent
+          </Heading>
+          <CopyButton text={`t=${stamp},v1=${received}`} label="Copy header" />
+        </div>
+        <Digest value={received} />
+      </section>
+      <section {...stylex.props(s.section)}>
+        <Heading level={3} xstyle={s.sectionTitle}>
+          Your endpoint gets
+        </Heading>
+        <Digest value={computed} against={received} />
+        <p {...stylex.props(s.hint)}>HMAC-SHA256 of the timestamp, a period, and the body:</p>
+        <div {...stylex.props(s.codeBlock)}>
+          {stamp}.{checked.length > 120 ? `${checked.slice(0, 120)}…` : checked}
+        </div>
+      </section>
+    </>
+  );
+}
+
+// ============= INSPECTOR =============
+
+interface InspectorProps {
+  delivery: Delivery;
+  endpoint: Endpoint;
+  baseline: Delivery | undefined;
+  now: number;
+  tab: string;
+  payloadView: string;
+  onTabChange: (tab: string) => void;
+  onPayloadViewChange: (view: string) => void;
+  onResend: (ids: string[]) => void;
+  onClose?: () => void;
+}
+
+function Inspector(props: InspectorProps) {
+  const {delivery, endpoint, baseline, now, tab, payloadView} = props;
+  const outcome = outcomeOf(delivery);
+  const reason = diagnosis(delivery);
+  return (
+    <div {...stylex.props(s.inspector)}>
+      <div {...stylex.props(s.inspectorTop)}>
+        <div {...stylex.props(s.inspectorHead)}>
+          <OutcomeGlyph outcome={outcome} />
+          <Heading
+            level={2}
+            xstyle={[s.inspectorTitle, s.ellipsis]}
+            style={{marginInlineEnd: 'auto'}}>
+            {delivery.event}
+          </Heading>
+          <Button
+            label="Resend"
+            variant="primary"
+            size="sm"
+            isLoading={delivery.isSending}
+            isDisabled={!endpoint.isOn}
+            icon={<Icon icon={RotateCwIcon} size="sm" />}
+            onClick={() => props.onResend([delivery.id])}
+          />
+          {props.onClose != null && (
+            <IconButton
+              label="Close"
+              size="sm"
+              variant="ghost"
+              icon={<Icon icon={XIcon} size="sm" />}
+              onClick={props.onClose}
+            />
+          )}
+        </div>
+        <div {...stylex.props(s.inspectorMeta)}>
+          <span {...stylex.props(s.mono)} style={{fontSize: 12.5}}>
+            {delivery.id}
+          </span>
+          <span>{endpoint.name}</span>
+          <span>{clock(delivery.at)}</span>
+        </div>
+        <div {...stylex.props(s.reason)}>
+          <span {...stylex.props(s.reasonBar)} style={{backgroundColor: OUTCOME_FILL[outcome]}} />
+          <span>
+            {endpoint.isOn || outcome === 'delivered'
+              ? reason.text
+              : 'This endpoint is paused, so nothing will be sent.'}
+            {reason.action != null && reason.tab != null && tab !== reason.tab && (
+              <span style={{display: 'block', marginBlockStart: 8}}>
+                <Button
+                  label={reason.action}
+                  size="sm"
+                  onClick={() => {
+                    props.onTabChange(reason.tab!);
+                    if (reason.tab === 'payload') props.onPayloadViewChange('compare');
+                  }}
+                />
+              </span>
+            )}
+          </span>
+        </div>
+      </div>
+      <div {...stylex.props(s.inspectorTabs)}>
+        <TabList aria-label="Delivery" size="sm" value={tab} onChange={props.onTabChange}>
+          <Tab value="attempts" label="Attempts" />
+          <Tab value="payload" label="Payload" />
+          <Tab value="signature" label="Signature" />
+        </TabList>
+      </div>
+      <div key={`${delivery.id}-${tab}`} {...stylex.props(s.body)}>
+        {tab === 'attempts' ? (
+          <AttemptsTab delivery={delivery} now={now} />
+        ) : tab === 'payload' ? (
+          <PayloadTab
+            delivery={delivery}
+            baseline={baseline}
+            view={payloadView}
+            onViewChange={props.onPayloadViewChange}
+          />
+        ) : (
+          <SignatureTab delivery={delivery} endpoint={endpoint} />
+        )}
+      </div>
     </div>
   );
 }
 
 // ============= PAGE =============
 
-type PanelMode = 'detail' | 'settings';
-type DetailTab = 'payload' | 'response' | 'signature' | 'attempts';
-type ScopeId = 'all' | EndpointId;
+const BUCKETS = 30;
+const BUCKET_SECONDS = 120;
+const EVENT_OPTIONS = [
+  {value: 'all', label: 'All events'},
+  ...EVENTS.map(value => ({value, label: value})),
+];
 
-function initialSettings(): Record<EndpointId, EndpointSettings> {
-  const settings = {} as Record<EndpointId, EndpointSettings>;
-  for (const endpoint of ENDPOINTS) {
-    settings[endpoint.id] = {
-      maxAttempts: endpoint.maxAttempts,
-      backoffMode: endpoint.backoffMode,
-      subscriptions: [...endpoint.subscriptions],
-    };
-  }
-  return settings;
-}
-
-export default function WebhookDeliveryDebuggerTemplate() {
+function DeliveryConsole() {
+  const hasRail = useMediaQuery('(min-width: 1240px)', true);
+  const isDocked = useMediaQuery('(min-width: 940px)', true);
   const toast = useToast();
 
-  const [scopeId, setScopeId] = useState<ScopeId>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | StatusClass>('all');
-  const [typeFilter, setTypeFilter] = useState<EventType[]>([]);
-  const [selectedDeliveryId, setSelectedDeliveryId] = useState<string>(
-    DELIVERIES[0].id,
-  );
-  const [detailTab, setDetailTab] = useState<DetailTab>('payload');
-  const [collapsedPaths, setCollapsedPaths] = useState<Record<string, boolean>>(
-    {},
-  );
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  // Replay attempts appended per delivery id (pending, then resolved).
-  const [replayAttempts, setReplayAttempts] = useState<
-    Record<string, Attempt[]>
-  >({});
-  const [replayingId, setReplayingId] = useState<string | null>(null);
-  const [replayCount, setReplayCount] = useState(0);
-  // Endpoint settings drawer shares the end panel with the detail pane.
-  const [panelMode, setPanelMode] = useState<PanelMode>('detail');
-  const [settingsEndpointId, setSettingsEndpointId] =
-    useState<EndpointId>('ep-legacy');
-  const [endpointSettings, setEndpointSettings] = useState<
-    Record<EndpointId, EndpointSettings>
-  >(initialSettings);
-  const [announcement, setAnnouncement] = useState('');
-  // Single-pane mode below 640px: one surface at a time.
-  const [mobileView, setMobileView] = useState('feed');
+  const [endpoints, setEndpoints] = useState(ENDPOINTS);
+  const [deliveries, setDeliveries] = useState(INITIAL);
+  const [now, setNow] = useState(START);
+  const [endpointId, setEndpointId] = useState('all');
+  const [outcome, setOutcome] = useState('all');
+  const [event, setEvent] = useState('all');
+  const [query, setQuery] = useState('');
+  const [bucket, setBucket] = useState<number | null>(null);
+  const [pickedId, setPickedId] = useState(FIRST_PICK);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [tab, setTab] = useState('attempts');
+  const [payloadView, setPayloadView] = useState('payload');
 
-  const replayTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (replayTimer.current !== null) {
-        clearTimeout(replayTimer.current);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(value => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // One pass per second: retries that come due start sending, and anything
+  // already sending gets its answer.
+  useEffect(() => {
+    const off = new Set(endpoints.filter(item => !item.isOn).map(item => item.id));
+    setDeliveries(current => {
+      if (!current.some(item => item.isSending || (item.nextAt != null && item.nextAt <= now))) {
+        return current;
       }
-    },
-    [],
-  );
-
-  const isSinglePane = useMediaQuery('(max-width: 640px)');
-  const isNarrow = useMediaQuery('(max-width: 1240px)');
-
-  // ---- derived state ----
-
-  const attemptsOf = (delivery: Delivery): Attempt[] => [
-    ...delivery.attempts,
-    ...(replayAttempts[delivery.id] ?? []),
-  ];
-
-  const selectedDelivery = deliveryOf(selectedDeliveryId);
-  const selectedAttempts = attemptsOf(selectedDelivery);
-  const selectedOutcome = outcomeOf(selectedAttempts);
-  const selectedEndpoint = endpointOf(selectedDelivery.endpointId);
-  const settingsEndpoint = endpointOf(settingsEndpointId);
-  const settingsDraft = endpointSettings[settingsEndpointId];
-
-  // Endpoint health: share of its deliveries whose latest attempt is 2xx.
-  const healthByEndpoint = useMemo(() => {
-    const health: Record<EndpointId, number> = {
-      'ep-orders': 0,
-      'ep-billing': 0,
-      'ep-analytics': 0,
-      'ep-legacy': 0,
-    };
-    for (const endpoint of ENDPOINTS) {
-      const rows = DELIVERIES.filter(
-        delivery => delivery.endpointId === endpoint.id,
-      );
-      const delivered = rows.filter(
-        delivery => outcomeOf(attemptsOf(delivery)) === '2xx',
-      ).length;
-      health[endpoint.id] =
-        rows.length === 0 ? 100 : Math.round((delivered / rows.length) * 100);
-    }
-    return health;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replayAttempts]);
-
-  const deliveredCount = DELIVERIES.filter(
-    delivery => outcomeOf(attemptsOf(delivery)) === '2xx',
-  ).length;
-
-  // Available event-type chips mirror the scoped endpoints' subscriptions.
-  const scopedEndpoints =
-    scopeId === 'all'
-      ? ENDPOINTS
-      : ENDPOINTS.filter(endpoint => endpoint.id === scopeId);
-  const availableTypes = EVENT_TYPES.filter(type =>
-    scopedEndpoints.some(endpoint =>
-      endpointSettings[endpoint.id].subscriptions.includes(type),
-    ),
-  );
-  const activeTypes = typeFilter.filter(type => availableTypes.includes(type));
-
-  const scopedDeliveries = DELIVERIES.filter(
-    delivery => scopeId === 'all' || delivery.endpointId === scopeId,
-  );
-  const typedDeliveries = scopedDeliveries.filter(
-    delivery =>
-      activeTypes.length === 0 || activeTypes.includes(delivery.eventType),
-  );
-  const feedDeliveries = typedDeliveries.filter(
-    delivery =>
-      statusFilter === 'all' ||
-      outcomeOf(attemptsOf(delivery)) === statusFilter,
-  );
-
-  const statusCounts = useMemo(() => {
-    const counts: Record<StatusClass, number> = {
-      '2xx': 0,
-      '4xx': 0,
-      '5xx': 0,
-      timeout: 0,
-    };
-    for (const delivery of typedDeliveries) {
-      const outcome = outcomeOf(attemptsOf(delivery));
-      if (outcome !== 'pending') {
-        counts[outcome] += 1;
-      }
-    }
-    return counts;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typedDeliveries, replayAttempts]);
-
-  const typeCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const delivery of scopedDeliveries) {
-      counts[delivery.eventType] = (counts[delivery.eventType] ?? 0) + 1;
-    }
-    return counts;
-  }, [scopedDeliveries]);
-
-  // ---- handlers ----
-
-  const selectScope = (next: ScopeId) => {
-    setScopeId(next);
-    setAnnouncement(
-      next === 'all'
-        ? 'Showing deliveries for all endpoints'
-        : `Showing deliveries for ${endpointOf(next).name}`,
-    );
-    if (isSinglePane) {
-      setMobileView('feed');
-    }
-  };
-
-  const selectDelivery = (deliveryId: string) => {
-    setSelectedDeliveryId(deliveryId);
-    setCollapsedPaths({});
-    setSelectedPath(null);
-    setPanelMode('detail');
-    if (isSinglePane) {
-      setMobileView('detail');
-    }
-  };
-
-  const toggleType = (type: EventType) => {
-    setTypeFilter(prev =>
-      prev.includes(type)
-        ? prev.filter(entry => entry !== type)
-        : [...prev, type],
-    );
-  };
-
-  const toggleJsonPath = (path: string) => {
-    setCollapsedPaths(prev => ({...prev, [path]: !prev[path]}));
-  };
-
-  const copySelectedPath = () => {
-    if (selectedPath === null) {
-      return;
-    }
-    try {
-      void navigator.clipboard?.writeText(selectedPath);
-    } catch {
-      // Clipboard access is best-effort; the toast still confirms the path.
-    }
-    toast({body: `Copied ${selectedPath}`, isAutoHide: true});
-    setAnnouncement(`Copied payload path ${selectedPath}`);
-  };
-
-  const replayDelivery = (deliveryId: string) => {
-    if (replayingId !== null) {
-      return;
-    }
-    const delivery = deliveryOf(deliveryId);
-    const attemptNumber = attemptsOf(delivery).length + 1;
-    const pendingAttempt: Attempt = {
-      id: `${deliveryId}-replay-${attemptNumber}`,
-      number: attemptNumber,
-      clock: '—',
-      outcome: 'pending',
-      httpStatus: null,
-      durationMs: null,
-      backoffBeforeS: null,
-      isReplay: true,
-    };
-    setReplayingId(deliveryId);
-    setReplayAttempts(prev => ({
-      ...prev,
-      [deliveryId]: [...(prev[deliveryId] ?? []), pendingAttempt],
-    }));
-    setAnnouncement(`Replay enqueued for ${delivery.eventId}`);
-    const resolvedClock = formatClock(
-      REPLAY_CLOCK_START + replayCount * REPLAY_CLOCK_STEP,
-    );
-    if (replayTimer.current !== null) {
-      clearTimeout(replayTimer.current);
-    }
-    replayTimer.current = setTimeout(() => {
-      setReplayAttempts(prev => ({
-        ...prev,
-        [deliveryId]: (prev[deliveryId] ?? []).map(attempt =>
-          attempt.id === pendingAttempt.id
-            ? {
-                ...attempt,
-                clock: resolvedClock,
-                outcome: '2xx' as const,
-                httpStatus: 200,
-                durationMs: REPLAY_DURATION_MS,
-              }
-            : attempt,
-        ),
-      }));
-      setReplayCount(prev => prev + 1);
-      setReplayingId(null);
-      toast({
-        body: `Replay delivered — 200 OK in ${REPLAY_DURATION_MS} ms (attempt ${attemptNumber})`,
-        isAutoHide: true,
+      return current.map(item => {
+        if (item.isSending) {
+          const status = answerAt(item, now);
+          const attempts = [
+            ...item.attempts,
+            {
+              at: now,
+              status,
+              ms: 80 + Math.round(hash(now + item.at) * 240),
+              isManual: item.nextAt == null,
+            },
+          ];
+          const canRetry = !isOk(status) && item.nextAt != null && attempts.length < WAITS.length;
+          return {
+            ...item,
+            isSending: false,
+            attempts,
+            nextAt: canRetry ? now + WAITS[attempts.length] : null,
+          };
+        }
+        if (item.nextAt == null || item.nextAt > now) return item;
+        return off.has(item.endpointId) ? {...item, nextAt: now + 60} : {...item, isSending: true};
       });
-      setAnnouncement(
-        `Replay for ${delivery.eventId} succeeded with HTTP 200`,
-      );
-    }, REPLAY_ANIMATION_MS);
-  };
-
-  const openSettings = (endpointId: EndpointId) => {
-    setSettingsEndpointId(endpointId);
-    setPanelMode('settings');
-    if (isSinglePane) {
-      setMobileView('detail');
-    }
-  };
-
-  const closeSettings = () => {
-    setPanelMode('detail');
-  };
-
-  const updateSettings = (patch: Partial<EndpointSettings>) => {
-    setEndpointSettings(prev => ({
-      ...prev,
-      [settingsEndpointId]: {...prev[settingsEndpointId], ...patch},
-    }));
-  };
-
-  const toggleSubscription = (type: EventType, enabled: boolean) => {
-    const current = endpointSettings[settingsEndpointId].subscriptions;
-    updateSettings({
-      subscriptions: enabled
-        ? [...current, type]
-        : current.filter(entry => entry !== type),
     });
-    setAnnouncement(
-      `${type} ${enabled ? 'subscribed' : 'unsubscribed'} for ${
-        settingsEndpoint.name
-      } — feed filter chips updated`,
+  }, [now, endpoints]);
+
+  const scoped = useMemo(
+    () => deliveries.filter(item => endpointId === 'all' || item.endpointId === endpointId),
+    [deliveries, endpointId],
+  );
+  const filtered = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return scoped.filter(item => {
+      if (event !== 'all' && item.event !== event) return false;
+      const text =
+        `${item.id} ${item.event} ${ENDPOINT.get(item.endpointId)?.name} ${item.attempts.at(-1)?.status} ${compact(item.payload)}`.toLowerCase();
+      return words.every(word => text.includes(word));
+    });
+  }, [scoped, event, query]);
+  const bucketOf = (item: Delivery) =>
+    Math.min(BUCKETS - 1, Math.max(0, Math.floor((item.at - FROM) / BUCKET_SECONDS)));
+  const visible = filtered.filter(
+    item =>
+      (outcome === 'all' || outcomeOf(item) === outcome) &&
+      (bucket == null || bucketOf(item) === bucket),
+  );
+
+  const counts: Record<Outcome, number> = {delivered: 0, retrying: 0, failed: 0};
+  for (const item of filtered) counts[outcomeOf(item)]++;
+  const columns = Array.from({length: BUCKETS}, (_, index) =>
+    filtered.filter(item => bucketOf(item) === index),
+  );
+  const failedIds = visible
+    .filter(item => outcomeOf(item) === 'failed' && !item.isSending)
+    .map(item => item.id);
+
+  const picked = deliveries.find(item => item.id === pickedId) ?? deliveries[0];
+  const pickedEndpoint = endpoints.find(item => item.id === picked.endpointId) ?? endpoints[0];
+  const baseline = deliveries.find(
+    item =>
+      item.id !== picked.id &&
+      item.endpointId === picked.endpointId &&
+      item.event === picked.event &&
+      outcomeOf(item) === 'delivered',
+  );
+  const scopeEndpoint = endpoints.find(item => item.id === endpointId);
+
+  const pick = (id: string) => {
+    setPickedId(id);
+    setIsDrawerOpen(true);
+  };
+  const resend = (ids: string[]) => {
+    const off = new Set(endpoints.filter(item => !item.isOn).map(item => item.id));
+    setDeliveries(current =>
+      current.map(item =>
+        ids.includes(item.id) && !off.has(item.endpointId)
+          ? {...item, isSending: true, nextAt: null}
+          : item,
+      ),
     );
+    setTab('attempts');
+    if (ids.length > 1) toast({body: `Resending ${ids.length} deliveries`, isAutoHide: true});
+  };
+  const sendTest = (endpoint: Endpoint) => {
+    const seed = 1000 + deliveries.length;
+    const type = endpoint.events[0];
+    const payload = payloadOf(type, seed, now);
+    const id = payload.id as string;
+    setDeliveries(current => [
+      {
+        id,
+        event: type,
+        endpointId: endpoint.id,
+        at: now,
+        payload,
+        attempts: [],
+        nextAt: null,
+        isSending: true,
+        usedOldSecret: false,
+      },
+      ...current,
+    ]);
+    setOutcome('all');
+    setEvent('all');
+    setQuery('');
+    setBucket(null);
+    setTab('attempts');
+    pick(id);
+  };
+  const reset = () => {
+    setOutcome('all');
+    setEvent('all');
+    setQuery('');
+    setBucket(null);
   };
 
-  // ---- endpoints rail ----
+  const healthOf = (id: string) => {
+    const items = deliveries.filter(item => id === 'all' || item.endpointId === id);
+    const good = items.filter(item => outcomeOf(item) === 'delivered').length;
+    return {items, share: items.length === 0 ? 1 : good / items.length};
+  };
 
-  const endpointsRail = (
-    <div style={styles.pane}>
-      <div style={styles.railHeader}>
-        <Text type="label" size="sm" color="secondary">
-          Registered endpoints
-        </Text>
-      </div>
-      <div style={styles.paneScroll}>
-        <List density="compact" hasDividers={false}>
-          <ListItem
-            label="All endpoints"
-            description={`${DELIVERIES.length} deliveries · ${deliveredCount} delivered`}
-            isSelected={scopeId === 'all'}
-            onClick={() => selectScope('all')}
-          />
-          {ENDPOINTS.map(endpoint => {
-            const pct = healthByEndpoint[endpoint.id];
-            const subCount = endpointSettings[endpoint.id].subscriptions.length;
-            return (
-              <ListItem
-                key={endpoint.id}
-                label={endpoint.name}
-                description={`${hostOf(endpoint.url)} · ${subCount} event type${
-                  subCount === 1 ? '' : 's'
-                }`}
-                isSelected={scopeId === endpoint.id}
-                onClick={() => selectScope(endpoint.id)}
-                endContent={
-                  <Badge label={`${pct}%`} variant={healthVariant(pct)} />
-                }
-              />
-            );
-          })}
-        </List>
-      </div>
-      <Divider />
-      <div style={styles.railFootnote}>
-        <Text type="supporting" color="secondary" maxLines={2}>
-          Health = deliveries whose latest attempt returned 2xx. Replays
-          recompute it live.
-        </Text>
-      </div>
-    </div>
+  const inspector = (onClose?: () => void) => (
+    <Inspector
+      delivery={picked}
+      endpoint={pickedEndpoint}
+      baseline={baseline}
+      now={now}
+      tab={tab}
+      payloadView={payloadView}
+      onTabChange={setTab}
+      onPayloadViewChange={setPayloadView}
+      onResend={resend}
+      onClose={onClose}
+    />
   );
 
-  // ---- delivery feed ----
-
-  const scopeEndpoint = scopeId === 'all' ? null : endpointOf(scopeId);
-
-  const feedPane = (
-    <div style={styles.pane}>
-      <div style={styles.filterBar}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <StackItem size="fill" style={styles.headerTitle}>
-              <HStack gap={2} vAlign="center">
-                <Heading level={4} accessibilityLevel={2} maxLines={1}>
-                  {scopeEndpoint === null
-                    ? 'All deliveries'
-                    : scopeEndpoint.name}
-                </Heading>
-                <Badge label={`${feedDeliveries.length}`} variant="neutral" />
-              </HStack>
-            </StackItem>
-            {scopeEndpoint !== null && (
-              <IconButton
-                label={`Open settings for ${scopeEndpoint.name}`}
-                tooltip="Endpoint settings"
-                icon={<Icon icon={Settings2Icon} size="sm" color="inherit" />}
-                variant="ghost"
-                size="sm"
-                style={isSinglePane ? styles.iconTapTarget : undefined}
-                onClick={() => openSettings(scopeEndpoint.id)}
-              />
-            )}
-          </HStack>
-          <SegmentedControl
-            label="Response status filter"
-            value={statusFilter}
-            onChange={value => setStatusFilter(value as 'all' | StatusClass)}
-            size="sm"
-            style={{
-              ...styles.statusSegments,
-              ...(isSinglePane ? styles.segmentedTapTarget : undefined),
-            }}>
-            <SegmentedControlItem value="all" label="All" />
-            {STATUS_CLASSES.map(statusClass => (
-              <SegmentedControlItem
-                key={statusClass}
-                value={statusClass}
-                label={statusClass}
-              />
-            ))}
-          </SegmentedControl>
-          <div style={styles.chipsRow} role="group" aria-label="Event type filters">
-            {availableTypes.map(type => {
-              const isActive = activeTypes.includes(type);
-              return (
-                <button
-                  key={type}
-                  type="button"
-                  aria-pressed={isActive}
-                  style={{
-                    ...styles.chip,
-                    ...(isActive ? styles.chipActive : undefined),
-                    ...(isSinglePane ? styles.chipCompact : undefined),
-                  }}
-                  onClick={() => toggleType(type)}>
-                  {type}
-                  <span aria-hidden>({typeCounts[type] ?? 0})</span>
-                </button>
-              );
-            })}
-            {activeTypes.length > 0 && (
-              <Button
-                label="Clear types"
-                variant="ghost"
-                size="sm"
-                style={isSinglePane ? styles.buttonTapTarget : undefined}
-                onClick={() => setTypeFilter([])}
-              />
-            )}
-          </div>
-        </VStack>
-      </div>
-      <Divider />
-      <div style={styles.paneScroll}>
-        {feedDeliveries.length === 0 ? (
-          <EmptyState
-            title="No deliveries match"
-            description="Loosen the status or event-type filters — unsubscribed event types also drop their filter chips."
-          />
-        ) : (
-          <List density="compact" hasDividers={false}>
-            {feedDeliveries.map(delivery => {
-              const attempts = attemptsOf(delivery);
-              const outcome = outcomeOf(attempts);
-              const isPending = outcome === 'pending';
-              const endpoint = endpointOf(delivery.endpointId);
-              const exhausted =
-                outcome !== '2xx' &&
-                !isPending &&
-                delivery.attempts.length >=
-                  endpointSettings[endpoint.id].maxAttempts;
-              return (
-                <ListItem
-                  key={delivery.id}
-                  isSelected={delivery.id === selectedDeliveryId}
-                  onClick={() => selectDelivery(delivery.id)}
-                  label={
-                    <HStack gap={2} vAlign="center">
-                      <Text type="body" maxLines={1}>
-                        {delivery.eventType}
-                      </Text>
-                      <span style={styles.eventId}>{delivery.eventId}</span>
-                    </HStack>
-                  }
-                  description={`${delivery.clock} UTC · ${
-                    scopeId === 'all' ? `${endpoint.name} · ` : ''
-                  }${attempts.length} attempt${attempts.length === 1 ? '' : 's'}${
-                    exhausted ? ' · retries exhausted' : ''
-                  }`}
-                  endContent={
-                    isPending ? (
-                      <Spinner size="sm" label="Replay in flight" />
-                    ) : (
-                      <Badge
-                        label={outcomeLabel(attempts)}
-                        variant={
-                          STATUS_BADGE_VARIANT[outcome as StatusClass]
-                        }
-                      />
-                    )
-                  }
-                />
-              );
-            })}
-          </List>
-        )}
-      </div>
-    </div>
-  );
-
-  // ---- detail pane ----
-
-  const lastResolved = [...selectedAttempts]
-    .reverse()
-    .find(attempt => attempt.outcome !== 'pending');
-  const responseFixture =
-    lastResolved?.isReplay === true && lastResolved.outcome === '2xx'
-      ? REPLAY_RESPONSE
-      : selectedDelivery.response;
-  const isSelectedExhausted =
-    selectedOutcome !== '2xx' &&
-    selectedOutcome !== 'pending' &&
-    selectedDelivery.attempts.length >=
-      endpointSettings[selectedEndpoint.id].maxAttempts;
-
-  const payloadTab = (
-    <div style={styles.detailSection}>
-      <VStack gap={2}>
-        <div style={styles.pathBar}>
-          <StackItem size="fill">
-            <span style={styles.pathText}>
-              {selectedPath ?? 'Select a key in the tree to copy its path'}
-            </span>
-          </StackItem>
-          <IconButton
-            label={
-              selectedPath === null
-                ? 'Copy path (select a key first)'
-                : `Copy path ${selectedPath}`
-            }
-            tooltip="Copy JSON path"
-            icon={<Icon icon={CopyIcon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-            isDisabled={selectedPath === null}
-            style={isSinglePane ? styles.iconTapTarget : undefined}
-            onClick={copySelectedPath}
-          />
-        </div>
-        <div
-          role="region"
-          aria-label="Request payload"
-          tabIndex={0}
-          style={styles.codeBlock}>
-          <JsonNode
-            value={selectedDelivery.payload}
-            name={null}
-            path="$"
-            depth={0}
-            isLast
-            collapsedPaths={collapsedPaths}
-            selectedPath={selectedPath}
-            isCompact={isSinglePane}
-            onToggle={toggleJsonPath}
-            onSelectPath={setSelectedPath}
-          />
-        </div>
-      </VStack>
-    </div>
-  );
-
-  const responseTab = (
-    <div style={styles.detailSection}>
-      {responseFixture === null ? (
-        <EmptyState
-          title="No response captured"
-          description="The receiver never answered — the connection timed out after 10s on every attempt. Replay to try again."
-        />
-      ) : (
-        <VStack gap={3}>
-          <VStack gap={1}>
-            <Text type="label" size="sm" color="secondary">
-              Response headers
-            </Text>
-            <MetadataList
-              columns="single"
-              label={{position: 'start', width: 140}}>
-              {responseFixture.headers.map(header => (
-                <MetadataListItem key={header.key} label={header.key}>
-                  <span style={styles.monoSmall}>{header.value}</span>
-                </MetadataListItem>
-              ))}
-            </MetadataList>
-          </VStack>
-          <VStack gap={1}>
-            <Text type="label" size="sm" color="secondary">
-              Response body
-            </Text>
-            <div
-              role="region"
-              aria-label="Response body"
-              tabIndex={0}
-              style={styles.codeBlock}>
-              <pre style={styles.rawBody}>{responseFixture.body}</pre>
-            </div>
-          </VStack>
-        </VStack>
-      )}
-    </div>
-  );
-
-  const signatureTab = (
-    <div style={styles.detailSection}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Icon
-            icon={
-              selectedDelivery.sigStatus === 'verified'
-                ? ShieldCheckIcon
-                : ShieldAlertIcon
-            }
-            size="sm"
-            color="secondary"
-          />
-          <Badge
-            label={
-              selectedDelivery.sigStatus === 'verified'
-                ? 'Signature verified'
-                : 'Rejected by receiver'
-            }
-            variant={
-              selectedDelivery.sigStatus === 'verified' ? 'success' : 'error'
-            }
-          />
-        </HStack>
-        <MetadataList columns="single" label={{position: 'start', width: 110}}>
-          <MetadataListItem label="Scheme">
-            <Text type="body">HMAC-SHA256 (v1)</Text>
-          </MetadataListItem>
-          <MetadataListItem label="Signing key">
-            <span style={styles.monoSmall}>
-              {selectedDelivery.signature.keyId}
-            </span>
-          </MetadataListItem>
-          <MetadataListItem label="Signed at">
-            <span style={styles.monoSmall}>
-              t={selectedDelivery.signature.timestamp}
-            </span>
-          </MetadataListItem>
-          <MetadataListItem label="Digest">
-            <span style={styles.sigDigest}>
-              {selectedDelivery.signature.digest}
-            </span>
-          </MetadataListItem>
-        </MetadataList>
-        <Text type="supporting" color="secondary">
-          The receiver recomputes the digest over `t.payload` with the shared
-          secret and compares it in constant time.
-          {selectedDelivery.sigStatus === 'mismatch' &&
-            ' This delivery was signed with a rotated key the receiver no longer trusts.'}
-        </Text>
-      </VStack>
-    </div>
-  );
-
-  const attemptsTab = (
-    <div style={styles.detailSection}>
-      <VStack gap={2}>
-        {isSelectedExhausted && (
-          <Badge
-            label={`Retries exhausted (${selectedDelivery.attempts.length}/${
-              endpointSettings[selectedEndpoint.id].maxAttempts
-            })`}
-            variant="error"
-          />
-        )}
-        {selectedAttempts.map((attempt, index) => (
-          <VStack key={attempt.id} gap={2}>
-            {attempt.backoffBeforeS !== null && index > 0 && (
-              <div style={styles.timelineWait}>
-                <Text type="supporting" color="secondary">
-                  waited {formatWait(attempt.backoffBeforeS)} (
-                  {endpointSettings[selectedEndpoint.id].backoffMode} backoff)
-                </Text>
-              </div>
-            )}
-            {attempt.isReplay === true && index > 0 && (
-              <div style={styles.timelineWait}>
-                <Text type="supporting" color="secondary">
-                  manual replay — no backoff wait
-                </Text>
-              </div>
-            )}
-            <div style={styles.timelineRow}>
-              <StatusDot
-                variant={STATUS_DOT_VARIANT[attempt.outcome]}
-                label={`Attempt ${attempt.number}: ${attempt.outcome}`}
-                isPulsing={attempt.outcome === 'pending'}
-              />
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Text type="body">Attempt {attempt.number}</Text>
-                    {attempt.isReplay === true && (
-                      <Badge label="replay" variant="info" />
-                    )}
-                  </HStack>
-                  <Text type="supporting" color="secondary">
-                    {attempt.outcome === 'pending'
-                      ? 'in flight…'
-                      : `${attempt.clock} UTC · ${
-                          attempt.outcome === 'timeout'
-                            ? 'timed out'
-                            : `HTTP ${attempt.httpStatus ?? '—'}`
-                        } · ${attempt.durationMs ?? 0} ms`}
-                  </Text>
-                </VStack>
-              </StackItem>
-            </div>
-          </VStack>
-        ))}
-      </VStack>
-    </div>
-  );
-
-  const detailPane = (
-    <div style={styles.pane}>
-      <div style={styles.detailHeader}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <StackItem size="fill" style={styles.headerTitle}>
-              <VStack gap={0}>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Heading level={4} accessibilityLevel={2} maxLines={1}>
-                    {selectedDelivery.eventType}
-                  </Heading>
-                  {selectedOutcome === 'pending' ? (
-                    <Spinner size="sm" label="Replay in flight" />
-                  ) : (
-                    <Badge
-                      label={outcomeLabel(selectedAttempts)}
-                      variant={
-                        STATUS_BADGE_VARIANT[selectedOutcome as StatusClass]
-                      }
-                    />
-                  )}
-                </HStack>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  <span style={styles.monoSmall}>
-                    {selectedDelivery.eventId}
-                  </span>{' '}
-                  · {selectedDelivery.clock} UTC
-                </Text>
-              </VStack>
-            </StackItem>
-            <IconButton
-              label={`Open settings for ${selectedEndpoint.name}`}
-              tooltip="Endpoint settings"
-              icon={<Icon icon={Settings2Icon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              style={isSinglePane ? styles.iconTapTarget : undefined}
-              onClick={() => openSettings(selectedEndpoint.id)}
-            />
-          </HStack>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {selectedEndpoint.name} ·{' '}
-            <span style={styles.monoSmall}>{selectedEndpoint.url}</span>
-          </Text>
-          <HStack gap={2} vAlign="center">
-            <Button
-              label={
-                replayingId === selectedDelivery.id
-                  ? 'Replaying…'
-                  : 'Replay delivery'
-              }
-              variant={selectedOutcome === '2xx' ? 'secondary' : 'primary'}
-              size="sm"
-              icon={<Icon icon={RotateCwIcon} size="sm" />}
-              isDisabled={replayingId !== null}
-              style={isSinglePane ? styles.buttonTapTarget : undefined}
-              onClick={() => replayDelivery(selectedDelivery.id)}
-            />
-            <Text type="supporting" color="secondary">
-              enqueues attempt {selectedAttempts.length + 1}
-            </Text>
-          </HStack>
-        </VStack>
-      </div>
-      <div style={styles.detailTabs}>
-        <TabList
-          value={detailTab}
-          onChange={value => setDetailTab(value as DetailTab)}
-          size="sm"
-          style={isSinglePane ? styles.tabsTapTarget : undefined}>
-          <Tab value="payload" label="Payload" />
-          <Tab value="response" label="Response" />
-          <Tab value="signature" label="Signature" />
-          <Tab
-            value="attempts"
-            label="Attempts"
-            endContent={<Badge label={String(selectedAttempts.length)} />}
-          />
-        </TabList>
-      </div>
-      <div style={styles.paneScroll}>
-        {detailTab === 'payload' && payloadTab}
-        {detailTab === 'response' && responseTab}
-        {detailTab === 'signature' && signatureTab}
-        {detailTab === 'attempts' && attemptsTab}
-      </div>
-    </div>
-  );
-
-  // ---- endpoint settings drawer (shares the end panel / detail surface) ----
-
-  const settingsDrawer = (
-    <div style={styles.pane}>
-      <div style={styles.detailHeader}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill" style={styles.headerTitle}>
-            <VStack gap={0}>
-              <Heading level={4} accessibilityLevel={2} maxLines={1}>
-                Endpoint settings
-              </Heading>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {settingsEndpoint.name}
-              </Text>
-            </VStack>
-          </StackItem>
-          <IconButton
-            label="Close endpoint settings"
-            tooltip="Close"
-            icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-            style={isSinglePane ? styles.iconTapTarget : undefined}
-            onClick={closeSettings}
-          />
-        </HStack>
-      </div>
-      <Divider />
-      <div style={styles.paneScrollPadded}>
-        <VStack gap={4}>
-          <VStack gap={1}>
-            <Text type="label" size="sm" color="secondary">
-              Destination
-            </Text>
-            <span style={styles.monoSmall}>{settingsEndpoint.url}</span>
-            <HStack gap={2} vAlign="center">
-              <Badge
-                label={`${healthByEndpoint[settingsEndpointId]}% healthy`}
-                variant={healthVariant(healthByEndpoint[settingsEndpointId])}
-              />
-              <Text type="supporting" color="secondary">
-                over{' '}
-                {
-                  DELIVERIES.filter(
-                    delivery => delivery.endpointId === settingsEndpointId,
-                  ).length
-                }{' '}
-                deliveries
-              </Text>
-            </HStack>
-          </VStack>
-          <Divider />
-          <VStack gap={2}>
-            <Text type="label" size="sm" color="secondary">
-              Retry policy
-            </Text>
-            <Selector
-              label="Max attempts"
-              size="sm"
-              options={[
-                {value: '3', label: '3 attempts'},
-                {value: '5', label: '5 attempts'},
-                {value: '8', label: '8 attempts'},
-              ]}
-              value={String(settingsDraft.maxAttempts)}
-              onChange={value => updateSettings({maxAttempts: Number(value)})}
-              controlStyle={isSinglePane ? styles.selectorTapTarget : undefined}
-            />
-            <SegmentedControl
-              label="Backoff mode"
-              value={settingsDraft.backoffMode}
-              onChange={value =>
-                updateSettings({backoffMode: value as BackoffMode})
-              }
-              size="sm"
-              style={isSinglePane ? styles.segmentedTapTarget : undefined}>
-              <SegmentedControlItem value="linear" label="Linear" />
-              <SegmentedControlItem value="exponential" label="Exponential" />
-            </SegmentedControl>
-            <Text type="supporting" color="secondary">
-              Waits between attempts:{' '}
-              {backoffPreview(
-                settingsDraft.backoffMode,
-                settingsDraft.maxAttempts,
-              )}
-            </Text>
-          </VStack>
-          <Divider />
-          <VStack gap={2}>
-            <Text type="label" size="sm" color="secondary">
-              Event subscriptions
-            </Text>
-            <Text type="supporting" color="secondary">
-              Toggling a type updates the feed&apos;s filter chips immediately.
-            </Text>
-            {EVENT_TYPES.map(type => (
-              <Switch
-                key={type}
-                label={type}
-                value={settingsDraft.subscriptions.includes(type)}
-                onChange={checked => toggleSubscription(type, checked)}
-              />
-            ))}
-          </VStack>
-        </VStack>
-      </div>
-    </div>
-  );
-
-  const endPanelContent = panelMode === 'settings' ? settingsDrawer : detailPane;
-
-  // ---- frame ----
+  const railItems = [{id: 'all', name: 'All endpoints', url: ''}, ...endpoints];
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center">
-              <StackItem size="fill" style={styles.headerTitle}>
-                <HStack gap={2} vAlign="center">
-                  <Icon icon={WebhookIcon} size="md" color="secondary" />
-                  <Heading level={1} maxLines={1}>
-                    Webhook Deliveries
-                  </Heading>
-                  {!isSinglePane && (
-                    <Badge
-                      label={`${deliveredCount}/${DELIVERIES.length} delivered`}
-                      variant={
-                        deliveredCount === DELIVERIES.length
-                          ? 'success'
-                          : 'neutral'
-                      }
-                    />
-                  )}
-                </HStack>
-              </StackItem>
-              {isSinglePane && (
-                <SegmentedControl
-                  label="Console view"
-                  value={mobileView}
-                  onChange={setMobileView}
-                  size="sm"
-                  style={styles.segmentedTapTarget}>
-                  <SegmentedControlItem label="Endpoints" value="endpoints" />
-                  <SegmentedControlItem label="Feed" value="feed" />
-                  <SegmentedControlItem label="Detail" value="detail" />
-                </SegmentedControl>
-              )}
-            </HStack>
+          <LayoutHeader hasDivider padding={3}>
+            <div {...stylex.props(s.header)}>
+              <HookMark />
+              <Heading level={1} xstyle={s.title}>
+                Webhook deliveries
+              </Heading>
+              <span {...stylex.props(s.now)}>Jul 1, {clock(now)}</span>
+            </div>
           </LayoutHeader>
         }
         start={
-          !isSinglePane ? (
-            <LayoutPanel
-              hasDivider
-              width={isNarrow ? 230 : 260}
-              padding={0}
-              label="Endpoints">
-              {endpointsRail}
-            </LayoutPanel>
-          ) : undefined
-        }
-        end={
-          !isSinglePane ? (
-            <LayoutPanel
-              hasDivider
-              width={isNarrow ? 360 : 440}
-              padding={0}
-              label={
-                panelMode === 'settings'
-                  ? 'Endpoint settings'
-                  : 'Delivery detail'
-              }>
-              {endPanelContent}
+          hasRail ? (
+            <LayoutPanel hasDivider width={264} padding={0} role="navigation" label="Endpoints">
+              <div {...stylex.props(s.rail)}>
+                {railItems.map(item => {
+                  const {items, share} = healthOf(item.id);
+                  const isOn = endpoints.find(entry => entry.id === item.id)?.isOn ?? true;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-current={item.id === endpointId}
+                      onClick={() => {
+                        setEndpointId(item.id);
+                        setBucket(null);
+                      }}
+                      {...stylex.props(s.railRow, item.id === endpointId && s.railOn)}>
+                      <span {...stylex.props(s.railHead)}>
+                        <span {...stylex.props(s.strong, s.ellipsis)}>{item.name}</span>
+                        <span {...stylex.props(isOn && share < 0.8 && s.bad)}>
+                          {isOn ? `${Math.round(share * 100)}%` : 'Paused'}
+                        </span>
+                      </span>
+                      <span aria-hidden="true" {...stylex.props(s.health)}>
+                        {items
+                          .slice(0, item.id === 'all' ? 36 : 18)
+                          .reverse()
+                          .map(entry => (
+                            <span
+                              key={entry.id}
+                              {...stylex.props(s.healthTick)}
+                              style={{backgroundColor: CHART_FILL[outcomeOf(entry)]}}
+                            />
+                          ))}
+                      </span>
+                      <span {...stylex.props(s.ellipsis)}>
+                        {item.url === ''
+                          ? `${items.length} deliveries in the last hour`
+                          : item.url.replace('https://', '')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </LayoutPanel>
           ) : undefined
         }
         content={
-          <LayoutContent padding={0}>
-            <div aria-live="polite" style={styles.visuallyHidden}>
-              {announcement}
+          <LayoutContent padding={0} role="main" isScrollable={false}>
+            <div {...stylex.props(s.feed)}>
+              <div {...stylex.props(s.feedTop)}>
+                <div {...stylex.props(s.scopeRow)}>
+                  {hasRail ? (
+                    <div {...stylex.props(s.scopeText)}>
+                      <Heading level={2} xstyle={s.scopeName}>
+                        {scopeEndpoint?.name ?? 'All endpoints'}
+                      </Heading>
+                      {scopeEndpoint != null && (
+                        <span {...stylex.props(s.scopeUrl, s.ellipsis)}>{scopeEndpoint.url}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <div {...stylex.props(s.grow)}>
+                      <Selector
+                        label="Endpoint"
+                        isLabelHidden
+                        width="100%"
+                        value={endpointId}
+                        onChange={setEndpointId}
+                        options={railItems.map(item => ({
+                          value: item.id,
+                          label: `${item.name}, ${Math.round(healthOf(item.id).share * 100)}% delivered`,
+                        }))}
+                      />
+                    </div>
+                  )}
+                  {scopeEndpoint != null && (
+                    <>
+                      <Switch
+                        label="Active"
+                        value={scopeEndpoint.isOn}
+                        onChange={isOn =>
+                          setEndpoints(current =>
+                            current.map(item => (item.id === endpointId ? {...item, isOn} : item)),
+                          )
+                        }
+                      />
+                      <Button
+                        label="Send test"
+                        size="sm"
+                        isDisabled={!scopeEndpoint.isOn}
+                        icon={<Icon icon={SendIcon} size="sm" />}
+                        onClick={() => sendTest(scopeEndpoint)}
+                      />
+                    </>
+                  )}
+                  {failedIds.length > 0 && (
+                    <Button
+                      label={`Resend ${failedIds.length} failed`}
+                      size="sm"
+                      icon={<Icon icon={RotateCwIcon} size="sm" />}
+                      onClick={() => resend(failedIds)}
+                    />
+                  )}
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Deliveries in the last hour, by two-minute interval"
+                  {...stylex.props(s.chart)}>
+                  {columns.map((items, index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      aria-pressed={bucket === index}
+                      aria-label={`${clock(FROM + index * BUCKET_SECONDS).slice(0, 5)}, ${items.length} deliveries`}
+                      title={`${clock(FROM + index * BUCKET_SECONDS).slice(0, 5)}, ${items.length} deliveries`}
+                      onClick={() => setBucket(bucket === index ? null : index)}
+                      {...stylex.props(
+                        s.column,
+                        bucket === index && s.columnOn,
+                        bucket != null && bucket !== index && s.columnDim,
+                      )}>
+                      {(['delivered', 'retrying', 'failed'] as Outcome[]).flatMap(kind =>
+                        items
+                          .filter(item => outcomeOf(item) === kind)
+                          .map(item => (
+                            <span
+                              key={item.id}
+                              {...stylex.props(s.block)}
+                              style={{backgroundColor: CHART_FILL[kind]}}
+                            />
+                          )),
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <div aria-hidden="true" {...stylex.props(s.axis)}>
+                  <span>13:30</span>
+                  <span>13:45</span>
+                  <span>14:00</span>
+                  <span>14:15</span>
+                  <span>14:30</span>
+                </div>
+
+                <div {...stylex.props(s.filters)}>
+                  <SegmentedControl label="Outcome" size="sm" value={outcome} onChange={setOutcome}>
+                    <SegmentedControlItem value="all" label="All" />
+                    <SegmentedControlItem value="failed" label={`Failed ${counts.failed}`} />
+                    <SegmentedControlItem value="retrying" label={`Retrying ${counts.retrying}`} />
+                  </SegmentedControl>
+                  <div {...stylex.props(s.search)}>
+                    <TextInput
+                      label="Search deliveries"
+                      isLabelHidden
+                      hasClear
+                      size="sm"
+                      width="100%"
+                      startIcon={SearchIcon}
+                      placeholder="Search IDs and payloads"
+                      value={query}
+                      onChange={setQuery}
+                    />
+                  </div>
+                  <Selector
+                    label="Event"
+                    isLabelHidden
+                    size="sm"
+                    options={EVENT_OPTIONS}
+                    value={event}
+                    onChange={setEvent}
+                  />
+                </div>
+              </div>
+
+              <div {...stylex.props(s.list)}>
+                {visible.length === 0 ? (
+                  <div {...stylex.props(s.empty)}>
+                    <EmptyState
+                      isCompact
+                      icon={<Icon icon={SearchXIcon} size="lg" />}
+                      title="No deliveries match"
+                      description="Try another time, outcome, or search."
+                      actions={<Button label="Clear filters" size="sm" onClick={reset} />}
+                    />
+                  </div>
+                ) : (
+                  visible.map(item => {
+                    const last = item.attempts.at(-1);
+                    const kind = outcomeOf(item);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-delivery={item.id}
+                        aria-current={isDocked && item.id === picked.id}
+                        onClick={() => pick(item.id)}
+                        {...stylex.props(s.row, isDocked && item.id === picked.id && s.rowOn)}>
+                        <OutcomeGlyph outcome={kind} />
+                        <span {...stylex.props(s.rowText)}>
+                          <span {...stylex.props(s.rowEvent, s.ellipsis)}>{item.event}</span>
+                          <span {...stylex.props(s.rowMeta, s.ellipsis)}>
+                            {ENDPOINT.get(item.endpointId)?.name}, {item.id}
+                          </span>
+                        </span>
+                        <span
+                          {...stylex.props(s.wide, s.statusCode)}
+                          style={{color: OUTCOME_TEXT[kind]}}>
+                          {last == null ? '' : last.status === 0 ? 'timeout' : last.status}
+                        </span>
+                        <AttemptPips delivery={item} />
+                        <span {...stylex.props(s.wide, s.end)}>
+                          {last == null ? '' : span(last.ms)}
+                        </span>
+                        <span {...stylex.props(s.end)}>{clock(item.at)}</span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
-            {isSinglePane ? (
-              <Stack
-                direction="vertical"
-                style={{height: '100%', minHeight: 0}}>
-                <StackItem size="fill" style={{minHeight: 0}}>
-                  {mobileView === 'endpoints'
-                    ? endpointsRail
-                    : mobileView === 'detail'
-                      ? endPanelContent
-                      : feedPane}
-                </StackItem>
-              </Stack>
-            ) : (
-              feedPane
-            )}
           </LayoutContent>
         }
+        end={
+          isDocked ? (
+            <LayoutPanel
+              hasDivider
+              width={hasRail ? 480 : 420}
+              padding={0}
+              isScrollable={false}
+              role="complementary"
+              label="Delivery details"
+              style={{backgroundColor: 'var(--color-background-surface)'}}>
+              {inspector()}
+            </LayoutPanel>
+          ) : undefined
+        }
       />
+      <Drawer
+        isOpen={isDrawerOpen && !isDocked}
+        onOpenChange={setIsDrawerOpen}
+        width={480}
+        padding={0}
+        experimental={{isFullWidthOnMobile: true}}
+        label="Delivery details">
+        {inspector(() => setIsDrawerOpen(false))}
+      </Drawer>
     </div>
+  );
+}
+
+export default function WebhookDeliveryDebugger() {
+  // Toasts sit at the start edge so they never cover the inspector.
+  return (
+    <LayerProvider toast={{position: 'bottomStart'}}>
+      <DeliveryConsole />
+    </LayerProvider>
   );
 }

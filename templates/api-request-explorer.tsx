@@ -3,1735 +3,2167 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (a two-folder collection of 8 saved
- *   API requests — Users and Billing — each carrying key-value params,
- *   headers, an optional JSON body, and a canned response with a fixed
- *   status, base latency, and JSON payload; plus three environments —
- *   dev / staging / prod — that define {{base_url}}-style variables and a
- *   fixed per-environment latency offset)
- * @output Postman-style API request explorer: left, a collection sidebar
- *   with a Collection / History TabList — the collection tree groups
- *   requests by folder with color-coded method labels and a dirty-state
- *   dot on unsaved edits, while the history rail lists past sends and
- *   restores their exact request snapshot on click; center, a request
- *   builder with a method Selector, URL bar, Send / Save / Revert
- *   actions, a live resolved-request strip that substitutes environment
- *   variables and enabled params under the URL, and Params / Headers /
- *   Body tabs whose key-value rows add, toggle, edit, and delete; below,
- *   a response region that animates through a sending phase into a
- *   status / latency / size readout over a pretty-printed JSON body with
- *   collapsible nodes.
- * @position Page template; emitted by `astryx template api-request-explorer`
+ * API Request Explorer — an API client with a response inspector.
  *
- * Frame: Layout height="fill". LayoutHeader carries the explorer title,
- * workspace badge, and the environment Selector (plus the Collection /
- * Request SegmentedControl in single-pane mode). The collection sidebar
- * is a fixed-width LayoutPanel on the start side (Collection / History
- * tabs, scrolling tree or history list, sync footnote). LayoutContent
- * owns the builder column: request bar, dark resolved-request strip,
- * builder tabs with the key-value editor, and the response region — the
- * whole column scrolls as one surface so the response is always
- * reachable below the editor.
+ * Frame: LayoutHeader (mark, title, environment) | collection sidebar
+ * (LayoutPanel start, 256px: Collection and History) | request bar across the
+ * top | request editor and response inspector side by side below it.
+ *
+ * The requests run against a small in-file server, so edits have consequences:
+ * drop the Authorization header and it answers 401, break the JSON and it
+ * answers 400, remove a required field and it answers 422, change `limit` or
+ * `status` and the list changes. Every response carries its latency phases,
+ * which draw as one bar above the body and as a waterfall under Timing.
  *
  * Responsive contract:
- * - >1100px: sidebar panel is 300px; the builder column fills the rest.
- * - <=1100px: sidebar narrows to 260px; the builder keeps fill.
- * - <=640px: single-pane mode — the start panel unmounts and a
- *   Collection / Request SegmentedControl in the header swaps the two
- *   surfaces; picking a request in the tree or restoring a history entry
- *   jumps straight to the Request view so the builder is never
- *   off-screen. The header sheds the workspace badge and the title
- *   truncates to one line. Send keeps its label; Save and Revert
- *   collapse to 40px icon buttons; the method Selector, URL input, add
- *   buttons, checkboxes, and row-delete buttons all sit in >=40px hit
- *   areas; the builder tabs and sidebar tabs get a 40px hit area via the
- *   local size token; JSON collapse toggles grow to >=40px targets.
- *   Nothing is hover-only: every reveal (send, restore, collapse) is
- *   click/tap driven, and both scroll regions are keyboard-focusable.
- * - Usable at 375px: the request bar wraps onto a second row (method +
- *   URL first, actions beneath) instead of overflowing, key-value rows
- *   wrap the value input onto its own line via flex-wrap, and the
- *   resolved strip plus the response JSON scroll horizontally inside
- *   their dark bodies (whiteSpace pre + overflowX auto) rather than
- *   widening the page.
- * - Sidebar list and builder column scroll independently; page chrome,
- *   tabs, and footnotes stay pinned.
+ * - >=1180px: sidebar docked; request and response split the width.
+ * - 860-1179px: sidebar moves into a Drawer; the split stays.
+ * - <860px: request stacks above response and the page scrolls as one column.
+ * - <=560px: the host prefix leaves the request bar and Send takes a full row.
  *
- * Container policy (API client archetype): two dark code surfaces only —
- * the resolved-request strip and the response JSON body — both on a
- * fixed terminal palette that stays dark in either theme (they reproduce
- * wire-format text, so they never use themed Text colors). All chrome
- * around them (request bar, tabs, key-value rows, sidebar) is plain
- * frame rows and list components, not Cards.
+ * Container policy: panes divided by hairlines, no cards. The body editor and
+ * the JSON inspector are code surfaces that follow the active color scheme.
  *
- * Color policy: the two code surfaces (resolved-request strip and
- * response JSON body) are deliberately scheme-locked terminal panels —
- * they reproduce wire-format text, so they pin colorScheme: 'dark' on
- * their styles and keep the raw CODE / METHOD_COLORS literals so the
- * syntax tints render the same pixels in both themes. All themed chrome
- * literals are converted: the sidebar/history method labels use
- * METHOD_LABEL_COLORS light-dark() pairs (light side matches the prior
- * light appearance exactly; dark side brightens one step for contrast),
- * and the dirty-state dot uses a light-dark() amber pair.
- *
- * Fixture policy: fixed data only — no Date.now, no Math.random, no
- * network assets. Canned responses are per-request constants, latency is
- * base-plus-environment-offset arithmetic, response sizes derive from
- * the fixture JSON text, and history timestamps advance deterministically
- * from a frozen session clock in fixed 47-second steps. The send
- * animation is a single fixed-length timeout, not a clock read.
- * Destructive edits (row deletes, field changes) are recoverable via the
- * two-tap Revert action, which restores the last saved snapshot.
+ * Fixture policy: fixed records and arithmetic latency. The clock starts at
+ * 10:42 and moves a fixed step per send. No randomness or network calls.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  Stack,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {Button} from '@astryxdesign/core/Button';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useClipboard, useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {Spinner} from '@astryxdesign/core/Spinner';
 import {Tab, TabList} from '@astryxdesign/core/TabList';
-import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {TreeList} from '@astryxdesign/core/TreeList';
-import type {TreeListItemData} from '@astryxdesign/core/TreeList';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {
-  FolderIcon,
-  HistoryIcon,
-  PlusIcon,
-  SaveIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  PanelLeftIcon,
+  SearchIcon,
   SendIcon,
   Trash2Icon,
   Undo2Icon,
+  UnplugIcon,
+  WandSparklesIcon,
 } from 'lucide-react';
 
-// ============= CODE PALETTE =============
-// The resolved-request strip and the response body reproduce wire-format
-// text, so they keep a fixed dark palette instead of themed Text colors
-// (dark in both themes). Scheme-locked: the surfaces pin
-// colorScheme: 'dark' (see styles.resolvedStrip / styles.responseBody),
-// so these literals are intentional — see the Color policy note above.
+// ============= TYPES AND FIXTURES =============
 
-const CODE = {
-  bg: '#0d1117',
-  bgSubtle: '#161b22',
-  border: '#22272e',
-  base: '#c9d1d9',
-  dim: '#768390',
-  string: '#a5d6ff',
-  number: '#79c0ff',
-  keyword: '#ff7b72',
-  prop: '#7ee787',
-  varValue: '#d2a8ff',
-  varMissing: '#ffa657',
-  green: '#3fb950',
-  red: '#f47067',
-} as const;
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+type Json = string | number | boolean | null | Json[] | {[key: string]: Json};
+type EnvId = 'dev' | 'staging' | 'prod';
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
+interface Pair {
+  key: string;
+  value: string;
+  isOn: boolean;
+}
 
-// HTTP method tints on the scheme-locked resolved-request strip. Locked
-// surface, so these stay raw literals (see Color policy above).
-const METHOD_COLORS: Record<string, string> = {
-  GET: '#3fb950',
-  POST: '#d29922',
-  PUT: '#58a6ff',
-  PATCH: '#d2a8ff',
-  DELETE: '#f47067',
+interface Draft {
+  method: Method;
+  path: string;
+  params: Pair[];
+  headers: Pair[];
+  body: string;
+}
+
+interface SavedRequest extends Draft {
+  id: string;
+  name: string;
+  folder: string;
+}
+
+interface Phases {
+  dns: number;
+  connect: number;
+  tls: number;
+  server: number;
+  download: number;
+}
+
+interface ApiResponse {
+  status: number;
+  headers: [string, string][];
+  body: Json;
+  phases: Phases;
+  total: number;
+  bytes: number;
+}
+
+interface Sent {
+  id: number;
+  requestId: string;
+  draft: Draft;
+  env: EnvId;
+  at: number;
+  response: ApiResponse;
+}
+
+const METHODS: Method[] = ['GET', 'POST', 'PATCH', 'DELETE'];
+
+const ENVIRONMENTS: Record<EnvId, {label: string; host: string; key: string; delay: number}> = {
+  dev: {label: 'Development', host: 'localhost:4010', key: 'tk_dev_8h2k', delay: 0},
+  staging: {label: 'Staging', host: 'api.staging.tideline.dev', key: 'tk_test_51Qx', delay: 46},
+  prod: {label: 'Production', host: 'api.tideline.dev', key: 'tk_live_9mPv', delay: 28},
 };
 
-// The same method hues for the themed sidebar tree / history labels:
-// light values match the prior light appearance exactly; dark values
-// brighten one step so the labels keep contrast on dark app chrome.
-const METHOD_LABEL_COLORS: Record<string, string> = {
-  GET: 'light-dark(#3fb950, #57d364)',
-  POST: 'light-dark(#d29922, #e3b341)',
-  PUT: 'light-dark(#58a6ff, #79c0ff)',
-  PATCH: 'light-dark(#d2a8ff, #dcbdff)',
-  DELETE: 'light-dark(#f47067, #ff938a)',
+const pair = (key: string, value: string, isOn = true): Pair => ({key, value, isOn});
+const AUTH = pair('Authorization', 'Bearer {{api_key}}');
+const VERSION = pair('Tideline-Version', '2026-06-01');
+const JSON_TYPE = pair('Content-Type', 'application/json');
+const pretty = (value: Json) => JSON.stringify(value, null, 2);
+
+const REQUESTS: SavedRequest[] = [
+  {
+    id: 'list-customers',
+    name: 'List customers',
+    folder: 'Customers',
+    method: 'GET',
+    path: '/v1/customers',
+    params: [pair('limit', '3'), pair('status', 'active'), pair('expand', 'balance', false)],
+    headers: [AUTH, VERSION],
+    body: '',
+  },
+  {
+    id: 'create-customer',
+    name: 'Create a customer',
+    folder: 'Customers',
+    method: 'POST',
+    path: '/v1/customers',
+    params: [],
+    headers: [AUTH, VERSION, JSON_TYPE, pair('Idempotency-Key', 'cus-7731')],
+    body: pretty({
+      name: 'Saltmarsh Books',
+      email: 'accounts@saltmarsh.example',
+      currency: 'gbp',
+      metadata: {source: 'partner', tier: 2},
+    }),
+  },
+  {
+    id: 'get-customer',
+    name: 'Retrieve a customer',
+    folder: 'Customers',
+    method: 'GET',
+    path: '/v1/customers/cus_Lp83',
+    params: [],
+    headers: [AUTH, VERSION],
+    body: '',
+  },
+  {
+    id: 'delete-customer',
+    name: 'Delete a customer',
+    folder: 'Customers',
+    method: 'DELETE',
+    path: '/v1/customers/cus_Tn20',
+    params: [],
+    headers: [AUTH, VERSION],
+    body: '',
+  },
+  {
+    id: 'list-payments',
+    name: 'List payments',
+    folder: 'Payments',
+    method: 'GET',
+    path: '/v1/payments',
+    params: [pair('limit', '4'), pair('status', 'failed', false)],
+    headers: [AUTH, VERSION],
+    body: '',
+  },
+  {
+    id: 'create-payment',
+    name: 'Create a payment',
+    folder: 'Payments',
+    method: 'POST',
+    path: '/v1/payments',
+    params: [],
+    headers: [AUTH, VERSION, JSON_TYPE, pair('Idempotency-Key', 'pay-20918')],
+    body: pretty({
+      amount: 4200,
+      currency: 'usd',
+      customer: 'cus_Lp83',
+      capture: true,
+      description: 'Field guide, second edition',
+    }),
+  },
+  {
+    id: 'update-payment',
+    name: 'Update a payment',
+    folder: 'Payments',
+    method: 'PATCH',
+    path: '/v1/payments/pay_4Kd1',
+    params: [],
+    headers: [AUTH, VERSION, JSON_TYPE],
+    body: pretty({metadata: {order: 'A-1182'}}),
+  },
+  {
+    id: 'create-refund',
+    name: 'Refund a payment',
+    folder: 'Payments',
+    method: 'POST',
+    path: '/v1/refunds',
+    params: [],
+    headers: [AUTH, VERSION, JSON_TYPE],
+    body: pretty({payment: 'pay_4Kd1', amount: 1500, reason: 'requested_by_customer'}),
+  },
+];
+const FOLDERS = ['Customers', 'Payments'];
+
+type JsonRecord = {[key: string]: Json};
+
+const customer = (
+  id: string,
+  name: string,
+  email: string,
+  currency: string,
+  status: string,
+  balance: number,
+  country: string,
+): JsonRecord => ({
+  id,
+  object: 'customer',
+  name,
+  email,
+  currency,
+  status,
+  balance,
+  address: {country, city: null},
+  created: 1782864000 - balance * 7,
+});
+
+const CUSTOMERS: JsonRecord[] = [
+  customer('cus_Lp83', 'Juniper & Hale', 'ap@juniperhale.example', 'usd', 'active', 12800, 'US'),
+  customer('cus_Qr57', 'Osprey Outfitters', 'billing@osprey.example', 'cad', 'active', 0, 'CA'),
+  customer(
+    'cus_Tn20',
+    'Kiln Street Ceramics',
+    'hello@kilnst.example',
+    'gbp',
+    'past_due',
+    4650,
+    'GB',
+  ),
+  customer('cus_Wb14', 'Lantern Labs', 'finance@lantern.example', 'eur', 'active', 31200, 'DE'),
+  customer('cus_Yd66', 'Marrow & Sons', 'office@marrow.example', 'usd', 'active', 910, 'US'),
+];
+
+const payment = (
+  id: string,
+  amount: number,
+  currency: string,
+  status: string,
+  who: string,
+  brand: string,
+  last4: string,
+): JsonRecord => ({
+  id,
+  object: 'payment',
+  amount,
+  currency,
+  status,
+  customer: who,
+  method: {type: 'card', brand, last4},
+  failure_code: status === 'failed' ? 'card_declined' : null,
+});
+
+const PAYMENTS: JsonRecord[] = [
+  payment('pay_4Kd1', 4200, 'usd', 'succeeded', 'cus_Lp83', 'visa', '4242'),
+  payment('pay_4Kc8', 18900, 'eur', 'succeeded', 'cus_Wb14', 'mastercard', '0921'),
+  payment('pay_4Kb3', 2650, 'gbp', 'failed', 'cus_Tn20', 'visa', '0341'),
+  payment('pay_4Ka9', 7300, 'cad', 'succeeded', 'cus_Qr57', 'amex', '1004'),
+  payment('pay_4K90', 1100, 'usd', 'failed', 'cus_Yd66', 'visa', '9995'),
+];
+
+const STATUS_TEXT: Record<number, string> = {
+  200: 'OK',
+  201: 'Created',
+  400: 'Bad Request',
+  401: 'Unauthorized',
+  404: 'Not Found',
+  405: 'Method Not Allowed',
+  422: 'Unprocessable',
 };
+
+// ============= FIXTURE SERVER =============
+
+function substitute(text: string, env: EnvId): string {
+  return text.replaceAll('{{api_key}}', ENVIRONMENTS[env].key);
+}
+
+function queryOf(draft: Draft): string {
+  const active = draft.params.filter(item => item.isOn && item.key.trim() !== '');
+  if (active.length === 0) return '';
+  return `?${active
+    .map(item => `${encodeURIComponent(item.key)}=${encodeURIComponent(item.value)}`)
+    .join('&')}`;
+}
+
+function urlOf(draft: Draft, env: EnvId): string {
+  const scheme = env === 'dev' ? 'http' : 'https';
+  return `${scheme}://${ENVIRONMENTS[env].host}${draft.path}${queryOf(draft)}`;
+}
+
+/** Null when the text parses, otherwise a message that names the line. */
+function jsonProblem(text: string): string | null {
+  if (text.trim() === '') return null;
+  try {
+    JSON.parse(text);
+    return null;
+  } catch (error) {
+    const message = String(error);
+    const at = /position (\d+)/.exec(message);
+    const line =
+      at == null ? text.split('\n').length : text.slice(0, Number(at[1])).split('\n').length;
+    return `Line ${line} is not valid JSON`;
+  }
+}
+
+const problem = (type: string, message: string, param?: string): Json => ({
+  error: {type, message, ...(param == null ? {} : {param})},
+});
+
+function answer(draft: Draft, env: EnvId): {status: number; body: Json; work: number} {
+  const param = (key: string) =>
+    draft.params.find(item => item.isOn && item.key.trim() === key)?.value;
+  const header = (key: string) =>
+    draft.headers.find(item => item.isOn && item.key.trim().toLowerCase() === key)?.value;
+
+  if (substitute(header('authorization') ?? '', env) !== `Bearer ${ENVIRONMENTS[env].key}`) {
+    return {
+      status: 401,
+      work: 6,
+      body: problem('authentication_error', 'Send an API key in the Authorization header.'),
+    };
+  }
+
+  let sent: JsonRecord = {};
+  if (draft.method === 'POST' || draft.method === 'PATCH') {
+    const wrong = jsonProblem(draft.body);
+    if (wrong != null) {
+      return {status: 400, work: 8, body: problem('invalid_json', `${wrong}.`)};
+    }
+    sent = draft.body.trim() === '' ? {} : (JSON.parse(draft.body) as JsonRecord);
+  }
+
+  const [, version, resource, id, ...rest] = draft.path.split('/');
+  const table = resource === 'customers' ? CUSTOMERS : resource === 'payments' ? PAYMENTS : null;
+  if (version !== 'v1' || rest.length > 0 || (table == null && resource !== 'refunds')) {
+    return {status: 404, work: 5, body: problem('route_not_found', `No route for ${draft.path}.`)};
+  }
+
+  if (resource === 'refunds') {
+    if (draft.method !== 'POST') {
+      return {status: 405, work: 5, body: problem('method_not_allowed', 'Refunds accept POST.')};
+    }
+    const target = PAYMENTS.find(item => item.id === sent.payment);
+    if (target == null) {
+      return {
+        status: 422,
+        work: 31,
+        body: problem('invalid_request', 'Choose a payment to refund.', 'payment'),
+      };
+    }
+    const amount = typeof sent.amount === 'number' ? sent.amount : (target.amount as number);
+    if (amount > (target.amount as number)) {
+      return {
+        status: 422,
+        work: 34,
+        body: problem('invalid_request', `The most you can refund is ${target.amount}.`, 'amount'),
+      };
+    }
+    return {
+      status: 201,
+      work: 212,
+      body: {
+        id: 're_8Vn2',
+        object: 'refund',
+        amount,
+        currency: target.currency,
+        payment: target.id,
+        reason: sent.reason ?? null,
+        status: 'pending',
+      },
+    };
+  }
+
+  const rows = table ?? [];
+  const noun = resource === 'customers' ? 'customer' : 'payment';
+  if (id != null && id !== '') {
+    const found = rows.find(item => item.id === id);
+    if (found == null) {
+      return {
+        status: 404,
+        work: 19,
+        body: problem('resource_missing', `No ${noun} has the ID ${id}.`, 'id'),
+      };
+    }
+    if (draft.method === 'DELETE') {
+      return {status: 200, work: 88, body: {id: found.id, object: noun, deleted: true}};
+    }
+    if (draft.method === 'GET') return {status: 200, work: 41, body: found};
+    return {status: 200, work: 97, body: {...found, ...sent}};
+  }
+
+  if (draft.method === 'GET') {
+    const limit = Math.max(1, Math.min(100, Number(param('limit') ?? 10) || 10));
+    const status = param('status');
+    const expand = param('expand');
+    const matching = rows.filter(item => status == null || item.status === status);
+    const data = matching.slice(0, limit).map(item => {
+      if (expand !== 'balance' || typeof item.balance !== 'number') return item;
+      return {...item, balance: {amount: item.balance, currency: item.currency, pending: 0}};
+    });
+    return {
+      status: 200,
+      work: 58 + data.length * 9 + (expand === 'balance' ? 64 : 0),
+      body: {object: 'list', data, has_more: matching.length > data.length, url: draft.path},
+    };
+  }
+  if (draft.method !== 'POST') {
+    return {
+      status: 405,
+      work: 5,
+      body: problem('method_not_allowed', `Add a ${noun} ID to the path.`),
+    };
+  }
+  const required = noun === 'customer' ? ['name', 'email'] : ['amount', 'currency', 'customer'];
+  const missing = required.find(key => sent[key] == null || sent[key] === '');
+  if (missing != null) {
+    return {
+      status: 422,
+      work: 24,
+      body: problem('invalid_request', `The ${missing} field is required.`, missing),
+    };
+  }
+  return {
+    status: 201,
+    work: noun === 'payment' ? 286 : 118,
+    body: {
+      id: noun === 'payment' ? 'pay_4Kf2' : 'cus_Zc91',
+      object: noun,
+      ...sent,
+      status: noun === 'payment' ? 'succeeded' : 'active',
+      created: 1782902520,
+    },
+  };
+}
+
+function respond(draft: Draft, env: EnvId, turn: number): ApiResponse {
+  const {status, body, work} = answer(draft, env);
+  const {delay} = ENVIRONMENTS[env];
+  const wobble = (salt: number) => ((turn * 37 + salt * 53) % 23) - 8;
+  // The first send in an environment opens the connection; later ones reuse it.
+  const isWarm = turn % 4 !== 1;
+  const phases: Phases = {
+    dns: isWarm || env === 'dev' ? 0 : 4 + Math.round(delay / 8),
+    connect: isWarm ? 0 : 3 + Math.round(delay / 3),
+    tls: isWarm || env === 'dev' ? 0 : 9 + Math.round(delay / 2),
+    server: Math.max(4, work + Math.round(delay * 0.7) + wobble(1)),
+    download: 2 + ((turn * 5) % 6),
+  };
+  const requestId = `req_${((turn * 7919 + work * 131) % 1679616).toString(36).padStart(4, '0')}`;
+  return {
+    status,
+    body,
+    phases,
+    total: phases.dns + phases.connect + phases.tls + phases.server + phases.download,
+    bytes: new TextEncoder().encode(JSON.stringify(body)).length,
+    headers: [
+      ['content-type', 'application/json; charset=utf-8'],
+      ['tideline-version', '2026-06-01'],
+      ['request-id', requestId],
+      ['ratelimit-limit', '100'],
+      ['ratelimit-remaining', String(100 - (turn % 40))],
+      ['cache-control', 'no-store'],
+      ...(status === 401 ? ([['www-authenticate', 'Bearer']] as [string, string][]) : []),
+    ],
+  };
+}
+
+const CLOCK_START = 10 * 3600 + 42 * 60;
+const CLOCK_STEP = 47;
+const draftOf = ({method, path, params, headers, body}: Draft): Draft => ({
+  method,
+  path,
+  params,
+  headers,
+  body,
+});
+
+function seedHistory(): Sent[] {
+  const byId = new Map(REQUESTS.map(item => [item.id, item]));
+  const withoutAuth = (id: string) => {
+    const draft = draftOf(byId.get(id)!);
+    return {
+      ...draft,
+      headers: draft.headers.map(h => (h.key === AUTH.key ? {...h, isOn: false} : h)),
+    };
+  };
+  const steps: [string, Draft | null][] = [
+    ['list-customers', withoutAuth('list-customers')],
+    ['list-customers', null],
+    ['get-customer', {...draftOf(byId.get('get-customer')!), path: '/v1/customers/cus_Zz00'}],
+    ['get-customer', null],
+    ['create-payment', null],
+    ['list-payments', null],
+    ['list-customers', null],
+    ['create-refund', null],
+    ['list-customers', null],
+    ['list-customers', null],
+    ['list-payments', null],
+    ['list-customers', null],
+    ['list-customers', null],
+  ];
+  return steps
+    .map(([requestId, override], index): Sent => {
+      const draft = override ?? draftOf(byId.get(requestId)!);
+      const turn = index + 1;
+      return {
+        id: turn,
+        requestId,
+        draft,
+        env: 'staging',
+        at: CLOCK_START - (steps.length - index) * 131,
+        response: respond(draft, 'staging', turn),
+      };
+    })
+    .reverse();
+}
+
+const SEED = seedHistory();
+
+// ============= FORMAT =============
+
+const pad = (value: number) => String(value).padStart(2, '0');
+const clock = (seconds: number) =>
+  `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`;
+const size = (bytes: number) => (bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(1)} kB`);
+
+const PHASES: {id: keyof Phases; label: string; fill: string}[] = [
+  {id: 'dns', label: 'DNS', fill: 'var(--ax-phase-dns)'},
+  {id: 'connect', label: 'Connect', fill: 'var(--ax-phase-connect)'},
+  {id: 'tls', label: 'TLS', fill: 'var(--ax-phase-tls)'},
+  {id: 'server', label: 'Server', fill: 'var(--ax-phase-server)'},
+  {id: 'download', label: 'Download', fill: 'var(--ax-phase-download)'},
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Sidebar / builder columns fill their region; bodies scroll inside.
-  pane: {
+const PALETTE = {
+  '--ax-brand': 'light-dark(#C2410C, #FF8B52)',
+  '--ax-brand-ink': 'light-dark(#FFFFFF, #2B0E00)',
+  '--ax-get': 'light-dark(#0B7A3B, #5FD08B)',
+  '--ax-post': 'light-dark(#1F5FD0, #7DB2FF)',
+  '--ax-patch': 'light-dark(#8A5300, #F0B54A)',
+  '--ax-delete': 'light-dark(#C0182F, #FF8492)',
+  '--ax-staging': 'light-dark(#E08A00, #F0B54A)',
+  '--ax-json-key': 'light-dark(#1D4E89, #8FC7FF)',
+  '--ax-json-string': 'light-dark(#0B6E3B, #8FDBA8)',
+  '--ax-json-number': 'light-dark(#9A4A00, #FFB673)',
+  '--ax-json-word': 'light-dark(#7A35B8, #CDA5FF)',
+  '--ax-code': 'light-dark(#F8FAFC, #17171A)',
+  '--ax-phase-dns': 'light-dark(#8AA0B4, #7D8A97)',
+  '--ax-phase-connect': 'light-dark(#5B9BD8, #5E9FDC)',
+  '--ax-phase-tls': 'light-dark(#8B7BE0, #9A8CEB)',
+  '--ax-phase-server': 'light-dark(#E8590C, #FF8B52)',
+  '--ax-phase-download': 'light-dark(#2F9E6E, #4FBE8D)',
+  '--ax-quiet': 'light-dark(rgba(5, 54, 89, 0.08), rgba(242, 244, 246, 0.1))',
+  '--ax-find': 'light-dark(#FFE8A3, #6B5200)',
+} as CSSProperties;
+
+const STACKED = '@media (max-width: 859px)';
+const PHONE = '@media (max-width: 560px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+const MONO = 'var(--font-family-code)';
+
+const sweep = stylex.keyframes({
+  from: {transform: 'translateX(-100%)'},
+  to: {transform: 'translateX(400%)'},
+});
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  mono: {fontFamily: MONO, fontVariantNumeric: 'tabular-nums'},
+  strong: {color: 'var(--color-text-primary)', fontWeight: 600},
+  ellipsis: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+
+  // ---- header ----
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px', marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
+  envOption: {display: 'inline-flex', alignItems: 'center', gap: 'var(--spacing-2)'},
+  envDot: {width: 8, height: 8, borderRadius: 4, flexShrink: 0},
+
+  // ---- sidebar ----
+  sidebar: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  sideTop: {
     display: 'flex',
     flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
+    gap: 'var(--spacing-2)',
+    padding: 'var(--spacing-3)',
   },
-  paneScroll: {
-    flex: 1,
+  sideList: {
+    flexGrow: 1,
     minHeight: 0,
     overflowY: 'auto',
-    padding: '0 var(--spacing-2) var(--spacing-3)',
+    paddingInline: 'var(--spacing-2)',
+    paddingBlockEnd: 'var(--spacing-4)',
   },
-  paneTabs: {padding: 'var(--spacing-2) var(--spacing-2) 0'},
-  paneFootnote: {padding: 'var(--spacing-2) var(--spacing-3)'},
-  // Mono method label in tree rows: fixed width so names align.
-  methodLabel: {
-    flex: 'none',
-    width: 46,
-    fontFamily: MONO_FONT,
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: 0.4,
-  },
-  // Dirty-state dot on unsaved collection entries.
-  dirtyDot: {
-    display: 'inline-block',
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    backgroundColor: 'light-dark(#d29922, #e3b341)',
-  },
-  // Request bar: wraps onto a second row before clipping at 375px.
-  requestBar: {
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    padding: 'var(--spacing-3) var(--spacing-4) var(--spacing-2)',
-  },
-  methodCell: {flex: 'none', width: 112},
-  urlCell: {flex: '1 1 220px', minWidth: 0},
-  // Dark resolved-request strip: mono, one line, scrolls in x.
-  // Scheme-locked terminal surface: stays dark in both themes.
-  resolvedStrip: {
-    colorScheme: 'dark',
-    margin: '0 var(--spacing-4) var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 6,
-    backgroundColor: CODE.bg,
-    border: `1px solid ${CODE.border}`,
-    fontFamily: MONO_FONT,
+  folder: {
     fontSize: 12,
-    lineHeight: 1.6,
-    color: CODE.base,
-    whiteSpace: 'pre',
-    overflowX: 'auto',
+    lineHeight: '16px',
+    fontWeight: 600,
+    color: 'var(--color-text-secondary)',
+    paddingInline: 'var(--spacing-2)',
+    paddingBlockStart: 'var(--spacing-4)',
+    paddingBlockEnd: 'var(--spacing-1)',
   },
-  builderTabs: {paddingInline: 'var(--spacing-3)'},
-  // Key-value editor: rows wrap so the value input drops to its own
-  // line at 375px instead of overflowing.
-  kvSection: {padding: 'var(--spacing-3) var(--spacing-4)'},
-  kvRow: {
+  sideRow: {
     display: 'flex',
-    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-1)',
+    width: '100%',
+    height: {default: 32, [STACKED]: 44},
+    paddingBlock: 0,
+    paddingInline: 'var(--spacing-2)',
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
   },
-  kvEnableCell: {flex: 'none', minWidth: 28},
-  kvKeyCell: {flex: '1 1 130px', minWidth: 110},
-  kvValueCell: {flex: '2 1 180px', minWidth: 140},
-  // Builder column scrolls as one surface (editor + response).
-  builderScroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
-  responseHeader: {
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    padding: 'var(--spacing-3) var(--spacing-4) var(--spacing-2)',
+  sideRowOn: {backgroundColor: 'var(--color-overlay-pressed)', fontWeight: 600},
+  method: {
+    width: 42,
+    flexShrink: 0,
+    fontFamily: MONO,
+    fontSize: 10.5,
+    fontWeight: 700,
+    letterSpacing: '0.01em',
   },
-  // Dark response body: mono JSON tree, scrolls in x, never widens page.
-  // Scheme-locked terminal surface: stays dark in both themes.
-  responseBody: {
-    colorScheme: 'dark',
-    margin: '0 var(--spacing-4) var(--spacing-4)',
-    borderRadius: 6,
-    backgroundColor: CODE.bg,
-    border: `1px solid ${CODE.border}`,
-    fontFamily: MONO_FONT,
-    fontSize: 12.5,
-    lineHeight: 1.7,
-    color: CODE.base,
-    padding: 'var(--spacing-3)',
-    overflowX: 'auto',
+  dirty: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    flexShrink: 0,
+    marginInlineStart: 'auto',
+    backgroundColor: 'var(--ax-brand)',
   },
-  responseIdle: {
+  historyRow: {height: 48},
+  historyText: {display: 'flex', flexDirection: 'column', minWidth: 0, flexGrow: 1},
+  historyMeta: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-2)',
+    fontSize: 12,
+    lineHeight: '16px',
+    fontWeight: 400,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  historyPath: {fontFamily: MONO, fontSize: 12, lineHeight: '18px'},
+  sideNote: {
+    padding: 'var(--spacing-5)',
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+
+  // ---- request bar ----
+  main: {
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-6) var(--spacing-4)',
-    color: CODE.dim,
-    textAlign: 'center',
+    height: {default: '100%', [STACKED]: 'auto'},
+    minHeight: 0,
+    backgroundColor: 'var(--color-background-surface)',
   },
-  sendingRow: {
+  top: {
+    flexShrink: 0,
+    paddingBlock: 'var(--spacing-4)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  nameRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-1)',
+    minHeight: 28,
+    marginBlockEnd: 'var(--spacing-2)',
+  },
+  name: {fontSize: 18, lineHeight: '24px', marginInlineEnd: 'auto'},
+  nameFolder: {fontWeight: 400, color: 'var(--color-text-secondary)'},
+  bar: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-2)'},
+  address: {
+    display: 'flex',
+    alignItems: 'center',
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: {default: 0, [PHONE]: '100%'},
+    minWidth: 0,
+    height: 44,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-card)',
+    outline: {default: 'none', ':has(input:focus-visible)': FOCUS},
+    outlineOffset: -1,
+  },
+  verb: {
+    appearance: 'none',
+    height: '100%',
+    paddingBlock: 0,
+    paddingInlineStart: 'var(--spacing-4)',
+    paddingInlineEnd: 30,
+    borderWidth: 0,
+    borderStartStartRadius: 11,
+    borderEndStartRadius: 11,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    fontFamily: MONO,
+    fontSize: 13,
+    fontWeight: 700,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -3,
+  },
+  verbWrap: {position: 'relative', height: '100%', flexShrink: 0},
+  verbChevron: {
+    position: 'absolute',
+    insetInlineEnd: 10,
+    insetBlockStart: 14,
+    pointerEvents: 'none',
+    color: 'var(--color-text-secondary)',
+  },
+  host: {
+    display: {default: 'inline', [PHONE]: 'none'},
+    flexShrink: 0,
+    paddingInlineStart: 'var(--spacing-3)',
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+    lineHeight: '24px',
+    fontFamily: MONO,
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+  },
+  path: {
+    flexGrow: 1,
+    minWidth: 60,
+    height: '100%',
+    paddingBlock: 0,
+    paddingInlineStart: {default: 0, [PHONE]: 'var(--spacing-1)'},
+    paddingInlineEnd: 'var(--spacing-3)',
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: MONO,
+    fontSize: {default: 13, [PHONE]: 16},
+    outline: 'none',
+  },
+  addressEnd: {flexShrink: 0, paddingInlineEnd: 'var(--spacing-2)'},
+  send: {
+    height: 44,
+    width: {default: 116, [PHONE]: '100%'},
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 'var(--spacing-2)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--ax-brand)',
+    backgroundImage: {
+      default: 'none',
+      ':hover': 'linear-gradient(var(--color-overlay-hover), var(--color-overlay-hover))',
+      ':active': 'linear-gradient(var(--color-overlay-pressed), var(--color-overlay-pressed))',
+    },
+    color: 'var(--ax-brand-ink)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+  },
+
+  // ---- panes ----
+  split: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: 'minmax(0, 5fr) minmax(0, 6fr)',
+      [STACKED]: 'minmax(0, 1fr)',
+    },
+    flexGrow: 1,
+    minHeight: 0,
+  },
+  pane: {display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0},
+  paneEnd: {
+    borderInlineStartWidth: {default: 1, [STACKED]: 0},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+    borderBlockStartWidth: {default: 0, [STACKED]: 1},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  tabs: {
     display: 'flex',
     alignItems: 'center',
     gap: 'var(--spacing-2)',
+    flexShrink: 0,
+    height: 48,
+    paddingInline: {default: 'var(--spacing-3)', [PHONE]: 'var(--spacing-2)'},
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  tabCount: {
+    fontSize: 12,
+    fontWeight: 500,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  scroll: {flexGrow: 1, minHeight: 0, overflow: 'auto'},
+
+  // ---- key and value rows ----
+  pairHead: {
+    display: 'grid',
+    gridTemplateColumns: '44px minmax(0, 2fr) minmax(0, 3fr) 40px',
+    alignItems: 'center',
+    height: 32,
+    fontSize: 12,
+    color: 'var(--color-text-secondary)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  pairRow: {height: {default: 40, [STACKED]: 48}},
+  pairCheck: {display: 'flex', justifyContent: 'center'},
+  pairInput: {
+    width: '100%',
+    height: '100%',
+    minWidth: 0,
+    paddingBlock: 0,
+    paddingInline: 'var(--spacing-2)',
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: MONO,
+    fontSize: {default: 12.5, [PHONE]: 16},
+    textOverflow: 'ellipsis',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+    '::placeholder': {color: 'var(--color-text-disabled)'},
+  },
+  pairOff: {color: 'var(--color-text-disabled)'},
+  preview: {
     padding: 'var(--spacing-4)',
-    color: CODE.dim,
+    fontFamily: MONO,
+    fontSize: 12,
+    lineHeight: '19px',
+    color: 'var(--color-text-secondary)',
+    overflowWrap: 'anywhere',
   },
-  jsonLine: {display: 'flex', alignItems: 'center', whiteSpace: 'pre'},
-  // Unstyled native button for JSON collapse toggles: mono, real focus.
-  jsonToggle: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 20,
-    minHeight: 24,
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    color: CODE.dim,
-    cursor: 'pointer',
+
+  // ---- code surfaces ----
+  editor: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: '44px minmax(0, 1fr)',
+    minHeight: {default: '100%', [STACKED]: 220},
+    paddingBlock: 'var(--spacing-3)',
+    backgroundColor: 'var(--ax-code)',
+    fontFamily: MONO,
+    fontSize: 12.5,
+    lineHeight: '20px',
   },
-  jsonToggleCompact: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 40,
-    minHeight: 40,
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    color: CODE.dim,
-    cursor: 'pointer',
+  gutter: {
+    textAlign: 'end',
+    paddingInlineEnd: 'var(--spacing-3)',
+    color: 'var(--color-text-disabled)',
+    userSelect: 'none',
+    whiteSpace: 'pre',
+    fontVariantNumeric: 'tabular-nums',
   },
-  jsonToggleSpacer: {display: 'inline-block', width: 20},
-  jsonToggleSpacerCompact: {display: 'inline-block', width: 40},
-  // The header title cell gives way first so actions never clip.
-  headerTitle: {minWidth: 0},
-  envCell: {flex: 'none', width: 150},
-  // ~40px touch targets in single-pane mode (size="sm" renders 28px).
-  buttonTapTarget: {height: 40},
-  iconTapTarget: {width: 40, height: 40},
-  selectorTapTarget: {height: 40},
-  // Tab / SegmentedControlItem heights derive from --size-element-sm;
-  // raising the token locally gives them a 40px hit area on mobile.
-  tabsTapTarget: {'--size-element-sm': '40px'} as CSSProperties,
-  segmentedTapTarget: {'--size-element-sm': '40px'} as CSSProperties,
-  visuallyHidden: {
+  editorStack: {position: 'relative', minWidth: 0},
+  editorPaint: {
+    margin: 0,
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    paddingInlineEnd: 'var(--spacing-3)',
+    color: 'var(--color-text-secondary)',
+    minHeight: 20,
+  },
+  editorInput: {
     position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
+    inset: 0,
+    width: '100%',
+    height: '100%',
+    margin: 0,
+    paddingBlock: 0,
+    paddingInlineStart: 0,
+    paddingInlineEnd: 'var(--spacing-3)',
+    borderWidth: 0,
+    resize: 'none',
     overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
+    backgroundColor: 'transparent',
+    color: 'transparent',
+    caretColor: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    outline: 'none',
   },
+  editorFoot: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-2)',
+    flexShrink: 0,
+    minHeight: 44,
+    paddingInline: 'var(--spacing-4)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+  },
+  bad: {color: 'var(--ax-delete)', fontWeight: 600},
+  snippet: {
+    margin: 0,
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-4)',
+    minHeight: {default: '100%', [STACKED]: 0},
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--ax-code)',
+    color: 'var(--color-text-primary)',
+    fontFamily: MONO,
+    fontSize: 12.5,
+    lineHeight: '20px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
+  note: {
+    padding: 'var(--spacing-8)',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'center',
+    color: 'var(--color-text-secondary)',
+  },
+
+  // ---- response ----
+  result: {
+    flexShrink: 0,
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  resultLine: {
+    display: 'flex',
+    alignItems: 'baseline',
+    columnGap: 'var(--spacing-4)',
+    fontSize: 13,
+    lineHeight: '24px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  status: {fontSize: 18, fontWeight: 600, marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
+  good: {color: 'var(--ax-get)'},
+  phases: {
+    display: 'flex',
+    gap: 2,
+    height: 10,
+    marginBlockStart: 'var(--spacing-2)',
+    borderRadius: 3,
+    overflow: 'hidden',
+    backgroundColor: 'var(--ax-quiet)',
+  },
+  phase: {
+    height: '100%',
+    minWidth: 3,
+    borderRadius: 2,
+    transitionProperty: 'flex-grow',
+    transitionDuration: {default: 'var(--duration-medium)', [REDUCED]: '0s'},
+    transitionTimingFunction: 'var(--ease-standard)',
+  },
+  sweep: {
+    width: '25%',
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: 'var(--ax-phase-server)',
+    animationName: {default: sweep, [REDUCED]: 'none'},
+    animationDuration: '0.9s',
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+  },
+  phaseKey: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    columnGap: 'var(--spacing-4)',
+    minHeight: 20,
+    marginBlockStart: 6,
+    fontSize: 12,
+    lineHeight: '20px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  phaseItem: {display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap'},
+  swatch: {width: 8, height: 8, borderRadius: 2, flexShrink: 0},
+  tools: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-1)',
+    marginInlineStart: 'auto',
+    minWidth: 0,
+  },
+  find: {width: {default: 148, [PHONE]: 92}, minWidth: 0},
+  lines: {
+    paddingBlock: 'var(--spacing-3)',
+    minHeight: {default: '100%', [STACKED]: 0},
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--ax-code)',
+    fontFamily: MONO,
+    fontSize: 12.5,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  line: {
+    display: 'grid',
+    gridTemplateColumns: '44px 18px minmax(0, 1fr)',
+    paddingInlineEnd: 'var(--spacing-4)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  lineText: {whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'},
+  fold: {
+    position: 'relative',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 18,
+    height: 20,
+    paddingBlock: 0,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderRadius: 4,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-pressed)'},
+    color: 'var(--color-text-secondary)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  found: {backgroundColor: 'var(--ax-find)', borderRadius: 3},
+  headerRow: {
+    display: 'grid',
+    gridTemplateColumns: {default: '184px minmax(0, 1fr)', [PHONE]: '148px minmax(0, 1fr)'},
+    columnGap: 'var(--spacing-3)',
+    alignItems: 'baseline',
+    paddingBlock: 9,
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+    fontFamily: MONO,
+    fontSize: 12.5,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+    overflowWrap: 'anywhere',
+  },
+  headerName: {color: 'var(--color-text-secondary)'},
+
+  // ---- timing ----
+  timing: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-6)',
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  fall: {
+    display: 'grid',
+    gridTemplateColumns: '76px minmax(0, 1fr) 60px',
+    alignItems: 'center',
+    height: 32,
+    columnGap: 'var(--spacing-3)',
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  fallTrack: {
+    position: 'relative',
+    height: 14,
+    borderRadius: 3,
+    backgroundColor: 'var(--ax-quiet)',
+  },
+  fallBar: {position: 'absolute', insetBlock: 0, minWidth: 3, borderRadius: 3},
+  end: {textAlign: 'end'},
+  sectionTitle: {fontSize: 14, lineHeight: '20px', marginBlockEnd: 'var(--spacing-1)'},
+  sectionNote: {fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)', margin: 0},
+  sends: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    gap: 'var(--spacing-1)',
+    height: 96,
+    marginBlockStart: 'var(--spacing-3)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border-emphasized)',
+  },
+  sendBar: {
+    position: 'relative',
+    flexGrow: 1,
+    flexBasis: 0,
+    maxWidth: 40,
+    paddingBlock: 0,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderStartStartRadius: 4,
+    borderStartEndRadius: 4,
+    backgroundColor: 'var(--ax-phase-server)',
+    opacity: {default: 0.4, ':hover': 0.75},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+  },
+  sendBarOn: {opacity: 1},
+  sendBarBad: {
+    backgroundColor: 'transparent',
+    backgroundImage:
+      'repeating-linear-gradient(135deg, var(--ax-delete) 0 3px, transparent 3px 6px)',
+  },
+  sendsAxis: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    paddingBlockStart: 6,
+    fontSize: 12,
+    lineHeight: '16px',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  empty: {padding: 'var(--spacing-8)', margin: 'auto'},
+});
+
+const METHOD_COLOR: Record<Method, string> = {
+  GET: 'var(--ax-get)',
+  POST: 'var(--ax-post)',
+  PATCH: 'var(--ax-patch)',
+  DELETE: 'var(--ax-delete)',
+};
+const ENV_COLOR: Record<EnvId, string> = {
+  dev: 'var(--color-text-secondary)',
+  staging: 'var(--ax-staging)',
+  prod: 'var(--ax-delete)',
 };
 
-// ============= DATA =============
-// Deterministic fixtures: two folders of saved requests with canned
-// responses, and three environments defining {{var}} substitutions.
+// ============= SMALL PIECES =============
 
-type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-
-const METHODS: Method[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
-
-type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | {[key: string]: JsonValue};
-
-/** One key-value row in the Params or Headers editor. */
-interface KvRow {
-  id: string;
-  key: string;
-  value: string;
-  enabled: boolean;
-}
-
-/** The editable working copy of a request. */
-interface DraftRequest {
-  method: Method;
-  url: string;
-  params: KvRow[];
-  headers: KvRow[];
-  body: string;
-}
-
-interface CannedResponse {
-  status: number;
-  statusText: string;
-  /** Base latency; the environment offset is added on send. */
-  latencyMs: number;
-  json: JsonValue;
-}
-
-interface RequestFixture {
-  id: string;
-  folderId: 'folder-users' | 'folder-billing';
-  name: string;
-  method: Method;
-  url: string;
-  params: KvRow[];
-  headers: KvRow[];
-  body: string;
-  response: CannedResponse;
-}
-
-type EnvId = 'dev' | 'staging' | 'prod';
-
-interface Environment {
-  id: EnvId;
-  label: string;
-  variables: Record<string, string>;
-  /** Fixed latency added to every canned response in this environment. */
-  latencyOffsetMs: number;
-}
-
-const ENVIRONMENTS: Environment[] = [
-  {
-    id: 'dev',
-    label: 'Development',
-    latencyOffsetMs: 2,
-    variables: {
-      base_url: 'http://localhost:4000',
-      api_version: 'v1',
-      api_token: 'dev-token-local',
-    },
-  },
-  {
-    id: 'staging',
-    label: 'Staging',
-    latencyOffsetMs: 38,
-    variables: {
-      base_url: 'https://staging-api.acme.test',
-      api_version: 'v1',
-      api_token: 'stg-token-4f2a',
-    },
-  },
-  {
-    id: 'prod',
-    label: 'Production',
-    latencyOffsetMs: 11,
-    variables: {
-      base_url: 'https://api.acme.test',
-      api_version: 'v1',
-      api_token: 'prd-token-9c1e',
-    },
-  },
-];
-
-const FOLDERS = [
-  {id: 'folder-users' as const, label: 'Users'},
-  {id: 'folder-billing' as const, label: 'Billing'},
-];
-
-const AUTH_HEADER: KvRow = {
-  id: 'h-auth',
-  key: 'Authorization',
-  value: 'Bearer {{api_token}}',
-  enabled: true,
-};
-
-const ACCEPT_HEADER: KvRow = {
-  id: 'h-accept',
-  key: 'Accept',
-  value: 'application/json',
-  enabled: true,
-};
-
-const REQUESTS: RequestFixture[] = [
-  {
-    id: 'req-list-users',
-    folderId: 'folder-users',
-    name: 'List users',
-    method: 'GET',
-    url: '{{base_url}}/{{api_version}}/users',
-    params: [
-      {id: 'p-limit', key: 'limit', value: '25', enabled: true},
-      {id: 'p-status', key: 'status', value: 'active', enabled: true},
-      {id: 'p-cursor', key: 'cursor', value: 'usr_099', enabled: false},
-    ],
-    headers: [AUTH_HEADER, ACCEPT_HEADER],
-    body: '',
-    response: {
-      status: 200,
-      statusText: 'OK',
-      latencyMs: 62,
-      json: {
-        data: [
-          {id: 'usr_204', name: 'Priya Raman', role: 'admin', active: true},
-          {id: 'usr_117', name: 'Marcus Webb', role: 'member', active: true},
-          {id: 'usr_093', name: 'Elena Sova', role: 'member', active: false},
-        ],
-        pagination: {limit: 25, next_cursor: 'usr_093', has_more: false},
-        total: 3,
-      },
-    },
-  },
-  {
-    id: 'req-get-user',
-    folderId: 'folder-users',
-    name: 'Get user',
-    method: 'GET',
-    url: '{{base_url}}/{{api_version}}/users/usr_204',
-    params: [{id: 'p-expand', key: 'expand', value: 'teams', enabled: true}],
-    headers: [AUTH_HEADER, ACCEPT_HEADER],
-    body: '',
-    response: {
-      status: 200,
-      statusText: 'OK',
-      latencyMs: 41,
-      json: {
-        id: 'usr_204',
-        name: 'Priya Raman',
-        email: 'priya@acme.test',
-        role: 'admin',
-        teams: [
-          {id: 'team_11', name: 'Platform'},
-          {id: 'team_14', name: 'Billing'},
-        ],
-        created_at: '2025-11-03T09:12:00Z',
-        last_seen_at: '2026-06-30T17:44:00Z',
-      },
-    },
-  },
-  {
-    id: 'req-create-user',
-    folderId: 'folder-users',
-    name: 'Create user',
-    method: 'POST',
-    url: '{{base_url}}/{{api_version}}/users',
-    params: [],
-    headers: [
-      AUTH_HEADER,
-      {
-        id: 'h-content',
-        key: 'Content-Type',
-        value: 'application/json',
-        enabled: true,
-      },
-      {
-        id: 'h-idem',
-        key: 'Idempotency-Key',
-        value: 'create-user-0031',
-        enabled: true,
-      },
-    ],
-    body: '{\n  "name": "Jonah Reyes",\n  "email": "jonah@acme.test",\n  "role": "member"\n}',
-    response: {
-      status: 201,
-      statusText: 'Created',
-      latencyMs: 118,
-      json: {
-        id: 'usr_311',
-        name: 'Jonah Reyes',
-        email: 'jonah@acme.test',
-        role: 'member',
-        active: true,
-        created_at: '2026-06-30T18:02:00Z',
-      },
-    },
-  },
-  {
-    id: 'req-deactivate-user',
-    folderId: 'folder-users',
-    name: 'Deactivate user',
-    method: 'DELETE',
-    url: '{{base_url}}/{{api_version}}/users/usr_117',
-    params: [{id: 'p-mode', key: 'mode', value: 'soft', enabled: true}],
-    headers: [AUTH_HEADER],
-    body: '',
-    response: {
-      status: 200,
-      statusText: 'OK',
-      latencyMs: 87,
-      json: {
-        id: 'usr_117',
-        active: false,
-        deactivated_at: '2026-06-30T18:05:00Z',
-        restorable_until: '2026-07-30T18:05:00Z',
-      },
-    },
-  },
-  {
-    id: 'req-list-invoices',
-    folderId: 'folder-billing',
-    name: 'List invoices',
-    method: 'GET',
-    url: '{{base_url}}/{{api_version}}/invoices',
-    params: [
-      {id: 'p-inv-status', key: 'status', value: 'open', enabled: true},
-      {id: 'p-inv-limit', key: 'limit', value: '10', enabled: true},
-    ],
-    headers: [AUTH_HEADER, ACCEPT_HEADER],
-    body: '',
-    response: {
-      status: 200,
-      statusText: 'OK',
-      latencyMs: 74,
-      json: {
-        data: [
-          {id: 'inv_5502', amount_cents: 42000, currency: 'usd', status: 'open'},
-          {id: 'inv_5498', amount_cents: 9900, currency: 'usd', status: 'open'},
-        ],
-        total: 2,
-      },
-    },
-  },
-  {
-    id: 'req-get-invoice',
-    folderId: 'folder-billing',
-    name: 'Get invoice',
-    method: 'GET',
-    url: '{{base_url}}/{{api_version}}/invoices/inv_5501',
-    params: [],
-    headers: [AUTH_HEADER, ACCEPT_HEADER],
-    body: '',
-    response: {
-      status: 404,
-      statusText: 'Not Found',
-      latencyMs: 33,
-      json: {
-        error: {
-          type: 'resource_missing',
-          message: 'No invoice with id inv_5501 exists in this workspace.',
-          doc_url: 'https://api.acme.test/docs/errors#resource_missing',
-        },
-      },
-    },
-  },
-  {
-    id: 'req-create-charge',
-    folderId: 'folder-billing',
-    name: 'Create charge',
-    method: 'POST',
-    url: '{{base_url}}/{{api_version}}/charges',
-    params: [],
-    headers: [
-      AUTH_HEADER,
-      {
-        id: 'h-content',
-        key: 'Content-Type',
-        value: 'application/json',
-        enabled: true,
-      },
-    ],
-    body: '{\n  "customer": "usr_204",\n  "amount_cents": 129900,\n  "currency": "usd",\n  "description": "Annual plan renewal"\n}',
-    response: {
-      status: 402,
-      statusText: 'Payment Required',
-      latencyMs: 214,
-      json: {
-        error: {
-          type: 'card_declined',
-          code: 'insufficient_funds',
-          message: 'The card on file was declined.',
-          charge_id: 'ch_20114',
-          retryable: true,
-        },
-      },
-    },
-  },
-  {
-    id: 'req-usage-report',
-    folderId: 'folder-billing',
-    name: 'Usage summary',
-    method: 'GET',
-    url: '{{base_url}}/{{api_version}}/usage/summary',
-    params: [
-      {id: 'p-period', key: 'period', value: '2026-06', enabled: true},
-      {id: 'p-group', key: 'group_by', value: 'team', enabled: false},
-    ],
-    headers: [AUTH_HEADER, ACCEPT_HEADER],
-    body: '',
-    response: {
-      status: 200,
-      statusText: 'OK',
-      latencyMs: 156,
-      json: {
-        period: '2026-06',
-        api_calls: 184203,
-        storage_gb: 41.7,
-        seats: {licensed: 25, active: 21},
-        overage: null,
-        breakdown: [
-          {bucket: 'reads', calls: 141002},
-          {bucket: 'writes', calls: 39120},
-          {bucket: 'admin', calls: 4081},
-        ],
-      },
-    },
-  },
-];
-
-// History clocks: frozen session start, fixed 47-second steps per send.
-const SESSION_CLOCK_START = 9 * 3600 + 41 * 60 + 7; // 09:41:07
-const SESSION_CLOCK_STEP = 47;
-const SEND_ANIMATION_MS = 450;
-
-// ============= HELPERS =============
-
-function requestOf(id: string): RequestFixture {
-  return REQUESTS.find(request => request.id === id) ?? REQUESTS[0];
-}
-
-function cloneRows(rows: KvRow[]): KvRow[] {
-  return rows.map(row => ({...row}));
-}
-
-function draftFrom(fixture: RequestFixture): DraftRequest {
-  return {
-    method: fixture.method,
-    url: fixture.url,
-    params: cloneRows(fixture.params),
-    headers: cloneRows(fixture.headers),
-    body: fixture.body,
-  };
-}
-
-function cloneDraft(draft: DraftRequest): DraftRequest {
-  return {
-    ...draft,
-    params: cloneRows(draft.params),
-    headers: cloneRows(draft.headers),
-  };
-}
-
-/** Stable serialization used for dirty-state comparison. */
-function serializeDraft(draft: DraftRequest): string {
-  return JSON.stringify(draft);
-}
-
-function initialDrafts(): Record<string, DraftRequest> {
-  const drafts: Record<string, DraftRequest> = {};
-  for (const fixture of REQUESTS) {
-    drafts[fixture.id] = draftFrom(fixture);
-  }
-  return drafts;
-}
-
-function initialSnapshots(): Record<string, string> {
-  const snapshots: Record<string, string> = {};
-  for (const fixture of REQUESTS) {
-    snapshots[fixture.id] = serializeDraft(draftFrom(fixture));
-  }
-  return snapshots;
-}
-
-/** Substitute {{var}} placeholders; unknown names stay in braces. */
-function resolveTemplate(text: string, vars: Record<string, string>): string {
-  return text.replace(/\{\{(\w+)\}\}/g, (match, name: string) =>
-    vars[name] !== undefined ? vars[name] : match,
+function ExplorerMark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--ax-brand)" />
+      <g
+        fill="none"
+        stroke="var(--ax-brand-ink)"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round">
+        <path d="M7 11h13l-3.4-3.4" />
+        <path d="M21 17H8l3.4 3.4" opacity="0.65" />
+      </g>
+    </svg>
   );
 }
 
-/** Query string from the enabled, non-empty param rows. */
-function buildQueryString(
-  params: KvRow[],
-  vars: Record<string, string>,
-): string {
-  const pairs = params
-    .filter(row => row.enabled && row.key.trim() !== '')
-    .map(
-      row =>
-        `${row.key.trim()}=${resolveTemplate(row.value, vars)}`,
+function MethodTag({method}: {method: Method}) {
+  return (
+    <span {...stylex.props(s.method)} style={{color: METHOD_COLOR[method]}}>
+      {method === 'DELETE' ? 'DEL' : method}
+    </span>
+  );
+}
+
+function CopyButton({text, label}: {text: string; label: string}) {
+  const {copy, isCopied} = useClipboard();
+  return (
+    <IconButton
+      label={isCopied ? 'Copied' : label}
+      tooltip={isCopied ? 'Copied' : label}
+      size="sm"
+      variant="ghost"
+      icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
+      onClick={() => void copy(text)}
+    />
+  );
+}
+
+/** Colors JSON-like text by token; anything unrecognized stays neutral. */
+function paintJson(text: string): ReactNode[] {
+  const pattern = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?)|\b(true|false|null)\b/g;
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > last) parts.push(text.slice(last, match.index));
+    const color =
+      match[1] != null
+        ? match[2] != null
+          ? 'var(--ax-json-key)'
+          : 'var(--ax-json-string)'
+        : match[3] != null
+          ? 'var(--ax-json-number)'
+          : 'var(--ax-json-word)';
+    parts.push(
+      <span key={match.index} style={{color}}>
+        {match[1] ?? match[0]}
+      </span>,
     );
-  return pairs.length === 0 ? '' : `?${pairs.join('&')}`;
-}
-
-interface TemplateSegment {
-  kind: 'literal' | 'resolved' | 'missing';
-  text: string;
-}
-
-/**
- * Split a {{var}} template into render segments: literals, substituted
- * values (tinted), and unresolved names (kept in braces, flagged).
- */
-function templateSegments(
-  text: string,
-  vars: Record<string, string>,
-): TemplateSegment[] {
-  const segments: TemplateSegment[] = [];
-  const pattern = /\{\{(\w+)\}\}/g;
-  let cursor = 0;
-  let match = pattern.exec(text);
-  while (match !== null) {
-    if (match.index > cursor) {
-      segments.push({kind: 'literal', text: text.slice(cursor, match.index)});
-    }
-    const value = vars[match[1]];
-    if (value !== undefined) {
-      segments.push({kind: 'resolved', text: value});
-    } else {
-      segments.push({kind: 'missing', text: match[0]});
-    }
-    cursor = match.index + match[0].length;
-    match = pattern.exec(text);
+    if (match[2] != null) parts.push(match[2]);
+    last = match.index + match[0].length;
   }
-  if (cursor < text.length) {
-    segments.push({kind: 'literal', text: text.slice(cursor)});
-  }
-  return segments;
+  parts.push(text.slice(last));
+  return parts;
 }
 
-function formatClock(totalSeconds: number): string {
-  const hours = Math.floor(totalSeconds / 3600) % 24;
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const pad = (part: number) => String(part).padStart(2, '0');
-  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-}
+// ============= REQUEST EDITOR =============
 
-/** Payload size from the pretty-printed fixture text. */
-function formatSize(json: JsonValue): string {
-  const bytes = JSON.stringify(json, null, 2).length;
-  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
-}
-
-function statusVariant(status: number): 'success' | 'error' | 'neutral' {
-  if (status < 300) {
-    return 'success';
-  }
-  if (status >= 400) {
-    return 'error';
-  }
-  return 'neutral';
-}
-
-// ============= JSON TREE =============
-
-function primitiveColor(value: string | number | boolean | null): string {
-  if (typeof value === 'string') {
-    return CODE.string;
-  }
-  if (typeof value === 'number') {
-    return CODE.number;
-  }
-  return CODE.keyword;
-}
-
-function formatPrimitive(value: string | number | boolean | null): string {
-  return value === null ? 'null' : JSON.stringify(value);
-}
-
-interface JsonNodeProps {
-  value: JsonValue;
-  name: string | null;
-  path: string;
-  depth: number;
-  isLast: boolean;
-  collapsedPaths: Record<string, boolean>;
-  isCompact: boolean;
-  onToggle: (path: string) => void;
-}
-
-/**
- * Pretty-printed JSON with collapsible object/array nodes. Every toggle
- * is a real button (aria-expanded, >=40px on touch layouts) — no
- * hover-only affordances — and collapsed nodes summarize their size.
- */
-function JsonNode({
-  value,
-  name,
-  path,
-  depth,
-  isLast,
-  collapsedPaths,
-  isCompact,
-  onToggle,
-}: JsonNodeProps) {
-  const spacerStyle = isCompact
-    ? styles.jsonToggleSpacerCompact
-    : styles.jsonToggleSpacer;
-  const indentStyle: CSSProperties = {paddingLeft: depth * 14};
-  const comma = isLast ? '' : ',';
-  const keyNode =
-    name !== null ? (
-      <>
-        <span style={{color: CODE.prop}}>&quot;{name}&quot;</span>
-        <span>: </span>
-      </>
-    ) : null;
-
-  if (value === null || typeof value !== 'object') {
-    return (
-      <div style={{...styles.jsonLine, ...indentStyle}}>
-        <span style={spacerStyle} aria-hidden />
-        <span>
-          {keyNode}
-          <span style={{color: primitiveColor(value)}}>
-            {formatPrimitive(value)}
-          </span>
-          {comma}
-        </span>
-      </div>
+function PairEditor({
+  pairs,
+  noun,
+  onChange,
+}: {
+  pairs: Pair[];
+  noun: string;
+  onChange: (pairs: Pair[]) => void;
+}) {
+  // One blank row is always present; typing in it adds a real pair.
+  const rows = [...pairs, {key: '', value: '', isOn: false}];
+  const edit = (index: number, change: Partial<Pair>) =>
+    onChange(
+      index === pairs.length
+        ? [...pairs, {key: '', value: '', isOn: true, ...change}]
+        : pairs.map((item, at) => (at === index ? {...item, ...change} : item)),
     );
-  }
-
-  const isArray = Array.isArray(value);
-  const entries: Array<[string | null, JsonValue]> = isArray
-    ? value.map((item): [string | null, JsonValue] => [null, item])
-    : Object.entries(value);
-  const open = isArray ? '[' : '{';
-  const close = isArray ? ']' : '}';
-  const isCollapsed = collapsedPaths[path] === true;
-  const summary = isArray
-    ? `${entries.length} ${entries.length === 1 ? 'item' : 'items'}`
-    : `${entries.length} ${entries.length === 1 ? 'key' : 'keys'}`;
-  const toggleLabel = `${isCollapsed ? 'Expand' : 'Collapse'} ${
-    name ?? 'response root'
-  }`;
-
   return (
     <div>
-      <div style={{...styles.jsonLine, ...indentStyle}}>
-        <button
-          type="button"
-          aria-expanded={!isCollapsed}
-          aria-label={toggleLabel}
-          style={isCompact ? styles.jsonToggleCompact : styles.jsonToggle}
-          onClick={() => onToggle(path)}>
-          {isCollapsed ? '▸' : '▾'}
-        </button>
-        <span>
-          {keyNode}
-          {open}
-          {isCollapsed && (
-            <span style={{color: CODE.dim}}>
-              {' … '}
-              {summary}
-              {' '}
-              {close}
-            </span>
-          )}
-          {isCollapsed && comma}
-        </span>
+      <div aria-hidden="true" {...stylex.props(s.pairHead)}>
+        <span />
+        <span style={{paddingInlineStart: 8}}>Name</span>
+        <span style={{paddingInlineStart: 8}}>Value</span>
       </div>
-      {!isCollapsed && (
-        <>
-          {entries.map(([childName, childValue], index) => {
-            const childPath = isArray
-              ? `${path}[${index}]`
-              : `${path}.${childName ?? index}`;
-            return (
-              <JsonNode
-                key={childPath}
-                value={childValue}
-                name={childName}
-                path={childPath}
-                depth={depth + 1}
-                isLast={index === entries.length - 1}
-                collapsedPaths={collapsedPaths}
-                isCompact={isCompact}
-                onToggle={onToggle}
+      {rows.map((item, index) => {
+        const isBlank = index === pairs.length;
+        const name = isBlank ? `New ${noun}` : item.key || `${noun} ${index + 1}`;
+        return (
+          <div key={index} {...stylex.props(s.pairHead, s.pairRow)}>
+            <span {...stylex.props(s.pairCheck)}>
+              {!isBlank && (
+                <CheckboxInput
+                  size="sm"
+                  label={`Send ${name}`}
+                  isLabelHidden
+                  value={item.isOn}
+                  onChange={isOn => edit(index, {isOn})}
+                />
+              )}
+            </span>
+            <input
+              aria-label={`${name} name`}
+              value={item.key}
+              placeholder={isBlank ? 'Add new' : 'Name'}
+              spellCheck={false}
+              autoCapitalize="off"
+              onChange={event => edit(index, {key: event.target.value})}
+              {...stylex.props(s.pairInput, !item.isOn && !isBlank && s.pairOff)}
+            />
+            <input
+              aria-label={`${name} value`}
+              value={item.value}
+              placeholder={isBlank ? '' : 'Value'}
+              spellCheck={false}
+              autoCapitalize="off"
+              onChange={event => edit(index, {value: event.target.value})}
+              {...stylex.props(s.pairInput, !item.isOn && !isBlank && s.pairOff)}
+            />
+            {!isBlank && (
+              <IconButton
+                label={`Remove ${name}`}
+                size="sm"
+                variant="ghost"
+                icon={<Icon icon={Trash2Icon} size="sm" color="secondary" />}
+                onClick={() => onChange(pairs.filter((_, at) => at !== index))}
               />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function BodyEditor({value, onChange}: {value: string; onChange: (value: string) => void}) {
+  const wrong = jsonProblem(value);
+  const lines = value.split('\n').length;
+  return (
+    <>
+      <div {...stylex.props(s.scroll)}>
+        <div {...stylex.props(s.editor)}>
+          <div aria-hidden="true" {...stylex.props(s.gutter)}>
+            {Array.from({length: lines}, (_, index) => index + 1).join('\n')}
+          </div>
+          <div {...stylex.props(s.editorStack)}>
+            <pre aria-hidden="true" {...stylex.props(s.editorPaint)}>
+              {paintJson(value)}
+              {'\n'}
+            </pre>
+            <textarea
+              aria-label="Request body"
+              value={value}
+              spellCheck={false}
+              autoCapitalize="off"
+              onChange={event => onChange(event.target.value)}
+              {...stylex.props(s.editorInput)}
+            />
+          </div>
+        </div>
+      </div>
+      <div {...stylex.props(s.editorFoot)}>
+        <span role="status" {...stylex.props(s.grow, wrong != null && s.bad)}>
+          {wrong ?? (value.trim() === '' ? 'No body' : 'Valid JSON')}
+        </span>
+        <Button
+          label="Format"
+          size="sm"
+          variant="ghost"
+          isDisabled={wrong != null || value.trim() === ''}
+          icon={<Icon icon={WandSparklesIcon} size="sm" />}
+          onClick={() => onChange(pretty(JSON.parse(value) as Json))}
+        />
+      </div>
+    </>
+  );
+}
+
+type Language = 'curl' | 'js' | 'python';
+
+function snippetOf(draft: Draft, env: EnvId, language: Language): string {
+  const url = urlOf(draft, env);
+  const headers = draft.headers.filter(item => item.isOn && item.key.trim() !== '');
+  const hasBody = draft.method !== 'GET' && draft.method !== 'DELETE' && draft.body.trim() !== '';
+  if (language === 'curl') {
+    return [
+      `curl${draft.method === 'GET' ? '' : ` -X ${draft.method}`} "${url}"`,
+      ...headers.map(item => `  -H "${item.key}: ${substitute(item.value, env)}"`),
+      ...(hasBody ? [`  -d '${draft.body}'`] : []),
+    ].join(' \\\n');
+  }
+  if (language === 'js') {
+    return [
+      `const response = await fetch("${url}", {`,
+      `  method: "${draft.method}",`,
+      '  headers: {',
+      ...headers.map(item => `    "${item.key}": "${substitute(item.value, env)}",`),
+      '  },',
+      ...(hasBody ? [`  body: JSON.stringify(${draft.body.replaceAll('\n', '\n  ')}),`] : []),
+      '});',
+      'const data = await response.json();',
+    ].join('\n');
+  }
+  return [
+    'import requests',
+    '',
+    `response = requests.${draft.method.toLowerCase()}(`,
+    `    "${url}",`,
+    '    headers={',
+    ...headers.map(item => `        "${item.key}": "${substitute(item.value, env)}",`),
+    '    },',
+    ...(hasBody ? [`    data='''${draft.body}''',`] : []),
+    ')',
+    'data = response.json()',
+  ].join('\n');
+}
+
+// ============= RESPONSE INSPECTOR =============
+
+interface JsonLine {
+  path: string;
+  depth: number;
+  name: string | null;
+  text: string;
+  value?: Json;
+  /** Set on lines that open an object or array. */
+  size?: string;
+  hasComma: boolean;
+}
+
+function flatten(root: Json, folded: Set<string>): JsonLine[] {
+  const lines: JsonLine[] = [];
+  const walk = (
+    value: Json,
+    path: string,
+    depth: number,
+    name: string | null,
+    hasComma: boolean,
+  ) => {
+    if (value == null || typeof value !== 'object') {
+      lines.push({path, depth, name, text: JSON.stringify(value), value, hasComma});
+      return;
+    }
+    const isList = Array.isArray(value);
+    const entries: [string, Json][] = isList
+      ? value.map((item, index) => [String(index), item])
+      : Object.entries(value);
+    const [open, close] = isList ? '[]' : '{}';
+    if (entries.length === 0) {
+      lines.push({path, depth, name, text: `${open}${close}`, hasComma});
+      return;
+    }
+    const noun = isList ? 'item' : 'field';
+    const count = `${entries.length} ${noun}${entries.length === 1 ? '' : 's'}`;
+    if (folded.has(path)) {
+      lines.push({path, depth, name, text: `${open}…${close}`, size: count, hasComma});
+      return;
+    }
+    lines.push({path, depth, name, text: open, size: count, hasComma: false});
+    entries.forEach(([key, item], index) =>
+      walk(
+        item,
+        isList ? `${path}[${key}]` : `${path}.${key}`,
+        depth + 1,
+        isList ? null : key,
+        index < entries.length - 1,
+      ),
+    );
+    lines.push({path: `${path}/end`, depth, name: null, text: close, hasComma});
+  };
+  walk(root, '$', 0, null, false);
+  return lines;
+}
+
+function JsonInspector({body, find}: {body: Json; find: string}) {
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const lines = useMemo(() => flatten(body, folded), [body, folded]);
+  const needle = find.trim().toLowerCase();
+  const toggle = (path: string) =>
+    setFolded(current => {
+      const next = new Set(current);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+  const mark = (text: string) =>
+    needle !== '' && text.toLowerCase().includes(needle) ? s.found : null;
+
+  return (
+    <div {...stylex.props(s.lines)}>
+      {lines.map((line, index) => {
+        const isFolded = folded.has(line.path);
+        const color =
+          typeof line.value === 'string'
+            ? 'var(--ax-json-string)'
+            : typeof line.value === 'number'
+              ? 'var(--ax-json-number)'
+              : line.value !== undefined
+                ? 'var(--ax-json-word)'
+                : undefined;
+        return (
+          <div key={line.path} {...stylex.props(s.line)}>
+            <span aria-hidden="true" {...stylex.props(s.gutter)}>
+              {index + 1}
+            </span>
+            {line.size == null ? (
+              <span />
+            ) : (
+              <button
+                type="button"
+                aria-expanded={!isFolded}
+                aria-label={`${line.name ?? 'Response'}, ${line.size}`}
+                onClick={() => toggle(line.path)}
+                {...stylex.props(s.fold)}>
+                <Icon icon={isFolded ? ChevronRightIcon : ChevronDownIcon} size="xsm" />
+              </button>
+            )}
+            <span
+              {...stylex.props(s.lineText)}
+              style={{paddingInlineStart: `${line.depth * 2 + 1}ch`}}>
+              {line.name != null && (
+                <>
+                  <span {...stylex.props(mark(line.name))} style={{color: 'var(--ax-json-key)'}}>
+                    "{line.name}"
+                  </span>
+                  {': '}
+                </>
+              )}
+              <span
+                {...stylex.props(line.value === undefined ? null : mark(line.text))}
+                style={{color}}>
+                {line.text}
+              </span>
+              {line.hasComma && ','}
+              {isFolded && <span> {line.size}</span>}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function countMatches(body: Json, find: string): number {
+  const needle = find.trim().toLowerCase();
+  if (needle === '') return 0;
+  return flatten(body, new Set()).filter(
+    line =>
+      (line.name != null && line.name.toLowerCase().includes(needle)) ||
+      (line.value !== undefined && line.text.toLowerCase().includes(needle)),
+  ).length;
+}
+
+function TimingView({
+  sent,
+  sends,
+  onRestore,
+}: {
+  sent: Sent;
+  sends: Sent[];
+  onRestore: (sent: Sent) => void;
+}) {
+  const {phases, total} = sent.response;
+  const share = Math.round((phases.server / total) * 100);
+  const isReused = phases.connect === 0;
+  const recent = sends.slice(0, 16).reverse();
+  const max = Math.max(...recent.map(item => item.response.total));
+  let offset = 0;
+  return (
+    <div {...stylex.props(s.timing)}>
+      <section>
+        <Heading level={3} xstyle={s.sectionTitle}>
+          Where the time went
+        </Heading>
+        <p {...stylex.props(s.sectionNote)}>
+          The server took {share}% of {total} ms.{' '}
+          {isReused ? 'The connection was already open.' : 'This send opened a new connection.'}
+        </p>
+        <div style={{marginBlockStart: 12}}>
+          {PHASES.map(phase => {
+            const start = offset;
+            offset += phases[phase.id];
+            return (
+              <div key={phase.id} {...stylex.props(s.fall)}>
+                <span>{phase.label}</span>
+                <span {...stylex.props(s.fallTrack)}>
+                  {phases[phase.id] > 0 && (
+                    <span
+                      {...stylex.props(s.fallBar)}
+                      style={{
+                        insetInlineStart: `${(start / total) * 100}%`,
+                        width: `${(phases[phase.id] / total) * 100}%`,
+                        backgroundColor: phase.fill,
+                      }}
+                    />
+                  )}
+                </span>
+                <span {...stylex.props(s.end, phases[phase.id] > 0 && s.strong)}>
+                  {phases[phase.id]} ms
+                </span>
+              </div>
             );
           })}
-          <div style={{...styles.jsonLine, ...indentStyle}}>
-            <span style={spacerStyle} aria-hidden />
-            <span>
-              {close}
-              {comma}
-            </span>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-// ============= KEY-VALUE EDITOR =============
-
-interface KvEditorProps {
-  kind: 'params' | 'headers';
-  rows: KvRow[];
-  isCompact: boolean;
-  onRowChange: (rowId: string, patch: Partial<Omit<KvRow, 'id'>>) => void;
-  onRowDelete: (rowId: string) => void;
-  onRowAdd: () => void;
-}
-
-/**
- * Key-value rows for Params and Headers: enable checkbox, key and value
- * inputs, and a delete button per row, plus an add-row action. Rows wrap
- * at narrow widths so the value input drops to its own line.
- */
-function KvEditor({
-  kind,
-  rows,
-  isCompact,
-  onRowChange,
-  onRowDelete,
-  onRowAdd,
-}: KvEditorProps) {
-  const noun = kind === 'params' ? 'query param' : 'header';
-  return (
-    <div style={styles.kvSection}>
-      {rows.length === 0 && (
-        <Text type="supporting" color="secondary">
-          No {noun}s yet — add one below.
-        </Text>
-      )}
-      {rows.map(row => (
-        <div key={row.id} style={styles.kvRow}>
-          <div style={styles.kvEnableCell}>
-            <CheckboxInput
-              label={`Enable ${noun} ${row.key === '' ? '(unnamed)' : row.key}`}
-              isLabelHidden
-              size={isCompact ? 'md' : 'sm'}
-              value={row.enabled}
-              onChange={checked => onRowChange(row.id, {enabled: checked})}
-            />
-          </div>
-          <div style={styles.kvKeyCell}>
-            <TextInput
-              label={`${noun} key`}
-              isLabelHidden
-              size="sm"
-              placeholder="Key"
-              value={row.key}
-              onChange={next => onRowChange(row.id, {key: next})}
-              controlStyle={isCompact ? styles.selectorTapTarget : undefined}
-            />
-          </div>
-          <div style={styles.kvValueCell}>
-            <TextInput
-              label={`${noun} value`}
-              isLabelHidden
-              size="sm"
-              placeholder="Value or {{variable}}"
-              value={row.value}
-              onChange={next => onRowChange(row.id, {value: next})}
-              controlStyle={isCompact ? styles.selectorTapTarget : undefined}
-            />
-          </div>
-          <IconButton
-            label={`Delete ${noun} ${row.key === '' ? '(unnamed)' : row.key}`}
-            tooltip="Delete row"
-            icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-            style={isCompact ? styles.iconTapTarget : undefined}
-            onClick={() => onRowDelete(row.id)}
-          />
         </div>
-      ))}
-      <Button
-        label={`Add ${noun}`}
-        variant="ghost"
-        size="sm"
-        icon={<Icon icon={PlusIcon} size="sm" />}
-        style={isCompact ? styles.buttonTapTarget : undefined}
-        onClick={onRowAdd}
-      />
+      </section>
+      <section>
+        <Heading level={3} xstyle={s.sectionTitle}>
+          Recent sends
+        </Heading>
+        <p {...stylex.props(s.sectionNote)}>Pick one to bring back its request and response.</p>
+        <div {...stylex.props(s.sends)}>
+          {recent.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              title={`${item.response.status}, ${item.response.total} ms at ${clock(item.at)}`}
+              aria-label={`${item.response.status}, ${item.response.total} milliseconds at ${clock(item.at)}`}
+              aria-pressed={item.id === sent.id}
+              onClick={() => onRestore(item)}
+              {...stylex.props(
+                s.sendBar,
+                item.response.status >= 400 && s.sendBarBad,
+                item.id === sent.id && s.sendBarOn,
+              )}
+              style={{height: `${Math.max(8, (item.response.total / max) * 100)}%`}}
+            />
+          ))}
+        </div>
+        <div {...stylex.props(s.sendsAxis)}>
+          <span>{recent.length > 0 && clock(recent[0].at)}</span>
+          <span>slowest {max} ms</span>
+        </div>
+      </section>
     </div>
   );
 }
 
-// ============= HISTORY TYPES =============
+function ResponsePane({
+  sent,
+  sends,
+  env,
+  isSending,
+  onRestore,
+}: {
+  sent: Sent | undefined;
+  env: EnvId;
+  sends: Sent[];
+  isSending: boolean;
+  onRestore: (sent: Sent) => void;
+}) {
+  const [tab, setTab] = useState('body');
+  const [find, setFind] = useState('');
 
-interface ResponseRecord {
-  method: Method;
-  resolvedUrl: string;
-  status: number;
-  statusText: string;
-  latencyMs: number;
-  sizeLabel: string;
-  envId: EnvId;
-  json: JsonValue;
-}
+  if (sent == null && !isSending) {
+    return (
+      <div {...stylex.props(s.empty)}>
+        <EmptyState
+          icon={<Icon icon={UnplugIcon} size="lg" />}
+          title="No response yet"
+          description="Send the request to see its status, timing, and body."
+        />
+      </div>
+    );
+  }
+  const response = sent?.response;
+  const isGood = response != null && response.status < 400;
+  const matches = response == null ? 0 : countMatches(response.body, find);
 
-interface HistoryEntry {
-  id: string;
-  requestId: string;
-  requestName: string;
-  clock: string;
-  envId: EnvId;
-  /** Exact draft at send time — restored on click. */
-  snapshot: DraftRequest;
-  record: ResponseRecord;
+  return (
+    <>
+      <div {...stylex.props(s.result)}>
+        <div role="status" {...stylex.props(s.resultLine)}>
+          {isSending || response == null || sent == null ? (
+            <span {...stylex.props(s.status)}>Sending…</span>
+          ) : (
+            <>
+              <span {...stylex.props(s.status, isGood ? s.good : s.bad)}>
+                {response.status} {STATUS_TEXT[response.status]}
+              </span>
+              <span {...stylex.props(s.strong)}>{response.total} ms</span>
+              <span>{size(response.bytes)}</span>
+              <span>
+                {sent.env === env
+                  ? clock(sent.at)
+                  : `from ${ENVIRONMENTS[sent.env].label.toLowerCase()}`}
+              </span>
+            </>
+          )}
+        </div>
+        <div aria-hidden="true" {...stylex.props(s.phases)}>
+          {isSending || response == null ? (
+            <span {...stylex.props(s.sweep)} />
+          ) : (
+            PHASES.filter(phase => response.phases[phase.id] > 0).map(phase => (
+              <span
+                key={phase.id}
+                {...stylex.props(s.phase)}
+                style={{flexGrow: response.phases[phase.id], backgroundColor: phase.fill}}
+              />
+            ))
+          )}
+        </div>
+        <div {...stylex.props(s.phaseKey)}>
+          {!isSending &&
+            response != null &&
+            PHASES.filter(phase => response.phases[phase.id] > 0).map(phase => (
+              <span key={phase.id} {...stylex.props(s.phaseItem)}>
+                <span {...stylex.props(s.swatch)} style={{backgroundColor: phase.fill}} />
+                {phase.label} {response.phases[phase.id]} ms
+              </span>
+            ))}
+        </div>
+      </div>
+      <div {...stylex.props(s.tabs)}>
+        <TabList aria-label="Response" size="sm" value={tab} onChange={setTab}>
+          <Tab value="body" label="Body" />
+          <Tab value="headers" label="Headers" />
+          <Tab value="timing" label="Timing" />
+        </TabList>
+        {tab === 'body' && response != null && (
+          <div {...stylex.props(s.tools)}>
+            <div {...stylex.props(s.find)}>
+              <TextInput
+                label={find === '' ? 'Find in body' : `Find in body, ${matches} found`}
+                isLabelHidden
+                hasClear
+                size="sm"
+                width="100%"
+                startIcon={SearchIcon}
+                placeholder="Find"
+                value={find}
+                onChange={setFind}
+              />
+            </div>
+            {find.trim() !== '' && <span {...stylex.props(s.tabCount)}>{matches}</span>}
+            <CopyButton text={pretty(response.body)} label="Copy body" />
+          </div>
+        )}
+      </div>
+      <div {...stylex.props(s.scroll)} style={{opacity: isSending ? 0.4 : 1}}>
+        {response == null || sent == null ? null : tab === 'body' ? (
+          <JsonInspector key={sent.id} body={response.body} find={find} />
+        ) : tab === 'headers' ? (
+          response.headers.map(([name, value]) => (
+            <div key={name} {...stylex.props(s.headerRow)}>
+              <span {...stylex.props(s.headerName)}>{name}</span>
+              <span>{value}</span>
+            </div>
+          ))
+        ) : (
+          <TimingView sent={sent} sends={sends} onRestore={onRestore} />
+        )}
+      </div>
+    </>
+  );
 }
 
 // ============= PAGE =============
 
-export default function ApiRequestExplorerTemplate() {
-  const [selectedId, setSelectedId] = useState<string>(REQUESTS[0].id);
-  const [envId, setEnvId] = useState<EnvId>('staging');
-  // Working copies per request; saved snapshots drive the dirty dots.
-  const [drafts, setDrafts] = useState<Record<string, DraftRequest>>(
-    initialDrafts,
-  );
-  const [savedSnapshots, setSavedSnapshots] = useState<Record<string, string>>(
-    initialSnapshots,
-  );
-  const [builderTab, setBuilderTab] = useState<'params' | 'headers' | 'body'>(
-    'params',
-  );
-  const [sidebarTab, setSidebarTab] = useState<'collection' | 'history'>(
-    'collection',
-  );
-  // Send lifecycle: idle -> sending (fixed-length timeout) -> idle.
+function toDrafts(requests: SavedRequest[]): Record<string, Draft> {
+  return Object.fromEntries(requests.map(item => [item.id, draftOf(item)]));
+}
+
+export default function ApiRequestExplorer() {
+  const isDocked = useMediaQuery('(min-width: 1180px)', true);
+
+  const [saved, setSaved] = useState(() => toDrafts(REQUESTS));
+  const [drafts, setDrafts] = useState(() => toDrafts(REQUESTS));
+  const [requestId, setRequestId] = useState('list-customers');
+  const [env, setEnv] = useState<EnvId>('staging');
+  const [history, setHistory] = useState(SEED);
+  const [shownId, setShownId] = useState<number | null>(SEED[0].id);
+  const [sidebarTab, setSidebarTab] = useState('collection');
+  const [sideQuery, setSideQuery] = useState('');
+  const [isSideOpen, setIsSideOpen] = useState(false);
+  const [editorTab, setEditorTab] = useState('params');
+  const [language, setLanguage] = useState<Language>('curl');
   const [isSending, setIsSending] = useState(false);
-  const [responses, setResponses] = useState<Record<string, ResponseRecord>>(
-    {},
-  );
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [collapsedPaths, setCollapsedPaths] = useState<
-    Record<string, boolean>
-  >({});
-  // Two-tap Revert: first tap arms, second tap restores the snapshot.
-  const [isRevertArmed, setIsRevertArmed] = useState(false);
-  // Deterministic id counter for rows added in the editor.
-  const [nextRowId, setNextRowId] = useState(100);
-  const [announcement, setAnnouncement] = useState('');
-  // Single-pane mode below 640px: one surface at a time.
-  const [mobileView, setMobileView] = useState('request');
+  const [isConfirming, setIsConfirming] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const sendTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (sendTimer.current !== null) {
-        clearTimeout(sendTimer.current);
-      }
-    },
-    [],
-  );
+  useEffect(() => () => clearTimeout(timer.current), []);
 
-  const isSinglePane = useMediaQuery('(max-width: 640px)');
-  const isPanelNarrow = useMediaQuery('(max-width: 1100px)');
+  const request = REQUESTS.find(item => item.id === requestId) ?? REQUESTS[0];
+  const draft = drafts[requestId];
+  const isDirty = (id: string) => JSON.stringify(drafts[id]) !== JSON.stringify(saved[id]);
+  const sends = history.filter(item => item.requestId === requestId);
+  const shown = history.find(item => item.id === shownId);
 
-  const fixture = requestOf(selectedId);
-  const draft = drafts[selectedId];
-  const environment =
-    ENVIRONMENTS.find(env => env.id === envId) ?? ENVIRONMENTS[0];
-  const vars = environment.variables;
+  const edit = (change: Partial<Draft>) =>
+    setDrafts(current => ({...current, [requestId]: {...current[requestId], ...change}}));
 
-  const isDirty = serializeDraft(draft) !== savedSnapshots[selectedId];
-  const queryString = buildQueryString(draft.params, vars);
-  const resolvedUrl = resolveTemplate(draft.url, vars) + queryString;
-  const urlSegments = templateSegments(draft.url, vars);
-  const enabledParams = draft.params.filter(row => row.enabled).length;
-  const enabledHeaders = draft.headers.filter(row => row.enabled).length;
-  const response = responses[selectedId];
-
-  // Grow the sm controls to ~40px touch targets in single-pane mode.
-  const tapTargetStyle = isSinglePane ? styles.buttonTapTarget : undefined;
-
-  const updateDraft = (patch: Partial<DraftRequest>) => {
-    setDrafts(prev => ({
-      ...prev,
-      [selectedId]: {...prev[selectedId], ...patch},
-    }));
-    setIsRevertArmed(false);
+  const open = (id: string) => {
+    clearTimeout(timer.current);
+    setIsSending(false);
+    setRequestId(id);
+    setShownId(history.find(item => item.requestId === id)?.id ?? null);
+    const {method} = drafts[id];
+    setEditorTab(method === 'POST' || method === 'PATCH' ? 'body' : 'params');
+    setIsSideOpen(false);
   };
 
-  const updateRows = (
-    kind: 'params' | 'headers',
-    rowId: string,
-    patch: Partial<Omit<KvRow, 'id'>>,
-  ) => {
-    updateDraft({
-      [kind]: draft[kind].map(row =>
-        row.id === rowId ? {...row, ...patch} : row,
-      ),
-    });
+  const restore = (item: Sent) => {
+    setRequestId(item.requestId);
+    setDrafts(current => ({...current, [item.requestId]: item.draft}));
+    setEnv(item.env);
+    setShownId(item.id);
+    setIsSideOpen(false);
   };
 
-  const deleteRow = (kind: 'params' | 'headers', rowId: string) => {
-    updateDraft({[kind]: draft[kind].filter(row => row.id !== rowId)});
-  };
-
-  const addRow = (kind: 'params' | 'headers') => {
-    const row: KvRow = {
-      id: `row-${nextRowId}`,
-      key: '',
-      value: '',
-      enabled: true,
+  const send = () => {
+    if (isSending) return;
+    const turn = Math.max(...history.map(item => item.id)) + 1;
+    const response = respond(draft, env, turn);
+    const item: Sent = {
+      id: turn,
+      requestId,
+      draft,
+      env,
+      at: CLOCK_START + (turn - SEED.length) * CLOCK_STEP,
+      response,
     };
-    setNextRowId(prev => prev + 1);
-    updateDraft({[kind]: [...draft[kind], row]});
-  };
-
-  const selectRequest = (requestId: string) => {
-    setSelectedId(requestId);
-    setIsRevertArmed(false);
-    setCollapsedPaths({});
-    if (isSinglePane) {
-      setMobileView('request');
-    }
-  };
-
-  const saveRequest = () => {
-    setSavedSnapshots(prev => ({
-      ...prev,
-      [selectedId]: serializeDraft(draft),
-    }));
-    setIsRevertArmed(false);
-    setAnnouncement(`Saved changes to ${fixture.name}`);
-  };
-
-  const revertRequest = () => {
-    if (!isRevertArmed) {
-      setIsRevertArmed(true);
-      return;
-    }
-    const saved = JSON.parse(savedSnapshots[selectedId]) as DraftRequest;
-    setDrafts(prev => ({...prev, [selectedId]: saved}));
-    setIsRevertArmed(false);
-    setAnnouncement(`Reverted ${fixture.name} to its saved state`);
-  };
-
-  const sendRequest = () => {
-    if (isSending) {
-      return;
-    }
     setIsSending(true);
-    const snapshot = cloneDraft(draft);
-    const requestId = selectedId;
-    const requestName = fixture.name;
-    const canned = fixture.response;
-    const latency = canned.latencyMs + environment.latencyOffsetMs;
-    const record: ResponseRecord = {
-      method: snapshot.method,
-      resolvedUrl,
-      status: canned.status,
-      statusText: canned.statusText,
-      latencyMs: latency,
-      sizeLabel: formatSize(canned.json),
-      envId: environment.id,
-      json: canned.json,
-    };
-    if (sendTimer.current !== null) {
-      clearTimeout(sendTimer.current);
-    }
-    sendTimer.current = setTimeout(() => {
-      setResponses(prev => ({...prev, [requestId]: record}));
-      setHistory(prev => [
-        {
-          id: `run-${prev.length + 1}`,
-          requestId,
-          requestName,
-          clock: formatClock(
-            SESSION_CLOCK_START + prev.length * SESSION_CLOCK_STEP,
-          ),
-          envId: environment.id,
-          snapshot,
-          record,
-        },
-        ...prev,
-      ]);
-      setCollapsedPaths({});
-      setIsSending(false);
-      setAnnouncement(
-        `${record.status} ${record.statusText} in ${record.latencyMs} ms`,
-      );
-    }, SEND_ANIMATION_MS);
-  };
-
-  const restoreHistory = (entry: HistoryEntry) => {
-    setSelectedId(entry.requestId);
-    setDrafts(prev => ({
-      ...prev,
-      [entry.requestId]: cloneDraft(entry.snapshot),
-    }));
-    setResponses(prev => ({...prev, [entry.requestId]: entry.record}));
-    setCollapsedPaths({});
-    setIsRevertArmed(false);
-    setAnnouncement(`Restored ${entry.requestName} from ${entry.clock}`);
-    if (isSinglePane) {
-      setMobileView('request');
-    }
-  };
-
-  const toggleJsonPath = (path: string) => {
-    setCollapsedPaths(prev => ({...prev, [path]: !prev[path]}));
-  };
-
-  // ---- Collection tree ----
-
-  const treeItems: TreeListItemData[] = FOLDERS.map(folder => ({
-    id: folder.id,
-    label: folder.label,
-    isExpanded: true,
-    startContent: <Icon icon={FolderIcon} size="sm" color="secondary" />,
-    children: REQUESTS.filter(request => request.folderId === folder.id).map(
-      request => {
-        const rowDraft = drafts[request.id];
-        const rowDirty =
-          serializeDraft(rowDraft) !== savedSnapshots[request.id];
-        return {
-          id: request.id,
-          label: request.name,
-          startContent: (
-            <span
-              style={{
-                ...styles.methodLabel,
-                color: METHOD_LABEL_COLORS[rowDraft.method],
-              }}
-              aria-hidden>
-              {rowDraft.method}
-            </span>
-          ),
-          endContent: rowDirty ? (
-            <span
-              style={styles.dirtyDot}
-              role="img"
-              aria-label="Unsaved changes"
-            />
-          ) : undefined,
-          isSelected: request.id === selectedId,
-          onClick: () => selectRequest(request.id),
-        };
+    timer.current = setTimeout(
+      () => {
+        setIsSending(false);
+        setHistory(current => [item, ...current]);
+        setShownId(item.id);
       },
-    ),
-  }));
+      Math.min(900, 300 + response.total * 1.5),
+    );
+  };
 
-  // ---- Sidebar: collection / history tabs over a scrolling list ----
+  const isWrite = draft.method !== 'GET';
+  const requestSend = () => (env === 'prod' && isWrite ? setIsConfirming(true) : send());
 
-  const sidebarPane = (
-    <div style={styles.pane}>
-      <div style={styles.paneTabs}>
-        <TabList
+  const words = sideQuery.trim().toLowerCase();
+  const matchesSide = (text: string) => text.toLowerCase().includes(words);
+  const listed = REQUESTS.filter(item =>
+    matchesSide(`${item.name} ${drafts[item.id].method} ${drafts[item.id].path} ${item.folder}`),
+  );
+  const pastSends = history.filter(item =>
+    matchesSide(`${item.draft.method} ${item.draft.path} ${item.response.status}`),
+  );
+
+  const activeParams = draft.params.filter(item => item.isOn && item.key.trim() !== '').length;
+  const activeHeaders = draft.headers.filter(item => item.isOn && item.key.trim() !== '').length;
+  const snippet = snippetOf(draft, env, language);
+  const canHaveBody = draft.method === 'POST' || draft.method === 'PATCH';
+
+  const sidebar = (
+    <div {...stylex.props(s.sidebar)}>
+      <div {...stylex.props(s.sideTop)}>
+        <SegmentedControl
+          label="Sidebar"
+          size="sm"
+          layout="fill"
           value={sidebarTab}
-          onChange={value =>
-            setSidebarTab(value as 'collection' | 'history')
-          }
-          size="sm"
-          style={isSinglePane ? styles.tabsTapTarget : undefined}>
-          <Tab value="collection" label="Collection" />
-          <Tab
-            value="history"
-            label="History"
-            endContent={<Badge label={String(history.length)} />}
-          />
-        </TabList>
-      </div>
-      <div style={styles.paneScroll}>
-        {sidebarTab === 'collection' ? (
-          <TreeList
-            density="compact"
-            items={treeItems}
-            header={
-              <Text type="label" size="sm" color="secondary">
-                Acme Core API · 8 requests
-              </Text>
-            }
-          />
-        ) : history.length === 0 ? (
-          <VStack gap={2} style={{padding: 'var(--spacing-4)'}}>
-            <Icon icon={HistoryIcon} size="lg" color="secondary" />
-            <Text type="supporting" color="secondary">
-              No sends yet this session. Send a request and it will appear
-              here — click any entry to restore that exact request.
-            </Text>
-          </VStack>
-        ) : (
-          <List density="compact" hasDividers={false}>
-            {history.map(entry => (
-              <ListItem
-                key={entry.id}
-                label={
-                  <HStack gap={1} vAlign="center">
-                    <span
-                      style={{
-                        ...styles.methodLabel,
-                        color: METHOD_LABEL_COLORS[entry.snapshot.method],
-                      }}
-                      aria-hidden>
-                      {entry.snapshot.method}
-                    </span>
-                    <Text type="body" maxLines={1}>
-                      {entry.requestName}
-                    </Text>
-                  </HStack>
-                }
-                description={`${entry.clock} · ${entry.record.status} ${entry.record.statusText} · ${entry.record.latencyMs} ms · ${entry.envId}`}
-                onClick={() => restoreHistory(entry)}
-              />
-            ))}
-          </List>
-        )}
-      </div>
-      <Divider />
-      <div style={styles.paneFootnote}>
-        <Text type="supporting" color="secondary" maxLines={1}>
-          Synced from workspace fixtures · read-only collection
-        </Text>
-      </div>
-    </div>
-  );
-
-  // ---- Builder column: request bar / resolved strip / tabs / response ----
-
-  const requestBar = (
-    <HStack gap={2} style={styles.requestBar}>
-      <div style={styles.methodCell}>
-        <Selector
-          label="HTTP method"
-          isLabelHidden
-          size="sm"
-          options={METHODS.map(method => ({value: method, label: method}))}
-          value={draft.method}
-          onChange={value => updateDraft({method: value as Method})}
-          controlStyle={isSinglePane ? styles.selectorTapTarget : undefined}
-        />
-      </div>
-      <StackItem size="fill" style={styles.urlCell}>
+          onChange={setSidebarTab}>
+          <SegmentedControlItem value="collection" label="Collection" />
+          <SegmentedControlItem value="history" label="History" />
+        </SegmentedControl>
         <TextInput
-          label="Request URL"
+          label={sidebarTab === 'collection' ? 'Search requests' : 'Search history'}
           isLabelHidden
+          hasClear
           size="sm"
-          placeholder="{{base_url}}/path"
-          value={draft.url}
-          onChange={next => updateDraft({url: next})}
-          controlStyle={isSinglePane ? styles.selectorTapTarget : undefined}
+          width="100%"
+          startIcon={SearchIcon}
+          placeholder="Search"
+          value={sideQuery}
+          onChange={setSideQuery}
         />
-      </StackItem>
-      <Button
-        label={isSending ? 'Sending…' : 'Send'}
-        variant="primary"
-        size="sm"
-        isDisabled={isSending}
-        icon={<Icon icon={SendIcon} size="sm" />}
-        style={tapTargetStyle}
-        onClick={sendRequest}
-      />
-      {isSinglePane ? (
-        <>
-          <IconButton
-            label={isDirty ? 'Save request (unsaved changes)' : 'Save request'}
-            tooltip="Save request"
-            icon={<Icon icon={SaveIcon} size="sm" color="inherit" />}
-            variant="secondary"
-            isDisabled={!isDirty}
-            style={styles.iconTapTarget}
-            onClick={saveRequest}
-          />
-          {isDirty && (
-            <IconButton
-              label={
-                isRevertArmed
-                  ? 'Tap again to discard changes'
-                  : 'Revert to saved'
-              }
-              tooltip={isRevertArmed ? 'Tap again to discard' : 'Revert'}
-              icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
-              variant={isRevertArmed ? 'primary' : 'ghost'}
-              style={styles.iconTapTarget}
-              onClick={revertRequest}
-            />
-          )}
-        </>
-      ) : (
-        <>
-          <Tooltip
-            content={
-              isDirty
-                ? 'Write the working copy back to the collection'
-                : 'No unsaved changes'
-            }>
-            <Button
-              label="Save"
-              variant="secondary"
-              size="sm"
-              isDisabled={!isDirty}
-              icon={<Icon icon={SaveIcon} size="sm" />}
-              onClick={saveRequest}
-            />
-          </Tooltip>
-          {isDirty && (
-            <Button
-              label={isRevertArmed ? 'Discard changes?' : 'Revert'}
-              variant={isRevertArmed ? 'primary' : 'ghost'}
-              size="sm"
-              icon={<Icon icon={Undo2Icon} size="sm" />}
-              onClick={revertRequest}
-            />
-          )}
-        </>
-      )}
-    </HStack>
-  );
-
-  const resolvedStrip = (
-    <div
-      role="region"
-      aria-label="Resolved request preview"
-      tabIndex={0}
-      style={styles.resolvedStrip}>
-      <span style={{color: METHOD_COLORS[draft.method]}}>
-        {draft.method}{' '}
-      </span>
-      {urlSegments.map((segment, index) => (
-        <span
-          key={`seg-${index}`}
-          style={
-            segment.kind === 'resolved'
-              ? {color: CODE.varValue}
-              : segment.kind === 'missing'
-                ? {color: CODE.varMissing}
-                : undefined
-          }>
-          {segment.text}
-        </span>
-      ))}
-      {queryString !== '' && (
-        <span style={{color: CODE.string}}>{queryString}</span>
-      )}
-      <span style={{color: CODE.dim}}>
-        {'  ·  '}
-        {environment.id} · {enabledHeaders} header
-        {enabledHeaders === 1 ? '' : 's'}
-      </span>
-    </div>
-  );
-
-  const builderTabs = (
-    <div style={styles.builderTabs}>
-      <TabList
-        value={builderTab}
-        onChange={value =>
-          setBuilderTab(value as 'params' | 'headers' | 'body')
-        }
-        size="sm"
-        style={isSinglePane ? styles.tabsTapTarget : undefined}>
-        <Tab
-          value="params"
-          label="Params"
-          endContent={
-            <Badge label={`${enabledParams}/${draft.params.length}`} />
-          }
-        />
-        <Tab
-          value="headers"
-          label="Headers"
-          endContent={
-            <Badge label={`${enabledHeaders}/${draft.headers.length}`} />
-          }
-        />
-        <Tab
-          value="body"
-          label="Body"
-          endContent={
-            draft.body.trim() !== '' ? <Badge label="JSON" /> : undefined
-          }
-        />
-      </TabList>
-    </div>
-  );
-
-  const bodyEditor = (
-    <div style={styles.kvSection}>
-      <VStack gap={2}>
-        {(draft.method === 'GET' || draft.method === 'DELETE') && (
-          <Text type="supporting" color="secondary">
-            {draft.method} requests are usually sent without a body — the
-            canned response ignores it either way.
-          </Text>
+      </div>
+      <nav aria-label="Requests" {...stylex.props(s.sideList)}>
+        {sidebarTab === 'collection'
+          ? FOLDERS.map(folder => {
+              const items = listed.filter(item => item.folder === folder);
+              if (items.length === 0) return null;
+              return (
+                <div key={folder}>
+                  <Heading level={2} xstyle={s.folder}>
+                    {folder}
+                  </Heading>
+                  {items.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-current={item.id === requestId}
+                      onClick={() => open(item.id)}
+                      {...stylex.props(s.sideRow, item.id === requestId && s.sideRowOn)}>
+                      <MethodTag method={drafts[item.id].method} />
+                      <span {...stylex.props(s.ellipsis)}>{item.name}</span>
+                      {isDirty(item.id) && (
+                        <span
+                          role="img"
+                          aria-label="Not saved"
+                          title="Not saved"
+                          {...stylex.props(s.dirty)}
+                        />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              );
+            })
+          : pastSends.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={item.id === shownId}
+                onClick={() => restore(item)}
+                {...stylex.props(s.sideRow, s.historyRow, item.id === shownId && s.sideRowOn)}>
+                <MethodTag method={item.draft.method} />
+                <span {...stylex.props(s.historyText)}>
+                  <span {...stylex.props(s.historyPath, s.ellipsis)}>{item.draft.path}</span>
+                  <span {...stylex.props(s.historyMeta)}>
+                    <span {...stylex.props(item.response.status >= 400 && s.bad)}>
+                      {item.response.status}
+                    </span>
+                    <span>{item.response.total} ms</span>
+                    <span>{clock(item.at)}</span>
+                  </span>
+                </span>
+              </button>
+            ))}
+        {(sidebarTab === 'collection' ? listed : pastSends).length === 0 && (
+          <div {...stylex.props(s.sideNote)}>Nothing matches “{sideQuery.trim()}”.</div>
         )}
-        <TextArea
-          label="Request body (JSON)"
-          isLabelHidden
-          rows={8}
-          placeholder='{"key": "value"}'
-          value={draft.body}
-          onChange={next => updateDraft({body: next})}
-        />
-      </VStack>
+      </nav>
     </div>
-  );
-
-  const responseRegion = (
-    <>
-      <HStack gap={2} style={styles.responseHeader}>
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center">
-            <Heading level={5} accessibilityLevel={2}>
-              Response
-            </Heading>
-            {response != null && !isSending && (
-              <>
-                <Badge
-                  label={`${response.status} ${response.statusText}`}
-                  variant={statusVariant(response.status)}
-                />
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {response.latencyMs} ms
-                </Text>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {response.sizeLabel}
-                </Text>
-                {!isSinglePane && (
-                  <Badge label={response.envId} variant="neutral" />
-                )}
-              </>
-            )}
-          </HStack>
-        </StackItem>
-      </HStack>
-      {isSending ? (
-        <div style={styles.sendingRow}>
-          <Spinner size="sm" label="Sending request" />
-          <Text type="supporting" color="secondary">
-            Sending {draft.method} to {environment.id}…
-          </Text>
-        </div>
-      ) : response == null ? (
-        <div style={{...styles.responseBody, marginTop: 0}}>
-          <div style={styles.responseIdle}>
-            <Icon icon={SendIcon} size="lg" color="secondary" />
-            <span>
-              Press Send to fire {fixture.name} against {environment.label} —
-              the canned response lands here.
-            </span>
-          </div>
-        </div>
-      ) : (
-        <div
-          role="region"
-          aria-label="Response body"
-          tabIndex={0}
-          style={styles.responseBody}>
-          <div style={{color: CODE.dim, marginBottom: 4}}>
-            {response.method} {response.resolvedUrl}
-          </div>
-          <JsonNode
-            value={response.json}
-            name={null}
-            path="$"
-            depth={0}
-            isLast
-            collapsedPaths={collapsedPaths}
-            isCompact={isSinglePane}
-            onToggle={toggleJsonPath}
-          />
-        </div>
-      )}
-    </>
-  );
-
-  const builderColumn = (
-    <Stack direction="vertical" style={{height: '100%', minHeight: 0}}>
-      <StackItem size="fill" style={styles.builderScroll}>
-        {requestBar}
-        {resolvedStrip}
-        {builderTabs}
-        {builderTab === 'params' && (
-          <KvEditor
-            kind="params"
-            rows={draft.params}
-            isCompact={isSinglePane}
-            onRowChange={(rowId, patch) => updateRows('params', rowId, patch)}
-            onRowDelete={rowId => deleteRow('params', rowId)}
-            onRowAdd={() => addRow('params')}
-          />
-        )}
-        {builderTab === 'headers' && (
-          <KvEditor
-            kind="headers"
-            rows={draft.headers}
-            isCompact={isSinglePane}
-            onRowChange={(rowId, patch) => updateRows('headers', rowId, patch)}
-            onRowDelete={rowId => deleteRow('headers', rowId)}
-            onRowAdd={() => addRow('headers')}
-          />
-        )}
-        {builderTab === 'body' && bodyEditor}
-        <Divider />
-        {responseRegion}
-      </StackItem>
-    </Stack>
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center">
-            <StackItem size="fill" style={styles.headerTitle}>
-              <HStack gap={2} vAlign="center">
-                <Heading level={1} maxLines={1}>
-                  API Explorer
-                </Heading>
-                {!isSinglePane && (
-                  <Badge label="Acme Core API" variant="neutral" />
-                )}
-              </HStack>
-            </StackItem>
-            {isSinglePane && (
-              <SegmentedControl
-                label="Explorer view"
-                value={mobileView}
-                onChange={setMobileView}
-                size="sm"
-                style={styles.segmentedTapTarget}>
-                <SegmentedControlItem label="Collection" value="collection" />
-                <SegmentedControlItem label="Request" value="request" />
-              </SegmentedControl>
-            )}
-            <div style={styles.envCell}>
+    <div
+      {...stylex.props(s.page)}
+      style={PALETTE}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          requestSend();
+        }
+      }}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={3}>
+            <div {...stylex.props(s.header)}>
+              {!isDocked && (
+                <IconButton
+                  label="Open requests"
+                  variant="ghost"
+                  icon={<Icon icon={PanelLeftIcon} size="sm" />}
+                  onClick={() => setIsSideOpen(true)}
+                />
+              )}
+              <ExplorerMark />
+              <Heading level={1} xstyle={s.title}>
+                Tideline API
+              </Heading>
               <Selector
                 label="Environment"
                 isLabelHidden
-                size="sm"
-                options={ENVIRONMENTS.map(env => ({
-                  value: env.id,
-                  label: env.label,
+                width={164}
+                value={env}
+                onChange={value => setEnv(value as EnvId)}
+                options={(Object.keys(ENVIRONMENTS) as EnvId[]).map(id => ({
+                  value: id,
+                  label: ENVIRONMENTS[id].label,
                 }))}
-                value={envId}
-                onChange={value => setEnvId(value as EnvId)}
-                controlStyle={isSinglePane ? styles.selectorTapTarget : undefined}
+                renderValue={option => (
+                  <span {...stylex.props(s.envOption)}>
+                    <span
+                      {...stylex.props(s.envDot)}
+                      style={{backgroundColor: ENV_COLOR[option.value as EnvId]}}
+                    />
+                    {option.label}
+                  </span>
+                )}
               />
             </div>
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        !isSinglePane ? (
-          <LayoutPanel
-            hasDivider
-            width={isPanelNarrow ? 260 : 300}
-            padding={0}
-            label="Collection">
-            {sidebarPane}
-          </LayoutPanel>
-        ) : undefined
-      }
-      content={
-        <LayoutContent padding={0}>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          {isSinglePane && mobileView === 'collection'
-            ? sidebarPane
-            : builderColumn}
-        </LayoutContent>
-      }
-    />
+          </LayoutHeader>
+        }
+        start={
+          isDocked ? (
+            <LayoutPanel
+              hasDivider
+              width={256}
+              padding={0}
+              isScrollable={false}
+              label="Requests"
+              role="complementary">
+              {sidebar}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main">
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.top)}>
+                <div {...stylex.props(s.nameRow)}>
+                  <Heading level={2} xstyle={[s.name, s.ellipsis]}>
+                    {request.name}
+                  </Heading>
+                  {isDirty(requestId) && (
+                    <>
+                      <IconButton
+                        label="Revert to saved"
+                        tooltip="Revert to saved"
+                        size="sm"
+                        variant="ghost"
+                        icon={<Icon icon={Undo2Icon} size="sm" />}
+                        onClick={() =>
+                          setDrafts(current => ({...current, [requestId]: saved[requestId]}))
+                        }
+                      />
+                      <Button
+                        label="Save"
+                        size="sm"
+                        onClick={() => setSaved(current => ({...current, [requestId]: draft}))}
+                      />
+                    </>
+                  )}
+                </div>
+                <form
+                  {...stylex.props(s.bar)}
+                  onSubmit={event => {
+                    event.preventDefault();
+                    requestSend();
+                  }}>
+                  <div {...stylex.props(s.address)}>
+                    <span {...stylex.props(s.verbWrap)}>
+                      <select
+                        aria-label="Method"
+                        value={draft.method}
+                        onChange={event => edit({method: event.target.value as Method})}
+                        {...stylex.props(s.verb)}
+                        style={{color: METHOD_COLOR[draft.method]}}>
+                        {METHODS.map(method => (
+                          <option key={method} value={method}>
+                            {method}
+                          </option>
+                        ))}
+                      </select>
+                      <span {...stylex.props(s.verbChevron)}>
+                        <Icon icon={ChevronDownIcon} size="xsm" />
+                      </span>
+                    </span>
+                    <span {...stylex.props(s.host)}>{ENVIRONMENTS[env].host}</span>
+                    <input
+                      aria-label="Path"
+                      value={draft.path}
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      onChange={event => edit({path: event.target.value})}
+                      {...stylex.props(s.path)}
+                    />
+                    <span {...stylex.props(s.addressEnd)}>
+                      <CopyButton text={urlOf(draft, env)} label="Copy URL" />
+                    </span>
+                  </div>
+                  <button type="submit" aria-busy={isSending} {...stylex.props(s.send)}>
+                    <Icon icon={SendIcon} size="sm" />
+                    {isSending ? 'Sending' : 'Send'}
+                  </button>
+                </form>
+              </div>
+
+              <div {...stylex.props(s.split)}>
+                <section aria-label="Request" {...stylex.props(s.pane)}>
+                  <div {...stylex.props(s.tabs)}>
+                    <TabList
+                      aria-label="Request"
+                      size="sm"
+                      value={editorTab}
+                      onChange={setEditorTab}>
+                      <Tab
+                        value="params"
+                        label="Params"
+                        endContent={<span {...stylex.props(s.tabCount)}>{activeParams}</span>}
+                      />
+                      <Tab
+                        value="headers"
+                        label="Headers"
+                        endContent={<span {...stylex.props(s.tabCount)}>{activeHeaders}</span>}
+                      />
+                      <Tab value="body" label="Body" />
+                      <Tab value="code" label="Code" />
+                    </TabList>
+                  </div>
+                  {editorTab === 'params' && (
+                    <div {...stylex.props(s.scroll)}>
+                      <PairEditor
+                        key={requestId}
+                        noun="parameter"
+                        pairs={draft.params}
+                        onChange={params => edit({params})}
+                      />
+                      <div {...stylex.props(s.preview)}>
+                        {draft.path}
+                        <span {...stylex.props(s.strong)}>{queryOf(draft)}</span>
+                      </div>
+                    </div>
+                  )}
+                  {editorTab === 'headers' && (
+                    <div {...stylex.props(s.scroll)}>
+                      <PairEditor
+                        key={requestId}
+                        noun="header"
+                        pairs={draft.headers}
+                        onChange={headers => edit({headers})}
+                      />
+                      <div {...stylex.props(s.preview)}>
+                        {'{{api_key}}'} is{' '}
+                        <span {...stylex.props(s.strong)}>{ENVIRONMENTS[env].key}</span> in{' '}
+                        {ENVIRONMENTS[env].label.toLowerCase()}
+                      </div>
+                    </div>
+                  )}
+                  {editorTab === 'body' &&
+                    (canHaveBody ? (
+                      <BodyEditor value={draft.body} onChange={body => edit({body})} />
+                    ) : (
+                      <div {...stylex.props(s.note)}>
+                        {draft.method} requests are sent without a body.
+                      </div>
+                    ))}
+                  {editorTab === 'code' && (
+                    <>
+                      <div {...stylex.props(s.scroll)}>
+                        <pre {...stylex.props(s.snippet)}>{snippet}</pre>
+                      </div>
+                      <div {...stylex.props(s.editorFoot)}>
+                        <SegmentedControl
+                          label="Language"
+                          size="sm"
+                          value={language}
+                          onChange={value => setLanguage(value as Language)}>
+                          <SegmentedControlItem value="curl" label="cURL" />
+                          <SegmentedControlItem value="js" label="JavaScript" />
+                          <SegmentedControlItem value="python" label="Python" />
+                        </SegmentedControl>
+                        <span style={{marginInlineStart: 'auto'}}>
+                          <CopyButton text={snippet} label="Copy code" />
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </section>
+                <section aria-label="Response" {...stylex.props(s.pane, s.paneEnd)}>
+                  <ResponsePane
+                    sent={shown}
+                    sends={sends}
+                    env={env}
+                    isSending={isSending}
+                    onRestore={restore}
+                  />
+                </section>
+              </div>
+            </div>
+          </LayoutContent>
+        }
+      />
+      <Drawer
+        isOpen={isSideOpen && !isDocked}
+        onOpenChange={setIsSideOpen}
+        side="start"
+        width={300}
+        padding={0}
+        label="Requests">
+        {sidebar}
+      </Drawer>
+      <AlertDialog
+        isOpen={isConfirming}
+        onOpenChange={setIsConfirming}
+        title={`Send ${draft.method} to production?`}
+        description={`This changes live data at ${ENVIRONMENTS.prod.host}${draft.path}.`}
+        actionLabel="Send request"
+        onAction={() => {
+          setIsConfirming(false);
+          send();
+        }}
+      />
+    </div>
   );
 }
