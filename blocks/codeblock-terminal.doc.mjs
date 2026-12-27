@@ -3,9 +3,8 @@ export const doc = {
   name: 'Code - Terminal',
   displayName: 'Code - Terminal',
   description:
-    'A dark terminal-style command block: a bash CodeBlock wrapped in SyntaxTheme with the GitHub Dark preset, copy button on, and no line numbers. Use for shell sessions or CLI output that should read as a terminal even on light pages.',
+    'A short shell session that stays dark on light pages, with a prompt, quiet output, and highlighted flags. Tabs switch the commands between pnpm, npm, yarn, and bun, and the copy button takes only the commands. Use for install steps and CLI output.',
   isReady: true,
   aspectRatio: 16 / 9,
-  componentsUsed: ['CodeBlock', 'SyntaxTheme'],
+  componentsUsed: ['Icon', 'IconButton'],
 };
-

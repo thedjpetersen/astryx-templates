@@ -3,1327 +3,1019 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Haulcheck dispatch picture for
- *   Barlow Heights Thursday residential routes on Thu Jul 9 2026 with a
- *   FIXED board clock at 13:05 (785 min). Six trucks, hand-checked ledger
- *   at first render (served = progress pointer minus open exceptions at or
- *   before it):
- *     T-41 R-112 Kestrel Hills      82 stops · progress 63 · exc {34,55} → served 61
- *     T-38 R-108 Old Mill north     76 stops · progress 76 · none        → served 76 ✓ complete
- *     T-52 R-115 Fairground loop    88 stops · progress 50 · exc {12,29,41} → served 47
- *     T-19 R-103 Cannery flats      71 stops · progress 59 · exc {22}    → served 58
- *     T-44 R-119 Hillside terraces  93 stops · progress 40 · exc {18}    → served 39
- *     T-27 R-121 Riverbend court    64 stops · progress 55 · none        → served 55
- *   ⇒ served 61+76+47+58+39+55 = 336 of 474 stops = 70.9% ≈ 71% addressed ·
- *   7 open exceptions · 2 notices queued. Projected finishes vs the 16:30
- *   route cutoff (990): T-38 finished 12:41; T-41 15:40, T-52 16:25, T-19
- *   15:05, T-27 14:50 on pace; T-44 16:55 past cutoff → "4 on pace · 1
- *   complete · 1 past cutoff". Each Return-&-serve adds exactly +6 min to
- *   that truck's finish, so resolving a T-52 exception by return moves
- *   16:25 → 16:31 and flips T-52 past the cutoff — an engineered
- *   consequence. Resolution stamps follow 13:05 + 4·k for the k-th
- *   resolution. No clock reads, no randomness, no timers, no network
- *   assets.
- * @output Haulcheck — Waste Route Exception Board: a sanitation dispatch
- *   surface for one service day. A 56px brand header (bin-check mark, day
- *   title, live addressed-% / open-exception / notice / cutoff chips) over
- *   per-truck route strips (84px each: a 224px truck cell with driver +
- *   pace chip, a full-width stop-tick band — served ticks, pending ticks,
- *   amber notice ticks, and tappable exception diamonds — and a 96px stat
- *   cell with addressed % and projected finish), then a wrap grid of open
- *   exception cards (custom bin-glyph per type: blocked, not-out,
- *   contamination, overflow, damaged, missed). The 400px resolution rail
- *   owns the selected exception: full narrative, a REQUIRED proof picker
- *   (driver photo / supervisor verification / resident call log — photo
- *   disabled when none on file), the two resolution paths, the
- *   resident-notice queue, and the session resolution log with undo.
- *   Signature move: resolving with proof clears the strip's diamond into a
- *   served or notice tick, re-derives the truck's addressed % and
- *   projected finish (+6 min on returns — which can push a route past the
- *   16:30 cutoff and flip its pace chip), bumps the day's addressed
- *   counter, appends to the notice queue when a notice is left, logs the
- *   stamped resolution, and announces politely — all in one render.
- * @position Page template; emitted by `astryx template waste-route-exception-board`
+ * Waste Route Exception Board — a collection day on the neighborhood map. Every
+ * house fills in as its truck passes, and the ones that went wrong stand out
+ * until somebody sorts them.
  *
- * Frame: root 100dvh div > Layout height="fill". Header | content grid:
- *   minmax(0,1fr) work column (route strips block, then the open-exception
- *   card grid, one shared scroll) + 400px resolution rail (own scroll).
- *   The rail is the only editing surface; strips and cards are two
- *   synchronized views of the same selection.
+ * Frame: LayoutHeader (mark, title, homes done) |
+ * LayoutContent: the route map over one finish time per truck |
+ * LayoutPanel end 408: problems to sort, with the choices for the open one.
+ *
+ * Interaction: opening a problem works out the shortest detour for each truck
+ * and what it does to that truck's finish against the 4:30 cutoff. Pick a truck
+ * to see the detour on the map, then send it; or move the stop to tomorrow, or
+ * leave the resident a notice. Every choice can be undone.
+ *
  * Responsive contract:
- * - Default desktop (~1045px demo stage, no media query needed): 1fr + 400
- *   grid → the work column gets ≈645px and each band ≈270px; ticks are
- *   flex:1 cells with a 1px floor (93 ticks + gaps ≈ 185px), so 64–93
- *   stops always fit without scroll. Cards wrap at min 240px.
- * - <= 980px: the grid stacks — strips, cards, then the rail full-width.
- * - <= 640px (390px embed): truck cells keep id + pace chip only and
- *   narrow to 120px, the stat cell keeps just its % (subtraction, not
- *   squeeze), tick gaps collapse to 0 so 93 stops still fit a 390px band,
- *   cards go single-column, rail buttons go full-width.
- * Container policy: work-surface archetype — strips, one card grid (the
- *   exception queue is genuinely card-shaped: photo count, narrative,
- *   glyph), and one rail. Exception diamonds in the band are real
- *   <button>s but only ~8px wide, which is compensated: every exception
- *   also has a >=40px card and every mutation lives on 40px rail buttons.
- *   All numerals tabular.
- * Color policy: token-pure chrome. ONE quarantined brand accent (Haulcheck
- *   olive): light-dark(#556B2F, #B8C255) — #556B2F on #FFFFFF ≈ 6.0:1,
- *   #B8C255 on ~#1C1C1E ≈ 8.8:1 — used for the mark, served ticks, and
- *   selected rings. State pairs with math at the declaration: complete/on
- *   pace green light-dark(#15803D, #4ADE80) (≈5.0:1 / ≈9.6:1), notice
- *   amber light-dark(#B45309, #FBBF24) (≈4.7:1 / ≈10.1:1), exception red
- *   light-dark(#DC2626, #F87171) (≈4.5:1 / ≈7.2:1). Tints are ≤16% alpha
- *   washes under text that keeps its own contrast.
- * Density grid (repeated verbatim in the CSS): header 56 · route strips 84
- *   (truck cell 224 · tick band 36 · stat cell 96) · exception cards min
- *   240 wide · rail 400 · notice rows 44 · log rows 44 · action buttons
- *   40 · chips 22 · proof options 40. TYPE: 15/600 rail titles · 13/400–500
- *   primary · 11/500 overlines + chips; tabular-nums on every count, %,
- *   and time.
- * Fixture policy: one ordered resolution log `Array<{excId, action, proof,
- *   stamp}>` is the single state owner; stop-tick states, per-truck served
- *   counts and finishes, day aggregates, the notice queue, the card grid,
- *   and the rail all re-derive from fixtures + resolutions every render,
- *   so no aggregate can drift from the ticks. Undo pops the last entry.
+ * - >=1100px: map and panel side by side.
+ * - <1100px: one scrolling column of map, trucks, and problems. Pins grow to
+ *   stay tappable and street names drop away on phones.
+ *
+ * Fixture policy: fixed streets, trucks, and problems at 1:05 PM. Houses are
+ * laid out from block positions; no clocks, randomness, or map tiles.
  */
 
-import {useMemo, useState} from 'react';
+import {useMemo, useState, type CSSProperties} from 'react';
 
-import {
-  CameraIcon,
-  CheckCircle2Icon,
-  ClipboardCheckIcon,
-  FlagIcon,
-  MailIcon,
-  PhoneIcon,
-  RotateCcwIcon,
-  ShieldCheckIcon,
-  TimerIcon,
-  TriangleAlertIcon,
-  UndoIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Icon} from '@astryxdesign/core/Icon';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 
-// ---------------------------------------------------------------------------
-// SCOPE + COLOR LITERALS — every non-token color is a light-dark() pair with
-// its contrast math. Chrome is token-pure; these are product semantics only.
-// ---------------------------------------------------------------------------
+// ============= STREETS =============
 
-const SCOPE = 'tpl-waste-route-exception-board';
+const MAP_W = 1000;
+const MAP_H = 808;
+/** Left and right edge of each column of blocks, top and bottom of each row. */
+const BLOCK_X: [number, number][] = [[40, 190], [222, 392], [424, 574], [606, 786], [818, 960]];
+const BLOCK_Y: [number, number][] = [[40, 160], [192, 312], [344, 464], [496, 616], [648, 768]];
+const AVENUES = [24, 206, 408, 590, 802, 976];
+const STREETS = [24, 176, 328, 480, 632, 784];
+const ALLEYS = BLOCK_Y.map(edges => (edges[0] + edges[1]) / 2);
+const AVENUE_NAMES = ['', 'Elm', 'Birch', 'Cedar', 'Walnut', ''];
+const STREET_NAMES = ['', '1st Street', '2nd Street', '3rd Street', '4th Street', ''];
 
-// THE quarantined Haulcheck brand olive. #556B2F on #FFFFFF ≈ 6.0:1 (passes
-// 4.5:1 for the 11–13px chip text it colors); #B8C255 on a ~#1C1C1E dark
-// surface ≈ 8.8:1. Served ticks, the mark, selection rings.
-const BRAND = 'light-dark(#556B2F, #B8C255)';
-// Text/glyph ON a solid brand fill (mark check): #FFFFFF on #556B2F ≈ 6.0:1;
-// #22270D on #B8C255 ≈ 7.4:1 (white on #B8C255 would fail at ~1.7:1).
-const BRAND_ON = 'light-dark(#FFFFFF, #22270D)';
-// Brand wash for selected cards/chips — a ≤14% tint; overlaid text uses
-// BRAND or text tokens, which carry their own ratios.
-const BRAND_TINT = 'light-dark(rgba(85, 107, 47, 0.10), rgba(184, 194, 85, 0.14))';
-// Complete / on-pace green: #15803D on #FFFFFF ≈ 5.0:1; #4ADE80 on #1C1C1E ≈ 9.6:1.
-const OK = 'light-dark(#15803D, #4ADE80)';
-const OK_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
-// Notice amber: #B45309 on #FFFFFF ≈ 4.7:1; #FBBF24 on #1C1C1E ≈ 10.1:1.
-const NOTICE = 'light-dark(#B45309, #FBBF24)';
-const NOTICE_TINT = 'light-dark(rgba(180, 83, 9, 0.10), rgba(251, 191, 36, 0.14))';
-// Exception / past-cutoff red: #DC2626 on #FFFFFF ≈ 4.5:1; #F87171 on #1C1C1E ≈ 7.2:1.
-const EXC = 'light-dark(#DC2626, #F87171)';
-const EXC_TINT = 'light-dark(rgba(220, 38, 38, 0.09), rgba(248, 113, 113, 0.14))';
+type Point = [number, number];
 
-// ---------------------------------------------------------------------------
-// TIME MODEL — minutes after midnight, all fixed. The board clock is 13:05.
-// ---------------------------------------------------------------------------
+/** Blocks that are not homes. */
+const LANDMARKS: Record<string, string> = {'0-4': 'Lowell School', '2-2': 'Ashby Park', '4-0': 'Depot'};
 
-/** Fixed board clock: 13:05 = 785 min. */
-const NOW_MIN = 785;
-/** Route cutoff — trucks must clear their routes by 16:30 = 990 min. */
-const CUTOFF_MIN = 990;
-/** Each Return-&-serve detour adds exactly 6 min to the truck's finish. */
-const RETURN_PENALTY_MIN = 6;
-/** The k-th resolution this session stamps 13:05 + 4·k. */
-const RESOLUTION_CADENCE_MIN = 4;
+// ============= TRUCKS =============
 
-function fmtClock(min: number): string {
-  const h = Math.floor(min / 60) % 24;
-  const m = min % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
-// ---------------------------------------------------------------------------
-// FIXTURES — trucks, open exceptions, seeded notices. Served counts derive
-// from a progress pointer minus the open exception stops at or before it
-// (arithmetic hand-checked in the @input header).
-// ---------------------------------------------------------------------------
-
-interface TruckFixture {
-  id: string;
-  route: string;
-  area: string;
+interface Truck {
+  id: number;
   driver: string;
-  stops: number;
-  /** Last stop index the truck has passed (1-based, inclusive). */
-  progress: number;
-  /** Projected finish at first render, minutes after midnight. */
-  projFinishMin: number;
+  path: Point[];
+  /** Blocks in the order they are collected, as row and column. */
+  blocks: [number, number][];
+  /** Distance driven along the path by 1:05 PM. */
+  driven: number;
+  isFull: boolean;
 }
 
-const DAY = {
-  district: 'Barlow Heights · Thursday residential',
-  date: 'Thu Jul 9, 2026',
-  depot: 'Transfer Station 3, Gate B',
-};
+const NOW = 785;
+const CUTOFF = 990;
+/** Map units a minute: slow while collecting, quick when only driving. */
+const COLLECT_PACE = 3.2;
+const DRIVE_PACE = 90;
 
-const TRUCKS: TruckFixture[] = [
-  {id: 'T-41', route: 'R-112', area: 'Kestrel Hills', driver: 'M. Duarte', stops: 82, progress: 63, projFinishMin: 940}, // 15:40
-  {id: 'T-38', route: 'R-108', area: 'Old Mill north', driver: 'J. Okonkwo', stops: 76, progress: 76, projFinishMin: 761}, // finished 12:41
-  {id: 'T-52', route: 'R-115', area: 'Fairground loop', driver: 'P. Lindqvist', stops: 88, progress: 50, projFinishMin: 985}, // 16:25
-  {id: 'T-19', route: 'R-103', area: 'Cannery flats', driver: 'S. Whitcomb', stops: 71, progress: 59, projFinishMin: 905}, // 15:05
-  {id: 'T-44', route: 'R-119', area: 'Hillside terraces', driver: 'A. Benally', stops: 93, progress: 40, projFinishMin: 1015}, // 16:55 — past cutoff
-  {id: 'T-27', route: 'R-121', area: 'Riverbend court', driver: 'L. Fontaine', stops: 64, progress: 55, projFinishMin: 890}, // 14:50
+const TRUCKS: Truck[] = [
+  {
+    id: 12,
+    driver: 'Duarte',
+    path: [[24, 100], [802, 100], [802, 252], [408, 252]],
+    blocks: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 3], [1, 2]],
+    driven: 988,
+    isFull: false,
+  },
+  {
+    id: 27,
+    driver: 'Fontaine',
+    path: [[408, 252], [24, 252], [24, 404], [408, 404], [408, 556], [24, 556]],
+    blocks: [[1, 1], [1, 0], [2, 0], [2, 1], [3, 1], [3, 0]],
+    driven: 960,
+    isFull: true,
+  },
+  {
+    id: 41,
+    driver: 'Okonkwo',
+    path: [[802, 252], [976, 252], [976, 404], [590, 404], [590, 556], [976, 556]],
+    blocks: [[1, 4], [2, 4], [2, 3], [3, 3], [3, 4]],
+    driven: 674,
+    isFull: false,
+  },
+  {
+    id: 58,
+    driver: 'Whitcomb',
+    path: [[590, 556], [408, 556], [408, 632], [206, 632], [206, 708], [976, 708]],
+    blocks: [[3, 2], [4, 1], [4, 2], [4, 3], [4, 4]],
+    driven: 676,
+    isFull: false,
+  },
 ];
 
-const TRUCK_BY_ID = new Map(TRUCKS.map(truck => [truck.id, truck]));
+const legLength = (a: Point, b: Point) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+function pathLength(path: Point[]): number {
+  return path.slice(1).reduce((total, point, i) => total + legLength(path[i], point), 0);
+}
+/** Splits a path at a distance along it. */
+function splitPath(path: Point[], distance: number): {done: Point[]; here: Point; ahead: Point[]} {
+  let left = distance;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+    const length = legLength(a, b);
+    if (left <= length) {
+      const t = length === 0 ? 0 : left / length;
+      const here: Point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      return {done: [...path.slice(0, i), here], here, ahead: path.slice(i)};
+    }
+    left -= length;
+  }
+  return {done: path, here: path[path.length - 1], ahead: []};
+}
+/** How far along its path a truck is when it passes this alley spot. */
+function distanceTo(path: Point[], x: number, y: number): number {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+    if (a[1] === b[1] && a[1] === y && x >= Math.min(a[0], b[0]) && x <= Math.max(a[0], b[0])) {
+      return total + Math.abs(x - a[0]);
+    }
+    total += legLength(a, b);
+  }
+  return total;
+}
+const FINISH = new Map(
+  TRUCKS.map(truck => [
+    truck.id,
+    NOW + Math.round((pathLength(truck.path) - truck.driven) / COLLECT_PACE),
+  ]),
+);
+const TRUCK = new Map(TRUCKS.map(truck => [truck.id, truck]));
 
-type ExceptionType =
-  | 'blocked'
-  | 'notout'
-  | 'contamination'
-  | 'overflow'
-  | 'damaged'
-  | 'missed';
+// ============= HOUSES =============
 
-interface ExceptionFixture {
+interface House {
   id: string;
-  truckId: string;
-  /** 1-based stop index on the truck's route. */
-  stop: number;
-  type: ExceptionType;
-  address: string;
-  narrative: string;
-  reportedMin: number;
-  /** Driver photos on file — gates the photo proof option. */
-  photos: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  isServed: boolean;
 }
 
-const EXCEPTIONS: ExceptionFixture[] = [
-  {
-    id: 'E-01',
-    truckId: 'T-41',
-    stop: 34,
-    type: 'blocked',
-    address: '1418 Kestrel Wy',
-    narrative:
-      'Cart enclosure blocked by a parked silver sedan; driver could not stage the arm. Two photos on file show plate and clearance.',
-    reportedMin: 552, // 09:12
-    photos: 2,
-  },
-  {
-    id: 'E-02',
-    truckId: 'T-41',
-    stop: 55,
-    type: 'notout',
-    address: '902 Larkspur Ct',
-    narrative:
-      'Cart not at curb at pass (10:44). Resident called 311 at 10:41 claiming set-out by 06:30; one drive-by photo on file shows empty curb.',
-    reportedMin: 644, // 10:44
-    photos: 1,
-  },
-  {
-    id: 'E-03',
-    truckId: 'T-52',
-    stop: 12,
-    type: 'contamination',
-    address: '77 Fairground Rd',
-    narrative:
-      'Recycling cart roughly 40% plastic film plus a garden hose wrapped around the paper load. Left unserviced per contamination policy.',
-    reportedMin: 511, // 08:31
-    photos: 2,
-  },
-  {
-    id: 'E-04',
-    truckId: 'T-52',
-    stop: 29,
-    type: 'overflow',
-    address: '310 Midway Ave',
-    narrative:
-      'Lid open past 60° with three extra bags stacked beside the cart. Third overflow at this address this cycle.',
-    reportedMin: 598, // 09:58
-    photos: 1,
-  },
-  {
-    id: 'E-05',
-    truckId: 'T-52',
-    stop: 41,
-    type: 'damaged',
-    address: '5 Carousel Ln',
-    narrative:
-      'Cracked lid hinge and a missing rear wheel — cart tips on the lift cycle. Driver skipped the tip to avoid a spill; no photo taken.',
-    reportedMin: 637, // 10:37
-    photos: 0,
-  },
-  {
-    id: 'E-06',
-    truckId: 'T-19',
-    stop: 22,
-    type: 'blocked',
-    address: '66 Cannery Row W',
-    narrative:
-      'Construction dumpster from the mill renovation is parked across the alley enclosure. GC contact posted on the fence; photo on file.',
-    reportedMin: 675, // 11:15
-    photos: 1,
-  },
-  {
-    id: 'E-07',
-    truckId: 'T-44',
-    stop: 18,
-    // Stress fixture: 49-char address exercises card + rail truncation.
-    type: 'missed',
-    address: '2201 Terrace View Dr, Bldg C rear alley (shared)',
-    narrative:
-      'Route deviation around the Terrace View water-main dig skipped stops 16–19 on the first pass; stop 18 confirmed missed by the resident and the supervisor drive-back.',
-    reportedMin: 740, // 12:20
-    photos: 0,
-  },
-];
-
-const EXCEPTION_BY_ID = new Map(EXCEPTIONS.map(exc => [exc.id, exc]));
-
-const TYPE_META: Record<ExceptionType, {label: string; noticeTemplate: string}> = {
-  blocked: {label: 'Blocked bin', noticeTemplate: 'Access blocked — reschedule card'},
-  notout: {label: 'Cart not out', noticeTemplate: 'Cart not out — courtesy card'},
-  contamination: {
-    label: 'Contaminated cart',
-    noticeTemplate: 'Contamination — education mailer',
-  },
-  overflow: {label: 'Overflowing cart', noticeTemplate: 'Overflow — extra-bag fee notice'},
-  damaged: {label: 'Damaged cart', noticeTemplate: 'Damaged cart — replacement order'},
-  missed: {label: 'Missed pickup', noticeTemplate: 'Missed pickup — make-up day card'},
-};
-
-/** Notices already queued before this session. */
-const SEED_NOTICES = [
-  {
-    id: 'N-01',
-    address: '445 Alder St',
-    template: 'Cart not out — courtesy card',
-    filed: '08:12 · T-27',
-  },
-  {
-    id: 'N-02',
-    address: '12 Quarry Rd',
-    template: 'Contamination — education mailer',
-    filed: '09:05 · T-38',
-  },
-];
-
-// ---------------------------------------------------------------------------
-// DERIVATION — one ordered resolution log is the single state owner.
-// ---------------------------------------------------------------------------
-
-type ProofKind = 'photo' | 'supervisor' | 'resident-call';
-
-const PROOF_LABELS: Record<ProofKind, string> = {
-  photo: 'Driver photo',
-  supervisor: 'Supervisor verification',
-  'resident-call': 'Resident call log',
-};
-
-interface Resolution {
-  excId: string;
-  action: 'return' | 'notice';
-  proof: ProofKind;
-  stamp: number;
-}
-
-type StopState = 'served' | 'pending' | 'exception' | 'notice';
-
-interface TruckDerived {
-  truck: TruckFixture;
-  stopStates: StopState[];
-  served: number;
-  noticed: number;
-  addressed: number;
-  addressedPct: number;
-  openExceptions: ExceptionFixture[];
-  finishMin: number;
-  pace: 'complete' | 'onpace' | 'pastcutoff';
-}
-
-function deriveTruck(truck: TruckFixture, resolutions: Resolution[]): TruckDerived {
-  const resolutionByExc = new Map(resolutions.map(res => [res.excId, res]));
-  const excByStop = new Map<number, ExceptionFixture>();
-  for (const exc of EXCEPTIONS) {
-    if (exc.truckId === truck.id) {
-      excByStop.set(exc.stop, exc);
-    }
-  }
-  const stopStates: StopState[] = [];
-  const openExceptions: ExceptionFixture[] = [];
-  let served = 0;
-  let noticed = 0;
-  let returns = 0;
-  for (let stop = 1; stop <= truck.stops; stop++) {
-    const exc = excByStop.get(stop);
-    if (exc != null) {
-      const res = resolutionByExc.get(exc.id);
-      if (res == null) {
-        stopStates.push('exception');
-        openExceptions.push(exc);
-      } else if (res.action === 'return') {
-        stopStates.push('served');
-        served++;
-        returns++;
-      } else {
-        stopStates.push('notice');
-        noticed++;
+function buildHouses(): House[] {
+  const list: House[] = [];
+  for (const truck of TRUCKS) {
+    for (const [row, col] of truck.blocks) {
+      const [left, right] = BLOCK_X[col];
+      const [top, bottom] = BLOCK_Y[row];
+      const count = Math.round((right - left) / 17);
+      const lot = (right - left) / count;
+      for (let i = 0; i < count; i++) {
+        for (const side of [0, 1]) {
+          // A little variety, worked out from the position so it never moves.
+          const vary = (i * 7 + row * 5 + col * 3 + side * 4) % 6;
+          const w = lot - 5 - (vary % 3);
+          const h = 20 + vary;
+          const x = left + i * lot + (lot - w) / 2;
+          const y = side === 0 ? top + 7 : bottom - 7 - h;
+          list.push({
+            id: `${row}-${col}-${side}-${i}`,
+            x,
+            y,
+            w,
+            h,
+            isServed: distanceTo(truck.path, x + w / 2, ALLEYS[row]) <= truck.driven,
+          });
+        }
       }
-      continue;
-    }
-    if (stop <= truck.progress) {
-      stopStates.push('served');
-      served++;
-    } else {
-      stopStates.push('pending');
     }
   }
-  const addressed = served + noticed;
-  const finishMin = truck.projFinishMin + returns * RETURN_PENALTY_MIN;
-  const pace: TruckDerived['pace'] =
-    addressed === truck.stops && openExceptions.length === 0
-      ? 'complete'
-      : finishMin > CUTOFF_MIN
-        ? 'pastcutoff'
-        : 'onpace';
-  return {
-    truck,
-    stopStates,
-    served,
-    noticed,
-    addressed,
-    addressedPct: Math.round((addressed / truck.stops) * 100),
-    openExceptions,
-    finishMin,
-    pace,
-  };
+  return list;
+}
+const HOUSES = buildHouses();
+
+// ============= PROBLEMS =============
+
+type ProblemKind = 'blocked' | 'missed' | 'notOut' | 'overfull' | 'wrong' | 'broken';
+
+interface Problem {
+  id: string;
+  kind: ProblemKind;
+  title: string;
+  place: string;
+  time: string;
+  note: string;
+  truckId: number;
+  houses: string[];
+  /** Alley spot a truck has to reach. */
+  at: Point;
+  /** Avenue it must come in from, when the alley is shut at the other end. */
+  entry?: number;
+  /** What the notice says, when the resident has to do something. */
+  notice?: string;
 }
 
-const PACE_META: Record<TruckDerived['pace'], {label: string; color: string; tint: string}> = {
-  complete: {label: 'Complete', color: OK, tint: OK_TINT},
-  onpace: {label: 'On pace', color: BRAND, tint: BRAND_TINT},
-  pastcutoff: {label: 'Past 16:30 cutoff', color: EXC, tint: EXC_TINT},
-};
+const row = (r: number, c: number, side: number, from: number, to: number) =>
+  Array.from({length: to - from + 1}, (_, i) => `${r}-${c}-${side}-${from + i}`);
 
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — every selector is prefixed with the scope class. The density
-// grid repeats verbatim: header 56 · strips 84 (truck cell 224 · band 36 ·
-// stat cell 96) · cards min 240 · rail 400 · notice/log rows 44 · buttons 40
-// · chips 22 · proof options 40.
-// ---------------------------------------------------------------------------
+const PROBLEMS: Problem[] = [
+  {
+    id: 'alley',
+    kind: 'blocked',
+    title: 'Moving van blocks the alley',
+    place: 'Behind 2nd Street',
+    time: '11:48',
+    note: 'Eight homes were skipped. The movers say the van leaves at 2:00.',
+    truckId: 41,
+    houses: [...row(2, 4, 0, 0, 3), ...row(2, 4, 1, 0, 3)],
+    at: [872, 404],
+    entry: 802,
+  },
+  {
+    id: 'fence',
+    kind: 'missed',
+    title: 'Carts behind a work fence',
+    place: '512 to 520 Birch',
+    time: '10:20',
+    note: 'The crew has opened the fence. Three carts are at the alley now.',
+    truckId: 58,
+    houses: row(3, 2, 1, 4, 6),
+    at: [517, 556],
+  },
+  {
+    id: 'missed',
+    kind: 'missed',
+    title: 'Missed pickup',
+    place: '118 Elm',
+    time: '9:12',
+    note: 'The resident sent a photo of the cart at the alley at 6:30.',
+    truckId: 12,
+    houses: row(0, 1, 0, 6, 6),
+    at: [332, 100],
+  },
+  {
+    id: 'overfull',
+    kind: 'overfull',
+    title: 'Too full to close',
+    place: '161 Cedar',
+    time: '10:05',
+    note: 'Three bags are stacked beside the cart. This is the third time.',
+    truckId: 12,
+    houses: row(0, 3, 1, 7, 7),
+    at: [735, 100],
+    notice: 'extra bags cost $6 each',
+  },
+  {
+    id: 'wrong',
+    kind: 'wrong',
+    title: 'Garden hose in recycling',
+    place: '30 3rd Street',
+    time: '11:31',
+    note: 'The hose would jam the sorting line. The rest of the cart is fine.',
+    truckId: 27,
+    houses: row(2, 0, 0, 5, 5),
+    at: [132, 404],
+    notice: 'what goes in recycling',
+  },
+  {
+    id: 'notOut',
+    kind: 'notOut',
+    title: 'Cart was not out',
+    place: '9 1st Street',
+    time: '10:52',
+    note: 'The alley was empty when the truck passed.',
+    truckId: 27,
+    houses: row(1, 0, 1, 2, 2),
+    at: [82, 252],
+    notice: 'carts go out by 6 AM',
+  },
+  {
+    id: 'broken',
+    kind: 'broken',
+    title: 'Cart has lost a wheel',
+    place: '240 Walnut',
+    time: '11:16',
+    note: 'It tips over on the lift. A new cart can go out with the pickup.',
+    truckId: 41,
+    houses: row(1, 4, 0, 4, 4),
+    at: [898, 252],
+  },
+];
+const PROBLEM = new Map(PROBLEMS.map(problem => [problem.id, problem]));
 
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  height: 100dvh;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-  background: var(--color-background-body);
-}
-.${SCOPE} .hc-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.${SCOPE} button { font: inherit; color: inherit; }
-.${SCOPE} :is(button, [role='button'], input):focus-visible {
-  outline: 2px solid ${BRAND};
-  outline-offset: 2px;
-}
-/* ---- header ---------------------------------------------------------------- */
-.${SCOPE} .hc-brandmark {
-  display: inline-flex;
-  width: 32px;
-  height: 32px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: ${BRAND_TINT};
-  flex-shrink: 0;
-}
-.${SCOPE} .hc-chiprow { display: flex; align-items: center; gap: var(--spacing-2); flex-wrap: wrap; }
-.${SCOPE} .hc-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 11px;
-  border: var(--border-width) solid var(--color-border);
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  background: var(--color-background-body);
-}
-.${SCOPE} .hc-chip[data-tone='brand'] { color: ${BRAND}; background: ${BRAND_TINT}; border-color: transparent; }
-.${SCOPE} .hc-chip[data-tone='ok'] { color: ${OK}; background: ${OK_TINT}; border-color: transparent; }
-.${SCOPE} .hc-chip[data-tone='notice'] { color: ${NOTICE}; background: ${NOTICE_TINT}; border-color: transparent; }
-.${SCOPE} .hc-chip[data-tone='exc'] { color: ${EXC}; background: ${EXC_TINT}; border-color: transparent; }
-/* ---- frame: 1fr work column + 400px resolution rail ------------------------ */
-.${SCOPE} .hc-frame {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
-}
-.${SCOPE} .hc-work {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  border-right: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .hc-sectionhead {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 36px;
-  padding: 6px var(--spacing-4) 0;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-/* ---- route strips: 84px = truck cell 224 + band + stat cell 96 ------------- */
-.${SCOPE} .hc-strip {
-  display: grid;
-  grid-template-columns: 224px minmax(0, 1fr) 96px;
-  gap: var(--spacing-3);
-  align-items: center;
-  min-height: 84px;
-  padding: 8px var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .hc-truckcell { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.${SCOPE} .hc-truckline {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.${SCOPE} .hc-truckid { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.${SCOPE} .hc-truckroute { font-size: 12px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
-.${SCOPE} .hc-truckarea {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .hc-pacechip {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 10px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-/* Tick band: 36px tall; each stop is a flex:1 cell so 64–93 stops always fit. */
-.${SCOPE} .hc-band {
-  display: flex;
-  align-items: flex-end;
-  gap: 1px;
-  height: 36px;
-  min-width: 0;
-}
-.${SCOPE} .hc-tick { flex: 1 1 0; min-width: 1px; border-radius: 1px; }
-.${SCOPE} .hc-tick[data-state='served'] { height: 16px; background: ${BRAND}; opacity: 0.85; }
-.${SCOPE} .hc-tick[data-state='pending'] { height: 8px; background: var(--color-border); }
-.${SCOPE} .hc-tick[data-state='notice'] { height: 16px; background: ${NOTICE}; }
-/* Exception diamonds: real buttons, ~10px wide — compensated by the 40px+
-   cards and rail buttons (see the container-policy note in the header). */
-.${SCOPE} .hc-tickbtn {
-  flex: 1.6 1 0;
-  min-width: 8px;
-  height: 26px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-.${SCOPE} .hc-tickbtn svg { display: block; }
-.${SCOPE} .hc-statcell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  white-space: nowrap;
-}
-.${SCOPE} .hc-statpct { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.${SCOPE} .hc-statsub { font-size: 11px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
-/* ---- exception cards: wrap grid, min 240px --------------------------------- */
-.${SCOPE} .hc-cardgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: var(--spacing-3);
-  padding: var(--spacing-3) var(--spacing-4) var(--spacing-5);
-}
-.${SCOPE} .hc-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background-body);
-  text-align: left;
-  cursor: pointer;
-  min-height: 40px;
-}
-.${SCOPE} .hc-card[aria-pressed='true'] {
-  border-color: ${BRAND};
-  background: ${BRAND_TINT};
-  box-shadow: inset 0 0 0 1px ${BRAND};
-}
-.${SCOPE} .hc-cardtop { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.${SCOPE} .hc-cardtype { font-size: 13px; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.${SCOPE} .hc-cardstop { font-size: 11px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.${SCOPE} .hc-cardaddress {
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .hc-cardmeta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .hc-emptycards {
-  padding: var(--spacing-4);
-  margin: var(--spacing-3) var(--spacing-4) var(--spacing-5);
-  border: var(--border-width) dashed var(--color-border);
-  border-radius: 10px;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  text-align: center;
-}
-/* ---- resolution rail (400px) ------------------------------------------------ */
-.${SCOPE} .hc-rail {
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--spacing-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-4);
-}
-.${SCOPE} .hc-railsection { display: flex; flex-direction: column; gap: var(--spacing-2); }
-.${SCOPE} .hc-railtitle { font-size: 15px; font-weight: 600; margin: 0; }
-.${SCOPE} .hc-overline {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .hc-narrative {
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background-muted);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--color-text-secondary);
-}
-/* Proof picker: 40px radio rows; the resolve buttons gate on a selection. */
-.${SCOPE} .hc-proof {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: var(--border-width) solid var(--color-border);
-  cursor: pointer;
-  font-size: 13px;
-}
-.${SCOPE} .hc-proof[data-checked='true'] {
-  border-color: ${BRAND};
-  background: ${BRAND_TINT};
-  box-shadow: inset 0 0 0 1px ${BRAND};
-}
-.${SCOPE} .hc-proof[data-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
-.${SCOPE} .hc-proof input { position: absolute; opacity: 0; pointer-events: none; }
-.${SCOPE} .hc-proofmeta { margin-left: auto; font-size: 11px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.${SCOPE} .hc-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-2); }
-/* Notice queue + resolution log: 44px rows. */
-.${SCOPE} .hc-listrow {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 44px;
-  padding: 4px 8px;
-  border-radius: 8px;
-}
-.${SCOPE} .hc-listrow + .hc-listrow { margin-top: 2px; }
-.${SCOPE} .hc-listrow[data-fresh='true'] { background: ${NOTICE_TINT}; }
-.${SCOPE} .hc-listbody { min-width: 0; flex: 1; }
-.${SCOPE} .hc-listprimary {
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .hc-listmeta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .hc-listtrail { font-size: 11px; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* ---- responsive subtraction -------------------------------------------------- */
-@media (max-width: 980px) {
-  .${SCOPE} { height: auto; min-height: 100dvh; }
-  .${SCOPE} .hc-frame { grid-template-columns: minmax(0, 1fr); }
-  .${SCOPE} .hc-work { border-right: none; overflow-y: visible; }
-  .${SCOPE} .hc-rail { border-top: var(--border-width) solid var(--color-border); }
-}
-@media (max-width: 640px) {
-  .${SCOPE} .hc-strip { grid-template-columns: 120px minmax(0, 1fr) 56px; gap: var(--spacing-2); }
-  .${SCOPE} .hc-truckarea, .${SCOPE} .hc-truckroute { display: none; }
-  .${SCOPE} .hc-statsub { display: none; }
-  .${SCOPE} .hc-band { gap: 0; }
-  .${SCOPE} .hc-cardgrid { grid-template-columns: minmax(0, 1fr); }
-  .${SCOPE} .hc-actions > * { width: 100%; }
-}
-`;
+// ============= DETOURS =============
 
-// ---------------------------------------------------------------------------
-// BRAND MARK — Haulcheck: a wheeled cart carrying a check.
-// ---------------------------------------------------------------------------
-
-function HaulcheckMark() {
-  return (
-    <svg width={20} height={20} viewBox="0 0 20 20" aria-hidden focusable="false">
-      <path
-        d="M 5 6 h 10 l -1.2 8.5 a 1.6 1.6 0 0 1 -1.6 1.4 h -4.4 a 1.6 1.6 0 0 1 -1.6 -1.4 Z"
-        fill={BRAND}
-      />
-      <rect x={4} y={4} width={12} height={2} rx={1} fill={BRAND} />
-      <rect x={8} y={2.4} width={4} height={2} rx={1} fill={BRAND} />
-      <path
-        d="M 7.6 10 l 1.8 1.8 l 3.2 -3.6"
-        fill="none"
-        stroke={BRAND_ON}
-        strokeWidth={1.7}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+interface Detour {
+  truckId: number;
+  minutes: number;
+  path: Point[];
 }
 
-// ---------------------------------------------------------------------------
-// EXCEPTION GLYPHS — a tiny domain glyph set: one 22×22 cart silhouette with
-// per-type overlays (car block, dashed ghost, film ribbon, open lid + bags,
-// crack, clock). Currents through `color` so cards/rail can tone them.
-// ---------------------------------------------------------------------------
+/** Shortest way off the rest of the route to the problem, along the streets. */
+function detourOf(truck: Truck, problem: Problem): Detour {
+  const {ahead} = splitPath(truck.path, truck.driven);
+  const [px, py] = problem.at;
+  const alleyRow = ALLEYS.indexOf(py);
+  const entries =
+    problem.entry != null
+      ? [problem.entry]
+      : [Math.max(...AVENUES.filter(x => x < px)), Math.min(...AVENUES.filter(x => x > px))];
+  let best: Point[] = [];
+  let bestLength = Infinity;
+  for (const start of ahead) {
+    for (const entry of entries) {
+      const street =
+        start[1] === py ? py : start[1] > py ? STREETS[alleyRow + 1] : STREETS[alleyRow];
+      const path: Point[] = [start, [start[0], street], [entry, street], [entry, py], [px, py]];
+      const length = pathLength(path);
+      if (length < bestLength) {
+        bestLength = length;
+        best = path;
+      }
+    }
+  }
+  const minutes = Math.round((bestLength * 2) / DRIVE_PACE + problem.houses.length * 0.75 + 1);
+  return {truckId: truck.id, minutes, path: best};
+}
 
-function CartBase({ghost = false}: {ghost?: boolean}) {
+type Outcome = {kind: 'truck'; detour: Detour} | {kind: 'tomorrow'} | {kind: 'notice'};
+
+function outcomeText(outcome: Outcome): string {
+  if (outcome.kind === 'truck') return `Truck ${outcome.detour.truckId} goes back`;
+  return outcome.kind === 'tomorrow' ? 'Pickup tomorrow' : 'Notice left';
+}
+
+function clock(minutes: number): string {
+  const hour = Math.floor(minutes / 60);
+  return `${hour > 12 ? hour - 12 : hour}:${String(minutes % 60).padStart(2, '0')}`;
+}
+const toPath = (points: Point[]) => points.map((point, i) => `${i === 0 ? 'M' : 'L'}${point[0]} ${point[1]}`).join('');
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--wr-brand': 'light-dark(#4C6B1F, #B5D268)',
+  '--wr-on-brand': 'light-dark(#FFFFFF, #1C2906)',
+  '--wr-select': 'light-dark(#EEF3E2, #2A331A)',
+  '--wr-bad': 'light-dark(#C4311F, #FF8D7B)',
+  '--wr-bad-soft': 'light-dark(#FBE3DE, #4A251F)',
+  '--wr-on-bad': 'light-dark(#FFFFFF, #3A0B04)',
+  '--wr-later': 'light-dark(#B27A08, #EDBE55)',
+  '--wr-ground': 'light-dark(#E3E8DC, #15180F)',
+  '--wr-block': 'light-dark(#F1F4EC, #1E2217)',
+  '--wr-street': 'light-dark(#FFFFFF, #2B3023)',
+  '--wr-alley': 'light-dark(#DDE3D4, #2B3023)',
+  '--wr-todo': 'light-dark(#C6CDBC, #4A5140)',
+  '--wr-done': 'light-dark(#8FB05B, #7C9A45)',
+  '--wr-park': 'light-dark(#C5DDB8, #243A20)',
+  '--wr-tree': 'light-dark(#9EC48D, #35552D)',
+  '--wr-name': 'light-dark(#66705A, #99A28C)',
+  '--wr-ink': 'light-dark(#1D2316, #F3F6EC)',
+  '--wr-on-ink': 'light-dark(#FFFFFF, #171B10)',
+  '--wr-detour': 'light-dark(#1F5FD0, #86B4FF)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden', color: 'var(--color-text-primary)'},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  spring: {flex: 1},
+  note: {fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)', margin: 0},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  strong: {color: 'var(--color-text-primary)', fontWeight: 600},
+  bad: {color: 'var(--wr-bad)', fontWeight: 600},
+  progress: {display: {default: 'block', [PHONE]: 'none'}, width: 160, height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: 'var(--color-track)'},
+  progressFill: {height: '100%', backgroundColor: 'var(--wr-brand)', transitionProperty: 'width', transitionDuration: {default: '240ms', [REDUCED]: '0ms'}},
+
+  // ---- map ----
+  main: {display: 'flex', flexDirection: 'column', height: {default: '100%', [NARROW]: 'auto'}, minHeight: 0},
+  map: {
+    flex: {default: 1, [NARROW]: 'none'},
+    minHeight: 0,
+    backgroundColor: 'var(--wr-ground)',
+    display: 'flex',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  svg: {display: 'block', overflow: 'visible', width: '100%', height: {default: '100%', [NARROW]: 'auto'}, maxHeight: {default: 'none', [NARROW]: 620}},
+  mapText: {
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    fontWeight: 600,
+    fill: 'var(--wr-name)',
+    display: {default: 'inline', [PHONE]: 'none'},
+  },
+  house: {transitionProperty: 'fill', transitionDuration: {default: '240ms', [REDUCED]: '0ms'}},
+  routeDone: {fill: 'none', stroke: 'var(--wr-brand)', strokeWidth: 4, strokeLinejoin: 'round', strokeLinecap: 'round'},
+  routeAhead: {fill: 'none', stroke: 'var(--wr-brand)', strokeWidth: 3, strokeLinejoin: 'round', strokeLinecap: 'round', strokeDasharray: '1 8'},
+  detourCase: {fill: 'none', stroke: 'var(--wr-street)', strokeWidth: 11, strokeLinejoin: 'round', strokeLinecap: 'round'},
+  detour: {fill: 'none', stroke: 'var(--wr-detour)', strokeWidth: 5, strokeLinejoin: 'round', strokeLinecap: 'round'},
+  pin: {cursor: 'pointer', outline: 'none'},
+  pinRing: {
+    fill: 'none',
+    strokeWidth: 3,
+    stroke: {default: 'transparent', ':is(g:focus-visible > *)': 'var(--color-accent)'},
+  },
+  truckText: {fontFamily: 'var(--font-family-body)', fontSize: 13, fontWeight: 600, fill: 'var(--wr-on-ink)'},
+
+  // ---- trucks ----
+  trucks: {
+    flexShrink: 0,
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'},
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+    paddingInline: 'var(--spacing-2)',
+  },
+  truck: {padding: 'var(--spacing-3)', minWidth: 0},
+  truckTop: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  lane: {position: 'relative', height: 8, borderRadius: 4, marginBlock: '8px 6px', backgroundColor: 'var(--color-track)'},
+  laneFill: {position: 'absolute', insetBlock: 0, insetInlineStart: 0, borderRadius: 4, backgroundColor: 'var(--wr-brand)', transitionProperty: 'width', transitionDuration: {default: '240ms', [REDUCED]: '0ms'}},
+  laneExtra: {position: 'absolute', insetBlock: 0, borderRadius: 4, backgroundColor: 'var(--wr-detour)'},
+  laneExtraLate: {backgroundColor: 'var(--wr-bad)'},
+  laneCutoff: {position: 'absolute', insetBlock: -4, width: 2, backgroundColor: 'var(--color-text-primary)'},
+
+  laneKey: {position: 'relative'},
+  laneCutoffText: {position: 'absolute', transform: 'translateX(-50%)', fontVariantNumeric: 'tabular-nums'},
+
+  // ---- panel ----
+  side: {display: 'flex', flexDirection: 'column', height: {default: '100%', [NARROW]: 'auto'}, minHeight: 0},
+  sideTop: {padding: 'var(--spacing-4)', paddingBlockEnd: 'var(--spacing-3)', display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)', flexShrink: 0},
+  verdict: {margin: 0, fontSize: 22, lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.015em'},
+  list: {flex: 1, minHeight: 0, overflowY: {default: 'auto', [NARROW]: 'visible'}},
+  item: {borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  itemOn: {backgroundColor: 'var(--color-background-surface)'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr) auto',
+    columnGap: 'var(--spacing-3)',
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 68,
+    paddingInline: 'var(--spacing-4)',
+    paddingBlock: 10,
+    borderWidth: 0,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  rowPlain: {cursor: 'default', backgroundColor: 'transparent'},
+  tile: {display: 'inline-flex', width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: 'var(--wr-bad-soft)', color: 'var(--wr-bad)'},
+  tileOn: {backgroundColor: 'var(--wr-bad)', color: 'var(--wr-on-bad)'},
+  tileDone: {backgroundColor: 'var(--wr-select)', color: 'var(--wr-brand)'},
+  rowTitle: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  rowMeta: {display: 'block', fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  open: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)', paddingInline: 'var(--spacing-4)', paddingBlockEnd: 'var(--spacing-4)'},
+  prose: {margin: 0, fontSize: 14, lineHeight: '20px', textWrap: 'pretty'},
+  choices: {display: 'flex', flexDirection: 'column', borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border-emphasized)', borderRadius: 'var(--radius-element)', overflow: 'hidden'},
+  choice: {
+    display: 'grid',
+    gridTemplateColumns: '18px 76px minmax(0, 1fr) auto',
+    columnGap: 10,
+    alignItems: 'center',
+    minHeight: 44,
+    paddingInline: 12,
+    paddingBlock: 0,
+    borderWidth: 0,
+    borderTopWidth: {default: 1, ':first-child': 0},
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  choiceOn: {backgroundColor: 'var(--wr-select)'},
+  choiceOff: {cursor: 'not-allowed', color: 'var(--color-text-secondary)', backgroundColor: 'transparent'},
+  radio: {width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderStyle: 'solid', borderColor: 'var(--color-text-secondary)'},
+  radioOn: {borderWidth: 6, borderColor: 'var(--wr-brand)'},
+  radioOff: {borderColor: 'var(--color-border-emphasized)'},
+  actions: {display: 'flex', gap: 'var(--spacing-2)'},
+  grow: {flex: 1, minWidth: 0},
+});
+
+// ============= GLYPHS =============
+
+/** One cart, drawn the way each problem leaves it. 24 by 24. */
+function CartGlyph({kind}: {kind: ProblemKind}) {
+  if (kind === 'blocked') {
+    return (
+      <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3.5 7.5h17v6h-17ZM7 13.5V20M17 13.5V20M7 7.5V5M17 7.5V5" />
+        <path d="M6 13.5l4-6M11.5 13.5l4-6M17 13.5l3.2-4.8" />
+      </g>
+    );
+  }
   return (
     <g
-      stroke="currentColor"
-      strokeWidth={1.5}
       fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
       strokeLinecap="round"
       strokeLinejoin="round"
-      strokeDasharray={ghost ? '2.4 2.2' : undefined}>
-      <path d="M 6 7.5 h 10 l -1 9 a 1.5 1.5 0 0 1 -1.5 1.3 h -5 a 1.5 1.5 0 0 1 -1.5 -1.3 Z" />
-      <path d="M 5 7.5 h 12" />
+      transform={kind === 'broken' ? 'rotate(-14 12 14)' : undefined}>
+      <path d="M6 8.5h12l-1.2 11H7.2Z" strokeDasharray={kind === 'notOut' ? '2.4 3' : undefined} />
+      {kind === 'overfull' ? (
+        <>
+          <path d="M4.5 8.5L15.5 2.5" />
+          <path d="M9 8.2c.4-2 5.6-3 7.4.1" />
+        </>
+      ) : (
+        <path d="M4.5 8.5h15M9.5 8V6h5v2" strokeDasharray={kind === 'notOut' ? '2.4 3' : undefined} />
+      )}
+      {kind !== 'broken' && kind !== 'notOut' && <circle cx="15.5" cy="20.3" r="1.7" fill="currentColor" stroke="none" />}
+      {kind === 'wrong' && <path d="M10 12l4 4M14 12l-4 4" />}
+      {kind === 'broken' && <path d="M13 9l-2 3.2 2.6 1.6-2 3.4" />}
+      {kind === 'missed' && <path d="M12 11.5v3M12 17v.1" />}
     </g>
   );
 }
 
-function ExceptionGlyph({type}: {type: ExceptionType}) {
+function Glyph({kind}: {kind: ProblemKind}) {
   return (
-    <svg
-      width={22}
-      height={22}
-      viewBox="0 0 22 22"
-      aria-hidden
-      focusable="false"
-      style={{flexShrink: 0}}>
-      {type === 'notout' ? <CartBase ghost /> : <CartBase />}
-      {type === 'blocked' && (
-        <g fill="currentColor">
-          {/* Car silhouette nosing across the cart. */}
-          <path d="M 1.5 15.5 q 1.2 -2.6 2.6 -2.6 h 3.4 q 1.4 0 2.2 1.6 l 0.6 1 h -8.8 Z" opacity={0.9} />
-          <rect x={1} y={15.3} width={10} height={2} rx={1} />
-          <circle cx={4} cy={18.4} r={1.3} />
-          <circle cx={9} cy={18.4} r={1.3} />
-        </g>
-      )}
-      {type === 'notout' && (
-        <path
-          d="M 9.2 11 q 1.8 -2.6 3.6 0"
-          stroke="currentColor"
-          strokeWidth={1.4}
-          fill="none"
-          strokeLinecap="round"
-        />
-      )}
-      {type === 'contamination' && (
-        <g>
-          {/* Film ribbon snagged out of the load. */}
-          <path
-            d="M 8 7 q 1 -3.4 3 -4.4 q 3 -1.4 3.6 1 q 0.4 1.8 -2.2 2.2"
-            stroke="currentColor"
-            strokeWidth={1.4}
-            fill="none"
-            strokeLinecap="round"
-          />
-          <circle cx={11} cy={12.6} r={1.1} fill="currentColor" />
-          <rect x={10.3} y={9} width={1.4} height={2.4} rx={0.7} fill="currentColor" />
-        </g>
-      )}
-      {type === 'overflow' && (
-        <g>
-          {/* Lid propped open with bags beside. */}
-          <path
-            d="M 6 7.5 l 8.6 -3.4"
-            stroke="currentColor"
-            strokeWidth={1.6}
-            strokeLinecap="round"
-          />
-          <circle cx={19} cy={15} r={2.2} fill="currentColor" opacity={0.85} />
-          <circle cx={18} cy={18.4} r={1.7} fill="currentColor" opacity={0.85} />
-        </g>
-      )}
-      {type === 'damaged' && (
-        <path
-          d="M 9 7.5 l 1.6 3.2 l -2.4 1.8 l 2.2 3"
-          stroke="currentColor"
-          strokeWidth={1.5}
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )}
-      {type === 'missed' && (
-        <g stroke="currentColor" strokeWidth={1.3} fill="none" strokeLinecap="round">
-          <circle cx={17} cy={5.4} r={3.4} fill="var(--color-background-body)" />
-          <path d="M 17 3.6 v 1.9 l 1.4 0.9" />
-        </g>
-      )}
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+      <CartGlyph kind={kind} />
     </svg>
   );
 }
 
-/** The band's exception diamond (drawn at tick scale). */
-function ExceptionDiamond({selected}: {selected: boolean}) {
+// ============= MAP =============
+
+const TREES: Point[] = [
+  [446, 366], [470, 380], [452, 398], [478, 420], [448, 440], [512, 362], [548, 372], [556, 400], [540, 436], [512, 444], [494, 398],
+];
+
+function Ground() {
   return (
-    <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden focusable="false">
-      <rect
-        x={3.2}
-        y={3.2}
-        width={7.6}
-        height={7.6}
-        rx={1.4}
-        transform="rotate(45 7 7)"
-        fill={EXC}
-        stroke={selected ? 'var(--color-text-primary)' : 'transparent'}
-        strokeWidth={1.4}
+    <g>
+      {/* Streets run past the drawing so the map fills any pane. */}
+      <path
+        d={AVENUES.map(x => `M${x} -600V1400`).join('') + STREETS.map(y => `M-900 ${y}H1900`).join('')}
+        stroke="var(--wr-street)"
+        strokeWidth="22"
       />
+      {BLOCK_Y.map((rowEdges, r) =>
+        BLOCK_X.map((colEdges, c) => {
+          const name = LANDMARKS[`${r}-${c}`];
+          const width = colEdges[1] - colEdges[0];
+          const isPark = r === 2 && c === 2;
+          return (
+            <g key={`${r}-${c}`}>
+              <rect
+                x={colEdges[0]}
+                y={rowEdges[0]}
+                width={width}
+                height={120}
+                rx="8"
+                fill={isPark ? 'var(--wr-park)' : 'var(--wr-block)'}
+              />
+              {name == null && (
+                <rect x={colEdges[0] - 6} y={ALLEYS[r] - 7} width={width + 12} height="14" fill="var(--wr-alley)" />
+              )}
+            </g>
+          );
+        }),
+      )}
+      {TREES.map(tree => (
+        <circle key={tree.join()} cx={tree[0]} cy={tree[1]} r="9" fill="var(--wr-tree)" />
+      ))}
+      {/* School and depot footprints. */}
+      <g fill="var(--wr-todo)">
+        <path d="M838 58h60v28h40v42h-40v16h-60Z" />
+        <path d="M58 668h74v26H58ZM58 706h74v26H58Z" />
+      </g>
+      {AVENUES.map((x, i) =>
+        AVENUE_NAMES[i] === '' ? null : (
+          <text key={x} transform={`translate(${x + 5} 64) rotate(-90)`} textAnchor="middle" {...stylex.props(s.mapText)}>
+            {AVENUE_NAMES[i]}
+          </text>
+        ),
+      )}
+      {STREETS.map((y, i) =>
+        STREET_NAMES[i] === '' ? null : (
+          <text key={y} x="694" y={y + 5} textAnchor="middle" {...stylex.props(s.mapText)}>
+            {STREET_NAMES[i]}
+          </text>
+        ),
+      )}
+      <text x="499" y="410" textAnchor="middle" {...stylex.props(s.mapText)}>Ashby Park</text>
+      <text x="889" y="118" textAnchor="middle" {...stylex.props(s.mapText)}>School</text>
+      <text x="115" y="756" textAnchor="middle" {...stylex.props(s.mapText)}>Depot</text>
+    </g>
+  );
+}
+
+function RouteMap({outcomes, openId, preview, isPhone, onOpen}: {
+  outcomes: Record<string, Outcome>;
+  openId: string | null;
+  preview: Detour | null;
+  isPhone: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const troubled = new Map(PROBLEMS.flatMap(problem => problem.houses.map((id): [string, Problem] => [id, problem])));
+  const sent = Object.values(outcomes).flatMap(outcome => (outcome.kind === 'truck' ? [outcome.detour] : []));
+  const lines = preview == null ? sent : [...sent, preview];
+  const scale = isPhone ? 1.9 : 1;
+  const openFirst = [...PROBLEMS].sort((a, b) => Number(a.id === openId) - Number(b.id === openId));
+
+  const fillOf = (house: House): string => {
+    const problem = troubled.get(house.id);
+    if (problem == null) return house.isServed ? 'var(--wr-done)' : 'var(--wr-todo)';
+    const outcome = outcomes[problem.id];
+    if (outcome == null) return 'var(--wr-bad)';
+    return outcome.kind === 'truck' ? 'var(--wr-detour)' : 'var(--wr-later)';
+  };
+
+  return (
+    <div {...stylex.props(s.map)}>
+      <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} role="group" aria-label="Neighborhood route map" {...stylex.props(s.svg)}>
+        <Ground />
+        {TRUCKS.map(truck => {
+          const {done, here, ahead} = splitPath(truck.path, truck.driven);
+          return (
+            <g key={truck.id}>
+              <path d={toPath([here, ...ahead])} {...stylex.props(s.routeAhead)} />
+              <path d={toPath(done)} {...stylex.props(s.routeDone)} />
+            </g>
+          );
+        })}
+        {HOUSES.map(house => (
+          <rect
+            key={house.id}
+            x={house.x}
+            y={house.y}
+            width={house.w}
+            height={house.h}
+            rx="2"
+            fill={fillOf(house)}
+            {...stylex.props(s.house)}
+          />
+        ))}
+        {lines.map(line => (
+          <g key={`${line.truckId}-${line.path[line.path.length - 1].join()}`}>
+            <path d={toPath(line.path)} {...stylex.props(s.detourCase)} />
+            <path d={toPath(line.path)} {...stylex.props(s.detour)} />
+          </g>
+        ))}
+        {TRUCKS.map(truck => {
+          const {here} = splitPath(truck.path, truck.driven);
+          return (
+            <g key={truck.id} transform={`translate(${here[0]} ${here[1]}) scale(${isPhone ? 1.6 : 1})`}>
+              <title>{`Truck ${truck.id}, ${truck.driver}`}</title>
+              <rect x="-27" y="-13" width="54" height="26" rx="8" fill="var(--wr-ink)" stroke="var(--wr-street)" strokeWidth="2.5" />
+              <path
+                d="M-20 -5h10V5h-10ZM-9 -2h3.6L-3 1.4V5H-9Z"
+                fill="var(--wr-on-ink)"
+              />
+              <text x="12" y="4.8" textAnchor="middle" {...stylex.props(s.truckText)}>{truck.id}</text>
+            </g>
+          );
+        })}
+        {openFirst.map(problem => {
+          if (outcomes[problem.id] != null) return null;
+          const isOpen = problem.id === openId;
+          return (
+            <g
+              key={problem.id}
+              role="button"
+              tabIndex={0}
+              aria-label={`${problem.title}, ${problem.place}`}
+              aria-pressed={isOpen}
+              transform={`translate(${problem.at[0]} ${problem.at[1]}) scale(${scale})`}
+              onClick={() => onOpen(problem.id)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onOpen(problem.id);
+                }
+              }}
+              {...stylex.props(s.pin)}>
+              <rect x="-22" y="-22" width="44" height="44" rx="14" {...stylex.props(s.pinRing)} />
+              <rect
+                x="-17"
+                y="-17"
+                width="34"
+                height="34"
+                rx="11"
+                fill={isOpen ? 'var(--wr-bad)' : 'var(--color-background-popover)'}
+                stroke={isOpen ? 'var(--color-background-popover)' : 'var(--wr-bad)'}
+                strokeWidth={isOpen ? 3 : 2}
+              />
+              <g transform="translate(-12 -12)" color={isOpen ? 'var(--wr-on-bad)' : 'var(--wr-bad)'}>
+                <CartGlyph kind={problem.kind} />
+              </g>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+// ============= TRUCKS =============
+
+const LANE_END = 1020;
+const laneAt = (minutes: number) => ((Math.min(LANE_END, minutes) - NOW) / (LANE_END - NOW)) * 100;
+
+function TruckStrip({finishOf, preview}: {finishOf: (id: number) => number; preview: Detour | null}) {
+  return (
+    <section aria-label="Trucks" {...stylex.props(s.trucks)}>
+      {TRUCKS.map(truck => {
+        const finish = finishOf(truck.id);
+        const extra = preview?.truckId === truck.id ? preview.minutes : 0;
+        const isLate = finish + extra > CUTOFF;
+        return (
+          <div key={truck.id} {...stylex.props(s.truck)}>
+            <div {...stylex.props(s.truckTop)}>
+              Truck {truck.id}
+              <span {...stylex.props(s.num, isLate && s.bad)}>{clock(finish + extra)}</span>
+            </div>
+            <div aria-hidden="true" {...stylex.props(s.lane)}>
+              <span style={{width: `${laneAt(finish)}%`}} {...stylex.props(s.laneFill)} />
+              {extra > 0 && (
+                <span
+                  style={{left: `${laneAt(finish)}%`, width: `${laneAt(finish + extra) - laneAt(finish)}%`}}
+                  {...stylex.props(s.laneExtra, isLate && s.laneExtraLate)}
+                />
+              )}
+              <span style={{left: `${laneAt(CUTOFF)}%`}} {...stylex.props(s.laneCutoff)} />
+            </div>
+            <p {...stylex.props(s.note, s.laneKey, isLate && s.bad)}>
+              {isLate ? `${finish + extra - CUTOFF} min past 4:30` : truck.isFull ? 'Full, then depot' : truck.driver}
+              {!isLate && (
+                <span style={{left: `${laneAt(CUTOFF)}%`}} {...stylex.props(s.laneCutoffText)}>
+                  {clock(CUTOFF)}
+                </span>
+              )}
+            </p>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+// ============= PAGE =============
+
+function BrandMark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--wr-brand)" />
+      <g fill="none" stroke="var(--wr-on-brand)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M8 11h12l-1.2 10.5H9.2ZM6.5 11h15M11.5 10.5V8h5v2.5" />
+        <path d="M11.6 16.2l1.9 1.9 3.2-3.6" />
+      </g>
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+export default function WasteRouteExceptionBoard() {
+  const isStacked = useMediaQuery('(max-width: 1099px)');
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  const [openId, setOpenId] = useState<string | null>('alley');
+  const [pickedTruck, setPickedTruck] = useState<number | null>(null);
+  const [tab, setTab] = useState('open');
 
-export default function WasteRouteExceptionBoardTemplate() {
-  // THE single state owner: the ordered resolution log. Tick states, truck
-  // pace, day aggregates, the card grid, the notice queue, and the rail all
-  // re-derive from it every render.
-  const [resolutions, setResolutions] = useState<Resolution[]>([]);
-  const [selectedExcId, setSelectedExcId] = useState('E-01');
-  const [proofByExc, setProofByExc] = useState<Record<string, ProofKind>>({});
-  const [announcement, setAnnouncement] = useState('');
+  const openProblems = PROBLEMS.filter(problem => outcomes[problem.id] == null);
+  const sorted = PROBLEMS.filter(problem => outcomes[problem.id] != null);
+  const current = openId == null || outcomes[openId] != null ? undefined : PROBLEM.get(openId);
 
-  const derived = useMemo(
-    () => TRUCKS.map(truck => deriveTruck(truck, resolutions)),
-    [resolutions],
+  const finishOf = (id: number): number =>
+    Object.values(outcomes).reduce(
+      (total, outcome) =>
+        outcome.kind === 'truck' && outcome.detour.truckId === id ? total + outcome.detour.minutes : total,
+      FINISH.get(id) ?? NOW,
+    );
+
+  const detours = useMemo(
+    () => (current == null ? [] : TRUCKS.map(truck => detourOf(truck, current))),
+    [current],
   );
-  const derivedByTruck = new Map(derived.map(entry => [entry.truck.id, entry]));
+  const able = detours
+    .filter(detour => TRUCK.get(detour.truckId)?.isFull !== true)
+    .sort((a, b) => a.minutes - b.minutes);
+  const fits = able.filter(detour => finishOf(detour.truckId) + detour.minutes <= CUTOFF);
+  const chosen = able.find(detour => detour.truckId === pickedTruck) ?? fits[0] ?? able[0] ?? null;
 
-  // ---- day aggregates (cross-check: 336/474 = 71% · 7 open · 2 notices ·
-  // 4 on pace + 1 complete + 1 past cutoff at first render) ----
-  const totalStops = derived.reduce((sum, entry) => sum + entry.truck.stops, 0);
-  const totalAddressed = derived.reduce((sum, entry) => sum + entry.addressed, 0);
-  const addressedPct = Math.round((totalAddressed / totalStops) * 100);
-  const openExceptions = EXCEPTIONS.filter(
-    exc => !resolutions.some(res => res.excId === exc.id),
-  ).sort((a, b) => a.reportedMin - b.reportedMin);
-  const onPaceCount = derived.filter(entry => entry.pace === 'onpace').length;
-  const completeCount = derived.filter(entry => entry.pace === 'complete').length;
-  const pastCutoffCount = derived.filter(entry => entry.pace === 'pastcutoff').length;
+  const homes = HOUSES.length;
+  // A truck that is on its way back has not collected anything yet.
+  const skipped = PROBLEMS.reduce((total, problem) => total + problem.houses.length, 0);
+  const done = HOUSES.filter(house => house.isServed).length - skipped;
 
-  const noticeQueue = [
-    ...SEED_NOTICES.map(notice => ({...notice, fresh: false})),
-    ...resolutions
-      .filter(res => res.action === 'notice')
-      .map(res => {
-        const exc = EXCEPTION_BY_ID.get(res.excId);
-        return {
-          id: `N-${res.excId}`,
-          address: exc?.address ?? '—',
-          template: exc != null ? TYPE_META[exc.type].noticeTemplate : '—',
-          filed: `${fmtClock(res.stamp)} · ${exc?.truckId ?? '—'}`,
-          fresh: true,
-        };
-      }),
-  ];
-
-  const selectedExc = EXCEPTION_BY_ID.get(selectedExcId);
-  const selectedResolution = resolutions.find(res => res.excId === selectedExcId);
-  const selectedTruck =
-    selectedExc != null ? derivedByTruck.get(selectedExc.truckId) : undefined;
-  const currentProof: ProofKind | undefined =
-    selectedExc != null
-      ? proofByExc[selectedExc.id] ?? (selectedExc.photos > 0 ? 'photo' : undefined)
-      : undefined;
-
-  const selectException = (excId: string) => {
-    setSelectedExcId(excId);
-    const exc = EXCEPTION_BY_ID.get(excId);
-    if (exc != null) {
-      setAnnouncement(
-        `Selected ${excId} — ${TYPE_META[exc.type].label} at ${exc.address}, ${exc.truckId} stop ${exc.stop}.`,
-      );
-    }
+  const openProblem = (id: string) => {
+    setOpenId(id === openId ? null : id);
+    setPickedTruck(null);
+    setTab('open');
+  };
+  const settle = (problem: Problem, outcome: Outcome) => {
+    setOutcomes(list => ({...list, [problem.id]: outcome}));
+    const next = openProblems.find(item => item !== problem);
+    setOpenId(next?.id ?? null);
+    setPickedTruck(null);
+  };
+  const undo = (id: string) => {
+    setOutcomes(list => Object.fromEntries(Object.entries(list).filter(entry => entry[0] !== id)));
+    setOpenId(id);
+    setPickedTruck(null);
+    setTab('open');
   };
 
-  const resolve = (action: 'return' | 'notice') => {
-    if (selectedExc == null || selectedResolution != null || currentProof == null) {
-      return;
-    }
-    const exc = selectedExc;
-    const proof = currentProof;
-    const truckBefore = derivedByTruck.get(exc.truckId);
-    setResolutions(prev => [
-      ...prev,
-      {
-        excId: exc.id,
-        action,
-        proof,
-        stamp: NOW_MIN + RESOLUTION_CADENCE_MIN * (prev.length + 1),
-      },
-    ]);
-    // Advance the selection to the next open exception so triage flows.
-    const nextOpen = openExceptions.find(entry => entry.id !== exc.id);
-    if (nextOpen != null) {
-      setSelectedExcId(nextOpen.id);
-    }
-    if (truckBefore != null) {
-      const newAddressed = truckBefore.addressed + 1;
-      const newPct = Math.round((newAddressed / truckBefore.truck.stops) * 100);
-      if (action === 'return') {
-        const newFinish = truckBefore.finishMin + RETURN_PENALTY_MIN;
-        setAnnouncement(
-          `${exc.id} resolved — returned and served with ${PROOF_LABELS[proof].toLowerCase()}. ${exc.truckId} is now ${newPct}% addressed, projected finish ${fmtClock(newFinish)}${
-            newFinish > CUTOFF_MIN ? ' — past the 16:30 cutoff' : ''
-          }.`,
-        );
-      } else {
-        setAnnouncement(
-          `${exc.id} resolved — notice queued (${TYPE_META[exc.type].noticeTemplate}). ${exc.truckId} is now ${newPct}% addressed.`,
-        );
-      }
-    }
-  };
+  const choices = (problem: Problem) => (
+    <div {...stylex.props(s.open)}>
+      <p {...stylex.props(s.prose)}>{problem.note}</p>
+      <div role="radiogroup" aria-label="Truck to send" {...stylex.props(s.choices)}>
+        {detours.map(detour => {
+          const truck = TRUCK.get(detour.truckId);
+          const isFull = truck?.isFull === true;
+          const finish = finishOf(detour.truckId) + detour.minutes;
+          const isOn = chosen === detour;
+          const isLate = finish > CUTOFF;
+          return (
+            <button
+              key={detour.truckId}
+              type="button"
+              role="radio"
+              aria-checked={isOn}
+              disabled={isFull}
+              onClick={() => setPickedTruck(detour.truckId)}
+              {...stylex.props(s.choice, isOn && s.choiceOn, isFull && s.choiceOff)}>
+              <span {...stylex.props(s.radio, isOn && s.radioOn, isFull && s.radioOff)} />
+              <span style={{fontWeight: 600}}>Truck {detour.truckId}</span>
+              <span {...stylex.props(s.note, s.num)}>{isFull ? 'Full' : `${detour.minutes} min more`}</span>
+              {!isFull && (
+                <span {...stylex.props(s.num, isLate && s.bad)}>
+                  {isLate ? `${finish - CUTOFF} min late` : `Done ${clock(finish)}`}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {chosen != null && (
+        <Button
+          variant="primary"
+          size="lg"
+          width="100%"
+          label={`Send truck ${chosen.truckId} back`}
+          onClick={() => settle(problem, {kind: 'truck', detour: chosen})}
+        />
+      )}
+      <div {...stylex.props(s.actions)}>
+        <Button
+          variant="secondary"
+          label="Pick up tomorrow"
+          xstyle={s.grow}
+          onClick={() => settle(problem, {kind: 'tomorrow'})}
+        />
+        {problem.notice != null && (
+          <Button
+            variant="secondary"
+            label="Leave a notice"
+            tooltip={`It says ${problem.notice}`}
+            xstyle={s.grow}
+            onClick={() => settle(problem, {kind: 'notice'})}
+          />
+        )}
+      </div>
+    </div>
+  );
 
-  const undoLast = () => {
-    const last = resolutions[resolutions.length - 1];
-    if (last == null) {
-      return;
-    }
-    setResolutions(prev => prev.slice(0, -1));
-    setSelectedExcId(last.excId);
-    setAnnouncement(`Resolution of ${last.excId} undone — exception reopened.`);
-  };
+  const panel = (
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideTop)}>
+        <h2 aria-live="polite" {...stylex.props(s.verdict)}>
+          {openProblems.length === 0
+            ? 'Everything is sorted'
+            : `${openProblems.length} ${openProblems.length === 1 ? 'problem' : 'problems'} to sort`}
+        </h2>
+        <SegmentedControl label="Which problems" size="sm" layout="fill" value={tab} onChange={setTab}>
+          <SegmentedControlItem value="open" label={`To sort ${openProblems.length}`} />
+          <SegmentedControlItem value="sorted" label={`Sorted ${sorted.length}`} />
+        </SegmentedControl>
+      </div>
+      <div {...stylex.props(s.list)}>
+        {tab === 'open' &&
+          openProblems.map(problem => {
+            const isOpen = problem === current;
+            return (
+              <div key={problem.id} {...stylex.props(s.item, isOpen && s.itemOn)}>
+                <button type="button" aria-expanded={isOpen} onClick={() => openProblem(problem.id)} {...stylex.props(s.row)}>
+                  <span {...stylex.props(s.tile, isOpen && s.tileOn)}>
+                    <Glyph kind={problem.kind} />
+                  </span>
+                  <span>
+                    <span {...stylex.props(s.rowTitle)}>{problem.title}</span>
+                    <span {...stylex.props(s.rowMeta)}>
+                      {problem.place}, {problem.time}
+                    </span>
+                  </span>
+                  <span {...stylex.props(s.note, s.num)}>
+                    {problem.houses.length > 1 ? `${problem.houses.length} homes` : '1 home'}
+                  </span>
+                </button>
+                {isOpen && choices(problem)}
+              </div>
+            );
+          })}
+        {tab === 'sorted' &&
+          sorted.map(problem => (
+            <div key={problem.id} {...stylex.props(s.item)}>
+              <div {...stylex.props(s.row, s.rowPlain)}>
+                <span {...stylex.props(s.tile, s.tileDone)}>
+                  <Glyph kind={problem.kind} />
+                </span>
+                <span>
+                  <span {...stylex.props(s.rowTitle)}>{problem.title}</span>
+                  <span {...stylex.props(s.rowMeta)}>{outcomeText(outcomes[problem.id])}</span>
+                </span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={`Undo ${problem.title}`}
+                  onClick={() => undo(problem.id)}>
+                  Undo
+                </Button>
+              </div>
+            </div>
+          ))}
+        {(tab === 'open' ? openProblems : sorted).length === 0 && (
+          <div style={{padding: '48px 24px'}}>
+            <EmptyState
+              isCompact
+              title={tab === 'open' ? 'No problems left' : 'Nothing sorted yet'}
+              description={
+                tab === 'open'
+                  ? 'Every skipped home has a plan.'
+                  : 'Problems you sort move here, where you can undo them.'
+              }
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const main = (
+    <>
+      <RouteMap
+        outcomes={outcomes}
+        openId={current?.id ?? null}
+        preview={current == null ? null : chosen}
+        isPhone={isPhone}
+        onOpen={openProblem}
+      />
+      <TruckStrip finishOf={finishOf} preview={current == null ? null : chosen} />
+    </>
+  );
 
   return (
-    <div className={SCOPE}>
-      <style>{TEMPLATE_CSS}</style>
-      <div className="hc-vh" aria-live="polite">
-        {announcement}
-      </div>
+    <div style={PALETTE} {...stylex.props(s.page)}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <span className="hc-brandmark">
-                <HaulcheckMark />
-              </span>
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Heading level={1}>Haulcheck · Route Exception Board</Heading>
-                  <Text type="supporting" size="sm" color="secondary">
-                    {DAY.district} · {DAY.date} · {DAY.depot}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <div className="hc-chiprow">
-                <span className="hc-chip" data-tone="brand">
-                  <Icon icon={TimerIcon} size="xsm" color="inherit" />
-                  Board clock {fmtClock(NOW_MIN)}
-                </span>
-                <span className="hc-chip" data-tone="brand">
-                  {totalAddressed}/{totalStops} addressed · {addressedPct}%
-                </span>
-                <span
-                  className="hc-chip"
-                  data-tone={openExceptions.length > 0 ? 'exc' : 'ok'}>
-                  <Icon
-                    icon={openExceptions.length > 0 ? TriangleAlertIcon : CheckCircle2Icon}
-                    size="xsm"
-                    color="inherit"
-                  />
-                  {openExceptions.length > 0
-                    ? `${openExceptions.length} open exception${openExceptions.length === 1 ? '' : 's'}`
-                    : 'Exceptions clear'}
-                </span>
-                <span className="hc-chip" data-tone="notice">
-                  <Icon icon={MailIcon} size="xsm" color="inherit" />
-                  {noticeQueue.length} notices queued
-                </span>
-                <span className="hc-chip" data-tone={pastCutoffCount > 0 ? 'exc' : 'ok'}>
-                  <Icon icon={FlagIcon} size="xsm" color="inherit" />
-                  {onPaceCount} on pace · {completeCount} complete · {pastCutoffCount} past
-                  cutoff
-                </span>
+            <div {...stylex.props(s.header)}>
+              <BrandMark />
+              <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                {isPhone ? 'Thursday' : 'Thursday collection'}
+              </Heading>
+              <span {...stylex.props(s.spring)} />
+              <div aria-hidden="true" {...stylex.props(s.progress)}>
+                <div style={{width: `${(done / homes) * 100}%`}} {...stylex.props(s.progressFill)} />
               </div>
-            </HStack>
+              <span {...stylex.props(s.note, s.num)}>
+                <span {...stylex.props(s.strong)}>{done}</span> of {homes} homes, 1:05 PM
+              </span>
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0} role="main" label="Route exception board">
-            <div className="hc-frame">
-              {/* -------- work column: strips + exception cards -------- */}
-              <div className="hc-work">
-                <div className="hc-sectionhead">
-                  Route strips · stop ticks · cutoff {fmtClock(CUTOFF_MIN)}
-                </div>
-                {derived.map(entry => {
-                  const pace = PACE_META[entry.pace];
-                  return (
-                    <div className="hc-strip" key={entry.truck.id}>
-                      <div className="hc-truckcell">
-                        <span className="hc-truckline">
-                          <span className="hc-truckid">{entry.truck.id}</span>
-                          <span className="hc-truckroute">
-                            {entry.truck.route} · {entry.truck.area}
-                          </span>
-                        </span>
-                        <span className="hc-truckarea">{entry.truck.driver}</span>
-                        <span
-                          className="hc-pacechip"
-                          style={{color: pace.color, background: pace.tint}}>
-                          {pace.label}
-                          {entry.pace !== 'complete' && ` · ${fmtClock(entry.finishMin)}`}
-                        </span>
-                      </div>
-                      <div
-                        className="hc-band"
-                        role="group"
-                        aria-label={`${entry.truck.id} stop ticks: ${entry.served} served, ${entry.noticed} noticed, ${entry.openExceptions.length} open exceptions, ${
-                          entry.truck.stops - entry.addressed - entry.openExceptions.length
-                        } pending of ${entry.truck.stops}`}>
-                        {entry.stopStates.map((state, index) => {
-                          const stopNo = index + 1;
-                          if (state === 'exception') {
-                            const exc = entry.openExceptions.find(
-                              candidate => candidate.stop === stopNo,
-                            );
-                            if (exc != null) {
-                              return (
-                                <button
-                                  key={stopNo}
-                                  type="button"
-                                  className="hc-tickbtn"
-                                  aria-pressed={exc.id === selectedExcId}
-                                  aria-label={`${exc.id} — ${TYPE_META[exc.type].label} at stop ${stopNo}, ${exc.address}`}
-                                  onClick={() => selectException(exc.id)}>
-                                  <ExceptionDiamond selected={exc.id === selectedExcId} />
-                                </button>
-                              );
-                            }
-                          }
-                          return (
-                            <span
-                              key={stopNo}
-                              className="hc-tick"
-                              data-state={state}
-                              aria-hidden
-                            />
-                          );
-                        })}
-                      </div>
-                      <div className="hc-statcell">
-                        <span className="hc-statpct">{entry.addressedPct}%</span>
-                        <span className="hc-statsub">
-                          {entry.served}/{entry.truck.stops} served
-                        </span>
-                        <span className="hc-statsub">
-                          {entry.pace === 'complete'
-                            ? `done ${fmtClock(entry.finishMin)}`
-                            : `finish ${fmtClock(entry.finishMin)}`}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-                <div className="hc-sectionhead">
-                  Open exceptions · oldest first · {openExceptions.length}
-                </div>
-                {openExceptions.length === 0 ? (
-                  <div className="hc-emptycards">
-                    All exceptions resolved — {noticeQueue.length} notices queued for the
-                    Friday mail run. Undo from the resolution log to reopen one.
-                  </div>
-                ) : (
-                  <div className="hc-cardgrid">
-                    {openExceptions.map(exc => (
-                      <button
-                        key={exc.id}
-                        type="button"
-                        className="hc-card"
-                        aria-pressed={exc.id === selectedExcId}
-                        onClick={() => selectException(exc.id)}>
-                        <span className="hc-cardtop">
-                          <span style={{color: EXC, display: 'inline-flex'}}>
-                            <ExceptionGlyph type={exc.type} />
-                          </span>
-                          <span className="hc-cardtype">{TYPE_META[exc.type].label}</span>
-                          <span className="hc-cardstop">
-                            {exc.truckId} · stop {exc.stop}
-                          </span>
-                        </span>
-                        <span className="hc-cardaddress">{exc.address}</span>
-                        <span className="hc-cardmeta">
-                          <span>{exc.id}</span>
-                          <span>reported {fmtClock(exc.reportedMin)}</span>
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 3,
-                            }}>
-                            <Icon icon={CameraIcon} size="xsm" color="inherit" />
-                            {exc.photos}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {/* -------- resolution rail (400px) -------- */}
-              <div className="hc-rail" role="complementary" aria-label="Exception resolution">
-                {selectedExc != null ? (
-                  <div className="hc-railsection">
-                    <span className="hc-overline">
-                      {selectedExc.id} · {selectedExc.truckId}{' '}
-                      {TRUCK_BY_ID.get(selectedExc.truckId)?.route} · stop {selectedExc.stop}{' '}
-                      of {TRUCK_BY_ID.get(selectedExc.truckId)?.stops}
-                    </span>
-                    <h2 className="hc-railtitle">
-                      {TYPE_META[selectedExc.type].label} — {selectedExc.address}
-                    </h2>
-                    <div className="hc-narrative">{selectedExc.narrative}</div>
-                    <div className="hc-chiprow">
-                      <span className="hc-chip">
-                        reported {fmtClock(selectedExc.reportedMin)}
-                      </span>
-                      <span className="hc-chip">
-                        <Icon icon={CameraIcon} size="xsm" color="inherit" />
-                        {selectedExc.photos} photo{selectedExc.photos === 1 ? '' : 's'} on
-                        file
-                      </span>
-                      {selectedTruck != null && (
-                        <span
-                          className="hc-chip"
-                          data-tone={selectedTruck.pace === 'pastcutoff' ? 'exc' : 'brand'}>
-                          {selectedExc.truckId} finish {fmtClock(selectedTruck.finishMin)}
-                        </span>
-                      )}
-                    </div>
-                    {selectedResolution != null ? (
-                      <div className="hc-narrative">
-                        Resolved at {fmtClock(selectedResolution.stamp)} —{' '}
-                        {selectedResolution.action === 'return'
-                          ? 'returned & served'
-                          : 'notice queued'}{' '}
-                        with {PROOF_LABELS[selectedResolution.proof].toLowerCase()}. Undo
-                        from the resolution log to reopen.
-                      </div>
-                    ) : (
-                      <>
-                        <span className="hc-overline">Proof — required to resolve</span>
-                        {(
-                          [
-                            ['photo', CameraIcon, selectedExc.photos === 0, selectedExc.photos > 0 ? `${selectedExc.photos} on file` : 'none on file'],
-                            ['supervisor', ShieldCheckIcon, false, 'radio S. Ferro'],
-                            ['resident-call', PhoneIcon, false, '311 call log'],
-                          ] as Array<[ProofKind, typeof CameraIcon, boolean, string]>
-                        ).map(([kind, ProofIcon, disabled, meta]) => (
-                          <label
-                            key={kind}
-                            className="hc-proof"
-                            data-checked={currentProof === kind}
-                            data-disabled={disabled}>
-                            <input
-                              type="radio"
-                              name={`hc-proof-${selectedExc.id}`}
-                              checked={currentProof === kind}
-                              disabled={disabled}
-                              onChange={() =>
-                                setProofByExc(prev => ({...prev, [selectedExc.id]: kind}))
-                              }
-                            />
-                            <Icon icon={ProofIcon} size="sm" color="secondary" />
-                            {PROOF_LABELS[kind]}
-                            <span className="hc-proofmeta">{meta}</span>
-                          </label>
-                        ))}
-                        <div className="hc-actions">
-                          <Button
-                            label={`Return & serve · +${RETURN_PENALTY_MIN} min`}
-                            icon={<Icon icon={RotateCcwIcon} size="sm" />}
-                            isDisabled={currentProof == null}
-                            onClick={() => resolve('return')}
-                          />
-                          <Button
-                            label={`Leave notice · ${TYPE_META[selectedExc.type].noticeTemplate.split(' — ')[1] ?? 'card'}`}
-                            variant="secondary"
-                            icon={<Icon icon={MailIcon} size="sm" />}
-                            isDisabled={currentProof == null}
-                            onClick={() => resolve('notice')}
-                          />
-                        </div>
-                        {currentProof == null && (
-                          <Text type="supporting" size="sm" color="secondary">
-                            Select a proof source to enable resolution — no photo is on
-                            file for this exception.
-                          </Text>
-                        )}
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <div className="hc-railsection">
-                    <h2 className="hc-railtitle">No exception selected</h2>
-                    <Text type="supporting" size="sm" color="secondary">
-                      Pick a diamond on a route strip or an exception card to triage it.
-                    </Text>
-                  </div>
-                )}
-                <div className="hc-railsection">
-                  <span className="hc-overline">
-                    Resident notice queue · mails Fri Jul 10
-                  </span>
-                  {noticeQueue.map(notice => (
-                    <div className="hc-listrow" key={notice.id} data-fresh={notice.fresh}>
-                      <Icon icon={MailIcon} size="sm" color="secondary" />
-                      <div className="hc-listbody">
-                        <div className="hc-listprimary">{notice.template}</div>
-                        <div className="hc-listmeta">{notice.address}</div>
-                      </div>
-                      <span className="hc-listtrail">{notice.filed}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="hc-railsection">
-                  <span className="hc-overline">Resolution log · this session</span>
-                  {resolutions.length === 0 ? (
-                    <Text type="supporting" size="sm" color="secondary">
-                      Nothing resolved yet. Resolutions stamp {fmtClock(NOW_MIN)} + 4 min
-                      each and land here with their proof source.
-                    </Text>
-                  ) : (
-                    <>
-                      {resolutions.map(res => {
-                        const exc = EXCEPTION_BY_ID.get(res.excId);
-                        return (
-                          <div className="hc-listrow" key={res.excId}>
-                            <Icon icon={ClipboardCheckIcon} size="sm" color="secondary" />
-                            <div className="hc-listbody">
-                              <div className="hc-listprimary">
-                                {res.excId} ·{' '}
-                                {res.action === 'return'
-                                  ? 'Returned & served'
-                                  : 'Notice queued'}
-                              </div>
-                              <div className="hc-listmeta">
-                                {exc?.address} · proof: {PROOF_LABELS[res.proof]}
-                              </div>
-                            </div>
-                            <span className="hc-listtrail">{fmtClock(res.stamp)}</span>
-                          </div>
-                        );
-                      })}
-                      <div className="hc-actions">
-                        <Button
-                          label="Undo last resolution"
-                          variant="ghost"
-                          icon={<Icon icon={UndoIcon} size="sm" />}
-                          onClick={undoLast}
-                        />
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
+          <LayoutContent padding={0} isScrollable={isStacked}>
+            <div {...stylex.props(s.main)}>
+              {main}
+              {isStacked && panel}
             </div>
           </LayoutContent>
+        }
+        end={
+          isStacked ? undefined : (
+            <LayoutPanel width={408} padding={0} hasDivider isScrollable={false} label="Problems">
+              {panel}
+            </LayoutPanel>
+          )
         }
       />
     </div>

@@ -3,1497 +3,1221 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Fieldbeam dispatch board for
- *   sector NE-4 of the Harborline metro grid, frozen at board time 13:05.
- *   Three techs (FB-07 Priya Raman, FB-03 Marcus Bell, FB-11 Elena Sosa),
- *   8 open jobs (7 assigned + 1 incoming), 3 + 2 + 2 = 7 jobs closed today.
- *   ETAs are DERIVED in code, never stored: travel = manhattan grid
- *   distance × 2 min/unit, +14 min flat depot pickup when the required
- *   part is not on the assigned tech's van; each route visits its stops in
- *   SLA-due order. Hand-checked default chains:
- *   - Elena from (8,11): J-1842 at (9,9) d=3 → arrive 13:05+6 = 13:11
- *     (due 13:45, +34 OK), depart 13:56; J-1845 at (4,12) d=8 → arrive
- *     14:12 (due 14:30, +18 TIGHT), depart 14:42; J-1849 at (13,12) d=9 →
- *     18 min + 14 depot (CT-40 not on her van) → arrive 15:14 (due 15:00,
- *     −14 MISS) — the board's one projected breach.
- *   - Priya from (3,3): J-1841 d=3 → arrive 13:11 (due 13:50, +39 OK),
- *     depart 13:46; J-1846 d=5 → arrive 13:56 (due 15:30, +94 OK).
- *   - Marcus from (14,4): J-1843 d=4 → arrive 13:13 (due 13:40, +27 OK),
- *     depart 13:38; J-1847 d=5 → arrive 13:48 (due 16:00, +132 OK).
- *   - Reroute J-1849 → Marcus (electrical-certified, CT-40 on van): it
- *     slots between his stops by due order; from (16,6) at 13:38, d=9 →
- *     arrive 13:56 (due 15:00, +64 OK), depart 14:31; J-1847 refigures to
- *     d=8 → arrive 14:47 (due 16:00, +73 OK). Board risk 1 MISS → 0.
- *   Risk bands: slack < 0 MISS · 0–19 TIGHT · ≥ 20 OK. No Date.now(), no
- *   Math.random(), no timers, no network tiles — the map is schematic SVG.
- * @output Fieldbeam — Field Service Dispatch Radar: a dispatcher console
- *   pairing a schematic territory map (street grid, Halloran Park, the
- *   Quayle Canal band, parts depot, tech diamonds, job pins risk-ringed,
- *   per-tech route polylines that dogleg through the depot when a part
- *   pickup is required) with a 400px dispatch column: SLA posture strip,
- *   an incoming-jobs lane, and three tech route lanes (56px stop rows:
- *   sequence dot, site, derived ETA, SLA slack chip, parts chip).
- *   Signature move: selecting a job opens a reroute row listing the other
- *   techs — rerouting re-sorts both routes by due time, redraws both
- *   polylines (Elena's depot dogleg disappears, Marcus's route grows a
- *   leg), and re-derives every downstream ETA, slack chip, parts chip,
- *   and the board's MISS/TIGHT counters; a skill-mismatched target
- *   REFUSES with an inline certification reason instead of moving.
- * @position Page template; emitted by `astryx template field-service-dispatch-radar`
+ * Field Service Dispatch Radar — a dispatcher's afternoon: jobs still to place,
+ * the five vans on the map, and everybody's route against the clock.
  *
- * Frame: root .tpl-field-service-dispatch-radar 100dvh div (`Layout
- *   height="fill"` collapses in the demo's auto-height stage) > Layout:
- *   header (56px row) | content (map toolbar → SVG map scroller) | end
- *   dispatch panel 400 (scrolls). Below 920px (fullscreen / 390px embed
- *   only — the inline stage never fires viewport media queries) the end
- *   panel is dropped via useMediaQuery and the dispatch column stacks
- *   under the map in one scroller.
- * Responsive contract (subtraction, not squeeze):
- * - Default stage ≥ ~1045px: full frame — map keeps 1045 − 400 = ~645px
- *   and scales via viewBox; nothing depends on a breakpoint.
- * - <= 920px: dispatch column leaves the end slot and stacks under the
- *   map (useMediaQuery, because Layout owns the slot).
- * - <= 480px: stop rows drop their parts chip and the map legend wraps
- *   (CSS media query — real in the 390px embed iframe and fullscreen).
- * Container policy: dense-tool archetype — panels, lanes, and rows; no
- *   Cards. Job pins, stop rows, and reroute targets are real `<button>`s;
- *   the map is one SVG with the pin buttons absolutely positioned over it
- *   so hit targets stay ≥ 40px while the drawing stays vector.
- * Color policy: token-pure chrome. ONE quarantined brand accent
- *   (Fieldbeam radar green) as a light-dark() pair with contrast math at
- *   the declaration. Tech route hues ride the repo-standard data-viz
- *   categorical tokens with light-dark() fallbacks (the demo does not
- *   inject them); SLA state hues are light-dark() pairs with math. Text
- *   tokens are --color-text-primary / --color-text-secondary only.
- * Density grid (repeated verbatim): header 56 · posture strip 32 · lane
- *   header 44 · stop rows 56 · reroute targets 40 · dispatch panel 400 ·
- *   map viewBox 800×560 · pin hit targets 40 · 16px page gutter · 12px
- *   lane gutter. fontVariantNumeric: tabular-nums on every clock, slack,
- *   and count.
- * Fixture policy: fixed strings and literal arrays only (see @input).
- *   Everything a reroute can move — ETAs, slack chips, parts chips,
- *   polylines, lane totals, the posture strip — is DERIVED from the one
- *   assignment map each render; nothing derived is ever stored.
+ * Frame: LayoutHeader (mark, title, board time, undo) |
+ * LayoutPanel start 332: jobs to place over the selected job |
+ * LayoutContent: the territory map over one lane per technician, 1 to 7 PM.
+ *
+ * Interaction: selecting a job works out what would happen on every route.
+ * Each lane answers with an arrival time, who it would make late, or the
+ * licence that is missing; pointing at a lane previews the new route on the
+ * lane and the map. Assign with the button or by dragging a job onto a lane.
+ * Jobs already on a route can be dragged to someone else or taken off.
+ *
+ * All times are derived: each stop starts when the van gets there or when its
+ * window opens, and a new job goes wherever on the route it does least harm.
+ *
+ * Responsive contract:
+ * - >=1100px: panel, map, and lanes on one screen.
+ * - <1100px: one scrolling column of map, jobs, selected job, and lanes. Lanes
+ *   stack the name over the track, and assigning is by button.
+ *
+ * Fixture policy: fixed jobs, positions, and board time (1:05 PM). No clocks,
+ * randomness, or map tiles; the territory is SVG drawn in miles.
  */
 
-import {useMemo, useState} from 'react';
 import {
-  AlertTriangleIcon,
-  ArrowRightIcon,
-  CheckCircle2Icon,
-  PackageIcon,
-  TimerIcon,
-  WarehouseIcon,
-  WrenchIcon,
-} from 'lucide-react';
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {
+  CheckIcon,
+  DropletIcon,
+  FlameIcon,
+  SnowflakeIcon,
+  Undo2Icon,
+  ZapIcon,
+  type LucideIcon,
+} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-// THE quarantined Fieldbeam brand accent (radar green). #177245 on #FFFFFF
-// ≈ 5.7:1 (passes 4.5:1 at every size used); #4FE0A1 on the dark body
-// (~#1C1C1E) ≈ 9.3:1.
-const ACCENT = 'light-dark(#177245, #4FE0A1)';
-// Text/glyphs over an ACCENT fill: #FFFFFF on #177245 ≈ 5.7:1;
-// #06251A on #4FE0A1 ≈ 8.7:1 (white on #4FE0A1 would fail at ~1.7:1).
-const ACCENT_ON = 'light-dark(#FFFFFF, #06251A)';
-// Accent wash for selected rows/pins — foreground text on it stays tokens.
-const ACCENT_TINT = 'light-dark(rgba(23, 114, 69, 0.10), rgba(79, 224, 161, 0.14))';
-
-// Tech route hues — repo-standard categorical tokens with light-dark()
-// fallbacks (the demo does not inject --color-data-categorical-*). Route
-// strokes are graphics (≥3:1 floor): all three clear it in both schemes.
-const TECH_COLOR = {
-  't-priya': 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  't-marcus': 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  't-elena': 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-} as const;
-const TECH_TINT = {
-  't-priya': 'light-dark(rgba(14, 126, 139, 0.12), rgba(51, 184, 199, 0.18))',
-  't-marcus': 'light-dark(rgba(1, 113, 227, 0.12), rgba(76, 158, 255, 0.18))',
-  't-elena': 'light-dark(rgba(107, 30, 253, 0.10), rgba(157, 107, 255, 0.18))',
-} as const;
-
-// SLA state hues. OK #0B7A38 on #FFFFFF ≈ 5.2:1 / #34C759 on #1C1C1E ≈
-// 8.5:1; TIGHT #9A6A00 on #FFFFFF ≈ 4.6:1 / #F0B429 on #1C1C1E ≈ 9.7:1;
-// MISS #DC2626 on #FFFFFF ≈ 4.5:1 / #F87171 on #1C1C1E ≈ 6.6:1.
-const RISK_OK = 'light-dark(#0B7A38, #34C759)';
-const RISK_TIGHT = 'light-dark(#9A6A00, #F0B429)';
-const RISK_MISS = 'light-dark(#DC2626, #F87171)';
-const RISK_TIGHT_TINT = 'light-dark(rgba(154, 106, 0, 0.10), rgba(240, 180, 41, 0.16))';
-const RISK_MISS_TINT = 'light-dark(rgba(220, 38, 38, 0.08), rgba(248, 113, 113, 0.14))';
-const RISK_OK_TINT = 'light-dark(rgba(11, 122, 56, 0.08), rgba(52, 199, 89, 0.14))';
-
-// Schematic map washes (graphics only — never carry text): park green and
-// canal blue at low alpha over the body surface in both schemes.
-const PARK_TINT = 'light-dark(rgba(11, 122, 56, 0.10), rgba(52, 199, 89, 0.12))';
-const CANAL_TINT = 'light-dark(rgba(1, 113, 227, 0.10), rgba(76, 158, 255, 0.14))';
-
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — every selector scoped under .tpl-field-service-dispatch-radar.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.tpl-field-service-dispatch-radar {
-  height: 100dvh;
-  width: 100%;
-  font-family: var(--font-family-sans);
-}
-.tpl-field-service-dispatch-radar .fsd-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.tpl-field-service-dispatch-radar button:focus-visible {
-  outline: 2px solid ${ACCENT};
-  outline-offset: 2px;
-}
-.tpl-field-service-dispatch-radar .fsd-num { font-variant-numeric: tabular-nums; }
-.tpl-field-service-dispatch-radar .fsd-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
-/* ---- header ----------------------------------------------------------- */
-.tpl-field-service-dispatch-radar .fsd-header-row {
-  min-height: 56px;
-  padding: var(--spacing-2) var(--spacing-4);
-  box-sizing: border-box;
-}
-.tpl-field-service-dispatch-radar .fsd-brand-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: ${ACCENT};
-  color: ${ACCENT_ON};
-  flex-shrink: 0;
-}
-.tpl-field-service-dispatch-radar .fsd-clock-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: var(--border-width) solid ${ACCENT};
-  color: ${ACCENT};
-  background: ${ACCENT_TINT};
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---- map region ----------------------------------------------------------- */
-.tpl-field-service-dispatch-radar .fsd-map-col {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.tpl-field-service-dispatch-radar .fsd-map-col.fsd-map-col-stacked { overflow-y: auto; }
-.tpl-field-service-dispatch-radar .fsd-map-toolbar {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: var(--spacing-2) var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.tpl-field-service-dispatch-radar .fsd-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-field-service-dispatch-radar .fsd-legend .fsd-swatch {
-  display: inline-block;
-  width: 14px;
-  height: 3px;
-  border-radius: 2px;
-  margin-right: 5px;
-  vertical-align: 3px;
-}
-.tpl-field-service-dispatch-radar .fsd-legend .fsd-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 5px;
-}
-.tpl-field-service-dispatch-radar .fsd-map-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  position: relative;
-  background: var(--color-background-body);
-}
-/* The SVG scales to the pane; pin buttons overlay it in the SAME percent
-   space so hit targets stay ≥40px at any width. min-width keeps the 390px
-   embed legible by allowing a horizontal scroll instead of a squeeze. */
-.tpl-field-service-dispatch-radar .fsd-map-stage {
-  position: relative;
-  min-width: 560px;
-}
-.tpl-field-service-dispatch-radar .fsd-map-stage svg { display: block; width: 100%; height: auto; }
-.tpl-field-service-dispatch-radar .fsd-pin {
-  position: absolute;
-  width: 40px;
-  height: 40px;
-  transform: translate(-50%, -50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-}
-.tpl-field-service-dispatch-radar .fsd-pin-core {
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  border: 2.5px solid var(--color-text-secondary);
-  background: var(--color-background-surface);
-  box-sizing: border-box;
-}
-.tpl-field-service-dispatch-radar .fsd-pin[aria-pressed='true'] .fsd-pin-core {
-  box-shadow: 0 0 0 3px ${ACCENT_TINT}, 0 0 0 5px ${ACCENT};
-}
-@media (hover: hover) {
-  .tpl-field-service-dispatch-radar .fsd-pin:hover .fsd-pin-core {
-    box-shadow: 0 0 0 4px ${ACCENT_TINT};
-  }
-}
-.tpl-field-service-dispatch-radar .fsd-pin-label {
-  position: absolute;
-  top: 34px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--color-text-secondary);
-  background: var(--color-background-body);
-  padding: 0 4px;
-  border-radius: 4px;
-  white-space: nowrap;
-  pointer-events: none;
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---- dispatch column -------------------------------------------------------- */
-.tpl-field-service-dispatch-radar .fsd-dispatch {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.tpl-field-service-dispatch-radar .fsd-dispatch-stacked {
-  height: auto;
-  border-top: var(--border-width) solid var(--color-border);
-}
-.tpl-field-service-dispatch-radar .fsd-posture {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 32px;
-  padding: var(--spacing-2) var(--spacing-4);
-  border-bottom: var(--border-width) solid var(--color-border);
-  flex-wrap: wrap;
-}
-.tpl-field-service-dispatch-radar .fsd-posture-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-field-service-dispatch-radar .fsd-dispatch-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--spacing-3) var(--spacing-4) var(--spacing-4);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.tpl-field-service-dispatch-radar .fsd-dispatch-stacked .fsd-dispatch-scroll { overflow-y: visible; }
-
-/* ---- lanes ------------------------------------------------------------------ */
-.tpl-field-service-dispatch-radar .fsd-lane {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container);
-  background: var(--color-background-surface);
-  overflow: hidden;
-}
-.tpl-field-service-dispatch-radar .fsd-lane-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 4px 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  border-left: 4px solid transparent;
-}
-.tpl-field-service-dispatch-radar .fsd-lane-title {
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-field-service-dispatch-radar .fsd-lane-sub {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-field-service-dispatch-radar .fsd-skill-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-/* Stop rows — 56px, the whole row is the select button. */
-.tpl-field-service-dispatch-radar .fsd-stop {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 56px;
-  box-sizing: border-box;
-  padding: 6px 12px;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.tpl-field-service-dispatch-radar .fsd-lane .fsd-stop:last-child { border-bottom: none; }
-.tpl-field-service-dispatch-radar .fsd-stop[aria-pressed='true'] { background: ${ACCENT_TINT}; }
-@media (hover: hover) {
-  .tpl-field-service-dispatch-radar .fsd-stop:hover { background: var(--color-background-muted); }
-  .tpl-field-service-dispatch-radar .fsd-stop[aria-pressed='true']:hover { background: ${ACCENT_TINT}; }
-}
-.tpl-field-service-dispatch-radar .fsd-seq {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  font-size: 11px;
-  font-weight: 700;
-  flex-shrink: 0;
-  color: var(--color-text-secondary);
-  border: var(--border-width) solid var(--color-border);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-field-service-dispatch-radar .fsd-stop-main { min-width: 0; flex: 1; }
-.tpl-field-service-dispatch-radar .fsd-stop-site {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-field-service-dispatch-radar .fsd-stop-meta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-field-service-dispatch-radar .fsd-stop-end {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-  flex-shrink: 0;
-}
-.tpl-field-service-dispatch-radar .fsd-sla-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-field-service-dispatch-radar .fsd-sla-ok { color: ${RISK_OK}; background: ${RISK_OK_TINT}; }
-.tpl-field-service-dispatch-radar .fsd-sla-tight { color: ${RISK_TIGHT}; background: ${RISK_TIGHT_TINT}; }
-.tpl-field-service-dispatch-radar .fsd-sla-miss { color: ${RISK_MISS}; background: ${RISK_MISS_TINT}; }
-.tpl-field-service-dispatch-radar .fsd-parts-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-field-service-dispatch-radar .fsd-parts-depot { color: ${RISK_TIGHT}; border-color: ${RISK_TIGHT}; }
-
-/* ---- reroute row -------------------------------------------------------------- */
-.tpl-field-service-dispatch-radar .fsd-reroute {
-  padding: 8px 12px 10px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  background: var(--color-background-muted);
-}
-.tpl-field-service-dispatch-radar .fsd-reroute-title {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  margin-bottom: 6px;
-}
-.tpl-field-service-dispatch-radar .fsd-reroute-targets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.tpl-field-service-dispatch-radar .fsd-target {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background-surface);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  font-family: inherit;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.tpl-field-service-dispatch-radar .fsd-target-blocked {
-  color: var(--color-text-secondary);
-  border-style: dashed;
-}
-.tpl-field-service-dispatch-radar .fsd-target-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.tpl-field-service-dispatch-radar .fsd-refusal {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin-top: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: ${RISK_MISS};
-}
-.tpl-field-service-dispatch-radar .fsd-refusal svg { flex-shrink: 0; margin-top: 1px; }
-
-/* ---- responsive subtraction (fires in fullscreen + the 390px embed) ------- */
-@media (max-width: 480px) {
-  .tpl-field-service-dispatch-radar .fsd-parts-chip { display: none; }
-  .tpl-field-service-dispatch-radar .fsd-stop-site { max-width: 150px; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .tpl-field-service-dispatch-radar .fsd-stop,
-  .tpl-field-service-dispatch-radar .fsd-target,
-  .tpl-field-service-dispatch-radar .fsd-pin-core {
-    transition: background-color 140ms ease, box-shadow 140ms ease;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// TIME + GRID CONSTANTS — the whole board derives from these four numbers.
-// ---------------------------------------------------------------------------
-
-const BOARD_TIME = '13:05';
-const BOARD_MIN = 13 * 60 + 5;
-/** Travel minutes per grid unit (manhattan distance). */
-const MIN_PER_UNIT = 2;
-/** Flat depot-pickup penalty when the required part is not on the van.
- * Drawn as a dogleg through the depot pin for legibility; the model is a
- * constant, not depot geometry. */
-const DEPOT_MIN = 14;
-/** Slack under this many minutes reads TIGHT; negative slack is MISS. */
-const TIGHT_BAND = 20;
-
-function toMin(hhmm: string): number {
-  const [h, m] = hhmm.split(':');
-  return Number(h) * 60 + Number(m);
-}
-
-function toClock(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return `${h}:${String(m).padStart(2, '0')}`;
-}
-
-function slackLabel(slack: number): string {
-  return slack < 0 ? `−${Math.abs(slack)}m` : `+${slack}m`;
-}
-
-// ---------------------------------------------------------------------------
-// DOMAIN TYPES + FIXTURES — sector NE-4 at board time 13:05 (see @input for
-// the hand-checked ETA chains).
-// ---------------------------------------------------------------------------
-
-type TechId = keyof typeof TECH_COLOR;
-type Skill = 'hvac' | 'refrigeration' | 'electrical';
-type PartId = 'CR-220' | 'FM-4' | 'CT-40' | 'TX-9';
-
-const SKILL_LABEL: Record<Skill, string> = {
-  hvac: 'HVAC',
-  refrigeration: 'Refrigeration',
-  electrical: 'Electrical',
+type Skill = 'heating' | 'cooling' | 'power' | 'water';
+const SKILLS: Record<Skill, {icon: LucideIcon; needs: string; missing: string}> = {
+  heating: {icon: FlameIcon, needs: 'Gas licence', missing: 'No gas licence'},
+  cooling: {icon: SnowflakeIcon, needs: 'Refrigerant card', missing: 'No refrigerant card'},
+  power: {icon: ZapIcon, needs: 'Electrician', missing: 'Not an electrician'},
+  water: {icon: DropletIcon, needs: 'Plumber', missing: 'Not a plumber'},
 };
 
-type Tech = {
-  id: TechId;
+interface Tech {
+  id: string;
   name: string;
-  unit: string;
   skills: Skill[];
-  /** Position at board time (last completed job). */
-  pos: {x: number; y: number};
-  vanParts: PartId[];
-  closedToday: number;
-};
+  /** Miles from the north-west corner of the territory. */
+  x: number;
+  y: number;
+  /** Minutes after midnight when the job in hand is done. */
+  freeAt: number;
+}
+
+const NOW = 785;
+const SHIFT_END = 1080;
+const AXIS_START = 780;
+const AXIS_END = 1140;
 
 const TECHS: Tech[] = [
-  {
-    id: 't-priya',
-    name: 'Priya Raman',
-    unit: 'FB-07',
-    skills: ['hvac', 'refrigeration'],
-    pos: {x: 3, y: 3},
-    vanParts: ['CR-220', 'FM-4'],
-    closedToday: 3,
-  },
-  {
-    id: 't-marcus',
-    name: 'Marcus Bell',
-    unit: 'FB-03',
-    skills: ['hvac', 'electrical'],
-    pos: {x: 14, y: 4},
-    vanParts: ['CT-40', 'FM-4'],
-    closedToday: 2,
-  },
-  {
-    id: 't-elena',
-    name: 'Elena Sosa',
-    unit: 'FB-11',
-    skills: ['refrigeration', 'electrical'],
-    pos: {x: 8, y: 11},
-    vanParts: ['CR-220', 'TX-9'],
-    closedToday: 2,
-  },
+  {id: 'priya', name: 'Priya', skills: ['heating', 'water'], x: 2, y: 2, freeAt: 800},
+  {id: 'marcus', name: 'Marcus', skills: ['power', 'cooling'], x: 10.5, y: 1.5, freeAt: 785},
+  {id: 'elena', name: 'Elena', skills: ['cooling', 'power'], x: 6.5, y: 4.5, freeAt: 815},
+  {id: 'tom', name: 'Tom', skills: ['water', 'heating'], x: 12, y: 4.5, freeAt: 795},
+  {id: 'aisha', name: 'Aisha', skills: ['heating', 'cooling', 'water'], x: 4, y: 5, freeAt: 830},
 ];
 
-const TECH_BY_ID = new Map(TECHS.map(tech => [tech.id, tech]));
-
-type Job = {
+interface Job {
   id: string;
-  site: string;
-  symptom: string;
-  pos: {x: number; y: number};
-  /** SLA due wall-clock — dual field with dueMin below. */
-  due: string;
-  dueMin: number;
-  serviceMin: number;
+  customer: string;
+  short: string;
+  street: string;
+  problem: string;
+  note: string;
   skill: Skill;
-  part: PartId;
-};
-
-function job(
-  id: string,
-  site: string,
-  symptom: string,
-  x: number,
-  y: number,
-  due: string,
-  serviceMin: number,
-  skill: Skill,
-  part: PartId,
-): Job {
-  return {id, site, symptom, pos: {x, y}, due, dueMin: toMin(due), serviceMin, skill, part};
+  minutes: number;
+  /** Promised arrival window. */
+  from: number;
+  to: number;
+  x: number;
+  y: number;
 }
 
 const JOBS: Job[] = [
-  job('J-1841', 'Marlowe & Finch Bakery', 'display case at 52°F', 5, 4, '13:50', 35, 'refrigeration', 'CR-220'),
-  job('J-1846', 'Northgate Dental Suites', 'RTU short-cycling', 7, 7, '15:30', 40, 'hvac', 'FM-4'),
-  job('J-1843', 'Beacon Storage — Unit 4', 'gate controller dead', 16, 6, '13:40', 25, 'electrical', 'CT-40'),
-  job('J-1847', 'Aldergate Offices RTU-2', 'no cooling, floors 3–5', 18, 9, '16:00', 45, 'hvac', 'FM-4'),
-  job('J-1842', 'Verano Grocery walk-in', 'walk-in at 46°F, rising', 9, 9, '13:45', 45, 'refrigeration', 'CR-220'),
-  job('J-1845', 'Pier 9 Icehouse', 'brine loop pressure fault', 4, 12, '14:30', 30, 'refrigeration', 'TX-9'),
-  job('J-1849', 'Cobalt Labs server room', 'CRAC unit breaker trips', 13, 12, '15:00', 35, 'electrical', 'CT-40'),
-  job(
-    'J-1850',
-    'The Wintergarden Conservatory at Halloran Municipal Park — Annex B',
-    'misting chiller offline',
-    11,
-    3,
-    '16:30',
-    30,
-    'refrigeration',
-    'CR-220',
-  ),
+  {id: 'burst', customer: 'Sam Whitlock', short: 'Whitlock', street: '18 Quay Street', problem: 'Burst pipe in the basement', note: 'He shut the main valve. The water is 2 inches deep.', skill: 'water', minutes: 75, from: 780, to: 900, x: 8, y: 5},
+  {id: 'freezer', customer: 'Millbrook Clinic', short: 'Clinic', street: '204 Orchard Ave', problem: 'Vaccine freezer is warming up', note: 'It reads 41°F. They can hold the vaccines until 3:30.', skill: 'cooling', minutes: 45, from: 780, to: 930, x: 3, y: 3.5},
+  {id: 'power', customer: 'Dana Fields', short: 'Fields', street: '77 Harbor Road', problem: 'Half the house has no power', note: 'It started after a storm. The kitchen and stairs are dark.', skill: 'power', minutes: 60, from: 840, to: 1020, x: 11, y: 5},
+  {id: 'baby', customer: 'Luis Prado', short: 'Prado', street: '9 Mill Lane', problem: 'No heating, newborn at home', note: 'The pilot light goes out after a minute.', skill: 'heating', minutes: 60, from: 900, to: 1020, x: 1, y: 3},
+  {id: 'boiler', customer: 'Grace Olsen', short: 'Olsen', street: '41 Northgate', problem: 'Boiler keeps cutting out', note: 'It runs for 10 minutes, then stops.', skill: 'heating', minutes: 45, from: 780, to: 900, x: 3.5, y: 1},
+  {id: 'sink', customer: 'Noah Reyes', short: 'Reyes', street: '130 Park Row', problem: 'Leak under the sink', note: 'A bucket is holding it for now.', skill: 'water', minutes: 60, from: 840, to: 960, x: 5, y: 2},
+  {id: 'panel', customer: 'Ivy Chen', short: 'Chen', street: '6 Foundry Street', problem: 'Breaker trips every night', note: 'It is always the same circuit, around 9 PM.', skill: 'power', minutes: 60, from: 780, to: 900, x: 9, y: 1},
+  {id: 'deli', customer: 'Dock Street Deli', short: 'Deli', street: '52 Dock Street', problem: 'Walk-in cooler is warm', note: 'They close at 6. Use the side door.', skill: 'cooling', minutes: 60, from: 900, to: 1020, x: 12.5, y: 1.5},
+  {id: 'ac', customer: 'Ruth Adeyemi', short: 'Adeyemi', street: '88 Alder Street', problem: 'AC blows warm air', note: 'The unit is on the roof. Bring the long ladder.', skill: 'cooling', minutes: 75, from: 780, to: 900, x: 7.5, y: 3},
+  {id: 'outlet', customer: 'Ben Costa', short: 'Costa', street: '15 Vine Street', problem: 'Outlet sparks in the kitchen', note: 'He switched that circuit off.', skill: 'power', minutes: 45, from: 840, to: 900, x: 5.5, y: 3.5},
+  {id: 'heater', customer: 'Joan Mercer', short: 'Mercer', street: '310 Eastfield', problem: 'Water heater is leaking', note: 'The tank is 14 years old and may need replacing.', skill: 'water', minutes: 60, from: 780, to: 900, x: 13, y: 3},
+  {id: 'yearly', customer: 'Paul Novak', short: 'Novak', street: '27 Weir Road', problem: 'Yearly boiler check', note: 'No problem reported. The dog is friendly.', skill: 'heating', minutes: 45, from: 840, to: 960, x: 2.5, y: 4.5},
+];
+const JOB = new Map(JOBS.map(job => [job.id, job]));
+
+type Routes = Record<string, string[]>;
+const INITIAL_ROUTES: Routes = {
+  priya: ['boiler', 'sink'],
+  marcus: ['panel', 'deli'],
+  elena: ['ac', 'outlet'],
+  tom: ['heater'],
+  aisha: ['yearly'],
+};
+
+// ============= MODEL =============
+
+interface Stop {
+  job: Job;
+  leave: number;
+  arrive: number;
+  end: number;
+  late: number;
+}
+
+/** Three minutes a mile along the streets, and two to park. */
+function driveMinutes(ax: number, ay: number, bx: number, by: number): number {
+  return Math.round((Math.abs(ax - bx) + Math.abs(ay - by)) * 3 + 2);
+}
+
+function scheduleOf(tech: Tech, ids: string[]): Stop[] {
+  let at = tech.freeAt;
+  let x = tech.x;
+  let y = tech.y;
+  const stops: Stop[] = [];
+  for (const id of ids) {
+    const job = JOB.get(id);
+    if (job == null) continue;
+    const reach = at + driveMinutes(x, y, job.x, job.y);
+    const arrive = Math.max(reach, job.from);
+    stops.push({job, leave: at, arrive, end: arrive + job.minutes, late: Math.max(0, arrive - job.to)});
+    at = arrive + job.minutes;
+    x = job.x;
+    y = job.y;
+  }
+  return stops;
+}
+
+const lateSum = (stops: Stop[]) => stops.reduce((total, stop) => total + stop.late, 0);
+const endOf = (tech: Tech, stops: Stop[]) => stops[stops.length - 1]?.end ?? tech.freeAt;
+
+interface Offer {
+  techId: string;
+  ids: string[];
+  stops: Stop[];
+  arrive: number;
+  /** The stop this would push past its window, if any. */
+  hurts: Stop | undefined;
+  overtime: number;
+  cost: number;
+}
+
+/** Tries the job at every position on the route and keeps the least harmful. */
+function offerOf(tech: Tech, current: string[], job: Job): Offer | null {
+  if (!tech.skills.includes(job.skill)) return null;
+  const others = current.filter(id => id !== job.id);
+  const before = scheduleOf(tech, others);
+  let best: Offer | null = null;
+  for (let at = 0; at <= others.length; at++) {
+    const ids = [...others.slice(0, at), job.id, ...others.slice(at)];
+    const stops = scheduleOf(tech, ids);
+    const end = endOf(tech, stops);
+    const overtime = Math.max(0, end - SHIFT_END);
+    const own = stops.find(stop => stop.job === job);
+    // Lateness first, then overtime, then extra driving and how long the customer waits.
+    const cost =
+      (lateSum(stops) - lateSum(before)) * 100 +
+      overtime * 5 +
+      (end - endOf(tech, before)) + ((own?.arrive ?? 0) - job.from) / 2;
+    if (best == null || cost < best.cost) {
+      const worse = stops.filter(stop => {
+        const was = before.find(item => item.job === stop.job);
+        return stop.late > (was?.late ?? 0);
+      });
+      best = {
+        techId: tech.id,
+        ids,
+        stops,
+        arrive: own?.arrive ?? 0,
+        hurts: worse.sort((a, b) => b.late - a.late)[0],
+        overtime,
+        cost,
+      };
+    }
+  }
+  return best;
+}
+
+function clock(minutes: number): string {
+  const hour = Math.floor(minutes / 60);
+  return `${hour > 12 ? hour - 12 : hour}:${String(minutes % 60).padStart(2, '0')}`;
+}
+function windowText(job: Job): string {
+  if (job.from <= NOW) return `Before ${clock(job.to)}`;
+  return `${clock(job.from)} to ${clock(job.to)}`;
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--fd-brand': 'light-dark(#0E6B43, #5FD79B)',
+  '--fd-on-brand': 'light-dark(#FFFFFF, #04291A)',
+  '--fd-late': 'light-dark(#C5281C, #FF8A7A)',
+  '--fd-select': 'light-dark(#E2EFE8, #1E3A2C)',
+  '--fd-ink': 'light-dark(#1B2024, #F1F3F5)',
+  '--fd-on-ink': 'light-dark(#FFFFFF, #14171A)',
+  '--fd-land': 'light-dark(#E6EBE9, #15191C)',
+  '--fd-street': 'light-dark(#F6F8F7, #22282D)',
+  '--fd-avenue': 'light-dark(#FFFFFF, #2C343A)',
+  '--fd-highway': 'light-dark(#F7DFA6, #4A4128)',
+  '--fd-highway-edge': 'light-dark(#E4C274, #5E5230)',
+  '--fd-water': 'light-dark(#BCDDEE, #173447)',
+  '--fd-park': 'light-dark(#CDE5CC, #1D3425)',
+  '--fd-place': 'light-dark(#5C6B70, #8D9AA1)',
+  '--fd-on-tech': 'light-dark(#FFFFFF, #111417)',
+  '--fd-priya': 'light-dark(#1F62C9, #82B4FF)',
+  '--fd-marcus': 'light-dark(#7B3FC8, #C09BFF)',
+  '--fd-elena': 'light-dark(#0B7A75, #4FD3C9)',
+  '--fd-tom': 'light-dark(#A65A00, #FFB462)',
+  '--fd-aisha': 'light-dark(#B52F7B, #FF93C6)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden', color: 'var(--color-text-primary)'},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  spring: {flex: 1},
+  note: {fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)', margin: 0},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  late: {color: 'var(--fd-late)', fontWeight: 600},
+
+  // ---- jobs panel ----
+  side: {display: 'flex', flexDirection: 'column', height: {default: '100%', [NARROW]: 'auto'}, minHeight: 0},
+  verdict: {
+    margin: 0,
+    paddingInline: 'var(--spacing-4)',
+    paddingBlock: 'var(--spacing-4) var(--spacing-3)',
+    fontSize: 22,
+    lineHeight: '28px',
+    fontWeight: 600,
+    letterSpacing: '-0.015em',
+  },
+  queue: {flex: 1, minHeight: 0, overflowY: {default: 'auto', [NARROW]: 'visible'}},
+  item: {
+    display: 'grid',
+    gridTemplateColumns: '32px minmax(0, 1fr)',
+    columnGap: 'var(--spacing-3)',
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 72,
+    paddingInline: 'var(--spacing-4)',
+    paddingBlock: 10,
+    borderWidth: 0,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: {default: 'grab', [NARROW]: 'pointer'},
+    userSelect: 'none',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  itemOn: {backgroundColor: 'var(--fd-select)'},
+  itemLifted: {opacity: 0.4},
+  itemTitle: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  itemMeta: {display: 'block', fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  glyph: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: 'var(--fd-ink)',
+    color: 'var(--fd-on-ink)',
+  },
+  detail: {
+    flexShrink: 0,
+    padding: 'var(--spacing-4)',
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-3)',
+  },
+  detailTitle: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 600, textWrap: 'balance'},
+  facts: {display: 'grid', gridTemplateColumns: '72px minmax(0, 1fr)', rowGap: 4, margin: 0, fontSize: 13, lineHeight: '20px'},
+  term: {color: 'var(--color-text-secondary)'},
+  value: {margin: 0, fontVariantNumeric: 'tabular-nums'},
+  prose: {margin: 0, fontSize: 14, lineHeight: '20px', textWrap: 'pretty'},
+
+  // ---- map ----
+  main: {display: 'flex', flexDirection: 'column', height: {default: '100%', [NARROW]: 'auto'}, minHeight: 0},
+  map: {
+    position: 'relative',
+    flex: {default: 1, [NARROW]: 'none'},
+    height: {default: 'auto', [NARROW]: 400, [PHONE]: 268},
+    minHeight: 0,
+    overflow: 'hidden',
+    backgroundColor: 'var(--fd-land)',
+  },
+  svg: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  place: {
+    fontFamily: 'var(--font-family-body)',
+    fontSize: {default: 13, [PHONE]: 10},
+    fontWeight: 600,
+    fill: 'var(--fd-place)',
+    stroke: 'var(--fd-land)',
+    strokeWidth: 4,
+    paintOrder: 'stroke',
+    strokeLinejoin: 'round',
+  },
+  route: {fill: 'none', strokeWidth: 4, strokeLinecap: 'round', strokeLinejoin: 'round'},
+  routeCase: {fill: 'none', stroke: 'var(--fd-avenue)', strokeWidth: 8, strokeLinecap: 'round', strokeLinejoin: 'round'},
+  routeFaded: {opacity: 0.28},
+  routeNew: {strokeDasharray: '2 8'},
+  pin: {
+    position: 'absolute',
+    insetInlineStart: 0,
+    top: 0,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: {default: 26, [PHONE]: 22},
+    height: {default: 26, [PHONE]: 22},
+    marginInlineStart: {default: -13, [PHONE]: -11},
+    marginBlockStart: {default: -13, [PHONE]: -11},
+    padding: 0,
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--fd-avenue)',
+    borderRadius: 13,
+    backgroundColor: 'var(--t)',
+    color: 'var(--fd-on-tech)',
+    fontFamily: 'inherit',
+    fontSize: 12,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    boxShadow: 'var(--shadow-low)',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+  },
+  pinOpen: {
+    width: {default: 32, [PHONE]: 26},
+    height: {default: 32, [PHONE]: 26},
+    marginInlineStart: {default: -16, [PHONE]: -13},
+    marginBlockStart: {default: -16, [PHONE]: -13},
+    borderRadius: 10,
+    backgroundColor: 'var(--fd-ink)',
+    color: 'var(--fd-on-ink)',
+  },
+  pinLate: {borderColor: 'var(--fd-late)'},
+  pinFaded: {opacity: 0.45},
+  pinOn: {zIndex: 3, boxShadow: '0 0 0 4px var(--fd-brand)'},
+  tag: {
+    position: 'absolute',
+    zIndex: 4,
+    insetInlineStart: 0,
+    top: 0,
+    pointerEvents: 'none',
+    borderRadius: 8,
+    paddingInline: 8,
+    fontSize: 13,
+    lineHeight: '24px',
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-med)',
+    display: {default: 'block', [PHONE]: 'none'},
+  },
+  vanName: {display: {default: 'inline', [PHONE]: 'none'}},
+  van: {
+    position: 'absolute',
+    zIndex: 2,
+    insetInlineStart: 0,
+    top: 0,
+    pointerEvents: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    height: 24,
+    paddingInline: {default: '4px 8px', [PHONE]: 3},
+    borderRadius: 12,
+    backgroundColor: 'var(--color-background-popover)',
+    color: 'var(--color-text-primary)',
+    fontSize: {default: 13, [PHONE]: 11},
+    fontWeight: 600,
+    boxShadow: 'var(--shadow-med)',
+    marginBlockStart: -12,
+    marginInlineStart: -14,
+  },
+  vanDot: {display: 'inline-flex', width: 18, height: 18, borderRadius: 9, backgroundColor: 'var(--t)', color: 'var(--fd-on-tech)', alignItems: 'center', justifyContent: 'center'},
+
+  // ---- lanes ----
+  board: {
+    flexShrink: 0,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  axis: {
+    display: {default: 'grid', [NARROW]: 'none'},
+    gridTemplateColumns: '108px minmax(0, 1fr) 236px',
+    columnGap: 'var(--spacing-3)',
+    height: 32,
+    paddingInline: 'var(--spacing-4)',
+    alignItems: 'center',
+  },
+  hours: {position: 'relative', height: 20},
+  hour: {
+    position: 'absolute',
+    transform: 'translateX(-50%)',
+    fontSize: 12,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  lane: {
+    display: 'grid',
+    gridTemplateColumns: {default: '108px minmax(0, 1fr) 236px', [NARROW]: 'minmax(0, 1fr) auto'},
+    columnGap: 'var(--spacing-3)',
+    alignItems: 'center',
+    minHeight: 58,
+    paddingInline: 'var(--spacing-4)',
+    paddingBlock: {default: 0, [NARROW]: 10},
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+  },
+  laneOn: {backgroundColor: 'var(--fd-select)'},
+  who: {display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, minWidth: 0},
+  face: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'var(--t)',
+    color: 'var(--fd-on-tech)',
+    fontSize: 13,
+    fontWeight: 600,
+  },
+  dim: {opacity: 0.45},
+  track: {
+    position: 'relative',
+    height: {default: 58, [NARROW]: 40},
+    order: {default: 0, [NARROW]: 3},
+    gridColumn: {default: 'auto', [NARROW]: '1 / -1'},
+    marginBlockStart: {default: 0, [NARROW]: 6},
+  },
+  gridline: {position: 'absolute', insetBlock: 0, width: 1, backgroundColor: 'var(--color-border)'},
+  nowLine: {position: 'absolute', insetBlock: 0, width: 2, marginInlineStart: -1, backgroundColor: 'var(--fd-brand)', zIndex: 2},
+  after: {position: 'absolute', insetBlock: 0, insetInlineEnd: 0, backgroundColor: 'var(--color-background-muted)'},
+  drive: {
+    position: 'absolute',
+    top: 'calc(50% - 1px)',
+    height: 2,
+    backgroundColor: 'var(--t)',
+    opacity: 0.55,
+    transitionProperty: 'left, width',
+    transitionDuration: {default: '220ms', [REDUCED]: '0ms'},
+  },
+  block: {
+    position: 'absolute',
+    top: {default: 11, [NARROW]: 2},
+    height: 36,
+    padding: 0,
+    paddingInline: {default: 8, [PHONE]: 4},
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: 'color-mix(in srgb, var(--t) 24%, var(--color-background-surface))',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: {default: 13, [PHONE]: 11},
+    fontWeight: 600,
+    textAlign: 'start',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    cursor: {default: 'grab', [NARROW]: 'pointer'},
+    userSelect: 'none',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 1,
+    transitionProperty: 'left, width, opacity',
+    transitionDuration: {default: '220ms', [REDUCED]: '0ms'},
+  },
+  blockNow: {
+    backgroundColor: 'var(--color-background-muted)',
+    color: 'var(--color-text-secondary)',
+    fontWeight: 400,
+    cursor: 'default',
+    lineHeight: '36px',
+  },
+  blockLate: {
+    backgroundColor: 'color-mix(in srgb, var(--fd-late) 18%, var(--color-background-surface))',
+    color: 'var(--fd-late)',
+  },
+  blockNew: {backgroundColor: 'var(--t)', color: 'var(--fd-on-tech)'},
+  blockOn: {outline: '2px solid var(--color-text-primary)', outlineOffset: 1},
+  verdictCell: {display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--spacing-3)', minHeight: 36, fontSize: 13, lineHeight: '18px', textAlign: 'end'},
+  ghost: {
+    position: 'fixed',
+    zIndex: 50,
+    top: 0,
+    insetInlineStart: 0,
+    pointerEvents: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    height: 36,
+    paddingInline: 12,
+    borderRadius: 10,
+    backgroundColor: 'var(--fd-ink)',
+    color: 'var(--fd-on-ink)',
+    fontSize: 13,
+    fontWeight: 600,
+    boxShadow: 'var(--shadow-high)',
+  },
+});
+
+const toneOf = (id: string) => ({'--t': `var(--fd-${id})`}) as CSSProperties;
+const across = (minutes: number) =>
+  ((Math.min(AXIS_END, Math.max(AXIS_START, minutes)) - AXIS_START) / (AXIS_END - AXIS_START)) * 100;
+
+// ============= MAP =============
+
+const MILES_X = 14;
+const MILES_Y = 6.2;
+
+function useSize(): [(node: HTMLDivElement | null) => void, {width: number; height: number}] {
+  const [size, setSize] = useState({width: 0, height: 0});
+  const ref = useCallback((node: HTMLDivElement | null) => {
+    if (node == null) return;
+    const observer = new ResizeObserver(entries => {
+      const box = entries[0].contentRect;
+      setSize({width: box.width, height: box.height});
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, size];
+}
+
+type Point = [number, number];
+
+/** Follows the streets: along, then up or down, with rounded turns. */
+function streetPath(points: Point[], radius: number): string {
+  const corners: Point[] = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const last = points[i - 1];
+    const next = points[i];
+    if (last[0] !== next[0] && last[1] !== next[1]) corners.push([next[0], last[1]]);
+    corners.push(next);
+  }
+  let path = `M${corners[0][0]} ${corners[0][1]}`;
+  for (let i = 1; i < corners.length - 1; i++) {
+    const [px, py] = corners[i - 1];
+    const [x, y] = corners[i];
+    const [nx, ny] = corners[i + 1];
+    const inLength = Math.hypot(x - px, y - py) || 1;
+    const outLength = Math.hypot(nx - x, ny - y) || 1;
+    const r = Math.min(radius, inLength / 2, outLength / 2);
+    path += `L${x - ((x - px) / inLength) * r} ${y - ((y - py) / inLength) * r}`;
+    path += `Q${x} ${y} ${x + ((nx - x) / outLength) * r} ${y + ((ny - y) / outLength) * r}`;
+  }
+  const end = corners[corners.length - 1];
+  return `${path}L${end[0]} ${end[1]}`;
+}
+
+const PLACES: {name: string; x: number; y: number}[] = [
+  {name: 'Northgate', x: 4.25, y: 0.25},
+  {name: 'Millbrook', x: 1.75, y: 3.75},
+  {name: 'Old Town', x: 7.25, y: 2.25},
+  {name: 'Foundry', x: 10.75, y: 0.75},
+  {name: 'Eastfield', x: 11.25, y: 4.05},
 ];
 
-const JOB_BY_ID = new Map(JOBS.map(item => [item.id, item]));
-
-type Assignment = TechId | 'incoming';
-
-/** The ONE state seed: everything else (ETAs, slack, chips, polylines,
- * posture counts) derives from this map each render. */
-const INITIAL_ASSIGNMENTS: Record<string, Assignment> = {
-  'J-1841': 't-priya',
-  'J-1846': 't-priya',
-  'J-1843': 't-marcus',
-  'J-1847': 't-marcus',
-  'J-1842': 't-elena',
-  'J-1845': 't-elena',
-  'J-1849': 't-elena',
-  'J-1850': 'incoming',
-};
-
-// ---------------------------------------------------------------------------
-// ROUTE DERIVATION — pure functions of (tech, job list).
-// ---------------------------------------------------------------------------
-
-type Risk = 'ok' | 'tight' | 'miss';
-
-type Stop = {
-  job: Job;
-  seq: number;
-  travelMin: number;
-  needsDepot: boolean;
-  arriveMin: number;
-  departMin: number;
-  slackMin: number;
-  risk: Risk;
-};
-
-function riskOf(slack: number): Risk {
-  if (slack < 0) {
-    return 'miss';
+function Territory({w, h}: {w: number; h: number}) {
+  const X = (miles: number) => ((miles + 0.3) / (MILES_X + 0.6)) * w;
+  const Y = (miles: number) => ((miles + 0.3) / (MILES_Y + 0.3)) * h;
+  const at = (x: number, y: number) => `${X(x)} ${Y(y)}`;
+  const lanes: string[] = [];
+  const avenues: string[] = [];
+  for (let i = 0; i <= 28; i++) {
+    const x = i / 2;
+    if (i % 4 === 0) avenues.push(`M${at(x, -1)}V${Y(5.6)}`);
+    else lanes.push(`M${at(x, (i * 7) % 3 === 0 ? 0.5 : -1)}V${Y((i * 5) % 4 === 1 ? 4.5 : 5.6)}`);
   }
-  return slack < TIGHT_BAND ? 'tight' : 'ok';
-}
-
-/** Visits jobs in SLA-due order from the tech's board-time position. */
-function deriveRoute(tech: Tech, jobs: Job[]): Stop[] {
-  const ordered = [...jobs].sort((a, b) => a.dueMin - b.dueMin);
-  let pos = tech.pos;
-  let clock = BOARD_MIN;
-  return ordered.map((item, index) => {
-    const travelMin =
-      (Math.abs(pos.x - item.pos.x) + Math.abs(pos.y - item.pos.y)) * MIN_PER_UNIT;
-    const needsDepot = !tech.vanParts.includes(item.part);
-    const arriveMin = clock + travelMin + (needsDepot ? DEPOT_MIN : 0);
-    const departMin = arriveMin + item.serviceMin;
-    const slackMin = item.dueMin - arriveMin;
-    pos = item.pos;
-    clock = departMin;
-    return {
-      job: item,
-      seq: index + 1,
-      travelMin,
-      needsDepot,
-      arriveMin,
-      departMin,
-      slackMin,
-      risk: riskOf(slackMin),
-    };
-  });
-}
-
-type Board = {
-  routes: Record<TechId, Stop[]>;
-  incoming: Job[];
-  stopByJobId: Map<string, {techId: TechId; stop: Stop}>;
-  counts: Record<Risk, number>;
-};
-
-function deriveBoard(assignments: Record<string, Assignment>): Board {
-  const routes = {} as Record<TechId, Stop[]>;
-  const stopByJobId = new Map<string, {techId: TechId; stop: Stop}>();
-  const counts: Record<Risk, number> = {ok: 0, tight: 0, miss: 0};
-  for (const tech of TECHS) {
-    const jobs = JOBS.filter(item => assignments[item.id] === tech.id);
-    const stops = deriveRoute(tech, jobs);
-    routes[tech.id] = stops;
-    for (const stop of stops) {
-      stopByJobId.set(stop.job.id, {techId: tech.id, stop});
-      counts[stop.risk] += 1;
-    }
+  for (let i = 0; i <= 11; i++) {
+    const y = i / 2;
+    if (i % 4 === 2) avenues.push(`M${at(-1, y)}H${X(15)}`);
+    else lanes.push(`M${at((i * 3) % 4 === 1 ? 1 : -1, y)}H${X((i * 5) % 3 === 0 ? 13 : 15)}`);
   }
-  const incoming = JOBS.filter(item => assignments[item.id] === 'incoming');
-  return {routes, incoming, stopByJobId, counts};
-}
-
-/** Hypothetical: where would `movedJob` land on `tech`'s route? Used for the
- * reroute-target previews and the announcement copy. */
-function previewStop(
-  tech: Tech,
-  movedJob: Job,
-  assignments: Record<string, Assignment>,
-): Stop | undefined {
-  const jobs = JOBS.filter(
-    item => item.id === movedJob.id || assignments[item.id] === tech.id,
-  );
-  const stops = deriveRoute(tech, jobs);
-  return stops.find(stop => stop.job.id === movedJob.id);
-}
-
-// ---------------------------------------------------------------------------
-// MAP GEOMETRY — viewBox 800×560; unit (x,y) → px (20 + 38x, 20 + 38y).
-// The pin overlay uses the same mapping expressed in percent so the HTML
-// hit targets track the scaled SVG exactly.
-// ---------------------------------------------------------------------------
-
-const MAP_W = 800;
-const MAP_H = 560;
-const CELL = 38;
-const PAD = 20;
-
-function px(unit: number): number {
-  return PAD + unit * CELL;
-}
-
-function pctX(unit: number): string {
-  return `${((px(unit) / MAP_W) * 100).toFixed(3)}%`;
-}
-
-function pctY(unit: number): string {
-  return `${((px(unit) / MAP_H) * 100).toFixed(3)}%`;
-}
-
-const DEPOT_POS = {x: 10, y: 7};
-
-type RouteLeg = {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  dashed: boolean;
-};
-
-/** Expands a tech's route into drawable legs, inserting the depot dogleg
- * ahead of any stop that needs a part pickup. */
-function routeLegs(tech: Tech, stops: Stop[]): RouteLeg[] {
-  const legs: RouteLeg[] = [];
-  let from = tech.pos;
-  for (const stop of stops) {
-    if (stop.needsDepot) {
-      legs.push({x1: from.x, y1: from.y, x2: DEPOT_POS.x, y2: DEPOT_POS.y, dashed: true});
-      legs.push({
-        x1: DEPOT_POS.x,
-        y1: DEPOT_POS.y,
-        x2: stop.job.pos.x,
-        y2: stop.job.pos.y,
-        dashed: true,
-      });
-    } else {
-      legs.push({x1: from.x, y1: from.y, x2: stop.job.pos.x, y2: stop.job.pos.y, dashed: false});
-    }
-    from = stop.job.pos;
-  }
-  return legs;
-}
-
-const RISK_COLOR: Record<Risk, string> = {ok: RISK_OK, tight: RISK_TIGHT, miss: RISK_MISS};
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — radar ring with a sweep wedge and a blip. currentColor only.
-// ---------------------------------------------------------------------------
-
-function FieldbeamMark() {
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
-      <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M9 9 L9 2 A7 7 0 0 1 15.06 5.5 Z" fill="currentColor" opacity="0.85" />
-      <circle cx="12.1" cy="11.8" r="1.7" fill="currentColor" />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// TERRITORY MAP — schematic SVG + overlaid pin buttons.
-// ---------------------------------------------------------------------------
-
-function TerritoryMap({
-  board,
-  selectedJobId,
-  onSelectJob,
-}: {
-  board: Board;
-  selectedJobId: string | null;
-  onSelectJob: (id: string) => void;
-}) {
-  return (
-    <div className="fsd-map-stage">
-      <svg
-        viewBox={`0 0 ${MAP_W} ${MAP_H}`}
-        role="img"
-        aria-label="Schematic map of sector NE-4 with technician routes and job pins">
-        {/* street grid */}
-        {Array.from({length: 21}, (_, i) => (
-          <line
-            key={`v${i}`}
-            x1={px(i)}
-            y1={PAD}
-            x2={px(i)}
-            y2={MAP_H - PAD}
-            stroke="var(--color-border)"
-            strokeWidth={i % 5 === 0 ? 1.4 : 0.6}
-          />
-        ))}
-        {Array.from({length: 15}, (_, i) => (
-          <line
-            key={`h${i}`}
-            x1={PAD}
-            y1={px(i)}
-            x2={MAP_W - PAD}
-            y2={px(i)}
-            stroke="var(--color-border)"
-            strokeWidth={i % 5 === 0 ? 1.4 : 0.6}
-          />
-        ))}
-        {/* Halloran Municipal Park (J-1850's conservatory sits inside it) */}
-        <rect
-          x={px(9.5)}
-          y={px(1.5)}
-          width={3 * CELL}
-          height={3 * CELL}
-          rx={12}
-          fill={PARK_TINT}
+    <g>
+      <g fill="var(--fd-park)">
+        <path d={`M${at(0.5, 0.5)}H${X(2)}V${Y(1.5)}H${X(0.5)}Z`} />
+        <path d={`M${at(10.5, 2.5)}H${X(12)}V${Y(3.5)}H${X(10.5)}Z`} />
+        <path d={`M${at(4.5, 4)}H${X(5.5)}V${Y(5)}H${X(4.5)}Z`} />
+      </g>
+      <path d={lanes.join('')} stroke="var(--fd-street)" strokeWidth="2" fill="none" />
+      <path
+        d={`M${at(6.3, -1)}C${at(6.3, 1.4)} ${at(8.6, 1.6)} ${at(9.4, 3)}S${at(9.4, 4.6)} ${at(9.7, 6)}`}
+        stroke="var(--fd-water)"
+        strokeWidth={Math.max(10, w * 0.02)}
+        fill="none"
+      />
+      <path
+        d={`M${at(-1, 5.75)}C${at(2, 5.35)} ${at(4, 5.95)} ${at(6.4, 5.6)}S${at(10, 5.45)} ${at(12, 5.6)}S${at(14, 5.2)} ${at(15, 5.25)}V${Y(8)}H${X(-1)}Z`}
+        fill="var(--fd-water)"
+      />
+      {/* Avenues come after the river, so they bridge it. */}
+      <path d={avenues.join('')} stroke="var(--fd-avenue)" strokeWidth="6" fill="none" />
+      {(['--fd-highway-edge', '--fd-highway'] as const).map((color, i) => (
+        <path
+          key={color}
+          d={`M${at(-1, 4.35)}C${at(3, 4.1)} ${at(4.2, 2.8)} ${at(7, 2.7)}S${at(11, 2.3)} ${at(15, 0.35)}`}
+          stroke={`var(${color})`}
+          strokeWidth={i === 0 ? 10 : 7}
+          fill="none"
         />
-        <text
-          x={px(11)}
-          y={px(1.5) + 16}
-          textAnchor="middle"
-          fontSize="10"
-          fontWeight="600"
-          fill="var(--color-text-secondary)">
-          Halloran Park
+      ))}
+      {PLACES.map(place => (
+        <text key={place.name} x={X(place.x)} y={Y(place.y) + 4} textAnchor="middle" {...stylex.props(s.place)}>
+          {place.name}
         </text>
-        {/* Quayle Canal band along the south edge */}
-        <rect x={PAD} y={px(12.8)} width={MAP_W - PAD * 2} height={1.2 * CELL} fill={CANAL_TINT} />
-        <text
-          x={PAD + 10}
-          y={px(12.8) + 26}
-          fontSize="10"
-          fontWeight="600"
-          fill="var(--color-text-secondary)">
-          Quayle Canal
-        </text>
-        {/* route polylines (depot doglegs dashed) */}
-        {TECHS.map(tech =>
-          routeLegs(tech, board.routes[tech.id]).map((leg, index) => (
-            <line
-              key={`${tech.id}-leg${index}`}
-              x1={px(leg.x1)}
-              y1={px(leg.y1)}
-              x2={px(leg.x2)}
-              y2={px(leg.y2)}
-              stroke={TECH_COLOR[tech.id]}
-              strokeWidth={2.5}
-              strokeLinecap="round"
-              strokeDasharray={leg.dashed ? '7 5' : undefined}
-            />
-          )),
-        )}
-        {/* parts depot */}
-        <g>
-          <rect
-            x={px(DEPOT_POS.x) - 9}
-            y={px(DEPOT_POS.y) - 9}
-            width={18}
-            height={18}
-            rx={4}
-            fill="var(--color-background-surface)"
-            stroke="var(--color-text-secondary)"
-            strokeWidth={1.6}
-          />
-          <path
-            d={`M ${px(DEPOT_POS.x) - 5} ${px(DEPOT_POS.y) + 4} V ${px(DEPOT_POS.y) - 1} H ${
-              px(DEPOT_POS.x) + 5
-            } V ${px(DEPOT_POS.y) + 4} M ${px(DEPOT_POS.x) - 8} ${px(DEPOT_POS.y) - 1} L ${px(
-              DEPOT_POS.x,
-            )} ${px(DEPOT_POS.y) - 6} L ${px(DEPOT_POS.x) + 8} ${px(DEPOT_POS.y) - 1}`}
-            fill="none"
-            stroke="var(--color-text-secondary)"
-            strokeWidth={1.4}
-            strokeLinejoin="round"
-          />
-          <text
-            x={px(DEPOT_POS.x)}
-            y={px(DEPOT_POS.y) + 24}
-            textAnchor="middle"
-            fontSize="10"
-            fontWeight="600"
-            fill="var(--color-text-secondary)">
-            Parts depot
-          </text>
-        </g>
-        {/* tech diamonds */}
-        {TECHS.map(tech => (
-          <g key={`marker-${tech.id}`}>
-            <rect
-              x={px(tech.pos.x) - 7}
-              y={px(tech.pos.y) - 7}
-              width={14}
-              height={14}
-              rx={3}
-              transform={`rotate(45 ${px(tech.pos.x)} ${px(tech.pos.y)})`}
-              fill={TECH_COLOR[tech.id]}
-              stroke="var(--color-background-body)"
-              strokeWidth={2}
-            />
-            <text
-              x={px(tech.pos.x)}
-              y={px(tech.pos.y) - 14}
-              textAnchor="middle"
-              fontSize="10"
-              fontWeight="700"
-              fill="var(--color-text-secondary)">
-              {tech.unit}
-            </text>
-          </g>
-        ))}
-      </svg>
-      {/* pin overlay — real buttons, ≥40px targets, risk-ringed cores */}
-      {JOBS.map(item => {
-        const placed = board.stopByJobId.get(item.id);
-        const ringColor =
-          placed !== undefined ? RISK_COLOR[placed.stop.risk] : 'var(--color-text-secondary)';
-        const statusText =
-          placed !== undefined
-            ? `assigned to ${TECH_BY_ID.get(placed.techId)?.name ?? ''}, arrives ${toClock(
-                placed.stop.arriveMin,
-              )}, ${
-                placed.stop.slackMin < 0
-                  ? `${Math.abs(placed.stop.slackMin)} minutes past SLA`
-                  : `${placed.stop.slackMin} minutes inside SLA`
-              }`
-            : 'incoming, unassigned';
-        return (
-          <button
-            key={`pin-${item.id}`}
-            type="button"
-            className="fsd-btn fsd-pin"
-            style={{left: pctX(item.pos.x), top: pctY(item.pos.y)}}
-            aria-pressed={selectedJobId === item.id}
-            aria-label={`${item.id} — ${item.site}: ${statusText}. Select to reroute.`}
-            onClick={() => onSelectJob(item.id)}>
-            <span className="fsd-pin-core" style={{borderColor: ringColor}} />
-            <span className="fsd-pin-label" aria-hidden="true">
-              {item.id}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+      ))}
+    </g>
   );
 }
 
-// ---------------------------------------------------------------------------
-// DISPATCH-COLUMN PIECES — purely presentational; state lives in the page.
-// ---------------------------------------------------------------------------
-
-function SlaChip({dueMin, slackMin, risk}: {dueMin: number; slackMin: number; risk: Risk}) {
-  const className =
-    risk === 'miss' ? 'fsd-sla-chip fsd-sla-miss' : risk === 'tight' ? 'fsd-sla-chip fsd-sla-tight' : 'fsd-sla-chip fsd-sla-ok';
-  return (
-    <span className={className}>
-      {risk === 'miss' && <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />}
-      due {toClock(dueMin)} · {slackLabel(slackMin)}
-    </span>
-  );
-}
-
-function PartsChip({partId, onVan, needsDepot}: {partId: PartId; onVan: boolean; needsDepot: boolean}) {
-  if (needsDepot) {
-    return (
-      <Tooltip content={`${partId} is not on this van — the route doglegs through the parts depot (+${DEPOT_MIN}m).`}>
-        <span className="fsd-parts-chip fsd-parts-depot">
-          <Icon icon={PackageIcon} size="xsm" color="inherit" />
-          {partId} · depot +{DEPOT_MIN}m
-        </span>
-      </Tooltip>
-    );
-  }
-  return (
-    <span className="fsd-parts-chip">
-      <Icon icon={PackageIcon} size="xsm" color="inherit" />
-      {partId} · {onVan ? 'on van' : 'needed'}
-    </span>
-  );
-}
-
-type Refusal = {jobId: string; techId: TechId; reason: string};
-
-function RerouteRow({
-  jobItem,
-  currentTechId,
-  assignments,
-  refusal,
-  onReroute,
-}: {
-  jobItem: Job;
-  currentTechId: TechId | null;
-  assignments: Record<string, Assignment>;
-  refusal: Refusal | null;
-  onReroute: (jobId: string, techId: TechId) => void;
+function TerritoryMap({routes, selected, preview, onPick}: {
+  routes: Routes;
+  selected: Job | undefined;
+  preview: Offer | null;
+  onPick: (job: Job) => void;
 }) {
-  const targets = TECHS.filter(tech => tech.id !== currentTechId);
+  const [ref, size] = useSize();
+  const {width: w, height: h} = size;
+  const X = (miles: number) => ((miles + 0.3) / (MILES_X + 0.6)) * w;
+  const Y = (miles: number) => ((miles + 0.3) / (MILES_Y + 0.3)) * h;
+  const owner = TECHS.find(tech => selected != null && routes[tech.id].includes(selected.id));
+  const focusId = preview?.techId ?? owner?.id;
+  const lines = TECHS.map((tech, i) => {
+    const ids = preview?.techId === tech.id ? preview.ids : routes[tech.id];
+    const shift = (i - 2) * 2;
+    const points = [tech, ...ids.map(id => JOB.get(id)).filter(job => job != null)].map(
+      (spot): Point => [X(spot.x) + shift, Y(spot.y) + shift],
+    );
+    return {tech, ids, points, path: points.length > 1 ? streetPath(points, 14) : ''};
+  });
+  const placed = new Map(lines.flatMap(line => line.ids.map((id, i): [string, [string, number]] => [id, [line.tech.id, i + 1]])));
+
   return (
-    <div className="fsd-reroute">
-      <div className="fsd-reroute-title">
-        {currentTechId === null ? 'Assign to' : 'Reroute to'} — {jobItem.id} ·{' '}
-        {SKILL_LABEL[jobItem.skill]} · needs {jobItem.part}
-      </div>
-      <div className="fsd-reroute-targets">
-        {targets.map(tech => {
-          const certified = tech.skills.includes(jobItem.skill);
-          if (!certified) {
+    <div ref={ref} {...stylex.props(s.map)}>
+      {w > 0 && (
+        <>
+          <svg role="img" aria-label="Territory map with each technician's route" {...stylex.props(s.svg)}>
+            <Territory w={w} h={h} />
+            {[...lines]
+              .sort((a, b) => Number(a.tech.id === focusId) - Number(b.tech.id === focusId))
+              .map(line => {
+                const isFaded = focusId != null && line.tech.id !== focusId;
+                return (
+                  <g key={line.tech.id} style={toneOf(line.tech.id)} {...stylex.props(isFaded && s.routeFaded)}>
+                    <path d={line.path} {...stylex.props(s.routeCase)} />
+                    <path d={line.path} stroke="var(--t)" {...stylex.props(s.route)} />
+                  </g>
+                );
+              })}
+          </svg>
+          {TECHS.map(tech => {
+            const isFaded = focusId != null && tech.id !== focusId;
+            return (
+              <span
+                key={tech.id}
+                style={{...toneOf(tech.id), transform: `translate(${X(tech.x)}px, ${Y(tech.y)}px)`}}
+                {...stylex.props(s.van, isFaded && s.pinFaded)}>
+                <span {...stylex.props(s.vanDot)}>
+                  <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                    <path d="M1 3.5h6v5H1ZM7 5h2.4L11 6.8v1.7H7Z" fill="currentColor" />
+                    <circle cx="3.4" cy="9" r="1.3" fill="currentColor" />
+                    <circle cx="8.8" cy="9" r="1.3" fill="currentColor" />
+                  </svg>
+                </span>
+                <span {...stylex.props(s.vanName)}>{tech.name}</span>
+              </span>
+            );
+          })}
+          {JOBS.map(job => {
+            const spot = placed.get(job.id);
+            const isOpen = spot == null;
+            const isOn = job === selected;
+            const isFaded = !isOn && !isOpen && focusId != null && spot[0] !== focusId;
             return (
               <button
-                key={tech.id}
+                key={job.id}
                 type="button"
-                className="fsd-target fsd-target-blocked"
-                aria-label={`${tech.name} is not ${SKILL_LABEL[jobItem.skill]}-certified — selecting explains the refusal`}
-                onClick={() => onReroute(jobItem.id, tech.id)}>
-                <span className="fsd-target-dot" style={{background: TECH_COLOR[tech.id]}} />
-                {tech.name} · not {SKILL_LABEL[jobItem.skill]}-certified
+                aria-label={`${job.problem}, ${job.customer}`}
+                aria-pressed={isOn}
+                onClick={() => onPick(job)}
+                style={{
+                  ...toneOf(isOpen ? 'priya' : spot[0]),
+                  transform: `translate(${X(job.x)}px, ${Y(job.y)}px)`,
+                }}
+                {...stylex.props(s.pin, isOpen && s.pinOpen, isFaded && s.pinFaded, isOn && s.pinOn)}>
+                {isOpen ? <Icon icon={SKILLS[job.skill].icon} size="xsm" color="inherit" /> : spot[1]}
               </button>
             );
-          }
-          const preview = previewStop(tech, jobItem, assignments);
-          const previewText =
-            preview !== undefined
-              ? `arr ${toClock(preview.arriveMin)} · ${slackLabel(preview.slackMin)}${
-                  preview.needsDepot ? ` · depot +${DEPOT_MIN}m` : ''
-                }`
-              : '';
-          return (
-            <button
-              key={tech.id}
-              type="button"
-              className="fsd-target"
-              aria-label={`Move ${jobItem.id} to ${tech.name} — projected arrival ${
-                preview !== undefined ? toClock(preview.arriveMin) : 'unknown'
-              }`}
-              onClick={() => onReroute(jobItem.id, tech.id)}>
-              <span className="fsd-target-dot" style={{background: TECH_COLOR[tech.id]}} />
-              {tech.name}
-              <Icon icon={ArrowRightIcon} size="xsm" color="inherit" />
-              <span className="fsd-num">{previewText}</span>
-            </button>
-          );
-        })}
-      </div>
-      {refusal !== null && refusal.jobId === jobItem.id && (
-        <div className="fsd-refusal" role="status">
-          <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />
-          {refusal.reason}
-        </div>
+          })}
+          {selected != null && (
+            <span
+              style={{
+                transform: `translate(${X(selected.x)}px, ${Y(selected.y)}px) translate(${selected.x > 11 ? 'calc(-100% - 24px)' : '24px'}, -50%)`,
+              }}
+              {...stylex.props(s.tag)}>
+              {selected.short}
+            </span>
+          )}
+        </>
       )}
     </div>
   );
 }
 
-function StopRow({
-  stop,
-  isSelected,
-  onVan,
-  onSelect,
-}: {
-  stop: Stop;
-  isSelected: boolean;
-  onVan: boolean;
-  onSelect: (id: string) => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="fsd-btn fsd-stop"
-      aria-pressed={isSelected}
-      aria-expanded={isSelected}
-      aria-label={`${stop.job.id} — ${stop.job.site}: arrives ${toClock(stop.arriveMin)}, due ${
-        stop.job.due
-      }, ${
-        stop.slackMin < 0
-          ? `${Math.abs(stop.slackMin)} minutes past SLA`
-          : `${stop.slackMin} minutes of slack`
-      }. Select to reroute.`}
-      onClick={() => onSelect(stop.job.id)}>
-      <span className="fsd-seq">{stop.seq}</span>
-      <span className="fsd-stop-main">
-        <span className="fsd-stop-site">{stop.job.site}</span>
-        <span className="fsd-stop-meta">
-          {stop.job.id} · {stop.job.symptom} · svc {stop.job.serviceMin}m · travel{' '}
-          {stop.travelMin}m
-        </span>
-      </span>
-      <span className="fsd-stop-end">
-        <span className="fsd-num" style={{fontSize: 12, fontWeight: 700}}>
-          arr {toClock(stop.arriveMin)}
-        </span>
-        <SlaChip dueMin={stop.job.dueMin} slackMin={stop.slackMin} risk={stop.risk} />
-        <PartsChip partId={stop.job.part} onVan={onVan} needsDepot={stop.needsDepot} />
-      </span>
-    </button>
-  );
+// ============= LANES =============
+
+const HOURS = [780, 840, 900, 960, 1020, 1080, 1140];
+
+function hurtText(offer: Offer, job: Job): string {
+  if (offer.hurts != null) {
+    return offer.hurts.job === job
+      ? `${offer.hurts.late} min late`
+      : `Makes ${offer.hurts.job.short} ${offer.hurts.late} min late`;
+  }
+  return offer.overtime > 0 ? `${offer.overtime} min overtime` : 'On time';
 }
 
-function IncomingRow({
-  jobItem,
-  isSelected,
-  onSelect,
-}: {
-  jobItem: Job;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const untilDue = jobItem.dueMin - BOARD_MIN;
-  return (
-    <button
-      type="button"
-      className="fsd-btn fsd-stop"
-      aria-pressed={isSelected}
-      aria-expanded={isSelected}
-      aria-label={`${jobItem.id} — ${jobItem.site}: unassigned, due ${jobItem.due}. Select to assign a tech.`}
-      onClick={() => onSelect(jobItem.id)}>
-      <span className="fsd-seq">·</span>
-      <span className="fsd-stop-main">
-        <span className="fsd-stop-site">{jobItem.site}</span>
-        <span className="fsd-stop-meta">
-          {jobItem.id} · {jobItem.symptom} · {SKILL_LABEL[jobItem.skill]} · svc{' '}
-          {jobItem.serviceMin}m
-        </span>
-      </span>
-      <span className="fsd-stop-end">
-        <span className="fsd-num" style={{fontSize: 12, fontWeight: 700}}>
-          due in {untilDue}m
-        </span>
-        <SlaChip dueMin={jobItem.dueMin} slackMin={untilDue} risk={riskOf(untilDue)} />
-        <PartsChip partId={jobItem.part} onVan={false} needsDepot={false} />
-      </span>
-    </button>
-  );
+interface DragHandlers {
+  onPointerDown: (event: ReactPointerEvent<HTMLElement>, job: Job) => void;
+  onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
+  onPointerUp: (event: ReactPointerEvent<HTMLElement>) => void;
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function FieldServiceDispatchRadarTemplate() {
-  // Layout owns the end slot, so stacking the dispatch column below the map
-  // is a JS media query (fires in fullscreen and the 390px embed only).
-  const isStacked = useMediaQuery('(max-width: 920px)');
-
-  // ---- the single state owner ---------------------------------------------
-  const [assignments, setAssignments] =
-    useState<Record<string, Assignment>>(INITIAL_ASSIGNMENTS);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>('J-1849');
-  const [refusal, setRefusal] = useState<Refusal | null>(null);
-  const [announcement, setAnnouncement] = useState('');
-
-  // ---- derived board: routes, ETAs, risk counts, polylines ------------------
-  const board = useMemo(() => deriveBoard(assignments), [assignments]);
-  const closedToday = TECHS.reduce((sum, tech) => sum + tech.closedToday, 0);
-
-  // ---- handlers ---------------------------------------------------------------
-  const handleSelectJob = (id: string) => {
-    setRefusal(null);
-    setSelectedJobId(prev => (prev === id ? null : id));
-  };
-
-  const handleReroute = (jobId: string, techId: TechId) => {
-    const jobItem = JOB_BY_ID.get(jobId);
-    const tech = TECH_BY_ID.get(techId);
-    if (jobItem === undefined || tech === undefined) {
-      return;
-    }
-    if (!tech.skills.includes(jobItem.skill)) {
-      const reason = `${tech.name} (${tech.unit}) is not ${
-        SKILL_LABEL[jobItem.skill]
-      }-certified — reroute blocked. ${jobItem.id} stays put.`;
-      setRefusal({jobId, techId, reason});
-      setAnnouncement(reason);
-      return;
-    }
-    const wasIncoming = assignments[jobId] === 'incoming';
-    const preview = previewStop(tech, jobItem, assignments);
-    setAssignments(prev => ({...prev, [jobId]: techId}));
-    setRefusal(null);
-    if (preview !== undefined) {
-      setAnnouncement(
-        `${jobId} ${wasIncoming ? 'assigned' : 'rerouted'} to ${tech.name} — arrives ${toClock(
-          preview.arriveMin,
-        )}, ${
-          preview.slackMin < 0
-            ? `${Math.abs(preview.slackMin)} minutes past SLA`
-            : `${preview.slackMin} minutes inside SLA`
-        }${preview.needsDepot ? `, includes a ${DEPOT_MIN}-minute depot pickup` : ''}. Routes redrawn.`,
-      );
-    }
-  };
-
-  const selectedAssignment = selectedJobId !== null ? assignments[selectedJobId] : undefined;
-
-  // ---- header --------------------------------------------------------------------
-  const header = (
-    <LayoutHeader>
-      <div className="fsd-header-row">
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <span className="fsd-brand-mark">
-            <FieldbeamMark />
-          </span>
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VStack gap={0}>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Heading level={1}>Fieldbeam</Heading>
-                <Badge label="Sector NE-4" variant="neutral" />
-                <Badge label="Harborline grid" variant="neutral" />
-              </HStack>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                3 techs on shift · {JOBS.length} open jobs · {closedToday} closed today
-              </Text>
-            </VStack>
-          </StackItem>
-          <span className="fsd-clock-chip">
-            <Icon icon={TimerIcon} size="xsm" color="inherit" />
-            Board {BOARD_TIME}
-          </span>
-        </HStack>
-      </div>
-    </LayoutHeader>
-  );
-
-  // ---- map region ------------------------------------------------------------------
-  const mapToolbar = (
-    <div className="fsd-map-toolbar">
-      <Text type="label">Territory — schematic</Text>
-      <StackItem size="fill" />
-      <div className="fsd-legend" aria-label="Map legend">
-        {TECHS.map(tech => (
-          <span key={`legend-${tech.id}`}>
-            <span className="fsd-swatch" style={{background: TECH_COLOR[tech.id]}} />
-            {tech.unit}
-          </span>
+function Lane({tech, stops, offer, selected, isOwner, isPreview, drag, onHover, onAssign, onPick}: {
+  tech: Tech;
+  stops: Stop[];
+  offer: Offer | null;
+  selected: Job | undefined;
+  isOwner: boolean;
+  isPreview: boolean;
+  drag: DragHandlers;
+  onHover: (id: string | null) => void;
+  onAssign: (offer: Offer) => void;
+  onPick: (job: Job) => void;
+}) {
+  const cannot = selected != null && offer == null;
+  const end = endOf(tech, stops);
+  return (
+    <div
+      data-lane={tech.id}
+      role="group"
+      aria-label={tech.name}
+      style={toneOf(tech.id)}
+      onPointerEnter={() => onHover(tech.id)}
+      onPointerLeave={() => onHover(null)}
+      {...stylex.props(s.lane, isPreview && s.laneOn)}>
+      <span {...stylex.props(s.who, cannot && s.dim)}>
+        <span aria-hidden="true" {...stylex.props(s.face)}>{tech.name[0]}</span>
+        {tech.name}
+      </span>
+      <div {...stylex.props(s.track, cannot && s.dim)}>
+        <span style={{left: `${across(SHIFT_END)}%`}} {...stylex.props(s.after)} />
+        {HOURS.map(hour => (
+          <span key={hour} style={{left: `${across(hour)}%`}} {...stylex.props(s.gridline)} />
         ))}
-        <span>
-          <span className="fsd-dot" style={{background: RISK_MISS}} />
-          SLA risk
-        </span>
-        <span>
-          <Icon icon={WarehouseIcon} size="xsm" color="inherit" />
-          &nbsp;dashed = depot pickup +{DEPOT_MIN}m
-        </span>
-      </div>
-    </div>
-  );
-
-  const mapRegion = (
-    <div className="fsd-map-scroll">
-      <TerritoryMap board={board} selectedJobId={selectedJobId} onSelectJob={handleSelectJob} />
-    </div>
-  );
-
-  // ---- dispatch column ----------------------------------------------------------------
-  const postureStrip = (
-    <div className="fsd-posture">
-      <span className="fsd-posture-chip fsd-sla-ok">
-        <Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />
-        {board.counts.ok} on track
-      </span>
-      <span className="fsd-posture-chip fsd-sla-tight">
-        <Icon icon={TimerIcon} size="xsm" color="inherit" />
-        {board.counts.tight} tight
-      </span>
-      <span className="fsd-posture-chip fsd-sla-miss">
-        <Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />
-        {board.counts.miss} at risk
-      </span>
-      <StackItem size="fill" />
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {board.incoming.length} incoming
-      </Text>
-    </div>
-  );
-
-  const dispatchColumn = (
-    <div className={`fsd-dispatch${isStacked ? ' fsd-dispatch-stacked' : ''}`}>
-      {postureStrip}
-      <div className="fsd-dispatch-scroll">
-        {board.incoming.length > 0 && (
-          <div className="fsd-lane">
-            <div className="fsd-lane-header">
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <div className="fsd-lane-title">Incoming — unassigned</div>
-                <div className="fsd-lane-sub">
-                  {board.incoming.length} job{board.incoming.length === 1 ? '' : 's'} awaiting
-                  dispatch
-                </div>
-              </StackItem>
-              <Badge label={String(board.incoming.length)} variant="neutral" />
-            </div>
-            {board.incoming.map(jobItem => (
-              <div key={jobItem.id}>
-                <IncomingRow
-                  jobItem={jobItem}
-                  isSelected={selectedJobId === jobItem.id}
-                  onSelect={handleSelectJob}
-                />
-                {selectedJobId === jobItem.id && (
-                  <RerouteRow
-                    jobItem={jobItem}
-                    currentTechId={null}
-                    assignments={assignments}
-                    refusal={refusal}
-                    onReroute={handleReroute}
-                  />
-                )}
-              </div>
-            ))}
-          </div>
+        {tech.freeAt - AXIS_START > 8 && (
+          <span
+            title={`Busy until ${clock(tech.freeAt)}`}
+            style={{left: 0, width: `${across(tech.freeAt)}%`}}
+            {...stylex.props(s.block, s.blockNow)}
+          />
         )}
-        {TECHS.map(tech => {
-          const stops = board.routes[tech.id];
-          const lastDepart = stops.length > 0 ? stops[stops.length - 1].departMin : BOARD_MIN;
+        {stops.map(stop => (
+          <span
+            key={`${stop.job.id}-drive`}
+            style={{left: `${across(stop.leave)}%`, width: `${across(stop.arrive) - across(stop.leave)}%`}}
+            {...stylex.props(s.drive)}
+          />
+        ))}
+        {stops.map(stop => {
+          const isNew = isPreview && stop.job === selected && !isOwner;
+          const isLate = stop.late > 0;
+          const isOn = stop.job === selected && !isNew;
           return (
-            <div className="fsd-lane" key={`lane-${tech.id}`}>
-              <div className="fsd-lane-header" style={{borderLeftColor: TECH_COLOR[tech.id]}}>
-                <StackItem size="fill" style={{minWidth: 0}}>
-                  <HStack gap={2} vAlign="center">
-                    <span className="fsd-lane-title">{tech.name}</span>
-                    <Badge label={tech.unit} variant="neutral" />
-                  </HStack>
-                  <div className="fsd-lane-sub">
-                    {stops.length} stop{stops.length === 1 ? '' : 's'} · clear{' '}
-                    {toClock(lastDepart)} · {tech.closedToday} closed today
-                  </div>
-                </StackItem>
-                <HStack gap={1} vAlign="center">
-                  {tech.skills.map(skill => (
-                    <span key={skill} className="fsd-skill-chip">
-                      <Icon icon={WrenchIcon} size="xsm" color="inherit" />
-                      {SKILL_LABEL[skill]}
-                    </span>
-                  ))}
-                </HStack>
-              </div>
-              {stops.length === 0 ? (
-                <div style={{padding: '12px'}}>
-                  <Text type="supporting" color="secondary">
-                    No stops — available for dispatch.
-                  </Text>
-                </div>
-              ) : (
-                stops.map(stop => (
-                  <div key={stop.job.id}>
-                    <StopRow
-                      stop={stop}
-                      isSelected={selectedJobId === stop.job.id}
-                      onVan={tech.vanParts.includes(stop.job.part)}
-                      onSelect={handleSelectJob}
-                    />
-                    {selectedJobId === stop.job.id && selectedAssignment === tech.id && (
-                      <RerouteRow
-                        jobItem={stop.job}
-                        currentTechId={tech.id}
-                        assignments={assignments}
-                        refusal={refusal}
-                        onReroute={handleReroute}
-                      />
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
+            <button
+              key={stop.job.id}
+              type="button"
+              aria-label={`${stop.job.customer}, ${clock(stop.arrive)} to ${clock(stop.end)}${isLate ? `, ${stop.late} minutes late` : ''}`}
+              onClick={() => onPick(stop.job)}
+              onPointerDown={event => drag.onPointerDown(event, stop.job)}
+              onPointerMove={drag.onPointerMove}
+              onPointerUp={drag.onPointerUp}
+              style={{left: `${across(stop.arrive)}%`, width: `calc(${across(stop.end) - across(stop.arrive)}% - 2px)`}}
+              {...stylex.props(s.block, isLate && s.blockLate, isNew && s.blockNew, isOn && s.blockOn)}>
+              {stop.job.short}
+            </button>
           );
         })}
+        <span style={{left: `${across(NOW)}%`}} {...stylex.props(s.nowLine)} />
+      </div>
+      <div {...stylex.props(s.verdictCell)}>
+        {selected == null && <span {...stylex.props(s.note, s.num)}>Done at {clock(end)}</span>}
+        {cannot && <span {...stylex.props(s.note)}>{SKILLS[selected.skill].missing}</span>}
+        {selected != null && offer != null && (
+          <>
+            <span>
+              <span {...stylex.props(s.num)} style={{fontWeight: 600}}>
+                {isOwner ? 'Arrives' : 'Could arrive'} {clock(offer.arrive)}
+              </span>
+              <br />
+              <span {...stylex.props(offer.hurts != null || offer.overtime > 0 ? s.late : s.note)}>
+                {hurtText(offer, selected)}
+              </span>
+            </span>
+            {isOwner ? (
+              <span style={{width: 74, display: 'inline-flex', justifyContent: 'center'}}>
+                <Icon icon={CheckIcon} size="sm" color="secondary" label="On this route" />
+              </span>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                label={`Assign to ${tech.name}`}
+                width={74}
+                onClick={() => onAssign(offer)}>
+                Assign
+              </Button>
+            )}
+          </>
+        )}
       </div>
     </div>
   );
+}
 
-  // ---- frame -------------------------------------------------------------------------
+// ============= PAGE =============
+
+function BrandMark() {
   return (
-    <div className="tpl-field-service-dispatch-radar">
-      <style>{TEMPLATE_CSS}</style>
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--fd-brand)" />
+      <g fill="none" stroke="var(--fd-on-brand)" strokeWidth="1.8" strokeLinecap="round">
+        <path d="M14 14L20.2 7.8M21.4 11.2A8 8 0 1 1 16.8 6.6M17.6 15.6A4 4 0 1 1 12.4 10.4" />
+      </g>
+      <circle cx="14" cy="14" r="1.8" fill="var(--fd-on-brand)" />
+    </svg>
+  );
+}
+
+interface Lifted {
+  job: Job;
+  x: number;
+  y: number;
+}
+
+export default function FieldServiceDispatchRadar() {
+  const isStacked = useMediaQuery('(max-width: 1099px)');
+  const [routes, setRoutes] = useState(INITIAL_ROUTES);
+  const [history, setHistory] = useState<Routes[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>('burst');
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [lifted, setLifted] = useState<Lifted | null>(null);
+  const press = useRef<{job: Job; x: number; y: number} | null>(null);
+  const didDrag = useRef(false);
+
+  const selected = lifted?.job ?? (selectedId == null ? undefined : JOB.get(selectedId));
+  const queue = JOBS.filter(job => !TECHS.some(tech => routes[tech.id].includes(job.id)));
+  const owner = TECHS.find(tech => selected != null && routes[tech.id].includes(selected.id));
+  const schedules = useMemo(
+    () => new Map(TECHS.map(tech => [tech.id, scheduleOf(tech, routes[tech.id])])),
+    [routes],
+  );
+  const offers = useMemo(() => {
+    const list = new Map<string, Offer | null>();
+    if (selected != null) {
+      for (const tech of TECHS) list.set(tech.id, offerOf(tech, routes[tech.id], selected));
+    }
+    return list;
+  }, [routes, selected]);
+
+  const others = [...offers.values()].filter(
+    (offer): offer is Offer => offer != null && offer.techId !== owner?.id,
+  );
+  const best = [...others].sort((a, b) => a.cost - b.cost)[0];
+  const bestTech = TECHS.find(tech => tech.id === best?.techId);
+  const hovered = hoverId == null ? undefined : others.find(offer => offer.techId === hoverId);
+  const preview = hovered ?? (owner == null && lifted == null && hoverId == null ? best : undefined) ?? null;
+
+  const lateStops = [...schedules.values()].flat().filter(stop => stop.late > 0);
+  const ownStop = selected == null ? undefined : [...schedules.values()].flat().find(stop => stop.job === selected);
+
+  const commit = (next: Routes) => {
+    setHistory(list => [...list, routes]);
+    setRoutes(next);
+  };
+  const assign = (offer: Offer, job: Job) => {
+    const next: Routes = {};
+    for (const tech of TECHS) {
+      next[tech.id] = tech.id === offer.techId ? offer.ids : routes[tech.id].filter(id => id !== job.id);
+    }
+    commit(next);
+    setHoverId(null);
+    const left = queue.filter(item => item !== job);
+    setSelectedId(left[0]?.id ?? null);
+  };
+  const takeOff = (job: Job) => {
+    const next: Routes = {};
+    for (const tech of TECHS) next[tech.id] = routes[tech.id].filter(id => id !== job.id);
+    commit(next);
+    setSelectedId(job.id);
+  };
+  const undo = () => {
+    const last = history[history.length - 1];
+    if (last == null) return;
+    setHistory(history.slice(0, -1));
+    setRoutes(last);
+  };
+  const pick = (job: Job) => {
+    // The click that ends a drag is not a selection.
+    if (didDrag.current) {
+      didDrag.current = false;
+      return;
+    }
+    setSelectedId(job.id === selectedId ? null : job.id);
+  };
+
+  const laneAt = (event: ReactPointerEvent<HTMLElement>) =>
+    document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-lane]')?.getAttribute('data-lane') ?? null;
+  const drag: DragHandlers = {
+    onPointerDown: (event, job) => {
+      didDrag.current = false;
+      if (event.pointerType === 'touch' || event.button !== 0 || isStacked) return;
+      press.current = {job, x: event.clientX, y: event.clientY};
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove: event => {
+      const start = press.current;
+      if (start == null) return;
+      if (lifted == null && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6) return;
+      setLifted({job: start.job, x: event.clientX, y: event.clientY});
+      setHoverId(laneAt(event));
+    },
+    onPointerUp: event => {
+      press.current = null;
+      if (lifted == null) return;
+      didDrag.current = true;
+      const lane = laneAt(event);
+      const offer = lane == null ? null : offers.get(lane);
+      const job = lifted.job;
+      setLifted(null);
+      setHoverId(null);
+      if (offer != null && offer.techId !== owner?.id) assign(offer, job);
+      else setSelectedId(job.id);
+    },
+  };
+
+  const jobsList = (
+    <>
+      <h2 aria-live="polite" {...stylex.props(s.verdict)}>
+        {queue.length === 0 ? 'All jobs placed' : `${queue.length} to place`}
+        {lateStops.length > 0 && (
+          <>
+            , <span {...stylex.props(s.late)}>{lateStops.length} running late</span>
+          </>
+        )}
+      </h2>
+      <div {...stylex.props(s.queue)}>
+        {queue.map(job => {
+          const isOn = job.id === selectedId;
+          const isLifted = lifted?.job === job;
+          return (
+            <button
+              key={job.id}
+              type="button"
+              aria-pressed={isOn}
+              onClick={() => pick(job)}
+              onPointerDown={event => drag.onPointerDown(event, job)}
+              onPointerMove={drag.onPointerMove}
+              onPointerUp={drag.onPointerUp}
+              {...stylex.props(s.item, isOn && s.itemOn, isLifted && s.itemLifted)}>
+              <span {...stylex.props(s.glyph)}>
+                <Icon icon={SKILLS[job.skill].icon} size="sm" color="inherit" />
+              </span>
+              <span>
+                <span {...stylex.props(s.itemTitle)}>{job.problem}</span>
+                <span {...stylex.props(s.itemMeta)}>
+                  {job.short}, {windowText(job).replace('Before', 'before')}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+        {queue.length === 0 && (
+          <div style={{padding: '40px 24px'}}>
+            <EmptyState
+              isCompact
+              title="Nothing left to place"
+              description={
+                lateStops.length > 0
+                  ? `${lateStops[0].job.short} is still ${lateStops[0].late} min late. Try another van.`
+                  : 'Every job is on a route and on time.'
+              }
+            />
+          </div>
+        )}
+      </div>
+    </>
+  );
+
+  const detail = selected != null && (
+    <section aria-label="Selected job" {...stylex.props(s.detail)}>
+      <div>
+        <h3 {...stylex.props(s.detailTitle)}>{selected.problem}</h3>
+        <p {...stylex.props(s.note)}>
+          {selected.customer}, {selected.street}
+        </p>
+      </div>
+      <p {...stylex.props(s.prose)}>{selected.note}</p>
+      <dl {...stylex.props(s.facts)}>
+        <dt {...stylex.props(s.term)}>Promised</dt>
+        <dd {...stylex.props(s.value)}>{windowText(selected)}</dd>
+        <dt {...stylex.props(s.term)}>Takes</dt>
+        <dd {...stylex.props(s.value)}>{selected.minutes} min</dd>
+        <dt {...stylex.props(s.term)}>Needs</dt>
+        <dd {...stylex.props(s.value)}>{SKILLS[selected.skill].needs}</dd>
+        {owner != null && ownStop != null && (
+          <>
+            <dt {...stylex.props(s.term)}>With</dt>
+            <dd {...stylex.props(s.value)}>
+              {owner.name}, arrives {clock(ownStop.arrive)}
+              {ownStop.late > 0 && <span {...stylex.props(s.late)}>, {ownStop.late} min late</span>}
+            </dd>
+          </>
+        )}
+      </dl>
+      {owner == null ? (
+        best != null && (
+          <Button
+            variant="primary"
+            size="lg"
+            width="100%"
+            label={`Give it to ${bestTech?.name}`}
+            onClick={() => assign(best, selected)}
+          />
+        )
+      ) : (
+        <Button
+          variant="secondary"
+          size="lg"
+          width="100%"
+          label={`Take it off ${owner.name}'s route`}
+          onClick={() => takeOff(selected)}
+        />
+      )}
+    </section>
+  );
+
+  const map = (
+    <TerritoryMap routes={routes} selected={selected} preview={preview} onPick={pick} />
+  );
+  const lanes = (
+    <section aria-label="Routes" {...stylex.props(s.board)}>
+      <div aria-hidden="true" {...stylex.props(s.axis)}>
+        <span />
+        <div {...stylex.props(s.hours)}>
+          {HOURS.map(hour => (
+            <span key={hour} style={{left: `${across(hour)}%`}} {...stylex.props(s.hour)}>
+              {hour / 60 - 12} PM
+            </span>
+          ))}
+        </div>
+      </div>
+      {TECHS.map(tech => {
+        const isPreview = preview?.techId === tech.id;
+        const isOwner = owner?.id === tech.id;
+        const planned = schedules.get(tech.id) ?? [];
+        return (
+          <Lane
+            key={tech.id}
+            tech={tech}
+            stops={isPreview && preview != null ? preview.stops : planned}
+            offer={isOwner && ownStop != null
+              ? {
+                  techId: tech.id,
+                  ids: routes[tech.id],
+                  stops: planned,
+                  arrive: ownStop.arrive,
+                  hurts: ownStop.late > 0 ? ownStop : undefined,
+                  overtime: 0,
+                  cost: 0,
+                }
+              : (offers.get(tech.id) ?? null)}
+            selected={selected}
+            isOwner={isOwner}
+            isPreview={isPreview}
+            drag={drag}
+            onHover={id => {
+              if (lifted == null && !isStacked) setHoverId(id);
+            }}
+            onAssign={offer => {
+              if (selected != null) assign(offer, selected);
+            }}
+            onPick={pick}
+          />
+        );
+      })}
+    </section>
+  );
+
+  return (
+    <div style={PALETTE} {...stylex.props(s.page)}>
       <Layout
         height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div className={`fsd-map-col${isStacked ? ' fsd-map-col-stacked' : ''}`}>
-              <div aria-live="polite" className="fsd-visually-hidden">
-                {announcement}
-              </div>
-              {mapToolbar}
-              {mapRegion}
-              {isStacked && dispatchColumn}
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <BrandMark />
+              <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                Dispatch
+              </Heading>
+              <span {...stylex.props(s.spring)} />
+              <span {...stylex.props(s.note, s.num)}>Thursday, 1:05 PM</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                label="Undo"
+                icon={<Icon icon={Undo2Icon} size="sm" />}
+                isDisabled={history.length === 0}
+                onClick={undo}
+              />
             </div>
-          </LayoutContent>
+          </LayoutHeader>
         }
-        end={
+        start={
           isStacked ? undefined : (
-            <LayoutPanel width={400} padding={0} hasDivider label="Dispatch queues">
-              {dispatchColumn}
+            <LayoutPanel width={332} padding={0} hasDivider isScrollable={false} label="Jobs">
+              <div {...stylex.props(s.side)}>
+                {jobsList}
+                {detail}
+              </div>
             </LayoutPanel>
           )
         }
+        content={
+          <LayoutContent padding={0} isScrollable={isStacked}>
+            {isStacked ? (
+              <div {...stylex.props(s.main)}>
+                {map}
+                <div {...stylex.props(s.side)}>{jobsList}</div>
+                {detail}
+                {lanes}
+              </div>
+            ) : (
+              <div {...stylex.props(s.main)}>
+                {map}
+                {lanes}
+              </div>
+            )}
+          </LayoutContent>
+        }
       />
+      {lifted != null && (
+        <div
+          style={{transform: `translate(${lifted.x + 12}px, ${lifted.y - 18}px)`}}
+          {...stylex.props(s.ghost)}>
+          <Icon icon={SKILLS[lifted.job.skill].icon} size="sm" color="inherit" />
+          {lifted.job.short}
+        </div>
+      )}
     </div>
   );
 }

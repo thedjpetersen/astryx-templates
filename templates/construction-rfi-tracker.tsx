@@ -3,1649 +3,1510 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Fieldset RFI desk for "Alder &
- *   9th — Phase 2, core & shell" (GC Cordova Builders; the demo's internal
- *   today is Site day 148 · Thu Jul 9, a fixed string). Twelve RFIs
- *   (RFI-206…RFI-232): nine open, three answered at load. Open cost
- *   exposure cross-checked by hand: 84,500 + 62,000 + 18,400 + 9,750 +
- *   4,200 + 7,600 + 3,100 + 12,900 + 0 (RFI-232 pricing TBD) = $202,450.
- *   Per-trade split re-adds to the same total: Concrete 84,500 ·
- *   Curtainwall 62,000 · Mechanical 18,400 · Steel 17,100 (4,200 + 12,900)
- *   · Electrical 9,750 · Plumbing 7,600 · Drywall 3,100 = 202,450 ✓.
- *   Committed changes open at $5,400 (RFI-211, cost accepted). Answer-aging
- *   buckets from the fixed daysOpen set {17, 15, 11, 9, 6, 5, 3, 2, 1}:
- *   0–3 d → 3 · 4–7 d → 2 · 8–14 d → 2 · 15+ d → 2 = 9 open ✓. Scorecard
- *   opens: Atelier KDA 3 open / 2 answered / 5.0 d avg ((4 + 6) / 2);
- *   Meridian Structural 3 / 1 / 9.0; Halvorsen MEP 2 / 0 / —; Cordova
- *   field 1 / 0 / —. Every firm, sheet number, and dollar figure is
- *   invented. No clock reads, no randomness, no timers, no network assets.
- * @output Fieldset — Construction RFI Tracker: a jobsite answer desk.
- *   Header: brick Fieldset mark, project title, fixed site-day readout,
- *   open-count badge. An analytics band of three 168px panels — answer-
- *   aging histogram (four derived bucket bars), cost-exposure rollup
- *   (open total, committed total, seven proportional trade bars), and a
- *   ball-in-court scorecard (per-responder open / answered / avg days).
- *   Below, a status filter row (All / Open / Overdue >10 d / Answered with
- *   derived counts) over the RFI ledger: 68px rows led by a bespoke
- *   drawing-sheet thumbnail whose brick revision cloud is drawn per-RFI
- *   from fixture coordinates by a scalloped-arc path generator, then
- *   subject, sheet/detail reference, trade, responder, a days-open chip
- *   that recolors by aging bucket, exposure dollars, and status. A 372px
- *   detail panel opens the selected RFI: enlarged sheet thumbnail,
- *   question text, proposed response, and the answer composer. Signature
- *   interaction: choose a disposition (no cost / accept cost) and log the
- *   answer → the row flips to Answered, its aging-bucket bar shrinks, open
- *   exposure rolls down (accepted dollars move to Committed), and the
- *   responder's scorecard line updates open/answered/avg in the same
- *   render; Reopen reverses every one of those moves.
- * @position Page template; emitted by `astryx template construction-rfi-tracker`
+ * Construction RFI Tracker — an architect's desk for the questions a builder
+ * sends back about the drawings. Every question is pinned to the sheet it is
+ * about, and the page always says who has the ball and how late they are.
  *
- * Frame: root 100dvh column (scope class tpl-construction-rfi-tracker)
- *   wrapping Layout height="fill"; LayoutHeader is the only DS chrome band.
- *   Content is a hand-rolled grid `minmax(0,1fr) 372px` (CSS comment says
- *   why: the detail panel must drop BELOW the ledger at phone widths, which
- *   a fixed DS rail cannot do). The main column owns vertical scroll; the
- *   detail panel scrolls independently at desktop widths.
+ * Frame: LayoutHeader (mark, project, money still open, search) |
+ * LayoutPanel start 372: whose court the open RFIs are in, then the RFIs |
+ * LayoutContent: the drawing, zoomed to the pin of the selected RFI |
+ * LayoutPanel end 384: the question, the response, and the sign-off.
+ *
+ * Interaction: picking a court filters the list. Picking an RFI (or its pin)
+ * opens its sheet at the revision cloud. Signing sends the answer, stamps it,
+ * and moves the ball off the desk; sending back or taking over moves it too.
+ * Every count, late day, and dollar comes from the same list of RFIs.
  *
  * Responsive contract:
- * - Default (stage ~1045px, no media query needed): analytics band is a
- *   three-across grid; ledger rows show thumbnail + two-line main cell +
- *   days chip + exposure + status; detail panel fixed 372px.
- * - <=920px: body collapses to one column (detail panel after the ledger);
- *   analytics band goes 1-across; root height goes auto so the page
- *   scrolls as one document.
- * - <=520px: ledger rows drop the exposure column (subtraction — the
- *   detail panel still shows it), day chips keep 24px height, filter chips
- *   wrap; all interactive rows stay ≥44px tall.
- * - Nothing scrolls horizontally at any width.
+ * - >=1200px: three columns.
+ * - 820-1199px: the list, then the drawing above the answer.
+ * - <820px: the list alone; an RFI opens over it with a back button.
  *
- * Container policy (ledger + rail archetype): frame-first rows and panels;
- *   no Cards. Analytics panels are bordered tiles with derived SVG/div
- *   bars; ledger rows are full-width <button>s (aria-pressed selection);
- *   the composer is real buttons with one primary action. Sheet thumbnails
- *   are inline SVG scenery (aria-hidden) beside real text.
- *
- * Color policy: token chrome throughout. ONE quarantined brand accent —
- *   Fieldset brick light-dark(#9A3412, #FF8A5C): #9A3412 on #FFFFFF ≈
- *   7.3:1, #FF8A5C on ~#1C1C1E ≈ 7.3:1 (both clear 4.5:1 text). On-accent
- *   ink light-dark(#FFFFFF, #3B1103): white on #9A3412 ≈ 7.3:1, #3B1103 on
- *   #FF8A5C ≈ 6.9:1. State pairs with math at declaration: overdue/danger
- *   light-dark(#B91C1C, #F87171) ≈ 6.3:1 / 6.6:1, caution light-dark(
- *   #B45309, #FBBF24) ≈ 4.6:1 / 10.9:1 (≥11px weight 600 only), success
- *   light-dark(#15803D, #4ADE80) ≈ 4.8:1 / 9.7:1. Revision clouds and
- *   trade bars reuse the brick accent; sheet linework is border tokens so
- *   thumbnails re-theme free.
- *
- * Density grid (repeated verbatim in CSS comments): analytics panels 168 ·
- *   ledger rows 68 · sheet thumbs 56×42 · detail panel 372 · filter bar 40
- *   · day chips 24 · section bars 34 · gutter var(--spacing-3).
- *   tabular-nums on every dollar, day, and count figure.
- *
- * Fixture policy: one state owner — `overrides` (RFI id → 'no-cost' |
- *   'cost' | 'reopened') layered over the base fixture statuses, plus
- *   `selectedId`, `statusFilter`, and the composer's disposition choice.
- *   Effective status, aging buckets, open/committed dollars, trade bars,
- *   scorecard lines, filter counts, and the ledger sort all re-derive from
- *   the same overlay in the same render; Reopen deletes the override (or
- *   marks a pre-answered RFI reopened) and every surface walks back.
- *   Answering uses the RFI's fixed daysOpen as its response days — the
- *   demo clock never ticks.
+ * Fixture policy: fixed RFIs and day counts, no clocks or randomness. The
+ * drawings are SVG on one shared column grid, so pins line up on all sheets.
  */
 
-import {useMemo, useState} from 'react';
+import {useCallback, useMemo, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  ArchiveIcon,
-  CheckCircle2Icon,
-  ClipboardListIcon,
-  DollarSignIcon,
-  FileQuestionIcon,
-  HardHatIcon,
-  SendIcon,
-  TimerIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-} from '@astryxdesign/core/Layout';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ArrowLeftIcon, SearchIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// SCOPE + COLOR LITERALS — every non-token color is a light-dark() pair with
-// its contrast math. ONE brand accent (Fieldset brick), quarantined here.
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const SCOPE = 'tpl-construction-rfi-tracker';
+type CourtId = 'you' | 'structural' | 'mep' | 'builder';
 
-// THE brand accent. #9A3412 on #FFFFFF ≈ 7.3:1; #FF8A5C on ~#1C1C1E ≈ 7.3:1.
-const ACCENT = 'light-dark(#9A3412, #FF8A5C)';
-// Ink over an ACCENT fill: #FFFFFF on #9A3412 ≈ 7.3:1; #3B1103 on #FF8A5C ≈
-// 6.9:1 (white on #FF8A5C would fail at ≈1.6:1, hence the umber ink).
-const ACCENT_ON = 'light-dark(#FFFFFF, #3B1103)';
-// Selection / trade-bar wash (graphic only — a 3px accent keyline carries
-// the selected state; the wash just warms the row).
-const ACCENT_TINT =
-  'light-dark(rgba(154, 52, 18, 0.08), rgba(255, 138, 92, 0.14))';
-// Overdue / danger: #B91C1C on #FFFFFF ≈ 6.3:1; #F87171 on ~#1C1C1E ≈ 6.6:1.
-const DANGER = 'light-dark(#B91C1C, #F87171)';
-const DANGER_TINT =
-  'light-dark(rgba(185, 28, 28, 0.10), rgba(248, 113, 113, 0.14))';
-// Caution (8–14 d aging chip): #B45309 on #FFFFFF ≈ 4.6:1; #FBBF24 on
-// ~#1C1C1E ≈ 10.9:1. Rendered at ≥11px weight 600 only.
-const CAUTION = 'light-dark(#B45309, #FBBF24)';
-const CAUTION_TINT =
-  'light-dark(rgba(180, 83, 9, 0.10), rgba(251, 191, 36, 0.14))';
-// Answered / success: #15803D on #FFFFFF ≈ 4.8:1; #4ADE80 on ~#1C1C1E ≈ 9.7:1.
-const SUCCESS = 'light-dark(#15803D, #4ADE80)';
-const SUCCESS_TINT =
-  'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
-
-const MONO = 'var(--font-family-code, ui-monospace, monospace)';
-
-/** The demo's internal today — fixed strings, never a real clock. */
-const SITE_DAY = 'Site day 148 · Thu Jul 9';
-
-// ---------------------------------------------------------------------------
-// RESPONDERS — ball-in-court parties, referenced by identity everywhere.
-// ---------------------------------------------------------------------------
-
-interface Responder {
-  id: string;
-  firm: string;
-  role: string;
-  short: string;
-}
-
-const RESPONDERS: Responder[] = [
-  {id: 'kda', firm: 'Atelier KDA', role: 'Architect', short: 'KDA'},
-  {id: 'mse', firm: 'Meridian Structural', role: 'EOR', short: 'MSE'},
-  {id: 'hve', firm: 'Halvorsen MEP', role: 'Engineer', short: 'HMEP'},
-  {id: 'gc', firm: 'Cordova field', role: 'GC', short: 'CDV'},
+const COURTS: {id: CourtId; name: string; short: string}[] = [
+  {id: 'you', name: 'You', short: 'You'},
+  {id: 'structural', name: 'Meridian Structural', short: 'Meridian'},
+  {id: 'mep', name: 'Halvorsen MEP', short: 'Halvorsen'},
+  {id: 'builder', name: 'Cordova Builders', short: 'Cordova'},
 ];
+const COURT = new Map(COURTS.map(court => [court.id, court]));
 
-const RESPONDER_BY_ID: Record<string, Responder> = Object.fromEntries(
-  RESPONDERS.map(r => [r.id, r]),
-);
+/** The contract gives the design team ten days to answer. */
+const ALLOWED_DAYS = 10;
+const TODAY = 'Jul 9';
 
-// ---------------------------------------------------------------------------
-// RFIS — twelve rows. `daysOpen` doubles as response days once answered
-// (the demo clock never ticks). `cloud` is the revision-cloud rectangle on
-// the sheet thumbnail, in the thumb's 56×42 coordinate space.
-// ---------------------------------------------------------------------------
-
-type Disposition = 'no-cost' | 'cost';
+type SheetId = 'S-301' | 'A-301' | 'M-301' | 'E-301';
+const SHEETS: {id: SheetId; title: string}[] = [
+  {id: 'S-301', title: 'Level 3 framing'},
+  {id: 'A-301', title: 'Level 3 plan'},
+  {id: 'M-301', title: 'Level 3 ducts'},
+  {id: 'E-301', title: 'Level 3 lighting'},
+];
 
 interface Rfi {
-  id: string;
-  subject: string;
+  number: number;
+  title: string;
+  sheet: SheetId;
+  grid: string;
+  /** Revision cloud on the sheet: x, y, width, height. */
+  cloud: [number, number, number, number];
   question: string;
-  proposedAnswer: string;
-  trade: string;
-  responderId: string;
-  sheet: string;
-  detail: string | null;
-  daysOpen: number;
-  costExposure: number;
-  isPricingTbd: boolean;
+  asker: string;
+  /** Who held it, in order, and for how many days. The last one has it now. */
+  holds: [CourtId, number][];
+  response: string;
+  cost: number;
   scheduleDays: number;
-  baseStatus: 'open' | 'answered';
-  baseDisposition: Disposition | null;
-  cloud: {x: number; y: number; w: number; h: number};
+  isClosed: boolean;
+  signedOn: string;
+  isCostAllowed: boolean;
+  isReminded: boolean;
 }
 
-const RFIS: Rfi[] = [
-  // ----- open at load (nine): exposure sums to $202,450 -----
+const open = {isClosed: false, signedOn: '', isCostAllowed: true, isReminded: false};
+const closed = {isClosed: true, isReminded: false};
+
+const INITIAL: Rfi[] = [
   {
-    id: 'RFI-214',
-    subject: 'Rebar congestion at L3 transfer beam TB-3',
+    ...open,
+    number: 214,
+    title: 'Rebar clash at transfer beam',
+    sheet: 'S-301',
+    grid: 'B4 to B5',
+    cloud: [486, 226, 88, 48],
     question:
-      'Bottom mat #11 bars at TB-3 clash with column verticals at grid C-4. ' +
-      'Can we bundle per ACI 318 25.6, or is a redesign required?',
-    proposedAnswer:
-      'Bundle bottom-mat #11s in pairs per ACI 318 25.6.1.1; maintain 2 in. ' +
-      'clear to column verticals. Revised section to follow on S-501 R4.',
-    trade: 'Concrete',
-    responderId: 'mse',
-    sheet: 'S-501',
-    detail: '5/S-501',
-    daysOpen: 17,
-    costExposure: 84_500,
-    isPricingTbd: false,
+      'The bottom bars in TB-3 run into the column verticals at grid B4. Can we bundle them, or does the beam need a redesign?',
+    asker: 'Lena Ortiz',
+    holds: [['structural', 13], ['you', 4]],
+    response:
+      'Bundle the bottom #11 bars in pairs. Keep 2 inches clear to the column verticals. A revised section follows on S-501.',
+    cost: 84500,
     scheduleDays: 6,
-    baseStatus: 'open',
-    baseDisposition: null,
-    cloud: {x: 30, y: 8, w: 18, h: 12},
   },
   {
-    id: 'RFI-217',
-    subject: 'Curtainwall anchor embed conflicts with PT tendon drape',
+    ...open,
+    number: 217,
+    title: 'Curtain wall anchors hit tendons',
+    sheet: 'S-301',
+    grid: 'A2 to A3',
+    cloud: [242, 94, 96, 30],
     question:
-      'Embed plates at L5 slab edge, grids 2–6, land on the PT tendon high ' +
-      'points. Shift embeds or re-drape?',
-    proposedAnswer:
-      'Shift embeds 3 in. north at the flagged grids; tendon drape is not ' +
-      'to be modified. Field-verify tendon heads before layout.',
-    trade: 'Curtainwall',
-    responderId: 'mse',
-    sheet: 'S-320',
-    detail: null,
-    daysOpen: 15,
-    costExposure: 62_000,
-    isPricingTbd: false,
+      'The anchor plates along the north slab edge land on the high points of the tendons. Do we move the plates or lower the tendons?',
+    asker: 'Marcus Vale',
+    holds: [['structural', 15]],
+    response: '',
+    cost: 62000,
     scheduleDays: 4,
-    baseStatus: 'open',
-    baseDisposition: null,
-    cloud: {x: 6, y: 6, w: 22, h: 10},
   },
   {
-    id: 'RFI-221',
-    subject: 'Duct main clashes with beam penetration zone, grids 4–5',
-    question:
-      '30×16 supply main at L2 corridor cannot clear W21 beam web zone D. ' +
-      'Acceptable to split into two 16×16 runs?',
-    proposedAnswer:
-      'Split into twin 16×16 runs through the reinforced web openings shown ' +
-      'in 3/S-210; wrap both runs per spec 23 07 13.',
-    trade: 'Mechanical',
-    responderId: 'hve',
+    ...open,
+    number: 221,
+    title: 'Duct will not clear the beam',
     sheet: 'M-301',
-    detail: '3/S-210',
-    daysOpen: 11,
-    costExposure: 18_400,
-    isPricingTbd: false,
+    grid: 'B4 to C5',
+    cloud: [498, 292, 72, 46],
+    question:
+      'The 30×16 main is 3 inches too deep to pass under the W21 beam in the corridor. Can we split it into two 16×16 runs?',
+    asker: 'Lena Ortiz',
+    holds: [['mep', 9], ['you', 2]],
+    response:
+      'Yes, split it into two 16×16 runs through the reinforced web openings on detail 3/S-210. Wrap both runs.',
+    cost: 18400,
     scheduleDays: 2,
-    baseStatus: 'open',
-    baseDisposition: null,
-    cloud: {x: 18, y: 16, w: 20, h: 12},
   },
   {
-    id: 'RFI-223',
-    subject: 'Electrical room clearance vs switchgear pad, NEC 110.26',
+    ...open,
+    number: 223,
+    title: 'Too little room at the switchgear',
+    sheet: 'E-301',
+    grid: 'D1',
+    cloud: [116, 428, 78, 66],
     question:
-      'Room 108 depth gives 40 in. in front of the gear; NEC 110.26 requires ' +
-      '42 in. minimum. Rotate gear or widen room?',
-    proposedAnswer:
-      'Rotate switchgear 90° per attached sketch SK-E-14; door swing clears. ' +
-      'No wall relocation.',
-    trade: 'Electrical',
-    responderId: 'hve',
-    sheet: 'E-104',
-    detail: 'SK-E-14',
-    daysOpen: 9,
-    costExposure: 9_750,
-    isPricingTbd: false,
+      'There are 40 inches in front of the switchgear and code asks for 42. Do we turn the gear or widen the room?',
+    asker: 'Theo Brandt',
+    holds: [['mep', 9]],
+    response: '',
+    cost: 9750,
     scheduleDays: 0,
-    baseStatus: 'open',
-    baseDisposition: null,
-    cloud: {x: 8, y: 20, w: 16, h: 10},
   },
   {
-    id: 'RFI-226',
-    subject: 'Stair 2 handrail extension conflicts with door swing',
-    question:
-      'The 12 in. rail extension at L1 landing intrudes into the door 118A ' +
-      'swing. Return the extension to the wall early?',
-    proposedAnswer:
-      'Return the extension at 8 in. with a 90° wall return; complies with ' +
-      'IBC 1014.6 exception 1.',
-    trade: 'Steel',
-    responderId: 'kda',
-    sheet: 'A-402',
-    detail: null,
-    daysOpen: 6,
-    costExposure: 4_200,
-    isPricingTbd: false,
-    scheduleDays: 0,
-    baseStatus: 'open',
-    baseDisposition: null,
-    cloud: {x: 34, y: 18, w: 14, h: 12},
-  },
-  {
-    id: 'RFI-228',
-    subject: 'Roof drain overflow routing at parapet, detail 9',
-    question:
-      'Detail 9/P-202 shows the overflow daylighting through the parapet at ' +
-      'the neighbor setback. Confirm discharge location.',
-    proposedAnswer:
-      'Route overflow to the east scupper per revised 9/P-202; lamb’s ' +
-      'tongue at 24 in. above grade.',
-    trade: 'Plumbing',
-    responderId: 'kda',
-    sheet: 'P-202',
-    detail: '9/P-202',
-    daysOpen: 5,
-    costExposure: 7_600,
-    isPricingTbd: false,
-    scheduleDays: 1,
-    baseStatus: 'open',
-    baseDisposition: null,
-    cloud: {x: 10, y: 8, w: 14, h: 10},
-  },
-  {
-    id: 'RFI-230',
-    subject: 'Level 2 corridor RCP vs sprinkler main elevation',
-    question:
-      'Sprinkler main sits 2 in. below the 9′-0″ RCP ceiling at corridor ' +
-      'C2. Drop ceiling to 8′-10″ or reroute main?',
-    proposedAnswer:
-      'Hold 9′-0″; reroute the main through the storage bay per HMEP ' +
-      'sketch to follow.',
-    trade: 'Drywall',
-    responderId: 'kda',
-    sheet: 'A-251',
-    detail: null,
-    daysOpen: 3,
-    costExposure: 3_100,
-    isPricingTbd: false,
-    scheduleDays: 0,
-    baseStatus: 'open',
-    baseDisposition: null,
-    cloud: {x: 22, y: 6, w: 24, h: 10},
-  },
-  {
-    id: 'RFI-231',
-    subject: 'Fireproofing thickness at W24 girder, UL X772 substitution',
-    question:
-      'Applied thickness for the W24×76 under UL X772 with the substituted ' +
-      'SFRM product: 1-3/8 in. or 1-5/8 in. for 2-hour?',
-    proposedAnswer:
-      'Use 1-5/8 in. at the W24×76; the substitution letter covers beams ' +
-      'W/D ≥ 0.83 only at that thickness.',
-    trade: 'Steel',
-    responderId: 'mse',
-    sheet: 'S-210',
-    detail: null,
-    daysOpen: 2,
-    costExposure: 12_900,
-    isPricingTbd: false,
-    scheduleDays: 1,
-    baseStatus: 'open',
-    baseDisposition: null,
-    cloud: {x: 14, y: 12, w: 18, h: 14},
-  },
-  {
-    // Stress fixture: 111-char subject exercises row and panel truncation;
-    // $0 exposure renders as "TBD", and the cost disposition disables.
-    id: 'RFI-232',
-    subject:
-      'Owner-furnished generator pad location vs transformer clearances and fence line — civil/electrical coordination',
-    question:
-      'The OFCI generator pad per C-110 encroaches on the utility ' +
-      'transformer 10 ft clearance and the property fence. Need a ' +
-      'coordinated location before the Jul 18 pour.',
-    proposedAnswer:
-      'Shift pad 6 ft west per civil markup; Cordova to confirm fence ' +
-      'easement with the owner before repricing.',
-    trade: 'Electrical',
-    responderId: 'gc',
-    sheet: 'E-002',
-    detail: 'C-110',
-    daysOpen: 1,
-    costExposure: 0,
-    isPricingTbd: true,
-    scheduleDays: 0,
-    baseStatus: 'open',
-    baseDisposition: null,
-    cloud: {x: 6, y: 14, w: 26, h: 12},
-  },
-  // ----- answered at load (three) -----
-  {
-    id: 'RFI-208',
-    subject: 'Slab edge dimension discrepancy at grid A',
-    question:
-      'Plan shows 1′-2″ edge distance at grid A; section shows 1′-4″. ' +
-      'Which governs?',
-    proposedAnswer: 'Hold 1′-4″ per section 2/S-101; plan corrected in R3.',
-    trade: 'Concrete',
-    responderId: 'kda',
-    sheet: 'S-101',
-    detail: '2/S-101',
-    daysOpen: 4,
-    costExposure: 2_800,
-    isPricingTbd: false,
-    scheduleDays: 0,
-    baseStatus: 'answered',
-    baseDisposition: 'no-cost',
-    cloud: {x: 12, y: 10, w: 16, h: 10},
-  },
-  {
-    id: 'RFI-211',
-    subject: 'CMU control joint spacing at stair core',
-    question:
-      'Elevations show CJ at 24 ft o.c.; spec 04 22 00 says 20 ft. Confirm ' +
-      'spacing at the stair core walls.',
-    proposedAnswer:
-      'Use 20 ft o.c. per spec; added joint at grid B.5 — cost accepted for ' +
-      'the extra joint and sealant.',
-    trade: 'Masonry',
-    responderId: 'kda',
+    ...open,
+    number: 226,
+    title: 'Handrail blocks the stair 2 door',
     sheet: 'A-301',
-    detail: null,
-    daysOpen: 6,
-    costExposure: 5_400,
-    isPricingTbd: false,
+    grid: 'C1',
+    cloud: [112, 382, 62, 44],
+    question:
+      'The 12 inch handrail extension at the landing sits in the path of the door. Can it return to the wall sooner?',
+    asker: 'Marcus Vale',
+    holds: [['you', 6]],
+    response: 'Return the rail to the wall at 8 inches. The door swing stays as drawn.',
+    cost: 4200,
     scheduleDays: 0,
-    baseStatus: 'answered',
-    baseDisposition: 'cost',
-    cloud: {x: 28, y: 14, w: 16, h: 12},
   },
   {
-    id: 'RFI-206',
-    subject: 'Elevator divider beam attachment at hoistway',
-    question:
-      'Divider beam connection per 7/S-410 hits the rail bracket embeds. ' +
-      'Acceptable to offset the clip angle?',
-    proposedAnswer:
-      'Offset clip 2 in. max with (2) additional ¾ in. bolts; see revised ' +
-      '7/S-410.',
-    trade: 'Steel',
-    responderId: 'mse',
-    sheet: 'S-410',
-    detail: '7/S-410',
-    daysOpen: 9,
-    costExposure: 6_100,
-    isPricingTbd: false,
+    ...open,
+    number: 228,
+    title: 'Floor drain sits under a wall',
+    sheet: 'M-301',
+    grid: 'C3 to C4',
+    cloud: [378, 344, 60, 34],
+    question: 'The washroom drain is under the partition on the plan. Which one should move?',
+    asker: 'Theo Brandt',
+    holds: [['mep', 5]],
+    response: '',
+    cost: 7600,
+    scheduleDays: 1,
+  },
+  {
+    ...open,
+    number: 229,
+    title: 'Which side do the lifts open?',
+    sheet: 'A-301',
+    grid: 'B4',
+    cloud: [418, 252, 66, 58],
+    question: 'The plan shows the lift doors facing east and the section shows west. Which is right?',
+    asker: 'Lena Ortiz',
+    holds: [['you', 3]],
+    response: '',
+    cost: 0,
     scheduleDays: 0,
-    baseStatus: 'answered',
-    baseDisposition: 'no-cost',
-    cloud: {x: 20, y: 18, w: 18, h: 12},
+  },
+  {
+    ...open,
+    number: 231,
+    title: 'Beam size missing at grid D2',
+    sheet: 'S-301',
+    grid: 'D2 to D3',
+    cloud: [252, 494, 76, 32],
+    question: 'There is no size on the edge beam between D2 and D3. Is it the same as its neighbour?',
+    asker: 'Marcus Vale',
+    holds: [['structural', 2]],
+    response: '',
+    cost: 3100,
+    scheduleDays: 0,
+  },
+  {
+    ...open,
+    number: 232,
+    title: 'Boardroom wall misses the column',
+    sheet: 'A-301',
+    grid: 'A5',
+    cloud: [566, 178, 60, 54],
+    question: 'The wall is 6 inches west of the column on site. Should we fur out the column?',
+    asker: 'Lena Ortiz',
+    holds: [['you', 1], ['builder', 1]],
+    response: '',
+    cost: 12900,
+    scheduleDays: 0,
+  },
+  {
+    ...closed,
+    number: 219,
+    title: 'Paint colour in the lift lobby',
+    sheet: 'A-301',
+    grid: 'C4',
+    cloud: [474, 322, 50, 40],
+    question: 'The finish schedule and the plan name different colours. Which one do we order?',
+    asker: 'Marcus Vale',
+    holds: [['you', 2]],
+    response: 'Follow the finish schedule. The note on the plan is out of date.',
+    cost: 0,
+    scheduleDays: 0,
+    signedOn: 'Jul 6',
+    isCostAllowed: false,
+  },
+  {
+    ...closed,
+    number: 211,
+    title: 'Extra outlet in meeting room 3.2',
+    sheet: 'E-301',
+    grid: 'A2',
+    cloud: [204, 136, 56, 42],
+    question: 'The client asked for a floor outlet under the table. May we add one?',
+    asker: 'Theo Brandt',
+    holds: [['mep', 4], ['you', 2]],
+    response: 'Yes. Feed it from circuit 14 and core the slab at least 4 inches from the tendon.',
+    cost: 5400,
+    scheduleDays: 0,
+    signedOn: 'Jul 2',
+    isCostAllowed: true,
+  },
+  {
+    ...closed,
+    number: 209,
+    title: 'Diffuser and light in one spot',
+    sheet: 'M-301',
+    grid: 'A5 to A6',
+    cloud: [630, 148, 44, 40],
+    question: 'M-301 and E-301 place a diffuser and a light in the same ceiling tile.',
+    asker: 'Theo Brandt',
+    holds: [['mep', 7], ['you', 1]],
+    response: 'Move the diffuser one tile north.',
+    cost: 0,
+    scheduleDays: 0,
+    signedOn: 'Jun 30',
+    isCostAllowed: false,
+  },
+  {
+    ...closed,
+    number: 206,
+    title: 'Slab opening moved for the riser',
+    sheet: 'S-301',
+    grid: 'C3',
+    cloud: [322, 402, 58, 44],
+    question: 'The riser needs the opening 18 inches further south. Is that clear of the joists?',
+    asker: 'Marcus Vale',
+    holds: [['structural', 5], ['you', 1]],
+    response: 'It is clear. Add two #5 trim bars on each side.',
+    cost: 0,
+    scheduleDays: 0,
+    signedOn: 'Jun 26',
+    isCostAllowed: false,
   },
 ];
 
-// ---------------------------------------------------------------------------
-// AGING BUCKETS — derived from effectively-open RFIs only.
-// ---------------------------------------------------------------------------
+// ============= MODEL =============
 
-interface AgingBucket {
-  id: string;
-  label: string;
-  min: number;
-  max: number; // inclusive; Infinity for the tail
-  tone: 'ok' | 'mid' | 'warn' | 'late';
+function ageOf(rfi: Rfi): number {
+  return rfi.holds.reduce((total, hold) => total + hold[1], 0);
+}
+function courtOf(rfi: Rfi): CourtId {
+  return rfi.holds[rfi.holds.length - 1][0];
+}
+function lateBy(rfi: Rfi): number {
+  return rfi.isClosed ? 0 : Math.max(0, ageOf(rfi) - ALLOWED_DAYS);
+}
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const money = (amount: number) => `$${String(amount).replace(/(\d)(?=(\d{3})+$)/g, '$1,')}`;
+function dueText(rfi: Rfi): string {
+  if (rfi.isClosed) return `Signed ${rfi.signedOn}`;
+  const left = ALLOWED_DAYS - ageOf(rfi);
+  if (left < 0) return `${plural(-left, 'day')} late`;
+  if (left === 0) return 'Due today';
+  return `${plural(left, 'day')} left`;
+}
+function byUrgency(a: Rfi, b: Rfi): number {
+  return ageOf(b) - ageOf(a);
 }
 
-const AGING_BUCKETS: AgingBucket[] = [
-  {id: 'b0', label: '0–3 d', min: 0, max: 3, tone: 'ok'},
-  {id: 'b4', label: '4–7 d', min: 4, max: 7, tone: 'mid'},
-  {id: 'b8', label: '8–14 d', min: 8, max: 14, tone: 'warn'},
-  {id: 'b15', label: '15+ d', min: 15, max: Infinity, tone: 'late'},
+// ============= STYLES =============
+
+const PALETTE = {
+  '--rfi-brand': 'light-dark(#1F57B5, #8FB8FF)',
+  '--rfi-brand-soft': 'light-dark(#DCE8FA, #23395C)',
+  '--rfi-on-brand': 'light-dark(#FFFFFF, #0B2145)',
+  '--rfi-late': 'light-dark(#C22B1F, #FF8C7D)',
+  '--rfi-late-soft': 'light-dark(#FBE1DE, #4E2420)',
+  '--rfi-on-late': 'light-dark(#FFFFFF, #3A0B06)',
+  '--rfi-done': 'light-dark(#0D6E3A, #6FD69A)',
+  '--rfi-desk': 'light-dark(#DDE4EE, #0A1526)',
+  '--rfi-paper': 'light-dark(#FCFDFF, #12305C)',
+  '--rfi-ink': 'light-dark(#2A5AA6, #BFD7FB)',
+  '--rfi-ink-soft': 'light-dark(#A5BDE0, #4E73A9)',
+  '--rfi-wash': 'light-dark(#EDF3FC, #1A3C6E)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 819px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+const GLIDE = '420ms cubic-bezier(0.3, 0.7, 0.2, 1)';
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden', color: 'var(--color-text-primary)'},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  spring: {flex: 1},
+  exposure: {
+    display: {default: 'block', [PHONE]: 'none'},
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  strong: {color: 'var(--color-text-primary)', fontWeight: 600},
+  search: {width: {default: 220, [PHONE]: 150}},
+  note: {fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)', margin: 0},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  late: {color: 'var(--rfi-late)', fontWeight: 600},
+  done: {color: 'var(--rfi-done)'},
+
+  // ---- courts and list ----
+  side: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  courts: {padding: 'var(--spacing-4)', paddingBlockEnd: 'var(--spacing-3)', flexShrink: 0},
+  verdict: {
+    margin: 0,
+    marginBlockEnd: 'var(--spacing-3)',
+    fontSize: 22,
+    lineHeight: '28px',
+    fontWeight: 600,
+    letterSpacing: '-0.015em',
+  },
+  court: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto 52px',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    width: 'calc(100% + 16px)',
+    marginInline: -8,
+    paddingInline: 8,
+    paddingBlock: 0,
+    minHeight: {default: 34, [PHONE]: 40},
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  courtOn: {backgroundColor: 'var(--rfi-brand-soft)', fontWeight: 600},
+  balls: {display: 'flex', gap: 5},
+  ball: {width: 12, height: 12, borderRadius: 6, backgroundColor: 'var(--rfi-brand)'},
+  ballLate: {backgroundColor: 'var(--rfi-late)'},
+  courtLate: {textAlign: 'end', fontSize: 13},
+  listTop: {
+    paddingInline: 'var(--spacing-4)',
+    paddingBlockEnd: 'var(--spacing-3)',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    flexShrink: 0,
+  },
+  list: {flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain'},
+  row: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 84px',
+    columnGap: 'var(--spacing-3)',
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 64,
+    paddingInline: 'var(--spacing-4)',
+    paddingBlock: 10,
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: 'var(--rfi-brand-soft)'},
+  rowTitle: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  rowMeta: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+  },
+  rowEnd: {display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, lineHeight: '18px', textAlign: 'end'},
+  age: {position: 'relative', display: 'block', height: 5, borderRadius: 3, backgroundColor: 'var(--color-track)'},
+  ageOk: {position: 'absolute', insetBlock: 0, insetInlineStart: 0, borderRadius: 3, backgroundColor: 'var(--rfi-brand)'},
+  ageLate: {position: 'absolute', insetBlock: 0, insetInlineStart: '50%', borderStartEndRadius: 3, borderEndEndRadius: 3, backgroundColor: 'var(--rfi-late)'},
+  ageDue: {position: 'absolute', insetBlock: -3, insetInlineStart: 'calc(50% - 1px)', width: 2, backgroundColor: 'var(--color-text-primary)'},
+
+  // ---- drawing ----
+  viewer: {position: 'relative', height: '100%', minHeight: 0, overflow: 'hidden', backgroundColor: 'var(--rfi-desk)'},
+  viewerShort: {height: {default: 380, [PHONE]: 270}},
+  sheet: {
+    position: 'absolute',
+    insetInlineStart: 0,
+    top: 0,
+    width: 900,
+    height: 640,
+    transformOrigin: '0 0',
+    transition: {default: `transform ${GLIDE}`, [REDUCED]: 'none'},
+    boxShadow: 'var(--shadow-med)',
+  },
+  viewerBar: {
+    position: 'absolute',
+    top: 12,
+    insetInline: 12,
+    display: 'flex',
+    justifyContent: 'space-between',
+    gap: 8,
+    pointerEvents: 'none',
+  },
+  float: {
+    pointerEvents: 'auto',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-med)',
+  },
+  tabs: {display: 'flex', padding: 3, gap: 2},
+  tab: {
+    height: 30,
+    paddingInline: {default: 12, [PHONE]: 9},
+    borderWidth: 0,
+    borderRadius: 9,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  tabOn: {backgroundColor: 'var(--rfi-brand)', color: 'var(--rfi-on-brand)'},
+  zoom: {
+    height: 36,
+    paddingInline: 14,
+    borderWidth: 0,
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  pin: {
+    position: 'absolute',
+    insetInlineStart: 0,
+    top: 0,
+    height: 26,
+    minWidth: 40,
+    marginInlineStart: -20,
+    marginBlockStart: -34,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: 'var(--rfi-brand)',
+    color: 'var(--rfi-on-brand)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '26px',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    boxShadow: 'var(--shadow-med)',
+    transition: {default: `transform ${GLIDE}`, [REDUCED]: 'none'},
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+    '::after': {
+      content: '""',
+      position: 'absolute',
+      insetInlineStart: 14,
+      bottom: -5,
+      width: 12,
+      height: 12,
+      borderRadius: 2,
+      backgroundColor: 'inherit',
+      transform: 'rotate(45deg)',
+      zIndex: -1,
+    },
+  },
+  pinLate: {backgroundColor: 'var(--rfi-late)', color: 'var(--rfi-on-late)'},
+  pinClosed: {backgroundColor: 'var(--color-background-popover)', color: 'var(--color-text-secondary)'},
+  pinOn: {zIndex: 2, outline: '3px solid var(--color-background-popover)', outlineOffset: 0},
+
+  // ---- answer ----
+  answer: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, backgroundColor: 'var(--color-background-surface)'},
+  answerFlow: {flex: 1, height: 'auto'},
+  answerBody: {
+    flex: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    padding: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-5)',
+  },
+  title: {margin: 0, fontSize: 18, lineHeight: '24px', fontWeight: 600, letterSpacing: '-0.01em', textWrap: 'balance'},
+  section: {margin: 0, marginBlockEnd: 4, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  prose: {margin: 0, fontSize: 14, lineHeight: '22px', textWrap: 'pretty'},
+  holds: {display: 'flex', gap: 2, height: 10, marginBlockStart: 'var(--spacing-3)'},
+  holdsWrap: {position: 'relative'},
+  hold: {height: 10, borderRadius: 3, backgroundColor: 'var(--rfi-brand)'},
+  holdPast: {opacity: 0.4},
+  holdRest: {backgroundColor: 'var(--color-track)'},
+  holdLate: {backgroundColor: 'var(--rfi-late)'},
+  holdKey: {display: 'flex', justifyContent: 'space-between', gap: 'var(--spacing-3)', marginBlockStart: 8, fontSize: 13, lineHeight: '20px'},
+  impact: {display: 'flex', alignItems: 'baseline', gap: 'var(--spacing-4)', marginBlockEnd: 'var(--spacing-3)'},
+  impactBig: {fontSize: 22, lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.015em', fontVariantNumeric: 'tabular-nums'},
+  foot: {
+    flexShrink: 0,
+    display: 'flex',
+    gap: 'var(--spacing-2)',
+    padding: 'var(--spacing-4)',
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  footSticky: {position: 'sticky', bottom: 0, zIndex: 3},
+  grow: {flex: 1, minWidth: 0},
+  stamp: {width: 208, height: 102, alignSelf: 'flex-end', marginBlockStart: 4, transform: 'rotate(-3deg)', color: 'var(--rfi-done)'},
+  stack: {display: 'flex', flexDirection: 'column', minHeight: '100%'},
+  back: {display: 'flex', alignItems: 'center', gap: 4, minWidth: 0},
+  svgText: {
+    fontFamily: 'var(--font-family-body)',
+    fill: 'var(--rfi-ink)',
+    stroke: 'var(--rfi-paper)',
+    strokeWidth: 3,
+    strokeLinejoin: 'round',
+    paintOrder: 'stroke',
+  },
+});
+
+// ============= DRAWINGS =============
+
+const COLS = [110, 230, 350, 470, 590, 710];
+const ROWS = [120, 250, 380, 510];
+const ROW_NAMES = ['A', 'B', 'C', 'D'];
+const OUTLINE = 'M110 120H710V420A90 90 0 0 1 620 510H110Z';
+const SLAB = 'M98 108H722V422A100 100 0 0 1 622 522H98Z';
+const INK = 'var(--rfi-ink)';
+const SOFT = 'var(--rfi-ink-soft)';
+const PAPER = 'var(--rfi-paper)';
+const WASH = 'var(--rfi-wash)';
+
+function columnPoints(): [number, number][] {
+  return COLS.flatMap(x => ROWS.map((y): [number, number] => [x, y])).filter(
+    point => !(point[0] === 710 && point[1] === 510),
+  );
+}
+const COLUMN_POINTS = columnPoints();
+
+function Label({x, y, size = 8, children, middle = true}: {
+  x: number;
+  y: number;
+  size?: number;
+  children: ReactNode;
+  middle?: boolean;
+}) {
+  return (
+    <text x={x} y={y} fontSize={size} textAnchor={middle ? 'middle' : 'start'} {...stylex.props(s.svgText)}>
+      {children}
+    </text>
+  );
+}
+
+/** Stair, two lifts, and washrooms, shared by every sheet. */
+function Core({bold = false}: {bold?: boolean}) {
+  return (
+    <g fill="none" stroke={bold ? INK : SOFT} strokeWidth={bold ? 1.6 : 1.1}>
+      <path d="M350 250H470V380H350ZM402 250V380M402 318H470M436 250V318M350 330H402" fill={WASH} />
+      <path d="M402 250L436 318M436 250L402 318M436 250L470 318M470 250L436 318" strokeWidth="0.7" />
+      <path
+        d={Array.from({length: 8}, (_, i) => `M350 ${258 + i * 9}H402`).join('')}
+        strokeWidth="0.7"
+      />
+      {bold && (
+        <g strokeWidth="0.9">
+          <circle cx="418" cy="334" r="4" />
+          <circle cx="434" cy="334" r="4" />
+          <circle cx="450" cy="334" r="4" />
+          <path d="M412 368V356H424V368M430 368V356H442V368M448 368V356H460V368" />
+        </g>
+      )}
+    </g>
+  );
+}
+
+function FramingSheet() {
+  const joists: string[] = [];
+  for (let c = 0; c < 5; c++) {
+    for (let r = 0; r < 3; r++) {
+      if (c === 2 && r === 1) continue;
+      for (const step of [30, 60, 90]) {
+        const x = COLS[c] + step;
+        const curve = c === 4 && r === 2 && x > 620 ? 420 + Math.sqrt(8100 - (x - 620) ** 2) : ROWS[r + 1];
+        joists.push(`M${x} ${ROWS[r] + 6}V${curve - 6}`);
+      }
+    }
+  }
+  return (
+    <>
+      <path d={SLAB} fill={WASH} stroke={INK} strokeWidth="1.2" />
+      <path d={joists.join('')} stroke={SOFT} strokeWidth="1" />
+      <path
+        d={'M110 120H710M110 250H350M470 250H710M110 380H350M470 380H710M110 510H620' +
+          'M110 120V510M230 120V510M350 120V510M470 120V510M590 120V510M710 120V420'}
+        stroke={INK}
+        strokeWidth="2.4"
+        fill="none"
+      />
+      <path d="M710 420A90 90 0 0 1 620 510" stroke={INK} strokeWidth="2.4" fill="none" />
+      <Core bold />
+      <rect x="478" y="244" width="104" height="12" fill={PAPER} stroke={INK} strokeWidth="1.4" />
+      <path d="M482 250H578" stroke={INK} strokeWidth="1" strokeDasharray="6 3" />
+      {COLUMN_POINTS.map(point => (
+        <g key={point.join()} transform={`translate(${point[0]} ${point[1]})`}>
+          <rect x="-8" y="-8" width="16" height="16" fill={PAPER} />
+          <path d="M-6 -6H6M-6 6H6M0 -6V6" stroke={INK} strokeWidth="3" />
+        </g>
+      ))}
+      <Label x={530} y={239}>TB-3</Label>
+      <Label x={170} y={134}>W18×40</Label>
+      <Label x={410} y={134}>W18×40</Label>
+      <Label x={650} y={134}>W18×40</Label>
+      <Label x={170} y={245}>W21×44</Label>
+      <Label x={290} y={375}>W21×44</Label>
+      <Label x={650} y={375}>W21×44</Label>
+      <Label x={170} y={505}>W18×40</Label>
+      <Label x={410} y={505}>W18×40</Label>
+      <Label x={530} y={505}>W18×40</Label>
+      <path d="M340 408H366V440H340Z" fill={PAPER} stroke={INK} strokeWidth="1" />
+      <path d="M340 408L366 440M366 408L340 440" stroke={INK} strokeWidth="0.7" />
+    </>
+  );
+}
+
+const DESKS: [number, number][] = [
+  [196, 292], [252, 292], [196, 344], [252, 344], [252, 410], [252, 462], [196, 410], [196, 462],
+  [404, 420], [404, 470], [460, 420], [460, 470], [516, 420], [516, 470], [572, 420], [572, 470],
+  [544, 292], [600, 292], [656, 292], [544, 344], [600, 344], [656, 344], [636, 420],
 ];
 
-const bucketFor = (days: number): AgingBucket =>
-  AGING_BUCKETS.find(b => days >= b.min && days <= b.max) ?? AGING_BUCKETS[3];
-
-/** Overdue threshold for the filter and row chips: > 10 days in court. */
-const OVERDUE_DAYS = 10;
-
-// ---------------------------------------------------------------------------
-// EFFECTIVE-STATE OVERLAY — the single state owner is `overrides`:
-//   'no-cost' | 'cost'  → answered in this session with that disposition
-//   'reopened'          → a base-answered RFI put back in court
-// ---------------------------------------------------------------------------
-
-type Override = Disposition | 'reopened';
-
-interface EffectiveRfi {
-  rfi: Rfi;
-  isOpen: boolean;
-  disposition: Disposition | null;
-  isOverdue: boolean;
-}
-
-function deriveEffective(overrides: Record<string, Override>): EffectiveRfi[] {
-  return RFIS.map(rfi => {
-    const ov = overrides[rfi.id];
-    let isOpen = rfi.baseStatus === 'open';
-    let disposition = rfi.baseDisposition;
-    if (ov === 'reopened') {
-      isOpen = true;
-      disposition = null;
-    } else if (ov === 'no-cost' || ov === 'cost') {
-      isOpen = false;
-      disposition = ov;
-    }
-    return {
-      rfi,
-      isOpen,
-      disposition,
-      isOverdue: isOpen && rfi.daysOpen > OVERDUE_DAYS,
-    };
-  });
-}
-
-const formatUsd = (n: number) => `$${n.toLocaleString('en-US')}`;
-
-// ---------------------------------------------------------------------------
-// TEMPLATE CSS — every selector is scoped under .tpl-construction-rfi-tracker.
-// Density grid (verbatim): analytics panels 168 · ledger rows 68 · sheet
-// thumbs 56×42 · detail panel 372 · filter bar 40 · day chips 24 · section
-// bars 34 · gutter var(--spacing-3).
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  height: 100dvh;
-  width: 100%;
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-}
-.${SCOPE} .crt-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.${SCOPE} .crt-btn:disabled { cursor: not-allowed; }
-.${SCOPE} button:focus-visible {
-  outline: 2px solid ${ACCENT};
-  outline-offset: 2px;
-}
-.${SCOPE} .crt-num { font-variant-numeric: tabular-nums; }
-.${SCOPE} .crt-mono { font-family: ${MONO}; }
-
-/* Body: hand-rolled grid instead of LayoutPanel — the 372px detail panel
-   must drop BELOW the ledger at phone widths, which a fixed DS rail cannot
-   do. Default (stage ~1045px) needs no media query: 1fr + 372. */
-.${SCOPE} .crt-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 372px;
-  height: 100%;
-  min-height: 0;
-}
-.${SCOPE} .crt-main {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-}
-.${SCOPE} .crt-detail {
-  min-height: 0;
-  overflow-y: auto;
-  border-inline-start: var(--border-width) solid var(--color-border);
-  background: var(--color-background-card);
-  padding: var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-}
-
-/* ----- analytics band: three 168px panels ----- */
-.${SCOPE} .crt-band {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--spacing-3);
-}
-.${SCOPE} .crt-panel {
-  min-height: 168px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-card);
-  padding: var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-  min-width: 0;
-}
-.${SCOPE} .crt-panel-title {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-1);
-}
-
-/* aging histogram: four bucket columns, bars scale to the max count */
-.${SCOPE} .crt-hist {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--spacing-2);
-  align-items: end;
-  min-height: 84px;
-}
-.${SCOPE} .crt-hist-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  height: 100%;
-  justify-content: flex-end;
-}
-.${SCOPE} .crt-hist-count {
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .crt-hist-bar {
-  width: 70%;
-  border-radius: 3px 3px 0 0;
-  min-height: 2px;
-  background: var(--color-border);
-}
-.${SCOPE} .crt-hist-bar.tone-ok { background: ${SUCCESS}; opacity: 0.75; }
-.${SCOPE} .crt-hist-bar.tone-mid { background: var(--color-text-secondary); opacity: 0.55; }
-.${SCOPE} .crt-hist-bar.tone-warn { background: ${CAUTION}; opacity: 0.85; }
-.${SCOPE} .crt-hist-bar.tone-late { background: ${DANGER}; }
-.${SCOPE} .crt-hist-label {
-  font-size: 10px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* exposure rollup: totals + proportional trade bars */
-.${SCOPE} .crt-exp-total {
-  font-size: 22px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
-}
-.${SCOPE} .crt-exp-sub {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .crt-trade-row {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) 64px;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 16px;
-}
-.${SCOPE} .crt-trade-name {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .crt-trade-track {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--color-background-muted);
-  overflow: hidden;
-}
-.${SCOPE} .crt-trade-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: ${ACCENT};
-}
-.${SCOPE} .crt-trade-amt {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-  white-space: nowrap;
-}
-
-/* scorecard mini-table */
-.${SCOPE} .crt-score-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px 62px 58px;
-  gap: var(--spacing-1);
-  align-items: baseline;
-  min-height: 26px;
-  font-size: 12px;
-}
-.${SCOPE} .crt-score-row.is-head {
-  color: var(--color-text-secondary);
-  font-size: 10px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  min-height: 18px;
-}
-.${SCOPE} .crt-score-firm {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 600;
-}
-.${SCOPE} .crt-score-firm small {
-  font-weight: 400;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .crt-score-cell {
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-}
-.${SCOPE} .crt-score-cell.is-late { color: ${DANGER}; font-weight: 600; }
-
-/* ----- filter bar: 40px chip row ----- */
-.${SCOPE} .crt-filters {
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex-wrap: wrap;
-}
-.${SCOPE} .crt-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 40px; /* 40px+ hit target */
-  padding-inline: var(--spacing-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--color-background-card);
-}
-@media (hover: hover) {
-  .${SCOPE} .crt-chip:hover { background: var(--color-background-muted); }
-}
-.${SCOPE} .crt-chip[aria-pressed='true'] {
-  background: ${ACCENT};
-  border-color: ${ACCENT};
-  color: ${ACCENT_ON};
-}
-.${SCOPE} .crt-chip-count {
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-}
-
-/* ----- ledger: 68px rows led by 56×42 sheet thumbs ----- */
-.${SCOPE} .crt-ledger {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-card);
-  overflow: hidden;
-}
-.${SCOPE} .crt-row {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) 76px 96px 92px;
-  align-items: center;
-  gap: var(--spacing-3);
-  width: 100%;
-  min-height: 68px;
-  padding-inline: var(--spacing-3);
-  padding-block: var(--spacing-2);
-  border-bottom: var(--border-width) solid var(--color-border);
-  cursor: pointer;
-}
-.${SCOPE} .crt-row:last-child { border-bottom: none; }
-@media (hover: hover) {
-  .${SCOPE} .crt-row:hover { background: var(--color-background-muted); }
-}
-.${SCOPE} .crt-row.is-selected {
-  box-shadow: inset 3px 0 0 ${ACCENT};
-  background: ${ACCENT_TINT};
-}
-.${SCOPE} .crt-row-main {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.${SCOPE} .crt-row-subject {
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .crt-row-subject .crt-rfi-no {
-  font-family: ${MONO};
-  font-variant-numeric: tabular-nums;
-  color: ${ACCENT};
-}
-.${SCOPE} .crt-row-meta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .crt-day-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 24px;
-  min-width: 52px;
-  padding-inline: var(--spacing-2);
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  justify-self: end;
-}
-.${SCOPE} .crt-day-chip.tone-ok { color: ${SUCCESS}; background: ${SUCCESS_TINT}; }
-.${SCOPE} .crt-day-chip.tone-mid { color: var(--color-text-secondary); background: var(--color-background-muted); }
-.${SCOPE} .crt-day-chip.tone-warn { color: ${CAUTION}; background: ${CAUTION_TINT}; }
-.${SCOPE} .crt-day-chip.tone-late { color: ${DANGER}; background: ${DANGER_TINT}; }
-.${SCOPE} .crt-day-chip.is-done { color: var(--color-text-secondary); background: transparent; border: var(--border-width) solid var(--color-border); }
-.${SCOPE} .crt-row-exp {
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-  white-space: nowrap;
-}
-.${SCOPE} .crt-row-exp small {
-  display: block;
-  font-size: 10px;
-  font-weight: 400;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .crt-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 24px;
-  padding-inline: var(--spacing-2);
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  justify-self: end;
-  white-space: nowrap;
-}
-.${SCOPE} .crt-status.is-open { color: ${ACCENT}; background: ${ACCENT_TINT}; }
-.${SCOPE} .crt-status.is-answered { color: ${SUCCESS}; background: ${SUCCESS_TINT}; }
-.${SCOPE} .crt-ledger-empty {
-  padding: var(--spacing-5) var(--spacing-3);
-  text-align: center;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-/* ----- detail panel ----- */
-.${SCOPE} .crt-detail-head {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .crt-detail-subject {
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.3;
-  margin: 0;
-}
-.${SCOPE} .crt-detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-1) var(--spacing-3);
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .crt-quote {
-  margin: 0;
-  padding: var(--spacing-2) var(--spacing-3);
-  border-inline-start: 3px solid var(--color-border);
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--color-text-primary);
-  background: var(--color-background-muted);
-  border-radius: 0 6px 6px 0;
-}
-.${SCOPE} .crt-quote.is-answer { border-inline-start-color: ${ACCENT}; }
-.${SCOPE} .crt-quote-label {
-  display: block;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  margin-bottom: 4px;
-}
-.${SCOPE} .crt-dispo {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .crt-dispo-btn {
-  min-height: 44px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-background-card);
-  font-size: 12px;
-  font-weight: 600;
-  padding: var(--spacing-1) var(--spacing-2);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .${SCOPE} .crt-dispo-btn:hover:not(:disabled) { background: var(--color-background-muted); }
-}
-.${SCOPE} .crt-dispo-btn[aria-pressed='true'] {
-  border-color: ${ACCENT};
-  box-shadow: inset 0 0 0 1px ${ACCENT};
-  background: ${ACCENT_TINT};
-}
-.${SCOPE} .crt-dispo-btn:disabled { opacity: 0.5; }
-.${SCOPE} .crt-dispo-sub {
-  font-size: 10px;
-  font-weight: 400;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .crt-answered-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-2);
-  padding: var(--spacing-2);
-  border: var(--border-width) solid ${SUCCESS};
-  background: ${SUCCESS_TINT};
-  border-radius: 6px;
-  font-size: 12px;
-}
-.${SCOPE} .crt-detail-empty {
-  padding: var(--spacing-6) var(--spacing-3);
-  text-align: center;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-/* live status line above the ledger */
-.${SCOPE} .crt-live {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  min-height: 16px;
-}
-
-/* section bars: 34px */
-.${SCOPE} .crt-section {
-  height: 34px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .crt-section h2 {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  margin: 0;
-}
-.${SCOPE} .crt-section .crt-section-meta {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-/* ----- responsive: subtraction, not squeeze ----- */
-@media (max-width: 920px) {
-  .${SCOPE} { height: auto; min-height: 100dvh; }
-  .${SCOPE} .crt-body { grid-template-columns: minmax(0, 1fr); height: auto; }
-  .${SCOPE} .crt-main { overflow-y: visible; }
-  .${SCOPE} .crt-detail {
-    border-inline-start: none;
-    border-top: var(--border-width) solid var(--color-border);
-    overflow-y: visible;
-  }
-  .${SCOPE} .crt-band { grid-template-columns: minmax(0, 1fr); }
-  .${SCOPE} .crt-panel { min-height: 0; }
-}
-@media (max-width: 520px) {
-  /* subtraction: rows drop the exposure column; the detail panel keeps it */
-  .${SCOPE} .crt-row { grid-template-columns: 56px minmax(0, 1fr) 76px 92px; }
-  .${SCOPE} .crt-row-exp { display: none; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .${SCOPE} .crt-chip,
-  .${SCOPE} .crt-dispo-btn,
-  .${SCOPE} .crt-row { transition: background-color 140ms ease; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — Fieldset: a brick tile with a field-book page and cloud dot.
-// Tiny inline SVG, never an emoji.
-// ---------------------------------------------------------------------------
-
-function BrandMark() {
+function PlanSheet() {
   return (
-    <svg width={22} height={22} viewBox="0 0 22 22" aria-hidden focusable="false">
-      <rect x={1} y={1} width={20} height={20} rx={5} fill={ACCENT} />
-      <rect
-        x={5}
-        y={4.5}
-        width={12}
-        height={13}
-        rx={1.5}
-        fill="none"
-        stroke={ACCENT_ON}
-        strokeWidth={1.5}
-      />
-      <line x1={7.5} y1={8} x2={14.5} y2={8} stroke={ACCENT_ON} strokeWidth={1.3} />
-      <line x1={7.5} y1={11} x2={14.5} y2={11} stroke={ACCENT_ON} strokeWidth={1.3} />
-      <circle cx={13.5} cy={14.5} r={2} fill={ACCENT_ON} />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// REVISION CLOUD — scalloped-arc path generator. Clockwise traversal with
-// sweep=1 makes every bump bulge outward, exactly like a drafter's cloud.
-// Pure math on fixture coordinates: deterministic, identical every render.
-// ---------------------------------------------------------------------------
-
-function cloudPath(x: number, y: number, w: number, h: number): string {
-  const r = 2.6; // scallop radius in sheet units
-  const step = 2 * r;
-  let d = `M ${x} ${y}`;
-  for (let cx = x; cx < x + w - 0.1; cx += step) {
-    d += ` A ${r} ${r} 0 0 1 ${Math.min(cx + step, x + w)} ${y}`;
-  }
-  for (let cy = y; cy < y + h - 0.1; cy += step) {
-    d += ` A ${r} ${r} 0 0 1 ${x + w} ${Math.min(cy + step, y + h)}`;
-  }
-  for (let cx = x + w; cx > x + 0.1; cx -= step) {
-    d += ` A ${r} ${r} 0 0 1 ${Math.max(cx - step, x)} ${y + h}`;
-  }
-  for (let cy = y + h; cy > y + 0.1; cy -= step) {
-    d += ` A ${r} ${r} 0 0 1 ${x} ${Math.max(cy - step, y)}`;
-  }
-  return d;
-}
-
-// ---------------------------------------------------------------------------
-// SHEET THUMB — 56×42 drawing-sheet glyph: border + title block + faint
-// gridlines in border tokens, plus the RFI's brick revision cloud from its
-// fixture rectangle. Scales up in the detail panel (same viewBox). Scenery:
-// aria-hidden; the row text carries the sheet reference.
-// ---------------------------------------------------------------------------
-
-function SheetThumb({rfi, width = 56}: {rfi: Rfi; width?: number}) {
-  return (
-    <svg
-      width={width}
-      height={(width / 56) * 42}
-      viewBox="0 0 56 42"
-      aria-hidden
-      focusable="false">
-      <rect
-        x={0.75}
-        y={0.75}
-        width={54.5}
-        height={40.5}
-        rx={2}
-        fill="var(--color-background-muted)"
-        stroke="var(--color-border)"
-        strokeWidth={1}
-      />
-      {/* title block strip along the bottom */}
-      <line x1={1} y1={35} x2={55} y2={35} stroke="var(--color-border)" strokeWidth={0.8} />
-      <line x1={38} y1={35} x2={38} y2={41} stroke="var(--color-border)" strokeWidth={0.8} />
-      {/* faint plan linework */}
-      <g stroke="var(--color-border)" strokeWidth={0.6} opacity={0.6}>
-        <line x1={8} y1={6} x2={8} y2={32} />
-        <line x1={24} y1={6} x2={24} y2={32} />
-        <line x1={42} y1={6} x2={42} y2={32} />
-        <line x1={4} y1={14} x2={52} y2={14} />
-        <line x1={4} y1={26} x2={52} y2={26} />
-      </g>
-      {/* the revision cloud — the reason this RFI exists */}
+    <>
+      <path d={SLAB} fill={PAPER} stroke={INK} strokeWidth="2.6" />
+      <path d={OUTLINE} fill={WASH} stroke={INK} strokeWidth="1.2" />
       <path
-        d={cloudPath(rfi.cloud.x, rfi.cloud.y, rfi.cloud.w, rfi.cloud.h)}
-        fill="none"
-        stroke={ACCENT}
-        strokeWidth={1.1}
-        strokeLinecap="round"
+        d={
+          Array.from({length: 30}, (_, i) => `M${120 + i * 20} 108V120`).join('') +
+          Array.from({length: 25}, (_, i) => `M${120 + i * 20} 510V522`).join('') +
+          Array.from({length: 19}, (_, i) => `M98 ${130 + i * 20}H110`).join('') +
+          Array.from({length: 15}, (_, i) => `M710 ${130 + i * 20}H722`).join('')
+        }
+        stroke={INK}
+        strokeWidth="0.8"
       />
+      <Core bold />
+      {/* Meeting rooms, boardroom, and stair 2, each with a door. */}
+      <g fill={PAPER} stroke={INK} strokeWidth="2">
+        <path d="M110 120H190V198H110ZM190 120H270V198H190ZM270 120H350V198H270Z" />
+        <path d="M586 120H710V218H586Z" />
+        <path d="M110 380H166V510H110Z" />
+      </g>
+      <g stroke={PAPER} strokeWidth="4">
+        <path d="M164 198H184M244 198H264M324 198H344M586 186V208M166 392V414" />
+      </g>
+      <g fill="none" stroke={INK} strokeWidth="0.9">
+        <path d="M164 198V218A20 20 0 0 0 184 198M244 198V218A20 20 0 0 0 264 198M324 198V218A20 20 0 0 0 344 198" />
+        <path d="M586 186H564A22 22 0 0 0 586 208M166 392H144A22 22 0 0 0 166 414" />
+        <path d={Array.from({length: 8}, (_, i) => `M110 ${426 + i * 10}H166`).join('')} />
+        <path d="M138 426V506M112 420H122V506" />
+        <rect x="132" y="146" width="36" height="22" rx="4" />
+        <rect x="212" y="146" width="36" height="22" rx="4" />
+        <rect x="292" y="146" width="36" height="22" rx="4" />
+        <rect x="612" y="152" width="72" height="30" rx="15" />
+      </g>
+      <g fill={PAPER} stroke={INK} strokeWidth="0.9">
+        {DESKS.map(desk => (
+          <g key={desk.join()}>
+            <rect x={desk[0] - 21} y={desk[1] - 9} width="42" height="18" rx="1" />
+            <path d={`M${desk[0]} ${desk[1] - 9}V${desk[1] + 9}`} />
+            <circle cx={desk[0] - 10} cy={desk[1] - 14} r="3.4" />
+            <circle cx={desk[0] + 10} cy={desk[1] - 14} r="3.4" />
+            <circle cx={desk[0] - 10} cy={desk[1] + 14} r="3.4" />
+            <circle cx={desk[0] + 10} cy={desk[1] + 14} r="3.4" />
+          </g>
+        ))}
+      </g>
+      {COLUMN_POINTS.map(point => (
+        <rect key={point.join()} x={point[0] - 5} y={point[1] - 5} width="10" height="10" fill={INK} />
+      ))}
+      <Label x={150} y={138}>Meeting 3.1</Label>
+      <Label x={230} y={138}>Meeting 3.2</Label>
+      <Label x={310} y={138}>Meeting 3.3</Label>
+      <Label x={648} y={142}>Boardroom</Label>
+      <Label x={496} y={352}>Lobby</Label>
+      <Label x={410} y={226}>Kitchen</Label>
+      <path d="M370 204H450M370 196H450V204H370Z" fill={PAPER} stroke={INK} strokeWidth="0.9" />
+    </>
+  );
+}
+
+const DUCTS: [string, number][] = [
+  ['M136 290H350', 18],
+  ['M470 315H690', 18],
+  ['M170 290V160', 11],
+  ['M290 290V160', 11],
+  ['M200 290V468', 11],
+  ['M310 290V468H420', 11],
+  ['M530 315V160', 11],
+  ['M650 315V168', 11],
+  ['M560 315V468H480', 11],
+  ['M670 315V440', 11],
+];
+const DIFFUSERS: [number, number][] = [
+  [170, 156], [170, 214], [290, 156], [290, 214], [200, 400], [200, 470], [310, 410], [424, 468],
+  [530, 156], [530, 214], [650, 168], [650, 228], [560, 400], [478, 468], [670, 440],
+];
+
+function DuctSheet() {
+  return (
+    <>
+      <path d={SLAB} fill={PAPER} stroke={SOFT} strokeWidth="1.6" />
+      <path d="M110 198H350M190 120V198M270 120V198M586 120V218H710M166 380V510M110 380H166" stroke={SOFT} strokeWidth="1.1" fill="none" />
+      <Core />
+      {DUCTS.map(duct => (
+        <path key={duct[0]} d={duct[0]} fill="none" stroke={INK} strokeWidth={duct[1] + 2.4} />
+      ))}
+      {DUCTS.map(duct => (
+        <path key={duct[0]} d={duct[0]} fill="none" stroke={WASH} strokeWidth={duct[1]} />
+      ))}
+      {DUCTS.map(duct => (
+        <path key={duct[0]} d={duct[0]} fill="none" stroke={SOFT} strokeWidth="0.8" strokeDasharray="7 3 2 3" />
+      ))}
+      {DIFFUSERS.map(spot => (
+        <g key={spot.join()} transform={`translate(${spot[0]} ${spot[1]})`}>
+          <rect x="-11" y="-11" width="22" height="22" fill={PAPER} stroke={INK} strokeWidth="1.3" />
+          <path d="M-11 -11L11 11M11 -11L-11 11" stroke={INK} strokeWidth="0.8" />
+          <rect x="-4" y="-4" width="8" height="8" fill={PAPER} stroke={INK} strokeWidth="0.8" />
+        </g>
+      ))}
+      <circle cx="408" cy="362" r="5" fill={PAPER} stroke={INK} strokeWidth="1.2" />
+      <path d="M404 362H412M408 358V366" stroke={INK} strokeWidth="0.8" />
+      <Label x={242} y={278}>24×14</Label>
+      <Label x={612} y={303}>30×16</Label>
+      <Label x={152} y={248} size={7}>12×10</Label>
+      <Label x={512} y={262} size={7}>12×10</Label>
+      <Label x={366} y={484} size={7}>10×8</Label>
+      {COLUMN_POINTS.map(point => (
+        <rect key={point.join()} x={point[0] - 4} y={point[1] - 4} width="8" height="8" fill={SOFT} />
+      ))}
+    </>
+  );
+}
+
+const LIGHT_ROWS: [number, number[]][] = [
+  [158, [150, 190, 230, 270, 310]],
+  [230, [140, 190, 240, 290, 340]],
+  [310, [140, 190, 240, 290]],
+  [345, [500, 550, 600, 650, 690]],
+  [285, [500, 550, 600, 650, 690]],
+  [165, [410, 460, 510, 620, 672]],
+  [440, [230, 290, 350, 410, 470, 530, 590, 650]],
+  [480, [230, 290, 350, 410, 470, 530, 590]],
+];
+
+function LightingSheet() {
+  return (
+    <>
+      <path d={SLAB} fill={PAPER} stroke={SOFT} strokeWidth="1.6" />
+      <path d="M110 198H350M190 120V198M270 120V198M586 120V218H710" stroke={SOFT} strokeWidth="1.1" fill="none" />
+      <Core />
+      {LIGHT_ROWS.map(row => (
+        <g key={row[0]}>
+          <path
+            d={row[1]
+              .slice(1)
+              .map((x, i) => `M${row[1][i]} ${row[0]}Q${(x + row[1][i]) / 2} ${row[0] - 18} ${x} ${row[0]}`)
+              .join('')}
+            fill="none"
+            stroke={INK}
+            strokeWidth="0.9"
+          />
+          {row[1].map(x => (
+            <g key={x} transform={`translate(${x} ${row[0]})`}>
+              <circle r="6.5" fill={WASH} stroke={INK} strokeWidth="1.3" />
+              <path d="M-4.6 -4.6L4.6 4.6M4.6 -4.6L-4.6 4.6" stroke={INK} strokeWidth="0.9" />
+            </g>
+          ))}
+        </g>
+      ))}
+      {/* Home runs back to the panel beside the lifts. */}
+      <path
+        d="M340 230Q346 270 352 300M500 285Q486 296 472 300M230 440Q300 400 356 372M500 345Q488 340 472 334"
+        fill="none"
+        stroke={INK}
+        strokeWidth="0.9"
+        strokeDasharray="5 3"
+      />
+      <rect x="346" y="296" width="8" height="30" fill={INK} />
+      <rect x="466" y="296" width="8" height="42" fill={INK} />
+      <path d="M110 414H200V510H110Z" fill={PAPER} stroke={INK} strokeWidth="2" />
+      <g fill={WASH} stroke={INK} strokeWidth="1.2">
+        <path d="M120 480H146V504H120ZM146 480H172V504H146ZM172 480H194V504H172Z" />
+        <path d="M120 440H190V480H120Z" fill="none" strokeDasharray="4 3" strokeWidth="0.8" />
+      </g>
+      <Label x={155} y={463}>40 in</Label>
+      <Label x={155} y={430}>Switchgear</Label>
+      {COLUMN_POINTS.map(point => (
+        <rect key={point.join()} x={point[0] - 4} y={point[1] - 4} width="8" height="8" fill={SOFT} />
+      ))}
+    </>
+  );
+}
+
+/** Scalloped outline drawn clockwise around a box, the way a redline is. */
+function cloudPath(box: [number, number, number, number]): string {
+  const [x, y, w, h] = box;
+  const across = Math.max(2, Math.round(w / 13));
+  const down = Math.max(2, Math.round(h / 13));
+  const dx = w / across;
+  const dy = h / down;
+  const arc = (r: number, mx: number, my: number) => `a${r} ${r} 0 0 1 ${mx} ${my}`;
+  return (
+    `M${x} ${y}` +
+    arc(dx * 0.56, dx, 0).repeat(across) +
+    arc(dy * 0.56, 0, dy).repeat(down) +
+    arc(dx * 0.56, -dx, 0).repeat(across) +
+    arc(dy * 0.56, 0, -dy).repeat(down) +
+    'Z'
+  );
+}
+
+function Drawing({sheet, clouds}: {sheet: SheetId; clouds: Rfi[]}) {
+  const title = SHEETS.find(item => item.id === sheet)?.title ?? '';
+  return (
+    <svg viewBox="0 0 900 640" width="900" height="640" role="img" aria-label={`Sheet ${sheet}, ${title}`}>
+      <rect width="900" height="640" fill={PAPER} />
+      <rect x="14" y="14" width="872" height="612" fill="none" stroke={INK} strokeWidth="2" />
+      <path d="M768 14V626M768 110H886M768 470H886M768 550H886" stroke={INK} strokeWidth="1.2" />
+
+      <g stroke={SOFT} strokeWidth="0.9" strokeDasharray="14 4 3 4">
+        {COLS.map(x => <path key={x} d={`M${x} 70V552`} />)}
+        {ROWS.map(y => <path key={y} d={`M64 ${y}H752`} />)}
+      </g>
+      {COLS.map((x, i) => (
+        <g key={x}>
+          <circle cx={x} cy="56" r="13" fill={PAPER} stroke={INK} strokeWidth="1.3" />
+          <Label x={x} y={60.5} size={13}>{i + 1}</Label>
+        </g>
+      ))}
+      {ROWS.map((y, i) => (
+        <g key={y}>
+          <circle cx="50" cy={y} r="13" fill={PAPER} stroke={INK} strokeWidth="1.3" />
+          <Label x={50} y={y + 4.5} size={13}>{ROW_NAMES[i]}</Label>
+        </g>
+      ))}
+
+      {sheet === 'S-301' && <FramingSheet />}
+      {sheet === 'A-301' && <PlanSheet />}
+      {sheet === 'M-301' && <DuctSheet />}
+      {sheet === 'E-301' && <LightingSheet />}
+
+      {/* Dimension string */}
+      <path d="M110 580H710" stroke={INK} strokeWidth="0.9" />
+      <path d={COLS.map(x => `M${x - 4} 584L${x + 4} 576M${x} 572V590`).join('')} stroke={INK} strokeWidth="1.1" />
+      {COLS.slice(1).map((x, i) => (
+        <Label key={x} x={(x + COLS[i]) / 2} y={574} size={10}>30 ft</Label>
+      ))}
+
+      {/* Title block */}
+      <g transform="translate(827 62)">
+        <circle r="30" fill="none" stroke={INK} strokeWidth="1.2" />
+        <path d="M0 -38L12 20L0 11L-12 20Z" fill={INK} />
+      </g>
+      <Label x={780} y={140} size={16} middle={false}>Alder &amp; 9th</Label>
+      <Label x={780} y={160} size={12} middle={false}>Atelier KDA</Label>
+      <Label x={780} y={496} size={12} middle={false}>{title}</Label>
+      <Label x={780} y={516} size={12} middle={false}>1/8 in = 1 ft</Label>
+      <Label x={780} y={600} size={32} middle={false}>{sheet}</Label>
+
+      {clouds.map(rfi => (
+        <path
+          key={rfi.number}
+          d={cloudPath(rfi.cloud)}
+          fill={rfi.isClosed ? 'none' : 'var(--rfi-late)'}
+          fillOpacity="0.07"
+          stroke={rfi.isClosed ? SOFT : 'var(--rfi-late)'}
+          strokeWidth="2"
+        />
+      ))}
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// AGING HISTOGRAM — four bucket columns; bar heights scale to the largest
-// bucket so the answered RFI visibly shrinks its bar. Presentational only.
-// ---------------------------------------------------------------------------
+// ============= VIEWER =============
 
-function AgingHistogram({counts}: {counts: number[]}) {
-  const max = Math.max(1, ...counts);
+function useSize(): [(node: HTMLDivElement | null) => void, {width: number; height: number}] {
+  const [size, setSize] = useState({width: 0, height: 0});
+  const ref = useCallback((node: HTMLDivElement | null) => {
+    if (node == null) return;
+    const observer = new ResizeObserver(entries => {
+      const box = entries[0].contentRect;
+      setSize({width: box.width, height: box.height});
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, size];
+}
+
+/** Keeps the paper covering the pane where it can, with a margin of desk. */
+function clampPan(offset: number, pane: number, paper: number): number {
+  const margin = 24;
+  if (paper + margin * 2 <= pane) return (pane - paper) / 2;
+  return Math.min(margin, Math.max(pane - paper - margin, offset));
+}
+
+function SheetViewer({rfis, selected, sheet, isWhole, isShort, onSheet, onPick, onWhole}: {
+  rfis: Rfi[];
+  selected: Rfi | undefined;
+  sheet: SheetId;
+  isWhole: boolean;
+  isShort: boolean;
+  onSheet: (sheet: SheetId) => void;
+  onPick: (rfi: Rfi) => void;
+  onWhole: (isWhole: boolean) => void;
+}) {
+  const [ref, size] = useSize();
+  // A fitted sheet on a small pane has no room for pins that need nothing.
+  const here = rfis.filter(
+    rfi => rfi.sheet === sheet && (!rfi.isClosed || rfi === selected || !(isShort && isWhole)),
+  );
+  const focus = selected != null && selected.sheet === sheet && !isWhole ? selected : undefined;
+  const fit = Math.min((size.width - 32) / 900, (size.height - 90) / 640);
+  const scale = focus == null ? Math.max(0.2, fit) : isShort ? Math.max(1.05, fit) : 1.55;
+  const centerX = focus == null ? 450 : focus.cloud[0] + focus.cloud[2] / 2;
+  const centerY = focus == null ? 320 : focus.cloud[1] + focus.cloud[3] / 2;
+  const x = clampPan(size.width / 2 - centerX * scale, size.width, 900 * scale);
+  const y =
+    focus == null
+      ? clampPan(size.height / 2 - centerY * scale, size.height, 640 * scale)
+      : size.height / 2 - centerY * scale + (isShort ? 26 : 0);
+
   return (
-    <div
-      className="crt-hist"
-      role="img"
-      aria-label={`Answer aging: ${AGING_BUCKETS.map(
-        (b, i) => `${counts[i]} open at ${b.label}`,
-      ).join(', ')}`}>
-      {AGING_BUCKETS.map((bucket, i) => (
-        <div className="crt-hist-col" key={bucket.id}>
-          <span className="crt-hist-count">{counts[i]}</span>
-          <span
-            className={`crt-hist-bar tone-${bucket.tone}`}
-            style={{height: `${Math.round((counts[i] / max) * 64)}px`}}
-          />
-          <span className="crt-hist-label">{bucket.label}</span>
+    <div ref={ref} {...stylex.props(s.viewer, isShort && s.viewerShort)}>
+      {size.width > 0 && (
+        <>
+          <div style={{transform: `translate(${x}px, ${y}px) scale(${scale})`}} {...stylex.props(s.sheet)}>
+            <Drawing sheet={sheet} clouds={here.filter(rfi => !rfi.isClosed || rfi === selected)} />
+          </div>
+          {here.map(rfi => {
+            const isOn = rfi === selected;
+            const isLate = lateBy(rfi) > 0;
+            const pinX = x + (rfi.cloud[0] + rfi.cloud[2] / 2) * scale;
+            const pinY = y + (rfi.cloud[1] - 4) * scale;
+            return (
+              <button
+                key={rfi.number}
+                type="button"
+                aria-label={`RFI ${rfi.number}, ${rfi.title}`}
+                aria-pressed={isOn}
+                onClick={() => onPick(rfi)}
+                style={{transform: `translate(${pinX}px, ${pinY}px)`}}
+                {...stylex.props(s.pin, isLate && s.pinLate, rfi.isClosed && s.pinClosed, isOn && s.pinOn)}>
+                {rfi.number}
+              </button>
+            );
+          })}
+        </>
+      )}
+      <div {...stylex.props(s.viewerBar)}>
+        <div role="group" aria-label="Sheets" {...stylex.props(s.float, s.tabs)}>
+          {SHEETS.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={item.id === sheet}
+              title={item.title}
+              onClick={() => onSheet(item.id)}
+              {...stylex.props(s.tab, item.id === sheet && s.tabOn)}>
+              {item.id}
+            </button>
+          ))}
         </div>
-      ))}
+        {selected != null && selected.sheet === sheet && (
+          <button type="button" onClick={() => onWhole(!isWhole)} {...stylex.props(s.float, s.zoom)}>
+            {isWhole ? 'Zoom in' : isShort ? 'Fit' : 'Whole sheet'}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — one state owner (`overrides`); every region derives per render.
-// ---------------------------------------------------------------------------
+// ============= LIST =============
 
-type StatusFilter = 'all' | 'open' | 'overdue' | 'answered';
-
-export default function ConstructionRfiTrackerTemplate() {
-  const [overrides, setOverrides] = useState<Record<string, Override>>({});
-  // Opens on the oldest RFI so the composer and the 15+ d bucket connect
-  // visibly on first interaction.
-  const [selectedId, setSelectedId] = useState<string | null>('RFI-214');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [dispoChoice, setDispoChoice] = useState<Disposition | null>(null);
-  const [liveLine, setLiveLine] = useState(
-    `Loaded — 9 open · ${formatUsd(202_450)} exposure · ${SITE_DAY}`,
+/** Twice the allowed time across, so the due day is always the midpoint. */
+function AgeBar({rfi}: {rfi: Rfi}) {
+  const age = Math.min(20, ageOf(rfi));
+  return (
+    <span aria-hidden="true" {...stylex.props(s.age)}>
+      <span style={{width: `${Math.min(10, age) * 5}%`}} {...stylex.props(s.ageOk)} />
+      {age > 10 && <span style={{width: `${(age - 10) * 5}%`}} {...stylex.props(s.ageLate)} />}
+      <span {...stylex.props(s.ageDue)} />
+    </span>
   );
+}
 
-  const effective = useMemo(() => deriveEffective(overrides), [overrides]);
-  const effectiveById = useMemo(
-    () => new Map(effective.map(e => [e.rfi.id, e])),
-    [effective],
-  );
-
-  const openRows = effective.filter(e => e.isOpen);
-  const answeredRows = effective.filter(e => !e.isOpen);
-  const overdueCount = effective.filter(e => e.isOverdue).length;
-
-  const agingCounts = AGING_BUCKETS.map(
-    b =>
-      openRows.filter(
-        e => e.rfi.daysOpen >= b.min && e.rfi.daysOpen <= b.max,
-      ).length,
-  );
-  const openExposure = openRows.reduce((sum, e) => sum + e.rfi.costExposure, 0);
-  const committed = answeredRows.reduce(
-    (sum, e) => sum + (e.disposition === 'cost' ? e.rfi.costExposure : 0),
-    0,
-  );
-  const tbdCount = openRows.filter(e => e.rfi.isPricingTbd).length;
-
-  // Per-trade rollup of open exposure, sorted descending.
-  const tradeRollup = useMemo(() => {
-    const byTrade = new Map<string, number>();
-    for (const e of openRows) {
-      byTrade.set(e.rfi.trade, (byTrade.get(e.rfi.trade) ?? 0) + e.rfi.costExposure);
-    }
-    return [...byTrade.entries()]
-      .filter(([, amt]) => amt > 0)
-      .sort((a, b) => b[1] - a[1]);
-    // openRows derives from `effective`, which is memoized on overrides.
-  }, [openRows]);
-  const tradeMax = Math.max(1, ...tradeRollup.map(([, amt]) => amt));
-
-  // Ball-in-court scorecard.
-  const scorecard = RESPONDERS.map(responder => {
-    const mine = effective.filter(e => e.rfi.responderId === responder.id);
-    const open = mine.filter(e => e.isOpen);
-    const answered = mine.filter(e => !e.isOpen);
-    const avg =
-      answered.length > 0
-        ? answered.reduce((s, e) => s + e.rfi.daysOpen, 0) / answered.length
-        : null;
-    const worst = open.reduce((m, e) => Math.max(m, e.rfi.daysOpen), 0);
-    return {responder, open: open.length, answered: answered.length, avg, worst};
-  });
-
-  // Ledger: filtered, open first by days-in-court descending.
-  const filtered = effective.filter(e => {
-    if (statusFilter === 'open') {
-      return e.isOpen;
-    }
-    if (statusFilter === 'overdue') {
-      return e.isOverdue;
-    }
-    if (statusFilter === 'answered') {
-      return !e.isOpen;
-    }
-    return true;
-  });
-  const ledgerRows = [
-    ...filtered.filter(e => e.isOpen).sort((a, b) => b.rfi.daysOpen - a.rfi.daysOpen),
-    ...filtered.filter(e => !e.isOpen).sort((a, b) => b.rfi.daysOpen - a.rfi.daysOpen),
-  ];
-
-  const selected = selectedId != null ? (effectiveById.get(selectedId) ?? null) : null;
-
-  const handleSelect = (id: string) => {
-    setSelectedId(prev => (prev === id ? null : id));
-    setDispoChoice(null);
-  };
-
-  const handleAnswer = () => {
-    if (selected == null || !selected.isOpen || dispoChoice == null) {
-      return;
-    }
-    const {rfi} = selected;
-    const next = {...overrides, [rfi.id]: dispoChoice};
-    const nextEffective = deriveEffective(next);
-    const nextOpenExposure = nextEffective
-      .filter(e => e.isOpen)
-      .reduce((s, e) => s + e.rfi.costExposure, 0);
-    setOverrides(next);
-    setDispoChoice(null);
-    setLiveLine(
-      dispoChoice === 'cost'
-        ? `Answered ${rfi.id} — cost accepted, ${formatUsd(rfi.costExposure)} moved to committed · open exposure now ${formatUsd(nextOpenExposure)}`
-        : `Answered ${rfi.id} — no cost impact · open exposure now ${formatUsd(nextOpenExposure)}`,
-    );
-  };
-
-  const handleReopen = () => {
-    if (selected == null || selected.isOpen) {
-      return;
-    }
-    const {rfi} = selected;
-    const next = {...overrides};
-    if (overrides[rfi.id] === 'no-cost' || overrides[rfi.id] === 'cost') {
-      delete next[rfi.id]; // answered this session — walk it back
-    } else {
-      next[rfi.id] = 'reopened'; // answered in the base fixture
-    }
-    const nextEffective = deriveEffective(next);
-    const nextOpenExposure = nextEffective
-      .filter(e => e.isOpen)
-      .reduce((s, e) => s + e.rfi.costExposure, 0);
-    setOverrides(next);
-    setDispoChoice(null);
-    setLiveLine(
-      `Reopened ${rfi.id} — back in ${RESPONDER_BY_ID[rfi.responderId].firm}'s court · open exposure now ${formatUsd(nextOpenExposure)}`,
-    );
-  };
-
-  const filterDefs: Array<{id: StatusFilter; label: string; count: number}> = [
-    {id: 'all', label: 'All', count: effective.length},
-    {id: 'open', label: 'Open', count: openRows.length},
-    {id: 'overdue', label: `Overdue >${OVERDUE_DAYS} d`, count: overdueCount},
-    {id: 'answered', label: 'Answered', count: answeredRows.length},
-  ];
-
-  // ----- header -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={2} vAlign="center">
-        <BrandMark />
-        <Heading level={1}>Fieldset</Heading>
-        <Badge label="RFI desk" variant="neutral" />
-        <Text type="supporting" color="secondary">
-          Alder &amp; 9th — Phase 2, core &amp; shell
-        </Text>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {SITE_DAY}
-        </Text>
-        {/* Count chip reuses the ledger status-chip anatomy; it recolors
-            brick while anything is overdue and green once the court clears. */}
-        <span
-          className={`crt-status ${overdueCount > 0 ? 'is-open' : 'is-answered'} crt-num`}>
-          {openRows.length} open
-          {overdueCount > 0 ? ` · ${overdueCount} overdue` : ''}
+function RfiRow({rfi, isOn, onPick}: {rfi: Rfi; isOn: boolean; onPick: (rfi: Rfi) => void}) {
+  const isLate = lateBy(rfi) > 0;
+  return (
+    <button
+      type="button"
+      aria-current={isOn ? 'true' : undefined}
+      onClick={() => onPick(rfi)}
+      {...stylex.props(s.row, isOn && s.rowOn)}>
+      <span style={{minWidth: 0}}>
+        <span {...stylex.props(s.rowTitle)}>{rfi.title}</span>
+        <span {...stylex.props(s.rowMeta)}>
+          {rfi.number}, {rfi.isClosed ? rfi.sheet : COURT.get(courtOf(rfi))?.short}
         </span>
-      </HStack>
-    </LayoutHeader>
+      </span>
+      <span {...stylex.props(s.rowEnd)}>
+        <span {...stylex.props(s.num, isLate && s.late, rfi.isClosed && s.done)}>{dueText(rfi)}</span>
+        {!rfi.isClosed && <AgeBar rfi={rfi} />}
+      </span>
+    </button>
   );
+}
 
-  // ----- analytics band -----
-  const analytics = (
-    <div className="crt-band">
-      <div className="crt-panel">
-        <h3 className="crt-panel-title">
-          <Icon icon={TimerIcon} size="sm" color="inherit" /> Answer aging ·{' '}
-          {openRows.length} open
-        </h3>
-        <AgingHistogram counts={agingCounts} />
-      </div>
-      <div className="crt-panel">
-        <h3 className="crt-panel-title">
-          <Icon icon={DollarSignIcon} size="sm" color="inherit" /> Cost exposure
-        </h3>
-        <div>
-          <div className="crt-exp-total">{formatUsd(openExposure)}</div>
-          <div className="crt-exp-sub">
-            open potential · {formatUsd(committed)} committed
-            {tbdCount > 0 && ` · ${tbdCount} pricing TBD`}
-          </div>
-        </div>
-        <div>
-          {tradeRollup.map(([trade, amt]) => (
-            <div className="crt-trade-row" key={trade}>
-              <span className="crt-trade-name">{trade}</span>
-              <span className="crt-trade-track">
-                <span
-                  className="crt-trade-fill"
-                  style={{
-                    display: 'block',
-                    width: `${Math.max(3, Math.round((amt / tradeMax) * 100))}%`,
-                  }}
-                />
-              </span>
-              <span className="crt-trade-amt">{formatUsd(amt)}</span>
-            </div>
-          ))}
-          {tradeRollup.length === 0 && (
-            <Text type="supporting" color="secondary">
-              No open exposure — every priced RFI is answered.
-            </Text>
-          )}
-        </div>
-      </div>
-      <div className="crt-panel">
-        <h3 className="crt-panel-title">
-          <Icon icon={HardHatIcon} size="sm" color="inherit" /> Ball in court
-        </h3>
-        <div>
-          <div className="crt-score-row is-head">
-            <span>Responder</span>
-            <span className="crt-score-cell">Open</span>
-            <span className="crt-score-cell">Answered</span>
-            <span className="crt-score-cell">Avg d</span>
-          </div>
-          {scorecard.map(({responder, open, answered, avg, worst}) => (
-            <div className="crt-score-row" key={responder.id}>
-              <span className="crt-score-firm">
-                {responder.firm} <small>· {responder.role}</small>
-              </span>
-              <span
-                className={`crt-score-cell${worst > OVERDUE_DAYS ? ' is-late' : ''}`}>
-                {open}
-              </span>
-              <span className="crt-score-cell">{answered}</span>
-              <span className="crt-score-cell">
-                {avg != null ? avg.toFixed(1) : '—'}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+// ============= ANSWER =============
 
-  // ----- ledger -----
-  const ledger = (
-    <div className="crt-ledger">
-      {ledgerRows.map(e => {
-        const {rfi} = e;
-        const responder = RESPONDER_BY_ID[rfi.responderId];
-        const bucket = bucketFor(rfi.daysOpen);
-        return (
-          <button
-            key={rfi.id}
-            type="button"
-            className={`crt-btn crt-row${selectedId === rfi.id ? ' is-selected' : ''}`}
-            aria-pressed={selectedId === rfi.id}
-            aria-label={`${rfi.id}, ${rfi.subject}, ${
-              e.isOpen
-                ? `open ${rfi.daysOpen} days with ${responder.firm}`
-                : `answered in ${rfi.daysOpen} days`
-            }, exposure ${
-              rfi.isPricingTbd ? 'to be priced' : formatUsd(rfi.costExposure)
-            }`}
-            onClick={() => handleSelect(rfi.id)}>
-            <SheetThumb rfi={rfi} />
-            <span className="crt-row-main">
-              <span className="crt-row-subject">
-                <span className="crt-rfi-no">{rfi.id}</span> · {rfi.subject}
-              </span>
-              <span className="crt-row-meta">
-                {rfi.sheet}
-                {rfi.detail != null && ` · ${rfi.detail}`} · {rfi.trade} ·{' '}
-                {responder.firm}
-                {rfi.scheduleDays > 0 && ` · +${rfi.scheduleDays} d schedule`}
-              </span>
-            </span>
-            <span
-              className={`crt-day-chip ${e.isOpen ? `tone-${bucket.tone}` : 'is-done'}`}>
-              {rfi.daysOpen} d
-            </span>
-            <span className="crt-row-exp">
-              {rfi.isPricingTbd && e.isOpen ? (
-                <>
-                  TBD<small>pricing</small>
-                </>
-              ) : e.isOpen ? (
-                formatUsd(rfi.costExposure)
-              ) : e.disposition === 'cost' ? (
-                <>
-                  {formatUsd(rfi.costExposure)}
-                  <small>committed</small>
-                </>
-              ) : (
-                <>
-                  $0<small>no cost</small>
-                </>
-              )}
-            </span>
-            <span className={`crt-status ${e.isOpen ? 'is-open' : 'is-answered'}`}>
-              {e.isOpen ? (e.isOverdue ? 'OVERDUE' : 'OPEN') : 'ANSWERED'}
-            </span>
-          </button>
-        );
-      })}
-      {ledgerRows.length === 0 && (
-        <div className="crt-ledger-empty">
-          No RFIs match this filter — the{' '}
-          {statusFilter === 'overdue' ? 'overdue queue is clear' : 'view is empty'}.
-        </div>
-      )}
-    </div>
+function Stamp({date}: {date: string}) {
+  return (
+    <svg viewBox="0 0 208 102" role="img" aria-label={`Signed by Dana Ruiz, ${date}`} {...stylex.props(s.stamp)}>
+      <g fill="none" stroke="currentColor">
+        <rect x="3" y="3" width="202" height="96" rx="8" strokeWidth="2.4" />
+        <rect x="8" y="8" width="192" height="86" rx="5" strokeWidth="1" />
+        <path
+          d="M30 62C28 48 36 30 44 32C54 35 46 60 32 62C44 66 56 56 62 50C60 58 66 60 70 52C70 58 74 60 78 54C80 48 84 48 83 54C82 60 88 58 92 52C96 46 100 48 96 54C94 60 102 58 106 52M116 62C120 46 124 36 128 34C140 34 134 48 122 50C130 52 134 62 144 56C148 52 150 52 150 56C152 60 156 54 158 52C160 58 166 60 182 50"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </g>
+      <text x="18" y="26" fontSize="12" fontWeight="600" fill="currentColor">Answered</text>
+      <text x="190" y="26" fontSize="12" textAnchor="end" fill="currentColor">{date}</text>
+      <text x="18" y="87" fontSize="11" fill="currentColor">Dana Ruiz, architect</text>
+    </svg>
   );
+}
 
-  // ----- detail panel -----
-  let detailBody = (
-    <div className="crt-detail-empty">
-      <Icon icon={FileQuestionIcon} size="md" color="secondary" />
-      <p>Select an RFI to read the question and log an answer.</p>
-    </div>
-  );
-  if (selected != null) {
-    const {rfi} = selected;
-    const responder = RESPONDER_BY_ID[rfi.responderId];
-    detailBody = (
-      <>
-        <div className="crt-detail-head">
-          <Badge label={rfi.id} variant="neutral" />
+function HoldBar({rfi}: {rfi: Rfi}) {
+  const age = ageOf(rfi);
+  const span = Math.max(ALLOWED_DAYS, age);
+  const cells = Array.from({length: span}, (_, day) => day);
+  let start = 0;
+  const spans = rfi.holds.map(hold => {
+    start += hold[1];
+    return {id: hold[0], days: hold[1], end: start};
+  });
+  const lastStart = age - rfi.holds[rfi.holds.length - 1][1];
+  return (
+    <div>
+      <div aria-hidden="true" {...stylex.props(s.holds)}>
+        {cells.map(day => (
           <span
-            className={`crt-status ${selected.isOpen ? 'is-open' : 'is-answered'}`}>
-            {selected.isOpen ? (selected.isOverdue ? 'OVERDUE' : 'OPEN') : 'ANSWERED'}
-          </span>
-          <StackItem size="fill">
-            <span />
-          </StackItem>
-          <span className="crt-day-chip is-done crt-num">{rfi.daysOpen} d</span>
+            key={day}
+            {...stylex.props(
+              s.hold,
+              s.grow,
+              day >= ALLOWED_DAYS && s.holdLate,
+              day >= age && s.holdRest,
+              day < lastStart && s.holdPast,
+            )}
+          />
+        ))}
+      </div>
+      <div {...stylex.props(s.holdKey)}>
+        <span {...stylex.props(s.note)}>
+          {spans
+            .map(item => {
+              const name = item.id === 'you' ? 'you' : COURT.get(item.id)?.short;
+              return `${name} ${item.days === 0 ? 'from today' : plural(item.days, 'day')}`;
+            })
+            .join(', ')
+            .replace(/^you/, 'You')}
+        </span>
+        <span {...stylex.props(s.num, lateBy(rfi) > 0 && s.late, rfi.isClosed && s.done)}>{dueText(rfi)}</span>
+      </div>
+    </div>
+  );
+}
+
+function Answer({rfi, next, isFlow, onChange, onNext}: {
+  rfi: Rfi;
+  next: Rfi | undefined;
+  isFlow: boolean;
+  onChange: (number: number, patch: Partial<Rfi>) => void;
+  onNext: (rfi: Rfi) => void;
+}) {
+  const [isMissing, setIsMissing] = useState(false);
+  const court = courtOf(rfi);
+  const holder = COURT.get(court);
+  const isYours = court === 'you' && !rfi.isClosed;
+  const previous = rfi.holds.length > 1 ? rfi.holds[rfi.holds.length - 2][0] : 'builder';
+
+  const sign = () => {
+    if (rfi.response.trim() === '') {
+      setIsMissing(true);
+      return;
+    }
+    onChange(rfi.number, {isClosed: true, signedOn: TODAY});
+  };
+  const passTo = (id: CourtId) => {
+    // A pass undone on the same day leaves no trace in the history.
+    const kept = rfi.holds.filter(hold => hold[1] > 0);
+    const isBack = kept.length > 0 && kept[kept.length - 1][0] === id;
+    onChange(rfi.number, {holds: isBack ? kept : [...kept, [id, 0]], isReminded: false});
+  };
+
+  return (
+    <div {...stylex.props(s.answer, isFlow && s.answerFlow)}>
+      <div {...stylex.props(s.answerBody)}>
+        <div>
+          <h2 {...stylex.props(s.title)}>{rfi.title}</h2>
+          <p {...stylex.props(s.note, s.num)}>
+            RFI {rfi.number} on {rfi.sheet}, grid {rfi.grid}
+          </p>
+          <HoldBar rfi={rfi} />
         </div>
-        <h3 className="crt-detail-subject">{rfi.subject}</h3>
-        <div className="crt-detail-meta">
-          <span className="crt-mono">
-            {rfi.sheet}
-            {rfi.detail != null && ` · ${rfi.detail}`}
-          </span>
-          <span>{rfi.trade}</span>
-          <span>
-            {responder.firm} ({responder.role})
-          </span>
-          <span>
-            {rfi.isPricingTbd
-              ? 'exposure TBD'
-              : `exposure ${formatUsd(rfi.costExposure)}`}
-          </span>
-          {rfi.scheduleDays > 0 && <span>+{rfi.scheduleDays} d schedule</span>}
+
+        <div>
+          <h3 {...stylex.props(s.section)}>{rfi.asker} asks</h3>
+          <p {...stylex.props(s.prose)}>{rfi.question}</p>
         </div>
-        <SheetThumb rfi={rfi} width={200} />
-        <blockquote className="crt-quote">
-          <span className="crt-quote-label">Question — Cordova field</span>
-          {rfi.question}
-        </blockquote>
-        <blockquote className="crt-quote is-answer">
-          <span className="crt-quote-label">
-            Proposed response — {responder.firm}
-          </span>
-          {rfi.proposedAnswer}
-        </blockquote>
-        {selected.isOpen ? (
-          <>
-            <div className="crt-dispo" role="group" aria-label="Disposition">
-              <button
-                type="button"
-                className="crt-dispo-btn"
-                aria-pressed={dispoChoice === 'no-cost'}
-                onClick={() =>
-                  setDispoChoice(prev => (prev === 'no-cost' ? null : 'no-cost'))
-                }>
-                No cost impact
-                <span className="crt-dispo-sub">
-                  {rfi.isPricingTbd
-                    ? 'closes without pricing'
-                    : `clears ${formatUsd(rfi.costExposure)} exposure`}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="crt-dispo-btn"
-                aria-pressed={dispoChoice === 'cost'}
-                disabled={rfi.isPricingTbd}
-                title={rfi.isPricingTbd ? 'Pricing TBD — nothing to accept yet' : undefined}
-                onClick={() =>
-                  setDispoChoice(prev => (prev === 'cost' ? null : 'cost'))
-                }>
-                Accept cost
-                <span className="crt-dispo-sub">
-                  {rfi.isPricingTbd
-                    ? 'pricing TBD'
-                    : `+${formatUsd(rfi.costExposure)} committed`}
-                </span>
-              </button>
-            </div>
-            <Button
-              label="Log answer"
-              variant="primary"
-              size="md"
-              isDisabled={dispoChoice == null}
-              onClick={handleAnswer}
-            />
-            <Text type="supporting" color="secondary">
-              Logging the answer shrinks the {bucketFor(rfi.daysOpen).label}{' '}
-              aging bar, rolls the exposure total, and updates{' '}
-              {responder.firm}&rsquo;s scorecard line.
-            </Text>
-          </>
-        ) : (
-          <>
-            <div className="crt-answered-note">
-              <span style={{color: SUCCESS, display: 'inline-flex'}}>
-                <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-              </span>
-              <span>
-                Answered —{' '}
-                {selected.disposition === 'cost'
-                  ? `cost accepted, ${formatUsd(rfi.costExposure)} committed`
-                  : 'no cost impact'}{' '}
-                · {rfi.daysOpen} d response by {responder.firm}.
+
+        {(rfi.cost > 0 || rfi.scheduleDays > 0) && (
+          <div>
+            <h3 {...stylex.props(s.section)}>What it changes</h3>
+            <div {...stylex.props(s.impact)}>
+              <span {...stylex.props(s.impactBig)}>{money(rfi.cost)}</span>
+              <span {...stylex.props(s.note)}>
+                {rfi.scheduleDays > 0 ? `and ${plural(rfi.scheduleDays, 'day')} on the schedule` : 'and no extra days'}
               </span>
             </div>
+            {rfi.isClosed ? (
+              <p {...stylex.props(s.note)}>{rfi.isCostAllowed ? 'You allowed this cost.' : 'You did not allow this cost.'}</p>
+            ) : (
+              isYours && (
+                <SegmentedControl
+                  label="Cost decision"
+                  size="sm"
+                  layout="fill"
+                  value={rfi.isCostAllowed ? 'allow' : 'refuse'}
+                  onChange={value => onChange(rfi.number, {isCostAllowed: value === 'allow'})}>
+                  <SegmentedControlItem value="allow" label="Allow the cost" />
+                  <SegmentedControlItem value="refuse" label="No extra cost" />
+                </SegmentedControl>
+              )
+            )}
+          </div>
+        )}
+
+        {isYours && (
+          <TextArea
+            label="Response"
+            description={previous === 'builder' ? undefined : `Drafted by ${COURT.get(previous)?.name}`}
+            placeholder="Tell the site what to do"
+            rows={5}
+            value={rfi.response}
+            status={isMissing && rfi.response.trim() === '' ? {type: 'error', message: 'Write a response to sign it'} : undefined}
+            onChange={value => onChange(rfi.number, {response: value})}
+          />
+        )}
+        {rfi.isClosed && (
+          <div style={{display: 'flex', flexDirection: 'column'}}>
+            <h3 {...stylex.props(s.section)}>Response</h3>
+            <p {...stylex.props(s.prose)} style={{marginBottom: 16}}>{rfi.response}</p>
+            <Stamp date={rfi.signedOn} />
+          </div>
+        )}
+        {!rfi.isClosed && !isYours && (
+          <div>
+            <h3 {...stylex.props(s.section)}>Waiting for {holder?.name}</h3>
+            <p {...stylex.props(s.note)}>
+              {rfi.isReminded
+                ? `You reminded them on ${TODAY}.`
+                : court === 'builder'
+                  ? 'They still owe you a photo of the column.'
+                  : 'Their response comes to you to sign.'}
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div {...stylex.props(s.foot, isFlow && s.footSticky)}>
+        {isYours && (
+          <>
             <Button
-              label="Reopen RFI"
               variant="secondary"
-              size="md"
-              onClick={handleReopen}
+              size="lg"
+              label={`Back to ${COURT.get(previous)?.short}`}
+              xstyle={s.grow}
+              onClick={() => passTo(previous)}
+            />
+            <Button variant="primary" size="lg" label="Sign and send" xstyle={s.grow} onClick={sign} />
+          </>
+        )}
+        {!rfi.isClosed && !isYours && (
+          <>
+            <Button variant="secondary" size="lg" label="Answer it myself" xstyle={s.grow} onClick={() => passTo('you')} />
+            <Button
+              variant="primary"
+              size="lg"
+              label={rfi.isReminded ? 'Reminded' : 'Send reminder'}
+              isDisabled={rfi.isReminded}
+              xstyle={s.grow}
+              onClick={() => onChange(rfi.number, {isReminded: true})}
             />
           </>
         )}
-      </>
-    );
-  }
+        {rfi.isClosed && (
+          <>
+            <Button
+              variant="secondary"
+              size="lg"
+              label="Reopen"
+              xstyle={s.grow}
+              onClick={() => onChange(rfi.number, {isClosed: false, signedOn: ''})}
+            />
+            {next != null && (
+              <Button variant="primary" size="lg" label={`Next: ${next.number}`} xstyle={s.grow} onClick={() => onNext(next)} />
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+function BrandMark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--rfi-brand)" />
+      <g fill="none" stroke="var(--rfi-on-brand)" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M8 21.5V7h8l4.5 4.5v10Z" />
+        <path d="M12.4 13.2a2 2 0 1 1 2.9 1.8c-.8.4-1 .8-1 1.5M14.3 18.6v.1" />
+      </g>
+    </svg>
+  );
+}
+
+export default function ConstructionRfiTracker() {
+  const isWide = useMediaQuery('(min-width: 1200px)');
+  const isPhone = useMediaQuery('(max-width: 819px)');
+  const [rfis, setRfis] = useState(INITIAL);
+  const [pickedNumber, setPickedNumber] = useState(214);
+  const [isOpenOnPhone, setIsOpenOnPhone] = useState(false);
+  const [sheet, setSheet] = useState<SheetId>('S-301');
+  const [isWhole, setIsWhole] = useState(false);
+  const [court, setCourt] = useState<CourtId | null>(null);
+  const [tab, setTab] = useState('open');
+  const [query, setQuery] = useState('');
+
+  const openRfis = useMemo(() => rfis.filter(rfi => !rfi.isClosed).sort(byUrgency), [rfis]);
+  const closedRfis = rfis.filter(rfi => rfi.isClosed);
+  const lateCount = openRfis.filter(rfi => lateBy(rfi) > 0).length;
+  const exposure = openRfis.reduce((total, rfi) => total + rfi.cost, 0);
+  const selected = rfis.find(rfi => rfi.number === pickedNumber);
+  const nextForYou = openRfis.find(rfi => courtOf(rfi) === 'you' && rfi.number !== pickedNumber);
+
+  const needle = query.trim().toLowerCase();
+  const visible = (tab === 'open' ? openRfis : closedRfis).filter(rfi => {
+    if (tab === 'open' && court != null && courtOf(rfi) !== court) return false;
+    return `${rfi.number} ${rfi.title} ${rfi.sheet} ${rfi.asker}`.toLowerCase().includes(needle);
+  });
+
+  const pick = (rfi: Rfi) => {
+    setPickedNumber(rfi.number);
+    setSheet(rfi.sheet);
+    setIsWhole(false);
+    setIsOpenOnPhone(true);
+  };
+  const change = (number: number, patch: Partial<Rfi>) =>
+    setRfis(list => list.map(rfi => (rfi.number === number ? {...rfi, ...patch} : rfi)));
+
+  const list = (
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.courts)}>
+        <h2 aria-live="polite" {...stylex.props(s.verdict)}>
+          {openRfis.length} open, <span {...stylex.props(lateCount > 0 && s.late)}>{lateCount} late</span>
+        </h2>
+        {COURTS.map(item => {
+          const held = openRfis.filter(rfi => courtOf(rfi) === item.id);
+          const late = held.filter(rfi => lateBy(rfi) > 0).length;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={court === item.id}
+              aria-label={`${item.name}, ${held.length} open, ${late} late`}
+              onClick={() => {
+                setCourt(court === item.id ? null : item.id);
+                setTab('open');
+              }}
+              {...stylex.props(s.court, court === item.id && s.courtOn)}>
+              <span>{item.name}</span>
+              <span {...stylex.props(s.balls)}>
+                {held.map(rfi => (
+                  <span key={rfi.number} {...stylex.props(s.ball, lateBy(rfi) > 0 && s.ballLate)} />
+                ))}
+              </span>
+              <span {...stylex.props(s.num, s.courtLate, late > 0 && s.late)}>{late > 0 ? `${late} late` : ''}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div {...stylex.props(s.listTop)}>
+        <SegmentedControl label="Which RFIs" size="sm" layout="fill" value={tab} onChange={setTab}>
+          <SegmentedControlItem value="open" label={`Open ${openRfis.length}`} />
+          <SegmentedControlItem value="closed" label={`Answered ${closedRfis.length}`} />
+        </SegmentedControl>
+      </div>
+      <div {...stylex.props(s.list)}>
+        {visible.map(rfi => (
+          <RfiRow key={rfi.number} rfi={rfi} isOn={!isPhone && rfi.number === pickedNumber} onPick={pick} />
+        ))}
+        {visible.length === 0 && (
+          <div style={{padding: '48px 24px'}}>
+            <EmptyState
+              isCompact
+              title={needle !== '' ? 'No RFIs match' : 'Nothing here'}
+              description={needle !== '' ? 'Try a number, a sheet, or a name.' : 'Nobody is waiting on this team.'}
+              actions={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label="Show all"
+                  onClick={() => {
+                    setQuery('');
+                    setCourt(null);
+                  }}
+                />
+              }
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const viewer = (
+    <SheetViewer
+      rfis={rfis}
+      selected={selected}
+      sheet={sheet}
+      isWhole={isWhole}
+      isShort={!isWide}
+      onSheet={setSheet}
+      onPick={pick}
+      onWhole={setIsWhole}
+    />
+  );
+  const answer = selected != null && (
+    <Answer key={selected.number} rfi={selected} next={nextForYou} isFlow={!isWide} onChange={change} onNext={pick} />
+  );
+  const isDetailPage = isPhone && isOpenOnPhone;
 
   return (
-    <div className={SCOPE}>
-      <style>{TEMPLATE_CSS}</style>
+    <div style={PALETTE} {...stylex.props(s.page)}>
       <Layout
         height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div className="crt-body">
-              <div className="crt-main">
-                {analytics}
-                <div className="crt-section">
-                  <Icon icon={ClipboardListIcon} size="sm" color="secondary" />
-                  <h2>RFI ledger</h2>
-                  <span className="crt-section-meta">
-                    {effective.length} total · open first, longest in court on top
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              {isDetailPage ? (
+                <div {...stylex.props(s.back)}>
+                  <IconButton
+                    variant="ghost"
+                    label="Back to the list"
+                    icon={<Icon icon={ArrowLeftIcon} size="sm" />}
+                    onClick={() => setIsOpenOnPhone(false)}
+                  />
+                  <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                    RFI {pickedNumber}
+                  </Heading>
+                </div>
+              ) : (
+                <>
+                  <BrandMark />
+                  <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                    Alder &amp; 9th RFIs
+                  </Heading>
+                  <span {...stylex.props(s.spring)} />
+                  <span {...stylex.props(s.exposure)}>
+                    <span {...stylex.props(s.strong)}>{money(exposure)}</span> not decided yet
                   </span>
-                </div>
-                <div className="crt-filters" role="group" aria-label="Status filter">
-                  {filterDefs.map(f => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className="crt-chip"
-                      aria-pressed={statusFilter === f.id}
-                      onClick={() => setStatusFilter(f.id)}>
-                      {f.label}
-                      <span className="crt-chip-count">{f.count}</span>
-                    </button>
-                  ))}
-                  <StackItem size="fill">
-                    <span />
-                  </StackItem>
-                  <span className="crt-live" role="status" aria-live="polite">
-                    {liveLine}
-                  </span>
-                </div>
-                {ledger}
-                <div className="crt-section">
-                  <Icon icon={ArchiveIcon} size="sm" color="secondary" />
-                  <h2>Desk notes</h2>
-                </div>
-                <Text type="supporting" color="secondary">
-                  Answer aging counts only RFIs still in court; a logged answer
-                  freezes its days-in-court as the response time. Accepted-cost
-                  answers move dollars from open exposure to committed changes
-                  — reopening walks every number back.{' '}
-                  <span className="crt-num">
-                    Overdue threshold {OVERDUE_DAYS} d per the Cordova
-                    subcontract rider.
-                  </span>
-                </Text>
-              </div>
-              <aside className="crt-detail" aria-label="RFI detail">
-                <div className="crt-section">
-                  <Icon icon={SendIcon} size="sm" color="secondary" />
-                  <h2>Answer composer</h2>
-                  {selected != null && selected.isOpen && (
-                    <span className="crt-section-meta">
-                      ball in {RESPONDER_BY_ID[selected.rfi.responderId].short}
-                      &rsquo;s court
-                    </span>
-                  )}
-                </div>
-                {detailBody}
-              </aside>
+                  <div {...stylex.props(s.search)}>
+                    <TextInput
+                      label="Search RFIs"
+                      isLabelHidden
+                      placeholder="Search"
+                      startIcon={SearchIcon}
+                      hasClear
+                      value={query}
+                      onChange={setQuery}
+                    />
+                  </div>
+                </>
+              )}
             </div>
+          </LayoutHeader>
+        }
+        start={
+          isPhone ? undefined : (
+            <LayoutPanel width={372} padding={0} hasDivider isScrollable={false} label="RFIs">
+              {list}
+            </LayoutPanel>
+          )
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={!isWide && !(isPhone && !isOpenOnPhone)}>
+            {isWide ? (
+              viewer
+            ) : isPhone && !isOpenOnPhone ? (
+              list
+            ) : (
+              <div {...stylex.props(s.stack)}>
+                {viewer}
+                {answer}
+              </div>
+            )}
           </LayoutContent>
+        }
+        end={
+          isWide ? (
+            <LayoutPanel width={384} padding={0} hasDivider isScrollable={false} label="Answer">
+              {answer}
+            </LayoutPanel>
+          ) : undefined
         }
       />
     </div>
   );
 }
-
-
-

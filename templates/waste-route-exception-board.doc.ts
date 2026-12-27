@@ -4,19 +4,18 @@ const template = {
   type: 'page',
   name: 'Waste Route Exception Board',
   description:
-    'Haulcheck sanitation dispatch board for one service day. Six per-truck route strips render every stop as a tick (served, pending, notice, tappable exception diamonds) beside live addressed-% and projected-finish stats, over a wrap grid of open exception cards with custom bin glyphs (blocked, not-out, contamination, overflow, damaged, missed). The resolution rail gates Return-&-serve and Leave-notice behind a required proof picker; resolving clears the strip tick, re-derives the truck pace against the 16:30 cutoff (+6 min per return), bumps the day addressed counter, appends to the resident-notice queue, and logs the stamped resolution with undo. Deterministic fixtures with hand-checked served/finish arithmetic.',
+    'Collection day on an SVG neighborhood map: over 400 houses fill in as four trucks pass through the alleys, and problem homes stay red until they are sorted. Opening a problem (blocked alley, missed pickup, overfull, contaminated, or broken cart) works out the shortest detour for each truck and its new finish against the 4:30 cutoff, and draws it on the map. Send a truck back, move the stop to tomorrow, or leave a notice; truck finish times follow, and every choice can be undone.',
   category: 'Operations - Waste Route Exception Board',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'HStack',
-    'VStack',
-    'StackItem',
-    'Heading',
-    'Text',
     'Button',
-    'Icon',
+    'EmptyState',
+    'Heading',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'SegmentedControl',
+    'SegmentedControlItem',
   ],
 } satisfies AstryxPageTemplate;
 

@@ -4,16 +4,17 @@ const template = {
   type: 'page',
   name: 'Field Service Dispatch Radar',
   description:
-    'Fieldbeam dispatcher console pairing a schematic territory SVG (street grid, park, canal, parts depot, tech diamonds, risk-ringed job pins, per-tech route polylines that dogleg through the depot for part pickups) with an SLA posture strip, an incoming lane, and three tech route lanes of derived-ETA stop rows. Rerouting a job re-sorts both routes, redraws both polylines, and re-derives every ETA, slack chip, parts chip, and risk counter; skill-mismatched techs refuse with a certification reason.',
+    'Dispatcher console for five vans over one afternoon: jobs to place on the left, an SVG territory map with street-following routes, and a time lane per technician from 1 to 7 PM. Selecting a job makes every lane answer with an arrival time, who it would make late, or the licence that is missing, and previews the best route on the lane and the map. Assign by button or by dragging a job onto a lane; jobs can move between lanes, come off a route, or be undone, and all arrival times are worked out again.',
   category: 'Operations - Field Service Dispatch Radar',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'LayoutPanel',
-    'Badge',
+    'Button',
+    'EmptyState',
+    'Heading',
     'Icon',
-    'Tooltip',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
   ],
 } satisfies AstryxPageTemplate;
 
