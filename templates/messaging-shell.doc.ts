@@ -4,20 +4,23 @@ const template = {
   type: 'page',
   name: 'Messaging Shell',
   description:
-    'Slack-style messaging shell with workspace rail, channel sidebar, message stream, and thread panel built on the Chat component family.',
+    'Team messaging shell with a workspace rail, a sidebar of channels and direct messages (plus Activity and Saved), a message stream and a thread panel. Messages group by sender and carry code, chart and file attachments, toggling reactions, pins and saves; the composers format, mention and keep a draft per conversation. Collapses to one pane at a time on phones. Choose it when conversation is the product.',
   category: 'Shell - Messaging',
   componentsUsed: [
     'Avatar',
-    'Badge',
-    'Chat',
+    'AvatarGroup',
+    'AvatarStatusDot',
+    'CheckboxInput',
     'EmptyState',
-    'Layout',
-    'List',
-    'StatusDot',
+    'Heading',
+    'Icon',
+    'IconButton',
+    'Popover',
+    'Tab',
+    'TabList',
+    'Text',
     'TextInput',
-    'Timestamp',
   ],
 } satisfies AstryxPageTemplate;
 
 export default template;
-
