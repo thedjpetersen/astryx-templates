@@ -4,21 +4,18 @@ const template = {
   type: 'page',
   name: 'SaaS Landing Page Example',
   description:
-    'Full landing page for a fictional SaaS product composing the marketing system end-to-end: dismissible announcement banner, sticky navbar with a working Product flyout (Escape/outside-click dismissal) and smooth-scrolling scroll-spy anchor links, split hero with a validating email capture, logo cloud, alternating feature rows with CSS-drawn schematic mocks, a compact 4-cell bento band, a dark spotlight testimonial, a 3-tier pricing teaser whose monthly/annual SegmentedControl recalculates prices, a controlled-Collapsible FAQ accordion, a final CTA panel, and a sitemap footer with a second validating newsletter form.',
+    'Landing page for a release tool ("Relay") built around one idea: a rollout is a lap, and each platform is a lane. The hero is a running track seen from above with a control desk on the infield; it opens with one platform stopped by a failed check, and shipping the fix or undoing moves every lane together. Below it: a filterable release list with a detail panel, a crash-limit slider that recounts which past releases would have stopped, release notes written for two readers, a per-platform price calculator, a question list, and two-state email capture. Choose it when a web product needs its hero to be a working picture of the process it runs rather than a screenshot.',
   category: 'Marketing - SaaS Landing Page Example',
   componentsUsed: [
     'Badge',
     'Button',
-    'Card',
     'Collapsible',
-    'Divider',
-    'Grid',
+    'DropdownMenu',
     'Icon',
     'Layout',
     'SegmentedControl',
+    'Slider',
     'TextInput',
-    'Toast',
-    'Token',
   ],
 } satisfies AstryxPageTemplate;
 

@@ -4,17 +4,15 @@ const template = {
   type: 'page',
   name: 'Mobile App Landing',
   description:
-    'Art-directed marketing landing page for a fictional habit-tracker app ("Stride"): a transparent-to-blur condensing anchor navbar with scroll-spy, a product-theater hero (76px gradient-ink display type, aurora + grain atmosphere, cycling CSS phone with pointer parallax and bobbing glass satellite cards), a pinned scroll story that advances three feature vignettes along a clickable numbered rail, a ratings wall with a pausing review-card marquee, a scheme-locked emerald stats band with glass count-up cards and a pointer spotlight, a 5/7 FAQ split with a sticky intro rail, and a download card (schematic QR + validating email capture) that overlaps into the dark footer. All motion is reduced-motion gated with static fallbacks. Choose it over saas-landing-page when the product being marketed is a phone app rather than a web SaaS.',
+    'Landing page for a habit app ("Stride") with a working phone in the hero. Tick a habit in it and more footprints appear on the path that crosses the page behind it; its Today, Month, and Together tabs all work. Below it: a four-week grid where you take days away to see how rest days protect a streak, a habit builder that writes a sentence and puts the result in the same phone, three reader quotes, and a get-the-app form for iPhone or Android. Choose it when the product is a phone app and visitors should be able to use it before they install it.',
   category: 'Marketing - Mobile App Landing',
   componentsUsed: [
     'Button',
-    'Collapsible',
-    'Divider',
-    'Grid',
+    'DropdownMenu',
     'Icon',
     'Layout',
+    'SegmentedControl',
     'TextInput',
-    'Toast',
   ],
 } satisfies AstryxPageTemplate;
 
