@@ -1,1 +1,0 @@
-import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{n as t}from"./jsx-runtime-C3cWAN_r.js";import{i as n}from"./FieldStatus-DJCb8iMb.js";var r=e(t(),1);function i({isRequired:e=!1,isOptional:t=!1}){let{defaultOptionality:i}=(0,r.use)(n);return!t&&(e||i===`required`)}export{i as t};
