@@ -2,16 +2,26 @@ import type {AstryxPageTemplate} from '@astryxdesign/cli/template';
 
 const template = {
   type: 'page',
-  name: 'Shelfright Planogram Audit',
+  name: 'Planogram Audit',
   description:
-    'Retail shelf-truth console for district planogram audits: a two-bay shelf schematic wall whose position tiles are SVG product silhouettes sized by planogram units, a facing detail workbench, a 336px audit checklist panel with per-row Compliant/Missing/Misplaced verdict buttons, and a district compliance rollup. One verdict map drives every surface — marking a facing restyles the schematic tile, ticks the checklist, re-derives the compliance chips and Store #214 district bar, and mints replenish/reset follow-up tasks.',
+    'Store aisle audit built around three shelf bays drawn to scale in SVG, where every spot is a button and missing facings show as gaps. Pick a spot to count facings, say what is really there, fill it from the back room, or print a price tag, and the drawing, bay scores, and problem list update together. Problems are ranked by the sales they cost each day, chips single out one kind, a switch shows the plan, and a finish Dialog sums up the walk. One bay at a time on phones.',
   category: 'Commerce - Planogram Audit',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'LayoutPanel',
+    'Button',
+    'Dialog',
+    'DialogHeader',
+    'Drawer',
+    'DrawerHeader',
+    'EmptyState',
     'Icon',
+    'IconButton',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'SegmentedControl',
+    'Selector',
+    'Switch',
     'Toast',
   ],
 } satisfies AstryxPageTemplate;

@@ -3,1279 +3,976 @@
 'use client';
 
 /**
- * @file subscription-billing-portal.tsx
- * @input Deterministic fixtures only (plan catalog, usage counters, saved
- *   payment methods, invoice history for a team workspace)
- * @output Self-serve billing portal: a centered ~840px column of Cards —
- *   current-plan summary with renewal Timestamp, Change-plan Dialog
- *   (RadioList of tiers that re-derives the usage meters), and a Cancel
- *   flow whose Dialog leads with a retention offer (accept applies a
- *   discount Badge, "Cancel anyway" needs a reason and flips the plan into
- *   a canceling Banner with Resume); usage ProgressBar meters vs the
- *   active plan's limits with warning/over-limit escalation; payment
- *   methods list with brand tiles, Default badge, make-default /
- *   remove-behind-AlertDialog, and an add-card Dialog with digit
- *   validation and brand detection; invoice history Table with status
- *   Badges and per-row download feedback
- * @position Page template; emitted by `astryx template
- *   subscription-billing-portal`
+ * Billing Portal — a workspace owner sees what the next bill will be, fixes a
+ * failed payment, changes plan knowing the exact charge, and finds old invoices.
  *
- * Frame: Layout height="fill" owns the page. LayoutHeader carries the
- * page title, workspace scope line, and the billing-email chip.
- * LayoutContent scrolls the card column; contentWidth={840} centers it on
- * wide viewports. Each surface is a Card (plan, usage, payment methods,
- * invoices) — a stacked settings archetype, so cards beat rows/panels
- * here. All money math derives from one `plan` + `discount` pair of
- * useState values so the plan card, meters, and dialogs never disagree.
+ * Frame: LayoutHeader (mark, title, workspace) | LayoutContent, two columns
+ * capped at 1120: next bill, usage, and invoices on the left; cards, invoice
+ * email, and leaving on the right.
  *
- * Interaction contract:
- * - Change plan: Dialog with a RadioList of the three tiers (price +
- *   limits in each description). Confirming swaps the plan, re-derives
- *   every usage meter, and downgrades that would blow a limit show an
- *   over-limit error meter rather than being blocked — the meters are the
- *   teaching surface.
- * - Cancel: the Cancel subscription button opens a Dialog that leads with
- *   a retention offer card (25% off for 3 months). "Apply offer" closes
- *   the dialog and pins a green discount Badge + struck-through price on
- *   the plan card. "Cancel anyway" stays disabled until a cancellation
- *   reason is picked from the RadioList, then flips the subscription into
- *   a canceling state: warning Banner with the end date and a Resume
- *   subscription action that undoes it.
- * - Payment methods: exactly one default at a time. "Make default" moves
- *   the Default badge; Remove opens an AlertDialog; the default card's
- *   Remove is disabled with a tooltip explaining why. Add payment method
- *   opens a Dialog whose card-number field validates 16 digits (FieldStatus
- *   error via TextInput status) and detects the brand from the first digit.
- * - Invoices: Download flips its Tooltip "Download PDF" → "Downloaded" per
- *   row (resets when another row is downloaded); the failed invoice's
- *   download is disabled and its row offers Retry payment, which marks the
- *   invoice paid.
+ * Plan, discount, usage pace, and cards sit in one place, so the next bill, the
+ * meters, the plan preview, and the ledger always agree. Changing plan shows
+ * the days left in the month, the credit, and the charge before anything
+ * happens. Paying, adding a card, and leaving can all be undone or reversed.
  *
  * Responsive contract:
- * - Column: Layout contentWidth={840} centers a max 840px column on wide
- *   viewports; below that the column keeps full width minus slot padding.
- * - Plan card: on desktop the price block and the action cluster sit on
- *   one row; at <=640px the actions wrap onto their own line and grow to
- *   40px-tall tap targets. Nothing is hover-only — every affordance is a
- *   visible Button/IconButton with a label or tooltip + aria label.
- * - Usage meters: full-width ProgressBars at every size; the value line
- *   ("412,000 / 500,000") wraps under the label at <=640px instead of
- *   truncating numbers.
- * - Payment rows: desktop keeps brand tile + details + actions on one
- *   row; at <=640px each row stacks details above a left-aligned action
- *   line, and the sm controls (Make default, Remove) grow to 40px tap
- *   targets.
- * - Invoices: the Table scrolls horizontally inside its own scroll
- *   wrapper on narrow viewports (deliberate overflowX); proportional
- *   columns keep a minimum so the invoice cell never collapses, pixel
- *   columns (amount, status, actions) keep width.
- * - Dialogs: width min(480px, 92vw) so they never overflow small screens;
- *   dialog footers keep Cancel + primary side by side (both fit at 375px).
+ * - >=1000px: two columns.
+ * - <1000px: one column, cards move under the next bill.
+ * - <=640px: ledger rows keep date, state, and amount. Dialogs keep their
+ *   buttons on screen. Nothing pans sideways.
  *
- * Color policy: all chrome, meters, badges, and dialogs use Astryx
- * var(--color-*) tokens. Scheme-locked surfaces: the payment-method brand
- * tiles (styles.brandTile + BRAND_TILE_BACKGROUND) are brand-gradient art —
- * Visa/Mastercard/Amex network colors — with colorScheme locked to 'light',
- * so their literal hex gradient stops and the literal #ffffff brand text are
- * intentional and render identically in light and dark mode.
+ * Container policy: one bordered panel per subject, rows inside.
+ *
+ * Fixture policy: twelve invoices in integer cents, today fixed at July 20,
+ * 2026. No clocks or randomness.
  */
 
 import {useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  VStack,
-  HStack,
-  StackItem,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {AlertDialog} from '@astryxdesign/core/AlertDialog';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
-import {Table, proportional, pixel} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  CreditCardIcon,
-  DownloadIcon,
-  PlusIcon,
-  ReceiptIcon,
-  RotateCcwIcon,
-  Trash2Icon,
-} from 'lucide-react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {useToast} from '@astryxdesign/core/Toast';
+import {DownloadIcon, EllipsisIcon, PlusIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // One payment-method row: bordered, rounded, breathing room for the
-  // action cluster on the right.
-  row: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  // Card-brand tile: styled gradient placeholder instead of a network
-  // image — the brand word is baked in so no asset is fetched.
-  // Scheme-locked brand art (see Color policy above): literal white text on
-  // the network gradients, colorScheme pinned so it never flips in dark mode.
-  brandTile: {
-    width: 46,
-    height: 30,
-    borderRadius: 6,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#ffffff',
-    colorScheme: 'light',
-    fontSize: 9,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    flexShrink: 0,
-  },
-  // Retention offer inside the cancel dialog: a tinted callout that reads
-  // as "the good path" before the destructive one.
-  offerBox: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-3)',
-  },
-  // Struck-through list price shown once the retention discount applies.
-  strikePrice: {textDecoration: 'line-through'},
-  // Over-limit meter copy (Text has no error color prop; token via style).
-  errorText: {color: 'var(--color-error)'},
-  // Text cells inside flex rows keep truncation working.
-  truncateCell: {minWidth: 0},
-  // <=640px: grow the sm controls to 40px touch targets (the 28px "sm"
-  // box is fine for pointers but too small for thumbs); glyphs stay "sm".
-  iconTapTarget: {width: 40, height: 40},
-  buttonTapTarget: {height: 40},
-  // Plan card action cluster wraps onto its own line on narrow widths
-  // instead of squeezing the price block.
-  planActions: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-2)',
-    alignItems: 'center',
-  },
-};
+type PlanId = 'starter' | 'growth' | 'scale';
 
-// Brand tiles use fixed gradients per network — deterministic, no assets.
-// Scheme-locked brand art (see Color policy above): literal hex stops on
-// purpose — these are Visa/Mastercard/Amex brand colors and must not adapt.
-const BRAND_TILE_BACKGROUND: Record<CardBrand, string> = {
-  visa: 'linear-gradient(135deg, #1a1f71 0%, #3d4db7 100%)',
-  mastercard: 'linear-gradient(135deg, #eb001b 0%, #f79e1b 100%)',
-  amex: 'linear-gradient(135deg, #006fcf 0%, #4db8ff 100%)',
-};
-
-const BRAND_LABEL: Record<CardBrand, string> = {
-  visa: 'VISA',
-  mastercard: 'MC',
-  amex: 'AMEX',
-};
-
-const BRAND_NAME: Record<CardBrand, string> = {
-  visa: 'Visa',
-  mastercard: 'Mastercard',
-  amex: 'American Express',
-};
-
-// ============= DATA =============
-
-// Plan catalog for the "Lumen Analytics" workspace. Limits drive the
-// usage meters, so switching plans visibly re-derives every bar.
 interface Plan {
-  id: string;
+  id: PlanId;
   name: string;
-  priceMonthly: number;
-  blurb: string;
-  limits: {
-    seats: number;
-    apiCalls: number; // per month
-    storageGb: number;
-  };
+  cents: number;
+  labels: number;
+  people: number;
+  stores: number;
+  note: string;
 }
 
 const PLANS: Plan[] = [
-  {
-    id: 'plan-starter',
-    name: 'Starter',
-    priceMonthly: 29,
-    blurb: 'For small teams getting a first dashboard live.',
-    limits: {seats: 5, apiCalls: 50_000, storageGb: 20},
-  },
-  {
-    id: 'plan-growth',
-    name: 'Growth',
-    priceMonthly: 99,
-    blurb: 'Serious usage: SSO, audit log, and priority support.',
-    limits: {seats: 25, apiCalls: 500_000, storageGb: 200},
-  },
-  {
-    id: 'plan-scale',
-    name: 'Scale',
-    priceMonthly: 299,
-    blurb: 'High-volume workloads with dedicated infrastructure.',
-    limits: {seats: 100, apiCalls: 2_000_000, storageGb: 1_000},
-  },
+  {id: 'starter', name: 'Starter', cents: 4900, labels: 2000, people: 3, stores: 1, note: 'One store, email support'},
+  {id: 'growth', name: 'Growth', cents: 19900, labels: 10000, people: 15, stores: 5, note: 'Five stores, same day support'},
+  {id: 'scale', name: 'Scale', cents: 39900, labels: 30000, people: 50, stores: 25, note: 'Twenty five stores, a named contact'},
 ];
+const planOf = (id: PlanId) => PLANS.find(plan => plan.id === id) ?? PLANS[1];
 
-// Fixed usage counters — chosen so Growth reads "warning-adjacent",
-// Starter reads over-limit, and Scale reads comfortable.
-const USAGE = {
-  seats: 21,
-  apiCalls: 412_000,
-  storageGb: 148,
-};
+/** Each label past the plan. */
+const EXTRA_LABEL = 4;
+const TODAY = 20;
+const DAYS = 31;
+const DAYS_LEFT = DAYS - TODAY;
+const USED = {labels: 8140, people: 11, stores: 3};
+const PACE = Math.round((USED.labels / TODAY) * DAYS);
 
-// Renewal anchors are fixed ISO dates (no clocks).
-const RENEWAL_DATE = '2026-07-28T00:00:00Z';
-const PERIOD_START = '2026-06-28T00:00:00Z';
-
-// Retention offer surfaced in the cancel dialog.
-const RETENTION_DISCOUNT_PCT = 25;
-const RETENTION_MONTHS = 3;
-
-type CardBrand = 'visa' | 'mastercard' | 'amex';
-
-interface PaymentMethod {
+type Brand = 'visa' | 'mastercard' | 'amex' | 'card';
+interface PayCard {
   id: string;
-  brand: CardBrand;
+  brand: Brand;
   last4: string;
-  expiry: string; // MM/YYYY, fixed
-  isExpiringSoon: boolean;
-  addedOn: string;
+  expires: string;
 }
-
-const PAYMENT_METHODS: PaymentMethod[] = [
-  {
-    id: 'pm-visa-4242',
-    brand: 'visa',
-    last4: '4242',
-    expiry: '04/2028',
-    isExpiringSoon: false,
-    addedOn: '2025-11-03T10:15:00Z',
-  },
-  {
-    id: 'pm-mc-8210',
-    brand: 'mastercard',
-    last4: '8210',
-    expiry: '09/2026',
-    isExpiringSoon: true,
-    addedOn: '2024-09-19T08:40:00Z',
-  },
-  {
-    id: 'pm-amex-3007',
-    brand: 'amex',
-    last4: '3007',
-    expiry: '01/2027',
-    isExpiringSoon: false,
-    addedOn: '2026-02-12T16:22:00Z',
-  },
-];
-
-type InvoiceStatus = 'paid' | 'open' | 'failed' | 'refunded';
-
-interface InvoiceRow extends Record<string, unknown> {
-  id: string;
-  number: string;
-  period: string;
-  issuedOn: string;
-  amount: number;
-  status: InvoiceStatus;
-}
-
-const INVOICE_BADGE: Record<
-  InvoiceStatus,
-  {variant: 'success' | 'info' | 'error' | 'neutral'; label: string}
-> = {
-  paid: {variant: 'success', label: 'Paid'},
-  open: {variant: 'info', label: 'Open'},
-  failed: {variant: 'error', label: 'Failed'},
-  refunded: {variant: 'neutral', label: 'Refunded'},
+const BRANDS: Record<Brand, {name: string; face: string; edge: string}> = {
+  visa: {name: 'Visa', face: '#23408E', edge: '#3E63C4'},
+  mastercard: {name: 'Mastercard', face: '#2B2A33', edge: '#4B4957'},
+  amex: {name: 'Amex', face: '#1F7A8C', edge: '#3EA0B3'},
+  card: {name: 'Card', face: '#5E6472', edge: '#7F8696'},
 };
-
-const INVOICES: InvoiceRow[] = [
-  {
-    id: 'inv-2026-06',
-    number: 'INV-2026-0611',
-    period: 'Jun 28 – Jul 27, 2026',
-    issuedOn: '2026-06-28T00:00:00Z',
-    amount: 99,
-    status: 'open',
-  },
-  {
-    id: 'inv-2026-05',
-    number: 'INV-2026-0512',
-    period: 'May 28 – Jun 27, 2026',
-    issuedOn: '2026-05-28T00:00:00Z',
-    amount: 99,
-    status: 'failed',
-  },
-  {
-    id: 'inv-2026-04',
-    number: 'INV-2026-0410',
-    period: 'Apr 28 – May 27, 2026',
-    issuedOn: '2026-04-28T00:00:00Z',
-    amount: 99,
-    status: 'paid',
-  },
-  {
-    id: 'inv-2026-03',
-    number: 'INV-2026-0309',
-    period: 'Mar 28 – Apr 27, 2026',
-    issuedOn: '2026-03-28T00:00:00Z',
-    amount: 99,
-    status: 'paid',
-  },
-  {
-    id: 'inv-2026-02',
-    number: 'INV-2026-0207',
-    period: 'Feb 28 – Mar 27, 2026',
-    issuedOn: '2026-02-28T00:00:00Z',
-    amount: 128.4,
-    status: 'paid',
-  },
-  {
-    id: 'inv-2026-01',
-    number: 'INV-2026-0106',
-    period: 'Jan 28 – Feb 27, 2026',
-    issuedOn: '2026-01-28T00:00:00Z',
-    amount: 99,
-    status: 'refunded',
-  },
-  {
-    id: 'inv-2025-12',
-    number: 'INV-2025-1204',
-    period: 'Dec 28 – Jan 27, 2026',
-    issuedOn: '2025-12-28T00:00:00Z',
-    amount: 99,
-    status: 'paid',
-  },
-  {
-    id: 'inv-2025-11',
-    number: 'INV-2025-1103',
-    period: 'Nov 28 – Dec 27, 2025',
-    issuedOn: '2025-11-28T00:00:00Z',
-    amount: 29,
-    status: 'paid',
-  },
+const CARDS: PayCard[] = [
+  {id: 'visa', brand: 'visa', last4: '4242', expires: '06/26'},
+  {id: 'mc', brand: 'mastercard', last4: '5510', expires: '11/28'},
 ];
 
-// Cancellation reasons — the destructive button stays disabled until one
-// is picked, so the flow is deliberately two-step.
-const CANCEL_REASONS = [
-  {value: 'too-expensive', label: 'It costs too much'},
-  {value: 'missing-features', label: 'Missing features we need'},
-  {value: 'switching', label: 'Switching to another tool'},
-  {value: 'pausing', label: 'Pausing the project for now'},
+type InvoiceState = 'paid' | 'failed';
+interface Invoice {
+  id: string;
+  date: string;
+  period: string;
+  plan: string;
+  planCents: number;
+  extraLabels: number;
+  state: InvoiceState;
+  card: string;
+}
+
+const INVOICES: Invoice[] = [
+  {id: 'PB-2091', date: 'Jul 1, 2026', period: 'June', plan: 'Growth', planCents: 19900, extraLabels: 1180, state: 'failed', card: 'Visa 4242'},
+  {id: 'PB-1987', date: 'Jun 1, 2026', period: 'May', plan: 'Growth', planCents: 19900, extraLabels: 640, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-1880', date: 'May 1, 2026', period: 'April', plan: 'Growth', planCents: 19900, extraLabels: 0, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-1774', date: 'Apr 1, 2026', period: 'March', plan: 'Growth', planCents: 19900, extraLabels: 0, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-1669', date: 'Mar 1, 2026', period: 'February', plan: 'Growth', planCents: 19900, extraLabels: 0, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-1571', date: 'Feb 1, 2026', period: 'January', plan: 'Growth', planCents: 19900, extraLabels: 310, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-1470', date: 'Jan 1, 2026', period: 'December', plan: 'Growth', planCents: 19900, extraLabels: 2950, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-1366', date: 'Dec 1, 2025', period: 'November', plan: 'Growth', planCents: 19900, extraLabels: 2210, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-1265', date: 'Nov 1, 2025', period: 'October', plan: 'Growth', planCents: 19900, extraLabels: 0, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-1160', date: 'Oct 1, 2025', period: 'September', plan: 'Starter', planCents: 4900, extraLabels: 1890, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-1058', date: 'Sep 1, 2025', period: 'August', plan: 'Starter', planCents: 4900, extraLabels: 720, state: 'paid', card: 'Visa 4242'},
+  {id: 'PB-0961', date: 'Aug 1, 2025', period: 'July', plan: 'Starter', planCents: 4900, extraLabels: 0, state: 'paid', card: 'Visa 4242'},
 ];
 
-// Fixture note: download feedback resets after a fixed beat, matching the
-// copy-feedback idiom used across the catalog.
-const DOWNLOAD_RESET_MS = 1800;
+type ReasonId = 'price' | 'slow' | 'tool' | 'closing';
+type OfferId = 'discount' | 'pause';
+const REASONS: {id: ReasonId; label: string; offer?: {id: OfferId; title: string; text: string; action: string}}[] = [
+  {id: 'price', label: 'It costs too much', offer: {id: 'discount', title: 'Stay for 25% less', text: 'We take 25% off your plan for the next three months.', action: 'Take 25% off'}},
+  {id: 'slow', label: 'We are not shipping much', offer: {id: 'pause', title: 'Pause instead', text: 'Pay nothing for two months. Your stores, rates, and history stay put.', action: 'Pause for two months'}},
+  {id: 'tool', label: 'We found something better'},
+  {id: 'closing', label: 'We are closing the business'},
+];
 
-// ============= HELPERS =============
+// ============= MATH AND FORMAT =============
 
-// Deterministic money formatting — fixed locale so SSR and client agree.
-function formatMoney(amount: number): string {
-  const hasCents = !Number.isInteger(amount);
-  return `$${amount.toFixed(hasCents ? 2 : 0)}`;
+const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const money = (cents: number) => `${cents < 0 ? '−' : ''}$${group(Math.floor(Math.abs(cents) / 100))}.${String(Math.abs(cents) % 100).padStart(2, '0')}`;
+const totalOf = (invoice: Invoice) => invoice.planCents + invoice.extraLabels * EXTRA_LABEL;
+const extraOf = (plan: Plan) => Math.max(0, PACE - plan.labels);
+
+interface Bill {
+  plan: number;
+  off: number;
+  extra: number;
+  total: number;
+}
+function billOf(plan: Plan, offer: OfferId | null): Bill {
+  const off = offer === 'pause' ? plan.cents : offer === 'discount' ? Math.round(plan.cents / 4) : 0;
+  const extra = extraOf(plan) * EXTRA_LABEL;
+  return {plan: plan.cents, off, extra, total: plan.cents - off + extra};
 }
 
-function formatCount(value: number): string {
-  // 412000 → "412,000" without Intl locale drift.
-  return value
-    .toFixed(0)
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+/** Moving up is charged for the days left. Moving down waits for the next bill. */
+function switchOf(from: Plan, to: Plan) {
+  const isUp = to.cents > from.cents;
+  const credit = Math.round((from.cents * DAYS_LEFT) / DAYS);
+  const charge = Math.round((to.cents * DAYS_LEFT) / DAYS);
+  return {isUp, credit, charge, due: isUp ? charge - credit : 0};
 }
 
-// First digit → brand, the classic BIN shorthand. Deterministic and good
-// enough for a fixture form.
-function detectBrand(cardNumber: string): CardBrand {
-  if (cardNumber.startsWith('3')) {
-    return 'amex';
-  }
-  if (cardNumber.startsWith('5')) {
-    return 'mastercard';
-  }
-  return 'visa';
+function tooSmall(plan: Plan): string[] {
+  return [
+    ...(USED.people > plan.people ? [`${USED.people - plan.people} of your ${USED.people} people would lose access`] : []),
+    ...(USED.stores > plan.stores ? [`${USED.stores - plan.stores} of your ${USED.stores} stores would disconnect`] : []),
+  ];
 }
 
-// Meter escalation: comfortable → warning at 80% → error when over.
-function meterVariant(used: number, limit: number): 'accent' | 'warning' | 'error' {
-  if (used > limit) {
-    return 'error';
-  }
-  if (used / limit >= 0.8) {
-    return 'warning';
-  }
-  return 'accent';
+const digitsOf = (text: string) => text.replace(/\D/g, '');
+const brandOf = (digits: string): Brand => (digits.startsWith('4') ? 'visa' : /^3[47]/.test(digits) ? 'amex' : /^(5[1-5]|2[2-7])/.test(digits) ? 'mastercard' : 'card');
+
+/** Saves a plain text copy of an invoice. */
+function saveInvoice(invoice: Invoice) {
+  const lines = [
+    `Parcelbase invoice ${invoice.id}`,
+    invoice.date,
+    '',
+    `${invoice.plan} plan, ${invoice.period}: ${money(invoice.planCents)}`,
+    ...(invoice.extraLabels > 0 ? [`${group(invoice.extraLabels)} extra labels: ${money(invoice.extraLabels * EXTRA_LABEL)}`] : []),
+    `Total: ${money(totalOf(invoice))}`,
+  ];
+  const url = URL.createObjectURL(new Blob([lines.join('\n')], {type: 'text/plain'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${invoice.id}.txt`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
-// ============= SMALL PIECES =============
+// ============= STYLES =============
 
-// Brand tile: gradient placeholder with the network word baked in — no
-// image assets. aria-hidden because the row text names the brand.
-function BrandTile({brand}: {brand: CardBrand}) {
+const theme = {
+  '--color-accent': 'light-dark(#5438C4, #BDB0FF)',
+  '--color-text-accent': 'light-dark(#5438C4, #C6BBFF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #1B1147)',
+  '--color-accent-muted': 'light-dark(rgba(84, 56, 196, 0.08), rgba(189, 176, 255, 0.13))',
+  '--color-background-body': 'light-dark(#F7F7F9, #121216)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1B1B21)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1B1B21)',
+  '--color-text-secondary': 'light-dark(#5C5C69, #A8A8B6)',
+  '--bp-track': 'light-dark(#ECECF2, #2B2B34)',
+  '--bp-soft': 'light-dark(#C5BBF0, #4B4288)',
+  '--bp-good': 'light-dark(#22734B, #80D0A5)',
+  '--bp-warn': 'light-dark(#9A5B00, #F0B85E)',
+  '--bp-warn-fill': 'light-dark(#D98A1F, #E8AE52)',
+  '--bp-bad': 'light-dark(#B3203A, #FF97A2)',
+  '--bp-bad-wash': 'light-dark(#FBECEE, #38232A)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 999px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+const HATCH = 'repeating-linear-gradient(135deg, var(--bp-warn-fill) 0 3px, transparent 3px 6px)';
+
+const s = stylex.create({
+  root: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  quiet: {color: 'var(--color-text-secondary)'},
+  small: {fontSize: 13, lineHeight: '18px'},
+  strong: {fontWeight: 600},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  bad: {color: 'var(--bp-bad)'},
+  good: {color: 'var(--bp-good)'},
+  end: {textAlign: 'end'},
+
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', width: '100%', maxWidth: 1120, marginInline: 'auto'},
+  title: {margin: 0, fontSize: 16, lineHeight: '20px', fontWeight: 650, marginInlineEnd: 'auto'},
+
+  page: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 352px', [NARROW]: 'minmax(0, 1fr)'},
+    gap: 'var(--spacing-4)',
+    alignItems: 'start',
+    maxWidth: 1168,
+    marginInline: 'auto',
+    padding: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-3)'},
+  },
+  column: {display: {default: 'flex', [NARROW]: 'contents'}, flexDirection: 'column', gap: 'var(--spacing-4)', minWidth: 0},
+  first: {order: {default: 0, [NARROW]: 1}},
+  second: {order: {default: 0, [NARROW]: 2}},
+  third: {order: {default: 0, [NARROW]: 3}},
+  fourth: {order: {default: 0, [NARROW]: 4}},
+  panel: {minWidth: 0, borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-card)', overflow: 'hidden'},
+  pad: {padding: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+  panelHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--spacing-3)'},
+  panelTitle: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 650},
+
+  // ---- next bill ----
+  lead: {margin: 0, fontSize: {default: 28, [PHONE]: 23}, lineHeight: {default: '36px', [PHONE]: '30px'}, fontWeight: 650, letterSpacing: '-0.02em', textWrap: 'balance', fontVariantNumeric: 'tabular-nums'},
+  notice: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    backgroundColor: 'var(--bp-bad-wash)',
+    color: 'var(--bp-bad)',
+    fontWeight: 500,
+  },
+  noticeCalm: {backgroundColor: 'var(--color-accent-muted)', color: 'var(--color-text-primary)'},
+  bill: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', rowGap: 8, margin: 0, marginBlockStart: 'var(--spacing-5)', fontVariantNumeric: 'tabular-nums'},
+  dd: {margin: 0, textAlign: 'end'},
+  billTotal: {paddingBlockStart: 10, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', fontWeight: 650},
+  buttons: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-2)', marginBlockStart: 'var(--spacing-5)'},
+
+  // ---- usage ----
+  meters: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-5)', marginBlockStart: 'var(--spacing-5)'},
+  meterHead: {display: 'flex', justifyContent: 'space-between', gap: 'var(--spacing-3)', fontVariantNumeric: 'tabular-nums'},
+  meter: {position: 'relative', height: 12, marginBlockStart: 8, borderRadius: 4, backgroundColor: 'var(--bp-track)', overflow: 'hidden'},
+  meterFill: {position: 'absolute', insetBlock: 0, insetInlineStart: 0, backgroundColor: 'var(--color-accent)', transitionProperty: 'width', transitionDuration: {default: '260ms', [REDUCED]: '0ms'}},
+  meterPace: {position: 'absolute', insetBlock: 0, backgroundColor: 'var(--bp-soft)'},
+  meterOver: {backgroundColor: 'transparent', backgroundImage: HATCH},
+  meterLimit: {position: 'absolute', insetBlock: 0, width: 2, backgroundColor: 'var(--color-text-primary)'},
+  meterNote: {marginBlockStart: 6},
+
+  // ---- cards ----
+  payRow: {display: 'grid', gridTemplateColumns: '52px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12, paddingBlock: 12, borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  payList: {marginBlockStart: 'var(--spacing-2)', marginBlockEnd: 'var(--spacing-2)'},
+  mini: {display: 'block', width: 52, height: 34},
+  emailForm: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)', marginBlockStart: 'var(--spacing-3)'},
+  text: {margin: 0, marginBlockStart: 4, textWrap: 'pretty', color: 'var(--color-text-secondary)'},
+
+  // ---- ledger ----
+  ledgerTop: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 264px', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 'var(--spacing-5)', rowGap: 'var(--spacing-3)', alignItems: 'end'},
+  bars: {display: 'flex', alignItems: 'flex-end', gap: 4, height: 52},
+  bar: {flexGrow: 1, flexBasis: 0, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: '100%', padding: 0, borderWidth: 0, backgroundColor: 'transparent', cursor: 'pointer', borderRadius: 3, outline: {default: 'none', ':focus-visible': FOCUS}},
+  barFill: {borderRadius: 3, backgroundColor: {default: 'var(--bp-soft)', ':hover': 'var(--color-accent)'}},
+  barBad: {backgroundColor: 'var(--bp-bad)'},
+  line: {
+    display: 'grid',
+    gridTemplateColumns: {default: '116px minmax(0, 1fr) 110px 92px', [PHONE]: 'minmax(0, 1fr) auto auto'},
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    width: '100%',
+    height: 48,
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    borderWidth: 0,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  wide: {display: {default: 'block', [PHONE]: 'none'}},
+  state: {display: 'inline-flex', alignItems: 'center', gap: 7},
+  moreRow: {display: 'flex', justifyContent: 'center', padding: 'var(--spacing-2)', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+
+  // ---- dialogs ----
+  body: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', paddingBlockStart: 'var(--spacing-3)'},
+  options: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)', margin: 0, padding: 0, borderWidth: 0},
+  option: {
+    display: 'grid',
+    gridTemplateColumns: '18px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 12,
+    minHeight: 48,
+    paddingBlock: 10,
+    paddingInline: 14,
+    borderRadius: 'var(--radius-element)',
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    cursor: 'pointer',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  optionOn: {boxShadow: 'inset 0 0 0 1.5px var(--color-accent)', backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  radio: {width: 16, height: 16, margin: 0, accentColor: 'var(--color-accent)', borderRadius: 'var(--radius-full)', outline: {default: 'none', ':focus-visible': FOCUS}, outlineOffset: 2},
+  preview: {padding: 'var(--spacing-4)', borderRadius: 'var(--radius-element)', backgroundColor: 'var(--color-background-body)'},
+  previewTitle: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 650},
+  cycle: {display: 'flex', gap: 2, marginBlockStart: 'var(--spacing-3)'},
+  cycleDay: {flexGrow: 1, height: 18, borderRadius: 2, backgroundColor: 'var(--bp-soft)'},
+  cycleNew: {backgroundColor: 'var(--color-accent)'},
+  cycleToday: {backgroundColor: 'var(--color-text-primary)'},
+  cycleText: {display: 'grid', gridTemplateColumns: `${TODAY}fr ${DAYS_LEFT}fr`, marginBlockStart: 6},
+  sums: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', rowGap: 6, margin: 0, marginBlockStart: 'var(--spacing-4)', fontVariantNumeric: 'tabular-nums'},
+  sumBig: {fontSize: 17, lineHeight: '24px', fontWeight: 650},
+  warnings: {margin: 0, paddingInlineStart: 18, color: 'var(--bp-warn)'},
+  dialogEnd: {display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 'var(--spacing-2)'},
+  face: {display: 'block', width: '100%', maxWidth: 300, marginInline: 'auto', borderRadius: 14},
+  pairFields: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 'var(--spacing-3)'},
+  offer: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 'var(--spacing-3)', padding: 'var(--spacing-4)', borderRadius: 'var(--radius-element)', backgroundColor: 'var(--color-accent-muted)'},
+
+  // ---- invoice ----
+  invoice: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-5)', paddingBlockStart: 'var(--spacing-4)'},
+  invoiceTotal: {fontSize: 32, lineHeight: '38px', fontWeight: 650, letterSpacing: '-0.025em', fontVariantNumeric: 'tabular-nums'},
+});
+
+// ============= SMALL PARTS =============
+
+/** A parcel seen from above, taped down the middle. */
+function ParcelMark() {
   return (
-    <div
-      aria-hidden
-      style={{...styles.brandTile, background: BRAND_TILE_BACKGROUND[brand]}}>
-      {BRAND_LABEL[brand]}
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M14 5.500 21.500 9.700v8.600L14 22.500 6.500 18.300V9.700z" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M6.500 9.700 14 13.900l7.500-4.200M14 13.900v8.600" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function BrandGlyph({brand}: {brand: Brand}) {
+  if (brand === 'mastercard')
+    return (
+      <>
+        <circle cx="-6" cy="0" r="9" fill="#E5483B" />
+        <circle cx="6" cy="0" r="9" fill="#F2A33A" fillOpacity="0.88" />
+      </>
+    );
+  if (brand === 'card') return <path d="M-9-5h18M-9 0h18M-9 5h10" stroke="#FFFFFF" strokeWidth="2.400" strokeLinecap="round" />;
+  return (
+    <text textAnchor="middle" dominantBaseline="central" fill="#FFFFFF" fontSize={brand === 'amex' ? 11 : 15} fontWeight="800" fontStyle={brand === 'visa' ? 'italic' : 'normal'} fontFamily="var(--font-family-body)">
+      {brand === 'visa' ? 'VISA' : 'AMEX'}
+    </text>
+  );
+}
+
+function MiniCard({brand}: {brand: Brand}) {
+  return (
+    <svg viewBox="0 0 52 34" role="img" aria-label={BRANDS[brand].name} {...stylex.props(s.mini)}>
+      <rect width="52" height="34" rx="6" fill={BRANDS[brand].face} />
+      <path d="M0 24C16 18 30 32 52 18v10a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6z" fill={BRANDS[brand].edge} opacity="0.6" />
+      <g transform="translate(26 17) scale(0.92)">
+        <BrandGlyph brand={brand} />
+      </g>
+    </svg>
+  );
+}
+
+/** Fills in as the number is typed. */
+function CardFace({digits, name, expires}: {digits: string; name: string; expires: string}) {
+  const brand = brandOf(digits);
+  const groups = brand === 'amex' ? [4, 6, 5] : [4, 4, 4, 4];
+  let at = 0;
+  const shown = groups.map(size => {
+    const part = digits.slice(at, at + size).padEnd(size, '•');
+    at += size;
+    return part;
+  });
+  const text = {fill: '#FFFFFF', fontFamily: 'var(--font-family-code)'};
+  return (
+    <svg viewBox="0 0 300 176" aria-hidden="true" {...stylex.props(s.face)}>
+      <rect width="300" height="176" fill={BRANDS[brand].face} />
+      <path d="M0 122C80 88 170 164 300 92v84H0z" fill={BRANDS[brand].edge} opacity="0.55" />
+      <rect x="22" y="26" width="38" height="28" rx="5" fill="#E9D7A4" />
+      <path d="M22 40h38M35 26v28M48 26v28" stroke="#A98F4E" strokeWidth="1.200" />
+      <g transform="translate(260 38) scale(1.300)">
+        <BrandGlyph brand={brand} />
+      </g>
+      <text x="22" y="100" fontSize="18" letterSpacing="0.500" {...text}>
+        {shown.join(' ')}
+      </text>
+      <text x="22" y="148" fontSize="12" {...text}>
+        {name.trim() === '' ? 'Name on card' : name.trim().slice(0, 24)}
+      </text>
+      <text x="278" y="148" fontSize="12" textAnchor="end" {...text}>
+        {expires === '' ? 'MM/YY' : expires}
+      </text>
+    </svg>
+  );
+}
+
+function StateGlyph({state}: {state: InvoiceState}) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <circle cx="7" cy="7" r="7" fill={state === 'paid' ? 'var(--bp-good)' : 'var(--bp-bad)'} />
+      <path d={state === 'paid' ? 'm4 7.200 2 2 4-4.300' : 'm4.800 4.800 4.400 4.400M9.200 4.800 4.800 9.200'} fill="none" stroke="var(--color-background-card)" strokeWidth="1.700" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Used so far, where this pace ends up, and the plan limit when it is passed. */
+function UsageMeter({name, used, limit, pace, children}: {name: string; used: number; limit: number; pace?: number; children?: ReactNode}) {
+  const max = Math.max(limit, pace ?? used, used);
+  const at = (n: number) => `${(n / max) * 100}%`;
+  const reach = Math.min(pace ?? used, limit);
+  const isOver = max > limit;
+  return (
+    <div>
+      <div {...stylex.props(s.meterHead)}>
+        <span {...stylex.props(s.strong)}>{name}</span>
+        <span>
+          {group(used)} <span {...stylex.props(s.quiet)}>of {group(limit)}</span>
+        </span>
+      </div>
+      <div role="img" aria-label={`${group(used)} of ${group(limit)} used`} {...stylex.props(s.meter)}>
+        {reach > used && <span {...stylex.props(s.meterPace)} style={{insetInlineStart: at(used), width: at(reach - used)}} />}
+        {isOver && <span {...stylex.props(s.meterPace, s.meterOver)} style={{insetInlineStart: at(limit), width: at(max - limit)}} />}
+        <span {...stylex.props(s.meterFill)} style={{width: at(used)}} />
+        {isOver && <span {...stylex.props(s.meterLimit)} style={{insetInlineStart: `calc(${at(limit)} - 1px)`}} />}
+      </div>
+      {children != null && <div {...stylex.props(s.meterNote, s.quiet)}>{children}</div>}
     </div>
   );
 }
 
-// One usage meter: label + counted value line above a ProgressBar whose
-// variant escalates as usage approaches / passes the plan limit. Over
-// limit, the bar pins at 100% and the value line calls out the overage.
-function UsageMeter({
-  label,
-  used,
-  limit,
-  unit,
-}: {
-  label: string;
-  used: number;
-  limit: number;
-  unit: string;
-}) {
-  const variant = meterVariant(used, limit);
-  const isOver = used > limit;
-  const percent = Math.min(100, Math.round((used / limit) * 100));
+// ============= CHANGE PLAN =============
+
+function PlanDialog({current, offer, card, onClose, onConfirm}: {current: Plan; offer: OfferId | null; card: PayCard; onClose: () => void; onConfirm: (plan: Plan) => void}) {
+  const [pickId, setPickId] = useState<PlanId>(current.id === 'scale' ? 'growth' : 'scale');
+  const pick = planOf(pickId);
+  const isSame = pick.id === current.id;
+  const {isUp, credit, charge, due} = switchOf(current, pick);
+  const warnings = tooSmall(pick);
+  const next = billOf(pick, offer);
   return (
-    <VStack gap={1}>
-      {/* Value line wraps under the label on narrow widths instead of
-          truncating numbers. */}
-      <HStack gap={2} vAlign="center" style={{flexWrap: 'wrap'}}>
-        <StackItem size="fill">
-          <Text type="label">{label}</Text>
-        </StackItem>
-        <Text
-          type="supporting"
-          color={isOver ? undefined : 'secondary'}
-          style={isOver ? styles.errorText : undefined}
-          hasTabularNumbers>
-          {formatCount(used)} / {formatCount(limit)} {unit}
-          {isOver ? ` · ${formatCount(used - limit)} over limit` : ''}
-        </Text>
-      </HStack>
-      <ProgressBar
-        label={`${label} usage`}
-        isLabelHidden
-        value={percent}
-        variant={variant}
-      />
-      {isOver ? (
-        <Text type="supporting" style={styles.errorText}>
-          Over the {unit} limit on this plan — upgrade or reduce usage
-          before the next cycle.
-        </Text>
-      ) : null}
-    </VStack>
+    <>
+      <DialogHeader title="Change plan" onOpenChange={onClose} style={{margin: '-20px -20px 0'}} />
+      <div {...stylex.props(s.body)}>
+        <div role="radiogroup" aria-label="Plan" {...stylex.props(s.options)}>
+          {PLANS.map(plan => (
+            <label key={plan.id} {...stylex.props(s.option, plan.id === pickId && s.optionOn)}>
+              <input type="radio" name="plan" checked={plan.id === pickId} onChange={() => setPickId(plan.id)} {...stylex.props(s.radio)} />
+              <span>
+                <span {...stylex.props(s.strong)}>{plan.name}</span>
+                {plan.id === current.id && <span {...stylex.props(s.quiet)}>, your plan now</span>}
+                <br />
+                <span {...stylex.props(s.quiet)}>
+                  {group(plan.labels)} labels, {plan.people} people
+                </span>
+              </span>
+              <span {...stylex.props(s.num)}>{money(plan.cents).replace('.00', '')} a month</span>
+            </label>
+          ))}
+        </div>
+        {!isSame && (
+          <div aria-live="polite" {...stylex.props(s.preview)}>
+            <h3 {...stylex.props(s.previewTitle)}>{isUp ? `${pick.name} starts today` : `${pick.name} starts August 1`}</h3>
+            <div aria-hidden="true" {...stylex.props(s.cycle)}>
+              {Array.from({length: DAYS}, (_, day) => (
+                <span key={day} {...stylex.props(s.cycleDay, isUp && day >= TODAY && s.cycleNew, day === TODAY - 1 && s.cycleToday)} />
+              ))}
+            </div>
+            <div {...stylex.props(s.cycleText, s.small, s.quiet)}>
+              <span>
+                {current.name}, July 1 to {isUp ? TODAY : DAYS}
+              </span>
+              {isUp && <span {...stylex.props(s.end)}>{pick.name}, {DAYS_LEFT} days</span>}
+            </div>
+            <dl {...stylex.props(s.sums)}>
+              {isUp && (
+                <>
+                  <dt {...stylex.props(s.quiet)}>
+                    {pick.name}, {DAYS_LEFT} of {DAYS} days
+                  </dt>
+                  <dd {...stylex.props(s.dd)}>{money(charge)}</dd>
+                  <dt {...stylex.props(s.quiet)}>{current.name} you have not used</dt>
+                  <dd {...stylex.props(s.dd, s.good)}>{money(-credit)}</dd>
+                </>
+              )}
+              <dt {...stylex.props(s.sumBig)}>Due today</dt>
+              <dd {...stylex.props(s.dd, s.sumBig)}>{money(due)}</dd>
+              {isUp && (
+                <>
+                  <dt {...stylex.props(s.quiet)}>From</dt>
+                  <dd {...stylex.props(s.dd)}>
+                    {BRANDS[card.brand].name} {card.last4}
+                  </dd>
+                </>
+              )}
+              <dt {...stylex.props(s.quiet)}>Bill on August 1, at this pace</dt>
+              <dd {...stylex.props(s.dd)}>{money(next.total)}</dd>
+            </dl>
+          </div>
+        )}
+        {!isSame && warnings.length > 0 && (
+          <ul {...stylex.props(s.warnings)}>
+            {warnings.map(warning => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        )}
+        <div {...stylex.props(s.dialogEnd)}>
+          <Button variant="ghost" label="Not now" onClick={onClose} />
+          <Button variant="primary" isDisabled={isSame} label={isSame ? 'Pick another plan' : isUp ? `Pay ${money(due)}` : `Move to ${pick.name} on August 1`} onClick={() => onConfirm(pick)} />
+        </div>
+      </div>
+    </>
   );
 }
 
-// Card section shell: Heading + supporting line, then the section body.
-// Kept as a component so all four surfaces share one title rhythm.
-function BillingCard({
-  title,
-  supporting,
-  endContent,
-  children,
-}: {
-  title: string;
-  supporting: string;
-  endContent?: ReactNode;
-  children: ReactNode;
-}) {
+// ============= ADD A CARD =============
+
+function CardDialog({onClose, onAdd}: {onClose: () => void; onAdd: (card: PayCard) => void}) {
+  const [number, setNumber] = useState('');
+  const [expires, setExpires] = useState('');
+  const [name, setName] = useState('');
+  const [isTried, setIsTried] = useState(false);
+  const digits = digitsOf(number).slice(0, 16);
+  const brand = brandOf(digits);
+  const isNumberBad = digits.length !== (brand === 'amex' ? 15 : 16);
+  const month = Number(expires.slice(0, 2));
+  const year = Number(expires.slice(3));
+  const isDateBad = expires.length !== 5 || month < 1 || month > 12 || year * 12 + month < 26 * 12 + 7;
+  const isNameBad = name.trim() === '';
+  const spaced = brand === 'amex' ? digits.replace(/^(.{4})(.{0,6})(.*)$/, (_, a: string, b: string, c: string) => [a, b, c].filter(Boolean).join(' ')) : digits.replace(/(.{4})(?=.)/g, '$1 ');
   return (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" style={{flexWrap: 'wrap'}}>
-          <StackItem size="fill">
-            <VStack gap={0.5} style={styles.truncateCell}>
-              <Heading level={2}>{title}</Heading>
-              <Text type="supporting" color="secondary">
-                {supporting}
-              </Text>
-            </VStack>
-          </StackItem>
-          {endContent}
-        </HStack>
-        {children}
-      </VStack>
-    </Card>
+    <>
+      <DialogHeader title="Add a card" onOpenChange={onClose} style={{margin: '-20px -20px 0'}} />
+      <form
+        noValidate
+        onSubmit={event => {
+          event.preventDefault();
+          setIsTried(true);
+          if (!isNumberBad && !isDateBad && !isNameBad) onAdd({id: `card-${digits.slice(-4)}-${expires}`, brand, last4: digits.slice(-4), expires});
+        }}
+        {...stylex.props(s.body)}>
+        <CardFace digits={digits} name={name} expires={expires} />
+        <TextInput label="Card number" autoComplete="off" value={spaced} onChange={setNumber} placeholder="4000 0000 0000 0000" status={isTried && isNumberBad ? {type: 'error', message: 'Enter the full card number'} : undefined} />
+        <div {...stylex.props(s.pairFields)}>
+          <TextInput
+            label="Expires"
+            autoComplete="off"
+            value={expires}
+            onChange={value => {
+              const raw = digitsOf(value).slice(0, 4);
+              setExpires(raw.length > 2 ? `${raw.slice(0, 2)}/${raw.slice(2)}` : raw);
+            }}
+            placeholder="MM/YY"
+            status={isTried && isDateBad ? {type: 'error', message: 'Enter a date that has not passed'} : undefined}
+          />
+          <TextInput label="Name on card" autoComplete="off" value={name} onChange={setName} status={isTried && isNameBad ? {type: 'error', message: 'Enter the name'} : undefined} />
+        </div>
+        <div {...stylex.props(s.dialogEnd)}>
+          <Button variant="ghost" label="Cancel" onClick={onClose} />
+          <Button variant="primary" type="submit" label="Add card" />
+        </div>
+      </form>
+    </>
+  );
+}
+
+// ============= LEAVING =============
+
+function LeaveDialog({plan, onClose, onOffer, onLeave}: {plan: Plan; onClose: () => void; onOffer: (offer: OfferId) => void; onLeave: () => void}) {
+  const [reasonId, setReasonId] = useState<ReasonId | null>(null);
+  const offer = REASONS.find(reason => reason.id === reasonId)?.offer;
+  return (
+    <>
+      <DialogHeader title={`Cancel ${plan.name}`} subtitle="What made you decide?" onOpenChange={onClose} style={{margin: '-20px -20px 0'}} />
+      <div {...stylex.props(s.body)}>
+        <div role="radiogroup" aria-label="Reason" {...stylex.props(s.options)}>
+          {REASONS.map(reason => (
+            <label key={reason.id} {...stylex.props(s.option, reason.id === reasonId && s.optionOn)}>
+              <input type="radio" name="reason" checked={reason.id === reasonId} onChange={() => setReasonId(reason.id)} {...stylex.props(s.radio)} />
+              <span>{reason.label}</span>
+            </label>
+          ))}
+        </div>
+        {offer != null && (
+          <div {...stylex.props(s.offer)}>
+            <div>
+              <div {...stylex.props(s.strong)}>{offer.title}</div>
+              <div>{offer.text}</div>
+            </div>
+            <Button variant="primary" label={offer.action} onClick={() => onOffer(offer.id)} />
+          </div>
+        )}
+        <div {...stylex.props(s.quiet)}>If you cancel, everything keeps working until July 31. We hold your data for 90 days after that.</div>
+        <div {...stylex.props(s.dialogEnd)}>
+          <Button variant="ghost" label="Keep my plan" onClick={onClose} />
+          <Button variant="destructive" label="Cancel on July 31" isDisabled={reasonId == null} onClick={onLeave} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ============= INVOICE =============
+
+function InvoiceView({invoice, payLabel, onPay}: {invoice: Invoice; payLabel: string; onPay: () => void}) {
+  const isFailed = invoice.state === 'failed';
+  return (
+    <div {...stylex.props(s.invoice)}>
+      <div>
+        <div {...stylex.props(s.invoiceTotal)}>{money(totalOf(invoice))}</div>
+        <span {...stylex.props(s.state, isFailed ? s.bad : s.good)}>
+          <StateGlyph state={invoice.state} />
+          {isFailed ? `${invoice.card} was declined` : `Paid with ${invoice.card}`}
+        </span>
+      </div>
+      <dl {...stylex.props(s.sums)} style={{marginBlockStart: 0}}>
+        <dt>{invoice.plan}, {invoice.period}</dt>
+        <dd {...stylex.props(s.dd)}>{money(invoice.planCents)}</dd>
+        {invoice.extraLabels > 0 && (
+          <>
+            <dt>{group(invoice.extraLabels)} extra labels at $0.04</dt>
+            <dd {...stylex.props(s.dd)}>{money(invoice.extraLabels * EXTRA_LABEL)}</dd>
+          </>
+        )}
+        <dt {...stylex.props(s.billTotal)}>Total</dt>
+        <dd {...stylex.props(s.dd, s.billTotal)}>{money(totalOf(invoice))}</dd>
+      </dl>
+      <div {...stylex.props(s.quiet)}>
+        Billed to Larkspur Goods, 88 Quarry Road, Duluth, MN 55802
+      </div>
+      <div {...stylex.props(s.buttons)} style={{marginBlockStart: 0}}>
+        {isFailed && <Button variant="primary" label={payLabel} onClick={onPay} />}
+        <Button label="Download" icon={<Icon icon={DownloadIcon} size="sm" color="inherit" />} onClick={() => saveInvoice(invoice)} />
+      </div>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function SubscriptionBillingPortalTemplate() {
-  // <=640px: action clusters wrap and sm controls grow to 40px targets.
-  const isCompact = useMediaQuery('(max-width: 640px)');
+export default function SubscriptionBillingPortal() {
+  const showToast = useToast();
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [planId, setPlanId] = useState<PlanId>('growth');
+  /** A smaller plan that starts with the next bill. */
+  const [nextPlanId, setNextPlanId] = useState<PlanId | null>(null);
+  const [offer, setOffer] = useState<OfferId | null>(null);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const [cards, setCards] = useState(CARDS);
+  const [mainId, setMainId] = useState('mc');
+  const [invoices, setInvoices] = useState(INVOICES);
+  const [email, setEmail] = useState('books@larkspurgoods.example');
+  const [draftEmail, setDraftEmail] = useState(email);
+  const [filter, setFilter] = useState<'all' | '2026' | '2025'>('all');
+  const [isLong, setIsLong] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [removeId, setRemoveId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<'plan' | 'card' | 'leave' | null>(null);
 
-  // ---- Plan state: one source of truth for card, meters, and dialogs.
-  const [planId, setPlanId] = useState('plan-growth');
-  const [isChangePlanOpen, setIsChangePlanOpen] = useState(false);
-  const [pendingPlanId, setPendingPlanId] = useState(planId);
+  const plan = planOf(planId);
+  const billed = planOf(nextPlanId ?? planId);
+  const bill = billOf(billed, offer);
+  const main = cards.find(card => card.id === mainId) ?? cards[0];
+  const mainName = `${BRANDS[main.brand].name} ${main.last4}`;
+  const failed = invoices.find(invoice => invoice.state === 'failed');
+  const opened = invoices.find(invoice => invoice.id === openId);
+  const rows = invoices.filter(invoice => filter === 'all' || invoice.date.endsWith(filter));
+  const shown = isLong ? rows : rows.slice(0, 6);
+  const paid = rows.filter(invoice => invoice.state === 'paid').reduce((sum, invoice) => sum + totalOf(invoice), 0);
+  const top = Math.max(...invoices.map(totalOf));
+  const isEmailBad = !/^\S+@\S+\.\S{2,}$/.test(draftEmail.trim());
 
-  // Cancel flow: dialog → retention offer OR reasoned cancel.
-  const [isCancelOpen, setIsCancelOpen] = useState(false);
-  const [cancelReason, setCancelReason] = useState('');
-  const [isCanceling, setIsCanceling] = useState(false);
-  const [hasRetentionDiscount, setHasRetentionDiscount] = useState(false);
-
-  // ---- Payment methods: exactly one default at a time.
-  const [methods, setMethods] = useState<PaymentMethod[]>(PAYMENT_METHODS);
-  const [defaultMethodId, setDefaultMethodId] = useState('pm-visa-4242');
-  const [removeTarget, setRemoveTarget] = useState<PaymentMethod | null>(null);
-
-  // Add-card dialog draft. Seeded empty; validation is digit-count only
-  // (fixture form, no network).
-  const [isAddCardOpen, setIsAddCardOpen] = useState(false);
-  const [draftNumber, setDraftNumber] = useState('');
-  const [draftExpiry, setDraftExpiry] = useState('');
-  const [draftName, setDraftName] = useState('');
-
-  // ---- Invoices: retry mutates status; download shows per-row feedback.
-  const [invoices, setInvoices] = useState<InvoiceRow[]>(INVOICES);
-  const [downloadedId, setDownloadedId] = useState<string | null>(null);
-
-  const plan = PLANS.find(item => item.id === planId) ?? PLANS[1];
-  const discountedPrice =
-    Math.round(plan.priceMonthly * (1 - RETENTION_DISCOUNT_PCT / 100) * 100) /
-    100;
-  const defaultMethod = methods.find(item => item.id === defaultMethodId);
-
-  // ---- Plan handlers.
-
-  const openChangePlan = () => {
-    setPendingPlanId(planId);
-    setIsChangePlanOpen(true);
+  const undoToast = (body: string, undo: () => void) => {
+    const dismiss = showToast({body, uniqueID: 'billing', endContent: <Button size="sm" variant="ghost" label="Undo" onClick={() => { undo(); dismiss(); }} />});
   };
-
-  const confirmChangePlan = () => {
-    setPlanId(pendingPlanId);
-    setIsChangePlanOpen(false);
+  const pay = (invoice: Invoice) => {
+    setInvoices(current => current.map(item => (item.id === invoice.id ? {...item, state: 'paid', card: mainName} : item)));
+    showToast({body: `Paid ${money(totalOf(invoice))} with ${mainName}`, uniqueID: 'billing'});
   };
-
-  const openCancel = () => {
-    setCancelReason('');
-    setIsCancelOpen(true);
-  };
-
-  const acceptRetentionOffer = () => {
-    setHasRetentionDiscount(true);
-    setIsCancelOpen(false);
-  };
-
-  const confirmCancel = () => {
-    setIsCanceling(true);
-    setIsCancelOpen(false);
-  };
-
-  // ---- Payment-method handlers.
-
-  const draftDigits = draftNumber.replace(/\s+/g, '');
-  const isDraftNumberValid = /^\d{16}$/.test(draftDigits);
-  const isDraftExpiryValid = /^(0[1-9]|1[0-2])\/20\d{2}$/.test(
-    draftExpiry.trim(),
-  );
-  const canAddCard =
-    isDraftNumberValid && isDraftExpiryValid && draftName.trim() !== '';
-
-  const addCard = () => {
-    if (!canAddCard) {
-      return;
+  const changePlan = (next: Plan) => {
+    const {isUp, due, charge, credit} = switchOf(plan, next);
+    const before = {planId, nextPlanId};
+    setDialog(null);
+    if (isUp) {
+      setPlanId(next.id);
+      setNextPlanId(null);
+      setInvoices(current => [{id: `PB-${2140 + current.length}`, date: 'Jul 20, 2026', period: 'July, rest of the month', plan: `${next.name} less unused ${plan.name}`, planCents: charge - credit, extraLabels: 0, state: 'paid', card: mainName}, ...current]);
+      showToast({body: `You are on ${next.name}. We charged ${money(due)}.`, uniqueID: 'billing'});
+    } else {
+      setNextPlanId(next.id);
+      undoToast(`${next.name} starts August 1`, () => setNextPlanId(before.nextPlanId));
     }
-    const brand = detectBrand(draftDigits);
-    const last4 = draftDigits.slice(-4);
-    setMethods(prev => [
-      ...prev,
-      {
-        id: `pm-${brand}-${last4}`,
-        brand,
-        last4,
-        expiry: draftExpiry.trim(),
-        isExpiringSoon: false,
-        addedOn: '2026-07-01T12:00:00Z',
-      },
-    ]);
-    setDraftNumber('');
-    setDraftExpiry('');
-    setDraftName('');
-    setIsAddCardOpen(false);
   };
-
-  const removeCard = () => {
-    if (removeTarget === null) {
-      return;
-    }
-    setMethods(prev => prev.filter(item => item.id !== removeTarget.id));
-    setRemoveTarget(null);
-  };
-
-  // ---- Invoice handlers.
-
-  const markDownloaded = (id: string) => {
-    setDownloadedId(id);
-    setTimeout(() => {
-      // Only clear if another row hasn't taken over the feedback slot.
-      setDownloadedId(current => (current === id ? null : current));
-    }, DOWNLOAD_RESET_MS);
-  };
-
-  const retryInvoice = (id: string) => {
-    setInvoices(prev =>
-      prev.map(row => (row.id === id ? {...row, status: 'paid'} : row)),
-    );
-  };
-
-  // ---- Invoice columns (defined inline so cells can reach handlers).
-
-  const invoiceColumns: TableColumn<InvoiceRow>[] = [
-    {
-      key: 'number',
-      header: 'Invoice',
-      width: proportional(2),
-      renderCell: (item: InvoiceRow) => (
-        <VStack gap={0}>
-          <Text type="label" maxLines={1} hasTabularNumbers>
-            {item.number}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {item.period}
-          </Text>
-        </VStack>
-      ),
-    },
-    {
-      key: 'issuedOn',
-      header: 'Issued',
-      width: pixel(120),
-      renderCell: (item: InvoiceRow) => (
-        <Timestamp value={item.issuedOn} format="date" color="secondary" />
-      ),
-    },
-    {
-      key: 'amount',
-      header: 'Amount',
-      width: pixel(100),
-      renderCell: (item: InvoiceRow) => (
-        <Text type="body" hasTabularNumbers>
-          {formatMoney(item.amount)}
-        </Text>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      width: pixel(110),
-      renderCell: (item: InvoiceRow) => (
-        <Badge
-          label={INVOICE_BADGE[item.status].label}
-          variant={INVOICE_BADGE[item.status].variant}
-        />
-      ),
-    },
-    {
-      key: 'actions',
-      header: '',
-      width: pixel(isCompact ? 132 : 150),
-      renderCell: (item: InvoiceRow) => {
-        const isDownloaded = downloadedId === item.id;
-        const canDownload = item.status !== 'failed';
-        return (
-          <HStack gap={1} vAlign="center">
-            {item.status === 'failed' ? (
-              <Button
-                label="Retry"
-                size="sm"
-                variant="secondary"
-                style={isCompact ? styles.buttonTapTarget : undefined}
-                icon={<Icon icon={RotateCcwIcon} size="sm" />}
-                onClick={() => retryInvoice(item.id)}
-              />
-            ) : null}
-            <Tooltip
-              content={
-                canDownload
-                  ? isDownloaded
-                    ? 'Downloaded'
-                    : 'Download PDF'
-                  : 'No PDF until the charge succeeds'
-              }>
-              <IconButton
-                label={`Download ${item.number}`}
-                size="sm"
-                variant="ghost"
-                isDisabled={!canDownload}
-                style={isCompact ? styles.iconTapTarget : undefined}
-                icon={<Icon icon={DownloadIcon} size="sm" />}
-                onClick={() => markDownloaded(item.id)}
-              />
-            </Tooltip>
-          </HStack>
-        );
-      },
-    },
-  ];
-
-  // ---- Derived copy for the plan card.
-
-  const priceLine = hasRetentionDiscount ? (
-    <HStack gap={2} vAlign="center">
-      <Text type="body" color="secondary" style={styles.strikePrice}>
-        {formatMoney(plan.priceMonthly)}
-      </Text>
-      <Heading level={3}>{formatMoney(discountedPrice)}</Heading>
-      <Text type="supporting" color="secondary">
-        / month
-      </Text>
-    </HStack>
-  ) : (
-    <HStack gap={2} vAlign="center">
-      <Heading level={3}>{formatMoney(plan.priceMonthly)}</Heading>
-      <Text type="supporting" color="secondary">
-        / month
-      </Text>
-    </HStack>
-  );
 
   return (
-    <Layout
-      height="fill"
-      contentWidth={840}
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" style={{flexWrap: 'wrap'}}>
-            <StackItem size="fill">
-              <VStack gap={1} style={styles.truncateCell}>
-                <Heading level={1}>Billing</Heading>
-                <Text type="supporting" color="secondary">
-                  Plan, usage, payment methods, and invoices for the Lumen
-                  Analytics workspace.
-                </Text>
-              </VStack>
-            </StackItem>
-            <Badge
-              variant="neutral"
-              icon={<Icon icon={ReceiptIcon} size="sm" />}
-              label="billing@lumen.dev"
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent>
-          <VStack gap={4}>
-            {/* ---- Canceling banner: only while the cancel is pending. */}
-            {isCanceling ? (
-              <Banner
-                status="warning"
-                title="Subscription set to cancel"
-                description="Your team keeps full access until Jul 28, 2026, then the workspace becomes read-only."
-                endContent={
-                  <Button
-                    label="Resume subscription"
-                    variant="secondary"
-                    style={isCompact ? styles.buttonTapTarget : undefined}
-                    onClick={() => setIsCanceling(false)}
-                  />
-                }
-              />
-            ) : null}
-
-            {/* ---- Card 1: current plan ---- */}
-            <BillingCard
-              title="Current plan"
-              supporting={plan.blurb}
-              endContent={
-                isCanceling ? (
-                  <Badge variant="warning" label="Cancels Jul 28" />
-                ) : (
-                  <Badge variant="success" label="Active" />
-                )
-              }>
-              <VStack gap={3}>
-                <HStack gap={3} vAlign="center" style={{flexWrap: 'wrap'}}>
-                  <StackItem size="fill">
-                    <VStack gap={1} style={styles.truncateCell}>
-                      <HStack gap={2} vAlign="center">
-                        <Heading level={3}>{plan.name}</Heading>
-                        {hasRetentionDiscount ? (
-                          <Badge
-                            variant="green"
-                            label={`${RETENTION_DISCOUNT_PCT}% off · ${RETENTION_MONTHS} months`}
-                          />
-                        ) : null}
-                      </HStack>
-                      {priceLine}
-                      <HStack gap={1} vAlign="center" style={{flexWrap: 'wrap'}}>
-                        <Text type="supporting" color="secondary">
-                          {isCanceling ? 'Ends' : 'Renews'}
-                        </Text>
-                        <Timestamp
-                          value={RENEWAL_DATE}
-                          format="date"
-                          color="secondary"
-                        />
-                        <Text type="supporting" color="secondary">
-                          ·{' '}
-                          {defaultMethod
-                            ? `billed to ${BRAND_NAME[defaultMethod.brand]} •••• ${defaultMethod.last4}`
-                            : 'no payment method on file'}
-                        </Text>
-                      </HStack>
-                    </VStack>
-                  </StackItem>
-                  {/* Action cluster wraps onto its own line at <=640px and
-                      grows to 40px tap targets. */}
-                  <div style={styles.planActions}>
-                    <Button
-                      label="Change plan"
-                      variant="secondary"
-                      style={isCompact ? styles.buttonTapTarget : undefined}
-                      onClick={openChangePlan}
-                    />
-                    <Button
-                      label="Cancel subscription"
-                      variant="ghost"
-                      style={isCompact ? styles.buttonTapTarget : undefined}
-                      isDisabled={isCanceling}
-                      onClick={openCancel}
-                    />
-                  </div>
-                </HStack>
-              </VStack>
-            </BillingCard>
-
-            {/* ---- Card 2: usage vs plan limits ---- */}
-            <BillingCard
-              title="Usage this cycle"
-              supporting={`Jun 28 – Jul 27 · limits from the ${plan.name} plan. Meters re-derive when the plan changes.`}>
-              <VStack gap={3}>
-                <UsageMeter
-                  label="Seats"
-                  used={USAGE.seats}
-                  limit={plan.limits.seats}
-                  unit="seats"
-                />
-                <UsageMeter
-                  label="API requests"
-                  used={USAGE.apiCalls}
-                  limit={plan.limits.apiCalls}
-                  unit="requests"
-                />
-                <UsageMeter
-                  label="Storage"
-                  used={USAGE.storageGb}
-                  limit={plan.limits.storageGb}
-                  unit="GB"
-                />
-              </VStack>
-            </BillingCard>
-
-            {/* ---- Card 3: payment methods ---- */}
-            <BillingCard
-              title="Payment methods"
-              supporting="The default card is charged on each renewal. Keep a backup on file to avoid failed invoices."
-              endContent={
-                <Button
-                  label="Add payment method"
-                  variant="secondary"
-                  style={isCompact ? styles.buttonTapTarget : undefined}
-                  icon={<Icon icon={PlusIcon} size="sm" />}
-                  onClick={() => setIsAddCardOpen(true)}
-                />
-              }>
-              {methods.length === 0 ? (
-                <EmptyState
-                  isCompact
-                  icon={<Icon icon={CreditCardIcon} size="lg" />}
-                  title="No payment methods"
-                  description="Add a card so the next renewal can be charged."
-                />
-              ) : (
-                <VStack gap={2}>
-                  {methods.map(method => {
-                    const isDefault = method.id === defaultMethodId;
-                    const details = (
-                      <StackItem size="fill">
-                        <VStack gap={0.5} style={styles.truncateCell}>
-                          <HStack gap={2} vAlign="center" style={{flexWrap: 'wrap'}}>
-                            <Text type="label" maxLines={1}>
-                              {BRAND_NAME[method.brand]} •••• {method.last4}
-                            </Text>
-                            {isDefault ? (
-                              <Badge variant="blue" label="Default" />
-                            ) : null}
-                            {method.isExpiringSoon ? (
-                              <Badge variant="warning" label="Expires soon" />
-                            ) : null}
-                          </HStack>
-                          <HStack gap={1} vAlign="center">
-                            <Text type="supporting" color="secondary">
-                              Expires {method.expiry} · added
-                            </Text>
-                            <Timestamp
-                              value={method.addedOn}
-                              format="date"
-                              color="secondary"
-                            />
-                          </HStack>
-                        </VStack>
-                      </StackItem>
-                    );
-                    const actions = (
-                      <HStack gap={1} vAlign="center">
-                        {isDefault ? null : (
-                          <Button
-                            label="Make default"
-                            size="sm"
-                            variant="ghost"
-                            style={
-                              isCompact ? styles.buttonTapTarget : undefined
-                            }
-                            onClick={() => setDefaultMethodId(method.id)}
-                          />
-                        )}
-                        <Tooltip
-                          content={
-                            isDefault
-                              ? 'Set another card as default first'
-                              : 'Remove card'
-                          }>
-                          <IconButton
-                            label={`Remove ${BRAND_NAME[method.brand]} ending ${method.last4}`}
-                            size="sm"
-                            variant="ghost"
-                            isDisabled={isDefault}
-                            style={
-                              isCompact ? styles.iconTapTarget : undefined
-                            }
-                            icon={<Icon icon={Trash2Icon} size="sm" />}
-                            onClick={() => setRemoveTarget(method)}
-                          />
-                        </Tooltip>
-                      </HStack>
-                    );
-                    return (
-                      <div key={method.id} style={styles.row}>
-                        {isCompact ? (
-                          // Details above a left-aligned action line so the
-                          // 40px controls never squeeze the card summary.
-                          <VStack gap={2}>
-                            <HStack gap={2} vAlign="center">
-                              <BrandTile brand={method.brand} />
-                              {details}
-                            </HStack>
-                            {actions}
-                          </VStack>
-                        ) : (
-                          <HStack gap={3} vAlign="center">
-                            <BrandTile brand={method.brand} />
-                            {details}
-                            {actions}
-                          </HStack>
-                        )}
-                      </div>
-                    );
-                  })}
-                </VStack>
-              )}
-            </BillingCard>
-
-            {/* ---- Card 4: invoice history ---- */}
-            <BillingCard
-              title="Invoices"
-              supporting="Download PDFs for closed invoices. The failed May charge can be retried against the default card.">
-              {/* Table owns horizontal overflow on narrow viewports —
-                  proportional invoice cell keeps a minimum, pixel columns
-                  keep width. */}
-              <Table<InvoiceRow>
-                data={invoices}
-                columns={invoiceColumns}
-                idKey="id"
-                density="balanced"
-                dividers="rows"
-                hasHover
-                emptyState={
-                  <EmptyState
-                    isCompact
-                    icon={<Icon icon={ReceiptIcon} size="lg" />}
-                    title="No invoices yet"
-                    description="Invoices appear after the first billing cycle closes."
-                  />
-                }
-              />
-            </BillingCard>
-          </VStack>
-
-          {/* ---- Change-plan dialog: RadioList of tiers. ---- */}
-          <Dialog
-            isOpen={isChangePlanOpen}
-            onOpenChange={setIsChangePlanOpen}
-            purpose="form"
-            width="min(480px, 92vw)">
-            <Layout
-              header={
-                <DialogHeader
-                  title="Change plan"
-                  subtitle="Upgrades apply immediately; downgrades apply at the next renewal."
-                  onOpenChange={setIsChangePlanOpen}
-                />
-              }
-              content={
-                <LayoutContent>
-                  <RadioList
-                    label="Plan"
-                    value={pendingPlanId}
-                    onChange={setPendingPlanId}>
-                    {PLANS.map(item => (
-                      <RadioListItem
-                        key={item.id}
-                        value={item.id}
-                        label={`${item.name} — ${formatMoney(item.priceMonthly)}/mo`}
-                        description={`${item.limits.seats} seats · ${formatCount(item.limits.apiCalls)} API requests · ${formatCount(item.limits.storageGb)} GB storage`}
-                      />
-                    ))}
-                  </RadioList>
-                </LayoutContent>
-              }
-              footer={
-                <LayoutFooter hasDivider>
-                  <HStack gap={2} vAlign="center">
-                    <StackItem size="fill">
-                      {pendingPlanId !== planId ? (
-                        <Text type="supporting" color="secondary">
-                          Next invoice:{' '}
-                          {formatMoney(
-                            PLANS.find(item => item.id === pendingPlanId)
-                              ?.priceMonthly ?? plan.priceMonthly,
-                          )}
-                        </Text>
-                      ) : null}
-                    </StackItem>
-                    <Button
-                      label="Cancel"
-                      variant="ghost"
-                      onClick={() => setIsChangePlanOpen(false)}
-                    />
-                    <Button
-                      label="Confirm change"
-                      isDisabled={pendingPlanId === planId}
-                      onClick={confirmChangePlan}
-                    />
-                  </HStack>
-                </LayoutFooter>
-              }
-            />
-          </Dialog>
-
-          {/* ---- Cancel dialog: retention offer first, then a reasoned
-              destructive path. AlertDialog cannot host the offer card and
-              RadioList, so this flow uses Dialog. ---- */}
-          <Dialog
-            isOpen={isCancelOpen}
-            onOpenChange={setIsCancelOpen}
-            purpose="form"
-            width="min(480px, 92vw)">
-            <Layout
-              header={
-                <DialogHeader
-                  title="Cancel subscription?"
-                  subtitle="Access continues until Jul 28, 2026."
-                  onOpenChange={setIsCancelOpen}
-                />
-              }
-              content={
-                <LayoutContent>
-                  <VStack gap={3}>
-                    {/* Retention offer leads: the good path gets the
-                        primary button. */}
-                    <div style={styles.offerBox}>
-                      <VStack gap={2}>
-                        <HStack gap={2} vAlign="center">
-                          <StackItem size="fill">
-                            <Text type="label">
-                              Stay for {RETENTION_DISCOUNT_PCT}% off
-                            </Text>
-                          </StackItem>
-                          <Badge variant="green" label="Limited offer" />
-                        </HStack>
-                        <Text type="supporting" color="secondary">
-                          Keep the {plan.name} plan at{' '}
-                          {formatMoney(discountedPrice)}/mo for the next{' '}
-                          {RETENTION_MONTHS} months — applied instantly, no
-                          commitment.
-                        </Text>
-                        <div>
-                          <Button
-                            label="Apply offer and keep my plan"
-                            style={
-                              isCompact ? styles.buttonTapTarget : undefined
-                            }
-                            isDisabled={hasRetentionDiscount}
-                            onClick={acceptRetentionOffer}
-                          />
-                        </div>
-                      </VStack>
+    <div style={theme} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <ParcelMark />
+              <h1 {...stylex.props(s.title)}>Billing</h1>
+              <span {...stylex.props(s.quiet)}>Larkspur Goods</span>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <div {...stylex.props(s.page)}>
+              <div {...stylex.props(s.column)}>
+                <section aria-label="Next bill" {...stylex.props(s.panel, s.first)}>
+                  {failed != null && (
+                    <div role="status" {...stylex.props(s.notice)}>
+                      Your {failed.period} payment of {money(totalOf(failed))} did not go through
+                      <Button size="sm" variant="secondary" label={`Pay with ${mainName}`} onClick={() => pay(failed)} />
                     </div>
-                    <RadioList
-                      label="Why are you canceling?"
-                      value={cancelReason}
-                      onChange={setCancelReason}>
-                      {CANCEL_REASONS.map(reason => (
-                        <RadioListItem
-                          key={reason.value}
-                          value={reason.value}
-                          label={reason.label}
-                        />
+                  )}
+                  {failed == null && isLeaving && (
+                    <div role="status" {...stylex.props(s.notice, s.noticeCalm)}>
+                      {plan.name} ends July 31. Nothing else will be charged.
+                      <Button size="sm" variant="secondary" label={`Keep ${plan.name}`} onClick={() => setIsLeaving(false)} />
+                    </div>
+                  )}
+                  <div {...stylex.props(s.pad)}>
+                    <h2 {...stylex.props(s.lead)}>
+                      {isLeaving ? `You leave ${plan.name} on July 31` : `About ${money(bill.total)} on August 1`}
+                    </h2>
+                    {isLeaving ? (
+                      <p {...stylex.props(s.text)}>Download anything you need before then. You can change your mind any time.</p>
+                    ) : (
+                      <dl {...stylex.props(s.bill)}>
+                        <dt>
+                          {billed.name} plan
+                          {nextPlanId != null && <span {...stylex.props(s.quiet)}>, from August 1</span>}
+                        </dt>
+                        <dd {...stylex.props(s.dd)}>{money(bill.plan)}</dd>
+                        {bill.off > 0 && (
+                          <>
+                            <dt {...stylex.props(s.good)}>{offer === 'pause' ? 'Paused until October 1' : '25% off for three months'}</dt>
+                            <dd {...stylex.props(s.dd, s.good)}>{money(-bill.off)}</dd>
+                          </>
+                        )}
+                        <dt>{bill.extra > 0 ? `${group(extraOf(billed))} extra labels, if this pace holds` : 'Extra labels'}</dt>
+                        <dd {...stylex.props(s.dd)}>{money(bill.extra)}</dd>
+                        <dt {...stylex.props(s.billTotal)}>From {mainName}</dt>
+                        <dd {...stylex.props(s.dd, s.billTotal)}>{money(bill.total)}</dd>
+                      </dl>
+                    )}
+                    {!isLeaving && (
+                      <div {...stylex.props(s.buttons)}>
+                        <Button variant="primary" label="Change plan" onClick={() => setDialog('plan')} />
+                        {nextPlanId != null && <Button label={`Stay on ${plan.name}`} onClick={() => setNextPlanId(null)} />}
+                        {offer != null && <Button variant="ghost" label={offer === 'pause' ? 'End the pause' : 'Remove the discount'} onClick={() => setOffer(null)} />}
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                <section aria-label="Usage" {...stylex.props(s.panel, s.pad, s.third)}>
+                  <div {...stylex.props(s.panelHead)}>
+                    <h2 {...stylex.props(s.panelTitle)}>July on {plan.name}</h2>
+                    <span {...stylex.props(s.quiet, s.num)}>{DAYS_LEFT} days left</span>
+                  </div>
+                  <div {...stylex.props(s.meters)}>
+                    <UsageMeter name="Shipping labels" used={USED.labels} limit={plan.labels} pace={PACE}>
+                      {PACE > plan.labels ? (
+                        <>
+                          On pace for {group(PACE)}. You pass {group(plan.labels)} around July {Math.ceil(plan.labels / (USED.labels / TODAY))}, then each label is $0.04.
+                        </>
+                      ) : (
+                        <>On pace for {group(PACE)}, which fits your plan.</>
+                      )}
+                    </UsageMeter>
+                    <UsageMeter name="People" used={USED.people} limit={plan.people} />
+                    <UsageMeter name="Stores" used={USED.stores} limit={plan.stores} />
+                  </div>
+                </section>
+
+                <section aria-label="Invoices" {...stylex.props(s.panel, s.fourth)}>
+                  <div {...stylex.props(s.pad, s.ledgerTop)}>
+                    <div>
+                      <h2 {...stylex.props(s.panelTitle)}>Invoices</h2>
+                      <div {...stylex.props(s.quiet, s.num)}>{money(paid)} paid{filter === 'all' ? ' in the last year' : ` in ${filter}`}</div>
+                      <div style={{marginBlockStart: 12}}>
+                        <SegmentedControl label="Year" size="sm" value={filter} onChange={value => { setFilter(value as 'all' | '2026' | '2025'); setIsLong(false); }}>
+                          <SegmentedControlItem value="all" label="All" />
+                          <SegmentedControlItem value="2026" label="2026" />
+                          <SegmentedControlItem value="2025" label="2025" />
+                        </SegmentedControl>
+                      </div>
+                    </div>
+                    <div role="group" aria-label="Invoices by month" {...stylex.props(s.bars)}>
+                      {[...invoices].reverse().map(invoice => (
+                        <button key={invoice.id} type="button" title={`${invoice.date}, ${money(totalOf(invoice))}`} aria-label={`${invoice.date}, ${money(totalOf(invoice))}`} onClick={() => setOpenId(invoice.id)} {...stylex.props(s.bar)}>
+                          <span {...stylex.props(s.barFill, invoice.state === 'failed' && s.barBad)} style={{height: `${(totalOf(invoice) / top) * 100}%`, opacity: rows.includes(invoice) ? 1 : 0.35}} />
+                        </button>
                       ))}
-                    </RadioList>
-                  </VStack>
-                </LayoutContent>
-              }
-              footer={
-                <LayoutFooter hasDivider>
-                  <HStack gap={2} vAlign="center">
-                    <StackItem size="fill" />
-                    <Button
-                      label="Keep plan"
-                      variant="ghost"
-                      onClick={() => setIsCancelOpen(false)}
-                    />
-                    <Button
-                      label="Cancel anyway"
-                      variant="destructive"
-                      isDisabled={cancelReason === ''}
-                      onClick={confirmCancel}
-                    />
-                  </HStack>
-                </LayoutFooter>
-              }
-            />
-          </Dialog>
+                    </div>
+                  </div>
+                  {rows.length === 0 && <EmptyState isCompact title="No invoices" />}
+                  {shown.map(invoice => (
+                    <button key={invoice.id} type="button" onClick={() => setOpenId(invoice.id)} {...stylex.props(s.line)}>
+                      <span {...stylex.props(s.num)}>{invoice.date}</span>
+                      <span {...stylex.props(s.quiet, s.wide)}>{invoice.extraLabels > 0 ? `${invoice.plan}, ${group(invoice.extraLabels)} extra labels` : invoice.plan}</span>
+                      <span {...stylex.props(s.state, invoice.state === 'failed' ? s.bad : s.quiet)}>
+                        <StateGlyph state={invoice.state} />
+                        {invoice.state === 'failed' ? 'Declined' : 'Paid'}
+                      </span>
+                      <span {...stylex.props(s.num, s.end, s.strong)}>{money(totalOf(invoice))}</span>
+                    </button>
+                  ))}
+                  {rows.length > 6 && (
+                    <div {...stylex.props(s.moreRow)}>
+                      <Button variant="ghost" label={isLong ? 'Show fewer' : `Show all ${rows.length}`} onClick={() => setIsLong(!isLong)} />
+                    </div>
+                  )}
+                </section>
+              </div>
 
-          {/* ---- Add-card dialog: digit validation + brand detection. */}
-          <Dialog
-            isOpen={isAddCardOpen}
-            onOpenChange={setIsAddCardOpen}
-            purpose="form"
-            width="min(480px, 92vw)">
-            <Layout
-              header={
-                <DialogHeader
-                  title="Add payment method"
-                  subtitle="Cards are charged in USD on each renewal."
-                  onOpenChange={setIsAddCardOpen}
-                />
-              }
-              content={
-                <LayoutContent>
-                  <VStack gap={3}>
-                    <TextInput
-                      label="Card number"
-                      placeholder="4242 4242 4242 4242"
-                      value={draftNumber}
-                      onChange={setDraftNumber}
-                      status={
-                        draftNumber !== '' && !isDraftNumberValid
-                          ? {
-                              type: 'error',
-                              message: 'Enter the full 16-digit card number.',
-                            }
-                          : undefined
-                      }
-                    />
-                    <TextInput
-                      label="Expiry (MM/YYYY)"
-                      placeholder="04/2029"
-                      value={draftExpiry}
-                      onChange={setDraftExpiry}
-                      status={
-                        draftExpiry !== '' && !isDraftExpiryValid
-                          ? {
-                              type: 'error',
-                              message: 'Use MM/YYYY, e.g. 04/2029.',
-                            }
-                          : undefined
-                      }
-                    />
-                    <TextInput
-                      label="Name on card"
-                      placeholder="Jordan Ellis"
-                      value={draftName}
-                      onChange={setDraftName}
-                    />
-                    {isDraftNumberValid ? (
-                      <HStack gap={2} vAlign="center">
-                        <BrandTile brand={detectBrand(draftDigits)} />
-                        <Text type="supporting" color="secondary">
-                          Detected {BRAND_NAME[detectBrand(draftDigits)]}{' '}
-                          ending {draftDigits.slice(-4)}
-                        </Text>
-                      </HStack>
-                    ) : null}
-                  </VStack>
-                </LayoutContent>
-              }
-              footer={
-                <LayoutFooter hasDivider>
-                  <HStack gap={2} vAlign="center">
-                    <StackItem size="fill" />
-                    <Button
-                      label="Cancel"
-                      variant="ghost"
-                      onClick={() => setIsAddCardOpen(false)}
-                    />
-                    <Button
-                      label="Add card"
-                      icon={<Icon icon={CreditCardIcon} size="sm" />}
-                      isDisabled={!canAddCard}
-                      onClick={addCard}
-                    />
-                  </HStack>
-                </LayoutFooter>
-              }
-            />
-          </Dialog>
+              <div {...stylex.props(s.column)}>
+                <section aria-label="Cards" {...stylex.props(s.panel, s.pad, s.second)}>
+                  <h2 {...stylex.props(s.panelTitle)}>Cards</h2>
+                  <div {...stylex.props(s.payList)}>
+                    {cards.map(card => {
+                      const isExpired = card.expires === '06/26';
+                      const isMain = card.id === main.id;
+                      const cardName = `${BRANDS[card.brand].name} ${card.last4}`;
+                      return (
+                        <div key={card.id} {...stylex.props(s.payRow)}>
+                          <MiniCard brand={card.brand} />
+                          <div>
+                            <div {...stylex.props(s.strong, s.num)}>{cardName}</div>
+                            <div {...stylex.props(s.small, isExpired ? s.bad : s.quiet, s.num)}>{isExpired ? `Expired ${card.expires}` : isMain ? `Used for bills, expires ${card.expires}` : `Expires ${card.expires}`}</div>
+                          </div>
+                          {!isMain && (
+                            <DropdownMenu
+                              hasChevron={false}
+                              button={{label: `Options for ${cardName}`, isIconOnly: true, variant: 'ghost', size: 'sm', icon: <Icon icon={EllipsisIcon} size="sm" color="inherit" />}}
+                              items={[
+                                {label: 'Use for bills', isDisabled: isExpired, onClick: () => { const before = mainId; setMainId(card.id); undoToast(`${cardName} pays from now on`, () => setMainId(before)); }},
+                                {label: 'Remove', variant: 'destructive', onClick: () => setRemoveId(card.id)},
+                              ]}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <Button label="Add a card" icon={<Icon icon={PlusIcon} size="sm" color="inherit" />} onClick={() => setDialog('card')} />
+                </section>
 
-          {/* Two-step destructive: remove a saved card behind an
-              AlertDialog. The default card never reaches here — its
-              Remove button is disabled with an explanatory tooltip. */}
-          <AlertDialog
-            isOpen={removeTarget !== null}
-            onOpenChange={isOpen => {
-              if (!isOpen) {
-                setRemoveTarget(null);
-              }
+                <section aria-label="Invoice email" {...stylex.props(s.panel, s.pad, s.fourth)}>
+                  <h2 {...stylex.props(s.panelTitle)}>Invoice email</h2>
+                  <form
+                    noValidate
+                    onSubmit={event => {
+                      event.preventDefault();
+                      if (isEmailBad) return;
+                      setEmail(draftEmail.trim());
+                      showToast({body: `Invoices go to ${draftEmail.trim()}`, uniqueID: 'billing'});
+                    }}
+                    {...stylex.props(s.emailForm)}>
+                    <TextInput label="Send invoices to" isLabelHidden type="email" autoComplete="off" value={draftEmail} onChange={setDraftEmail} status={isEmailBad ? {type: 'error', message: 'Enter an email address'} : undefined} />
+                    {draftEmail.trim() !== email && (
+                      <div {...stylex.props(s.dialogEnd)}>
+                        <Button size="sm" variant="ghost" label="Undo" onClick={() => setDraftEmail(email)} />
+                        <Button size="sm" variant="primary" type="submit" label="Save" isDisabled={isEmailBad} />
+                      </div>
+                    )}
+                  </form>
+                </section>
+
+                {!isLeaving && (
+                  <section aria-label="Leaving" {...stylex.props(s.panel, s.pad, s.fourth)}>
+                    <h2 {...stylex.props(s.panelTitle)}>Leaving Parcelbase</h2>
+                    <p {...stylex.props(s.text)}>You keep everything until the end of the month.</p>
+                    <div {...stylex.props(s.buttons)} style={{marginBlockStart: 12}}>
+                      <Button label="Cancel plan" onClick={() => setDialog('leave')} />
+                    </div>
+                  </section>
+                )}
+              </div>
+            </div>
+          </LayoutContent>
+        }
+      />
+
+      <Dialog isOpen={dialog != null} onOpenChange={() => setDialog(null)} width={isPhone ? 'calc(100vw - 24px)' : dialog === 'plan' ? 560 : 460} purpose="form" padding={5}>
+        {dialog === 'plan' && <PlanDialog current={plan} offer={offer} card={main} onClose={() => setDialog(null)} onConfirm={changePlan} />}
+        {dialog === 'card' && (
+          <CardDialog
+            onClose={() => setDialog(null)}
+            onAdd={card => {
+              setCards(current => [...current.filter(item => item.id !== card.id), card]);
+              setMainId(card.id);
+              setDialog(null);
+              showToast({body: `${BRANDS[card.brand].name} ${card.last4} pays from now on`, uniqueID: 'billing'});
             }}
-            title={`Remove ${removeTarget === null ? 'card' : `${BRAND_NAME[removeTarget.brand]} •••• ${removeTarget.last4}`}?`}
-            description="Future renewals fall back to the default card. Any pending charge on this card still completes."
-            actionLabel="Remove card"
-            onAction={removeCard}
           />
-        </LayoutContent>
-      }
-    />
+        )}
+        {dialog === 'leave' && (
+          <LeaveDialog
+            plan={plan}
+            onClose={() => setDialog(null)}
+            onOffer={next => {
+              const before = offer;
+              setOffer(next);
+              setDialog(null);
+              undoToast(next === 'pause' ? 'Paused until October 1' : '25% off is on your next three bills', () => setOffer(before));
+            }}
+            onLeave={() => {
+              setIsLeaving(true);
+              setNextPlanId(null);
+              setDialog(null);
+              undoToast(`${plan.name} ends July 31`, () => setIsLeaving(false));
+            }}
+          />
+        )}
+      </Dialog>
+      <AlertDialog
+        isOpen={removeId != null}
+        onOpenChange={() => setRemoveId(null)}
+        title="Remove this card?"
+        description="Bills use your other card, so nothing changes with your plan."
+        actionLabel="Remove card"
+        onAction={() => {
+          const before = cards;
+          setCards(current => current.filter(card => card.id !== removeId));
+          setRemoveId(null);
+          undoToast('Card removed', () => setCards(before));
+        }}
+      />
+      <Drawer isOpen={opened != null} onOpenChange={() => setOpenId(null)} width={420} experimental={{isFullWidthOnMobile: true}} padding={5} label="Invoice">
+        {opened != null && (
+          <>
+            <DrawerHeader title={`Invoice ${opened.id}`} subtitle={opened.date} onOpenChange={() => setOpenId(null)} style={{margin: '-20px -20px 0'}} />
+            <InvoiceView invoice={opened} payLabel={`Pay with ${mainName}`} onPay={() => pay(opened)} />
+          </>
+        )}
+      </Drawer>
+    </div>
   );
 }

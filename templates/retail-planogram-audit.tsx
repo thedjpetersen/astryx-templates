@@ -3,1709 +3,795 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Shelfright audit packet for
- *   Store #214 (Cedar Falls): two 4-ft gondola bays on the beverage aisle,
- *   Bay 12 "Carbonated Soft Drinks" (4 shelves, 5+6+6+7 = 24 positions) and
- *   Bay 13 "Hydration & Energy" (4 shelves, 5+6+5+6 = 22 positions), 46
- *   audit positions total. Every shelf's layout units sum to exactly 24
- *   (the 4-ft section width), so the schematic flex widths are true to the
- *   planogram: e.g. Bay 12 S1 = 5+5+4+5+5 = 24, Bay 12 S4 =
- *   4+3+3+4+3+4+3 = 24. District rollup carries five sibling stores with
- *   frozen compliance percentages (96, 91, 88, 83, 74); Store #214's bar
- *   and the district mean derive live from the verdict map. No clock
- *   reads, no randomness, no timers, no network assets — the audit clock
- *   is the fixed string "Thu Jul 9 · 10:42 AM".
- * @output Shelfright — Planogram Audit: a district auditor's shelf-truth
- *   console. Main column: bay switcher, then a shelf-schematic wall — four
- *   shelf bands per bay, each position drawn as a real <button> whose width
- *   is its planogram unit share, carrying an SVG product silhouette (can /
- *   bottle / two-liter / multipack / case / pouch) on its family livery
- *   wash — over a facing detail strip for the selected position and a
- *   district compliance rollup with per-store bars. End panel (336px):
- *   the audit checklist grouped by shelf with per-row verdict buttons, and
- *   a follow-ups lane derived from failing verdicts. Signature move: mark
- *   any position Compliant / Missing / Misplaced from the schematic strip
- *   OR the checklist — one verdict map drives both surfaces, so the
- *   schematic tile restyles (check badge, red hatch, amber dash), the
- *   checklist row ticks, the header audited/compliance chips re-derive,
- *   shelf headers earn completion checks, Store #214's district bar moves
- *   against its frozen siblings, and Missing/Misplaced verdicts mint
- *   replenish/reset follow-up tasks — all in the same render, with
- *   undo by re-marking or clearing the verdict.
- * @position Page template; emitted by `astryx template retail-planogram-audit`
+ * Planogram Audit — someone walks an aisle with a tablet, sees where the shelf
+ * does not match the plan, and fixes it on the spot.
  *
- * Frame: a 100dvh root div (scope class tpl-retail-planogram-audit) gives
- *   Layout height="fill" a definite height in auto-height hosts.
- *   LayoutHeader carries the Shelfright mark, store identity, and the two
- *   derived chips (audited n/46, compliance %). LayoutContent owns the main
- *   column — bay SegmentedControl-style switcher, schematic wall, facing
- *   detail strip, district rollup — scrolling as one column. The checklist
- *   + follow-ups share a fixed 336px end LayoutPanel with its own scroll.
+ * Frame: LayoutHeader (mark, store, finish) | LayoutContent: score, problem
+ * filters, three shelf bays drawn to scale | LayoutPanel end 368: the picked
+ * spot, then everything left to fix.
+ *
+ * Every spot is a button whose width is its share of the shelf. Missing
+ * facings are drawn as gaps. Counting facings, swapping what is there, filling
+ * from the back room, or printing a tag changes the drawing, the bay scores,
+ * the list, and what the gaps cost each day.
  *
  * Responsive contract:
- * - Desktop stage (~1045px, no media query needed): main column gets
- *   ~700px; a 24-unit shelf renders positions at ~27px/unit so the
- *   narrowest 3-unit case tile is ~81px — labels inside tiles ellipsize,
- *   never wrap. The end panel keeps 336px.
- * - <=760px (fires in the 390px embed iframe and narrow full-screen): the
- *   end panel unmounts and the checklist + follow-ups stack under the
- *   district rollup in one scroll column (subtraction, not squeeze). Tile
- *   price labels drop (CSS), verdict buttons stay 40px, and the detail
- *   strip's meta grid wraps to two columns.
- * - 390px: header sheds the store city and the compliance chip keeps its
- *   bare number, the bay switcher stays full-width, and shelf tiles keep
- *   >=44px hit height because the band height is fixed, not fluid.
+ * - >=1080px: three bays across, panel docked.
+ * - 700-1079px: bays scroll as a column of full-width shelves, spot opens in a
+ *   Drawer.
+ * - <700px: one bay at a time with a switch above it. Nothing pans sideways.
  *
- * Container policy (field-audit console archetype): shelf bands, dense
- *   checklist rows, and panels — no marketing cards. The only card-like
- *   surface is the facing detail strip, which is a workbench, not a widget.
+ * Container policy: shelves are the page; bordered bays, plain rows in the
+ * panel.
  *
- * Color policy: token chrome throughout (--color-border, --color-text-*,
- *   --color-background-card/-muted/-body). ONE quarantined brand accent:
- *   Shelfright cherry, light-dark(#A61E3C, #FF8FA8) — #A61E3C on #FFFFFF
- *   ~7.3:1, #FF8FA8 on ~#1C1C1E ~7.9:1 (math at the declaration). Verdict
- *   state colors are light-dark pairs with math (green/red/amber). Product
- *   family liveries are graphic washes only — text on tiles always uses
- *   --color-text-primary/secondary, never the livery.
- *
- * Density grid (repeated verbatim in the CSS): shelf band 104px (78px
- *   product zone + 8px shelf rail + 18px price rail) · shelf gap 10px ·
- *   checklist rows 56px · shelf group headers 32px · verdict buttons
- *   40x40 · detail strip min 148px · district rows 36px · end panel 336px
- *   · 12px gutters (var(--spacing-3)) · tabular-nums on every count,
- *   percent, price, and unit figure.
- *
- * Fixture policy: fixed data only. The verdict map is the single state
- *   owner; audited count, compliance %, shelf completion, Store #214's
- *   bar, the district mean, and the follow-ups lane are all derived from
- *   it live — nothing is stored twice. Cross-checks: 24 + 22 = 46
- *   positions; each shelf's units sum to 24; seed verdicts = 4 compliant +
- *   1 misplaced + 1 missing = 6 audited, compliance 4/6 = 67%; district
- *   mean at load = (96+91+88+83+74+67)/6 = 83.2 -> 83%; frozen-store sum
- *   96+91+88+83+74 = 432 is the FROZEN_PCT_SUM constant.
+ * Fixture policy: thirty seven spots with fixed counts, prices, and sales
+ * rates, drawn as inline SVG. No clocks or randomness.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-} from '@astryxdesign/core/Layout';
-import {Icon} from '@astryxdesign/core/Icon';
-import {useToast} from '@astryxdesign/core/Toast';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  CheckIcon,
-  ClipboardCheckIcon,
-  EraserIcon,
-  MoveIcon,
-  PackageXIcon,
-} from 'lucide-react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Switch} from '@astryxdesign/core/Switch';
+import {useToast} from '@astryxdesign/core/Toast';
+import {CheckIcon, MinusIcon, PlusIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-// THE quarantined Shelfright brand accent (cherry). #A61E3C on #FFFFFF
-// ~7.3:1; #FF8FA8 on the dark body (~#1C1C1E, L~0.012) ~7.9:1 — both clear
-// 4.5:1 for text down to 11px and 3:1 for glyph strokes.
-const BRAND_ACCENT = 'light-dark(#A61E3C, #FF8FA8)';
-// Text/glyphs sitting ON a solid brand fill (header mark): #FFFFFF on
-// #A61E3C ~7.3:1; #2B060F on #FF8FA8 ~9.2:1 (white on #FF8FA8 ~1.7:1 fails).
-const BRAND_ON = 'light-dark(#FFFFFF, #2B060F)';
-// Brand tint wash behind the active bay tab / selected checklist row.
-// Brand-accent text over the wash: #A61E3C on rgba(166,30,60,.10)-over-
-// white (~#F5E4E8) ~6.6:1; #FF8FA8 on rgba(255,143,168,.14)-over-#1C1C1E
-// ~6.7:1.
-const BRAND_TINT =
-  'light-dark(rgba(166, 30, 60, 0.10), rgba(255, 143, 168, 0.14))';
+type Shape = 'box' | 'bag' | 'jar' | 'tin' | 'carton' | 'can' | 'bottle';
 
-// Verdict: COMPLIANT (green). #15803D on #FFFFFF ~4.6:1; #4ADE80 on
-// #1C1C1E ~10.2:1.
-const OK_COLOR = 'light-dark(#15803D, #4ADE80)';
-const OK_TINT = 'light-dark(rgba(21, 128, 61, 0.12), rgba(74, 222, 128, 0.16))';
-// Verdict: MISSING / out-of-stock (red). #B42318 on #FFFFFF ~6.3:1;
-// #F97066 on #1C1C1E ~6.4:1.
-const MISS_COLOR = 'light-dark(#B42318, #F97066)';
-const MISS_TINT =
-  'light-dark(rgba(180, 35, 24, 0.10), rgba(249, 112, 102, 0.14))';
-// Verdict: MISPLACED (amber). #B45309 on #FFFFFF ~4.6:1; #FDB022 on
-// #1C1C1E ~9.4:1.
-const WARN_COLOR = 'light-dark(#B45309, #FDB022)';
-const WARN_TINT =
-  'light-dark(rgba(180, 83, 9, 0.12), rgba(253, 176, 34, 0.14))';
+interface Sku {
+  name: string;
+  shape: Shape;
+  /** Width in shelf units and height out of 92. */
+  w: number;
+  h: number;
+  cents: number;
+  /** Sold on a normal day. */
+  rate: number;
+  ink: [string, string, string];
+}
 
-// Product family liveries — GRAPHIC washes only (tile fills, legend dots,
-// silhouette fills). No text ever renders in these; tile text is token
-// ink, so the washes only need to read as distinct hues, not pass text
-// contrast. The `ink` value strokes the product silhouette against its own
-// wash (>=3:1 vs the wash-over-surface blend in both schemes).
-type FamilyKey = 'cola' | 'citrus' | 'craft' | 'water' | 'energy' | 'iso';
-
-const LIVERY: Record<FamilyKey, {wash: string; ink: string; label: string}> = {
-  cola: {
-    wash: 'light-dark(rgba(122, 40, 24, 0.16), rgba(214, 108, 84, 0.22))',
-    ink: 'light-dark(#7A2818, #D66C54)',
-    label: 'Cola',
-  },
-  citrus: {
-    wash: 'light-dark(rgba(58, 122, 28, 0.16), rgba(148, 210, 106, 0.22))',
-    ink: 'light-dark(#3A7A1C, #94D26A)',
-    label: 'Citrus',
-  },
-  craft: {
-    wash: 'light-dark(rgba(146, 100, 16, 0.16), rgba(226, 178, 92, 0.22))',
-    ink: 'light-dark(#926410, #E2B25C)',
-    label: 'Craft soda',
-  },
-  water: {
-    wash: 'light-dark(rgba(22, 96, 154, 0.14), rgba(112, 184, 240, 0.20))',
-    ink: 'light-dark(#16609A, #70B8F0)',
-    label: 'Water',
-  },
-  energy: {
-    wash: 'light-dark(rgba(104, 52, 158, 0.14), rgba(184, 140, 236, 0.20))',
-    ink: 'light-dark(#68349E, #B88CEC)',
-    label: 'Energy',
-  },
-  iso: {
-    wash: 'light-dark(rgba(186, 74, 16, 0.14), rgba(244, 148, 96, 0.20))',
-    ink: 'light-dark(#BA4A10, #F49460)',
-    label: 'Isotonic',
-  },
+const SKUS: Record<string, Sku> = {
+  clusters: {name: 'Oat clusters', shape: 'box', w: 2.6, h: 80, cents: 549, rate: 5, ink: ['#C9823B', '#8F5520', '#FBE7C2']},
+  granola: {name: 'Almond granola', shape: 'bag', w: 2.2, h: 72, cents: 699, rate: 7, ink: ['#7E9B63', '#56713F', '#F3EFD8']},
+  bran: {name: 'Bran and fig', shape: 'box', w: 2.5, h: 78, cents: 499, rate: 3, ink: ['#6E4E7E', '#4C3459', '#EFD9F2']},
+  harvest: {name: 'Harvest flakes', shape: 'box', w: 2.6, h: 86, cents: 459, rate: 14, ink: ['#D9A62E', '#A87A14', '#FFF3CC']},
+  cocoa: {name: 'Cocoa loops', shape: 'box', w: 2.6, h: 86, cents: 479, rate: 11, ink: ['#7A4B32', '#532F1D', '#F2CFA8']},
+  rings: {name: 'Honey rings', shape: 'box', w: 2.6, h: 84, cents: 469, rate: 12, ink: ['#E0693E', '#AD4722', '#FFE2B0']},
+  puffs: {name: 'Rice puffs', shape: 'box', w: 2.6, h: 84, cents: 429, rate: 6, ink: ['#4C86B8', '#32618A', '#E3F0FA']},
+  oats: {name: 'Rolled oats', shape: 'tin', w: 2.4, h: 74, cents: 529, rate: 9, ink: ['#B7473F', '#87302A', '#F8E6CF']},
+  grits: {name: 'Stone grits', shape: 'tin', w: 2.4, h: 70, cents: 499, rate: 3, ink: ['#5C7F79', '#3E5C57', '#F1EBD5']},
+  earl: {name: 'Earl Grey', shape: 'tin', w: 1.7, h: 50, cents: 649, rate: 5, ink: ['#3F5C86', '#2A405F', '#F0DDA8']},
+  green: {name: 'Green tea', shape: 'tin', w: 1.7, h: 50, cents: 649, rate: 6, ink: ['#5D9163', '#3F6A45', '#EDF3D8']},
+  camomile: {name: 'Chamomile', shape: 'tin', w: 1.7, h: 50, cents: 649, rate: 4, ink: ['#D7A83F', '#A67C20', '#FFF5D6']},
+  mint: {name: 'Peppermint', shape: 'tin', w: 1.7, h: 50, cents: 649, rate: 3, ink: ['#4B9C97', '#2F716D', '#DFF3EE']},
+  dark: {name: 'Northside dark', shape: 'bag', w: 2.1, h: 76, cents: 1299, rate: 9, ink: ['#3C3A42', '#232228', '#E8B86A']},
+  medium: {name: 'Northside medium', shape: 'bag', w: 2.1, h: 76, cents: 1299, rate: 10, ink: ['#A65A36', '#793D22', '#F7DDB8']},
+  decaf: {name: 'Northside decaf', shape: 'bag', w: 2.1, h: 76, cents: 1349, rate: 4, ink: ['#5B8A9C', '#3D6371', '#E9F1F2']},
+  espresso: {name: 'Corner espresso', shape: 'bag', w: 2.1, h: 72, cents: 1149, rate: 5, ink: ['#8C2F39', '#631E27', '#F3D3C4']},
+  house: {name: 'Corner house', shape: 'bag', w: 2.1, h: 72, cents: 1149, rate: 7, ink: ['#C59A5B', '#94703A', '#3B2A17']},
+  mocha: {name: 'Corner mocha', shape: 'bag', w: 2.1, h: 72, cents: 1149, rate: 3, ink: ['#6B5145', '#48352C', '#F0D9C6']},
+  brew: {name: 'Cold brew can', shape: 'can', w: 1.15, h: 52, cents: 349, rate: 22, ink: ['#2F6F73', '#1E4C4F', '#F2E6C9']},
+  instant: {name: 'Instant coffee', shape: 'jar', w: 1.7, h: 56, cents: 799, rate: 5, ink: ['#6A4530', '#C2392F', '#F6E4C8']},
+  filters: {name: 'Paper filters', shape: 'box', w: 2.4, h: 58, cents: 399, rate: 6, ink: ['#E6DCC8', '#B9A986', '#7A5A34']},
+  honey: {name: 'Wildflower honey', shape: 'jar', w: 1.5, h: 54, cents: 899, rate: 5, ink: ['#E0A02F', '#8A5A14', '#FFF0C9']},
+  maple: {name: 'Maple syrup', shape: 'bottle', w: 1.4, h: 74, cents: 1199, rate: 6, ink: ['#8B4A24', '#3F2A1D', '#F5E2C4']},
+  berry: {name: 'Strawberry jam', shape: 'jar', w: 1.5, h: 50, cents: 499, rate: 8, ink: ['#B8323F', '#E9E2D0', '#FFE9E4']},
+  apricot: {name: 'Apricot jam', shape: 'jar', w: 1.5, h: 50, cents: 499, rate: 6, ink: ['#E58A3A', '#E9E2D0', '#FFF0DB']},
+  smooth: {name: 'Smooth peanut butter', shape: 'jar', w: 1.8, h: 60, cents: 579, rate: 13, ink: ['#C68B4D', '#2F6CA8', '#F3EBDC']},
+  crunchy: {name: 'Crunchy peanut butter', shape: 'jar', w: 1.8, h: 60, cents: 579, rate: 10, ink: ['#B57A3E', '#B5382E', '#F8E8C8']},
+  almond: {name: 'Almond butter', shape: 'jar', w: 1.8, h: 56, cents: 999, rate: 4, ink: ['#A67B5B', '#4E7A55', '#F1EBDA']},
+  hazel: {name: 'Hazelnut spread', shape: 'jar', w: 1.8, h: 56, cents: 629, rate: 9, ink: ['#573424', '#EFE8DA', '#D8413A']},
+  orange: {name: 'Orange marmalade', shape: 'jar', w: 1.5, h: 50, cents: 549, rate: 3, ink: ['#E2772C', '#355E3B', '#FFEFD6']},
+  tahini: {name: 'Tahini', shape: 'jar', w: 1.6, h: 58, cents: 749, rate: 3, ink: ['#D8C39A', '#3E3B38', '#8A3F2B']},
+  clover: {name: 'Clover honey', shape: 'jar', w: 1.8, h: 62, cents: 1099, rate: 4, ink: ['#D79226', '#6B4A17', '#F6F0D6']},
+  oatmilk: {name: 'Oat milk', shape: 'carton', w: 1.9, h: 84, cents: 479, rate: 16, ink: ['#E9E3D2', '#3C6E8F', '#3C6E8F']},
+  almondmilk: {name: 'Almond milk', shape: 'carton', w: 1.9, h: 84, cents: 449, rate: 12, ink: ['#C8DCCB', '#4C8560', '#4C8560']},
+  soymilk: {name: 'Soy milk', shape: 'carton', w: 1.9, h: 84, cents: 429, rate: 6, ink: ['#F0CDBF', '#B4573B', '#B4573B']},
 };
 
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — every selector scoped under .tpl-retail-planogram-audit.
-// Density grid (verbatim from the header): shelf band 104px (78 product
-// zone + 8 shelf rail + 18 price rail) · shelf gap 10px · checklist rows
-// 56px · shelf group headers 32px · verdict buttons 40x40 · detail strip
-// min 148px · district rows 36px · end panel 336px · 12px gutters.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.tpl-retail-planogram-audit {
-  height: 100dvh;
-  width: 100%;
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-}
-.tpl-retail-planogram-audit *,
-.tpl-retail-planogram-audit *::before,
-.tpl-retail-planogram-audit *::after {
-  box-sizing: border-box;
-}
-.tpl-retail-planogram-audit button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  margin: 0;
-  padding: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.tpl-retail-planogram-audit button:focus-visible,
-.tpl-retail-planogram-audit [tabindex]:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.tpl-retail-planogram-audit .pa-num {
-  font-variant-numeric: tabular-nums;
-}
-.tpl-retail-planogram-audit .pa-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* ---- header ---- */
-.tpl-retail-planogram-audit .pa-header {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  min-width: 0;
-  width: 100%;
-}
-.tpl-retail-planogram-audit .pa-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: ${BRAND_ACCENT};
-  color: ${BRAND_ON};
-  flex: none;
-}
-.tpl-retail-planogram-audit .pa-header-id {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.tpl-retail-planogram-audit .pa-header-title {
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-retail-planogram-audit .pa-header-sub {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-retail-planogram-audit .pa-header-chips {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  flex: none;
-}
-.tpl-retail-planogram-audit .pa-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: var(--border-width, 1px) solid var(--color-border);
-  background: var(--color-background-card);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.tpl-retail-planogram-audit .pa-chip b {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-retail-planogram-audit .pa-chip-label {
-  color: var(--color-text-secondary);
-}
-@media (max-width: 480px) {
-  .tpl-retail-planogram-audit .pa-chip-label,
-  .tpl-retail-planogram-audit .pa-header-sub .pa-city {
-    display: none;
-  }
-}
-
-/* ---- main column ---- */
-.tpl-retail-planogram-audit .pa-scroll {
-  height: 100%;
-  min-height: 0;
-  overflow-y: auto;
-}
-.tpl-retail-planogram-audit .pa-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-  padding: var(--spacing-3);
-  min-width: 0;
-}
-.tpl-retail-planogram-audit .pa-section-title {
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.tpl-retail-planogram-audit .pa-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-2);
-  min-height: 24px;
-}
-
-/* ---- bay switcher (44px row) ---- */
-.tpl-retail-planogram-audit .pa-bays {
-  display: flex;
-  gap: var(--spacing-2);
-  min-height: 44px;
-}
-.tpl-retail-planogram-audit .pa-bay-tab {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-2);
-  padding: 6px 12px;
-  border-radius: 10px;
-  border: var(--border-width, 1px) solid var(--color-border);
-  background: var(--color-background-card);
-  min-height: 44px;
-}
-.tpl-retail-planogram-audit .pa-bay-tab[aria-pressed='true'] {
-  border-color: ${BRAND_ACCENT};
-  background: ${BRAND_TINT};
-}
-.tpl-retail-planogram-audit .pa-bay-tab-name {
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-retail-planogram-audit .pa-bay-tab-meta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.tpl-retail-planogram-audit .pa-bay-tab[aria-pressed='true'] .pa-bay-tab-name {
-  color: ${BRAND_ACCENT};
-}
-
-/* ---- shelf schematic wall ----
-   Shelf band = 104px: 78px product zone sitting on an 8px shelf rail with
-   an 18px price rail below. Position tiles are real buttons whose flex
-   grows by planogram units (each shelf sums to 24 units). */
-.tpl-retail-planogram-audit .pa-wall {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: var(--spacing-3);
-  border: var(--border-width, 1px) solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background-card);
-}
-.tpl-retail-planogram-audit .pa-shelf {
-  display: flex;
-  flex-direction: column;
-}
-.tpl-retail-planogram-audit .pa-shelf-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  min-height: 20px;
-}
-.tpl-retail-planogram-audit .pa-shelf-label .pa-shelf-done {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: ${OK_COLOR};
-  font-weight: 600;
-}
-.tpl-retail-planogram-audit .pa-shelf-band {
-  display: flex;
-  align-items: stretch;
-  gap: 3px;
-  height: 78px;
-  border-bottom: 8px solid var(--color-border);
-  border-radius: 2px 2px 0 0;
-}
-.tpl-retail-planogram-audit .pa-price-rail {
-  display: flex;
-  gap: 3px;
-  height: 18px;
-  background: var(--color-background-muted);
-  border-radius: 0 0 3px 3px;
-}
-.tpl-retail-planogram-audit .pa-price-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  white-space: nowrap;
-  min-width: 0;
-}
-@media (max-width: 760px) {
-  .tpl-retail-planogram-audit .pa-price-rail {
-    display: none;
-  }
-}
-
-/* Position tile — width via flex-grow = planogram units. */
-.tpl-retail-planogram-audit .pa-tile {
-  position: relative;
-  flex: var(--pa-units) 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 2px;
-  padding: 4px 3px 3px;
-  border-radius: 6px 6px 0 0;
-  border: var(--border-width, 1px) solid transparent;
-  border-bottom: none;
-  background: var(--pa-wash);
-  transition: background-color 150ms ease, border-color 150ms ease;
-}
-.tpl-retail-planogram-audit .pa-tile[aria-pressed='true'] {
-  border-color: ${BRAND_ACCENT};
-  box-shadow: inset 0 0 0 1px ${BRAND_ACCENT};
-}
-.tpl-retail-planogram-audit .pa-tile-sku {
-  max-width: 100%;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-retail-planogram-audit .pa-tile-glyphs {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 2px;
-  min-height: 40px;
-}
-/* Verdict skins — the same verdict map paints checklist rows. */
-.tpl-retail-planogram-audit .pa-tile.is-ok {
-  background: ${OK_TINT};
-}
-.tpl-retail-planogram-audit .pa-tile.is-missing {
-  background: repeating-linear-gradient(
-    135deg,
-    ${MISS_TINT} 0 6px,
-    transparent 6px 12px
-  );
-  border-color: ${MISS_COLOR};
-  border-bottom: none;
-}
-.tpl-retail-planogram-audit .pa-tile.is-missing .pa-tile-glyphs {
-  opacity: 0.25;
-}
-.tpl-retail-planogram-audit .pa-tile.is-misplaced {
-  background: ${WARN_TINT};
-  border-style: dashed;
-  border-color: ${WARN_COLOR};
-  border-bottom: none;
-}
-.tpl-retail-planogram-audit .pa-tile-badge {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-}
-.tpl-retail-planogram-audit .pa-tile-badge.is-ok {
-  background: ${OK_COLOR};
-  color: var(--color-background-card);
-}
-.tpl-retail-planogram-audit .pa-tile-badge.is-missing {
-  background: ${MISS_COLOR};
-  color: var(--color-background-card);
-}
-.tpl-retail-planogram-audit .pa-tile-badge.is-misplaced {
-  background: ${WARN_COLOR};
-  color: var(--color-background-card);
-}
-
-/* Legend row under the wall. */
-.tpl-retail-planogram-audit .pa-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-2) var(--spacing-3);
-  padding-top: 2px;
-}
-.tpl-retail-planogram-audit .pa-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-.tpl-retail-planogram-audit .pa-legend-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  flex: none;
-}
-
-/* ---- facing detail strip (min 148px workbench) ---- */
-.tpl-retail-planogram-audit .pa-detail {
-  display: flex;
-  gap: var(--spacing-3);
-  min-height: 148px;
-  padding: var(--spacing-3);
-  border: var(--border-width, 1px) solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background-card);
-}
-.tpl-retail-planogram-audit .pa-detail-glyph {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 88px;
-  flex: none;
-  border-radius: 10px;
-  background: var(--pa-wash);
-}
-.tpl-retail-planogram-audit .pa-detail-body {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-.tpl-retail-planogram-audit .pa-detail-name {
-  font-size: 14px;
-  font-weight: 650;
-  line-height: 1.3;
-}
-.tpl-retail-planogram-audit .pa-detail-meta {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--spacing-2) var(--spacing-3);
-}
-@media (max-width: 760px) {
-  .tpl-retail-planogram-audit .pa-detail {
-    flex-direction: column;
-  }
-  .tpl-retail-planogram-audit .pa-detail-glyph {
-    width: 100%;
-    min-height: 64px;
-  }
-  .tpl-retail-planogram-audit .pa-detail-meta {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-.tpl-retail-planogram-audit .pa-meta-label {
-  font-size: 10px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.tpl-retail-planogram-audit .pa-meta-value {
-  font-size: 12.5px;
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Verdict buttons — 40x40 minimum everywhere they appear. */
-.tpl-retail-planogram-audit .pa-verdicts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-2);
-  align-items: center;
-}
-.tpl-retail-planogram-audit .pa-verdict-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: var(--border-width, 1px) solid var(--color-border);
-  background: var(--color-background-card);
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-.tpl-retail-planogram-audit .pa-verdict-btn.v-ok[aria-pressed='true'] {
-  color: ${OK_COLOR};
-  border-color: ${OK_COLOR};
-  background: ${OK_TINT};
-}
-.tpl-retail-planogram-audit .pa-verdict-btn.v-missing[aria-pressed='true'] {
-  color: ${MISS_COLOR};
-  border-color: ${MISS_COLOR};
-  background: ${MISS_TINT};
-}
-.tpl-retail-planogram-audit .pa-verdict-btn.v-misplaced[aria-pressed='true'] {
-  color: ${WARN_COLOR};
-  border-color: ${WARN_COLOR};
-  background: ${WARN_TINT};
-}
-.tpl-retail-planogram-audit .pa-verdict-clear {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.tpl-retail-planogram-audit .pa-verdict-clear:hover {
-  background: var(--color-background-muted);
-}
-
-/* ---- district rollup (36px store rows) ---- */
-.tpl-retail-planogram-audit .pa-district {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--spacing-3);
-  border: var(--border-width, 1px) solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background-card);
-}
-.tpl-retail-planogram-audit .pa-store-row {
-  display: grid;
-  grid-template-columns: 148px minmax(0, 1fr) 44px;
-  align-items: center;
-  gap: var(--spacing-3);
-  min-height: 36px;
-}
-@media (max-width: 480px) {
-  .tpl-retail-planogram-audit .pa-store-row {
-    grid-template-columns: 104px minmax(0, 1fr) 44px;
-  }
-}
-.tpl-retail-planogram-audit .pa-store-name {
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-retail-planogram-audit .pa-store-row.is-live .pa-store-name {
-  font-weight: 650;
-  color: ${BRAND_ACCENT};
-}
-.tpl-retail-planogram-audit .pa-store-bar {
-  position: relative;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--color-background-muted);
-  overflow: hidden;
-}
-.tpl-retail-planogram-audit .pa-store-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 999px;
-  background: var(--color-text-secondary);
-  transition: width 200ms ease;
-}
-.tpl-retail-planogram-audit .pa-store-row.is-live .pa-store-fill {
-  background: ${BRAND_ACCENT};
-}
-.tpl-retail-planogram-audit .pa-store-pct {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.tpl-retail-planogram-audit .pa-district-foot {
-  padding-top: var(--spacing-2);
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-
-/* ---- end panel: checklist + follow-ups ---- */
-.tpl-retail-planogram-audit .pa-panel {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-.tpl-retail-planogram-audit .pa-panel-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 var(--spacing-3) var(--spacing-3);
-}
-.tpl-retail-planogram-audit .pa-panel-head {
-  padding: var(--spacing-3) var(--spacing-3) var(--spacing-2);
-}
-/* Shelf group header — 32px, sticky inside the panel scroll. */
-.tpl-retail-planogram-audit .pa-group-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-2);
-  min-height: 32px;
-  background: var(--color-background-body);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-.tpl-retail-planogram-audit .pa-group-count {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-.tpl-retail-planogram-audit .pa-group-count.is-done {
-  color: ${OK_COLOR};
-}
-/* Checklist row — 56px: select button + three 40x40 verdict squares. */
-.tpl-retail-planogram-audit .pa-check-row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 56px;
-  border-bottom: var(--border-width, 1px) solid var(--color-border);
-}
-.tpl-retail-planogram-audit .pa-check-row:last-child {
-  border-bottom: none;
-}
-.tpl-retail-planogram-audit .pa-check-main {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 6px 4px;
-  border-radius: 8px;
-  min-height: 48px;
-  justify-content: center;
-}
-.tpl-retail-planogram-audit .pa-check-main[aria-pressed='true'] {
-  background: ${BRAND_TINT};
-}
-.tpl-retail-planogram-audit .pa-check-name {
-  font-size: 12.5px;
-  font-weight: 550;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-retail-planogram-audit .pa-check-sub {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-retail-planogram-audit .pa-check-actions {
-  display: flex;
-  gap: 4px;
-  flex: none;
-}
-.tpl-retail-planogram-audit .pa-square {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  border: var(--border-width, 1px) solid var(--color-border);
-  color: var(--color-text-secondary);
-  background: var(--color-background-card);
-}
-.tpl-retail-planogram-audit .pa-square.v-ok[aria-pressed='true'] {
-  color: ${OK_COLOR};
-  border-color: ${OK_COLOR};
-  background: ${OK_TINT};
-}
-.tpl-retail-planogram-audit .pa-square.v-missing[aria-pressed='true'] {
-  color: ${MISS_COLOR};
-  border-color: ${MISS_COLOR};
-  background: ${MISS_TINT};
-}
-.tpl-retail-planogram-audit .pa-square.v-misplaced[aria-pressed='true'] {
-  color: ${WARN_COLOR};
-  border-color: ${WARN_COLOR};
-  background: ${WARN_TINT};
-}
-
-/* Follow-ups lane. */
-.tpl-retail-planogram-audit .pa-task {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-2);
-  padding: var(--spacing-2) 0;
-  border-bottom: var(--border-width, 1px) solid var(--color-border);
-}
-.tpl-retail-planogram-audit .pa-task:last-child {
-  border-bottom: none;
-}
-.tpl-retail-planogram-audit .pa-task-icon {
-  flex: none;
-  display: inline-flex;
-  margin-top: 1px;
-}
-.tpl-retail-planogram-audit .pa-task-icon.is-missing { color: ${MISS_COLOR}; }
-.tpl-retail-planogram-audit .pa-task-icon.is-misplaced { color: ${WARN_COLOR}; }
-.tpl-retail-planogram-audit .pa-task-text {
-  font-size: 12px;
-  line-height: 1.35;
-  min-width: 0;
-}
-.tpl-retail-planogram-audit .pa-task-text b {
-  font-weight: 650;
-}
-.tpl-retail-planogram-audit .pa-empty {
-  padding: var(--spacing-3) 0;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-/* Reduced motion: collapse the only transitions (color/width). */
-@media (prefers-reduced-motion: reduce) {
-  .tpl-retail-planogram-audit .pa-tile,
-  .tpl-retail-planogram-audit .pa-verdict-btn,
-  .tpl-retail-planogram-audit .pa-store-fill {
-    transition: none;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// FIXTURES — the Store #214 audit packet. Two bays, 46 positions; every
-// shelf's units sum to 24 (verified in the @input comment).
-// ---------------------------------------------------------------------------
-
-type GlyphKey = 'can' | 'bottle' | 'twoLiter' | 'multipack' | 'caseBox' | 'pouch';
-
-type BayId = 'bay-12' | 'bay-13';
-
-interface PositionFixture {
-  /** Stable identity: p-<bay>-s<shelf>-<pos>. */
+interface Spot {
   id: string;
-  bay: BayId;
-  /** Shelf 1 = eye level (top), 4 = base deck. */
-  shelf: 1 | 2 | 3 | 4;
-  /** 1-based position from the left rail. */
-  pos: number;
-  /** Planogram width units — each shelf sums to 24. */
-  units: number;
-  /** Expected facing count for the checklist ("x3 facings"). */
-  facings: number;
+  bay: number;
+  shelf: number;
   sku: string;
-  name: string;
-  size: string;
-  price: string;
-  family: FamilyKey;
-  glyph: GlyphKey;
+  plan: number;
+  found: number;
+  /** Something else is sitting here. */
+  other?: string;
+  isTagWrong?: boolean;
+  back: number;
+  isOrdered?: boolean;
 }
 
-interface BayFixture {
-  id: BayId;
-  name: string;
-  aisle: string;
-  planogramRev: string;
+const BAYS = ['Cereal', 'Coffee and tea', 'Spreads and milk'];
+
+/** Bay, then shelf from the top, then spots from the left: [sku, plan, back room, changes]. */
+type Entry = [string, number, number, Partial<Spot>?];
+const PLAN: Entry[][][] = [
+  [
+    [['clusters', 2, 4], ['granola', 3, 0, {found: 0}], ['bran', 3, 5]],
+    [['harvest', 4, 12, {found: 1}], ['cocoa', 3, 6]],
+    [['rings', 3, 8], ['puffs', 2, 3, {isTagWrong: true}], ['clusters', 2, 4]],
+    [['oats', 4, 9], ['grits', 3, 2]],
+  ],
+  [
+    [['earl', 3, 6, {found: 1}], ['green', 3, 5], ['camomile', 3, 4], ['mint', 2, 3]],
+    [['dark', 4, 7], ['medium', 3, 9], ['decaf', 2, 5, {other: 'medium'}]],
+    [['espresso', 3, 4], ['house', 3, 6], ['mocha', 3, 2]],
+    [['brew', 8, 24, {found: 3}], ['instant', 3, 4], ['filters', 2, 6]],
+  ],
+  [
+    [['honey', 3, 4], ['maple', 4, 3], ['berry', 3, 8], ['apricot', 3, 9, {found: 0}]],
+    [['smooth', 4, 12], ['crunchy', 4, 10, {other: 'smooth'}], ['almond', 2, 2]],
+    [['hazel', 3, 6], ['orange', 3, 3], ['tahini', 2, 2], ['clover', 3, 4]],
+    [['oatmilk', 4, 14], ['almondmilk', 3, 10, {isTagWrong: true}], ['soymilk', 3, 5]],
+  ],
+];
+
+const SPOTS: Spot[] = PLAN.flatMap((shelves, bay) =>
+  shelves.flatMap((entries, shelf) => entries.map(([sku, plan, back, change], index) => ({id: `${bay + 1}-${shelf + 1}-${index + 1}`, bay, shelf, sku, plan, found: plan, back, ...change}))),
+);
+
+// ============= RULES AND MATH =============
+
+type Problem = 'empty' | 'low' | 'wrong' | 'tag';
+
+const PROBLEMS: Record<Problem, {name: string; color: string}> = {
+  empty: {name: 'Empty', color: 'var(--pa-empty)'},
+  low: {name: 'Low', color: 'var(--pa-low)'},
+  wrong: {name: 'Wrong item', color: 'var(--pa-wrong)'},
+  tag: {name: 'Wrong tag', color: 'var(--pa-tag)'},
+};
+const PROBLEM_IDS = Object.keys(PROBLEMS) as Problem[];
+
+function problemOf(spot: Spot): Problem | null {
+  if (spot.other != null) return 'wrong';
+  if (spot.found === 0) return 'empty';
+  if (spot.found < spot.plan) return 'low';
+  return spot.isTagWrong === true ? 'tag' : null;
 }
 
-const BAYS: BayFixture[] = [
-  {
-    id: 'bay-12',
-    name: 'Carbonated Soft Drinks',
-    aisle: 'Aisle 4 · Bay 12',
-    planogramRev: 'POG CSD-4B rev 2026.06',
+/** Sales missed in a day: the share of the plan that is not there. */
+function lossOf(spot: Spot): number {
+  const sku = SKUS[spot.sku];
+  const share = spot.other != null ? 1 : Math.max(0, spot.plan - spot.found) / spot.plan;
+  return Math.round(share * share * sku.rate * sku.cents);
+}
+
+const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const whole = (cents: number) => `$${Math.round(cents / 100)}`;
+const percent = (spots: Spot[]) => (spots.length === 0 ? 100 : Math.round((spots.filter(spot => problemOf(spot) == null).length / spots.length) * 100));
+const placeOf = (spot: Spot) => `Bay ${spot.bay + 1}, shelf ${spot.shelf + 1}`;
+
+function problemText(spot: Spot): string {
+  const problem = problemOf(spot);
+  if (problem === 'wrong') return `${SKUS[spot.other ?? spot.sku].name} is in its place`;
+  if (problem === 'empty') return 'Nothing on the shelf';
+  if (problem === 'low') return `${spot.found} of ${spot.plan} on the shelf`;
+  if (problem === 'tag') return 'Price tag is out of date';
+  return 'Matches the plan';
+}
+
+// ============= STYLES =============
+
+const theme = {
+  '--color-accent': 'light-dark(#2550B8, #A6C0FF)',
+  '--color-text-accent': 'light-dark(#2550B8, #AFC7FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #0C1B45)',
+  '--color-accent-muted': 'light-dark(rgba(37, 80, 184, 0.08), rgba(166, 192, 255, 0.13))',
+  '--color-background-body': 'light-dark(#F6F6F8, #121317)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A1C21)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A1C21)',
+  '--color-text-secondary': 'light-dark(#5B5E69, #A6AAB6)',
+  '--pa-empty': 'light-dark(#C22F3A, #FF8A8F)',
+  '--pa-low': 'light-dark(#A65F00, #F0B557)',
+  '--pa-wrong': 'light-dark(#7A3FB0, #CDA5F5)',
+  '--pa-tag': 'light-dark(#17706F, #74D0CB)',
+  '--pa-good': 'light-dark(#26784E, #7DCDA0)',
+  '--pa-back': 'light-dark(#ECEDF1, #23262D)',
+  '--pa-rail': 'light-dark(#D3D6DE, #383C47)',
+  '--pa-paper': 'light-dark(#FFFFFF, #E9EAEE)',
+} as CSSProperties;
+
+const COMPACT = '@media (max-width: 1079px)';
+const PHONE = '@media (max-width: 699px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+
+const s = stylex.create({
+  root: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
   },
-  {
-    id: 'bay-13',
-    name: 'Hydration & Energy',
-    aisle: 'Aisle 4 · Bay 13',
-    planogramRev: 'POG HYD-2A rev 2026.05',
+  quiet: {color: 'var(--color-text-secondary)'},
+  small: {fontSize: 13, lineHeight: '18px'},
+  strong: {fontWeight: 600},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+  plain: {borderWidth: 0, margin: 0, padding: 0, backgroundColor: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'start', cursor: 'pointer', outline: {default: 'none', ':focus-visible': FOCUS}},
+
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  heading: {minWidth: 0, marginInlineEnd: 'auto'},
+  title: {margin: 0, fontSize: 16, lineHeight: '20px', fontWeight: 650},
+
+  page: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', maxWidth: 1320, marginInline: 'auto', padding: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-3)'}},
+  top: {display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 'var(--spacing-3)'},
+  score: {margin: 0, fontSize: {default: 26, [PHONE]: 22}, lineHeight: {default: '32px', [PHONE]: '28px'}, fontWeight: 650, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  filters: {display: 'flex', flexWrap: 'wrap', gap: 6},
+  filter: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 7,
+    height: 32,
+    paddingInline: 12,
+    borderRadius: 'var(--radius-full)',
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    backgroundColor: {default: 'var(--color-background-card)', ':hover': 'var(--color-overlay-hover)'},
+    fontVariantNumeric: 'tabular-nums',
+    outlineOffset: 2,
   },
-];
+  filterOn: {boxShadow: 'inset 0 0 0 1.5px var(--color-accent)', backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}, fontWeight: 600},
+  dot: {width: 9, height: 9, borderRadius: 'var(--radius-full)', flexShrink: 0},
 
-function position(
-  bay: BayId,
-  shelf: 1 | 2 | 3 | 4,
-  pos: number,
-  units: number,
-  facings: number,
-  sku: string,
-  name: string,
-  size: string,
-  price: string,
-  family: FamilyKey,
-  glyph: GlyphKey,
-): PositionFixture {
-  return {
-    id: `p-${bay}-s${shelf}-${pos}`,
-    bay,
-    shelf,
-    pos,
-    units,
-    facings,
-    sku,
-    name,
-    size,
-    price,
-    family,
-    glyph,
-  };
-}
+  // ---- bays ----
+  bays: {display: 'grid', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', [COMPACT]: 'minmax(0, 1fr)'}, gap: 'var(--spacing-3)'},
+  bay: {minWidth: 0, borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-card)', overflow: 'hidden'},
+  bayHead: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12, height: 44, paddingInline: 14},
+  bayScore: {display: 'inline-flex', alignItems: 'center', gap: 8, fontVariantNumeric: 'tabular-nums'},
+  meter: {position: 'relative', width: 56, height: 6, borderRadius: 3, backgroundColor: 'var(--pa-back)', overflow: 'hidden'},
+  meterFill: {position: 'absolute', insetBlock: 0, insetInlineStart: 0, borderRadius: 3, backgroundColor: 'var(--pa-good)', transitionProperty: 'width', transitionDuration: {default: '240ms', [REDUCED]: '0ms'}},
+  shelves: {backgroundColor: 'var(--pa-back)', paddingInline: 6},
+  shelf: {display: 'flex', alignItems: 'stretch', gap: 2, paddingBlockStart: 14},
+  spot: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'flex-end',
+    flexBasis: 0,
+    minWidth: 0,
+    borderStartStartRadius: 6,
+    borderStartEndRadius: 6,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    outlineOffset: -2,
+    transitionProperty: 'opacity',
+    transitionDuration: {default: '160ms', [REDUCED]: '0ms'},
+  },
+  spotOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}, '::after': {content: '""', position: 'absolute', inset: 0, borderRadius: 6, boxShadow: 'inset 0 0 0 2px var(--color-accent)', pointerEvents: 'none'}},
+  spotDim: {opacity: 0.22},
+  goods: {display: 'block', width: '100%', height: 96, overflow: 'visible'},
+  rail: {display: 'flex', alignItems: 'center', justifyContent: 'center', height: 24, backgroundColor: 'var(--pa-rail)'},
+  tag: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    height: 16,
+    paddingInline: 4,
+    borderRadius: 3,
+    backgroundColor: 'var(--pa-paper)',
+    color: '#22242B',
+    fontSize: 11,
+    lineHeight: '16px',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  flag: {backgroundColor: 'var(--pa-empty)', color: 'var(--color-background-card)'},
+  flagLow: {backgroundColor: 'var(--pa-low)'},
+  flagWrong: {backgroundColor: 'var(--pa-wrong)'},
+  flagTag: {backgroundColor: 'var(--pa-tag)'},
 
-const POSITIONS: PositionFixture[] = [
-  // -------- Bay 12 · Shelf 1 (eye level, 20oz singles) — units 5+5+4+5+5=24
-  position('bay-12', 1, 1, 5, 5, 'CSD-1104', 'Cascara Cola Classic', '20 oz', '$2.49', 'cola', 'bottle'),
-  position('bay-12', 1, 2, 5, 5, 'CSD-1105', 'Cascara Cola Zero', '20 oz', '$2.49', 'cola', 'bottle'),
-  position('bay-12', 1, 3, 4, 4, 'CSD-1131', 'Brightleaf Citrus Twist', '20 oz', '$2.29', 'citrus', 'bottle'),
-  position('bay-12', 1, 4, 5, 5, 'CSD-1160', 'Pemberly Ginger Ale', '20 oz', '$2.59', 'craft', 'bottle'),
-  position('bay-12', 1, 5, 5, 5, 'CSD-1178', 'Nimbus Sparkling Lime', '20 oz', '$1.99', 'water', 'bottle'),
-  // -------- Bay 12 · Shelf 2 (12-packs) — units 4x6=24
-  position('bay-12', 2, 1, 4, 2, 'CSD-2210', 'Cascara Cola Classic 12-pk', '12 oz ×12', '$6.99', 'cola', 'multipack'),
-  position('bay-12', 2, 2, 4, 2, 'CSD-2211', 'Cascara Cola Zero 12-pk', '12 oz ×12', '$6.99', 'cola', 'multipack'),
-  position('bay-12', 2, 3, 4, 2, 'CSD-2240', 'Brightleaf Citrus 12-pk', '12 oz ×12', '$6.79', 'citrus', 'multipack'),
-  position('bay-12', 2, 4, 4, 2, 'CSD-2262', 'Pemberly Ginger Ale 12-pk', '12 oz ×12', '$7.49', 'craft', 'multipack'),
-  position('bay-12', 2, 5, 4, 2, 'CSD-2280', 'Nimbus Sparkling Variety 12-pk', '12 oz ×12', '$5.99', 'water', 'multipack'),
-  position('bay-12', 2, 6, 4, 2, 'CSD-2291', 'Foxglove Root Beer 12-pk', '12 oz ×12', '$7.29', 'craft', 'multipack'),
-  // -------- Bay 12 · Shelf 3 (2-liters) — units 4x6=24
-  position('bay-12', 3, 1, 4, 2, 'CSD-3310', 'Cascara Cola Classic', '2 L', '$2.79', 'cola', 'twoLiter'),
-  position('bay-12', 3, 2, 4, 2, 'CSD-3311', 'Cascara Cola Zero', '2 L', '$2.79', 'cola', 'twoLiter'),
-  position('bay-12', 3, 3, 4, 2, 'CSD-3340', 'Brightleaf Citrus Twist', '2 L', '$2.59', 'citrus', 'twoLiter'),
-  position('bay-12', 3, 4, 4, 2, 'CSD-3355', 'Foxglove Root Beer', '2 L', '$2.89', 'craft', 'twoLiter'),
-  position('bay-12', 3, 5, 4, 2, 'CSD-3372', 'Valu-Pop Cola', '2 L', '$1.19', 'cola', 'twoLiter'),
-  position('bay-12', 3, 6, 4, 2, 'CSD-3380', 'Nimbus Tonic', '2 L', '$2.19', 'water', 'twoLiter'),
-  // -------- Bay 12 · Shelf 4 (base deck cases) — units 4+3+3+4+3+4+3=24
-  position('bay-12', 4, 1, 4, 2, 'CSD-4410', 'Cascara Cola Classic 24-pk case', '12 oz ×24', '$12.99', 'cola', 'caseBox'),
-  position('bay-12', 4, 2, 3, 1, 'CSD-4411', 'Cascara Cola Zero 24-pk case', '12 oz ×24', '$12.99', 'cola', 'caseBox'),
-  position('bay-12', 4, 3, 3, 1, 'CSD-4440', 'Brightleaf Citrus 24-pk case', '12 oz ×24', '$12.49', 'citrus', 'caseBox'),
-  // Stress fixture: 58-char name exercises tile/checklist truncation.
-  position('bay-12', 4, 4, 4, 2, 'CSD-4462', 'Pemberly Small-Batch Blood Orange Ginger Ale Collector 24', '12 oz ×24', '$16.99', 'craft', 'caseBox'),
-  position('bay-12', 4, 5, 3, 1, 'CSD-4471', 'Valu-Pop Variety 24-pk case', '12 oz ×24', '$8.99', 'cola', 'caseBox'),
-  position('bay-12', 4, 6, 4, 2, 'CSD-4480', 'Nimbus Sparkling 24-pk case', '12 oz ×24', '$10.99', 'water', 'caseBox'),
-  position('bay-12', 4, 7, 3, 1, 'CSD-4491', 'Foxglove Root Beer 24-pk case', '12 oz ×24', '$13.99', 'craft', 'caseBox'),
-  // -------- Bay 13 · Shelf 1 (energy singles) — units 5+5+4+5+5=24
-  position('bay-13', 1, 1, 5, 5, 'HYD-1502', 'Voltcharge Original', '16 oz', '$3.29', 'energy', 'can'),
-  position('bay-13', 1, 2, 5, 5, 'HYD-1503', 'Voltcharge Zero Sugar', '16 oz', '$3.29', 'energy', 'can'),
-  position('bay-13', 1, 3, 4, 4, 'HYD-1521', 'Ionix Berry Surge', '16 oz', '$2.99', 'energy', 'can'),
-  position('bay-13', 1, 4, 5, 5, 'HYD-1522', 'Ionix Tropical Rush', '16 oz', '$2.99', 'energy', 'can'),
-  position('bay-13', 1, 5, 5, 5, 'HYD-1540', 'Kestrel Yerba Mate', '15.5 oz', '$3.49', 'craft', 'can'),
-  // -------- Bay 13 · Shelf 2 (4-packs + isotonic) — units 4x6=24
-  position('bay-13', 2, 1, 4, 2, 'HYD-2610', 'Voltcharge Original 4-pk', '16 oz ×4', '$9.99', 'energy', 'multipack'),
-  position('bay-13', 2, 2, 4, 2, 'HYD-2611', 'Ionix Berry 4-pk', '16 oz ×4', '$8.99', 'energy', 'multipack'),
-  position('bay-13', 2, 3, 4, 4, 'HYD-2630', 'Aquaflow Electrolyte Citrus', '28 oz', '$2.19', 'iso', 'bottle'),
-  position('bay-13', 2, 4, 4, 4, 'HYD-2631', 'Aquaflow Electrolyte Zero', '28 oz', '$2.19', 'iso', 'bottle'),
-  position('bay-13', 2, 5, 4, 4, 'HYD-2650', 'Peakline Isotonic Orange', '28 oz', '$1.89', 'iso', 'bottle'),
-  position('bay-13', 2, 6, 4, 4, 'HYD-2651', 'Peakline Isotonic Glacier', '28 oz', '$1.89', 'iso', 'bottle'),
-  // -------- Bay 13 · Shelf 3 (still waters) — units 5+5+4+5+5=24
-  position('bay-13', 3, 1, 5, 5, 'HYD-3710', 'Nimbus Spring Water', '1 L', '$1.49', 'water', 'bottle'),
-  position('bay-13', 3, 2, 5, 5, 'HYD-3711', 'Nimbus Spring Sport Cap', '700 mL', '$1.29', 'water', 'bottle'),
-  position('bay-13', 3, 3, 4, 4, 'HYD-3730', 'Clearbrook Alkaline pH9', '1 L', '$2.29', 'water', 'bottle'),
-  position('bay-13', 3, 4, 5, 5, 'HYD-3731', 'Clearbrook Alkaline pH9', '1.5 L', '$2.99', 'water', 'bottle'),
-  position('bay-13', 3, 5, 5, 5, 'HYD-3750', 'Aquaflow Powder Sticks 10-ct', '10 ct', '$5.49', 'iso', 'pouch'),
-  // -------- Bay 13 · Shelf 4 (base deck cases) — units 4x6=24
-  position('bay-13', 4, 1, 4, 2, 'HYD-4810', 'Nimbus Spring 24-pk case', '500 mL ×24', '$4.99', 'water', 'caseBox'),
-  position('bay-13', 4, 2, 4, 2, 'HYD-4811', 'Clearbrook Alkaline 12-pk case', '1 L ×12', '$18.99', 'water', 'caseBox'),
-  position('bay-13', 4, 3, 4, 2, 'HYD-4830', 'Aquaflow Electrolyte 12-pk case', '28 oz ×12', '$21.99', 'iso', 'caseBox'),
-  position('bay-13', 4, 4, 4, 2, 'HYD-4831', 'Peakline Isotonic 12-pk case', '28 oz ×12', '$17.99', 'iso', 'caseBox'),
-  position('bay-13', 4, 5, 4, 2, 'HYD-4850', 'Voltcharge 12-pk case', '16 oz ×12', '$26.99', 'energy', 'caseBox'),
-  position('bay-13', 4, 6, 4, 2, 'HYD-4851', 'Ionix Variety 12-pk case', '16 oz ×12', '$23.99', 'energy', 'caseBox'),
-];
+  // ---- panel ----
+  detail: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', padding: 'var(--spacing-4)', borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  detailFlush: {paddingInline: 0, borderBlockEndWidth: 0},
+  detailHead: {display: 'grid', gridTemplateColumns: '84px minmax(0, 1fr)', columnGap: 'var(--spacing-3)', alignItems: 'center'},
+  tile: {display: 'flex', alignItems: 'flex-end', justifyContent: 'center', width: 84, height: 96, paddingBlock: 6, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--pa-back)'},
+  detailName: {margin: 0, fontSize: 18, lineHeight: '24px', fontWeight: 650, letterSpacing: '-0.01em'},
+  state: {display: 'inline-flex', alignItems: 'center', gap: 7, marginBlockStart: 4, fontWeight: 600},
+  row: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 'var(--spacing-3)', minHeight: 32},
+  count: {display: 'flex', alignItems: 'center', gap: 6},
+  countValue: {minWidth: 48, textAlign: 'center', fontVariantNumeric: 'tabular-nums', fontWeight: 600},
+  facings: {display: 'flex', gap: 3},
+  facing: {flexGrow: 1, height: 8, borderRadius: 3, backgroundColor: 'var(--pa-good)'},
+  facingGap: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1.5px var(--pa-empty)'},
+  facingWrong: {backgroundColor: 'var(--pa-wrong)'},
+  actions: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)'},
+  listHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingInline: 'var(--spacing-4)', paddingBlockStart: 'var(--spacing-4)', paddingBlockEnd: 'var(--spacing-2)'},
+  listHeadFlush: {paddingInline: 0},
+  listTitle: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 650},
+  list: {listStyle: 'none', margin: 0, paddingBlock: 0, paddingBlockEnd: 'var(--spacing-3)', paddingInline: 'var(--spacing-2)'},
+  listFlush: {paddingInline: 0},
+  item: {display: 'grid', gridTemplateColumns: '10px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12, width: '100%', height: 54, paddingInline: 8, borderRadius: 'var(--radius-element)', backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}, outlineOffset: -2},
+  itemOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
 
-/** Frozen sibling stores; Store #214's row derives live from verdicts. */
-const DISTRICT_STORES: Array<{id: string; name: string; pct: number}> = [
-  {id: 's-208', name: '#208 Maple Grove', pct: 96},
-  {id: 's-221', name: '#221 Larkspur', pct: 91},
-  {id: 's-219', name: '#219 Prairie Ridge', pct: 88},
-  {id: 's-233', name: '#233 Fenwick', pct: 83},
-  {id: 's-227', name: '#227 Beacon Hill', pct: 74},
-];
+  // ---- finish ----
+  finish: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)', paddingBlockStart: 'var(--spacing-2)'},
+  finishRow: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 120px 44px', alignItems: 'center', columnGap: 'var(--spacing-3)', fontVariantNumeric: 'tabular-nums'},
+  meterWide: {width: '100%'},
+  end: {textAlign: 'end'},
+  finishEnd: {display: 'flex', justifyContent: 'flex-end', gap: 'var(--spacing-2)', marginBlockStart: 'var(--spacing-2)'},
+});
 
-const AUDIT_CLOCK = 'Thu Jul 9 · 10:42 AM';
-const AUDITOR = 'D. Okafor (district 7)';
+// ============= PRODUCT DRAWINGS =============
 
-// ---------------------------------------------------------------------------
-// VERDICT MODEL — the single state owner is Record<positionId, Verdict>.
-// ---------------------------------------------------------------------------
+const UNIT = 16;
 
-type Verdict = 'ok' | 'missing' | 'misplaced';
-
-const VERDICT_META: Record<
-  Verdict,
-  {label: string; short: string; className: string}
-> = {
-  ok: {label: 'Compliant', short: 'OK', className: 'is-ok'},
-  missing: {label: 'Missing / OOS', short: 'OOS', className: 'is-missing'},
-  misplaced: {label: 'Misplaced', short: 'MISPL', className: 'is-misplaced'},
+/** Draws one package standing on y = 0, going up. */
+const SHAPES: Record<Shape, (w: number, h: number, ink: Sku['ink']) => ReactNode> = {
+  box: (w, h, [a, b, c]) => (
+    <>
+      <rect x="0" y={-h} width={w} height={h} rx="1.500" fill={a} />
+      <rect x="0" y={-h} width={w} height={h * 0.13} rx="1.500" fill={b} />
+      <rect x={w * 0.13} y={-h * 0.78} width={w * 0.74} height={h * 0.2} rx="1.500" fill={c} />
+      <circle cx={w / 2} cy={-h * 0.3} r={w * 0.29} fill={c} />
+      <circle cx={w / 2} cy={-h * 0.3} r={w * 0.17} fill={b} />
+      <path d={`M${w * 0.24} ${-h * 0.68}h${w * 0.52}`} stroke={b} strokeWidth="2" />
+    </>
+  ),
+  bag: (w, h, [a, b, c]) => (
+    <>
+      <path d={`M2 ${-h + 9}h${w - 4}l2 ${h - 14}c0 3-1 5-3 5H3c-2 0-3-2-3-5z`} fill={a} />
+      <rect x="1.500" y={-h} width={w - 3} height="10" rx="1.500" fill={b} />
+      <rect x={w * 0.16} y={-h * 0.66} width={w * 0.68} height={h * 0.42} rx="2" fill={c} />
+      <path d={`M${w * 0.28} ${-h * 0.53}h${w * 0.44}M${w * 0.28} ${-h * 0.43}h${w * 0.3}`} stroke={b} strokeWidth="2" />
+      <circle cx={w / 2} cy={-h * 0.76} r="1.700" fill={b} />
+    </>
+  ),
+  jar: (w, h, [a, b, c]) => (
+    <>
+      <rect x="1" y={-h + 8} width={w - 2} height={h - 8} rx="4" fill={a} />
+      <rect x="0.500" y={-h} width={w - 1} height="10" rx="2" fill={b} />
+      <rect x="1" y={-h * 0.66} width={w - 2} height={h * 0.44} fill={c} />
+      <path d={`M${w * 0.24} ${-h * 0.5}h${w * 0.52}M${w * 0.32} ${-h * 0.37}h${w * 0.36}`} stroke={a} strokeWidth="2.200" />
+    </>
+  ),
+  tin: (w, h, [a, b, c]) => (
+    <>
+      <rect x="0.500" y={-h + 3} width={w - 1} height={h - 3} rx="2" fill={a} />
+      <rect x="0" y={-h} width={w} height={h * 0.15} rx="2" fill={b} />
+      <rect x="0.500" y={-h * 0.64} width={w - 1} height={h * 0.36} fill={c} />
+      <circle cx={w / 2} cy={-h * 0.46} r={Math.min(w, h) * 0.13} fill={a} />
+      <rect x="0.500" y="-3" width={w - 1} height="3" rx="1" fill={b} />
+    </>
+  ),
+  carton: (w, h, [a, b, c]) => (
+    <>
+      <path d={`M0 ${-h * 0.8}h${w}V-1.500c0 1-.5 1.500-1.500 1.500h-${w - 3}c-1 0-1.500-.5-1.500-1.500z`} fill={a} />
+      <path d={`M0 ${-h * 0.8} ${w * 0.16} ${-h * 0.93}h${w * 0.68}L${w} ${-h * 0.8}z`} fill={b} />
+      <rect x={w * 0.14} y={-h} width={w * 0.72} height={h * 0.08} rx="1" fill={b} />
+      <path d={`M0 ${-h * 0.36}c${w * 0.3}-10 ${w * 0.6} 8 ${w}-4V-1.500c0 1-.5 1.500-1.500 1.500h-${w - 3}c-1 0-1.500-.5-1.500-1.500z`} fill={c} />
+      <path d={`M${w * 0.22} ${-h * 0.62}h${w * 0.56}`} stroke={b} strokeWidth="3" />
+    </>
+  ),
+  can: (w, h, [a, b, c]) => (
+    <>
+      <path d={`M2.500 ${-h}h${w - 5}l2 4v${h - 8}l-2 4h-${w - 5}l-2-4v-${h - 8}z`} fill={a} />
+      <path d={`M2.500 ${-h}h${w - 5}l2 4H.5z`} fill="#B9BEC4" />
+      <rect x="0.500" y={-h * 0.62} width={w - 1} height={h * 0.32} fill={c} />
+      <circle cx={w / 2} cy={-h * 0.46} r="3" fill={b} />
+    </>
+  ),
+  bottle: (w, h, [a, b, c]) => (
+    <>
+      <rect x={w * 0.34} y={-h} width={w * 0.32} height="9" rx="1.500" fill={b} />
+      <path d={`M${w * 0.36} ${-h + 8}h${w * 0.28}v${h * 0.12}c0 6 ${w * 0.34} 6 ${w * 0.34} 14V-4c0 2.500-1.500 4-4 4h-${w * 0.96 - 8}c-2.500 0-4-1.500-4-4v-${h * 0.88 - 26}c0-8 ${w * 0.34}-8 ${w * 0.34}-14z`} fill={a} />
+      <rect x="0.600" y={-h * 0.44} width={w - 1.2} height={h * 0.28} fill={c} />
+      <path d={`M${w * 0.26} ${-h * 0.31}h${w * 0.48}`} stroke={a} strokeWidth="2.200" />
+    </>
+  ),
 };
 
-function shelfPositions(bay: BayId, shelf: number): PositionFixture[] {
-  return POSITIONS.filter(p => p.bay === bay && p.shelf === shelf);
-}
-
-function positionOf(id: string): PositionFixture {
-  return POSITIONS.find(p => p.id === id) ?? POSITIONS[0];
-}
-
-const SHELF_LABELS: Record<number, string> = {
-  1: 'Shelf 1 · eye level',
-  2: 'Shelf 2',
-  3: 'Shelf 3',
-  4: 'Shelf 4 · base deck',
-};
-
-// ---------------------------------------------------------------------------
-// DOMAIN GLYPHS — inline SVG product silhouettes. Each is a pure stroke/
-// fill drawing in the family ink over the family wash; sized by the tile.
-// One silhouette per units? No — one per FACING, capped at 4 to keep the
-// densest tiles readable (the cap is visual shorthand, the checklist
-// carries the true facing count).
-// ---------------------------------------------------------------------------
-
-interface GlyphProps {
-  glyph: GlyphKey;
-  ink: string;
-  height?: number;
-}
-
-function ProductGlyph({glyph, ink, height = 36}: GlyphProps) {
-  const common = {
-    fill: ink,
-    fillOpacity: 0.55,
-    stroke: ink,
-    strokeWidth: 1.2,
-  } as const;
-  switch (glyph) {
-    case 'can':
-      return (
-        <svg width={height * 0.42} height={height} viewBox="0 0 10 24" aria-hidden>
-          <rect x="1" y="3" width="8" height="20" rx="1.6" {...common} />
-          <line x1="1.4" y1="5.5" x2="8.6" y2="5.5" stroke={ink} strokeWidth="0.8" />
-          <ellipse cx="5" cy="3" rx="4" ry="1.4" fill={ink} />
-        </svg>
-      );
-    case 'bottle':
-      return (
-        <svg width={height * 0.4} height={height} viewBox="0 0 10 26" aria-hidden>
-          <rect x="3.4" y="0.5" width="3.2" height="2.4" rx="0.6" fill={ink} />
-          <path
-            d="M3.4 3 L2 7.5 L2 24 Q2 25.4 3.4 25.4 L6.6 25.4 Q8 25.4 8 24 L8 7.5 L6.6 3 Z"
-            {...common}
-          />
-        </svg>
-      );
-    case 'twoLiter':
-      return (
-        <svg width={height * 0.5} height={height} viewBox="0 0 13 26" aria-hidden>
-          <rect x="5" y="0.5" width="3" height="2.6" rx="0.6" fill={ink} />
-          <path
-            d="M5 3.4 L3 8 L3 23.4 Q3 25.4 5 25.4 L8 25.4 Q10 25.4 10 23.4 L10 8 L8 3.4 Z"
-            {...common}
-          />
-          <line x1="3.4" y1="12" x2="9.6" y2="12" stroke={ink} strokeWidth="0.8" />
-          <line x1="3.4" y1="18" x2="9.6" y2="18" stroke={ink} strokeWidth="0.8" />
-        </svg>
-      );
-    case 'multipack':
-      return (
-        <svg width={height * 1.05} height={height * 0.72} viewBox="0 0 30 20" aria-hidden>
-          <rect x="1" y="4" width="28" height="15" rx="1.6" {...common} />
-          <path d="M1 8 L8 1.5 L22 1.5 L29 8" fill="none" stroke={ink} strokeWidth="1.2" />
-          <circle cx="8" cy="12" r="2" fill={ink} />
-          <circle cx="15" cy="12" r="2" fill={ink} />
-          <circle cx="22" cy="12" r="2" fill={ink} />
-        </svg>
-      );
-    case 'caseBox':
-      return (
-        <svg width={height * 1.15} height={height * 0.66} viewBox="0 0 32 18" aria-hidden>
-          <rect x="1" y="1" width="30" height="16" rx="1.4" {...common} />
-          <line x1="1" y1="6" x2="31" y2="6" stroke={ink} strokeWidth="1" />
-          <rect x="11" y="9" width="10" height="5" rx="1" fill={ink} />
-        </svg>
-      );
-    case 'pouch':
-      return (
-        <svg width={height * 0.62} height={height} viewBox="0 0 16 26" aria-hidden>
-          <path
-            d="M3 2 L13 2 L14.5 24 Q14.5 25.4 13 25.4 L3 25.4 Q1.5 25.4 1.5 24 Z"
-            {...common}
-          />
-          <line x1="3" y1="5" x2="13.4" y2="5" stroke={ink} strokeWidth="1.4" />
-        </svg>
-      );
-  }
-}
-
-/** Shelfright mark: three shelf lines earning a check. */
-function ShelfrightMark() {
+/** One product on its own, for the panel. */
+function ProductArt({sku, height = 84}: {sku: Sku; height?: number}) {
+  const w = sku.w * UNIT;
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
-      <line x1="2" y1="4" x2="16" y2="4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      <line x1="2" y1="9" x2="9" y2="9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      <line x1="2" y1="14" x2="7" y2="14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      <path d="M10.5 12.5 L13 15 L17 9.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox={`0 ${-sku.h} ${w} ${sku.h}`} height={(sku.h / 88) * height} aria-hidden="true">
+      {SHAPES[sku.shape](w, sku.h, sku.ink)}
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-/**
- * Seed verdicts so the surface opens mid-audit: 4 compliant + 1 missing +
- * 1 misplaced = 6 audited, compliance 4/6 = 67%, two follow-ups minted.
- */
-const SEED_VERDICTS: Record<string, Verdict> = {
-  'p-bay-12-s1-1': 'ok',
-  'p-bay-12-s1-2': 'ok',
-  'p-bay-12-s1-3': 'ok',
-  'p-bay-12-s1-4': 'misplaced',
-  'p-bay-12-s1-5': 'ok',
-  'p-bay-12-s2-3': 'missing',
-};
-
-const FROZEN_PCT_SUM = DISTRICT_STORES.reduce((sum, s) => sum + s.pct, 0); // 432
-
-export default function RetailPlanogramAuditTemplate() {
-  const toast = useToast();
-  // Fires in the 390px embed iframe / narrow full-screen, never in the
-  // ~1045px inline stage (viewport there is 1440px) — see the contract.
-  const isCompact = useMediaQuery('(max-width: 760px)');
-
-  const [bayId, setBayId] = useState<BayId>('bay-12');
-  const [selectedId, setSelectedId] = useState<string>('p-bay-12-s2-3');
-  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>(
-    SEED_VERDICTS,
-  );
-  const [announcement, setAnnouncement] = useState('');
-
-  // ---- derivations (single source of truth: the verdict map) ----
-
-  const auditedCount = Object.keys(verdicts).length;
-  const okCount = Object.values(verdicts).filter(v => v === 'ok').length;
-  const compliancePct =
-    auditedCount === 0 ? null : Math.round((okCount / auditedCount) * 100);
-
-  const districtMean =
-    compliancePct === null
-      ? Math.round(FROZEN_PCT_SUM / DISTRICT_STORES.length)
-      : Math.round(
-          (FROZEN_PCT_SUM + compliancePct) / (DISTRICT_STORES.length + 1),
-        );
-
-  const followUps = useMemo(
-    () =>
-      POSITIONS.filter(p => {
-        const v = verdicts[p.id];
-        return v === 'missing' || v === 'misplaced';
-      }),
-    [verdicts],
-  );
-
-  const bay = BAYS.find(b => b.id === bayId) ?? BAYS[0];
-  const selected = positionOf(selectedId);
-  const selectedVerdict: Verdict | null = verdicts[selectedId] ?? null;
-
-  const bayAudited = (id: BayId) =>
-    POSITIONS.filter(p => p.bay === id && verdicts[p.id] !== undefined).length;
-  const bayTotal = (id: BayId) => POSITIONS.filter(p => p.bay === id).length;
-
-  // ---- handlers ----
-
-  const selectPosition = (id: string) => {
-    const pos = positionOf(id);
-    setSelectedId(id);
-    if (pos.bay !== bayId) {
-      setBayId(pos.bay);
-    }
-  };
-
-  /** The one mutation every surface calls. null clears the verdict. */
-  const applyVerdict = (id: string, verdict: Verdict | null) => {
-    const pos = positionOf(id);
-    const next: Record<string, Verdict> = {...verdicts};
-    if (verdict === null) {
-      delete next[id];
-    } else {
-      next[id] = verdict;
-    }
-    // Derive the post-mutation stats once so the toast matches the render.
-    const nextAudited = Object.keys(next).length;
-    const nextOk = Object.values(next).filter(v => v === 'ok').length;
-    const nextPct =
-      nextAudited === 0 ? null : Math.round((nextOk / nextAudited) * 100);
-    setVerdicts(next);
-    setSelectedId(id);
-    if (verdict === null) {
-      toast({body: `${pos.sku} verdict cleared`, isAutoHide: true});
-      setAnnouncement(`${pos.sku} verdict cleared.`);
-      return;
-    }
-    const followUpNote =
-      verdict === 'missing'
-        ? ' — replenish follow-up added'
-        : verdict === 'misplaced'
-          ? ' — reset follow-up added'
-          : '';
-    toast({
-      body: `${pos.sku} marked ${VERDICT_META[verdict].label} · compliance ${
-        nextPct ?? 0
-      }%${followUpNote}`,
-      isAutoHide: true,
-    });
-    setAnnouncement(
-      `${pos.sku} marked ${VERDICT_META[verdict].label}. Audited ${nextAudited} of ${POSITIONS.length}, compliance ${nextPct ?? 0} percent.`,
-    );
-  };
-
-  /** Toggle semantics: pressing the active verdict clears it. */
-  const toggleVerdict = (id: string, verdict: Verdict) => {
-    applyVerdict(id, verdicts[id] === verdict ? null : verdict);
-  };
-
-  // ---- schematic wall ----
-
-  const shelfBand = (shelf: 1 | 2 | 3 | 4) => {
-    const row = shelfPositions(bayId, shelf);
-    const auditedOnShelf = row.filter(p => verdicts[p.id] !== undefined).length;
-    const shelfDone = auditedOnShelf === row.length;
-    return (
-      <div className="pa-shelf" key={`${bayId}-s${shelf}`}>
-        <div className="pa-shelf-label">
-          <span>{SHELF_LABELS[shelf]}</span>
-          <span className="pa-num">
-            {auditedOnShelf}/{row.length}
-          </span>
-          {shelfDone && (
-            <span className="pa-shelf-done">
-              <Icon icon={CheckIcon} size="xsm" color="inherit" />
-              audited
-            </span>
-          )}
-        </div>
-        <div className="pa-shelf-band" role="group" aria-label={SHELF_LABELS[shelf]}>
-          {row.map(p => {
-            const v = verdicts[p.id];
-            const livery = LIVERY[p.family];
-            const glyphCount = Math.min(p.facings, 4);
-            return (
-              <button
-                key={p.id}
-                type="button"
-                className={`pa-tile${v !== undefined ? ` ${VERDICT_META[v].className}` : ''}`}
-                style={
-                  {
-                    '--pa-units': p.units,
-                    '--pa-wash': livery.wash,
-                  } as CSSProperties
-                }
-                aria-pressed={p.id === selectedId}
-                aria-label={`${p.sku} ${p.name}, shelf ${p.shelf} position ${p.pos}${
-                  v !== undefined ? `, marked ${VERDICT_META[v].label}` : ', not audited'
-                }`}
-                onClick={() => selectPosition(p.id)}>
-                {v !== undefined && (
-                  <span
-                    className={`pa-tile-badge ${VERDICT_META[v].className}`}
-                    aria-hidden>
-                    <Icon
-                      icon={
-                        v === 'ok'
-                          ? CheckIcon
-                          : v === 'missing'
-                            ? PackageXIcon
-                            : MoveIcon
-                      }
-                      size="xsm"
-                      color="inherit"
-                    />
-                  </span>
-                )}
-                <span className="pa-tile-glyphs" aria-hidden>
-                  {Array.from({length: glyphCount}, (_, i) => (
-                    <ProductGlyph
-                      key={i}
-                      glyph={p.glyph}
-                      ink={livery.ink}
-                      height={p.glyph === 'multipack' || p.glyph === 'caseBox' ? 30 : 36}
-                    />
-                  ))}
-                </span>
-                <span className="pa-tile-sku">{p.sku}</span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="pa-price-rail" aria-hidden>
-          {row.map(p => (
-            <span
-              key={p.id}
-              className="pa-price-cell"
-              style={{flex: `${p.units} 1 0`}}>
-              {p.price}
-            </span>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
-  const wall = (
-    <section aria-label={`Shelf schematic — ${bay.name}`}>
-      <div className="pa-section-head">
-        <span className="pa-section-title">Shelf schematic</span>
-        <span className="pa-bay-tab-meta">{bay.planogramRev}</span>
-      </div>
-      <div className="pa-wall">
-        {([1, 2, 3, 4] as const).map(shelf => shelfBand(shelf))}
-        <div className="pa-legend" aria-hidden>
-          {(Object.keys(LIVERY) as FamilyKey[]).map(key => (
-            <span key={key} className="pa-legend-item">
-              <span
-                className="pa-legend-dot"
-                style={{background: LIVERY[key].ink, opacity: 0.7}}
-              />
-              {LIVERY[key].label}
-            </span>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-
-  // ---- facing detail strip ----
-
-  const selectedLivery = LIVERY[selected.family];
-  const detailStrip = (
-    <section aria-label="Facing detail">
-      <div
-        className="pa-detail"
-        style={{'--pa-wash': selectedLivery.wash} as CSSProperties}>
-        <span className="pa-detail-glyph" aria-hidden>
-          <ProductGlyph
-            glyph={selected.glyph}
-            ink={selectedLivery.ink}
-            height={52}
-          />
-        </span>
-        <div className="pa-detail-body">
-          <div className="pa-detail-name">{selected.name}</div>
-          <div className="pa-detail-meta">
-            <div>
-              <div className="pa-meta-label">SKU</div>
-              <div className="pa-meta-value">{selected.sku}</div>
-            </div>
-            <div>
-              <div className="pa-meta-label">Slot</div>
-              <div className="pa-meta-value">
-                S{selected.shelf} · P{selected.pos}
-              </div>
-            </div>
-            <div>
-              <div className="pa-meta-label">Facings</div>
-              <div className="pa-meta-value">
-                ×{selected.facings} ({selected.units}u)
-              </div>
-            </div>
-            <div>
-              <div className="pa-meta-label">Tag price</div>
-              <div className="pa-meta-value">
-                {selected.price} · {selected.size}
-              </div>
-            </div>
-          </div>
-          <div
-            className="pa-verdicts"
-            role="group"
-            aria-label={`Verdict for ${selected.sku}`}>
-            {(Object.keys(VERDICT_META) as Verdict[]).map(v => (
-              <button
-                key={v}
-                type="button"
-                className={`pa-verdict-btn v-${v}`}
-                aria-pressed={selectedVerdict === v}
-                onClick={() => toggleVerdict(selected.id, v)}>
-                <Icon
-                  icon={
-                    v === 'ok'
-                      ? CheckIcon
-                      : v === 'missing'
-                        ? PackageXIcon
-                        : MoveIcon
-                  }
-                  size="sm"
-                  color="inherit"
-                />
-                {VERDICT_META[v].label}
-              </button>
-            ))}
-            {selectedVerdict !== null && (
-              <button
-                type="button"
-                className="pa-verdict-clear"
-                onClick={() => applyVerdict(selected.id, null)}>
-                <Icon icon={EraserIcon} size="sm" color="inherit" />
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-
-  // ---- district rollup ----
-
-  const liveLabel =
-    compliancePct === null ? '—' : `${compliancePct}%`;
-  const districtRows = [
-    ...DISTRICT_STORES.map(s => ({...s, isLive: false})),
-    {
-      id: 's-214',
-      name: '#214 Cedar Falls (this audit)',
-      pct: compliancePct ?? 0,
-      isLive: true,
-    },
-  ].sort((a, b) => b.pct - a.pct);
-
-  const district = (
-    <section aria-label="District compliance rollup">
-      <div className="pa-section-head">
-        <span className="pa-section-title">District 7 rollup</span>
-        <span className="pa-bay-tab-meta">
-          mean {districtMean}% · {DISTRICT_STORES.length + 1} stores
-        </span>
-      </div>
-      <div className="pa-district">
-        {districtRows.map(s => (
-          <div
-            key={s.id}
-            className={`pa-store-row${s.isLive ? ' is-live' : ''}`}>
-            <span className="pa-store-name">{s.name}</span>
-            <span
-              className="pa-store-bar"
-              role="img"
-              aria-label={`${s.name}: ${
-                s.isLive ? liveLabel : `${s.pct}%`
-              } compliant`}>
-              <span
-                className="pa-store-fill"
-                style={{width: `${s.isLive ? (compliancePct ?? 0) : s.pct}%`}}
-              />
-            </span>
-            <span className="pa-store-pct">
-              {s.isLive ? liveLabel : `${s.pct}%`}
-            </span>
-          </div>
-        ))}
-        <div className="pa-district-foot">
-          Store #214 recomputes from this audit&apos;s verdicts; sibling
-          stores are last week&apos;s certified walks.
-        </div>
-      </div>
-    </section>
-  );
-
-  // ---- checklist + follow-ups (end panel, or stacked when compact) ----
-
-  const checklist = (
-    <section aria-label="Audit checklist">
-      {([1, 2, 3, 4] as const).map(shelf => {
-        const row = shelfPositions(bayId, shelf);
-        const audited = row.filter(p => verdicts[p.id] !== undefined).length;
-        return (
-          <div key={`cl-${bayId}-${shelf}`}>
-            <div className="pa-group-head">
-              <span>{SHELF_LABELS[shelf]}</span>
-              <span
-                className={`pa-group-count pa-num${
-                  audited === row.length ? ' is-done' : ''
-                }`}>
-                {audited}/{row.length}
-              </span>
-            </div>
-            {row.map(p => {
-              const v = verdicts[p.id];
-              return (
-                <div className="pa-check-row" key={`cl-${p.id}`}>
-                  <button
-                    type="button"
-                    className="pa-check-main"
-                    aria-pressed={p.id === selectedId}
-                    aria-label={`Select ${p.sku} ${p.name}`}
-                    onClick={() => selectPosition(p.id)}>
-                    <span className="pa-check-name">{p.name}</span>
-                    <span className="pa-check-sub">
-                      {p.sku} · ×{p.facings} · {p.price}
-                    </span>
-                  </button>
-                  <div
-                    className="pa-check-actions"
-                    role="group"
-                    aria-label={`Verdict for ${p.sku}`}>
-                    {(Object.keys(VERDICT_META) as Verdict[]).map(verdict => (
-                      <button
-                        key={verdict}
-                        type="button"
-                        className={`pa-square v-${verdict}`}
-                        aria-pressed={v === verdict}
-                        aria-label={`Mark ${p.sku} ${VERDICT_META[verdict].label}`}
-                        onClick={() => toggleVerdict(p.id, verdict)}>
-                        <Icon
-                          icon={
-                            verdict === 'ok'
-                              ? CheckIcon
-                              : verdict === 'missing'
-                                ? PackageXIcon
-                                : MoveIcon
-                          }
-                          size="sm"
-                          color="inherit"
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+/** Everything standing in one spot, with gaps where the plan expects more. */
+function Goods({spot, isPlan}: {spot: Spot; isPlan: boolean}) {
+  const planned = SKUS[spot.sku];
+  const shown = isPlan || spot.other == null ? planned : SKUS[spot.other];
+  const found = isPlan ? spot.plan : spot.found;
+  const total = planned.w * UNIT * spot.plan;
+  const slot = total / Math.max(spot.plan, found);
+  const scale = Math.min(1, slot / (shown.w * UNIT + 1.5));
+  return (
+    <svg viewBox={`0 -92 ${total} 96`} preserveAspectRatio="xMidYMax meet" aria-hidden="true" {...stylex.props(s.goods)}>
+      {Array.from({length: Math.max(spot.plan, found)}, (_, index) => {
+        const isHere = index < found;
+        const width = (isHere ? shown.w : planned.w) * UNIT * scale;
+        const x = index * slot + (slot - width) / 2;
+        return isHere ? (
+          <g key={index} transform={`translate(${x} 4) scale(${scale})`}>
+            {SHAPES[shown.shape](shown.w * UNIT, shown.h, shown.ink)}
+          </g>
+        ) : (
+          <rect key={index} x={x + 1} y={4 - planned.h + 1} width={width - 2} height={planned.h - 2} rx="2.500" fill="none" stroke="var(--pa-empty)" strokeWidth="1.300" strokeDasharray="4 3" />
         );
       })}
+    </svg>
+  );
+}
+
+function ShelfMark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="var(--color-on-accent)">
+        <rect x="6" y="12.500" width="16" height="2" rx="1" />
+        <rect x="6" y="21" width="16" height="2" rx="1" />
+        <rect x="7.500" y="6.500" width="4" height="5" rx="1" />
+        <rect x="12.800" y="5" width="4" height="6.500" rx="1" />
+        <rect x="7.500" y="16" width="4" height="4" rx="1" />
+        <rect x="16.500" y="15.500" width="4" height="4.500" rx="1" />
+      </g>
+    </svg>
+  );
+}
+
+// ============= BAY =============
+
+interface BayProps {
+  index: number;
+  spots: Spot[];
+  selectedId: string;
+  filter: Problem | null;
+  isPlan: boolean;
+  onPick: (id: string) => void;
+}
+
+function Bay({index, spots, selectedId, filter, isPlan, onPick}: BayProps) {
+  const score = percent(spots);
+  return (
+    <section aria-label={`Bay ${index + 1}, ${BAYS[index]}`} {...stylex.props(s.bay)}>
+      <div {...stylex.props(s.bayHead)}>
+        <span {...stylex.props(s.clip)}>
+          <span {...stylex.props(s.strong)}>{BAYS[index]}</span> <span {...stylex.props(s.quiet)}>Bay {index + 1}</span>
+        </span>
+        <span {...stylex.props(s.bayScore)}>
+          <span aria-hidden="true" {...stylex.props(s.meter)}>
+            <span {...stylex.props(s.meterFill)} style={{width: `${score}%`}} />
+          </span>
+          {score}%
+        </span>
+      </div>
+      <div {...stylex.props(s.shelves)}>
+        {[0, 1, 2, 3].map(shelf => (
+          <div key={shelf} role="group" aria-label={`Shelf ${shelf + 1}`} {...stylex.props(s.shelf)}>
+            {spots
+              .filter(spot => spot.shelf === shelf)
+              .map(spot => {
+                const sku = SKUS[spot.sku];
+                const problem = isPlan ? null : problemOf(spot);
+                const isDim = !isPlan && filter != null && problem !== filter;
+                const label = problem === 'empty' ? 'Empty' : problem === 'low' ? `${spot.found} of ${spot.plan}` : problem === 'wrong' ? 'Wrong' : money(sku.cents);
+                return (
+                  <button
+                    key={spot.id}
+                    type="button"
+                    aria-pressed={spot.id === selectedId}
+                    aria-label={`${sku.name}, ${problemText(spot)}`}
+                    onClick={() => onPick(spot.id)}
+                    style={{flexGrow: sku.w * spot.plan}}
+                    {...stylex.props(s.plain, s.spot, spot.id === selectedId && s.spotOn, isDim && s.spotDim)}>
+                    <Goods spot={spot} isPlan={isPlan} />
+                    <span {...stylex.props(s.rail)}>
+                      <span {...stylex.props(s.tag, problem != null && s.flag, problem === 'low' && s.flagLow, problem === 'wrong' && s.flagWrong, problem === 'tag' && s.flagTag)}>{label}</span>
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        ))}
+      </div>
     </section>
   );
+}
 
-  const followUpsLane = (
-    <section aria-label="Follow-up tasks">
-      <div className="pa-group-head">
-        <span>Follow-ups</span>
-        <span className="pa-group-count pa-num">{followUps.length}</span>
-      </div>
-      {followUps.length === 0 ? (
-        <div className="pa-empty">
-          No follow-ups yet — Missing and Misplaced verdicts mint replenish
-          and reset tasks here.
+// ============= SPOT DETAIL =============
+
+interface DetailProps {
+  spot: Spot;
+  hasNext: boolean;
+  isInDrawer?: boolean;
+  onChange: (change: Partial<Spot>) => void;
+  onFix: () => void;
+  onNext: () => void;
+}
+
+function Detail({spot, hasNext, isInDrawer = false, onChange, onFix, onNext}: DetailProps) {
+  const sku = SKUS[spot.sku];
+  const problem = problemOf(spot);
+  const need = spot.plan - spot.found;
+  const loss = lossOf(spot);
+  const canFill = (problem === 'low' || problem === 'empty') && spot.back > 0;
+  const fix =
+    problem === 'wrong'
+      ? 'Put the right item back'
+      : problem === 'tag'
+        ? `Print a ${money(sku.cents)} tag`
+        : canFill
+          ? `Bring ${Math.min(need, spot.back)} from the back room`
+          : problem != null && spot.isOrdered !== true
+            ? `Order ${need} for Friday`
+            : null;
+  return (
+    <section aria-label="Picked spot" {...stylex.props(s.detail, isInDrawer && s.detailFlush)}>
+      <div {...stylex.props(s.detailHead)}>
+        <span {...stylex.props(s.tile)}>
+          <ProductArt sku={sku} />
+        </span>
+        <div>
+          <h2 {...stylex.props(s.detailName)}>{sku.name}</h2>
+          <div {...stylex.props(s.quiet, s.num)}>
+            {placeOf(spot)}, {money(sku.cents)}
+          </div>
+          <div aria-live="polite" {...stylex.props(s.state)}>
+            <span {...stylex.props(s.dot)} style={{backgroundColor: problem == null ? 'var(--pa-good)' : PROBLEMS[problem].color}} />
+            {problemText(spot)}
+          </div>
         </div>
+      </div>
+
+      <div>
+        <div {...stylex.props(s.row)}>
+          <span>On the shelf</span>
+          <span {...stylex.props(s.count)}>
+            <IconButton size="sm" label="One less" isDisabled={spot.found === 0} icon={<Icon icon={MinusIcon} size="sm" color="inherit" />} onClick={() => onChange({found: spot.found - 1, other: spot.found === 1 ? undefined : spot.other})} />
+            <span aria-live="polite" {...stylex.props(s.countValue)}>
+              {spot.found} of {spot.plan}
+            </span>
+            <IconButton size="sm" label="One more" isDisabled={spot.found >= spot.plan} icon={<Icon icon={PlusIcon} size="sm" color="inherit" />} onClick={() => onChange({found: spot.found + 1})} />
+          </span>
+        </div>
+        <div aria-hidden="true" {...stylex.props(s.facings)}>
+          {Array.from({length: spot.plan}, (_, index) => (
+            <span key={index} {...stylex.props(s.facing, spot.other != null && s.facingWrong, index >= spot.found && s.facingGap)} />
+          ))}
+        </div>
+      </div>
+
+      <Selector
+        label="What is here"
+        value={spot.other ?? spot.sku}
+        hasSearch
+        options={[{value: spot.sku, label: `${sku.name}, as planned`}, ...Object.entries(SKUS).filter(([id]) => id !== spot.sku).map(([id, item]) => ({value: id, label: item.name}))]}
+        onChange={id => onChange({other: id === spot.sku ? undefined : id, found: Math.max(1, spot.found)})}
+      />
+      <Switch label="Price tag is right" labelPosition="start" labelSpacing="spread" value={spot.isTagWrong !== true} onChange={isRight => onChange({isTagWrong: !isRight})} />
+
+      <div>
+        <div {...stylex.props(s.row)}>
+          <span {...stylex.props(s.quiet)}>In the back room</span>
+          <span {...stylex.props(s.num)}>{spot.back}</span>
+        </div>
+        {loss > 0 && (
+          <div {...stylex.props(s.row)}>
+            <span {...stylex.props(s.quiet)}>Sales missed each day</span>
+            <span {...stylex.props(s.num)}>about {whole(loss)}</span>
+          </div>
+        )}
+      </div>
+
+      <div {...stylex.props(s.actions)}>
+        {fix != null && <Button variant="primary" size="lg" width="100%" label={fix} onClick={onFix} />}
+        {spot.isOrdered === true && problem != null && !canFill && <span {...stylex.props(s.quiet)}>Ordered. It comes on Friday’s truck.</span>}
+        {hasNext && <Button size="lg" width="100%" variant={fix == null ? 'primary' : 'secondary'} label="Next problem" onClick={onNext} />}
+      </div>
+    </section>
+  );
+}
+
+// ============= PAGE =============
+
+export default function RetailPlanogramAudit() {
+  const showToast = useToast();
+  const isDocked = useMediaQuery('(min-width: 1080px)');
+  const isPhone = useMediaQuery('(max-width: 699px)');
+  const [spots, setSpots] = useState(SPOTS);
+  const [selectedId, setSelectedId] = useState('1-2-1');
+  const [filter, setFilter] = useState<Problem | null>(null);
+  const [view, setView] = useState<'shelf' | 'plan'>('shelf');
+  const [bay, setBay] = useState(0);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [isFinishing, setIsFinishing] = useState(false);
+  const [isSent, setIsSent] = useState(false);
+
+  const selected = spots.find(spot => spot.id === selectedId) ?? spots[0];
+  const open = useMemo(() => spots.filter(spot => problemOf(spot) != null).sort((a, b) => lossOf(b) - lossOf(a)), [spots]);
+  const shown = open.filter(spot => filter == null || problemOf(spot) === filter);
+  const loss = shown.reduce((sum, spot) => sum + lossOf(spot), 0);
+  const others = open.filter(spot => spot.id !== selected.id);
+
+  const patch = (id: string, change: Partial<Spot>) => {
+    setIsSent(false);
+    setSpots(current => current.map(spot => (spot.id === id ? {...spot, ...change} : spot)));
+  };
+  const pick = (id: string) => {
+    const spot = spots.find(item => item.id === id);
+    if (spot != null) setBay(spot.bay);
+    setSelectedId(id);
+    setIsDrawerOpen(true);
+  };
+  const fix = () => {
+    const before = spots;
+    const problem = problemOf(selected);
+    const name = SKUS[selected.sku].name;
+    const need = Math.min(selected.plan - selected.found, selected.back);
+    let done = '';
+    if (problem === 'wrong') {
+      patch(selected.id, {other: undefined, found: selected.plan});
+      done = `${name} is back in its place`;
+    } else if (problem === 'tag') {
+      patch(selected.id, {isTagWrong: false});
+      done = `Tag sent to the handheld printer`;
+    } else if (need > 0) {
+      patch(selected.id, {found: selected.found + need, back: selected.back - need});
+      done = `Filled ${need} of ${name}`;
+    } else {
+      patch(selected.id, {isOrdered: true});
+      done = `${name} is on Friday’s order`;
+    }
+    const dismiss = showToast({body: done, uniqueID: 'fix', endContent: <Button size="sm" variant="ghost" label="Undo" onClick={() => { setSpots(before); dismiss(); }} />});
+  };
+
+  const detail = (isInDrawer: boolean) => (
+    <Detail spot={selected} hasNext={others.length > 0} isInDrawer={isInDrawer} onChange={change => patch(selected.id, change)} onFix={fix} onNext={() => { const next = others[0]; if (next != null) pick(next.id); }} />
+  );
+
+  const list = (isFlush: boolean) => (
+    <section aria-label="Left to fix">
+      <div {...stylex.props(s.listHead, isFlush && s.listHeadFlush)}>
+        <h2 {...stylex.props(s.listTitle)}>{filter == null ? 'Left to fix' : PROBLEMS[filter].name}</h2>
+        <span {...stylex.props(s.quiet, s.num)}>{loss > 0 ? `About ${whole(loss)} a day` : ''}</span>
+      </div>
+      {shown.length === 0 ? (
+        <EmptyState isCompact icon={<Icon icon={CheckIcon} size="lg" color="inherit" />} title={filter == null ? 'The aisle matches the plan' : 'None of these left'} description={filter == null ? 'Finish the audit when you are ready.' : 'Pick another kind of problem above.'} />
       ) : (
-        followUps.map(p => {
-          const v = verdicts[p.id] as Verdict;
-          return (
-            <div className="pa-task" key={`task-${p.id}`}>
-              <span className={`pa-task-icon ${VERDICT_META[v].className}`}>
-                <Icon
-                  icon={v === 'missing' ? PackageXIcon : MoveIcon}
-                  size="sm"
-                  color="inherit"
-                />
-              </span>
-              <span className="pa-task-text">
-                {v === 'missing' ? (
-                  <>
-                    Replenish <b>{p.sku}</b> — {p.name} ({p.facings} facings,{' '}
-                    {p.bay === 'bay-12' ? 'Bay 12' : 'Bay 13'} S{p.shelf} P
-                    {p.pos})
-                  </>
-                ) : (
-                  <>
-                    Reset <b>{p.sku}</b> to{' '}
-                    {p.bay === 'bay-12' ? 'Bay 12' : 'Bay 13'} shelf {p.shelf},
-                    position {p.pos} per {p.bay === 'bay-12'
-                      ? BAYS[0].planogramRev
-                      : BAYS[1].planogramRev}
-                  </>
-                )}
-              </span>
-            </div>
-          );
-        })
+        <ul {...stylex.props(s.list, isFlush && s.listFlush)}>
+          {shown.map(spot => {
+            const problem = problemOf(spot) ?? 'low';
+            const cost = lossOf(spot);
+            return (
+              <li key={spot.id}>
+                <button type="button" aria-pressed={spot.id === selected.id} onClick={() => pick(spot.id)} {...stylex.props(s.plain, s.item, isDocked && spot.id === selected.id && s.itemOn)}>
+                  <span {...stylex.props(s.dot)} style={{backgroundColor: PROBLEMS[problem].color}} />
+                  <span {...stylex.props(s.clip)}>
+                    <span {...stylex.props(s.strong)}>{SKUS[spot.sku].name}</span>
+                    <br />
+                    <span {...stylex.props(s.quiet)}>{spot.isOrdered === true ? 'Ordered for Friday' : problemText(spot)}</span>
+                  </span>
+                  <span {...stylex.props(s.num, s.quiet)}>{cost > 0 ? `${whole(cost)} a day` : ''}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </section>
   );
 
-  const panelBody = (
-    <div className="pa-panel">
-      <div className="pa-panel-head">
-        <span className="pa-section-title">Audit checklist — {bay.name}</span>
-      </div>
-      <div className="pa-panel-scroll">
-        {checklist}
-        {followUpsLane}
-      </div>
-    </div>
-  );
-
-  // ---- bay switcher ----
-
-  const baySwitcher = (
-    <div className="pa-bays" role="group" aria-label="Bay switcher">
-      {BAYS.map(b => (
-        <button
-          key={b.id}
-          type="button"
-          className="pa-bay-tab"
-          aria-pressed={b.id === bayId}
-          onClick={() => setBayId(b.id)}>
-          <span style={{minWidth: 0}}>
-            <span className="pa-bay-tab-name">{b.name}</span>
-            <br />
-            <span className="pa-bay-tab-meta">{b.aisle}</span>
-          </span>
-          <span className="pa-bay-tab-meta pa-num">
-            {bayAudited(b.id)}/{bayTotal(b.id)}
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-
-  // ---- frame ----
-
   return (
-    <div className="tpl-retail-planogram-audit">
-      <style>{TEMPLATE_CSS}</style>
+    <div style={theme} {...stylex.props(s.root)}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <div className="pa-header">
-              <span className="pa-mark" aria-hidden>
-                <ShelfrightMark />
-              </span>
-              <div className="pa-header-id">
-                <h1 className="pa-header-title">Shelfright · Planogram Audit</h1>
-                <div className="pa-header-sub">
-                  Store #214<span className="pa-city"> — Cedar Falls</span> ·{' '}
-                  {AUDIT_CLOCK} · {AUDITOR}
-                </div>
+            <div {...stylex.props(s.header)}>
+              <ShelfMark />
+              <div {...stylex.props(s.heading)}>
+                <h1 {...stylex.props(s.title, s.clip)}>Aisle 7, Breakfast</h1>
+                <div {...stylex.props(s.quiet, s.small, s.clip)}>Cedar Falls, store 214</div>
               </div>
-              <div className="pa-header-chips">
-                <span className="pa-chip">
-                  <Icon icon={ClipboardCheckIcon} size="xsm" color="secondary" />
-                  <span className="pa-chip-label">Audited</span>
-                  <b>
-                    {auditedCount}/{POSITIONS.length}
-                  </b>
-                </span>
-                <span className="pa-chip">
-                  <span className="pa-chip-label">Compliance</span>
-                  <b>{compliancePct === null ? '—' : `${compliancePct}%`}</b>
-                </span>
-              </div>
+              <Button variant="primary" label={isSent ? 'Sent' : 'Finish'} isDisabled={isSent} onClick={() => setIsFinishing(true)} />
             </div>
           </LayoutHeader>
         }
-        end={
-          !isCompact ? (
-            <LayoutPanel hasDivider width={336} padding={0} label="Audit checklist">
-              {panelBody}
-            </LayoutPanel>
-          ) : undefined
-        }
         content={
           <LayoutContent padding={0}>
-            <div aria-live="polite" className="pa-vh">
-              {announcement}
-            </div>
-            <div className="pa-scroll">
-              <div className="pa-main">
-                {baySwitcher}
-                {wall}
-                {detailStrip}
-                {district}
-                {isCompact && panelBody}
+            <div {...stylex.props(s.page)}>
+              <div {...stylex.props(s.top)}>
+                <div>
+                  <h2 aria-live="polite" {...stylex.props(s.score)}>
+                    {percent(spots)}% matches the plan
+                  </h2>
+                  <div {...stylex.props(s.quiet)}>
+                    {spots.length - open.length} of {spots.length} spots are right
+                  </div>
+                </div>
+                <SegmentedControl label="Show" value={view} onChange={value => setView(value as 'shelf' | 'plan')}>
+                  <SegmentedControlItem value="shelf" label="On the shelf" />
+                  <SegmentedControlItem value="plan" label="The plan" />
+                </SegmentedControl>
               </div>
+              <div role="group" aria-label="Kind of problem" {...stylex.props(s.filters)}>
+                {PROBLEM_IDS.map(id => (
+                  <button key={id} type="button" aria-pressed={filter === id} onClick={() => { setFilter(filter === id ? null : id); setView('shelf'); }} {...stylex.props(s.plain, s.filter, filter === id && s.filterOn)}>
+                    <span {...stylex.props(s.dot)} style={{backgroundColor: PROBLEMS[id].color}} />
+                    {PROBLEMS[id].name} {open.filter(spot => problemOf(spot) === id).length}
+                  </button>
+                ))}
+                {filter != null && <Button variant="ghost" label="Show all" onClick={() => setFilter(null)} />}
+              </div>
+              {isPhone && (
+                <SegmentedControl label="Bay" layout="fill" value={String(bay)} onChange={value => setBay(Number(value))}>
+                  {BAYS.map((_, index) => (
+                    <SegmentedControlItem key={index} value={String(index)} label={`Bay ${index + 1}`} />
+                  ))}
+                </SegmentedControl>
+              )}
+              <div {...stylex.props(s.bays)}>
+                {BAYS.map((name, index) =>
+                  isPhone && index !== bay ? null : <Bay key={name} index={index} spots={spots.filter(spot => spot.bay === index)} selectedId={selected.id} filter={filter} isPlan={view === 'plan'} onPick={pick} />,
+                )}
+              </div>
+              {!isDocked && list(true)}
             </div>
           </LayoutContent>
         }
+        end={
+          isDocked ? (
+            <LayoutPanel width={368} padding={0} hasDivider label="Spot and problems">
+              {detail(false)}
+              {list(false)}
+            </LayoutPanel>
+          ) : undefined
+        }
       />
+      {!isDocked && (
+        <Drawer isOpen={isDrawerOpen} onOpenChange={setIsDrawerOpen} width={400} experimental={{isFullWidthOnMobile: true}} padding={5} label="Picked spot">
+          <DrawerHeader title={placeOf(selected)} onOpenChange={setIsDrawerOpen} style={{margin: '-20px -20px 0'}} />
+          {detail(true)}
+        </Drawer>
+      )}
+      <Dialog isOpen={isFinishing} onOpenChange={setIsFinishing} width={440} padding={5}>
+        <DialogHeader title={open.length === 0 ? 'Send a clean audit?' : open.length === 1 ? 'Send with 1 problem left?' : `Send with ${open.length} problems left?`} onOpenChange={setIsFinishing} style={{margin: '-20px -20px 0'}} />
+        <div {...stylex.props(s.finish)}>
+          {BAYS.map((name, index) => {
+            const score = percent(spots.filter(spot => spot.bay === index));
+            return (
+              <div key={name} {...stylex.props(s.finishRow)}>
+                <span>{name}</span>
+                <span aria-hidden="true" {...stylex.props(s.meter, s.meterWide)}>
+                  <span {...stylex.props(s.meterFill)} style={{width: `${score}%`}} />
+                </span>
+                <span {...stylex.props(s.end)}>{score}%</span>
+              </div>
+            );
+          })}
+          <div {...stylex.props(s.quiet)}>{open.length === 0 ? 'The store lead gets the result right away.' : 'The store lead gets the result and a list of what is left.'}</div>
+          <div {...stylex.props(s.finishEnd)}>
+            <Button variant="ghost" label="Keep going" onClick={() => setIsFinishing(false)} />
+            <Button
+              variant="primary"
+              label="Send audit"
+              onClick={() => {
+                setIsFinishing(false);
+                setIsSent(true);
+                showToast({body: `Audit sent at ${percent(spots)}%`, uniqueID: 'sent'});
+              }}
+            />
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

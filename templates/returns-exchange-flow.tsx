@@ -3,832 +3,764 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (a fixed order with line items, reason
- *   codes, exchange variant lists, drop-off methods with fees, a fixed RMA
- *   number and return-by date — no clocks, no randomness, no network assets;
- *   item art is gradient placeholder tiles)
- * @output Returns & Exchange: a guided five-step return flow for a fixture
- *   order. Step 1 selects items with per-item checkboxes and qty steppers
- *   (a final-sale row stays disabled); step 2 assigns a reason code per
- *   item (damaged / wrong-item reasons waive the drop-off fee); step 3
- *   picks the resolution — refund to the original card, store credit with
- *   a +10% bonus, or exchange with a per-item variant picker; step 4
- *   chooses a drop-off method with fees; step 5 confirms with a
- *   MetadataList summary and a printable-label (or QR-code) placeholder.
- *   A docked end panel keeps a live refund summary in view the whole way.
- * @position Page template; emitted by `astryx template returns-exchange-flow`
+ * Returns & Exchange — a shopper sends clothes back to Marlow, swaps a size or
+ * color, or takes the money, and leaves with a label that scans.
  *
- * Frame: Layout height="fill". LayoutHeader carries the storefront chrome
- * (brand tile, "Start a return" title, order Badge, step readout, ghost
- * Back to orders). LayoutContent scrolls and centers a single max-width
- * column: stepper, step Card, footer actions. LayoutPanel (end, 320) docks
- * the live return summary — selected items, subtotal, bonus, fees, and the
- * estimated refund recompute on every interaction.
+ * Frame: LayoutHeader (mark, order) | LayoutContent, one 680px column: stepper,
+ * the current step, back and continue | LayoutPanel end 360: what is going
+ * back, what is coming, and the money.
+ *
+ * Four steps: items and reasons, exchange or refund per item, how to send it,
+ * label. Swapping a color redraws the garment, sold out sizes say so, and a
+ * "too small" reason suggests the next size up. Damage or a wrong item makes
+ * shipping free. The code on the label is a real QR code of the return number.
  *
  * Responsive contract:
- * - Content column: maxWidth 640, centered, viewport-side padding at every
- *   width; the step Card always fills the column.
- * - Summary panel: >640px docks at the end (width 320, own scroll);
- *   <=640px the panel is removed entirely and the same summary renders as
- *   a Collapsible Card between the step Card and the footer (trigger shows
- *   the live refund total, so the number stays visible even collapsed).
- * - Stepper: >640px shows numbered circles with step titles beneath;
- *   <=640px hides the titles (circles + connectors only) — the current
- *   step's title stays visible in the header readout and the Card heading.
- *   Five 28px circles plus connectors fit a 375px viewport.
- * - Header: brand + title + order Badge wrap onto multiple rows below
- *   640px instead of truncating; the placed/paid supporting line hides on
- *   narrow because the same facts live in the summary and confirmation.
- * - Tap targets: item checkboxes keep their full clickable label rows
- *   (name + variant text toggles the box); qty stepper IconButtons and the
- *   sm print/download buttons grow to 40px boxes at <=640px while glyphs
- *   stay "sm". Nothing is hover-only: step circles carry aria-labels, the
- *   fee-waived note renders as visible text, and every Tooltip doubles a
- *   visible label.
- * - Wide content: the label-placeholder barcode is a fixed ~200px bar row
- *   and the QR grid is 7x7 at 10px cells, so neither can force horizontal
- *   scroll at 375px; address lines wrap normally.
+ * - >=1040px: summary docked right.
+ * - <1040px: summary becomes one line in a bottom bar with the main button, and
+ *   opens as a bottom sheet style Drawer.
+ * - <=640px: garment art shrinks, size and color rows wrap. Nothing pans.
+ * - Print: only the label.
  *
- * Color policy: token/light-dark hybrid. Chrome, text, borders, and the
- * label paper all use var(--color-*) tokens. Two surfaces are deliberately
- * scheme-locked with literal colors and a pinned colorScheme: (1) the
- * gradient item-art tiles (ItemThumb) are brand product art — same pixels
- * in both themes, white monogram literal on top; (2) the QR placeholder is
- * scannable "paper" — dark cells on a white grid in both themes, like a
- * real printed code. Everything else adapts to light/dark via tokens.
+ * Container policy: one bordered panel per garment, plain rows elsewhere.
+ *
+ * Fixture policy: one order in integer cents, today fixed at September 22,
+ * 2026. No clocks or randomness.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  MetadataList,
-  MetadataListItem,
-} from '@astryxdesign/core/MetadataList';
-import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
-import {Selector} from '@astryxdesign/core/Selector';
+import {Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Step, Stepper} from '@astryxdesign/core/Stepper';
+import {Switch} from '@astryxdesign/core/Switch';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-// Check/warning glyphs come from the Icon name registry instead.
-import {
-  CreditCardIcon,
-  DownloadIcon,
-  MapPinIcon,
-  MinusIcon,
-  PlusIcon,
-  PrinterIcon,
-  QrCodeIcon,
-  RotateCcwIcon,
-} from 'lucide-react';
+import {useToast} from '@astryxdesign/core/Toast';
+import {ArrowRightIcon, MailIcon, MinusIcon, PlusIcon, PrinterIcon} from 'lucide-react';
+
+// ============= FIXTURES =============
+
+type Garment = 'sweater' | 'chino' | 'shirt' | 'boxers';
+
+interface Color {
+  name: string;
+  main: string;
+  shade: string;
+}
+
+interface Line {
+  id: string;
+  name: string;
+  garment: Garment;
+  color: string;
+  size: string;
+  qty: number;
+  cents: number;
+  colors: Color[];
+  sizes: string[];
+  /** "Color/size" pairs we have run out of. */
+  gone: string[];
+  blocked?: string;
+}
+
+const LINES: Line[] = [
+  {
+    id: 'sweater', name: 'Merino crew sweater', garment: 'sweater', color: 'Moss', size: 'M', qty: 1, cents: 12800, sizes: ['XS', 'S', 'M', 'L', 'XL'], gone: ['Moss/XL', 'Oat/L', 'Rust/S', 'Rust/M'],
+    colors: [{name: 'Moss', main: '#6F7F55', shade: '#55633F'}, {name: 'Oat', main: '#DCCDB1', shade: '#BFAD8C'}, {name: 'Ink', main: '#3B4C74', shade: '#2A3856'}, {name: 'Rust', main: '#B4593A', shade: '#8C4229'}],
+  },
+  {
+    id: 'shirt', name: 'Oxford shirt', garment: 'shirt', color: 'Sky', size: 'M', qty: 2, cents: 8400, sizes: ['S', 'M', 'L', 'XL'], gone: ['White/S'],
+    colors: [{name: 'Sky', main: '#A9C6E3', shade: '#7FA3C6'}, {name: 'White', main: '#F2F1EC', shade: '#CFCDC4'}, {name: 'Rose', main: '#E3B1AC', shade: '#C78B85'}],
+  },
+  {
+    id: 'chino', name: 'Everyday chino', garment: 'chino', color: 'Sand', size: '32', qty: 1, cents: 9800, sizes: ['30', '31', '32', '33', '34', '36'], gone: ['Navy/33', 'Olive/32'],
+    colors: [{name: 'Sand', main: '#CBB38B', shade: '#A98F64'}, {name: 'Navy', main: '#3B4A6B', shade: '#29344D'}, {name: 'Olive', main: '#76754A', shade: '#585733'}],
+  },
+  {
+    id: 'boxers', name: 'Boxer briefs, 3 pack', garment: 'boxers', color: 'Slate', size: 'M', qty: 1, cents: 3600, sizes: ['M'], gone: [], blocked: 'Underwear cannot come back',
+    colors: [{name: 'Slate', main: '#7C8794', shade: '#5C6672'}],
+  },
+];
+const lineOf = (id: string) => LINES.find(line => line.id === id) ?? LINES[0];
+const colorOf = (line: Line, name: string) => line.colors.find(color => color.name === name) ?? line.colors[0];
+
+type ReasonId = 'small' | 'big' | 'color' | 'mind' | 'damaged' | 'wrong';
+const REASONS: {id: ReasonId; label: string; isOurFault?: boolean}[] = [
+  {id: 'small', label: 'Too small'},
+  {id: 'big', label: 'Too big'},
+  {id: 'color', label: 'Color looks different'},
+  {id: 'mind', label: 'Changed my mind'},
+  {id: 'damaged', label: 'Arrived damaged', isOurFault: true},
+  {id: 'wrong', label: 'Wrong item', isOurFault: true},
+];
+
+type MethodId = 'drop' | 'mail' | 'pickup';
+const METHODS: {id: MethodId; name: string; note: string; cents: number}[] = [
+  {id: 'drop', name: 'Drop it off', note: 'Bennett Pharmacy, 0.4 miles away. No box or label needed.', cents: 0},
+  {id: 'mail', name: 'Mail it', note: 'Print a label and leave the box with any post office.', cents: 600},
+  {id: 'pickup', name: 'Have it picked up', note: 'A driver brings the label and takes the box.', cents: 900},
+];
+const DAYS = ['Thursday, Sept 24', 'Friday, Sept 25', 'Saturday, Sept 26'];
+
+const RETURN_CODE = 'MW-20418-R7';
+const DEADLINE = 'October 14';
+const STEP_NAMES = ['Items', 'Swap or refund', 'Send it back', 'Label'];
+
+// ============= STATE AND MATH =============
+
+interface Pick {
+  qty: number;
+  reason: ReasonId | null;
+  note: string;
+  want: 'exchange' | 'refund';
+  color: string;
+  size: string;
+}
+type Picks = Record<string, Pick>;
+
+const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const isGone = (line: Line, color: string, size: string) => line.gone.includes(`${color}/${size}`);
+const isSame = (line: Line, pick: Pick) => pick.color === line.color && pick.size === line.size;
+const isFaulty = (pick: Pick) => REASONS.some(reason => reason.id === pick.reason && reason.isOurFault === true);
+
+/** The size to offer first, from the reason. */
+function suggestSize(line: Line, reason: ReasonId | null): string | null {
+  const at = line.sizes.indexOf(line.size);
+  const next = reason === 'small' ? line.sizes[at + 1] : reason === 'big' ? line.sizes[at - 1] : undefined;
+  return next != null && !isGone(line, line.color, next) ? next : null;
+}
+
+/** An exchange needs a real change unless we sent something broken or wrong. */
+const isSettled = (line: Line, pick: Pick) => pick.want === 'refund' || (!isGone(line, pick.color, pick.size) && (!isSame(line, pick) || isFaulty(pick)));
+
+interface Totals {
+  refund: number;
+  bonus: number;
+  fee: number;
+  isWaived: boolean;
+  back: number;
+}
+
+function totalsOf(picks: Picks, payTo: 'card' | 'credit', method: MethodId): Totals {
+  const entries = Object.entries(picks);
+  const refund = entries.filter(([, pick]) => pick.want === 'refund').reduce((sum, [id, pick]) => sum + lineOf(id).cents * pick.qty, 0);
+  const bonus = payTo === 'credit' ? Math.round(refund * 0.1) : 0;
+  const isWaived = entries.some(([, pick]) => isFaulty(pick));
+  const price = METHODS.find(item => item.id === method)?.cents ?? 0;
+  const fee = isWaived ? 0 : price;
+  return {refund, bonus, fee, isWaived: isWaived && price > 0, back: refund + bonus - fee};
+}
+
+// ============= QR CODE =============
+
+/** Encodes up to 32 characters as a version 2, level L code (25 by 25). */
+function qrOf(text: string): boolean[][] {
+  const size = 25;
+  const bits: number[] = [];
+  const push = (value: number, length: number) => {
+    for (let index = length - 1; index >= 0; index -= 1) bits.push((value >> index) & 1);
+  };
+  const bytes = Array.from(text, char => char.charCodeAt(0));
+  push(4, 4);
+  push(bytes.length, 8);
+  bytes.forEach(byte => push(byte, 8));
+  push(0, Math.min(4, 272 - bits.length));
+  while (bits.length % 8 !== 0) bits.push(0);
+  const data: number[] = [];
+  for (let index = 0; index < bits.length; index += 8) data.push(Number.parseInt(bits.slice(index, index + 8).join(''), 2));
+  for (let pad = 0; data.length < 34; pad += 1) data.push(pad % 2 === 0 ? 0xec : 0x11);
+
+  // Reed-Solomon over GF(256): ten check bytes.
+  const exp: number[] = [];
+  const log: number[] = [];
+  for (let index = 0, value = 1; index < 255; index += 1) {
+    exp[index] = value;
+    log[value] = index;
+    value <<= 1;
+    if (value > 255) value ^= 0x11d;
+  }
+  const times = (a: number, b: number) => (a === 0 || b === 0 ? 0 : exp[(log[a] + log[b]) % 255]);
+  let generator = [1];
+  for (let degree = 0; degree < 10; degree += 1) {
+    const next = new Array<number>(generator.length + 1).fill(0);
+    generator.forEach((value, index) => {
+      next[index] ^= value;
+      next[index + 1] ^= times(value, exp[degree]);
+    });
+    generator = next;
+  }
+  const rest = [...data, ...new Array<number>(10).fill(0)];
+  for (let index = 0; index < 34; index += 1) {
+    const lead = rest[index];
+    generator.forEach((value, offset) => {
+      rest[index + offset] ^= times(value, lead);
+    });
+  }
+  const stream = [...data, ...rest.slice(34)].flatMap(byte => Array.from({length: 8}, (_, index) => (byte >> (7 - index)) & 1));
+
+  const grid: (boolean | null)[][] = Array.from({length: size}, () => new Array<boolean | null>(size).fill(null));
+  const square = (row: number, column: number, radius: number, isOn: (ring: number) => boolean) => {
+    for (let y = -radius; y <= radius; y += 1) {
+      for (let x = -radius; x <= radius; x += 1) {
+        if (grid[row + y]?.[column + x] !== undefined) grid[row + y][column + x] = isOn(Math.max(Math.abs(x), Math.abs(y)));
+      }
+    }
+  };
+  [[3, 3], [3, size - 4], [size - 4, 3]].forEach(([row, column]) => square(row, column, 4, ring => ring !== 2 && ring !== 4));
+  square(18, 18, 2, ring => ring !== 1);
+  for (let index = 8; index < size - 8; index += 1) {
+    grid[6][index] = index % 2 === 0;
+    grid[index][6] = index % 2 === 0;
+  }
+  Array.from('111011111000100', Number).forEach((bit, index) => {
+    const isOn = bit === 1;
+    if (index < 6) grid[8][index] = isOn;
+    else if (index === 6) grid[8][7] = isOn;
+    else if (index === 7) grid[8][8] = isOn;
+    else if (index === 8) grid[7][8] = isOn;
+    else grid[14 - index][8] = isOn;
+    if (index < 7) grid[size - 1 - index][8] = isOn;
+    else grid[8][size - 15 + index] = isOn;
+  });
+  grid[size - 8][8] = true;
+
+  let at = 0;
+  let isUp = true;
+  for (let right = size - 1; right > 0; right -= 2) {
+    if (right === 6) right -= 1;
+    for (let step = 0; step < size; step += 1) {
+      const row = isUp ? size - 1 - step : step;
+      for (const column of [right, right - 1]) {
+        if (grid[row][column] != null) continue;
+        grid[row][column] = ((stream[at] ?? 0) === 1) !== ((row + column) % 2 === 0);
+        at += 1;
+      }
+    }
+    isUp = !isUp;
+  }
+  return grid.map(row => row.map(cell => cell === true));
+}
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Centered single-task column; side padding keeps the card off the
-  // viewport edges at every width.
-  column: {
-    maxWidth: 640,
-    margin: '0 auto',
-    padding: 'var(--spacing-6) var(--spacing-4)',
-    boxSizing: 'border-box',
+const theme = {
+  '--color-accent': 'light-dark(#2D4A78, #A9C5F4)',
+  '--color-text-accent': 'light-dark(#2D4A78, #B4CDF7)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #101E36)',
+  '--color-accent-muted': 'light-dark(rgba(45, 74, 120, 0.08), rgba(169, 197, 244, 0.12))',
+  '--color-background-body': 'light-dark(#F7F7F8, #121315)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1B1D20)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1B1D20)',
+  '--color-text-secondary': 'light-dark(#5C6068, #A8ACB4)',
+  '--rx-tile': 'light-dark(#EFEFF1, #43474F)',
+  '--rx-good': 'light-dark(#22694A, #86D1AC)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const PRINT = '@media print';
+const FOCUS = '2px solid var(--color-accent)';
+
+const s = stylex.create({
+  root: {
+    height: {default: '100dvh', [PRINT]: 'auto'},
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 15,
+    lineHeight: '22px',
   },
-  // Storefront brand tile in the page header.
-  brandTile: {
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  // Stepper: an <ol> of steps joined by connector bars.
-  stepper: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    listStyle: 'none',
+  noPrint: {display: {default: null, [PRINT]: 'none'}},
+  quiet: {color: 'var(--color-text-secondary)'},
+  small: {fontSize: 13, lineHeight: '18px'},
+  strong: {fontWeight: 600},
+  good: {color: 'var(--rx-good)'},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  plain: {
+    borderWidth: 0,
     margin: 0,
     padding: 0,
-  },
-  step: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    width: '100%',
-  },
-  // Reset button chrome so done steps stay visually identical to the
-  // rest of the stepper while remaining real, focusable buttons.
-  stepButton: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    width: '100%',
-    background: 'none',
-    border: 'none',
-    padding: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
     font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+  },
+
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 18, fontWeight: 700, letterSpacing: '-0.02em', marginInlineEnd: 'auto'},
+
+  column: {
+    maxWidth: 680,
+    marginInline: 'auto',
+    paddingBlockStart: {default: 36, [PHONE]: 'var(--spacing-5)'},
+    paddingBlockEnd: {default: 64, [PHONE]: 'var(--spacing-8)'},
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  title: {margin: 0, marginBlockStart: {default: 36, [PHONE]: 24}, fontSize: {default: 28, [PHONE]: 24}, lineHeight: {default: '34px', [PHONE]: '30px'}, fontWeight: 650, letterSpacing: '-0.022em', textWrap: 'balance'},
+  lead: {margin: 0, marginBlockStart: 6, color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  stack: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)', marginBlockStart: 'var(--spacing-5)'},
+  actions: {display: 'flex', justifyContent: 'space-between', gap: 'var(--spacing-3)', marginBlockStart: 'var(--spacing-6)'},
+
+  panel: {borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-card)', overflow: 'hidden'},
+  panelOn: {borderColor: 'var(--color-accent)'},
+
+  // ---- item rows ----
+  item: {display: 'grid', gridTemplateColumns: {default: 'auto 84px minmax(0, 1fr) auto', [PHONE]: 'auto 64px minmax(0, 1fr)'}, alignItems: 'center', columnGap: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'}, padding: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'}},
+  itemHit: {cursor: 'pointer'},
+  itemOff: {opacity: 0.62},
+  art: {display: 'block', width: '100%', aspectRatio: '1', padding: 6, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--rx-tile)'},
+  price: {fontVariantNumeric: 'tabular-nums', gridColumn: {default: 'auto', [PHONE]: '3'}},
+  why: {paddingInline: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'}, paddingBlockEnd: 'var(--spacing-5)', display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)'},
+  whyLabel: {marginBlockEnd: 8, fontWeight: 600},
+  qty: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)'},
+  qtyValue: {minWidth: 48, textAlign: 'center', fontVariantNumeric: 'tabular-nums'},
+
+  chips: {display: 'flex', flexWrap: 'wrap', gap: 8},
+  chip: {
+    minHeight: 36,
+    paddingInline: 14,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  chipOn: {borderColor: 'var(--color-accent)', backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'}, color: 'var(--color-on-accent)', fontWeight: 600},
+
+  // ---- swap ----
+  swap: {display: 'grid', gridTemplateColumns: {default: '216px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 'var(--spacing-5)', rowGap: 'var(--spacing-4)', padding: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+  stage: {display: 'flex', alignItems: 'center', justifyContent: 'center', height: {default: 216, [PHONE]: 168}, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--rx-tile)'},
+  stageArt: {width: {default: 176, [PHONE]: 144}, height: {default: 176, [PHONE]: 144}},
+  swapBody: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', minWidth: 0},
+  swatches: {display: 'flex', gap: 10},
+  swatch: {width: 34, height: 34, padding: 3, borderRadius: 'var(--radius-full)', borderWidth: 2, borderStyle: 'solid', borderColor: 'transparent'},
+  swatchOn: {borderColor: 'var(--color-accent)'},
+  swatchFill: {display: 'block', width: '100%', height: '100%', borderRadius: 'var(--radius-full)', boxShadow: 'inset 0 0 0 1px rgba(0, 0, 0, 0.14)'},
+  size: {minWidth: 46, justifyContent: 'center', textAlign: 'center', paddingInline: 10, borderRadius: 'var(--radius-element)'},
+  sizeGone: {
+    color: 'var(--color-text-disabled)',
+    borderColor: 'var(--color-border)',
+    cursor: 'not-allowed',
+    backgroundColor: {default: 'transparent', ':hover': 'transparent'},
+    backgroundImage: 'linear-gradient(to top right, transparent calc(50% - 0.7px), var(--color-border-emphasized) calc(50% - 0.7px), var(--color-border-emphasized) calc(50% + 0.7px), transparent calc(50% + 0.7px))',
+  },
+  fieldName: {marginBlockEnd: 6},
+
+  section: {marginBlockStart: 'var(--spacing-3)'},
+  early: {paddingBlock: 'var(--spacing-4)', paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+
+  // ---- choices ----
+  choices: {margin: 0, padding: 0, borderWidth: 0, marginBlockStart: 'var(--spacing-5)', display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)'},
+  legend: {padding: 0, marginBlockEnd: 'var(--spacing-3)', fontSize: 17, fontWeight: 650},
+  choice: {
+    display: 'grid',
+    gridTemplateColumns: '20px 48px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'},
+    padding: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'},
     cursor: 'pointer',
   },
-  circle: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    boxSizing: 'border-box',
-    fontSize: 'var(--font-size-sm)',
-    fontWeight: 'var(--font-weight-semibold)',
-    flexShrink: 0,
-  },
-  circleDone: {
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  circleCurrent: {
-    border: '2px solid var(--color-accent)',
-    color: 'var(--color-accent)',
-    backgroundColor: 'transparent',
-  },
-  circleUpcoming: {
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-  },
-  // Connectors sit on the circle's vertical center (28px circle → 13px
-  // top offset for a 2px bar) and flex to fill the space between steps.
-  connector: {
-    flex: 1,
-    height: 2,
-    marginTop: 13,
-    backgroundColor: 'var(--color-border, var(--color-background-muted))',
-  },
-  connectorDone: {
-    backgroundColor: 'var(--color-accent)',
-  },
-  // Gradient placeholder art for line items (no network images).
-  // Scheme-locked brand product art: identical pixels in both themes (see
-  // header "Color policy"), so the monogram stays a literal white too.
-  itemThumb: {
-    width: 44,
-    height: 44,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 'var(--radius-container)',
-    colorScheme: 'dark',
-    color: '#fff',
-    fontSize: 'var(--font-size-sm)',
-    fontWeight: 'var(--font-weight-semibold)',
-    letterSpacing: '0.03em',
-  },
-  itemThumbSmall: {
-    width: 28,
-    height: 28,
-    fontSize: 10,
-  },
-  itemRow: {
-    paddingBlock: 'var(--spacing-2)',
-  },
-  // Keep the checkbox column from collapsing next to fill items.
-  itemBody: {
-    minWidth: 0,
-  },
-  qtyReadout: {
-    minWidth: 56,
-    textAlign: 'center',
-  },
-  // <=640px: grow sm controls to 40px hit targets (the sm box is fine for
-  // pointers but too small for thumbs); glyphs stay "sm".
-  iconTapTarget: {width: 40, height: 40},
-  buttonTapTarget: {height: 40},
-  // Printable label placeholder: dashed frame around a fake carrier label.
-  labelBox: {
-    border: '2px dashed var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-4)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  labelInner: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  // Deterministic fake barcode: fixed bar widths, ~200px total, so it
-  // always fits a 375px viewport without horizontal scroll.
-  barcodeRow: {
-    display: 'flex',
-    alignItems: 'stretch',
-    justifyContent: 'center',
-    gap: 2,
-    height: 48,
-  },
-  barcodeBar: {
-    backgroundColor: 'var(--color-text)',
-  },
-  // Deterministic QR placeholder: 7x7 grid of 10px cells.
-  // Scheme-locked "paper": a QR code stays dark-on-white in both themes
-  // like a real printed code (see header "Color policy"); the pinned
-  // colorScheme resolves the border token to its light value here.
-  qrGrid: {
+  radio: {width: 18, height: 18, margin: 0, accentColor: 'var(--color-accent)', borderRadius: 'var(--radius-full)', outline: {default: 'none', ':focus-visible': FOCUS}, outlineOffset: 3, cursor: 'pointer'},
+  glyph: {display: 'block', width: 48, height: 48, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--rx-tile)', color: 'var(--color-text-accent)'},
+  days: {display: 'flex', flexWrap: 'wrap', gap: 8, marginBlockStart: 'var(--spacing-4)'},
+
+  // ---- label ----
+  paper: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(7, 10px)',
-    gridAutoRows: 10,
-    gap: 2,
-    padding: 6,
-    border: 'var(--border-width) solid var(--color-border)',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 208px', [PHONE]: 'minmax(0, 1fr)'},
+    marginBlockStart: 'var(--spacing-5)',
     borderRadius: 'var(--radius-container)',
-    colorScheme: 'light',
-    backgroundColor: '#fff',
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+    color: '#16181C',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: {default: 'var(--color-border)', [PRINT]: '#16181C'},
   },
-  qrCellOn: {
-    // Literal dark cells on the locked white paper above.
-    backgroundColor: '#111',
-    borderRadius: 1,
+  paperText: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', padding: 'var(--spacing-5)'},
+  paperTo: {fontSize: 20, lineHeight: '26px', fontWeight: 650, letterSpacing: '-0.01em'},
+  paperMeta: {color: '#5A5E66', fontSize: 13, lineHeight: '18px'},
+  paperRow: {display: 'flex', gap: 'var(--spacing-6)', paddingBlockStart: 'var(--spacing-3)', marginBlockStart: 'auto', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: '#D9DBDF'},
+  paperCode: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    padding: 'var(--spacing-5)',
+    borderInlineStartWidth: {default: 1, [PHONE]: 0},
+    borderInlineStartStyle: 'dashed',
+    borderInlineStartColor: '#B9BCC3',
+    borderBlockStartWidth: {default: 0, [PHONE]: 1},
+    borderBlockStartStyle: 'dashed',
+    borderBlockStartColor: '#B9BCC3',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
   },
-  qrCellOff: {
-    backgroundColor: 'transparent',
-  },
-  summaryPanelBody: {
-    padding: 'var(--spacing-4)',
-  },
-};
+  qr: {display: 'block', width: 160, height: 160},
+  buttons: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-2)', marginBlockStart: 'var(--spacing-4)'},
+  next: {listStyle: 'none', margin: 0, marginBlockStart: 'var(--spacing-6)', padding: 0},
+  nextRow: {position: 'relative', display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr)', columnGap: 14, paddingBlockEnd: 'var(--spacing-5)'},
+  nextDot: {width: 10, height: 10, marginBlockStart: 6, marginInlineStart: 2, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--color-accent)'},
+  nextDotLater: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 2px var(--color-border-emphasized)'},
+  nextLine: {position: 'absolute', insetInlineStart: 6, insetBlockStart: 20, insetBlockEnd: -4, width: 2, backgroundColor: 'var(--color-border)'},
 
-// ============= DATA =============
-// Deterministic fixtures: one fixed order, reason codes, exchange
-// variants, drop-off methods, RMA number, return-by date.
+  // ---- summary ----
+  summary: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-5)', padding: 'var(--spacing-5)'},
+  summaryFlush: {paddingInline: 0, paddingBlockEnd: 0},
+  summaryTitle: {margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 650},
+  going: {display: 'grid', gridTemplateColumns: '52px minmax(0, 1fr)', columnGap: 12, alignItems: 'center'},
+  change: {display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap'},
+  arrow: {display: 'inline-flex', color: 'var(--color-text-secondary)'},
+  totals: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', rowGap: 8, margin: 0, paddingBlockStart: 'var(--spacing-4)', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', fontVariantNumeric: 'tabular-nums'},
+  dd: {margin: 0, textAlign: 'end'},
+  big: {fontSize: 20, lineHeight: '26px', fontWeight: 650, letterSpacing: '-0.01em'},
+  bottom: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spacing-3)'},
+  bottomLink: {textDecoration: 'underline', textUnderlineOffset: 3, textDecorationColor: 'var(--color-border-emphasized)'},
+  settle: {animationName: {default: stylex.keyframes({from: {opacity: 0, transform: 'translateY(6px)'}, to: {opacity: 1, transform: 'none'}}), [REDUCED]: 'none'}, animationDuration: '200ms'},
+});
 
-const ORDER_NUMBER = 'NW-20351';
-const ORDER_PLACED = 'May 14, 2026';
-const RETURN_BY = 'Jun 13, 2026';
-const PAYMENT_METHOD = 'Visa •••• 4242';
-const RMA_NUMBER = 'RMA-88213-QK';
-const CREDIT_BONUS_PCT = 10;
+// ============= ILLUSTRATIONS =============
 
-interface OrderItem {
-  id: string;
-  name: string;
-  variant: string;
-  unitPriceCents: number;
-  qtyOrdered: number;
-  initials: string;
-  gradient: string;
-  isFinalSale?: boolean;
-}
+const RIB = {fill: 'none', strokeWidth: 2, strokeLinecap: 'round'} as const;
 
-// Scheme-locked brand art: the gradient stops below are deliberate hex
-// literals — product art keeps the same pixels in light and dark (see the
-// header "Color policy"; ItemThumb pins colorScheme).
-
-const ORDER_ITEMS: OrderItem[] = [
-  {
-    id: 'li-tee',
-    name: 'Trailhead Tee',
-    variant: 'Heather Sage / M',
-    unitPriceCents: 3200,
-    qtyOrdered: 2,
-    initials: 'TT',
-    gradient: 'linear-gradient(135deg, #0f766e, #5eead4)',
-  },
-  {
-    id: 'li-shell',
-    name: 'Ridgeline Rain Shell',
-    variant: 'Storm Blue / L',
-    unitPriceCents: 14800,
-    qtyOrdered: 1,
-    initials: 'RS',
-    gradient: 'linear-gradient(135deg, #1d4ed8, #93c5fd)',
-  },
-  {
-    id: 'li-socks',
-    name: 'Switchback Socks 3-Pack',
-    variant: 'Mixed / L',
-    unitPriceCents: 1800,
-    qtyOrdered: 1,
-    initials: 'SS',
-    gradient: 'linear-gradient(135deg, #b45309, #fcd34d)',
-  },
-  {
-    id: 'li-cap',
-    name: 'Summit Cap',
-    variant: 'Clay / One size',
-    unitPriceCents: 2600,
-    qtyOrdered: 1,
-    initials: 'SC',
-    gradient: 'linear-gradient(135deg, #9d174d, #f9a8d4)',
-  },
-  {
-    id: 'li-gift',
-    name: 'Basecamp Gift Card',
-    variant: 'Digital / $50',
-    unitPriceCents: 5000,
-    qtyOrdered: 1,
-    initials: 'GC',
-    gradient: 'linear-gradient(135deg, #374151, #9ca3af)',
-    isFinalSale: true,
-  },
-];
-
-const REASON_OPTIONS = [
-  {value: 'too-small', label: 'Too small'},
-  {value: 'too-large', label: 'Too large'},
-  {value: 'damaged', label: 'Arrived damaged or defective'},
-  {value: 'not-as-described', label: 'Not as described'},
-  {value: 'wrong-item', label: 'Wrong item was sent'},
-  {value: 'changed-mind', label: 'Changed my mind'},
-  {value: 'arrived-late', label: 'Arrived too late'},
-];
-
-const REASON_LABELS: Record<string, string> = Object.fromEntries(
-  REASON_OPTIONS.map(option => [option.value, option.label]),
-);
-
-// Reasons that are our fault waive the drop-off fee downstream.
-const FEE_WAIVING_REASONS = new Set(['damaged', 'wrong-item']);
-
-// Same-price replacement variants per item — exchanges are always even,
-// so the summary never has to model a price delta charge.
-const EXCHANGE_VARIANTS: Record<string, Array<{value: string; label: string}>> =
-  {
-    'li-tee': [
-      {value: 'tee-sage-s', label: 'Heather Sage / S'},
-      {value: 'tee-sage-l', label: 'Heather Sage / L'},
-      {value: 'tee-clay-m', label: 'Clay / M'},
-      {value: 'tee-slate-m', label: 'Slate / M'},
-    ],
-    'li-shell': [
-      {value: 'shell-blue-m', label: 'Storm Blue / M'},
-      {value: 'shell-blue-xl', label: 'Storm Blue / XL'},
-      {value: 'shell-moss-l', label: 'Moss / L'},
-    ],
-    'li-socks': [
-      {value: 'socks-mixed-m', label: 'Mixed / M'},
-      {value: 'socks-solid-l', label: 'Solid Gray / L'},
-    ],
-    'li-cap': [
-      {value: 'cap-slate', label: 'Slate / One size'},
-      {value: 'cap-sage', label: 'Sage / One size'},
-    ],
-  };
-
-type ResolutionId = 'refund' | 'credit' | 'exchange';
-
-const RESOLUTION_LABELS: Record<ResolutionId, string> = {
-  refund: 'Refund to original payment',
-  credit: `Store credit (+${CREDIT_BONUS_PCT}% bonus)`,
-  exchange: 'Exchange for a different variant',
-};
-
-interface DropoffMethod {
-  id: string;
-  label: string;
-  description: string;
-  feeCents: number;
-  detail: string;
-}
-
-const DROPOFF_METHODS: DropoffMethod[] = [
-  {
-    id: 'qr',
-    label: 'Carrier drop-off with QR code',
-    description: 'No printer or box needed — the counter packs it for you.',
-    feeCents: 0,
-    detail: 'Nearest SwiftParcel counter: Maple & 3rd, 0.4 mi away.',
-  },
-  {
-    id: 'label',
-    label: 'Print a prepaid label at home',
-    description: 'Box the items yourself and drop at any SwiftParcel point.',
-    feeCents: 0,
-    detail: 'Any box works — cover or remove old shipping barcodes.',
-  },
-  {
-    id: 'pickup',
-    label: 'Scheduled home pickup',
-    description: 'A driver collects the boxed return at your door.',
-    feeCents: 799,
-    detail: 'Next available window: Tue Jun 2, 8:00–12:00.',
-  },
-  {
-    id: 'store',
-    label: 'Return in store',
-    description: 'Bring the items to any Basecamp Outfitters location.',
-    feeCents: 0,
-    detail: 'Refunds process at the register — no waiting on transit.',
-  },
-];
-
-const STEPS = [
-  {id: 'items', title: 'Items'},
-  {id: 'reasons', title: 'Reasons'},
-  {id: 'resolution', title: 'Resolution'},
-  {id: 'dropoff', title: 'Drop-off'},
-  {id: 'done', title: 'Done'},
-];
-
-// Fixed bar widths for the fake label barcode (sums to ~200px with gaps).
-const BARCODE_BARS = [
-  3, 1, 2, 1, 3, 1, 1, 2, 1, 3, 2, 1, 1, 3, 1, 2, 2, 1, 3, 1, 1, 2, 3, 1, 2,
-  1, 1, 3, 1, 2,
-];
-
-// Fixed 7x7 fill pattern for the QR placeholder (1 = dark cell).
-const QR_PATTERN = [
-  [1, 1, 1, 0, 1, 1, 1],
-  [1, 0, 1, 0, 1, 0, 1],
-  [1, 1, 1, 0, 1, 1, 1],
-  [0, 0, 0, 1, 0, 0, 0],
-  [1, 1, 1, 0, 1, 0, 1],
-  [1, 0, 1, 0, 0, 1, 0],
-  [1, 1, 1, 0, 1, 0, 1],
-];
-
-const WAREHOUSE_ADDRESS = 'Basecamp Returns, 4180 Meridian Way, Reno NV 89502';
-const CUSTOMER_ADDRESS = 'Rosa Marchetti, 212 Alder St Apt 4, Portland OR 97204';
-
-// ============= HELPERS =============
-
-function formatCents(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
-// ============= STEPPER =============
-
-function Stepper({
-  currentStep,
-  onStepSelect,
-  isCompact,
-  isLocked,
-}: {
-  currentStep: number;
-  onStepSelect: (index: number) => void;
-  isCompact: boolean;
-  isLocked: boolean;
-}) {
-  return (
-    <nav aria-label="Return progress">
-      <ol style={styles.stepper}>
-        {STEPS.map((step, index) => {
-          const state =
-            index < currentStep
-              ? 'done'
-              : index === currentStep
-                ? 'current'
-                : 'upcoming';
-          const circleStyle = {
-            ...styles.circle,
-            ...(state === 'done'
-              ? styles.circleDone
-              : state === 'current'
-                ? styles.circleCurrent
-                : styles.circleUpcoming),
-          };
-          const content = (
-            <>
-              <div style={circleStyle} aria-hidden="true">
-                {state === 'done' ? '✓' : index + 1}
-              </div>
-              {!isCompact && (
-                <Text
-                  type="supporting"
-                  color={state === 'upcoming' ? 'secondary' : 'primary'}>
-                  {step.title}
-                </Text>
-              )}
-            </>
-          );
-          return (
-            <StepFrame
-              key={step.id}
-              hasConnector={index > 0}
-              // A connector is "done" when the step it leads from is done,
-              // so the bar into the current step renders filled.
-              done={index <= currentStep}
-              // Fixed slot width keeps circles evenly spaced whether the
-              // step renders as a button (done) or a div; compact mode
-              // shrinks slots to the circle so 5 steps fit a 375px viewport.
-              width={isCompact ? 28 : 84}>
-              {state === 'done' && !isLocked ? (
-                // Completed steps are real buttons: revisit without losing
-                // any entered values (state lives at the flow root). Once
-                // the return is submitted the stepper locks read-only.
-                <button
-                  type="button"
-                  style={styles.stepButton}
-                  onClick={() => onStepSelect(index)}
-                  aria-label={`Go back to step ${index + 1}: ${step.title}`}>
-                  {content}
-                </button>
-              ) : (
-                <div
-                  style={styles.step}
-                  aria-current={state === 'current' ? 'step' : undefined}
-                  aria-label={`Step ${index + 1}: ${step.title}${
-                    state === 'current' ? ' (current)' : ''
-                  }`}>
-                  {content}
-                </div>
-              )}
-            </StepFrame>
-          );
-        })}
-      </ol>
-    </nav>
-  );
-}
-
-/** One <li> per step; steps after the first carry a leading connector. */
-function StepFrame({
-  hasConnector,
-  done,
-  width,
-  children,
-}: {
-  hasConnector: boolean;
-  done: boolean;
-  width: number;
-  children: React.ReactNode;
-}) {
-  return (
+const DRAWINGS: Record<Garment, (main: string, shade: string) => ReactNode> = {
+  sweater: (main, shade) => (
     <>
-      {hasConnector && (
-        <li
-          role="presentation"
-          aria-hidden="true"
-          style={{
-            ...styles.connector,
-            ...(done ? styles.connectorDone : undefined),
-          }}
-        />
-      )}
-      <li
-        style={{
-          display: 'flex',
-          justifyContent: 'center',
-          width,
-          flexShrink: 0,
-        }}>
-        {children}
-      </li>
+      <path d="M43 20 27 27 11 82c-1 4 1 6 4 7l9 2c4 1 6-1 7-4l7-26v36c0 3 2 5 5 5h34c3 0 5-2 5-5V61l7 26c1 3 3 5 7 4l9-2c3-1 5-3 4-7L93 27 77 20c-5 9-29 9-34 0z" fill={main} />
+      <path d="M43 20c5 9 29 9 34 0l-5-3c-4 6-20 6-24 0z" fill={shade} />
+      <path d="M38 92h44v5c0 3-2 5-5 5H43c-3 0-5-2-5-5zM12 79l19 5-2 5c-1 2-3 3-5 2l-9-2c-3-1-5-3-4-7zM108 79l-19 5 2 5c1 2 3 3 5 2l9-2c3-1 5-3 4-7z" fill={shade} />
+      <path d="M38 61V44M82 61V44" stroke={shade} {...RIB} />
+      <path d="M46 97h.1M53 97h.1M60 97h.1M67 97h.1M74 97h.1" stroke={main} strokeWidth="2.6" strokeLinecap="round" />
     </>
+  ),
+  shirt: (main, shade) => (
+    <>
+      <path d="M44 18 27 26 12 80c-1 4 0 6 4 7l9 2c3 1 5 0 6-4l7-24v41c14 4 30 4 44 0V61l7 24c1 4 3 5 6 4l9-2c4-1 5-3 4-7L93 26 76 18z" fill={main} />
+      <path d="m44 18 16 14-10 9-10-20zM76 18 60 32l10 9 10-20z" fill={shade} />
+      <path d="M60 32v72" stroke={shade} strokeWidth="2.5" />
+      {[48, 62, 76, 90].map(y => (
+        <circle key={y} cx="60" cy={y} r="1.900" fill="#FFFFFF" stroke={shade} />
+      ))}
+      <path d="M66 52h11v10c0 3-11 3-11 0z" fill={shade} opacity="0.55" />
+      <path d="m12 78 19 5M108 78l-19 5" stroke={shade} {...RIB} />
+    </>
+  ),
+  chino: (main, shade) => (
+    <>
+      <path d="M38 12h44l10 90c0 3-2 5-5 5H72c-3 0-4-1-5-4l-7-56-7 56c-1 3-2 4-5 4H33c-3 0-5-2-5-5z" fill={main} />
+      <path d="M38 12h44l1 9H37z" fill={shade} />
+      <path d="M60 21v26M41 24c1 8-3 12-6 14M79 24c-1 8 3 12 6 14M29 97l24 1M91 97l-24 1" stroke={shade} {...RIB} />
+      <circle cx="60" cy="16.500" r="2.200" fill={main} />
+    </>
+  ),
+  boxers: (main, shade) => (
+    <>
+      <path d="M26 34h68l8 46c1 4-1 6-5 6H70l-10-18-10 18H23c-4 0-6-2-5-6z" fill={main} />
+      <path d="M26 30c0-3 1-4 4-4h60c3 0 4 1 4 4v10H26z" fill={shade} />
+      <path d="M52 40c0 14 3 22 8 28 5-6 8-14 8-28" stroke={shade} {...RIB} />
+    </>
+  ),
+};
+
+function GarmentArt({garment, color, xstyle}: {garment: Garment; color: Color; xstyle?: stylex.StyleXStyles}) {
+  return (
+    <svg viewBox="0 0 120 120" aria-hidden="true" {...stylex.props(xstyle)}>
+      {DRAWINGS[garment](color.main, color.shade)}
+    </svg>
   );
 }
 
-// ============= ITEM ART =============
-
-/** Gradient placeholder tile with the item's initials — no real images. */
-function ItemThumb({item, small}: {item: OrderItem; small?: boolean}) {
+/** A needle and one stitch. */
+function MarlowMark() {
   return (
-    <div
-      style={{
-        ...styles.itemThumb,
-        ...(small ? styles.itemThumbSmall : undefined),
-        background: item.gradient,
-      }}
-      aria-hidden="true">
-      {item.initials}
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+      <rect width="30" height="30" rx="15" fill="var(--color-accent)" />
+      <path d="M8.500 20.500V11l6.500 6.500 6.500-6.500v9.500" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.600" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function QrCode({text}: {text: string}) {
+  const cells = useMemo(() => qrOf(text), [text]);
+  const path = cells.map((row, y) => row.map((isOn, x) => (isOn ? `M${x} ${y}h1v1h-1z` : '')).join('')).join('');
+  return (
+    <svg viewBox="-1 -1 27 27" role="img" aria-label={`QR code for return ${text}`} shapeRendering="crispEdges" {...stylex.props(s.qr)}>
+      <path d={path} fill="#16181C" />
+    </svg>
+  );
+}
+
+type GlyphId = MethodId | 'card' | 'credit';
+const GLYPHS: Record<GlyphId, ReactNode> = {
+  drop: <path d="M12 21v14h24V21M10 21l3-8h22l3 8c0 3.600-5.600 3.600-7 0-1.400 3.600-5.600 3.600-7 0-1.400 3.600-5.600 3.600-7 0-1.400 3.600-7 3.600-7 0zM20 35v-8h8v8" />,
+  mail: <path d="M11 17h26v18H11zM11 17l5-5h16l5 5M24 12v11M20 23h8" />,
+  pickup: <path d="M8 15h19v17H8zM27 21h7l6 6v5H27zM14 35a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM33 35a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />,
+  card: <path d="M10 15h28v19H10zM10 21h28M15 29h6" />,
+  credit: <path d="M10 18h28v5c-3 0-3 5 0 5v6H10v-6c3 0 3-5 0-5zM24 22v8M20 26h8" />,
+};
+
+interface ChoiceOption {
+  id: GlyphId;
+  name: string;
+  note: string;
+  end: string;
+}
+
+/** Native radios inside full-width rows, so arrow keys work as people expect. */
+function Choices({name, legend, options, value, onChange}: {name: string; legend?: string; options: ChoiceOption[]; value: string; onChange: (id: string) => void}) {
+  return (
+    <fieldset aria-label={legend == null ? name : undefined} {...stylex.props(s.choices)}>
+      {legend != null && <legend {...stylex.props(s.legend)}>{legend}</legend>}
+      {options.map(option => (
+        <label key={option.id} {...stylex.props(s.panel, s.choice, option.id === value && s.panelOn)}>
+          <input type="radio" name={name} value={option.id} checked={option.id === value} onChange={() => onChange(option.id)} {...stylex.props(s.radio)} />
+          <svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" {...stylex.props(s.glyph)}>
+            {GLYPHS[option.id]}
+          </svg>
+          <span>
+            <span {...stylex.props(s.strong)}>{option.name}</span>
+            <br />
+            <span {...stylex.props(s.quiet)}>{option.note}</span>
+          </span>
+          <span {...stylex.props(s.num)}>{option.end}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+// ============= STEP ONE, ITEMS =============
+
+interface ItemRowProps {
+  line: Line;
+  pick: Pick | undefined;
+  onToggle: () => void;
+  onChange: (change: Partial<Pick>) => void;
+}
+
+function ItemRow({line, pick, onToggle, onChange}: ItemRowProps) {
+  const isBlocked = line.blocked != null;
+  return (
+    <div {...stylex.props(s.panel, pick != null && s.panelOn)}>
+      <div onClick={isBlocked ? undefined : onToggle} {...stylex.props(s.item, isBlocked ? s.itemOff : s.itemHit)}>
+        <span onClick={event => event.stopPropagation()}>
+          <CheckboxInput label={`Return ${line.name}`} isLabelHidden value={pick != null} isDisabled={isBlocked} onChange={onToggle} />
+        </span>
+        <GarmentArt garment={line.garment} color={colorOf(line, line.color)} xstyle={s.art} />
+        <div>
+          <div {...stylex.props(s.strong)}>{line.name}</div>
+          <div {...stylex.props(s.quiet)}>
+            {line.color}, {line.size}
+            {line.qty > 1 ? `, ${line.qty} of them` : ''}
+          </div>
+          {isBlocked && <div {...stylex.props(s.small)}>{line.blocked}</div>}
+        </div>
+        <span {...stylex.props(s.price)}>
+          {money(line.cents)}
+          {line.qty > 1 ? ' each' : ''}
+        </span>
+      </div>
+      {pick != null && (
+        <div {...stylex.props(s.why, s.settle)}>
+          {line.qty > 1 && (
+            <div {...stylex.props(s.qty)}>
+              <span {...stylex.props(s.strong)}>How many?</span>
+              <IconButton size="sm" label="One less" isDisabled={pick.qty === 1} icon={<Icon icon={MinusIcon} size="sm" color="inherit" />} onClick={() => onChange({qty: pick.qty - 1})} />
+              <span aria-live="polite" {...stylex.props(s.qtyValue)}>
+                {pick.qty} of {line.qty}
+              </span>
+              <IconButton size="sm" label="One more" isDisabled={pick.qty === line.qty} icon={<Icon icon={PlusIcon} size="sm" color="inherit" />} onClick={() => onChange({qty: pick.qty + 1})} />
+            </div>
+          )}
+          <div role="group" aria-label={`Why are you returning the ${line.name}?`}>
+            <div {...stylex.props(s.whyLabel)}>What went wrong?</div>
+            <div {...stylex.props(s.chips)}>
+              {REASONS.map(reason => {
+                const isOn = pick.reason === reason.id;
+                return (
+                  <button key={reason.id} type="button" aria-pressed={isOn} onClick={() => onChange({reason: reason.id, size: suggestSize(line, reason.id) ?? line.size, color: line.color})} {...stylex.props(s.plain, s.chip, isOn && s.chipOn)}>
+                    {reason.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {isFaulty(pick) && <TextArea label="Tell us what happened" isOptional rows={2} value={pick.note} onChange={note => onChange({note})} placeholder={pick.reason === 'damaged' ? 'A seam came apart at the left cuff' : 'I got a navy one'} />}
+        </div>
+      )}
     </div>
   );
 }
 
-// ============= QTY STEPPER =============
+// ============= STEP TWO, EXCHANGE OR REFUND =============
 
-/**
- * Minus / readout / plus quantity stepper for a selected line item.
- * Buttons clamp to 1..qtyOrdered; on narrow viewports both IconButtons
- * grow to 40px hit targets while the glyphs stay "sm".
- */
-function QtyStepper({
-  item,
-  qty,
-  isNarrow,
-  onChange,
-}: {
-  item: OrderItem;
-  qty: number;
-  isNarrow: boolean;
-  onChange: (qty: number) => void;
-}) {
+function SwapCard({line, pick, onChange}: {line: Line; pick: Pick; onChange: (change: Partial<Pick>) => void}) {
+  const isSwap = pick.want === 'exchange';
+  const hint = suggestSize(line, pick.reason);
+  const color = colorOf(line, isSwap ? pick.color : line.color);
+  const isMissing = isGone(line, pick.color, pick.size);
+  const isUnchanged = isSame(line, pick) && !isFaulty(pick);
   return (
-    <HStack gap={1} vAlign="center">
-      <IconButton
-        label={`Return one fewer ${item.name}`}
-        tooltip="Decrease quantity"
-        icon={<Icon icon={MinusIcon} size="sm" />}
-        variant="ghost"
-        size="sm"
-        style={isNarrow ? styles.iconTapTarget : undefined}
-        isDisabled={qty <= 1}
-        onClick={() => onChange(Math.max(1, qty - 1))}
-      />
-      <div style={styles.qtyReadout}>
-        <Text type="body" size="sm" weight="medium">
-          {qty} of {item.qtyOrdered}
-        </Text>
+    <div {...stylex.props(s.panel, s.swap)}>
+      <div {...stylex.props(s.stage)}>
+        <GarmentArt garment={line.garment} color={color} xstyle={s.stageArt} />
       </div>
-      <IconButton
-        label={`Return one more ${item.name}`}
-        tooltip="Increase quantity"
-        icon={<Icon icon={PlusIcon} size="sm" />}
-        variant="ghost"
-        size="sm"
-        style={isNarrow ? styles.iconTapTarget : undefined}
-        isDisabled={qty >= item.qtyOrdered}
-        onClick={() => onChange(Math.min(item.qtyOrdered, qty + 1))}
-      />
-    </HStack>
+      <div {...stylex.props(s.swapBody)}>
+        <div>
+          <div {...stylex.props(s.strong)}>{line.name}</div>
+          <div {...stylex.props(s.quiet)}>
+            You have {line.color}, {line.size}
+            {pick.qty > 1 ? `, sending ${pick.qty}` : ''}
+          </div>
+        </div>
+        <SegmentedControl label={`What to do with the ${line.name}`} layout="fill" value={pick.want} onChange={value => onChange({want: value as Pick['want']})}>
+          <SegmentedControlItem value="exchange" label="Exchange" />
+          <SegmentedControlItem value="refund" label={`Refund ${money(line.cents * pick.qty)}`} />
+        </SegmentedControl>
+        {isSwap ? (
+          <>
+            <div role="group" aria-label="Color">
+              <div {...stylex.props(s.fieldName)}>
+                <span {...stylex.props(s.quiet)}>Color</span> {pick.color}
+              </div>
+              <div {...stylex.props(s.swatches)}>
+                {line.colors.map(item => (
+                  <button key={item.name} type="button" aria-label={item.name} aria-pressed={item.name === pick.color} onClick={() => onChange({color: item.name})} {...stylex.props(s.plain, s.swatch, item.name === pick.color && s.swatchOn)}>
+                    <span {...stylex.props(s.swatchFill)} style={{backgroundColor: item.main}} />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div role="group" aria-label="Size">
+              <div {...stylex.props(s.fieldName)}>
+                <span {...stylex.props(s.quiet)}>Size</span> {pick.size}
+              </div>
+              <div {...stylex.props(s.chips)}>
+                {line.sizes.map(size => {
+                  const isOut = isGone(line, pick.color, size);
+                  const isOn = size === pick.size && !isOut;
+                  return (
+                    <button key={size} type="button" aria-pressed={isOn} aria-disabled={isOut} aria-label={isOut ? `${size}, sold out in ${pick.color}` : size} onClick={() => { if (!isOut) onChange({size}); }} {...stylex.props(s.plain, s.chip, s.size, isOn && s.chipOn, isOut && s.sizeGone)}>
+                      {size}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div aria-live="polite" {...stylex.props(s.small, s.quiet)}>
+              {isMissing ? `${pick.size} is sold out in ${pick.color}. Pick another size or color.` : isUnchanged ? 'Pick a different size or color.' : hint != null && pick.size === hint ? `Most people who found ${line.size} ${pick.reason === 'small' ? 'too small' : 'too big'} kept the ${hint}.` : 'In stock and ready to ship.'}
+            </div>
+          </>
+        ) : (
+          <div {...stylex.props(s.quiet)}>We send the money when the item reaches us, usually three days after you drop it off.</div>
+        )}
+      </div>
+    </div>
   );
 }
 
 // ============= SUMMARY =============
 
-interface SummaryFigures {
-  selected: Array<{item: OrderItem; qty: number}>;
-  subtotalCents: number;
-  bonusCents: number;
-  feeCents: number;
-  isFeeWaived: boolean;
-  totalCents: number;
-  resolution: ResolutionId;
+interface SummaryProps {
+  picks: Picks;
+  totals: Totals;
+  payTo: 'card' | 'credit';
+  method: MethodId;
+  step: number;
+  isInDrawer?: boolean;
 }
 
-/**
- * Live return summary: selected items, subtotal, store-credit bonus,
- * drop-off fee (with waived state), and the estimated refund/credit.
- * Rendered in the docked end panel above 640px and inside a Collapsible
- * Card below it — same content, one source of truth.
- */
-function ReturnSummary({figures}: {figures: SummaryFigures}) {
-  const {
-    selected,
-    subtotalCents,
-    bonusCents,
-    feeCents,
-    isFeeWaived,
-    totalCents,
-    resolution,
-  } = figures;
-
-  if (selected.length === 0) {
-    return (
-      <VStack gap={2}>
-        <Text type="supporting" color="secondary">
-          No items selected yet. Check at least one item to see the refund
-          estimate.
-        </Text>
-      </VStack>
-    );
-  }
-
-  const totalLabel =
-    resolution === 'refund'
-      ? `Refund to ${PAYMENT_METHOD}`
-      : resolution === 'credit'
-        ? 'Store credit issued'
-        : 'Refund due';
-
+function Summary({picks, totals, payTo, method, step, isInDrawer = false}: SummaryProps) {
+  const entries = Object.entries(picks);
+  const isMethodSet = step >= 2;
+  const owed = isMethodSet ? totals.back : totals.back + totals.fee;
   return (
-    <VStack gap={3}>
-      <VStack gap={2}>
-        {selected.map(({item, qty}) => (
-          <HStack gap={2} vAlign="center" key={item.id}>
-            <ItemThumb item={item} small />
-            <StackItem size="fill" style={styles.itemBody}>
-              <Text type="body" size="sm">
-                {item.name}
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary">
-              ×{qty}
-            </Text>
-            <Text type="body" size="sm">
-              {formatCents(item.unitPriceCents * qty)}
-            </Text>
-          </HStack>
-        ))}
-      </VStack>
-
-      <Divider />
-
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary">
-              Items subtotal
-            </Text>
-          </StackItem>
-          <Text type="body" size="sm">
-            {formatCents(subtotalCents)}
-          </Text>
-        </HStack>
-        {resolution === 'credit' && (
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                Store-credit bonus (+{CREDIT_BONUS_PCT}%)
-              </Text>
-            </StackItem>
-            <Token
-              label={`+${formatCents(bonusCents)}`}
-              size="sm"
-              color="green"
-            />
-          </HStack>
-        )}
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary">
-              Drop-off fee
-            </Text>
-          </StackItem>
-          {isFeeWaived ? (
-            <Token label="Waived" size="sm" color="green" />
-          ) : (
-            <Text type="body" size="sm">
-              {feeCents === 0 ? 'Free' : `−${formatCents(feeCents)}`}
-            </Text>
+    <div {...stylex.props(s.summary, isInDrawer && s.summaryFlush)}>
+      {!isInDrawer && <h2 {...stylex.props(s.summaryTitle)}>Your return</h2>}
+      {entries.length === 0 ? (
+        <div {...stylex.props(s.quiet)}>Pick what you want to send back and it will show up here.</div>
+      ) : (
+        <>
+          {entries.map(([id, pick]) => {
+            const line = lineOf(id);
+            const isSwap = pick.want === 'exchange' && step >= 1;
+            return (
+              <div key={id} {...stylex.props(s.going)}>
+                <GarmentArt garment={line.garment} color={colorOf(line, isSwap ? pick.color : line.color)} xstyle={s.art} />
+                <div>
+                  <div {...stylex.props(s.strong)}>
+                    {line.name}
+                    {pick.qty > 1 ? `, ${pick.qty}` : ''}
+                  </div>
+                  <div {...stylex.props(s.change, s.quiet)}>
+                    {line.color}, {line.size}
+                    {isSwap && !isSame(line, pick) && (
+                      <>
+                        <span {...stylex.props(s.arrow)}>
+                          <Icon icon={ArrowRightIcon} size="xsm" color="inherit" />
+                        </span>
+                        <span>
+                          {pick.color}, {pick.size}
+                        </span>
+                      </>
+                    )}
+                    {isSwap && isSame(line, pick) && isFaulty(pick) && 'New one'}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {step >= 1 && (
+            <dl {...stylex.props(s.totals)}>
+              {entries.some(([, pick]) => pick.want === 'exchange') && (
+                <>
+                  <dt {...stylex.props(s.quiet)}>Exchanges</dt>
+                  <dd {...stylex.props(s.dd)}>No charge</dd>
+                </>
+              )}
+              {totals.refund > 0 && (
+                <>
+                  <dt {...stylex.props(s.quiet)}>Refund</dt>
+                  <dd {...stylex.props(s.dd)}>{money(totals.refund)}</dd>
+                </>
+              )}
+              {totals.bonus > 0 && (
+                <>
+                  <dt {...stylex.props(s.quiet)}>Store credit bonus, 10%</dt>
+                  <dd {...stylex.props(s.dd, s.good)}>+{money(totals.bonus)}</dd>
+                </>
+              )}
+              {isMethodSet && (
+                <>
+                  <dt {...stylex.props(s.quiet)}>{METHODS.find(item => item.id === method)?.name}</dt>
+                  <dd {...stylex.props(s.dd)}>{totals.isWaived ? 'Free, our mistake' : totals.fee === 0 ? 'Free' : `−${money(totals.fee)}`}</dd>
+                </>
+              )}
+              <dt {...stylex.props(s.big)}>{owed < 0 ? 'You pay' : 'You get back'}</dt>
+              <dd {...stylex.props(s.dd, s.big)}>{money(Math.abs(owed))}</dd>
+              {owed !== 0 && (
+                <>
+                  <dt {...stylex.props(s.quiet, s.small)}>{owed > 0 && payTo === 'credit' ? 'As Marlow credit' : 'Visa ending 4417'}</dt>
+                  <dd {...stylex.props(s.dd)} />
+                </>
+              )}
+            </dl>
           )}
-        </HStack>
-      </VStack>
-
-      <Divider />
-
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="body" size="sm" weight="medium">
-            {totalLabel}
-          </Text>
-        </StackItem>
-        <Heading level={3}>{formatCents(totalCents)}</Heading>
-      </HStack>
-
-      {resolution === 'exchange' && (
-        <Text type="supporting" color="secondary">
-          Even exchange — replacements ship as soon as the carrier scans
-          your return. Nothing is charged or refunded.
-        </Text>
-      )}
-
-      <Text type="supporting" color="secondary">
-        Return by {RETURN_BY}. Items must be unworn with tags attached.
-      </Text>
-    </VStack>
-  );
-}
-
-// ============= LABEL / QR PLACEHOLDERS =============
-
-/** Deterministic fake barcode: fixed bar widths, always ~200px total. */
-function BarcodePlaceholder() {
-  return (
-    <div style={styles.barcodeRow} aria-hidden="true">
-      {BARCODE_BARS.map((width, index) => (
-        <div
-          // Fixture bars never reorder; index keys are stable here.
-          key={index}
-          style={{...styles.barcodeBar, width: width * 2}}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** Deterministic QR placeholder: fixed 7x7 fill pattern. */
-function QrPlaceholder() {
-  return (
-    <div style={styles.qrGrid} aria-hidden="true">
-      {QR_PATTERN.flatMap((row, rowIndex) =>
-        row.map((cell, colIndex) => (
-          <div
-            key={`${rowIndex}-${colIndex}`}
-            style={cell === 1 ? styles.qrCellOn : styles.qrCellOff}
-          />
-        )),
+        </>
       )}
     </div>
   );
@@ -836,714 +768,246 @@ function QrPlaceholder() {
 
 // ============= PAGE =============
 
-export default function ReturnsExchangeFlowTemplate() {
+const freshPick = (line: Line, reason: ReasonId | null = null): Pick => ({qty: 1, reason, note: '', want: 'exchange', color: line.color, size: suggestSize(line, reason) ?? line.size});
+
+export default function ReturnsExchangeFlow() {
+  const showToast = useToast();
+  const isDocked = useMediaQuery('(min-width: 1040px)');
+  const topRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
+  const [picks, setPicks] = useState<Picks>({sweater: freshPick(LINES[0], 'small')});
+  const [payTo, setPayTo] = useState<'card' | 'credit'>('card');
+  const [method, setMethod] = useState<MethodId>('drop');
+  const [day, setDay] = useState(DAYS[0]);
+  const [isEarly, setIsEarly] = useState(true);
+  const [isSummaryOpen, setIsSummaryOpen] = useState(false);
 
-  // ---- Step 1: per-item selection with quantities ----
-  // Presence of an id means "selected"; the value is how many units come
-  // back. Two items start selected so the summary math is visible on load.
-  const [returnQty, setReturnQty] = useState<Record<string, number>>({
-    'li-tee': 1,
-    'li-shell': 1,
-  });
+  const entries = Object.entries(picks);
+  const totals = totalsOf(picks, payTo, method);
+  const hasSwap = entries.some(([, pick]) => pick.want === 'exchange');
+  const hasRefund = entries.some(([, pick]) => pick.want === 'refund');
+  const count = entries.reduce((sum, [, pick]) => sum + pick.qty, 0);
 
-  // ---- Step 2: reason code per selected item + optional note ----
-  const [reasons, setReasons] = useState<Record<string, string>>({
-    'li-shell': 'too-large',
-  });
-  const [note, setNote] = useState('');
+  const blocker =
+    step === 0
+      ? entries.length === 0
+        ? 'Pick at least one item'
+        : entries.some(([, pick]) => pick.reason == null)
+          ? 'Tell us what went wrong with each item'
+          : null
+      : step === 1 && entries.some(([id, pick]) => !isSettled(lineOf(id), pick))
+        ? 'Pick a size and color that is in stock'
+        : null;
 
-  // ---- Step 3: resolution + per-item exchange variants ----
-  const [resolution, setResolution] = useState<ResolutionId>('refund');
-  const [exchangePicks, setExchangePicks] = useState<Record<string, string>>(
-    {},
-  );
-
-  // ---- Step 4: drop-off method ----
-  const [dropoff, setDropoff] = useState('qr');
-
-  // ---- Step 5: printable-label feedback ----
-  const [labelPrinted, setLabelPrinted] = useState(false);
-
-  // <=640px: the summary panel collapses into an inline Collapsible, the
-  // stepper hides its titles, and sm controls grow to 40px hit targets.
-  const isCompact = useMediaQuery('(max-width: 640px)');
-
-  const toggleItem = (id: string, checked: boolean) => {
-    setReturnQty(prev => {
-      const next = {...prev};
-      if (checked) {
-        next[id] = 1;
-      } else {
-        delete next[id];
-      }
+  const go = (next: number) => {
+    setStep(next);
+    setIsSummaryOpen(false);
+    requestAnimationFrame(() => topRef.current?.scrollIntoView({block: 'start'}));
+  };
+  const toggle = (line: Line) =>
+    setPicks(current => {
+      const next = {...current};
+      if (next[line.id] == null) next[line.id] = freshPick(line);
+      else delete next[line.id];
       return next;
     });
-  };
+  const change = (id: string, patch: Partial<Pick>) => setPicks(current => ({...current, [id]: {...current[id], ...patch}}));
 
-  const setItemQty = (id: string, qty: number) => {
-    setReturnQty(prev => ({...prev, [id]: qty}));
-  };
-
-  const setItemReason = (id: string, reason: string) => {
-    setReasons(prev => ({...prev, [id]: reason}));
-  };
-
-  const setItemExchange = (id: string, variant: string) => {
-    setExchangePicks(prev => ({...prev, [id]: variant}));
-  };
-
-  // ---- Derived, deterministic figures ----
-  const selected = useMemo(
-    () =>
-      ORDER_ITEMS.filter(item => item.id in returnQty).map(item => ({
-        item,
-        qty: returnQty[item.id],
-      })),
-    [returnQty],
+  const nextLabel = ['Continue', 'Continue', 'Get my label'][step];
+  const continueButton = (
+    <Button variant="primary" size="lg" label={nextLabel ?? 'Continue'} isDisabled={blocker != null} tooltip={blocker ?? undefined} onClick={() => go(step + 1)} />
   );
 
-  const subtotalCents = selected.reduce(
-    (sum, {item, qty}) => sum + item.unitPriceCents * qty,
-    0,
-  );
-  const bonusCents = Math.round((subtotalCents * CREDIT_BONUS_PCT) / 100);
-
-  // Damaged / wrong-item returns are on us, so the drop-off fee is waived.
-  const isFeeWaived = selected.some(({item}) =>
-    FEE_WAIVING_REASONS.has(reasons[item.id] ?? ''),
-  );
-  const dropoffMethod =
-    DROPOFF_METHODS.find(method => method.id === dropoff) ??
-    DROPOFF_METHODS[0];
-  const effectiveFeeCents = isFeeWaived ? 0 : dropoffMethod.feeCents;
-
-  const totalCents =
-    resolution === 'exchange'
-      ? 0
-      : resolution === 'credit'
-        ? subtotalCents + bonusCents - effectiveFeeCents
-        : subtotalCents - effectiveFeeCents;
-
-  const figures: SummaryFigures = {
-    selected,
-    subtotalCents,
-    bonusCents,
-    feeCents: dropoffMethod.feeCents,
-    isFeeWaived,
-    totalCents,
-    resolution,
-  };
-
-  const unitCount = selected.reduce((sum, {qty}) => sum + qty, 0);
-  const missingReasons = selected.filter(({item}) => !reasons[item.id]);
-  const missingVariants = selected.filter(
-    ({item}) => !exchangePicks[item.id],
-  );
-
-  // ---- Per-step gate for the Continue button ----
-  const canAdvance =
-    step === 0
-      ? selected.length > 0
-      : step === 1
-        ? missingReasons.length === 0
-        : step === 2
-          ? resolution !== 'exchange' || missingVariants.length === 0
-          : true;
-
-  const gateHint =
-    step === 0 && selected.length === 0
-      ? 'Check at least one item to continue.'
-      : step === 1 && missingReasons.length > 0
-        ? `Pick a reason for ${missingReasons.length} more item${
-            missingReasons.length === 1 ? '' : 's'
-          }.`
-        : step === 2 && resolution === 'exchange' && missingVariants.length > 0
-          ? `Choose a replacement for ${missingVariants.length} more item${
-              missingVariants.length === 1 ? '' : 's'
-            }.`
-          : null;
-
-  const isDropoffStep = step === 3;
-  const isSubmitted = step === STEPS.length - 1;
-
-  const resolutionDestination =
-    resolution === 'refund'
-      ? PAYMENT_METHOD
-      : resolution === 'credit'
-        ? 'Basecamp account balance'
-        : 'Replacement shipment';
-
-  // ============= STEP BODIES =============
-
-  const itemsStep = (
-    <VStack gap={4}>
-      <VStack gap={1}>
-        <Heading level={2}>What are you returning?</Heading>
-        <Text type="supporting" color="secondary">
-          Order {ORDER_NUMBER}, placed {ORDER_PLACED}. Items are eligible
-          for return through {RETURN_BY}.
-        </Text>
-      </VStack>
-
-      <VStack gap={0}>
-        {ORDER_ITEMS.map((item, index) => {
-          const isChecked = item.id in returnQty;
-          return (
-            <VStack gap={0} key={item.id}>
-              {index > 0 && <Divider />}
-              <HStack gap={3} vAlign="center" style={styles.itemRow}>
-                <ItemThumb item={item} />
-                <StackItem size="fill" style={styles.itemBody}>
-                  {/* The item name is the checkbox label, so the whole
-                      name/description block is a tap target — not just
-                      the 24px box. */}
-                  <CheckboxInput
-                    label={item.name}
-                    description={`${item.variant} · ${formatCents(
-                      item.unitPriceCents,
-                    )}${item.qtyOrdered > 1 ? ` · Qty ${item.qtyOrdered}` : ''}`}
-                    value={isChecked}
-                    isDisabled={item.isFinalSale}
-                    onChange={checked => toggleItem(item.id, checked)}
-                  />
-                </StackItem>
-                {item.isFinalSale ? (
-                  <Token label="Final sale" size="sm" color="gray" />
-                ) : (
-                  isChecked &&
-                  item.qtyOrdered > 1 && (
-                    <QtyStepper
-                      item={item}
-                      qty={returnQty[item.id]}
-                      isNarrow={isCompact}
-                      onChange={qty => setItemQty(item.id, qty)}
-                    />
-                  )
-                )}
-              </HStack>
-            </VStack>
-          );
-        })}
-      </VStack>
-
-      <Banner
-        status="info"
-        title="Gift cards are final sale"
-        description="Digital gift cards can't be returned or exchanged, so the Basecamp Gift Card stays with your order."
-      />
-    </VStack>
-  );
-
-  const reasonsStep = (
-    <VStack gap={4}>
-      <VStack gap={1}>
-        <Heading level={2}>Why is each item coming back?</Heading>
-        <Text type="supporting" color="secondary">
-          A reason per item helps us route the return — damaged or
-          wrong-item returns skip inspection and ship free.
-        </Text>
-      </VStack>
-
-      <VStack gap={4}>
-        {selected.map(({item, qty}) => (
-          <VStack gap={2} key={item.id}>
-            <HStack gap={2} vAlign="center">
-              <ItemThumb item={item} small />
-              <StackItem size="fill" style={styles.itemBody}>
-                <Text type="body" size="sm" weight="medium">
-                  {item.name}
-                </Text>
-              </StackItem>
-              <Token label={`×${qty}`} size="sm" color="gray" />
-            </HStack>
-            <Selector
-              label={`Reason for ${item.name}`}
-              isLabelHidden
-              options={REASON_OPTIONS}
-              placeholder="Choose a reason…"
-              value={reasons[item.id]}
-              onChange={value => setItemReason(item.id, value)}
-            />
-          </VStack>
-        ))}
-      </VStack>
-
-      {isFeeWaived && (
-        <Banner
-          status="success"
-          title="Drop-off fee waived"
-          description="One of your reasons is on us (damaged or wrong item), so every drop-off option is free for this return."
-        />
-      )}
-
-      <TextArea
-        label="Anything else we should know?"
-        isOptional
-        rows={3}
-        value={note}
-        onChange={setNote}
-        placeholder="Loose stitching on the left seam…"
-        description="Shared with the returns team only."
-      />
-    </VStack>
-  );
-
-  const resolutionStep = (
-    <VStack gap={4}>
-      <VStack gap={1}>
-        <Heading level={2}>How should we make it right?</Heading>
-        <Text type="supporting" color="secondary">
-          One resolution applies to the whole return. You can switch until
-          you submit.
-        </Text>
-      </VStack>
-
-      <RadioList
-        label="Resolution"
-        value={resolution}
-        onChange={value => setResolution(value as ResolutionId)}>
-        <RadioListItem
-          label={RESOLUTION_LABELS.refund}
-          value="refund"
-          description={`Back to ${PAYMENT_METHOD} within 5–7 business days after inspection.`}
-        />
-        <RadioListItem
-          label={RESOLUTION_LABELS.credit}
-          value="credit"
-          description="Instant credit the moment the carrier scans your return."
-          endContent={
-            <Badge
-              variant="success"
-              label={`+${formatCents(bonusCents)} bonus`}
-            />
-          }
-        />
-        <RadioListItem
-          label={RESOLUTION_LABELS.exchange}
-          value="exchange"
-          description="Even exchange — the replacement ships as soon as the return is scanned."
-        />
-      </RadioList>
-
-      {resolution === 'credit' && (
-        <Banner
-          status="success"
-          title={`Store credit pays ${formatCents(
-            subtotalCents + bonusCents,
-          )} on ${formatCents(subtotalCents)} of items`}
-          description="Credit never expires and applies automatically at checkout."
-        />
-      )}
-
-      {resolution === 'exchange' && (
-        <VStack gap={3}>
-          <Divider />
-          <Text type="label" size="sm" color="secondary">
-            Pick a replacement for each item
-          </Text>
-          {selected.map(({item}) => (
-            <VStack gap={2} key={item.id}>
-              <HStack gap={2} vAlign="center">
-                <ItemThumb item={item} small />
-                <StackItem size="fill" style={styles.itemBody}>
-                  <VStack gap={0}>
-                    <Text type="body" size="sm" weight="medium">
-                      {item.name}
-                    </Text>
-                    <Text type="supporting" color="secondary">
-                      Currently {item.variant}
-                    </Text>
-                  </VStack>
-                </StackItem>
-              </HStack>
-              <Selector
-                label={`Replacement for ${item.name}`}
-                isLabelHidden
-                options={EXCHANGE_VARIANTS[item.id] ?? []}
-                placeholder="Choose a replacement…"
-                value={exchangePicks[item.id]}
-                onChange={value => setItemExchange(item.id, value)}
-              />
-            </VStack>
-          ))}
-          <Text type="supporting" color="secondary">
-            All replacements are the same price, so there is nothing to pay
-            and nothing to refund.
-          </Text>
-        </VStack>
-      )}
-    </VStack>
-  );
-
-  const dropoffStep = (
-    <VStack gap={4}>
-      <VStack gap={1}>
-        <Heading level={2}>How will you send it back?</Heading>
-        <Text type="supporting" color="secondary">
-          {isFeeWaived
-            ? 'Fees are waived for this return, so every option is free.'
-            : 'Fees come out of the refund before it is issued.'}
-        </Text>
-      </VStack>
-
-      <RadioList label="Drop-off method" value={dropoff} onChange={setDropoff}>
-        {DROPOFF_METHODS.map(method => (
-          <RadioListItem
-            key={method.id}
-            label={method.label}
-            value={method.id}
-            description={method.description}
-            endContent={
-              isFeeWaived || method.feeCents === 0 ? (
-                <Badge variant="success" label="Free" />
-              ) : (
-                <Badge
-                  variant="neutral"
-                  label={formatCents(method.feeCents)}
-                />
-              )
-            }
-          />
-        ))}
-      </RadioList>
-
-      <HStack gap={2} vAlign="center">
-        <Icon icon={MapPinIcon} size="sm" color="secondary" />
-        <Text type="supporting" color="secondary">
-          {dropoffMethod.detail}
-        </Text>
-      </HStack>
-
-      <Banner
-        status="info"
-        title="Submitting locks this return"
-        description={`We reserve ${unitCount} unit${
-          unitCount === 1 ? '' : 's'
-        } against order ${ORDER_NUMBER} and email the ${
-          dropoff === 'qr' ? 'QR code' : 'label'
-        } to rosa@marchetti.dev.`}
-      />
-    </VStack>
-  );
-
-  const confirmationStep = (
-    <VStack gap={4}>
-      <Banner
-        status="success"
-        title={`Return ${RMA_NUMBER} started`}
-        description={`We emailed the ${
-          dropoff === 'qr' ? 'drop-off QR code' : 'prepaid label'
-        } to rosa@marchetti.dev. Drop the items off by ${RETURN_BY}.`}
-      />
-
-      <MetadataList columns="multi">
-        <MetadataListItem label="Return ID">{RMA_NUMBER}</MetadataListItem>
-        <MetadataListItem label="Order">{ORDER_NUMBER}</MetadataListItem>
-        <MetadataListItem label="Items">
-          {selected.length} item{selected.length === 1 ? '' : 's'} ·{' '}
-          {unitCount} unit{unitCount === 1 ? '' : 's'}
-        </MetadataListItem>
-        <MetadataListItem label="Resolution">
-          {RESOLUTION_LABELS[resolution]}
-        </MetadataListItem>
-        <MetadataListItem label="Goes to">
-          {resolutionDestination}
-        </MetadataListItem>
-        <MetadataListItem label="Drop-off">
-          {dropoffMethod.label}
-        </MetadataListItem>
-        <MetadataListItem label="Drop-off fee">
-          {isFeeWaived
-            ? 'Waived'
-            : dropoffMethod.feeCents === 0
-              ? 'Free'
-              : formatCents(dropoffMethod.feeCents)}
-        </MetadataListItem>
-        <MetadataListItem
-          label={
-            resolution === 'credit' ? 'Store credit' : 'Estimated refund'
-          }>
-          {formatCents(totalCents)}
-        </MetadataListItem>
-      </MetadataList>
-
-      <Divider />
-
-      {/* Printable label / QR placeholder — styled stand-in, no assets. */}
-      <div style={styles.labelBox}>
-        <VStack gap={3}>
-          <HStack gap={2} vAlign="center">
-            <Icon
-              icon={dropoff === 'qr' ? QrCodeIcon : PrinterIcon}
-              size="sm"
-              color="secondary"
-            />
-            <StackItem size="fill">
-              <Text type="label" size="sm" color="secondary">
-                {dropoff === 'qr'
-                  ? 'Drop-off QR code'
-                  : 'Prepaid return label'}
-              </Text>
-            </StackItem>
-            <Token label="SwiftParcel Ground" size="sm" color="gray" />
-          </HStack>
-
-          <div style={styles.labelInner}>
-            <VStack gap={3}>
-              <VStack gap={1}>
-                <Text type="supporting" color="secondary">
-                  From: {CUSTOMER_ADDRESS}
-                </Text>
-                <Text type="supporting" color="secondary">
-                  To: {WAREHOUSE_ADDRESS}
-                </Text>
-              </VStack>
-              {dropoff === 'qr' ? (
-                <HStack gap={3} vAlign="center">
-                  <QrPlaceholder />
-                  <StackItem size="fill">
-                    <Text type="supporting" color="secondary">
-                      Show this code at any SwiftParcel counter — they scan
-                      it, pack the items, and print the label for you.
-                    </Text>
-                  </StackItem>
-                </HStack>
-              ) : (
-                <BarcodePlaceholder />
-              )}
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <Text type="body" size="sm" weight="medium">
-                    {RMA_NUMBER}
-                  </Text>
-                </StackItem>
-                <Text type="supporting" color="secondary">
-                  {unitCount} unit{unitCount === 1 ? '' : 's'} · prepaid
-                </Text>
-              </HStack>
-            </VStack>
-          </div>
-
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Button
-              label={labelPrinted ? 'Sent to printer' : 'Print label'}
-              variant="primary"
-              size="sm"
-              style={isCompact ? styles.buttonTapTarget : undefined}
-              icon={<Icon icon={PrinterIcon} size="sm" />}
-              isDisabled={dropoff === 'qr'}
-              onClick={() => setLabelPrinted(true)}
-            />
-            <Button
-              label="Download PDF"
-              variant="secondary"
-              size="sm"
-              style={isCompact ? styles.buttonTapTarget : undefined}
-              icon={<Icon icon={DownloadIcon} size="sm" />}
-            />
-            {dropoff === 'qr' && (
-              <Text type="supporting" color="secondary">
-                No printer needed for QR drop-off.
-              </Text>
-            )}
-            {labelPrinted && dropoff !== 'qr' && (
-              <HStack gap={1} vAlign="center">
-                <Icon icon="check" size="sm" color="success" />
-                <Text type="supporting" size="sm" color="secondary">
-                  Label queued
-                </Text>
-              </HStack>
-            )}
-          </HStack>
-        </VStack>
-      </div>
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Text type="label" size="sm" color="secondary">
-          What happens next
-        </Text>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={MapPinIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            Drop the items off by {RETURN_BY} — {dropoffMethod.detail}
-          </Text>
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={RotateCcwIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            We inspect within 2 business days of the carrier scan.
-          </Text>
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={CreditCardIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            {resolution === 'refund'
-              ? `${formatCents(totalCents)} posts to ${PAYMENT_METHOD} in 5–7 business days.`
-              : resolution === 'credit'
-                ? `${formatCents(totalCents)} in store credit lands instantly at scan.`
-                : 'Your replacements ship the moment the return is scanned.'}
-          </Text>
-        </HStack>
-      </VStack>
-
-      <HStack gap={2} vAlign="center">
-        <Button
-          label="Back to orders"
-          variant="secondary"
-          style={isCompact ? styles.buttonTapTarget : undefined}
-        />
-        <StackItem size="fill" />
-        <Button
-          label="Start another return"
-          variant="ghost"
-          style={isCompact ? styles.buttonTapTarget : undefined}
-        />
-      </HStack>
-    </VStack>
-  );
-
-  // ============= FRAME =============
-
-  const summaryPanel = isCompact ? undefined : (
-    <LayoutPanel width={320} padding={0} hasDivider label="Return summary">
-      <div style={styles.summaryPanelBody}>
-        <VStack gap={3}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Heading level={2}>Return summary</Heading>
-            </StackItem>
-            {selected.length > 0 && (
-              <Badge
-                variant="neutral"
-                label={`${unitCount} unit${unitCount === 1 ? '' : 's'}`}
-              />
-            )}
-          </HStack>
-          <ReturnSummary figures={figures} />
-        </VStack>
-      </div>
-    </LayoutPanel>
-  );
+  const after: {text: string; note: string}[] = [
+    {text: method === 'pickup' ? `The driver comes ${day}` : `${method === 'drop' ? 'Drop it off' : 'Mail it'} by ${DEADLINE}`, note: method === 'drop' ? 'They scan the code and pack it for you.' : method === 'mail' ? 'Tape the label flat so the code can be scanned.' : 'Between 9 AM and 1 PM. You do not have to be home.'},
+    ...(hasSwap ? [{text: isEarly ? 'Your exchange ships today' : 'Your exchange ships when yours is scanned', note: isEarly ? 'It should arrive on Friday, September 25.' : 'It should arrive three days after that.'}] : []),
+    ...(totals.refund > 0 ? [{text: `${money(Math.max(0, totals.back))} goes ${payTo === 'credit' ? 'to your Marlow credit' : 'to your Visa'}`, note: 'We send it the day the box reaches us.'}] : []),
+  ];
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <div style={styles.brandTile}>
-              <Icon icon={RotateCcwIcon} size="sm" color="inherit" />
+    <div style={theme} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider xstyle={s.noPrint}>
+            <div {...stylex.props(s.header)}>
+              <span {...stylex.props(s.brand)}>
+                <MarlowMark />
+                Marlow
+              </span>
+              <span {...stylex.props(s.quiet, s.num)}>Order MW-20418</span>
             </div>
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Heading level={1}>Start a return</Heading>
-                <Badge variant="neutral" label={`Order ${ORDER_NUMBER}`} />
-                {isSubmitted ? (
-                  <Badge variant="success" label="Submitted" />
-                ) : (
-                  <Text type="supporting" color="secondary">
-                    Step {step + 1} of {STEPS.length - 1}:{' '}
-                    {STEPS[step].title}
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            {!isCompact && (
-              <Text type="supporting" color="secondary">
-                Placed {ORDER_PLACED} · {PAYMENT_METHOD}
-              </Text>
-            )}
-            <Button label="Back to orders" variant="ghost" size="sm" />
-          </HStack>
-        </LayoutHeader>
-      }
-      end={summaryPanel}
-      content={
-        <LayoutContent padding={0}>
-          <div style={styles.column}>
-            <VStack gap={5}>
-              <Stepper
-                currentStep={step}
-                onStepSelect={setStep}
-                isCompact={isCompact}
-                isLocked={isSubmitted}
-              />
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <div ref={topRef} {...stylex.props(s.column)}>
+              <div {...stylex.props(s.noPrint)}>
+                <Stepper activeStep={step} label="Return steps" density="compact" onStepClick={index => { if (index < step) go(index); }} horizontalOptions={{minimumStepWidth: 128, collapsedVariant: 'withLabel'}}>
+                  {STEP_NAMES.map((name, index) => (
+                    <Step key={name} step={index} label={name} isDisabled={index > step} />
+                  ))}
+                </Stepper>
+              </div>
 
-              <Card padding={5} width="100%">
-                {step === 0 && itemsStep}
-                {step === 1 && reasonsStep}
-                {step === 2 && resolutionStep}
-                {step === 3 && dropoffStep}
-                {isSubmitted && confirmationStep}
-              </Card>
-
-              {/* <=640px: the docked panel is gone, so the same summary
-                  rides along as a Collapsible whose trigger keeps the live
-                  total visible even when collapsed. Hidden once submitted —
-                  the confirmation card repeats every figure. */}
-              {isCompact && !isSubmitted && (
-                <Card padding={4} width="100%">
-                  <Collapsible
-                    defaultIsOpen={false}
-                    trigger={
-                      <HStack gap={2} vAlign="center">
-                        <StackItem size="fill">
-                          <Text type="body" size="sm" weight="medium">
-                            Return summary
-                          </Text>
-                        </StackItem>
-                        <Text type="body" size="sm" weight="medium">
-                          {selected.length === 0
-                            ? 'No items'
-                            : formatCents(totalCents)}
-                        </Text>
-                      </HStack>
-                    }>
-                    <VStack gap={0} style={{paddingTop: 'var(--spacing-3)'}}>
-                      <ReturnSummary figures={figures} />
-                    </VStack>
-                  </Collapsible>
-                </Card>
+              {step === 0 && (
+                <section aria-labelledby="step-title" {...stylex.props(s.settle)}>
+                  <h1 id="step-title" {...stylex.props(s.title)}>
+                    What are you sending back?
+                  </h1>
+                  <p {...stylex.props(s.lead)}>Your order arrived September 14. You have until {DEADLINE}.</p>
+                  <div {...stylex.props(s.stack)}>
+                    {LINES.map(line => (
+                      <ItemRow key={line.id} line={line} pick={picks[line.id]} onToggle={() => toggle(line)} onChange={patch => change(line.id, patch)} />
+                    ))}
+                  </div>
+                </section>
               )}
 
-              {!isSubmitted && (
-                <HStack gap={2} vAlign="center">
-                  <Button
-                    label="Back"
-                    variant="secondary"
-                    isDisabled={step === 0}
-                    style={isCompact ? styles.buttonTapTarget : undefined}
-                    onClick={() =>
-                      setStep(current => Math.max(0, current - 1))
-                    }
-                  />
-                  <StackItem size="fill">
-                    {gateHint && (
-                      <Text type="supporting" color="secondary">
-                        {gateHint}
-                      </Text>
-                    )}
-                  </StackItem>
-                  <Button
-                    label={isDropoffStep ? 'Submit return' : 'Continue'}
-                    variant="primary"
-                    isDisabled={!canAdvance}
-                    style={isCompact ? styles.buttonTapTarget : undefined}
-                    onClick={() =>
-                      setStep(current =>
-                        Math.min(STEPS.length - 1, current + 1),
-                      )
-                    }
-                  />
-                </HStack>
+              {step === 1 && (
+                <section aria-labelledby="step-title" {...stylex.props(s.settle)}>
+                  <h1 id="step-title" {...stylex.props(s.title)}>
+                    {count === 1 ? 'Swap it or get your money back?' : 'Swap them or get your money back?'}
+                  </h1>
+                  <div {...stylex.props(s.stack)}>
+                    {entries.map(([id, pick]) => (
+                      <SwapCard key={id} line={lineOf(id)} pick={pick} onChange={patch => change(id, patch)} />
+                    ))}
+                  </div>
+                  {hasSwap && (
+                    <div {...stylex.props(s.panel, s.section, s.early)}>
+                      <Switch label="Send the new one now" description={`We ship today. Your Visa is only charged if the old one is not back by ${DEADLINE}.`} labelPosition="start" labelSpacing="spread" value={isEarly} onChange={setIsEarly} />
+                    </div>
+                  )}
+                  {hasRefund && (
+                    <Choices
+                      name="pay-to"
+                      legend="Where should the money go?"
+                      value={payTo}
+                      onChange={value => setPayTo(value === 'credit' ? 'credit' : 'card')}
+                      options={[
+                        {id: 'card', name: 'Visa ending 4417', note: 'Three to five days after we get the item', end: money(totals.refund)},
+                        {id: 'credit', name: 'Marlow credit', note: '10% extra, ready the day we get the item', end: money(Math.round(totals.refund * 1.1))},
+                      ]}
+                    />
+                  )}
+                </section>
               )}
-            </VStack>
-          </div>
-        </LayoutContent>
-      }
-    />
+
+              {step === 2 && (
+                <section aria-labelledby="step-title" {...stylex.props(s.settle)}>
+                  <h1 id="step-title" {...stylex.props(s.title)}>
+                    How do you want to send it?
+                  </h1>
+                  <p {...stylex.props(s.lead)}>{totals.isWaived || entries.some(([, pick]) => isFaulty(pick)) ? 'This one is on us, so every option is free.' : 'Any fee comes out of your refund.'}</p>
+                  <Choices
+                    name="How to send it"
+                    value={method}
+                    onChange={value => setMethod(value as MethodId)}
+                    options={METHODS.map(({id, name, note, cents}) => ({id, name, note, end: cents === 0 || entries.some(([, pick]) => isFaulty(pick)) ? 'Free' : money(cents)}))}
+                  />
+                  {method === 'pickup' && (
+                    <div role="group" aria-label="Pickup day" {...stylex.props(s.days, s.settle)}>
+                      {DAYS.map(item => (
+                        <button key={item} type="button" aria-pressed={item === day} onClick={() => setDay(item)} {...stylex.props(s.plain, s.chip, item === day && s.chipOn)}>
+                          {item}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {step === 3 && (
+                <section aria-labelledby="step-title" {...stylex.props(s.settle)}>
+                  <h1 id="step-title" {...stylex.props(s.title, s.noPrint)}>
+                    {method === 'drop' ? 'Show this code when you drop it off' : 'Your label is ready'}
+                  </h1>
+                  <p {...stylex.props(s.lead, s.noPrint)}>We also sent it to nora@fairmount.example.</p>
+                  <div {...stylex.props(s.paper)}>
+                    <div {...stylex.props(s.paperText)}>
+                      <div>
+                        <div {...stylex.props(s.paperMeta)}>{method === 'drop' ? 'Drop off at' : 'Ship to'}</div>
+                        <div {...stylex.props(s.paperTo)}>{method === 'drop' ? 'Bennett Pharmacy' : 'Marlow Returns'}</div>
+                        <div>{method === 'drop' ? '1180 Alder Street' : '4400 Commerce Way, Dock 6'}</div>
+                        <div>{method === 'drop' ? 'Portland, OR 97205' : 'Reno, NV 89502'}</div>
+                      </div>
+                      <div>
+                        <div {...stylex.props(s.paperMeta)}>From</div>
+                        <div>Nora Fairmount, 212 Birch Lane, Portland, OR 97214</div>
+                      </div>
+                      <div {...stylex.props(s.paperRow)}>
+                        <div>
+                          <div {...stylex.props(s.paperMeta)}>Items</div>
+                          <div {...stylex.props(s.num)}>{count}</div>
+                        </div>
+                        <div>
+                          <div {...stylex.props(s.paperMeta)}>{method === 'pickup' ? 'Pickup' : 'Send by'}</div>
+                          <div {...stylex.props(s.num)}>{method === 'pickup' ? day : DEADLINE}</div>
+                        </div>
+                      </div>
+                    </div>
+                    <div {...stylex.props(s.paperCode)}>
+                      <QrCode text={RETURN_CODE} />
+                      {RETURN_CODE}
+                    </div>
+                  </div>
+                  <div {...stylex.props(s.buttons, s.noPrint)}>
+                    <Button variant="primary" label="Print" icon={<Icon icon={PrinterIcon} size="sm" color="inherit" />} onClick={() => window.print()} />
+                    <Button label="Email it again" icon={<Icon icon={MailIcon} size="sm" color="inherit" />} onClick={() => showToast({body: 'Sent to nora@fairmount.example', uniqueID: 'mail'})} />
+                    <Button variant="ghost" label="Change something" onClick={() => go(1)} />
+                  </div>
+                  <ol aria-label="What happens next" {...stylex.props(s.next, s.noPrint)}>
+                    {after.map((item, index) => (
+                      <li key={item.text} {...stylex.props(s.nextRow)}>
+                        {index < after.length - 1 && <span aria-hidden="true" {...stylex.props(s.nextLine)} />}
+                        <span aria-hidden="true" {...stylex.props(s.nextDot, index > 0 && s.nextDotLater)} />
+                        <div>
+                          <div {...stylex.props(s.strong)}>{item.text}</div>
+                          <div {...stylex.props(s.quiet)}>{item.note}</div>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+
+              {isDocked && step < 3 && (
+                <div {...stylex.props(s.actions)}>
+                  {step > 0 ? <Button size="lg" variant="ghost" label="Back" onClick={() => go(step - 1)} /> : <span />}
+                  {continueButton}
+                </div>
+              )}
+            </div>
+          </LayoutContent>
+        }
+        end={
+          isDocked ? (
+            <LayoutPanel width={360} padding={0} hasDivider label="Return summary" xstyle={s.noPrint}>
+              <Summary picks={picks} totals={totals} payTo={payTo} method={method} step={step} />
+            </LayoutPanel>
+          ) : undefined
+        }
+        footer={
+          !isDocked && step < 3 ? (
+            <LayoutFooter hasDivider>
+              <div {...stylex.props(s.bottom)}>
+                {step > 0 && <Button size="lg" variant="ghost" label="Back" onClick={() => go(step - 1)} />}
+                <button type="button" onClick={() => setIsSummaryOpen(true)} {...stylex.props(s.plain, s.bottomLink, s.num)}>
+                  {step === 0 ? (count === 0 ? 'Nothing picked' : count === 1 ? '1 item' : `${count} items`) : totals.refund > 0 ? `${money(Math.max(0, totals.back))} back` : 'Even swap'}
+                </button>
+                {continueButton}
+              </div>
+            </LayoutFooter>
+          ) : undefined
+        }
+      />
+      {!isDocked && (
+        <Drawer isOpen={isSummaryOpen} onOpenChange={setIsSummaryOpen} width={380} experimental={{isFullWidthOnMobile: true}} padding={5} label="Your return">
+          <DrawerHeader title="Your return" onOpenChange={setIsSummaryOpen} style={{margin: '-20px -20px 0'}} />
+          <Summary picks={picks} totals={totals} payTo={payTo} method={method} step={step} isInDrawer />
+        </Drawer>
+      )}
+    </div>
   );
 }

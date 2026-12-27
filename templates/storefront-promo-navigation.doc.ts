@@ -4,22 +4,9 @@ const template = {
   type: 'page',
   name: 'Storefront Promo & Navigation',
   description:
-    'Storefront-landing showcase for an outdoor-gear brand stacking four labeled zones: store navigation (rotating promo bar, a Shop mega-menu Popover of category columns with gradient imagery cells, a mobile drawer Dialog, and a live cart-count Badge), category previews (3-up tile buttons, a circle-tile row, and a split seasonal banner), promo sections (a ticking countdown sale hero whose promoted item bumps the cart, offer Cards with copy-to-clipboard code chips and Toast confirmations, and an app panel with a QR reveal ToggleButton), and an incentives band switchable between a 4-up icon row and a bordered inline strip. Choose over storefront-browse for brand landing and merchandising chrome rather than a filterable product grid.',
+    'Front page of an outdoor gear shop where offers, menus, search, and the bag work together. An offer bar turns through promotions, category menus open as a full-width sheet with links, best sellers, and an illustrated promotion, and live search shares the same sheet. Every menu link filters the product shelf, offer codes apply to the bag Drawer from three places, and a start Drawer drills through categories on small screens. All art is inline SVG. Choose it over storefront-browse for a brand landing page rather than a filterable product grid.',
   category: 'Commerce - Storefront Promo & Navigation',
-  componentsUsed: [
-    'Badge',
-    'Button',
-    'Card',
-    'Dialog',
-    'Divider',
-    'Grid',
-    'IconButton',
-    'Layout',
-    'Popover',
-    'SegmentedControl',
-    'Toast',
-    'ToggleButton',
-  ],
+  componentsUsed: ['Button', 'Drawer', 'DrawerHeader', 'EmptyState', 'Icon', 'IconButton', 'Layout', 'LayoutContent', 'LayoutHeader', 'TextInput', 'Toast'],
 } satisfies AstryxPageTemplate;
 
 export default template;

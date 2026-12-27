@@ -3,2104 +3,751 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Dunwell recovery desk for
- *   Parcelbase (a shipping-API SaaS) with suite "today" anchor Mon 6 Jul
- *   2026. Ten delinquent-or-resolved accounts AC-1011…AC-1052 with fixed
- *   decline dates and integer day offsets from each card decline (day 0),
- *   three retry paths with literal retry-day arrays (P-STD d3/7/14 · 31%,
- *   P-SMART d1/4/9/16 · 42%, P-GRACE d5/12/20 · 26%), and three outreach
- *   templates each with two variants carrying frozen A/B stats. No
- *   Date.now(), no Math.random(), no timers, no network assets.
- *   Funnel cross-check at load (derived live from the account rows, never
- *   typed): failed 3 = AC-1046 $420 + AC-1052 $49 + AC-1029 $2,150 =
- *   $2,619 · retrying 4 = AC-1041 $1,240 + AC-1038 $980 + AC-1033 $360 +
- *   AC-1019 $29 = $2,609 · engaged 1 = AC-1024 $310 · recovered 1 =
- *   AC-1015 $540 · churned 1 = AC-1011 $59.
- *   Forecast cross-check at load: retrying Σ mrr × path% = 1,240×.42
- *   (520.80) + 980×.31 (303.80) + 360×.26 (93.60) + 29×.42 (12.18) =
- *   930.38, engaged Σ mrr × .68 = 310×.68 = 210.80; 930.38 + 210.80 =
- *   1,141.18 → the header chip renders $1,141 (Math.round, derived live).
- * @output Subscription Dunning Workbench — a billing recovery specialist's
- *   surface: a live RecoveryFunnel strip whose five stage segments double
- *   as queue filters; a shared 21-day RetryScheduleBoard where every
- *   account row plots its decline (day 0), past failed attempts (slashed
- *   hollow dots), path-scheduled future retries (hollow accent dots), and
- *   terminal outcomes against ONE day axis with a today marker per row
- *   (each account's own day-since-decline); and a PlaybookPane where the
- *   operator drafts a retry path + outreach template + A/B variant for
- *   the selected account. SIGNATURE: Apply path commits the draft through
- *   the single account store — the row's schedule redraws with the new
- *   retry-day dots, the account advances failed → retrying in the funnel
- *   (segment counts and $ re-derive), and the header recovery-forecast
- *   chip re-derives from Σ mrr × path recovery% in the same render. Mark
- *   recovered / Mark churned cascade through the same store.
- * @position Page template; emitted by `astryx template
- *   subscription-dunning-workbench`
+ * Dunning Workbench — a billing team wins back subscriptions whose card was
+ * declined, by choosing when to try again and what to say.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header bar 52px (Dunwell mark + workspace/billing-cycle line | live
- *   forecast chip + aria-live action ticker + operator avatar)
- *   | funnel strip 96px (five stage segments, each a real button filter)
- *   | view root (flex, height 100%, minHeight 0, overflow hidden)
- *     | main column (day-axis header 32px > account rows 64px in one
- *       vertical scroller > queue footer 32px)
- *     | aside 360px PlaybookPane (identity 64px > path radio rows 56px >
- *       template rows + A/B chips > merge-field preview > attempt log >
- *       footer action bar 52px), own scroll.
- * Container policy: app-shell archetype — frame rows, strips, and panels
- *   only; no Cards. Funnel segments, schedule rows, and path rows are
- *   class-styled divs/buttons on the content surface.
- * Color policy: token-pure chrome. ONE quarantined brand accent
- *   BRAND = light-dark(#1D39C4, #91A7FF) — ultramarine. Contrast math:
- *   #1D39C4 on #FFFFFF = 8.6:1; #91A7FF on #1E1E1E = 7.3:1 — both clear
- *   4.5:1, so the accent is legal as text AND fill. State colors as
- *   light-dark pairs with math at each declaration; every state color
- *   pairs with a shape channel (slash / hollow vs solid / square pip vs
- *   round dot / hatch), never color alone.
+ * Frame: LayoutHeader (mark, product) | LayoutContent: what is likely to come
+ * back, the recovery funnel, three retry rules, and the schedule board |
+ * LayoutPanel end 384: one account with its calendar and message.
  *
- * Density grid (FIXED, repeated verbatim in the CSS): header bar 52px;
- * funnel strip 96px; day-axis header 32px; account rows 64px; timeline
- * lane 24px inside each row; aside 360px (400px ≥1200, overlay <1000);
- * aside heavy rows 44px; path rows 56px; queue footer 32px; aside footer
- * action bar 52px; single gutter GUTTER = 12 (all padding/margins are
- * GUTTER or GUTTER/2 = 6); mono metadata 12px; body 13px; section labels
- * 11px uppercase tracking 0.06em.
+ * The board puts every account on the same five weeks, so weekends, paydays,
+ * and today line up down the page. Rules move the planned retries and change
+ * the odds; the money each rule is worth is the forecast with it on less the
+ * forecast with it off. Any day on an account's calendar can be tapped to add
+ * or drop a retry by hand.
  *
- * Responsive contract — CONTAINER width via useElementWidth(viewRootRef)
- * ResizeObserver (the inline demo stage is ~1045–1075px inside a 1440px
- * window, so viewport media queries would lie there; width 0 = first
- * pre-observer frame, treated as the wide band):
- * - W >= 1200: aside 400px, id column 220px with plan + seats meta, axis
- *   labels every 3 days.
- * - 1000 <= W < 1200 (canonical demo band): aside 360px, id column
- *   176px, seats drop from row meta, axis labels at 0/7/14/21 with minor
- *   ticks every day.
- * - W < 1000: aside leaves the flex flow and becomes a 360px absolute
- *   overlay (right 0, shadow, opens on row selection, X closes and the
- *   selected row regains focus); the decline-code chip collapses to its
- *   colored square pip.
- * - W < 640 (the real 390px embed iframe): funnel strip wraps into a
- *   2-per-row grid of compact segments, the MRR column drops (the value
- *   still lives in the pane), overlay aside goes full-width. Subtraction,
- *   not squeeze.
- * Corner map: top-left Dunwell mark + workspace line; top-right forecast
- * chip + aria-live action ticker + operator avatar; bottom-left queue
- * footer count line pinned under the scroller; bottom-right PlaybookPane
- * footer action bar (empty-state pane cedes the corner to the queue
- * footer).
+ * Responsive contract:
+ * - >=1200px: account docked right.
+ * - <1200px: account opens in a Drawer.
+ * - <=760px: funnel becomes rows, each schedule moves under its account name.
+ *   Nothing pans sideways.
+ *
+ * Container policy: bordered panels for the forecast, rules, and board; rows
+ * inside.
+ *
+ * Fixture policy: twelve accounts in whole dollars, June 22 to July 26, 2026,
+ * with today fixed at July 6. No clocks or randomness.
  */
 
-import {
-  Fragment,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
+import {useMemo, useState, type CSSProperties} from 'react';
 
-import {
-  BadgeCheckIcon,
-  CircleDollarSignIcon,
-  CreditCardIcon,
-  FlagIcon,
-  RotateCcwIcon,
-  SendIcon,
-  ShieldAlertIcon,
-  SplitIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {HStack, Layout, LayoutContent, LayoutHeader, StackItem, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Token} from '@astryxdesign/core/Token';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Switch} from '@astryxdesign/core/Switch';
+import {useToast} from '@astryxdesign/core/Toast';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color on the page, each a light-dark()
-// pair with contrast math. Data-viz categorical tokens are not injected by
-// the demo, so state colors are self-contained pairs.
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-// THE quarantined brand accent (ultramarine). #1D39C4 on #FFFFFF = 8.6:1;
-// #91A7FF on #1E1E1E = 7.3:1 — legal as text and as fill on both schemes.
-const BRAND = 'light-dark(#1D39C4, #91A7FF)';
-const BRAND_SOFT = 'light-dark(rgba(29, 57, 196, 0.08), rgba(145, 167, 255, 0.14))';
+/** Day 0 is Monday, June 22, 2026. */
+const DAYS = 35;
+const TODAY = 14;
+const PAYDAYS = [9, 23];
+const GRACE = 21;
 
-// Recovered green: #0B7A2C on white = 5.3:1; #4ADE80 on #1E1E1E = 9.1:1.
-const OK_GREEN = 'light-dark(#0B7A2C, #4ADE80)';
-const OK_SOFT = 'light-dark(rgba(11, 122, 44, 0.10), rgba(74, 222, 128, 0.14))';
-// Engaged amber: #A16207 on white = 5.0:1; #FBBF24 on #1E1E1E = 9.9:1.
-const WARN = 'light-dark(#A16207, #FBBF24)';
-const WARN_SOFT = 'light-dark(rgba(161, 98, 7, 0.12), rgba(251, 191, 36, 0.16))';
-// Failed red: #DC2626 on white = 4.5:1; #F87171 on #1E1E1E = 6.6:1.
-const DANGER = 'light-dark(#DC2626, #F87171)';
-const DANGER_SOFT = 'light-dark(rgba(220, 38, 38, 0.08), rgba(248, 113, 113, 0.14))';
-// Churn hatch (grey family) — the 45° stripe geometry, not color, carries
-// the "window closed" meaning.
-const HATCH_GREY = 'light-dark(rgba(60, 60, 67, 0.18), rgba(235, 235, 245, 0.20))';
-
-const GUTTER = 12;
-const MONO = 'var(--font-family-code, ui-monospace, monospace)';
-const SCOPE = 'tpl-subscription-dunning-workbench';
-
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — all page CSS lives here; every selector is prefixed with
-// the scope class. Transitions animate color/opacity only and collapse
-// under prefers-reduced-motion.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-}
-.${SCOPE}.sdw-root { height: 100dvh; width: 100%; }
-.${SCOPE} button { font-family: inherit; }
-.${SCOPE} .sdw-focusable:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-.${SCOPE} .sdw-fade { transition: background-color 160ms ease, opacity 160ms ease, border-color 160ms ease; }
-@media (prefers-reduced-motion: reduce) {
-  .${SCOPE} .sdw-fade { transition: none; }
-}
-
-/* Header bar 52px ---------------------------------------------------------*/
-.${SCOPE} .sdw-header {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER}px;
-  height: 52px;
-  padding: 0 ${GUTTER}px;
-}
-.${SCOPE} .sdw-mono {
-  font-family: ${MONO};
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.${SCOPE} .sdw-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .sdw-forecast-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: var(--border-width) solid ${BRAND};
-  background: ${BRAND_SOFT};
-  color: ${BRAND};
-  white-space: nowrap;
-}
-.${SCOPE} .sdw-ticker {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Funnel strip 96px -------------------------------------------------------*/
-.${SCOPE} .sdw-funnel {
-  display: flex;
-  align-items: stretch;
-  gap: ${GUTTER / 2}px;
-  height: 96px;
-  padding: ${GUTTER / 2}px ${GUTTER}px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  flex-shrink: 0;
-}
-.${SCOPE} .sdw-funnel.is-narrow { flex-wrap: wrap; height: auto; }
-.${SCOPE} .sdw-stage {
-  appearance: none;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container);
-  background: transparent;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: 3px;
-  padding: 0 ${GUTTER}px;
-  cursor: pointer;
-  text-align: left;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .sdw-funnel.is-narrow .sdw-stage { flex: 1 1 40%; min-height: 64px; }
-.${SCOPE} .sdw-stage[aria-pressed='true'] {
-  border-color: ${BRAND};
-  background: ${BRAND_SOFT};
-}
-.${SCOPE} .sdw-stage-bar {
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--color-border);
-  position: relative;
-  overflow: hidden;
-}
-.${SCOPE} .sdw-stage-bar > span {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  border-radius: 999px;
-}
-.${SCOPE} .sdw-stage-arrow {
-  align-self: center;
-  flex-shrink: 0;
-  color: var(--color-text-secondary);
-  display: inline-flex;
-}
-
-/* View root + queue -------------------------------------------------------*/
-.${SCOPE} .sdw-view {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-  position: relative;
-}
-.${SCOPE} .sdw-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.${SCOPE} .sdw-axis {
-  display: flex;
-  align-items: stretch;
-  gap: ${GUTTER}px;
-  height: 32px;
-  padding: 0 ${GUTTER}px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  flex-shrink: 0;
-}
-.${SCOPE} .sdw-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.${SCOPE} .sdw-queue-footer {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER}px;
-  height: 32px;
-  padding: 0 ${GUTTER}px;
-  border-top: var(--border-width) solid var(--color-border);
-  flex-shrink: 0;
-  overflow: hidden;
-}
-
-/* Account rows 64px -------------------------------------------------------*/
-.${SCOPE} .sdw-row {
-  appearance: none;
-  border: none;
-  border-bottom: var(--border-width) solid var(--color-border);
-  background: transparent;
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER}px;
-  width: 100%;
-  min-height: 64px;
-  padding: 0 ${GUTTER}px;
-  cursor: pointer;
-  text-align: left;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .sdw-row[aria-pressed='true'] { background: var(--color-background-muted); }
-.${SCOPE} .sdw-row-accent {
-  width: 3px;
-  align-self: stretch;
-  flex-shrink: 0;
-  margin-left: -${GUTTER}px;
-}
-.${SCOPE} .sdw-id-col {
-  width: 176px;
-  min-width: 0;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.${SCOPE} .sdw-id-col.is-wide { width: 220px; }
-.${SCOPE} .sdw-company {
-  font-size: 13px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.${SCOPE} .sdw-row-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-}
-.${SCOPE} .sdw-decline-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 999px;
-  font-family: ${MONO};
-  font-size: 10px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.${SCOPE} .sdw-decline-pip {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px; /* square pip = decline family, round dot = attempt */
-  flex-shrink: 0;
-}
-.${SCOPE} .sdw-mrr-col {
-  width: 72px;
-  flex-shrink: 0;
-  text-align: right;
-  font-family: ${MONO};
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Timeline lane 24px ------------------------------------------------------*/
-.${SCOPE} .sdw-lane-col { flex: 1; min-width: 120px; position: relative; }
-/* .sdw-lane is a <span> inside a non-flex parent — inline boxes ignore
-   height, so it must be display:block for the 24px lane to exist. */
-.${SCOPE} .sdw-lane { position: relative; height: 24px; display: block; }
-.${SCOPE} .sdw-lane-day-label { display: block; }
-.${SCOPE} .sdw-lane-track {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 11px;
-  height: 2px;
-  background: var(--color-border);
-}
-.${SCOPE} .sdw-lane-hatch {
-  position: absolute;
-  inset: 0;
-  background-image: repeating-linear-gradient(45deg, ${HATCH_GREY} 0px, ${HATCH_GREY} 2px, transparent 2px, transparent 8px);
-}
-.${SCOPE} .sdw-dot {
-  position: absolute;
-  top: 8px;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  transform: translateX(-50%);
-}
-.${SCOPE} .sdw-slash {
-  position: absolute;
-  top: 11px;
-  width: 12px;
-  height: 2px;
-  transform: translateX(-50%) rotate(-45deg);
-}
-.${SCOPE} .sdw-today {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  width: 2px;
-  transform: translateX(-50%);
-  background: var(--color-text-secondary);
-}
-.${SCOPE} .sdw-axis-lane { position: relative; flex: 1; min-width: 120px; }
-.${SCOPE} .sdw-axis-tick {
-  position: absolute;
-  bottom: 0;
-  width: 1px;
-  height: 6px;
-  background: var(--color-border);
-  transform: translateX(-50%);
-}
-.${SCOPE} .sdw-axis-num {
-  position: absolute;
-  bottom: 8px;
-  transform: translateX(-50%);
-  font-family: ${MONO};
-  font-size: 10px;
-  color: var(--color-text-secondary);
-}
-
-/* Aside — PlaybookPane ----------------------------------------------------*/
-.${SCOPE} .sdw-aside {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border-left: var(--border-width) solid var(--color-border);
-  background: var(--color-background);
-}
-.${SCOPE} .sdw-aside.is-overlay {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 5;
-  box-shadow: var(--shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.18));
-}
-.${SCOPE} .sdw-aside-head {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER}px;
-  height: 64px;
-  padding: 0 ${GUTTER}px;
-  border-bottom: var(--border-width) solid var(--color-border);
-  flex-shrink: 0;
-}
-.${SCOPE} .sdw-aside-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: ${GUTTER}px; }
-.${SCOPE} .sdw-aside-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: ${GUTTER / 2}px;
-  height: 52px;
-  padding: 0 ${GUTTER}px;
-  border-top: var(--border-width) solid var(--color-border);
-  flex-shrink: 0;
-}
-.${SCOPE} .sdw-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: ${GUTTER / 2}px;
-  padding: ${GUTTER * 2}px;
-  text-align: center;
-}
-.${SCOPE} .sdw-heavy-row {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER}px;
-  min-height: 44px;
-  padding: 0 ${GUTTER / 2}px;
-}
-
-/* Path radio rows 56px ----------------------------------------------------*/
-.${SCOPE} .sdw-path-row {
-  appearance: none;
-  width: 100%;
-  min-height: 56px;
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER}px;
-  padding: 6px ${GUTTER / 2}px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container);
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .sdw-path-row[aria-checked='true'] {
-  border-color: ${BRAND};
-  background: ${BRAND_SOFT};
-}
-.${SCOPE} .sdw-path-days {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex-shrink: 0;
-}
-.${SCOPE} .sdw-path-pip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 16px;
-  padding: 0 3px;
-  border-radius: 4px;
-  border: var(--border-width) solid var(--color-border);
-  font-family: ${MONO};
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-}
-
-/* Template rows + A/B chips -----------------------------------------------*/
-.${SCOPE} .sdw-template-row {
-  appearance: none;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  padding: ${GUTTER / 2}px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container);
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  color: var(--color-text-primary);
-}
-.${SCOPE} .sdw-template-row[aria-checked='true'] {
-  border-color: ${BRAND};
-  background: ${BRAND_SOFT};
-}
-.${SCOPE} .sdw-ab-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background);
-  font-family: ${MONO};
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .sdw-ab-chip.is-active {
-  border-color: ${BRAND};
-  color: ${BRAND};
-}
-.${SCOPE} .sdw-ab-toggle {
-  display: inline-flex;
-  align-items: center;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container);
-  overflow: hidden;
-  flex-shrink: 0;
-}
-.${SCOPE} .sdw-ab-btn {
-  appearance: none;
-  border: none;
-  background: transparent;
-  height: 26px;
-  min-width: 40px;
-  padding: 0 10px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-.${SCOPE} .sdw-ab-btn[aria-checked='true'] {
-  background: var(--color-background-muted);
-  color: var(--color-text-primary);
-  font-weight: 600;
-}
-.${SCOPE} .sdw-preview {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container);
-  background: var(--color-background-muted);
-  padding: ${GUTTER / 2}px ${GUTTER}px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.${SCOPE} .sdw-attempt-row {
-  display: flex;
-  align-items: center;
-  gap: ${GUTTER / 2}px;
-  min-height: 32px;
-}
-.${SCOPE} .sdw-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-`;
-
-// ---------------------------------------------------------------------------
-// DATA — one deterministic world: Parcelbase billing recovery inside
-// Dunwell. Suite "today" anchor: Mon 6 Jul 2026. Every account carries
-// dayIndex = whole days since ITS decline (fixed integers, pre-computed
-// against the anchor); the dunning window is 21 days for every path.
-// Signed-in operator: Renata Voss ("RV").
-// ---------------------------------------------------------------------------
-
-const WINDOW_DAYS = 21;
-const TODAY_LABEL = 'Mon 6 Jul 2026';
-const ENGAGED_RECOVERY_RATE = 0.68; // fixture: engaged accounts recover at 68%
-
-type Stage = 'failed' | 'retrying' | 'engaged' | 'recovered' | 'churned';
-
-const STAGE_ORDER: Stage[] = ['failed', 'retrying', 'engaged', 'recovered', 'churned'];
-
-const STAGE_META: Record<Stage, {label: string; color: string; soft: string}> = {
-  failed: {label: 'Failed', color: DANGER, soft: DANGER_SOFT},
-  retrying: {label: 'Retrying', color: BRAND, soft: BRAND_SOFT},
-  engaged: {label: 'Engaged', color: WARN, soft: WARN_SOFT},
-  recovered: {label: 'Recovered', color: OK_GREEN, soft: OK_SOFT},
-  churned: {label: 'Churned', color: 'var(--color-text-secondary)', soft: 'var(--color-background-muted)'},
-};
-
-// Identity consts — entities referenced by identity, never retyped.
-const P_STD = 'P-STD';
-const P_SMART = 'P-SMART';
-const P_GRACE = 'P-GRACE';
-const T_EXPIRED = 'T-1';
-const T_FAILED = 'T-2';
-const T_PAUSED = 'T-3';
-
-interface RetryPath {
-  id: string;
-  name: string;
-  blurb: string;
-  retryDays: number[]; // days after decline (day 0)
-  recoveryRate: number; // 0..1 — frozen benchmark from past cohorts
-}
-
-const RETRY_PATHS: RetryPath[] = [
-  {
-    id: P_STD,
-    name: 'Standard 3-touch',
-    blurb: 'Fixed retries with an email before each attempt. The safe default.',
-    retryDays: [3, 7, 14],
-    recoveryRate: 0.31,
-  },
-  {
-    id: P_SMART,
-    name: 'Smart retry',
-    blurb: 'Retries aligned to issuer approval windows; front-loads attempts.',
-    retryDays: [1, 4, 9, 16],
-    recoveryRate: 0.42,
-  },
-  {
-    id: P_GRACE,
-    name: 'Grace + pause',
-    blurb: 'Slower cadence; access pauses at day 10. Lowest support volume.',
-    retryDays: [5, 12, 20],
-    recoveryRate: 0.26,
-  },
-];
-
-const PATH_BY_ID = new Map(RETRY_PATHS.map(path => [path.id, path]));
-
-interface CopyVariant {
-  id: 'A' | 'B';
-  subject: string;
-  bodyPreview: string; // {company}/{plan}/{amount}/{last4} merge fields
-  openPct: number;
-  clickPct: number;
-  recoveredPct: number;
-  sends: number;
-}
-
-interface OutreachTemplate {
-  id: string;
-  name: string;
-  bestFor: string;
-  variants: [CopyVariant, CopyVariant];
-}
-
-// A/B stats are frozen benchmark fixtures (past-cohort sends), not live math.
-const TEMPLATES: OutreachTemplate[] = [
-  {
-    id: T_EXPIRED,
-    name: 'Card expired heads-up',
-    bestFor: 'expired_card',
-    variants: [
-      {
-        id: 'A',
-        subject: 'Your card on file has expired',
-        bodyPreview:
-          'Hi {company} team — the card ending {last4} on your {plan} plan expired, so the {amount} renewal did not go through. Update it in one click and nothing is interrupted.',
-        openPct: 61,
-        clickPct: 24,
-        recoveredPct: 19,
-        sends: 1842,
-      },
-      {
-        id: 'B',
-        subject: 'Action needed: keep {company} shipping',
-        bodyPreview:
-          '{company}: your {plan} renewal of {amount} was declined (expired card). Labels keep printing for 7 more days while you update payment.',
-        openPct: 55,
-        clickPct: 29,
-        recoveredPct: 23,
-        sends: 1798,
-      },
-    ],
-  },
-  {
-    id: T_FAILED,
-    name: 'Payment failed — quick fix',
-    bestFor: 'insufficient_funds · do_not_honor',
-    variants: [
-      {
-        id: 'A',
-        subject: 'We could not process your payment',
-        bodyPreview:
-          'Hi {company} — your bank declined the {amount} charge for the {plan} plan. We will retry automatically; you can also pay now or switch cards.',
-        openPct: 48,
-        clickPct: 17,
-        recoveredPct: 14,
-        sends: 3210,
-      },
-      {
-        id: 'B',
-        subject: '{company}, your invoice needs a nudge',
-        bodyPreview:
-          'The {amount} charge for {plan} bounced (bank said "try again"). One tap to retry now — most soft declines clear on a same-day manual retry.',
-        openPct: 52,
-        clickPct: 21,
-        recoveredPct: 17,
-        sends: 3155,
-      },
-    ],
-  },
-  {
-    id: T_PAUSED,
-    name: 'Workspace paused notice',
-    bestFor: 'grace path · day 10+',
-    variants: [
-      {
-        id: 'A',
-        subject: 'Your {plan} workspace is paused',
-        bodyPreview:
-          '{company}: after several attempts we paused label printing. Your data is safe for 90 days — reactivate any time by settling {amount}.',
-        openPct: 67,
-        clickPct: 31,
-        recoveredPct: 26,
-        sends: 964,
-      },
-      {
-        id: 'B',
-        subject: 'Paused — but 30 seconds fixes it',
-        bodyPreview:
-          'Printing for {company} is on hold over an unpaid {amount}. Reactivate now and this month is on us if it was our processing error.',
-        openPct: 63,
-        clickPct: 35,
-        recoveredPct: 28,
-        sends: 921,
-      },
-    ],
-  },
-];
-
-const TEMPLATE_BY_ID = new Map(TEMPLATES.map(template => [template.id, template]));
-
-type DeclineCode =
-  | 'insufficient_funds'
-  | 'expired_card'
-  | 'do_not_honor'
-  | 'processor_declined'
-  | 'fraud_suspected';
-
-const DECLINE_META: Record<DeclineCode, {hard: boolean}> = {
-  insufficient_funds: {hard: false},
-  expired_card: {hard: true},
-  do_not_honor: {hard: false},
-  processor_declined: {hard: false},
-  fraud_suspected: {hard: true},
-};
-
-interface Attempt {
-  day: number; // days after decline
-  dateLabel: string;
-  outcome: 'failed' | 'recovered';
-  code?: DeclineCode;
-  note?: string;
-}
+type Reason = 'funds' | 'bank' | 'expired' | 'closed';
+type Pace = 'slow' | 'normal' | 'fast';
+type Tone = 'plain' | 'warm';
+type Status = 'open' | 'paid' | 'lost';
+/** 0 declined, 1 opened an email, 2 did something about it, 3 paid. */
+type Stage = 0 | 1 | 2 | 3;
 
 interface Account {
   id: string;
   company: string;
-  plan: 'Solo' | 'Team' | 'Scale';
-  seats: number;
-  mrr: number; // integer dollars — display always derives via fmtUSD
-  declineCode: DeclineCode;
-  failedOn: string; // fixed date string (day 0)
-  dayIndex: number; // whole days since decline at the suite anchor
+  contact: string;
+  dollars: number;
+  since: string;
+  reason: Reason;
+  declined: number;
+  tried: number[];
+  mails: number[];
   stage: Stage;
-  pathId?: string; // undefined = untriaged; no schedule beyond logged attempts
-  templateId?: string;
-  variantId?: 'A' | 'B';
-  attempts: Attempt[];
-  cardBrand: string;
-  last4: string;
-  resolvedDay?: number; // recovered/churned terminal day
+  status: Status;
+  /** Day it was paid or written off. */
+  ended?: number;
+  pace: Pace;
+  tone: Tone;
+  /** Days picked by hand, instead of the rules. */
+  picked?: number[];
   note?: string;
 }
 
-// 10 accounts. Funnel + forecast cross-checks live in the @input comment;
-// both are DERIVED live from this array at render, never typed.
-// AC-1033's 51-char company name is the truncation stress fixture for the
-// 176px id column. AC-1046 (untriaged failed) is the signature-interaction
-// hero. AC-1019 has exhausted every retry — the near-churn stress row.
-// AC-1029 carries a hard fraud flag so "apply a path" shows a guarded hint.
-const INITIAL_ACCOUNTS: Account[] = [
-  {
-    id: 'AC-1046',
-    company: 'Harborlight Legal',
-    plan: 'Team',
-    seats: 12,
-    mrr: 420,
-    declineCode: 'expired_card',
-    failedOn: '3 Jul 2026',
-    dayIndex: 3,
-    stage: 'failed',
-    attempts: [
-      {day: 0, dateLabel: '3 Jul 2026', outcome: 'failed', code: 'expired_card', note: 'Renewal charge declined at issuer'},
-    ],
-    cardBrand: 'Visa',
-    last4: '4821',
-  },
-  {
-    id: 'AC-1029',
-    company: 'Copperline Robotics',
-    plan: 'Scale',
-    seats: 64,
-    mrr: 2150,
-    declineCode: 'fraud_suspected',
-    failedOn: '4 Jul 2026',
-    dayIndex: 2,
-    stage: 'failed',
-    attempts: [
-      {day: 0, dateLabel: '4 Jul 2026', outcome: 'failed', code: 'fraud_suspected', note: 'Issuer flagged the charge — do not blind-retry'},
-    ],
-    cardBrand: 'Amex',
-    last4: '1005',
-    note: 'High value — issuer fraud flag. Confirm with the account owner before applying any retry path.',
-  },
-  {
-    id: 'AC-1052',
-    company: 'Fernworks Studio',
-    plan: 'Solo',
-    seats: 1,
-    mrr: 49,
-    declineCode: 'insufficient_funds',
-    failedOn: '5 Jul 2026',
-    dayIndex: 1,
-    stage: 'failed',
-    attempts: [{day: 0, dateLabel: '5 Jul 2026', outcome: 'failed', code: 'insufficient_funds'}],
-    cardBrand: 'Visa',
-    last4: '7710',
-  },
-  {
-    id: 'AC-1041',
-    company: 'Brightloop Analytics',
-    plan: 'Scale',
-    seats: 40,
-    mrr: 1240,
-    declineCode: 'insufficient_funds',
-    failedOn: '28 Jun 2026',
-    dayIndex: 8,
-    stage: 'retrying',
-    pathId: P_SMART,
-    templateId: T_FAILED,
-    variantId: 'A',
-    attempts: [
-      {day: 0, dateLabel: '28 Jun 2026', outcome: 'failed', code: 'insufficient_funds'},
-      {day: 1, dateLabel: '29 Jun 2026', outcome: 'failed', code: 'insufficient_funds'},
-      {day: 4, dateLabel: '2 Jul 2026', outcome: 'failed', code: 'do_not_honor'},
-    ],
-    cardBrand: 'Mastercard',
-    last4: '3348',
-  },
-  {
-    id: 'AC-1038',
-    company: 'Nimbus Freight',
-    plan: 'Scale',
-    seats: 28,
-    mrr: 980,
-    declineCode: 'do_not_honor',
-    failedOn: '24 Jun 2026',
-    dayIndex: 12,
-    stage: 'retrying',
-    pathId: P_STD,
-    templateId: T_FAILED,
-    variantId: 'B',
-    attempts: [
-      {day: 0, dateLabel: '24 Jun 2026', outcome: 'failed', code: 'do_not_honor'},
-      {day: 3, dateLabel: '27 Jun 2026', outcome: 'failed', code: 'do_not_honor'},
-      {day: 7, dateLabel: '1 Jul 2026', outcome: 'failed', code: 'processor_declined'},
-    ],
-    cardBrand: 'Visa',
-    last4: '9034',
-  },
-  {
-    id: 'AC-1033',
-    company: 'Quill & Ledger Bookkeeping Collective of Sacramento',
-    plan: 'Team',
-    seats: 9,
-    mrr: 360,
-    declineCode: 'processor_declined',
-    failedOn: '1 Jul 2026',
-    dayIndex: 5,
-    stage: 'retrying',
-    pathId: P_GRACE,
-    templateId: T_FAILED,
-    variantId: 'A',
-    attempts: [
-      {day: 0, dateLabel: '1 Jul 2026', outcome: 'failed', code: 'processor_declined'},
-      {day: 5, dateLabel: '6 Jul 2026', outcome: 'failed', code: 'processor_declined', note: 'Grace retry 1 of 3 ran this morning'},
-    ],
-    cardBrand: 'Mastercard',
-    last4: '5561',
-  },
-  {
-    id: 'AC-1019',
-    company: 'Mistral Media',
-    plan: 'Solo',
-    seats: 2,
-    mrr: 29,
-    declineCode: 'insufficient_funds',
-    failedOn: '17 Jun 2026',
-    dayIndex: 19,
-    stage: 'retrying',
-    pathId: P_SMART,
-    templateId: T_FAILED,
-    variantId: 'B',
-    attempts: [
-      {day: 0, dateLabel: '17 Jun 2026', outcome: 'failed', code: 'insufficient_funds'},
-      {day: 1, dateLabel: '18 Jun 2026', outcome: 'failed', code: 'insufficient_funds'},
-      {day: 4, dateLabel: '21 Jun 2026', outcome: 'failed', code: 'insufficient_funds'},
-      {day: 9, dateLabel: '26 Jun 2026', outcome: 'failed', code: 'insufficient_funds'},
-      {day: 16, dateLabel: '3 Jul 2026', outcome: 'failed', code: 'insufficient_funds', note: 'Final scheduled retry failed — churns at day 21'},
-    ],
-    cardBrand: 'Visa',
-    last4: '2287',
-    note: 'All smart retries exhausted. Churns Wed 8 Jul unless the customer acts.',
-  },
-  {
-    id: 'AC-1024',
-    company: 'Atlas Verde',
-    plan: 'Team',
-    seats: 7,
-    mrr: 310,
-    declineCode: 'expired_card',
-    failedOn: '21 Jun 2026',
-    dayIndex: 15,
-    stage: 'engaged',
-    pathId: P_STD,
-    templateId: T_EXPIRED,
-    variantId: 'B',
-    attempts: [
-      {day: 0, dateLabel: '21 Jun 2026', outcome: 'failed', code: 'expired_card'},
-      {day: 3, dateLabel: '24 Jun 2026', outcome: 'failed', code: 'expired_card'},
-      {day: 7, dateLabel: '28 Jun 2026', outcome: 'failed', code: 'expired_card'},
-    ],
-    cardBrand: 'Visa',
-    last4: '0442',
-    note: 'Clicked "update card" from T-1/B on 4 Jul — new card not saved yet.',
-  },
-  {
-    id: 'AC-1015',
-    company: 'Beaconworks',
-    plan: 'Team',
-    seats: 15,
-    mrr: 540,
-    declineCode: 'do_not_honor',
-    failedOn: '12 Jun 2026',
-    dayIndex: 21, // clamped display — window closed at recovery
-    stage: 'recovered',
-    pathId: P_SMART,
-    templateId: T_FAILED,
-    variantId: 'A',
-    resolvedDay: 6,
-    attempts: [
-      {day: 0, dateLabel: '12 Jun 2026', outcome: 'failed', code: 'do_not_honor'},
-      {day: 1, dateLabel: '13 Jun 2026', outcome: 'failed', code: 'do_not_honor'},
-      {day: 4, dateLabel: '16 Jun 2026', outcome: 'failed', code: 'do_not_honor'},
-      {day: 6, dateLabel: '18 Jun 2026', outcome: 'recovered', note: 'Customer paid from the T-2/A email link'},
-    ],
-    cardBrand: 'Mastercard',
-    last4: '6119',
-  },
-  {
-    id: 'AC-1011',
-    company: 'Driftline Surfco',
-    plan: 'Solo',
-    seats: 1,
-    mrr: 59,
-    declineCode: 'expired_card',
-    failedOn: '8 Jun 2026',
-    dayIndex: 21,
-    stage: 'churned',
-    pathId: P_STD,
-    templateId: T_EXPIRED,
-    variantId: 'A',
-    resolvedDay: 21,
-    attempts: [
-      {day: 0, dateLabel: '8 Jun 2026', outcome: 'failed', code: 'expired_card'},
-      {day: 3, dateLabel: '11 Jun 2026', outcome: 'failed', code: 'expired_card'},
-      {day: 7, dateLabel: '15 Jun 2026', outcome: 'failed', code: 'expired_card'},
-      {day: 14, dateLabel: '22 Jun 2026', outcome: 'failed', code: 'expired_card'},
-    ],
-    cardBrand: 'Visa',
-    last4: '8873',
-    note: 'Window closed 29 Jun with no engagement. Subscription cancelled.',
-  },
+const ACCOUNTS: Account[] = [
+  {id: 'northgate', company: 'Northgate Dental', contact: 'Paula', dollars: 2150, since: '2023', reason: 'expired', declined: 11, tried: [], mails: [11], stage: 0, status: 'open', pace: 'normal', tone: 'plain'},
+  {id: 'bluebird', company: 'Bluebird Supply', contact: 'Marcus', dollars: 1240, since: '2024', reason: 'funds', declined: 10, tried: [13], mails: [10], stage: 1, status: 'open', pace: 'normal', tone: 'plain'},
+  {id: 'hollis', company: 'Hollis and Reed', contact: 'Jen', dollars: 980, since: '2022', reason: 'bank', declined: 8, tried: [11], mails: [8, 11], stage: 1, status: 'open', pace: 'normal', tone: 'warm'},
+  {id: 'kestrel', company: 'Kestrel Audio', contact: 'Ravi', dollars: 780, since: '2025', reason: 'funds', declined: 9, tried: [10, 13], mails: [9, 12], stage: 2, status: 'open', pace: 'fast', tone: 'warm', note: 'Ravi says the account is funded on the 15th.'},
+  {id: 'loomis', company: 'Loomis Farms', contact: 'Greta', dollars: 640, since: '2021', reason: 'bank', declined: 14, tried: [], mails: [], stage: 0, status: 'open', pace: 'normal', tone: 'plain'},
+  {id: 'fernway', company: 'Fernway Studio', contact: 'Theo', dollars: 420, since: '2025', reason: 'funds', declined: 13, tried: [], mails: [13], stage: 0, status: 'open', pace: 'normal', tone: 'plain'},
+  {id: 'cobalt', company: 'Cobalt Cycles', contact: 'Ines', dollars: 360, since: '2024', reason: 'closed', declined: 7, tried: [10], mails: [7, 10], stage: 1, status: 'open', pace: 'normal', tone: 'plain'},
+  {id: 'marigold', company: 'Marigold Press', contact: 'Owen', dollars: 310, since: '2023', reason: 'expired', declined: 6, tried: [9], mails: [6, 9, 13], stage: 2, status: 'open', pace: 'normal', tone: 'warm', note: 'Owen has a new card coming on Thursday.'},
+  {id: 'tallow', company: 'Tallow Candle', contact: 'Bea', dollars: 149, since: '2026', reason: 'funds', declined: 12, tried: [13], mails: [12], stage: 0, status: 'open', pace: 'fast', tone: 'plain'},
+  {id: 'stonefield', company: 'Stonefield Hotels', contact: 'Carla', dollars: 1890, since: '2022', reason: 'funds', declined: 3, tried: [6], mails: [3, 6], stage: 3, status: 'paid', ended: 9, pace: 'normal', tone: 'plain'},
+  {id: 'juniper', company: 'Juniper Labs', contact: 'Sol', dollars: 540, since: '2024', reason: 'bank', declined: 2, tried: [5, 9], mails: [2, 5], stage: 3, status: 'paid', ended: 11, pace: 'normal', tone: 'warm'},
+  {id: 'osprey', company: 'Osprey Rentals', contact: 'Dana', dollars: 59, since: '2025', reason: 'closed', declined: 0, tried: [3, 7], mails: [0, 3, 7], stage: 0, status: 'lost', ended: 12, pace: 'normal', tone: 'plain'},
 ];
 
-const OPERATOR = {name: 'Renata Voss', initials: 'RV', role: 'Billing recovery'};
+const REASONS: Record<Reason, {name: string; text: string; odds: number; isHard: boolean}> = {
+  funds: {name: 'Not enough money', text: 'The card works but there was not enough money in the account.', odds: 0.26, isHard: false},
+  bank: {name: 'Bank said no', text: 'The bank turned it down without saying why. Another try often works.', odds: 0.32, isHard: false},
+  expired: {name: 'Card expired', text: 'The card is past its date. Only a new card will fix this.', odds: 0.05, isHard: true},
+  closed: {name: 'Card closed', text: 'The bank closed this card. Only a new card will fix this.', odds: 0.02, isHard: true},
+};
 
-// ---------------------------------------------------------------------------
-// DERIVATIONS — all aggregates come from the account rows, never typed.
-// ---------------------------------------------------------------------------
+const PACES: Record<Pace, {name: string; days: number[]}> = {
+  slow: {name: 'Slow', days: [5, 12, 20]},
+  normal: {name: 'Normal', days: [3, 7, 14]},
+  fast: {name: 'Fast', days: [1, 4, 9, 16]},
+};
 
-function fmtUSD(value: number): string {
-  const rounded = Math.round(value);
-  return `$${rounded.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
-}
+const TONES: Record<Tone, {name: string; opens: number; hard: number; soft: number; text: (account: Account) => string}> = {
+  plain: {name: 'Short', opens: 41, hard: 0.17, soft: 0.05, text: account => `Your ${usd(account.dollars)} payment did not go through. ${REASONS[account.reason].isHard ? 'Add a new card' : 'Check your card'} to keep ${account.company} shipping.`},
+  warm: {name: 'Personal', opens: 56, hard: 0.24, soft: 0.08, text: account => `Hi ${account.contact}, the ${usd(account.dollars)} for ${account.company} bounced. ${REASONS[account.reason].isHard ? 'It looks like the card needs replacing.' : 'We will try again soon, or you can pay now.'} Reply here if you want a hand.`},
+};
 
-interface StageRollup {
-  count: number;
-  mrr: number;
-}
+type RuleId = 'payday' | 'weekend' | 'hard';
+type Rules = Record<RuleId, boolean>;
+const RULES: {id: RuleId; name: string}[] = [
+  {id: 'payday', name: 'Wait for payday'},
+  {id: 'weekend', name: 'Skip weekends'},
+  {id: 'hard', name: 'Stop retrying dead cards'},
+];
 
-function rollupByStage(accounts: Account[]): Record<Stage, StageRollup> {
-  const out: Record<Stage, StageRollup> = {
-    failed: {count: 0, mrr: 0},
-    retrying: {count: 0, mrr: 0},
-    engaged: {count: 0, mrr: 0},
-    recovered: {count: 0, mrr: 0},
-    churned: {count: 0, mrr: 0},
-  };
-  for (const account of accounts) {
-    out[account.stage].count += 1;
-    out[account.stage].mrr += account.mrr;
-  }
-  return out;
-}
+const STAGES = [
+  {name: 'Declined', stuck: 'have not opened an email'},
+  {name: 'Opened an email', stuck: 'have not replied'},
+  {name: 'Replied', stuck: 'have not paid'},
+  {name: 'Paid', stuck: ''},
+];
 
-// Forecast: Σ mrr × path recovery% over retrying accounts, plus
-// Σ mrr × ENGAGED_RECOVERY_RATE over engaged accounts. The seeded-row
-// arithmetic is cross-checked by hand in the @input comment ($1,141).
-function deriveForecast(accounts: Account[]): number {
-  let total = 0;
-  for (const account of accounts) {
-    if (account.stage === 'retrying') {
-      const path = account.pathId != null ? PATH_BY_ID.get(account.pathId) : undefined;
-      total += account.mrr * (path?.recoveryRate ?? 0);
-    } else if (account.stage === 'engaged') {
-      total += account.mrr * ENGAGED_RECOVERY_RATE;
-    }
-  }
-  return total;
-}
+// ============= MODEL =============
 
-/** Future retries for a row: path days strictly after the account's today. */
-function scheduledRetryDays(account: Account): number[] {
-  if (account.stage !== 'retrying' && account.stage !== 'failed') return [];
-  const path = account.pathId != null ? PATH_BY_ID.get(account.pathId) : undefined;
-  if (path == null) return [];
-  return path.retryDays.filter(day => day > account.dayIndex);
-}
+const usd = (n: number) => `$${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
+const dayName = (day: number) => (day < 9 ? `June ${22 + day}` : `July ${day - 8}`);
+const isWeekend = (day: number) => day % 7 >= 5;
+const endOf = (account: Account) => Math.min(DAYS - 1, account.declined + GRACE);
 
-function fillMergeFields(text: string, account: Account): string {
-  return text
-    .replace(/\{company\}/g, account.company)
-    .replace(/\{plan\}/g, account.plan)
-    .replace(/\{amount\}/g, `${fmtUSD(account.mrr)}/mo`)
-    .replace(/\{last4\}/g, account.last4);
-}
-
-// ---------------------------------------------------------------------------
-// HOOK — container-width ResizeObserver (house pattern): the inline demo
-// stage is ~1045–1075px inside a 1440px window, so viewport media queries
-// would lie. Width 0 = first pre-observer frame; callers treat 0 as wide.
-// ---------------------------------------------------------------------------
-
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
+/** The retries still to come, after the rules have moved them. */
+function planOf(account: Account, rules: Rules): number[] {
+  if (account.status !== 'open') return [];
+  if (account.picked != null) return account.picked;
+  if (rules.hard && REASONS[account.reason].isHard) return [];
+  const last = endOf(account);
+  const days = PACES[account.pace].days
+    .map(offset => account.declined + offset)
+    .filter(day => day > TODAY)
+    .map(day => {
+      const payday = PAYDAYS.find(pay => pay > TODAY && Math.abs(pay - day) <= 5);
+      if (rules.payday && account.reason === 'funds' && payday != null) return payday;
+      if (rules.weekend && isWeekend(day)) return day + (day % 7 === 5 ? 2 : 1);
+      return day;
     });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
+  return [...new Set(days)].filter(day => day <= last).sort((a, b) => a - b);
 }
 
-// ---------------------------------------------------------------------------
-// DUNWELL MARK — 24px inline SVG: a downward card-retry loop; the arrowhead
-// turning back up is the "recovered" gesture. Brand accent as fill/stroke.
-// ---------------------------------------------------------------------------
+/** Chance that one try works, by reason, day, and how many came before. */
+function oddsOf(account: Account, day: number, order: number): number {
+  const reason = REASONS[account.reason];
+  const payday = account.reason === 'funds' && PAYDAYS.some(pay => day - pay >= 0 && day - pay <= 1) ? 1.9 : 1;
+  const weekend = isWeekend(day) ? 0.6 : 1;
+  return Math.min(0.8, reason.odds * payday * weekend * 0.88 ** (order + account.tried.length));
+}
 
-function DunwellMark() {
+/** Chance the account pays at all, from every planned try and the emails. */
+function chanceOf(account: Account, rules: Rules): number {
+  if (account.status !== 'open') return account.status === 'paid' ? 1 : 0;
+  const isHard = REASONS[account.reason].isHard;
+  const tone = TONES[account.tone];
+  const perMail = (isHard ? tone.hard : tone.soft) * (isHard && rules.hard ? 1.35 : 1);
+  const miss = planOf(account, rules).reduce((left, day, order) => left * (1 - oddsOf(account, day, order)), 1);
+  const quiet = (1 - perMail) ** Math.min(4, account.mails.length + 1);
+  const cold = account.stage === 2 ? 0.5 : account.stage === 1 ? 0.92 : 1;
+  return Math.min(0.96, 1 - miss * quiet * cold);
+}
+
+const forecastOf = (accounts: Account[], rules: Rules) => accounts.reduce((sum, account) => sum + account.dollars * chanceOf(account, rules), 0);
+const sumOf = (accounts: Account[]) => accounts.reduce((sum, account) => sum + account.dollars, 0);
+
+// ============= STYLES =============
+
+const theme = {
+  '--color-accent': 'light-dark(#8A2C6B, #F2A5D8)',
+  '--color-text-accent': 'light-dark(#862A68, #F4B0DD)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A0A2B)',
+  '--color-accent-muted': 'light-dark(rgba(138, 44, 107, 0.08), rgba(242, 165, 216, 0.12))',
+  '--color-background-body': 'light-dark(#F8F7F8, #131214)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1C1A1D)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1C1A1D)',
+  '--color-text-secondary': 'light-dark(#625C63, #AFA7B0)',
+  '--dw-track': 'light-dark(#EDEAED, #2D2A2F)',
+  '--dw-weekend': 'light-dark(#F2EFF2, #29262B)',
+  '--dw-payday': 'light-dark(#E3F1E8, #1E3228)',
+  '--dw-soft': 'light-dark(#E4C3D9, #5E3552)',
+  '--dw-line': 'light-dark(#C9C2CA, #57505A)',
+  '--dw-good': 'light-dark(#23744B, #7FD0A4)',
+  '--dw-bad': 'light-dark(#BC2B3B, #FF8F98)',
+  '--dw-lost': 'light-dark(#8A838B, #8F8791)',
+} as CSSProperties;
+
+const STACK = '@media (max-width: 760px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+
+const s = stylex.create({
+  root: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  quiet: {color: 'var(--color-text-secondary)'},
+  small: {fontSize: 13, lineHeight: '18px'},
+  strong: {fontWeight: 600},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+  good: {color: 'var(--dw-good)'},
+  end: {textAlign: 'end'},
+  plain: {borderWidth: 0, margin: 0, padding: 0, backgroundColor: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'start', cursor: 'pointer', outline: {default: 'none', ':focus-visible': FOCUS}},
+
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  title: {margin: 0, fontSize: 16, lineHeight: '20px', fontWeight: 650, marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
+
+  page: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', maxWidth: 1180, marginInline: 'auto', padding: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-3)'}},
+  panel: {minWidth: 0, borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border)', borderRadius: 'var(--radius-container)', backgroundColor: 'var(--color-background-card)', overflow: 'hidden'},
+  pad: {padding: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+  lead: {margin: 0, fontSize: {default: 26, [PHONE]: 22}, lineHeight: {default: '32px', [PHONE]: '28px'}, fontWeight: 650, letterSpacing: '-0.02em', textWrap: 'balance', fontVariantNumeric: 'tabular-nums'},
+
+  // ---- funnel ----
+  funnel: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [STACK]: 'minmax(0, 1fr)'}, columnGap: 3, rowGap: 3, marginBlockStart: 'var(--spacing-5)'},
+  stage: {display: {default: 'block', [STACK]: 'grid'}, gridTemplateColumns: 'minmax(0, 1fr) 40%', alignItems: 'center', columnGap: 'var(--spacing-3)', minWidth: 0, borderRadius: 'var(--radius-element)', backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}, outlineOffset: -2},
+  stageOn: {boxShadow: 'inset 0 -2px 0 var(--color-accent)', borderEndStartRadius: 0, borderEndEndRadius: 0},
+  band: {display: {default: 'block', [STACK]: 'none'}, width: '100%', height: 76},
+  barWrap: {display: {default: 'none', [STACK]: 'block'}, height: 16, borderRadius: 4, backgroundColor: 'var(--dw-track)', overflow: 'hidden', order: 2},
+  barFill: {display: 'block', height: '100%', borderRadius: 4},
+  stageText: {display: 'block', paddingBlock: 8, minWidth: 0},
+
+  // ---- rules ----
+  rules: {display: 'grid', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', [STACK]: 'minmax(0, 1fr)'}},
+  rule: {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'space-between',
+    gap: 2,
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    borderInlineStartWidth: {default: 1, ':first-child': 0, [STACK]: 0},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+    borderBlockStartWidth: {default: 0, [STACK]: {default: 1, ':first-child': 0}},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+
+  // ---- board ----
+  boardHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spacing-3)', paddingBlock: 'var(--spacing-3)', paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+  boardTitle: {margin: 0, fontSize: 16, lineHeight: '22px', fontWeight: 650},
+  legend: {display: 'flex', flexWrap: 'wrap', columnGap: 'var(--spacing-4)', rowGap: 4, paddingBlock: 'var(--spacing-3)', paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  legendItem: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  swatch: {width: 14, height: 14, borderRadius: 3},
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: {default: '196px minmax(0, 1fr) 84px', [STACK]: 'minmax(0, 1fr) auto'},
+    columnGap: 'var(--spacing-4)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  axis: {alignItems: 'end', height: 38, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  axisCell: {display: {default: 'block', [STACK]: 'none'}, paddingBlockEnd: 8},
+  axisDays: {position: 'relative', height: '100%', gridColumn: {default: 'auto', [STACK]: '1 / -1'}},
+  tick: {position: 'absolute', insetBlockEnd: 8, fontSize: 12, lineHeight: '16px', whiteSpace: 'nowrap', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  tickToday: {transform: 'translateX(-50%)', paddingInline: 6, borderRadius: 4, backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-card)', fontWeight: 600, zIndex: 1},
+  row: {
+    position: 'relative',
+    width: '100%',
+    alignItems: 'center',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+    outlineOffset: -2,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  rowOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  who: {paddingBlock: {default: 8, [STACK]: 10}},
+  lane: {position: 'relative', height: {default: 56, [STACK]: 34}, gridColumn: {default: 'auto', [STACK]: '1 / -1'}, gridRow: {default: 'auto', [STACK]: 2}},
+  shade: {position: 'absolute', insetBlock: 0, backgroundColor: 'var(--dw-weekend)'},
+  shadePay: {backgroundColor: 'var(--dw-payday)'},
+  now: {position: 'absolute', insetBlock: 0, width: 1.5, marginInlineStart: -0.75, backgroundColor: 'var(--color-text-primary)'},
+  past: {position: 'absolute', insetBlockStart: 'calc(50% - 1px)', height: 2, backgroundColor: 'var(--dw-line)'},
+  ahead: {position: 'absolute', insetBlockStart: 'calc(50% - 1px)', height: 2, backgroundImage: 'repeating-linear-gradient(90deg, var(--dw-line) 0 3px, transparent 3px 7px)'},
+  stop: {position: 'absolute', insetBlockStart: 'calc(50% - 7px)', width: 2, height: 14, marginInlineStart: -1, backgroundColor: 'var(--dw-line)'},
+  mark: {position: 'absolute', insetBlockStart: '50%', display: 'flex', transform: 'translate(-50%, -50%)', transitionProperty: 'inset-inline-start', transitionDuration: {default: '260ms', [REDUCED]: '0ms'}},
+  mail: {insetBlockStart: 'calc(50% + 14px)'},
+
+  // ---- account ----
+  account: {display: 'flex', flexDirection: 'column'},
+  part: {paddingBlock: 'var(--spacing-4)', paddingInline: 'var(--spacing-5)', borderBlockEndWidth: {default: 1, ':last-child': 0}, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  partFlush: {paddingInline: 0},
+  accountTop: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 72px', alignItems: 'center', columnGap: 'var(--spacing-3)'},
+  accountName: {margin: 0, fontSize: 18, lineHeight: '24px', fontWeight: 650, letterSpacing: '-0.01em'},
+  partTitle: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 650},
+  text: {margin: 0, marginBlockStart: 6, textWrap: 'pretty'},
+  quote: {margin: 0, marginBlockStart: 'var(--spacing-3)', paddingBlock: 10, paddingInline: 12, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--dw-payday)', textWrap: 'pretty'},
+  partHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spacing-3)', minHeight: 28, marginBlockEnd: 'var(--spacing-3)'},
+  weekdays: {display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4, marginBlockStart: 'var(--spacing-3)', textAlign: 'center', fontSize: 12, color: 'var(--color-text-secondary)'},
+  days: {display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4, marginBlockStart: 4},
+  day: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 38,
+    borderRadius: 'var(--radius-inner)',
+    textAlign: 'center',
+    fontVariantNumeric: 'tabular-nums',
+    backgroundColor: {default: 'var(--dw-track)', ':hover': 'var(--dw-soft)'},
+    outlineOffset: 2,
+  },
+  dayWeekend: {backgroundColor: {default: 'var(--dw-weekend)', ':hover': 'var(--dw-soft)'}, color: 'var(--color-text-secondary)'},
+  dayPay: {backgroundColor: {default: 'var(--dw-payday)', ':hover': 'var(--dw-soft)'}},
+  dayOn: {backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'}, color: 'var(--color-on-accent)', fontWeight: 650},
+  dayOff: {backgroundColor: {default: 'transparent', ':hover': 'transparent'}, color: 'var(--color-text-disabled)', cursor: 'not-allowed'},
+  dayToday: {boxShadow: 'inset 0 0 0 1.5px var(--color-text-primary)', color: 'var(--color-text-primary)'},
+  note: {marginBlockStart: 10},
+  letter: {margin: 0, marginBlockStart: 'var(--spacing-3)', padding: 12, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--dw-track)', textWrap: 'pretty'},
+  actions: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-2)', marginBlockStart: 'var(--spacing-3)'},
+});
+
+// ============= SMALL PARTS =============
+
+/** A coin on its way back. */
+function DunningMark() {
   return (
-    <svg width={24} height={24} viewBox="0 0 24 24" aria-hidden style={{flexShrink: 0}}>
-      <rect x={3} y={5} width={18} height={5} rx={1.5} fill="none" stroke={BRAND} strokeWidth={2} />
-      <path
-        d="M6 14c0 3.3 2.7 6 6 6s6-2.7 6-6"
-        fill="none"
-        stroke={BRAND}
-        strokeWidth={2}
-        strokeLinecap="round"
-      />
-      <path d="M18 14l-2.4 2.4M18 14l2.4 2.4" fill="none" stroke={BRAND} strokeWidth={2} strokeLinecap="round" />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M20.500 10.500A7.500 7.500 0 1 0 21.500 14" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.200" strokeLinecap="round" />
+      <path d="M21.200 6.500v4.300h-4.300" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="14" cy="14" r="2.600" fill="var(--color-on-accent)" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// RecoveryFunnel — five stage segments, each a real <button> filter with
-// aria-pressed. The mini bar under each count shows that stage's share of
-// total delinquent MRR (Σ across all five stages) so dollars visibly move
-// between segments when a mutation advances an account.
-// ---------------------------------------------------------------------------
+type Glyph = 'declined' | 'tried' | 'planned' | 'mail' | 'paid' | 'lost';
 
-interface RecoveryFunnelProps {
-  rollup: Record<Stage, StageRollup>;
-  totalMrr: number;
-  activeStage: Stage | null;
-  isNarrow: boolean;
-  onToggleStage: (stage: Stage) => void;
+function MarkGlyph({kind, odds = 0.3}: {kind: Glyph; odds?: number}) {
+  if (kind === 'mail')
+    return (
+      <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true">
+        <path d="M4 .800 7.200 4 4 7.200.800 4z" fill="var(--color-text-secondary)" />
+      </svg>
+    );
+  if (kind === 'planned') {
+    // The filled part grows with the chance that this try works.
+    const radius = 2 + odds * 6.5;
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="6.800" fill="var(--color-background-card)" stroke="var(--color-accent)" strokeWidth="1.800" />
+        <circle cx="8" cy="8" r={Math.min(5, radius)} fill="var(--color-accent)" />
+      </svg>
+    );
+  }
+  const color = kind === 'paid' ? 'var(--dw-good)' : kind === 'lost' ? 'var(--dw-lost)' : 'var(--dw-bad)';
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      {kind === 'tried' ? (
+        <>
+          <circle cx="8" cy="8" r="5.200" fill="var(--color-background-card)" stroke={color} strokeWidth="1.800" />
+          <path d="m4.600 11.400 6.800-6.800" stroke={color} strokeWidth="1.800" />
+        </>
+      ) : (
+        <>
+          <circle cx="8" cy="8" r="7.500" fill={color} />
+          <path d={kind === 'paid' ? 'm4.700 8.200 2.200 2.200 4.400-4.700' : 'm5.300 5.300 5.400 5.400M10.700 5.300l-5.400 5.400'} fill="none" stroke="var(--color-background-card)" strokeWidth="1.800" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+    </svg>
+  );
 }
 
-function RecoveryFunnel({rollup, totalMrr, activeStage, isNarrow, onToggleStage}: RecoveryFunnelProps) {
+const at = (day: number) => `${((day + 0.5) / DAYS) * 100}%`;
+
+/** One account on the shared five weeks. */
+function Lane({account, rules}: {account: Account; rules: Rules}) {
+  const plan = planOf(account, rules);
+  const end = account.ended ?? endOf(account);
+  const until = Math.min(end, TODAY);
   return (
-    <div
-      className={`sdw-funnel${isNarrow ? ' is-narrow' : ''}`}
-      role="group"
-      aria-label="Recovery funnel — stage filters">
-      {STAGE_ORDER.map((stage, index) => {
-        const meta = STAGE_META[stage];
-        const {count, mrr} = rollup[stage];
-        const share = totalMrr > 0 ? (mrr / totalMrr) * 100 : 0;
-        const isActive = activeStage === stage;
+    <span aria-hidden="true" {...stylex.props(s.lane)}>
+      {Array.from({length: 5}, (_, week) => (
+        <span key={week} {...stylex.props(s.shade)} style={{insetInlineStart: `${((week * 7 + 5) / DAYS) * 100}%`, width: `${(2 / DAYS) * 100}%`}} />
+      ))}
+      {PAYDAYS.map(day => (
+        <span key={day} {...stylex.props(s.shade, s.shadePay)} style={{insetInlineStart: `${(day / DAYS) * 100}%`, width: `${(1 / DAYS) * 100}%`}} />
+      ))}
+      <span {...stylex.props(s.now)} style={{insetInlineStart: at(TODAY)}} />
+      <span {...stylex.props(s.past)} style={{insetInlineStart: at(account.declined), width: `${((until - account.declined) / DAYS) * 100}%`}} />
+      {account.status === 'open' && <span {...stylex.props(s.ahead)} style={{insetInlineStart: at(TODAY), width: `${((end - TODAY) / DAYS) * 100}%`}} />}
+      {account.status === 'open' && <span {...stylex.props(s.stop)} style={{insetInlineStart: at(end)}} />}
+      <span {...stylex.props(s.mark)} style={{insetInlineStart: at(account.declined)}}>
+        <MarkGlyph kind="declined" />
+      </span>
+      {account.tried.map(day => (
+        <span key={day} {...stylex.props(s.mark)} style={{insetInlineStart: at(day)}}>
+          <MarkGlyph kind="tried" />
+        </span>
+      ))}
+      {plan.map((day, order) => (
+        <span key={order} {...stylex.props(s.mark)} style={{insetInlineStart: at(day)}}>
+          <MarkGlyph kind="planned" odds={oddsOf(account, day, order)} />
+        </span>
+      ))}
+      {account.ended != null && (
+        <span {...stylex.props(s.mark)} style={{insetInlineStart: at(account.ended)}}>
+          <MarkGlyph kind={account.status === 'paid' ? 'paid' : 'lost'} />
+        </span>
+      )}
+      {account.mails.map(day => (
+        <span key={`mail-${day}`} {...stylex.props(s.mark, s.mail)} style={{insetInlineStart: at(day)}}>
+          <MarkGlyph kind="mail" />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Half ring that fills to the chance of being paid. */
+function ChanceDial({chance}: {chance: number}) {
+  const length = Math.PI * 28;
+  return (
+    <svg width="72" height="44" viewBox="0 0 72 44" role="img" aria-label={`${Math.round(chance * 100)}% likely to pay`}>
+      <path d="M8 38a28 28 0 0 1 56 0" fill="none" stroke="var(--dw-track)" strokeWidth="8" strokeLinecap="round" />
+      <path d="M8 38a28 28 0 0 1 56 0" fill="none" stroke="var(--color-accent)" strokeWidth="8" strokeLinecap="round" strokeDasharray={`${chance * length} ${length * 2}`} />
+      <text x="36" y="38" textAnchor="middle" fill="var(--color-text-primary)" fontSize="15" fontWeight="650" fontFamily="var(--font-family-body)">
+        {Math.round(chance * 100)}%
+      </text>
+    </svg>
+  );
+}
+
+// ============= FUNNEL =============
+
+type Filter = 'open' | 'paid' | 'lost' | 0 | 1 | 2;
+
+function Funnel({accounts, filter, onFilter}: {accounts: Account[]; filter: Filter; onFilter: (filter: Filter) => void}) {
+  const totals = STAGES.map((_, stage) => sumOf(accounts.filter(account => account.stage >= stage)));
+  const most = totals[0];
+  const color = (stage: number) => (stage === 3 ? 'var(--dw-good)' : 'var(--color-accent)');
+  return (
+    <div role="group" aria-label="Recovery funnel" {...stylex.props(s.funnel)}>
+      {STAGES.map((stage, index) => {
+        const own = (totals[index] / most) * 34;
+        const next = ((totals[index + 1] ?? totals[index]) / most) * 34;
+        const stuck = accounts.filter(account => account.stage === index && account.status === 'open');
+        const key: Filter = index === 3 ? 'paid' : (index as 0 | 1 | 2);
         return (
-          <Fragment key={stage}>
-            {index > 0 && !isNarrow ? (
-              <span className="sdw-stage-arrow" aria-hidden>
-                <svg width={10} height={10} viewBox="0 0 10 10">
-                  <path d="M2 1l5 4-5 4" fill="none" stroke="currentColor" strokeWidth={1.5} />
-                </svg>
+          <button key={stage.name} type="button" aria-pressed={filter === key} onClick={() => onFilter(filter === key ? 'open' : key)} {...stylex.props(s.plain, s.stage, filter === key && s.stageOn)}>
+            <svg viewBox="0 0 100 76" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.band)}>
+              <path d={`M0 ${38 - own}H52C76 ${38 - own} 76 ${38 - next} 100 ${38 - next}V${38 + next}C76 ${38 + next} 76 ${38 + own} 52 ${38 + own}H0z`} fill={color(index)} opacity={index === 3 ? 1 : 1 - index * 0.24} />
+            </svg>
+            <span aria-hidden="true" {...stylex.props(s.barWrap)}>
+              <span {...stylex.props(s.barFill)} style={{width: `${(totals[index] / most) * 100}%`, backgroundColor: color(index), opacity: index === 3 ? 1 : 1 - index * 0.24}} />
+            </span>
+            <span {...stylex.props(s.stageText)}>
+              <span {...stylex.props(s.strong, s.num)}>
+                {usd(totals[index])} {stage.name.toLowerCase()}
               </span>
-            ) : null}
-            <button
-              type="button"
-              className="sdw-stage sdw-focusable sdw-fade"
-              aria-pressed={isActive}
-              onClick={() => onToggleStage(stage)}
-              aria-label={`${meta.label}: ${count} accounts, ${fmtUSD(mrr)} monthly. ${
-                isActive ? 'Filter on — press to clear' : 'Press to filter the queue'
-              }`}>
-              <span className="sdw-label" style={{color: meta.color}}>
-                {meta.label}
+              <br />
+              <span {...stylex.props(s.quiet, s.small)}>
+                {index === 3 ? `${accounts.filter(account => account.stage === 3).length} accounts are back` : stuck.length === 0 ? 'Nobody is waiting here' : `${stuck.length} ${stage.stuck}`}
               </span>
-              <HStack gap={2} vAlign="end">
-                <span className="sdw-mono" style={{fontSize: 18, fontWeight: 700}}>
-                  {count}
-                </span>
-                <span className="sdw-mono" style={{color: 'var(--color-text-secondary)'}}>
-                  {fmtUSD(mrr)}/mo
-                </span>
-              </HStack>
-              <span className="sdw-stage-bar" aria-hidden>
-                <span className="sdw-fade" style={{width: `${share}%`, background: meta.color}} />
-              </span>
-            </button>
-          </Fragment>
+            </span>
+          </button>
         );
       })}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// RetryScheduleBoard — the domain surface the DS has no vocabulary for: a
-// shared 0–21 day axis and, per account, a lane plotting decline, past
-// attempts, scheduled retries, today, and terminal outcomes. All positions
-// are percentages of the lane width so one geometry serves every band.
-// Shape channels: solid red dot + slash = failed attempt; hollow accent
-// dot = scheduled retry; solid green dot = recovered; grey hatch after the
-// terminal day = window closed. Color never stands alone.
-// ---------------------------------------------------------------------------
+// ============= ACCOUNT =============
 
-function dayPct(day: number): string {
-  return `${(day / WINDOW_DAYS) * 100}%`;
-}
-
-function ScheduleLane({account}: {account: Account}) {
-  const scheduled = scheduledRetryDays(account);
-  const terminalDay = account.resolvedDay;
-  const isClosed = account.stage === 'recovered' || account.stage === 'churned';
-  return (
-    <span className="sdw-lane" aria-hidden>
-      <span className="sdw-lane-track" />
-      {isClosed && terminalDay != null ? (
-        <span
-          className="sdw-lane-hatch"
-          style={{left: dayPct(terminalDay), right: 0}}
-        />
-      ) : null}
-      {/* Decline marker (day 0): square pip — the decline family shape. */}
-      <span
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: 7,
-          width: 8,
-          height: 8,
-          borderRadius: 2,
-          background: DANGER,
-        }}
-      />
-      {account.attempts.map(attempt =>
-        attempt.day === 0 ? null : attempt.outcome === 'recovered' ? (
-          <span
-            key={`a-${attempt.day}`}
-            className="sdw-dot"
-            style={{left: dayPct(attempt.day), background: OK_GREEN, width: 10, height: 10, top: 7}}
-          />
-        ) : (
-          <span key={`a-${attempt.day}`}>
-            <span className="sdw-dot" style={{left: dayPct(attempt.day), background: DANGER}} />
-            <span className="sdw-slash" style={{left: dayPct(attempt.day), background: DANGER}} />
-          </span>
-        ),
-      )}
-      {scheduled.map(day => (
-        <span
-          key={`s-${day}`}
-          className="sdw-dot"
-          style={{
-            left: dayPct(day),
-            background: 'transparent',
-            border: `2px solid ${BRAND}`,
-          }}
-        />
-      ))}
-      {account.stage === 'churned' && terminalDay != null ? (
-        <span
-          style={{
-            position: 'absolute',
-            left: `calc(${dayPct(terminalDay)} - 5px)`,
-            top: 7,
-            width: 10,
-            height: 10,
-            color: 'var(--color-text-secondary)',
-          }}>
-          <svg width={10} height={10} viewBox="0 0 10 10">
-            <path d="M1 1l8 8M9 1l-8 8" stroke="currentColor" strokeWidth={2} />
-          </svg>
-        </span>
-      ) : null}
-      {!isClosed ? (
-        <span className="sdw-today" style={{left: dayPct(Math.min(account.dayIndex, WINDOW_DAYS))}} />
-      ) : null}
-    </span>
-  );
-}
-
-/** One line of screen-reader truth per lane — the visual is aria-hidden. */
-function laneSummary(account: Account): string {
-  const scheduled = scheduledRetryDays(account);
-  const failedDays = account.attempts.filter(a => a.outcome === 'failed').map(a => a.day);
-  const parts = [
-    `declined ${account.failedOn}`,
-    `day ${Math.min(account.dayIndex, WINDOW_DAYS)} of ${WINDOW_DAYS}`,
-    `${failedDays.length} failed attempt${failedDays.length === 1 ? '' : 's'} on days ${failedDays.join(', ')}`,
-  ];
-  if (scheduled.length > 0) {
-    parts.push(`retries scheduled days ${scheduled.join(', ')}`);
-  } else if (account.stage === 'retrying') {
-    parts.push('no retries remain in the window');
-  } else if (account.stage === 'failed') {
-    parts.push('no retry path applied');
-  }
-  if (account.stage === 'recovered' && account.resolvedDay != null) {
-    parts.push(`recovered day ${account.resolvedDay}`);
-  }
-  if (account.stage === 'churned') {
-    parts.push('churned at window close');
-  }
-  return parts.join('; ');
-}
-
-interface DayAxisProps {
-  labelEvery: number; // 3 in the wide band, 7 in the demo band
-  idColWide: boolean;
-  showMrr: boolean;
-}
-
-function DayAxis({labelEvery, idColWide, showMrr}: DayAxisProps) {
-  const days: number[] = [];
-  for (let day = 0; day <= WINDOW_DAYS; day += 1) days.push(day);
-  return (
-    <div className="sdw-axis" aria-hidden>
-      {/* Ghost of the row's 3px selection accent so the axis lane starts at
-          the exact x-offset of every row lane (ticks align with dots). */}
-      <span className="sdw-row-accent" style={{background: 'transparent'}} />
-      <span className={`sdw-id-col${idColWide ? ' is-wide' : ''}`} style={{justifyContent: 'flex-end'}}>
-        <span className="sdw-label" style={{paddingBottom: 6}}>
-          Account
-        </span>
-      </span>
-      {showMrr ? (
-        <span className="sdw-mrr-col sdw-label" style={{alignSelf: 'flex-end', paddingBottom: 6}}>
-          MRR
-        </span>
-      ) : null}
-      <span className="sdw-axis-lane">
-        {days.map(day => (
-          <span key={day}>
-            <span className="sdw-axis-tick" style={{left: dayPct(day), ...(day % labelEvery === 0 ? {height: 10} : null)}} />
-            {day % labelEvery === 0 ? (
-              <span className="sdw-axis-num" style={{left: dayPct(day)}}>
-                {day === 0 ? 'd0' : day}
-              </span>
-            ) : null}
-          </span>
-        ))}
-      </span>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// AccountRow — 64px queue row: 3px selection accent (brand), id column
-// (company + AC id + decline chip), MRR column, schedule lane. Real button;
-// omit-when-undefined segments (seats, decline chip text) per band.
-// ---------------------------------------------------------------------------
-
-interface AccountRowProps {
+interface AccountProps {
   account: Account;
-  isSelected: boolean;
-  idColWide: boolean;
-  showMrr: boolean;
-  showDeclineText: boolean;
-  onSelect: () => void;
+  rules: Rules;
+  isInDrawer?: boolean;
+  onChange: (change: Partial<Account>) => void;
+  onSend: () => void;
+  onClose: (status: 'paid' | 'lost') => void;
+  onReopen: () => void;
 }
 
-function AccountRow({account, isSelected, idColWide, showMrr, showDeclineText, onSelect}: AccountRowProps) {
-  const stageMeta = STAGE_META[account.stage];
-  const isHard = DECLINE_META[account.declineCode].hard;
+function AccountView({account, rules, isInDrawer = false, onChange, onSend, onClose, onReopen}: AccountProps) {
+  const reason = REASONS[account.reason];
+  const plan = planOf(account, rules);
+  const chance = chanceOf(account, rules);
+  const end = endOf(account);
+  const isOpen = account.status === 'open';
+  const isAsking = isOpen && account.picked == null && rules.hard && reason.isHard;
+  const isSentToday = account.mails.includes(TODAY);
+  const toggle = (day: number) => onChange({picked: (plan.includes(day) ? plan.filter(item => item !== day) : [...plan, day]).sort((a, b) => a - b)});
   return (
-    <button
-      type="button"
-      className="sdw-row sdw-focusable sdw-fade"
-      data-account-row={account.id}
-      aria-pressed={isSelected}
-      onClick={onSelect}
-      aria-label={`${account.company}, ${account.id}, ${stageMeta.label}, ${fmtUSD(account.mrr)} monthly, ${
-        account.declineCode
-      }; ${laneSummary(account)}`}>
-      <span className="sdw-row-accent" style={{background: isSelected ? BRAND : 'transparent'}} aria-hidden />
-      <span className={`sdw-id-col${idColWide ? ' is-wide' : ''}`}>
-        <span className="sdw-company">{account.company}</span>
-        <span className="sdw-row-meta">
-          <span className="sdw-mono" style={{color: 'var(--color-text-secondary)'}}>
-            {account.id}
-          </span>
-          <span
-            className="sdw-decline-chip"
-            style={{
-              color: isHard ? DANGER : WARN,
-              background: isHard ? DANGER_SOFT : WARN_SOFT,
-            }}>
-            <span
-              className="sdw-decline-pip"
-              style={{background: 'currentColor', ...(isHard ? null : {borderRadius: 999})}}
-            />
-            {showDeclineText ? account.declineCode : null}
-          </span>
-          {idColWide ? (
-            <span className="sdw-mono" style={{color: 'var(--color-text-secondary)', fontSize: 10}}>
-              {account.plan} · {account.seats} seat{account.seats === 1 ? '' : 's'}
-            </span>
-          ) : null}
-        </span>
-      </span>
-      {showMrr ? <span className="sdw-mrr-col">{fmtUSD(account.mrr)}</span> : null}
-      <span className="sdw-lane-col">
-        <ScheduleLane account={account} />
-        <span className="sdw-mono sdw-lane-day-label" style={{fontSize: 10, color: 'var(--color-text-secondary)'}}>
-          {account.stage === 'recovered' && account.resolvedDay != null
-            ? `recovered d${account.resolvedDay}`
-            : account.stage === 'churned'
-              ? 'window closed'
-              : `day ${account.dayIndex} of ${WINDOW_DAYS}`}
-        </span>
-      </span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PlaybookPane pieces — purely presentational; every mutation is reported
-// up to the single account store in the page owner.
-// ---------------------------------------------------------------------------
-
-interface PathSelectorProps {
-  draftPathId: string | null;
-  account: Account;
-  onPick: (pathId: string) => void;
-}
-
-function PathSelector({draftPathId, account, onPick}: PathSelectorProps) {
-  return (
-    <div role="radiogroup" aria-label="Retry path">
-      <VStack gap={2}>
-        {RETRY_PATHS.map(path => {
-          const isChecked = draftPathId === path.id;
-          // Days already in the past for THIS account are struck — the
-          // schedule preview is honest about what a late pick still buys.
-          const remaining = path.retryDays.filter(day => day > account.dayIndex).length;
-          return (
-            <button
-              key={path.id}
-              type="button"
-              role="radio"
-              aria-checked={isChecked}
-              className="sdw-path-row sdw-focusable sdw-fade"
-              onClick={() => onPick(path.id)}>
-              <span
-                aria-hidden
-                style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: 999,
-                  flexShrink: 0,
-                  border: `2px solid ${isChecked ? BRAND : 'var(--color-border)'}`,
-                  background: isChecked ? BRAND : 'transparent',
-                  boxShadow: isChecked ? 'inset 0 0 0 3px var(--color-background)' : undefined,
-                }}
-              />
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <HStack gap={2} vAlign="center">
-                    <Text type="label" size="sm">
-                      {path.name}
-                    </Text>
-                    <span className="sdw-mono" style={{color: OK_GREEN}}>
-                      {Math.round(path.recoveryRate * 100)}% rec
-                    </span>
-                  </HStack>
-                  <Text type="supporting" size="xsm" color="secondary" maxLines={2}>
-                    {path.blurb}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <span className="sdw-path-days" aria-label={`Retries on days ${path.retryDays.join(', ')}; ${remaining} remain for this account`}>
-                {path.retryDays.map(day => {
-                  const isPast = day <= account.dayIndex;
-                  return (
-                    <span
-                      key={day}
-                      className="sdw-path-pip"
-                      style={
-                        isPast
-                          ? {textDecoration: 'line-through', opacity: 0.5}
-                          : isChecked
-                            ? {borderColor: BRAND, color: BRAND}
-                            : undefined
-                      }>
-                      d{day}
-                    </span>
-                  );
-                })}
-              </span>
-            </button>
-          );
-        })}
-      </VStack>
-    </div>
-  );
-}
-
-interface TemplatePickerProps {
-  draftTemplateId: string | null;
-  draftVariantId: 'A' | 'B';
-  onPickTemplate: (templateId: string) => void;
-  onPickVariant: (variantId: 'A' | 'B') => void;
-}
-
-function TemplatePicker({draftTemplateId, draftVariantId, onPickTemplate, onPickVariant}: TemplatePickerProps) {
-  return (
-    <div role="radiogroup" aria-label="Outreach template">
-      <VStack gap={2}>
-        {TEMPLATES.map(template => {
-          const isChecked = draftTemplateId === template.id;
-          return (
-            <button
-              key={template.id}
-              type="button"
-              role="radio"
-              aria-checked={isChecked}
-              className="sdw-template-row sdw-focusable sdw-fade"
-              onClick={() => onPickTemplate(template.id)}>
-              <HStack gap={2} vAlign="center">
-                <span className="sdw-mono" style={{color: 'var(--color-text-secondary)'}}>
-                  {template.id}
-                </span>
-                <StackItem size="fill">
-                  <Text type="label" size="sm" maxLines={1}>
-                    {template.name}
-                  </Text>
-                </StackItem>
-                <span className="sdw-mono" style={{fontSize: 10, color: 'var(--color-text-secondary)'}}>
-                  {template.bestFor}
-                </span>
-              </HStack>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                {template.variants.map(variant => (
-                  <span
-                    key={variant.id}
-                    className={`sdw-ab-chip${isChecked && draftVariantId === variant.id ? ' is-active' : ''}`}
-                    aria-label={`Variant ${variant.id}: ${variant.openPct} percent open, ${variant.clickPct} percent click, ${variant.recoveredPct} percent recovered across ${variant.sends} sends`}>
-                    <strong>{variant.id}</strong>
-                    {variant.openPct}% open · {variant.clickPct}% click · {variant.recoveredPct}% rec
-                  </span>
-                ))}
-              </HStack>
-            </button>
-          );
-        })}
-        {draftTemplateId != null ? (
-          <div className="sdw-ab-toggle" role="radiogroup" aria-label="Copy variant">
-            {(['A', 'B'] as const).map(variantId => (
-              <button
-                key={variantId}
-                type="button"
-                role="radio"
-                aria-checked={draftVariantId === variantId}
-                className="sdw-ab-btn sdw-focusable sdw-fade"
-                onClick={() => onPickVariant(variantId)}>
-                Variant {variantId}
-              </button>
-            ))}
+    <div {...stylex.props(s.account)}>
+      <section {...stylex.props(s.part, isInDrawer && s.partFlush)}>
+        <div {...stylex.props(s.accountTop)}>
+          <div>
+            {!isInDrawer && <h2 {...stylex.props(s.accountName)}>{account.company}</h2>}
+            <div {...stylex.props(s.quiet, s.num)}>
+              {usd(account.dollars)} a month, since {account.since}
+            </div>
           </div>
-        ) : null}
-      </VStack>
-    </div>
-  );
-}
-
-/** Merge-field preview — subject + body with account fields filled live. */
-function CopyPreview({account, templateId, variantId}: {account: Account; templateId: string; variantId: 'A' | 'B'}) {
-  const template = TEMPLATE_BY_ID.get(templateId);
-  const variant = template?.variants.find(v => v.id === variantId);
-  if (template == null || variant == null) return null;
-  return (
-    <div className="sdw-preview">
-      <HStack gap={2} vAlign="center">
-        <Icon icon={SendIcon} size="xsm" color="secondary" />
-        <span className="sdw-mono" style={{fontSize: 10, color: 'var(--color-text-secondary)'}}>
-          {template.id}/{variant.id} → billing@{account.company.split(' ')[0]?.toLowerCase() ?? 'account'}.example
-        </span>
-      </HStack>
-      <Text type="label" size="sm" maxLines={2}>
-        {fillMergeFields(variant.subject, account)}
-      </Text>
-      <Text type="supporting" size="xsm" color="secondary" maxLines={4}>
-        {fillMergeFields(variant.bodyPreview, account)}
-      </Text>
-    </div>
-  );
-}
-
-/** Attempt log rows — 32px, mono day + date + outcome, oldest first. */
-function AttemptLog({account}: {account: Account}) {
-  return (
-    <VStack gap={0}>
-      {account.attempts.map(attempt => (
-        <div key={`${attempt.day}-${attempt.outcome}`} className="sdw-attempt-row">
-          <span
-            aria-hidden
-            style={{
-              width: 8,
-              height: 8,
-              flexShrink: 0,
-              borderRadius: attempt.outcome === 'recovered' ? 999 : 2,
-              background: attempt.outcome === 'recovered' ? OK_GREEN : DANGER,
-            }}
-          />
-          <span className="sdw-mono" style={{width: 32, flexShrink: 0, color: 'var(--color-text-secondary)'}}>
-            d{attempt.day}
-          </span>
-          <span className="sdw-mono" style={{width: 88, flexShrink: 0}}>
-            {attempt.dateLabel}
-          </span>
-          <StackItem size="fill">
-            <Text type="supporting" size="xsm" color={attempt.outcome === 'recovered' ? 'primary' : 'secondary'} maxLines={1}>
-              {attempt.outcome === 'recovered'
-                ? attempt.note ?? 'Payment recovered'
-                : attempt.note ?? attempt.code ?? 'attempt failed'}
-            </Text>
-          </StackItem>
+          {isOpen ? <ChanceDial chance={chance} /> : <span {...stylex.props(s.strong, s.end, account.status === 'paid' ? s.good : s.quiet)}>{account.status === 'paid' ? 'Paid' : 'Lost'}</span>}
         </div>
-      ))}
-    </VStack>
-  );
-}
+        <p {...stylex.props(s.text)}>{isOpen ? reason.text : account.status === 'paid' ? `Paid on ${dayName(account.ended ?? TODAY)} after ${account.tried.length + 1} tries.` : `Written off on ${dayName(account.ended ?? TODAY)}.`}</p>
+        {account.note != null && isOpen && <p {...stylex.props(s.quote)}>{account.note}</p>}
+      </section>
 
-// ---------------------------------------------------------------------------
-// PlaybookPane — aside owner: identity 64px > facts > PathSelector >
-// TemplatePicker > CopyPreview > AttemptLog > footer action bar 52px.
-// Draft state lives in the PAGE (reset on selection change); the pane only
-// reports picks and the Apply/Mark actions.
-// ---------------------------------------------------------------------------
-
-interface Draft {
-  pathId: string | null;
-  templateId: string | null;
-  variantId: 'A' | 'B';
-}
-
-interface PlaybookPaneProps {
-  width: number;
-  isOverlay: boolean;
-  account: Account | null;
-  draft: Draft;
-  forecastDeltaLabel: string | null;
-  onClose: () => void;
-  onDraft: (patch: Partial<Draft>) => void;
-  onApply: () => void;
-  onMarkRecovered: () => void;
-  onMarkChurned: () => void;
-}
-
-function PlaybookPane({
-  width,
-  isOverlay,
-  account,
-  draft,
-  forecastDeltaLabel,
-  onClose,
-  onDraft,
-  onApply,
-  onMarkRecovered,
-  onMarkChurned,
-}: PlaybookPaneProps) {
-  const isTerminal = account?.stage === 'recovered' || account?.stage === 'churned';
-  const canApply =
-    account != null &&
-    !isTerminal &&
-    draft.pathId != null &&
-    draft.templateId != null &&
-    (account.stage === 'failed' ||
-      draft.pathId !== account.pathId ||
-      draft.templateId !== account.templateId ||
-      draft.variantId !== account.variantId);
-  return (
-    <aside className={`sdw-aside${isOverlay ? ' is-overlay' : ''}`} style={{width}} aria-label="Recovery playbook">
-      {account == null ? (
-        <div className="sdw-empty">
-          <Icon icon={SplitIcon} size="lg" color="secondary" />
-          <Heading level={2}>No account selected</Heading>
-          <Text type="supporting" size="sm" color="secondary">
-            Pick a row to draft its retry path and outreach copy
-          </Text>
-        </div>
-      ) : (
+      {isOpen && (
         <>
-          <div className="sdw-aside-head">
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <HStack gap={2} vAlign="center">
-                  <span className="sdw-mono" style={{color: 'var(--color-text-secondary)'}}>
-                    {account.id}
-                  </span>
-                  <Token
-                    size="sm"
-                    color={
-                      account.stage === 'recovered'
-                        ? 'green'
-                        : account.stage === 'churned'
-                          ? 'gray'
-                          : account.stage === 'engaged'
-                            ? 'yellow'
-                            : account.stage === 'retrying'
-                              ? 'blue'
-                              : 'red'
-                    }
-                    label={STAGE_META[account.stage].label}
-                  />
-                </HStack>
-                <Heading level={2} maxLines={1}>
-                  {account.company}
-                </Heading>
-              </VStack>
-            </StackItem>
-            {isOverlay ? (
-              <Button
-                label="Close playbook"
-                isIconOnly
-                variant="ghost"
-                size="sm"
-                icon={<Icon icon={XIcon} size="sm" />}
-                onClick={onClose}
-              />
-            ) : null}
-          </div>
-          <div className="sdw-aside-scroll">
-            <VStack gap={3}>
-              <div className="sdw-heavy-row">
-                <Icon icon={CreditCardIcon} size="sm" color="secondary" />
-                <StackItem size="fill">
-                  <VStack gap={0}>
-                    <Text type="body" size="sm" hasTabularNumbers>
-                      {account.cardBrand} ···{account.last4} · {fmtUSD(account.mrr)}/mo · {account.plan} · {account.seats}{' '}
-                      seat{account.seats === 1 ? '' : 's'}
-                    </Text>
-                    <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                      Declined {account.failedOn} ({account.declineCode}) · day{' '}
-                      {Math.min(account.dayIndex, WINDOW_DAYS)} of {WINDOW_DAYS}
-                    </Text>
-                  </VStack>
-                </StackItem>
-              </div>
-              {account.note != null ? (
-                <HStack gap={2} vAlign="center">
-                  <Icon
-                    icon={account.declineCode === 'fraud_suspected' ? ShieldAlertIcon : FlagIcon}
-                    size="xsm"
-                    color="secondary"
-                  />
-                  <StackItem size="fill">
-                    <Text type="supporting" size="xsm" color="secondary">
-                      {account.note}
-                    </Text>
-                  </StackItem>
-                </HStack>
-              ) : null}
-              <Divider />
-              {isTerminal ? (
-                <VStack gap={1}>
-                  <span className="sdw-label">Outcome</span>
-                  <Text type="body" size="sm">
-                    {account.stage === 'recovered'
-                      ? `Recovered on day ${account.resolvedDay} via ${account.templateId}/${account.variantId} on the ${
-                          PATH_BY_ID.get(account.pathId ?? '')?.name ?? '—'
-                        } path.`
-                      : 'Window closed without recovery. Subscription cancelled at day 21.'}
-                  </Text>
-                </VStack>
-              ) : (
-                <>
-                  <VStack gap={1}>
-                    <span className="sdw-label">Retry path</span>
-                    <PathSelector
-                      draftPathId={draft.pathId}
-                      account={account}
-                      onPick={pathId => onDraft({pathId})}
-                    />
-                  </VStack>
-                  <VStack gap={1}>
-                    <HStack gap={2} vAlign="center">
-                      <Icon icon={SplitIcon} size="xsm" color="secondary" />
-                      <span className="sdw-label">Outreach copy · A/B benchmarks</span>
-                    </HStack>
-                    <TemplatePicker
-                      draftTemplateId={draft.templateId}
-                      draftVariantId={draft.variantId}
-                      onPickTemplate={templateId => onDraft({templateId})}
-                      onPickVariant={variantId => onDraft({variantId})}
-                    />
-                  </VStack>
-                  {draft.templateId != null ? (
-                    <CopyPreview account={account} templateId={draft.templateId} variantId={draft.variantId} />
-                  ) : null}
-                  {forecastDeltaLabel != null ? (
-                    <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                      {forecastDeltaLabel}
-                    </Text>
-                  ) : null}
-                </>
-              )}
-              <Divider />
-              <VStack gap={1}>
-                <span className="sdw-label">Attempt log</span>
-                <AttemptLog account={account} />
-              </VStack>
-            </VStack>
-          </div>
-          {/* Bottom-right corner owner while an account is selected. */}
-          <div className="sdw-aside-footer">
-            {!isTerminal ? (
-              <>
-                <Button
-                  label="Mark churned"
-                  variant="ghost"
-                  size="sm"
-                  icon={<Icon icon={FlagIcon} size="sm" />}
-                  onClick={onMarkChurned}
-                />
-                <Button
-                  label="Mark recovered"
-                  variant="secondary"
-                  size="sm"
-                  icon={<Icon icon={BadgeCheckIcon} size="sm" />}
-                  onClick={onMarkRecovered}
-                />
-                <Button
-                  label={account.stage === 'failed' ? 'Apply path' : 'Update path'}
-                  variant="primary"
-                  size="sm"
-                  isDisabled={!canApply}
-                  icon={<Icon icon={RotateCcwIcon} size="sm" />}
-                  onClick={onApply}
-                />
-              </>
-            ) : (
-              <Text type="supporting" size="xsm" color="secondary">
-                Case closed — no actions remain
-              </Text>
-            )}
-          </div>
+          <section aria-label="Retries" {...stylex.props(s.part, isInDrawer && s.partFlush)}>
+            <div {...stylex.props(s.partHead)}>
+              <h3 {...stylex.props(s.partTitle)}>{plan.length === 0 ? 'No tries planned' : plan.length === 1 ? 'One more try' : `${plan.length} more tries`}</h3>
+              {account.picked != null && <Button size="sm" variant="ghost" label="Use the rules" onClick={() => onChange({picked: undefined})} />}
+            </div>
+            <SegmentedControl label="How often to try" layout="fill" value={account.picked == null ? account.pace : 'own'} onChange={value => { if (value !== 'own') onChange({pace: value as Pace, picked: undefined}); }}>
+              {(Object.keys(PACES) as Pace[]).map(pace => (
+                <SegmentedControlItem key={pace} value={pace} label={PACES[pace].name} />
+              ))}
+              {account.picked != null && <SegmentedControlItem value="own" label="By hand" />}
+            </SegmentedControl>
+            <div aria-hidden="true" {...stylex.props(s.weekdays)}>
+              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(name => (
+                <span key={name}>{name}</span>
+              ))}
+            </div>
+            <div role="group" aria-label="Days to try the card" {...stylex.props(s.days)}>
+              {Array.from({length: 21}, (_, index) => index + TODAY).map(day => {
+                const isOff = day <= TODAY || day > end;
+                const isOn = plan.includes(day);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    aria-pressed={isOn}
+                    aria-label={`${dayName(day)}${day === TODAY ? ', today' : ''}${isOn ? `, ${Math.round(oddsOf(account, day, plan.indexOf(day)) * 100)}% likely to work` : ''}`}
+                    disabled={isOff}
+                    onClick={() => toggle(day)}
+                    {...stylex.props(s.plain, s.day, isWeekend(day) && s.dayWeekend, PAYDAYS.includes(day) && s.dayPay, isOff && s.dayOff, day === TODAY && s.dayToday, isOn && s.dayOn)}>
+                    {day - 8}
+                  </button>
+                );
+              })}
+            </div>
+            <div {...stylex.props(s.note, s.quiet, s.small)}>
+              {isAsking ? 'We ask for a new card instead. Tap a day to try this one anyway.' : `Tap a day to add or drop a try. Access ends ${dayName(end)}.`}
+            </div>
+          </section>
+
+          <section aria-label="Message" {...stylex.props(s.part, isInDrawer && s.partFlush)}>
+            <div {...stylex.props(s.partHead)}>
+              <h3 {...stylex.props(s.partTitle)}>Next email</h3>
+              <span {...stylex.props(s.quiet, s.small)}>{TONES[account.tone].opens}% open it</span>
+            </div>
+            <SegmentedControl label="Email style" layout="fill" value={account.tone} onChange={value => onChange({tone: value as Tone})}>
+              {(Object.keys(TONES) as Tone[]).map(tone => (
+                <SegmentedControlItem key={tone} value={tone} label={TONES[tone].name} />
+              ))}
+            </SegmentedControl>
+            <p {...stylex.props(s.letter)}>{TONES[account.tone].text(account)}</p>
+            <div {...stylex.props(s.actions)}>
+              <Button variant="primary" label={isSentToday ? 'Sent today' : 'Send now'} isDisabled={isSentToday} onClick={onSend} />
+              <Button label="Mark as paid" onClick={() => onClose('paid')} />
+              <Button variant="ghost" label="Write off" onClick={() => onClose('lost')} />
+            </div>
+          </section>
         </>
       )}
-    </aside>
+      {!isOpen && (
+        <section {...stylex.props(s.part, isInDrawer && s.partFlush)}>
+          <Button label="Reopen" onClick={onReopen} />
+        </section>
+      )}
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE OWNER — single source of truth: the accounts array plus one
-// updateAccount(id, patch). Funnel rollup, total MRR, and the forecast are
-// derived from the rows every render, so Apply path / Mark recovered /
-// Mark churned visibly move counts, dollars, bars, and the schedule lanes
-// in the same commit. The last mutation is announced via the aria-live
-// header ticker.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
 export default function SubscriptionDunningWorkbench() {
-  const [accounts, setAccounts] = useState<Account[]>(INITIAL_ACCOUNTS);
-  const [selectedId, setSelectedId] = useState<string | null>('AC-1046');
-  const [stageFilter, setStageFilter] = useState<Stage | null>(null);
-  const [draft, setDraft] = useState<Draft>({pathId: null, templateId: T_EXPIRED, variantId: 'A'});
-  const [ticker, setTicker] = useState('Queue loaded — 10 accounts in the 21-day window.');
+  const showToast = useToast();
+  const isDocked = useMediaQuery('(min-width: 1200px)');
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [accounts, setAccounts] = useState(ACCOUNTS);
+  const [rules, setRules] = useState<Rules>({payday: true, weekend: true, hard: true});
+  const [selectedId, setSelectedId] = useState('bluebird');
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [filter, setFilter] = useState<Filter>('open');
 
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const width = useElementWidth(rootRef);
+  const selected = accounts.find(account => account.id === selectedId) ?? accounts[0];
+  const forecast = forecastOf(accounts, rules);
+  const total = sumOf(accounts);
+  const paid = sumOf(accounts.filter(account => account.status === 'paid'));
+  const worth = useMemo(() => Object.fromEntries(RULES.map(({id}) => [id, forecastOf(accounts, {...rules, [id]: true}) - forecastOf(accounts, {...rules, [id]: false})])) as Record<RuleId, number>, [accounts, rules]);
+  const count = (status: Status) => accounts.filter(account => account.status === status).length;
+  const rows = accounts
+    .filter(account => (typeof filter === 'number' ? account.status === 'open' && account.stage === filter : account.status === filter))
+    .sort((a, b) => b.dollars - a.dollars);
 
-  // Band flags — width 0 (first pre-observer frame) is treated as wide.
-  const isWide = width === 0 || width >= 1200;
-  const isOverlayBand = width > 0 && width < 1000;
-  const isPhoneBand = width > 0 && width < 640;
-  const asideWidth = isPhoneBand ? width : isWide && !isOverlayBand ? 400 : 360;
-
-  const rollup = useMemo(() => rollupByStage(accounts), [accounts]);
-  const totalMrr = useMemo(() => accounts.reduce((sum, account) => sum + account.mrr, 0), [accounts]);
-  const forecast = useMemo(() => deriveForecast(accounts), [accounts]);
-
-  const selected = selectedId != null ? accounts.find(account => account.id === selectedId) ?? null : null;
-
-  const visibleAccounts = stageFilter == null ? accounts : accounts.filter(account => account.stage === stageFilter);
-
-  const updateAccount = (id: string, patch: Partial<Account>) => {
-    setAccounts(previous => previous.map(account => (account.id === id ? {...account, ...patch} : account)));
+  const patch = (id: string, change: Partial<Account>) => setAccounts(current => current.map(account => (account.id === id ? {...account, ...change} : account)));
+  const act = (change: Partial<Account>, body: string) => {
+    const before = accounts;
+    patch(selected.id, change);
+    const dismiss = showToast({body, uniqueID: 'dunning', endContent: <Button size="sm" variant="ghost" label="Undo" onClick={() => { setAccounts(before); dismiss(); }} />});
   };
 
-  const restoreRowFocus = (id: string) => {
-    const row = rootRef.current?.querySelector<HTMLButtonElement>(`[data-account-row="${id}"]`);
-    row?.focus();
-  };
-
-  const handleSelect = (account: Account) => {
-    setSelectedId(account.id);
-    // Draft re-seeds from the row in the SAME event — no effect needed.
-    setDraft({
-      pathId: account.pathId ?? null,
-      templateId: account.templateId ?? (account.declineCode === 'expired_card' ? T_EXPIRED : T_FAILED),
-      variantId: account.variantId ?? 'A',
-    });
-  };
-
-  const handleToggleStage = (stage: Stage) => {
-    setStageFilter(previous => (previous === stage ? null : stage));
-  };
-
-  // What the forecast becomes if the current draft is applied — previewed
-  // as text under the composer BEFORE the commit, then confirmed by the
-  // header chip after it.
-  const draftForecastDelta = (() => {
-    if (selected == null || draft.pathId == null) return null;
-    if (selected.stage !== 'failed' && selected.stage !== 'retrying') return null;
-    const nextRate = PATH_BY_ID.get(draft.pathId)?.recoveryRate ?? 0;
-    const currentRate =
-      selected.stage === 'retrying' && selected.pathId != null
-        ? PATH_BY_ID.get(selected.pathId)?.recoveryRate ?? 0
-        : 0;
-    const delta = selected.mrr * (nextRate - currentRate);
-    if (Math.round(delta) === 0) return null;
-    return `Applying moves the recovery forecast ${delta > 0 ? 'up' : 'down'} ${fmtUSD(Math.abs(delta))}/mo (${
-      fmtUSD(forecast)
-    } → ${fmtUSD(forecast + delta)}).`;
-  })();
-
-  const handleApply = () => {
-    if (selected == null || draft.pathId == null || draft.templateId == null) return;
-    const path = PATH_BY_ID.get(draft.pathId);
-    if (path == null) return;
-    updateAccount(selected.id, {
-      pathId: draft.pathId,
-      templateId: draft.templateId,
-      variantId: draft.variantId,
-      stage: selected.stage === 'failed' ? 'retrying' : selected.stage,
-    });
-    setTicker(
-      `${path.name} + ${draft.templateId}/${draft.variantId} applied to ${selected.id} — schedule redrawn, forecast re-derived.`,
-    );
-  };
-
-  const handleMarkRecovered = () => {
-    if (selected == null) return;
-    const day = Math.min(selected.dayIndex, WINDOW_DAYS);
-    updateAccount(selected.id, {
-      stage: 'recovered',
-      resolvedDay: day,
-      attempts: [
-        ...selected.attempts,
-        {day, dateLabel: '6 Jul 2026', outcome: 'recovered', note: `Marked recovered by ${OPERATOR.name}`},
-      ],
-    });
-    setTicker(`${selected.id} marked recovered — ${fmtUSD(selected.mrr)}/mo moved to Recovered.`);
-  };
-
-  const handleMarkChurned = () => {
-    if (selected == null) return;
-    updateAccount(selected.id, {stage: 'churned', resolvedDay: Math.min(selected.dayIndex, WINDOW_DAYS)});
-    setTicker(`${selected.id} marked churned — removed from the recovery forecast.`);
-  };
-
-  const handleCloseOverlay = () => {
-    const id = selectedId;
-    setSelectedId(null);
-    if (id != null) restoreRowFocus(id);
-  };
-
-  const showAside = !isOverlayBand || selected != null;
+  const view = (isInDrawer: boolean) => (
+    <AccountView
+      account={selected}
+      rules={rules}
+      isInDrawer={isInDrawer}
+      onChange={change => patch(selected.id, change)}
+      onSend={() => act({mails: [...selected.mails, TODAY]}, `Email sent to ${selected.contact} at ${selected.company}`)}
+      onClose={status => act({status, ended: TODAY, stage: status === 'paid' ? 3 : selected.stage}, status === 'paid' ? `${selected.company} is paid up` : `${selected.company} written off`)}
+      onReopen={() => act({status: 'open', ended: undefined, stage: selected.stage === 3 ? 2 : selected.stage}, `${selected.company} is open again`)}
+    />
+  );
 
   return (
-    <div ref={rootRef} className={`${SCOPE} sdw-root`}>
-      <style>{TEMPLATE_CSS}</style>
-      <Layout height="fill">
-        <LayoutHeader>
-          <div className="sdw-header">
-            <DunwellMark />
-            <VStack gap={0}>
-              <Text type="label" size="sm">
-                Dunwell
-              </Text>
-              <span className="sdw-mono" style={{color: 'var(--color-text-secondary)', fontSize: 10}}>
-                Parcelbase · Jul 2026 cycle · {TODAY_LABEL}
-              </span>
-            </VStack>
-            <StackItem size="fill">
-              <span />
-            </StackItem>
-            <span className="sdw-ticker" aria-live="polite">
-              {ticker}
-            </span>
-            <span
-              className="sdw-forecast-chip"
-              aria-label={`Recovery forecast ${fmtUSD(forecast)} per month, derived from retrying and engaged accounts`}>
-              <Icon icon={CircleDollarSignIcon} size="xsm" color="inherit" />
-              <span className="sdw-mono" style={{color: 'inherit', fontWeight: 700}}>
-                {fmtUSD(forecast)}/mo
-              </span>
-              {!isPhoneBand ? (
-                <Text type="supporting" size="xsm" color="inherit">
-                  forecast
-                </Text>
-              ) : null}
-            </span>
-            <Avatar size="md" name={OPERATOR.name} alt={`${OPERATOR.name}, ${OPERATOR.role}`} />
-          </div>
-        </LayoutHeader>
-        <LayoutContent>
-          <VStack gap={0} style={{height: '100%', minHeight: 0}}>
-            <RecoveryFunnel
-              rollup={rollup}
-              totalMrr={totalMrr}
-              activeStage={stageFilter}
-              isNarrow={isPhoneBand}
-              onToggleStage={handleToggleStage}
-            />
-            <div className="sdw-view">
-              <div className="sdw-main">
-                <DayAxis labelEvery={isWide ? 3 : 7} idColWide={isWide} showMrr={!isPhoneBand} />
-                <div className="sdw-scroll">
-                  {visibleAccounts.map(account => (
-                    <AccountRow
-                      key={account.id}
-                      account={account}
-                      isSelected={selectedId === account.id}
-                      idColWide={isWide}
-                      showMrr={!isPhoneBand}
-                      showDeclineText={!isOverlayBand}
-                      onSelect={() => handleSelect(account)}
-                    />
-                  ))}
-                  {visibleAccounts.length === 0 ? (
-                    <div className="sdw-empty">
-                      <Text type="supporting" size="sm" color="secondary">
-                        No accounts in {stageFilter != null ? STAGE_META[stageFilter].label : 'this'} — clear the funnel
-                        filter to see the full queue.
-                      </Text>
-                    </div>
-                  ) : null}
-                </div>
-                {/* Bottom-left corner owner: queue footer + shape legend. */}
-                <div className="sdw-queue-footer">
-                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                    {visibleAccounts.length} of {accounts.length} accounts
-                    {stageFilter != null ? ` · ${STAGE_META[stageFilter].label} only` : ''} · {fmtUSD(totalMrr)}/mo at
-                    risk this cycle
-                  </Text>
-                  <StackItem size="fill">
-                    <span />
-                  </StackItem>
-                  {!isOverlayBand ? (
-                    <HStack gap={3} vAlign="center">
-                      <span className="sdw-mono" style={{fontSize: 10, color: 'var(--color-text-secondary)'}}>
-                        <span aria-hidden style={{display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: DANGER, marginRight: 4}} />
-                        failed
-                      </span>
-                      <span className="sdw-mono" style={{fontSize: 10, color: 'var(--color-text-secondary)'}}>
-                        <span aria-hidden style={{display: 'inline-block', width: 8, height: 8, borderRadius: 999, border: `2px solid ${BRAND}`, marginRight: 4}} />
-                        scheduled
-                      </span>
-                      <span className="sdw-mono" style={{fontSize: 10, color: 'var(--color-text-secondary)'}}>
-                        <span aria-hidden style={{display: 'inline-block', width: 8, height: 8, borderRadius: 999, background: OK_GREEN, marginRight: 4}} />
-                        recovered
-                      </span>
-                    </HStack>
-                  ) : null}
-                </div>
-              </div>
-              {showAside ? (
-                <PlaybookPane
-                  width={asideWidth}
-                  isOverlay={isOverlayBand}
-                  account={selected}
-                  draft={draft}
-                  forecastDeltaLabel={draftForecastDelta}
-                  onClose={handleCloseOverlay}
-                  onDraft={patch => setDraft(previous => ({...previous, ...patch}))}
-                  onApply={handleApply}
-                  onMarkRecovered={handleMarkRecovered}
-                  onMarkChurned={handleMarkChurned}
-                />
-              ) : null}
+    <div style={theme} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <DunningMark />
+              <h1 {...stylex.props(s.title)}>Failed payments</h1>
+              <span {...stylex.props(s.quiet, s.num)}>Monday, July 6</span>
             </div>
-          </VStack>
-        </LayoutContent>
-      </Layout>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <div {...stylex.props(s.page)}>
+              <section aria-label="Forecast" {...stylex.props(s.panel, s.pad)}>
+                <h2 aria-live="polite" {...stylex.props(s.lead)}>
+                  {usd(forecast)} of {usd(total)} should come back
+                </h2>
+                <div {...stylex.props(s.quiet, s.num)}>{usd(paid)} already has</div>
+                <Funnel accounts={accounts} filter={filter} onFilter={setFilter} />
+              </section>
+
+              <section aria-label="Retry rules" {...stylex.props(s.panel, s.rules)}>
+                {RULES.map(({id, name}) => (
+                  <div key={id} {...stylex.props(s.rule)}>
+                    <Switch label={name} labelPosition="start" labelSpacing="spread" value={rules[id]} onChange={isOn => setRules(current => ({...current, [id]: isOn}))} />
+                    <span {...stylex.props(s.small, s.num, rules[id] && worth[id] > 0.5 ? s.good : s.quiet)}>{Math.abs(worth[id]) < 0.5 ? 'No change today' : rules[id] ? `Worth ${usd(worth[id])} right now` : `Would add ${usd(worth[id])}`}</span>
+                  </div>
+                ))}
+              </section>
+
+              <section aria-label="Schedule" {...stylex.props(s.panel)}>
+                <div {...stylex.props(s.boardHead)}>
+                  <h2 {...stylex.props(s.boardTitle)}>{typeof filter === 'number' ? `${rows.length} ${STAGES[filter].stuck}` : 'Schedule'}</h2>
+                  <SegmentedControl label="Accounts" size="sm" layout={isPhone ? 'fill' : 'hug'} value={typeof filter === 'number' ? 'open' : filter} onChange={value => setFilter(value as Filter)}>
+                    <SegmentedControlItem value="open" label={`Open ${count('open')}`} onClick={() => setFilter('open')} />
+                    <SegmentedControlItem value="paid" label={`Paid ${count('paid')}`} />
+                    <SegmentedControlItem value="lost" label={`Lost ${count('lost')}`} />
+                  </SegmentedControl>
+                </div>
+                <div aria-hidden="true" {...stylex.props(s.grid, s.axis)}>
+                  <span {...stylex.props(s.axisCell, s.small, s.quiet)}>Account</span>
+                  <span {...stylex.props(s.axisDays)}>
+                    {[0, 7, 21, 28].map(day => (
+                      <span key={day} {...stylex.props(s.tick)} style={{insetInlineStart: `${(day / DAYS) * 100}%`}}>
+                        {dayName(day).replace('June', 'Jun').replace('July', 'Jul')}
+                      </span>
+                    ))}
+                    <span {...stylex.props(s.tick, s.tickToday)} style={{insetInlineStart: at(TODAY)}}>
+                      Today
+                    </span>
+                  </span>
+                  <span {...stylex.props(s.axisCell, s.small, s.quiet, s.end)}>Amount</span>
+                </div>
+                {rows.length === 0 && <EmptyState isCompact title="Nobody here" description="Pick another group to see its accounts." />}
+                {rows.map(account => {
+                  const chance = chanceOf(account, rules);
+                  const plan = planOf(account, rules);
+                  return (
+                    <button
+                      key={account.id}
+                      type="button"
+                      aria-pressed={account.id === selected.id}
+                      aria-label={`${account.company}, ${usd(account.dollars)}, ${REASONS[account.reason].name}. ${account.status !== 'open' ? account.status : plan.length === 0 ? 'No tries planned' : `Next try ${dayName(plan[0])}`}`}
+                      onClick={() => {
+                        setSelectedId(account.id);
+                        setIsDrawerOpen(true);
+                      }}
+                      {...stylex.props(s.plain, s.grid, s.row, isDocked && account.id === selected.id && s.rowOn)}>
+                      <span {...stylex.props(s.who, s.clip)}>
+                        <span {...stylex.props(s.strong)}>{account.company}</span>
+                        <br />
+                        <span {...stylex.props(s.quiet, s.small)}>{REASONS[account.reason].name}</span>
+                      </span>
+                      <Lane account={account} rules={rules} />
+                      <span {...stylex.props(s.end, s.num)}>
+                        <span {...stylex.props(s.strong)}>{usd(account.dollars)}</span>
+                        <br />
+                        <span {...stylex.props(s.small, account.status === 'paid' ? s.good : s.quiet)}>{account.status === 'open' ? `${Math.round(chance * 100)}% likely` : account.status === 'paid' ? 'Paid' : 'Lost'}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+                <div {...stylex.props(s.legend, s.small, s.quiet)}>
+                  {(
+                    [
+                      ['declined', 'Declined'],
+                      ['tried', 'Tried again'],
+                      ['planned', 'Will try, fuller is likelier'],
+                      ['mail', 'Email'],
+                    ] as [Glyph, string][]
+                  ).map(([kind, name]) => (
+                    <span key={kind} {...stylex.props(s.legendItem)}>
+                      <MarkGlyph kind={kind} />
+                      {name}
+                    </span>
+                  ))}
+                  <span {...stylex.props(s.legendItem)}>
+                    <span {...stylex.props(s.swatch)} style={{backgroundColor: 'var(--dw-payday)'}} />
+                    Payday
+                  </span>
+                  <span {...stylex.props(s.legendItem)}>
+                    <span {...stylex.props(s.swatch)} style={{backgroundColor: 'var(--dw-weekend)'}} />
+                    Weekend
+                  </span>
+                </div>
+              </section>
+            </div>
+          </LayoutContent>
+        }
+        end={
+          isDocked ? (
+            <LayoutPanel width={384} padding={0} hasDivider label="Account">
+              {view(false)}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+      {!isDocked && (
+        <Drawer isOpen={isDrawerOpen} onOpenChange={setIsDrawerOpen} width={420} experimental={{isFullWidthOnMobile: true}} padding={5} label="Account">
+          <DrawerHeader title={selected.company} onOpenChange={setIsDrawerOpen} style={{margin: '-20px -20px 0'}} />
+          {view(true)}
+        </Drawer>
+      )}
     </div>
   );
 }
