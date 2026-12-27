@@ -3,1137 +3,1675 @@
 'use client';
 
 /**
- * @file spam-quarantine-console.tsx
- * @input Deterministic fixtures only (11 quarantined messages with fixed ISO
- *   received times spanning Jul 1–2 2026, per-rule spam-score breakdowns that
- *   sum exactly to the displayed score, sender-reputation records, and
- *   plain-text body previews; all sender domains use `.example`)
- * @output Mail-admin quarantine review console: a LayoutHeader with the
- *   console title, compact inline stat chips ('47 quarantined today',
- *   '312 auto-blocked', 'false-positive rate 0.4%' — chips, not dashboard
- *   Cards) and a filter row (severity SegmentedControl + sender-domain
- *   TextInput); a full-width checkbox-selectable Table of quarantined
- *   messages (sender + domain, subject, severity-colored spam-score Badge,
- *   detection-reason Tokens, received Timestamp). Checking rows summons a
- *   floating bottom-center bulk Toolbar ('Release N', 'Block senders',
- *   'Delete' behind an AlertDialog). Clicking a row opens a 380px end
- *   LayoutPanel with the per-rule score breakdown (rule → points with mini
- *   ProgressBars), a sender-reputation MetadataList, a bordered plain-text
- *   body preview, and Release / Block-domain verdict buttons.
- * @position Page template; emitted by `astryx template spam-quarantine-console`
+ * Spam Quarantine Console: "Weir" holds suspicious mail for the Fernhill
+ * clinic until an admin releases it, blocks the sender, or deletes it.
  *
- * Frame: Layout height="fill" owns the page. LayoutHeader carries the title,
- * stat chips, and the filter row. LayoutContent (padding 0) holds the
- * full-width Table with its own scroll; the bulk Toolbar floats bottom-center
- * over the table (position: absolute in the content wrapper) whenever the
- * visible selection count > 0. The end LayoutPanel (380px, own scroll,
- * closable X) opens on row selection.
+ * Frame: Layout height="fill". A 56px header holds the brand and the
+ * held/released/removed switch. The content region is a filter bar over a
+ * 56px-row queue. A 440px end panel explains one message's score.
  *
- * Container policy (security review-queue archetype): frame-first rows and
- * panels, zero Cards — the stat strip is inline chips, the detail panel is a
- * LayoutPanel, and the only elevated surface is the floating bulk Toolbar.
- *
- * Choose over table-bulk-actions when the table is a security review queue
- * whose detail panel explains a SCORE (rule-by-rule breakdown, sender
- * reputation) and whose actions are release/block verdicts; choose over
- * inbox because the operator is an admin judging other people's mail, not
- * reading their own.
+ * Interaction contract:
+ * - The score histogram and the risk pills are one filter: both set a range.
+ * - Every verdict removes the row, opens the next one, and can be undone.
+ * - Releasing a high-risk message and deleting both ask first.
+ * - Verdicts sit at the top of the panel, clear of the undo notice.
+ * - J/K move through the queue, X checks, R releases, B blocks, D deletes.
  *
  * Responsive contract:
- * - >1000px  — header | full-width table | end LayoutPanel 380px when a row
- *   is open. Table and panel scroll independently.
- * - <=1000px — the detail panel becomes a full-height overlay sheet pinned
- *   to the right edge (380px, capped at 92vw) above the table, behind it a
- *   scrim over the table region; tapping the scrim closes the sheet.
- * - Detection-reason Tokens stay on one line: up to two render inline and
- *   the rest collapse into a '+N' Token whose Tooltip lists the hidden
- *   reasons. The visible budget drops to one token when the detail panel is
- *   open or at <=760px, where the filter row also wraps.
- * - The floating bulk Toolbar stays bottom-centered over the table region at
- *   every width. At <=640px its action Buttons collapse to icon-only
- *   (labels stay as accessible names and tooltips) so the bar fits a
- *   375px viewport, and its controls plus the sheet close button grow to
- *   ~40px touch targets (the 28px "sm" box is fine for pointers, too
- *   small for thumbs); glyphs stay "sm".
- * - <=640px the row-select checkbox sits inside a >=40px hit area; at any
- *   width a near-miss tap on that area toggles selection instead of
- *   opening the detail panel.
+ * - >=1180px: queue plus the 440px panel.
+ * - 720-1179px: the panel becomes an end Drawer; opening a row shows it.
+ * - <720px: rows drop the sender-check column and stack; the histogram hides,
+ *   the pills scroll sideways, and the bulk bar uses icons only.
+ *
+ * Container policy: rows and hairlines, no cards.
+ * Fixture policy: the day is fixed at Thu, Jul 2 2026. Scores are the sum of
+ * their rules, so the breakdown always adds up. All domains use `.example`.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
-
 import {
-  HStack,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import * as stylex from '@stylexjs/stylex';
+
+import {AlertDialog} from '@astryxdesign/core/AlertDialog';
+import {Avatar} from '@astryxdesign/core/Avatar';
+import {Button} from '@astryxdesign/core/Button';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useHotkeys, useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {
   Layout,
   LayoutContent,
   LayoutHeader,
   LayoutPanel,
-  StackItem,
-  VStack,
 } from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {AlertDialog} from '@astryxdesign/core/AlertDialog';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
-import {Button} from '@astryxdesign/core/Button';
-import {ButtonGroup} from '@astryxdesign/core/ButtonGroup';
-import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  MetadataList,
-  MetadataListItem,
-} from '@astryxdesign/core/MetadataList';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn, TablePlugin} from '@astryxdesign/core/Table';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {Toolbar} from '@astryxdesign/core/Toolbar';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-
+import {useToast} from '@astryxdesign/core/Toast';
 import {
+  ArrowDownIcon,
   BanIcon,
+  CheckIcon,
   InboxIcon,
   MailCheckIcon,
+  PaperclipIcon,
   SearchIcon,
-  ShieldAlertIcon,
-  ShieldBanIcon,
-  ShieldCheckIcon,
   Trash2Icon,
+  Undo2Icon,
   XIcon,
 } from 'lucide-react';
 
-// ============= STYLES =============
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Content wrapper is the positioning context for the floating bulk
-  // Toolbar; the table scrolls inside it.
-  contentWrap: {
-    position: 'relative',
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  bannerRow: {
-    padding: 'var(--spacing-3) var(--spacing-4) var(--spacing-2)',
-  },
-  tableScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    // Keep the last rows reachable underneath the floating toolbar.
-    paddingBottom: 72,
-  },
-  // Compact inline stat chip — deliberately not a dashboard Card.
-  statChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    paddingBlock: 2,
-    paddingInline: 'var(--spacing-2)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-background-muted)',
-    whiteSpace: 'nowrap',
-  },
-  // Floating bulk-action bar: bottom-centered over the table region.
-  bulkBar: {
-    position: 'absolute',
-    left: '50%',
-    bottom: 'var(--spacing-4)',
-    transform: 'translateX(-50%)',
-    zIndex: 5,
-    maxWidth: 'calc(100% - var(--spacing-4) * 2)',
-  },
-  bulkBarSurface: {
-    backgroundColor: 'var(--color-background-popover)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    boxShadow: 'var(--shadow-high)',
-    paddingInline: 'var(--spacing-2)',
-  },
-  // <=640px: grow the sm controls to ~40px touch targets (size="sm" is a
-  // 28px box); the icon glyphs stay "sm".
-  iconTapTarget: {width: 40, height: 40},
-  // Row-select hit area: at least 40px square around the ~16px sm
-  // checkbox so a near-miss tap toggles selection instead of falling
-  // through to the row click that opens the detail panel.
-  checkboxHit: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 40,
-    minHeight: 40,
-  },
-  // <=1000px: scrim over the table region behind the overlay sheet;
-  // tapping it closes the sheet.
-  sheetScrim: {
-    position: 'absolute',
-    inset: 0,
-    backgroundColor: 'var(--color-overlay)',
-    zIndex: 6,
-  },
-  // <=1000px: the detail panel becomes a full-height overlay sheet.
-  overlaySheet: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    insetInlineEnd: 0,
-    width: 'min(380px, 92vw)',
-    zIndex: 7,
-    backgroundColor: 'var(--color-background-surface)',
-    borderInlineStart: '1px solid var(--color-border)',
-    boxShadow: 'var(--shadow-high)',
-    overflowY: 'auto',
-  },
-  panelBody: {
-    padding: 'var(--spacing-4)',
-  },
-  // Plain-text body preview in a bordered box.
-  bodyPreview: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-3)',
-    whiteSpace: 'pre-line',
-  },
-  breakdownPoints: {
-    flexShrink: 0,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  rowTimestamp: {
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-};
+type AuthState = 'pass' | 'fail' | 'none';
+type Status = 'held' | 'released' | 'blocked' | 'deleted';
+type View = 'held' | 'released' | 'removed';
 
-// ============= DATA =============
-// Deterministic fixtures: fixed ISO received times, per-rule breakdowns that
-// sum exactly to the displayed score, `.example` domains only. No clocks,
-// randomness, or network assets; nothing resembles a real credential.
-
-type Severity = 'high' | 'medium' | 'low';
-
-interface ScoreRule {
-  rule: string;
+interface Rule {
+  label: string;
+  detail: string;
   points: number;
 }
 
-interface QuarantineRow extends Record<string, unknown> {
+interface Message {
   id: string;
-  sender: string; // local part
+  name: string;
+  local: string;
   domain: string;
+  /** The domain this one imitates. */
+  imitates?: string;
   subject: string;
-  score: number;
-  reasons: string[];
-  breakdown: ScoreRule[];
-  receivedAt: string;
-  firstSeen: string;
-  messagesReceived: number;
-  priorReleases: number;
-  bodyPreview: string;
+  /** One plain sentence: what this probably is. */
+  verdict: string;
+  time: string;
+  minute: number;
+  to: string[];
+  rules: Rule[];
+  auth: {spf: [AuthState, string]; dkim: [AuthState, string]; dmarc: [AuthState, string]};
+  history: {firstSeen: string; weeks: number[]; released: number; reported: number};
+  body: string[];
+  link?: {shown: string; goes: string};
+  file?: string;
 }
 
-const QUARANTINE_FIXTURES: QuarantineRow[] = [
+const HOLD_AT = 5;
+
+const PASS_ALL: Message['auth'] = {
+  spf: ['pass', 'Sent from a listed server'],
+  dkim: ['pass', 'Signature is valid'],
+  dmarc: ['pass', 'Matches the From address'],
+};
+const FAIL_ALL: Message['auth'] = {
+  spf: ['fail', 'Server is not on the list'],
+  dkim: ['none', 'No signature'],
+  dmarc: ['fail', 'From address not proven'],
+};
+
+const MESSAGES: Message[] = [
   {
-    id: 'q-01',
-    sender: 'billing-alerts',
-    domain: 'paypa1-secure.example',
-    subject: 'Action required: verify your account within 24 hours',
-    score: 9.1,
-    reasons: ['Lookalike domain', 'Link mismatch', 'SPF fail', 'Urgency'],
-    breakdown: [
-      {rule: 'Lookalike domain', points: 3.5},
-      {rule: 'URL text/href mismatch', points: 2.4},
-      {rule: 'SPF hard fail', points: 2.0},
-      {rule: 'Urgency keywords', points: 1.2},
+    id: 'm1',
+    name: 'Meridian Supply Billing',
+    local: 'accounts',
+    domain: 'meridlan-supply.example',
+    imitates: 'meridian-supply.example',
+    subject: 'Invoice 4471 is overdue, please pay today',
+    verdict: 'Likely payment fraud, posing as a real supplier.',
+    time: '9:52 AM',
+    minute: 592,
+    to: ['Tomas Rey', 'Accounts payable'],
+    rules: [
+      {label: 'Lookalike domain', detail: 'One letter off a supplier you pay', points: 3.1},
+      {label: 'Sender not proven', detail: 'SPF and DMARC both fail', points: 2.4},
+      {label: 'Link goes elsewhere', detail: 'Text and address do not match', points: 2.2},
+      {label: 'Payment pressure', detail: '“today”, “avoid suspension”', points: 1.2},
+      {label: 'New domain', detail: 'Registered 4 days ago', points: 0.9},
     ],
-    receivedAt: '2026-07-02T06:14:00',
-    firstSeen: '2026-06-29T11:20:00',
-    messagesReceived: 4,
-    priorReleases: 0,
-    bodyPreview:
-      'Dear customer,\nWe detected unusual sign-in activity. Verify your account within 24 hours or it will be suspended.\nClick here: Secure Account Center',
+    auth: FAIL_ALL,
+    history: {firstSeen: 'Today', weeks: [0, 0, 0, 0, 0, 0, 0, 2], released: 0, reported: 1},
+    body: [
+      'Dear customer,',
+      'Our records show invoice 4471 for $18,240.00 is 14 days past due. Please pay today to avoid suspension of your account.',
+      'Our bank details have changed. Use the payment page below, not the details on file.',
+    ],
+    link: {shown: 'meridian-supply.example/pay', goes: 'pay-meridlan.example/i/4471'},
   },
   {
-    id: 'q-02',
-    sender: 'newsletter',
-    domain: 'growthblast.example',
-    subject: "You won't believe these numbers",
-    score: 6.4,
-    reasons: ['Bulk sender', 'DKIM missing'],
-    breakdown: [
-      {rule: 'Bulk-send fingerprint', points: 3.0},
-      {rule: 'DKIM signature missing', points: 2.2},
-      {rule: 'Image-heavy body', points: 1.2},
+    id: 'm2',
+    name: 'Fernhill IT',
+    local: 'helpdesk',
+    domain: 'fernhill-login.example',
+    imitates: 'fernhill.example',
+    subject: 'Your password expires in 2 hours',
+    verdict: 'Likely credential theft, posing as your IT team.',
+    time: '9:31 AM',
+    minute: 571,
+    to: ['All staff', '86 people'],
+    rules: [
+      {label: 'Lookalike domain', detail: 'Uses your clinic’s name', points: 3.1},
+      {label: 'Asks for a password', detail: 'Links to a sign-in form', points: 2.6},
+      {label: 'Sender not proven', detail: 'SPF and DMARC both fail', points: 2.4},
+      {label: 'Sent to everyone', detail: '86 recipients in one minute', points: 1.3},
     ],
-    receivedAt: '2026-07-02T05:02:00',
-    firstSeen: '2026-05-14T09:00:00',
-    messagesReceived: 38,
-    priorReleases: 2,
-    bodyPreview:
-      'Growth hackers,\nOur latest case study shows a 480% lift in seven days. Screenshots inside.\nUnsubscribe at any time.',
+    auth: FAIL_ALL,
+    history: {firstSeen: 'Today', weeks: [0, 0, 0, 0, 0, 0, 0, 86], released: 0, reported: 3},
+    body: [
+      'Your Fernhill password expires in 2 hours. Keep your current password by confirming it on the page below.',
+      'If you do nothing, your mailbox will be locked.',
+    ],
+    link: {shown: 'Keep my password', goes: 'fernhill-login.example/keep'},
   },
   {
-    id: 'q-03',
-    sender: 'invoices',
-    domain: 'merrittsupply.example',
-    subject: 'Invoice #8841 — Net 30 terms',
-    score: 5.2,
-    reasons: ['New domain', 'Attachment'],
-    breakdown: [
-      {rule: 'Newly registered domain', points: 2.6},
-      {rule: 'PDF attachment heuristics', points: 1.6},
-      {rule: 'No prior correspondence', points: 1.0},
+    id: 'm3',
+    name: 'Ruth Adeyemi',
+    local: 'ruth.adeyemi.office',
+    domain: 'postbox.example',
+    subject: 'Quick favor before my 11 o’clock',
+    verdict: 'Likely impersonation of your clinical director.',
+    time: '9:14 AM',
+    minute: 554,
+    to: ['Omar Haddad'],
+    rules: [
+      {label: 'Name of an insider', detail: 'Ruth writes from fernhill.example', points: 4.2},
+      {label: 'First message to Omar', detail: 'No earlier mail from this address', points: 1.7},
+      {label: 'Gift card request', detail: '“buy six”, “send the codes”', points: 3.4},
+      {label: 'Sender is proven', detail: 'SPF, DKIM and DMARC pass', points: -0.4},
     ],
-    receivedAt: '2026-07-02T04:40:00',
-    firstSeen: '2026-07-01T15:12:00',
-    messagesReceived: 1,
-    priorReleases: 0,
-    bodyPreview:
-      'Hello,\nPlease find attached invoice #8841 for the June facilities order, due on Net 30 terms.\nMerritt Supply Co. — Accounts Receivable',
+    auth: PASS_ALL,
+    history: {firstSeen: 'Today', weeks: [0, 0, 0, 0, 0, 0, 0, 1], released: 0, reported: 0},
+    body: [
+      'Omar, are you at your desk? I am about to go into a meeting and cannot talk.',
+      'I need you to buy six gift cards for the nursing team, $100 each, and send the codes here. I will pay you back this afternoon.',
+      'Ruth',
+    ],
   },
   {
-    id: 'q-04',
-    sender: 'it-helpdesk',
-    domain: 'corp-sso-reset.example',
-    subject: 'Your password expires today — reset now',
-    score: 8.7,
-    reasons: ['Credential lure', 'Link mismatch', 'SPF fail'],
-    breakdown: [
-      {rule: 'Credential-harvest pattern', points: 3.4},
-      {rule: 'URL text/href mismatch', points: 2.5},
-      {rule: 'SPF hard fail', points: 2.0},
-      {rule: 'Urgency keywords', points: 0.8},
+    id: 'm4',
+    name: 'Meridian Supply Billing',
+    local: 'remittance',
+    domain: 'meridlan-supply.example',
+    imitates: 'meridian-supply.example',
+    subject: 'Updated bank details for your records',
+    verdict: 'Likely payment fraud, posing as a real supplier.',
+    time: '8:47 AM',
+    minute: 527,
+    to: ['Accounts payable'],
+    rules: [
+      {label: 'Lookalike domain', detail: 'One letter off a supplier you pay', points: 3.1},
+      {label: 'Sender not proven', detail: 'SPF and DMARC both fail', points: 2.4},
+      {label: 'Bank details change', detail: 'Asks you to update an account', points: 1.9},
+      {label: 'New domain', detail: 'Registered 4 days ago', points: 0.9},
     ],
-    receivedAt: '2026-07-02T03:26:00',
-    firstSeen: '2026-07-02T03:26:00',
-    messagesReceived: 2,
-    priorReleases: 0,
-    bodyPreview:
-      'IT NOTICE\nYour network password expires today. Use the reset portal below to keep access to email and files.\nReset portal: Company Login',
+    auth: FAIL_ALL,
+    history: {firstSeen: 'Today', weeks: [0, 0, 0, 0, 0, 0, 0, 2], released: 0, reported: 1},
+    body: [
+      'Hello,',
+      'We have moved to a new bank. Please update our account before your next payment run. The new details are in the attached letter.',
+    ],
+    file: 'bank-letter.pdf, 88 KB',
   },
   {
-    id: 'q-05',
-    sender: 'promo',
-    domain: 'dealstormoutlet.example',
-    subject: 'FINAL HOURS: 90% off everything',
-    score: 6.9,
-    reasons: ['Bulk sender', 'Spam keywords', 'DKIM missing'],
-    breakdown: [
-      {rule: 'Bulk-send fingerprint', points: 2.8},
-      {rule: 'Promotional keyword density', points: 2.1},
-      {rule: 'DKIM signature missing', points: 2.0},
+    id: 'm5',
+    name: 'Voicemail',
+    local: 'no-reply',
+    domain: 'callbridge.example',
+    subject: 'New voicemail, 0:42, from an unknown number',
+    verdict: 'Likely malware. The attachment is a web page, not audio.',
+    time: '8:20 AM',
+    minute: 500,
+    to: ['Front desk'],
+    rules: [
+      {label: 'Attachment type mismatch', detail: 'Named .wav, contains HTML', points: 4.4},
+      {label: 'Unsigned mail', detail: 'No DKIM signature', points: 1.1},
+      {label: 'Known template', detail: 'Matches 212 blocked messages', points: 2.3},
     ],
-    receivedAt: '2026-07-01T22:48:00',
-    firstSeen: '2026-04-03T08:30:00',
-    messagesReceived: 61,
-    priorReleases: 0,
-    bodyPreview:
-      'EVERYTHING MUST GO!\n90% off sitewide ends at midnight. No code needed.\nShop the clearance event now.',
+    auth: {
+      spf: ['pass', 'Sent from a listed server'],
+      dkim: ['none', 'No signature'],
+      dmarc: ['none', 'No policy published'],
+    },
+    history: {firstSeen: 'Jun 24', weeks: [0, 0, 0, 0, 0, 0, 3, 5], released: 0, reported: 2},
+    body: ['You received a new voicemail. Open the attachment to listen.', 'Length: 0:42'],
+    file: 'voicemail-0702.wav.html, 14 KB',
   },
   {
-    id: 'q-06',
-    sender: 'no-reply',
-    domain: 'docsign-mailer.example',
-    subject: 'Document waiting: Q3 vendor agreement',
-    score: 7.8,
-    reasons: ['Lookalike domain', 'Link mismatch'],
-    breakdown: [
-      {rule: 'Lookalike domain', points: 3.2},
-      {rule: 'URL text/href mismatch', points: 2.6},
-      {rule: 'Hidden tracking pixels', points: 2.0},
+    id: 'm6',
+    name: 'Parcel Desk',
+    local: 'tracking',
+    domain: 'parcel-desk.example',
+    subject: '3 parcels could not be delivered',
+    verdict: 'Likely a card-details scam.',
+    time: '7:58 AM',
+    minute: 478,
+    to: ['Reception'],
+    rules: [
+      {label: 'Link goes elsewhere', detail: 'Text and address do not match', points: 2.2},
+      {label: 'Sender not proven', detail: 'SPF and DMARC both fail', points: 2.4},
+      {label: 'Asks for a fee', detail: '“$1.99 redelivery”', points: 1.6},
+      {label: 'Known template', detail: 'Matches 57 blocked messages', points: 1.2},
     ],
-    receivedAt: '2026-07-01T20:15:00',
-    firstSeen: '2026-06-27T13:45:00',
-    messagesReceived: 3,
-    priorReleases: 0,
-    bodyPreview:
-      'A document is waiting for your signature: "Q3 vendor agreement.pdf".\nReview and sign before July 3 to avoid delays.',
+    auth: FAIL_ALL,
+    history: {firstSeen: 'Jun 11', weeks: [0, 0, 0, 0, 2, 1, 4, 6], released: 0, reported: 1},
+    body: ['We tried to deliver 3 parcels. Pay a $1.99 fee to book a new time.'],
+    link: {shown: 'Book redelivery', goes: 'prcl-fee.example/x9'},
   },
   {
-    id: 'q-07',
-    sender: 'karen.mills',
-    domain: 'brightpath-consult.example',
-    subject: 'Following up on our proposal',
-    score: 4.6,
-    reasons: ['New domain'],
-    breakdown: [
-      {rule: 'Newly registered domain', points: 2.4},
-      {rule: 'Low sender volume', points: 1.2},
-      {rule: 'Link shortener', points: 1.0},
+    id: 'm7',
+    name: 'Domain Registry Notices',
+    local: 'renewals',
+    domain: 'registry-notices.example',
+    subject: 'Final notice for fernhill.example',
+    verdict: 'Probably a misleading sales letter, not your registrar.',
+    time: '7:36 AM',
+    minute: 456,
+    to: ['Omar Haddad'],
+    rules: [
+      {label: 'Misleading notice', detail: 'Looks like an invoice, is an offer', points: 3.2},
+      {label: 'Unsolicited bulk mail', detail: 'Same text sent to 1,900 domains', points: 2.1},
+      {label: 'Poor sender reputation', detail: 'Listed on 2 of 9 blocklists', points: 1.6},
     ],
-    receivedAt: '2026-07-01T16:03:00',
-    firstSeen: '2026-06-30T10:05:00',
-    messagesReceived: 2,
-    priorReleases: 1,
-    bodyPreview:
-      'Hi team,\nJust checking whether you had a chance to review the onboarding proposal we sent Monday.\nHappy to walk through it this week.\nKaren',
+    auth: PASS_ALL,
+    history: {firstSeen: 'Feb 9', weeks: [1, 0, 0, 1, 0, 0, 0, 1], released: 0, reported: 0},
+    body: ['This is the final notice for fernhill.example. Renew for ten years at $389.00 to keep your listing.'],
   },
   {
-    id: 'q-08',
-    sender: 'rewards',
-    domain: 'air-miles-bonus.example',
-    subject: 'Claim your 50,000 bonus miles before midnight',
-    score: 9.4,
-    reasons: ['Lookalike domain', 'Spam keywords', 'SPF fail', 'Reply-to mismatch'],
-    breakdown: [
-      {rule: 'Lookalike domain', points: 3.5},
-      {rule: 'Promotional keyword density', points: 2.4},
-      {rule: 'SPF hard fail', points: 2.0},
-      {rule: 'Reply-to mismatch', points: 1.5},
+    id: 'm8',
+    name: 'Rankwell',
+    local: 'dev',
+    domain: 'rankwell.example',
+    subject: 'Your site is missing from page one',
+    verdict: 'Unwanted sales mail. Not dangerous.',
+    time: '7:12 AM',
+    minute: 432,
+    to: ['Info'],
+    rules: [
+      {label: 'Unsolicited bulk mail', detail: 'Same text sent to 640 domains', points: 2.1},
+      {label: 'Poor sender reputation', detail: 'Listed on 3 of 9 blocklists', points: 2.4},
+      {label: 'Sales wording', detail: '“page one”, “guaranteed”', points: 1.9},
     ],
-    receivedAt: '2026-07-02T01:37:00',
-    firstSeen: '2026-06-25T19:58:00',
-    messagesReceived: 9,
-    priorReleases: 0,
-    bodyPreview:
-      'Congratulations!\nYou were selected for 50,000 bonus miles. Claim before midnight tonight — this offer will not repeat.\nClaim now: Rewards Center',
+    auth: PASS_ALL,
+    history: {firstSeen: 'May 18', weeks: [0, 1, 1, 1, 0, 1, 1, 1], released: 0, reported: 0},
+    body: ['Hi, I was looking at fernhill.example and noticed it does not show on page one. We can fix that, guaranteed.'],
   },
   {
-    id: 'q-09',
-    sender: 'security-notice',
-    domain: 'm365-account-alerts.example',
-    subject: 'Unusual sign-in detected on a new device',
-    score: 8.2,
-    reasons: ['Lookalike domain', 'Credential lure', 'SPF fail'],
-    breakdown: [
-      {rule: 'Lookalike domain', points: 3.3},
-      {rule: 'Credential-harvest pattern', points: 2.9},
-      {rule: 'SPF hard fail', points: 2.0},
+    id: 'm9',
+    name: 'Halden Labs Portal',
+    local: 'results',
+    domain: 'halden-labs.example',
+    subject: 'Results ready for 3 patients',
+    verdict: 'Probably real. Your lab changed mail servers this week.',
+    time: '6:55 AM',
+    minute: 415,
+    to: ['Marisol Vega', 'Nurses’ station'],
+    rules: [
+      {label: 'Sender not proven', detail: 'SPF fails: new server, not yet listed', points: 2.4},
+      {label: 'Sign-in link', detail: 'Goes to the lab’s real domain', points: 1.8},
+      {label: 'New sending server', detail: 'First seen on Jun 30', points: 2.6},
+      {label: 'Known contact', detail: '418 messages since 2023', points: -0.9},
     ],
-    receivedAt: '2026-07-01T14:22:00',
-    firstSeen: '2026-07-01T09:10:00',
-    messagesReceived: 2,
-    priorReleases: 0,
-    bodyPreview:
-      'Security alert\nWe noticed a sign-in from an unrecognized device in another region. Review the activity to keep your account safe.\nReview activity: Account Security',
+    auth: {
+      spf: ['fail', 'New server is not listed yet'],
+      dkim: ['pass', 'Signature is valid'],
+      dmarc: ['pass', 'Matches through DKIM'],
+    },
+    history: {firstSeen: 'Mar 2023', weeks: [11, 9, 12, 10, 13, 9, 12, 7], released: 2, reported: 0},
+    body: [
+      'Results are ready for 3 patients in your care. Sign in to the portal to read them.',
+      'For privacy, names are not included in this message.',
+    ],
+    link: {shown: 'halden-labs.example/portal', goes: 'halden-labs.example/portal'},
   },
   {
-    id: 'q-10',
-    sender: 'events',
-    domain: 'summitseries.example',
-    subject: 'Last chance: speaker lineup revealed',
-    score: 4.9,
-    reasons: ['Bulk sender', 'Link shortener'],
-    breakdown: [
-      {rule: 'Bulk-send fingerprint', points: 2.2},
-      {rule: 'Image-heavy body', points: 1.5},
-      {rule: 'Link shortener', points: 1.2},
+    id: 'm10',
+    name: 'Joanna Birch',
+    local: 'joanna',
+    domain: 'birch-medical.example',
+    subject: 'Quote for the replacement autoclave',
+    verdict: 'Probably real. The spreadsheet has macros, so open with care.',
+    time: 'Yesterday',
+    minute: -180,
+    to: ['Tomas Rey'],
+    rules: [
+      {label: 'Macros in attachment', detail: 'Spreadsheet can run code', points: 3.4},
+      {label: 'First message to Tomas', detail: 'No earlier mail from this address', points: 1.7},
+      {label: 'Money mentioned', detail: '“$6,450”, “deposit”', points: 0.8},
     ],
-    receivedAt: '2026-07-01T12:47:00',
-    firstSeen: '2026-03-18T10:00:00',
-    messagesReceived: 24,
-    priorReleases: 3,
-    bodyPreview:
-      'The full speaker lineup for Summit Series is live.\nEarly-bird pricing ends Friday — reserve your seat today.\nSee the agenda inside.',
+    auth: PASS_ALL,
+    history: {firstSeen: 'Yesterday', weeks: [0, 0, 0, 0, 0, 0, 0, 1], released: 0, reported: 0},
+    body: [
+      'Hi Tomas,',
+      'Good to meet you at the open day. The quote for the 23-litre autoclave is attached: $6,450 fitted, with a 20% deposit.',
+      'Joanna',
+    ],
+    file: 'autoclave-quote.xlsm, 212 KB',
   },
   {
-    id: 'q-11',
-    sender: 'shipping-update',
-    domain: 'parceltrack-status.example',
-    subject: 'Your package could not be delivered',
-    score: 7.3,
-    reasons: ['Lookalike domain', 'Link mismatch', 'Urgency'],
-    breakdown: [
-      {rule: 'Lookalike domain', points: 2.9},
-      {rule: 'URL text/href mismatch', points: 2.4},
-      {rule: 'No prior correspondence', points: 1.0},
-      {rule: 'Urgency keywords', points: 1.0},
+    id: 'm11',
+    name: 'Scrubs Direct',
+    local: 'offers',
+    domain: 'scrubs-direct.example',
+    subject: '40% off summer scrubs, this week only',
+    verdict: 'Marketing mail someone here signed up for.',
+    time: 'Yesterday',
+    minute: -240,
+    to: ['Lena Fischer'],
+    rules: [
+      {label: 'Bulk mail', detail: 'Sent through a marketing service', points: 2.1},
+      {label: 'Sales wording', detail: '“this week only”, “40% off”', points: 1.9},
+      {label: 'Hidden text', detail: 'White text on a white background', points: 1.6},
     ],
-    receivedAt: '2026-07-01T11:05:00',
-    firstSeen: '2026-06-30T21:40:00',
-    messagesReceived: 5,
-    priorReleases: 0,
-    bodyPreview:
-      'Delivery attempt failed.\nYour package is being held at the depot. Confirm your address within 48 hours to schedule redelivery.\nConfirm address: Delivery Portal',
+    auth: PASS_ALL,
+    history: {firstSeen: 'Jan 2025', weeks: [1, 1, 2, 1, 1, 2, 1, 2], released: 1, reported: 0},
+    body: ['Summer scrubs are 40% off this week only. Free returns on every order.'],
+  },
+  {
+    id: 'm12',
+    name: 'Northern Care Conference',
+    local: 'badges',
+    domain: 'ncc-events.example',
+    subject: 'Your badge and schedule for July 9',
+    verdict: 'Probably real. The sender has not set up mail checks.',
+    time: 'Yesterday',
+    minute: -310,
+    to: ['Ruth Adeyemi'],
+    rules: [
+      {label: 'No sender checks', detail: 'SPF, DKIM and DMARC are missing', points: 2.8},
+      {label: 'New sender', detail: 'First seen on Jun 29', points: 1.4},
+      {label: 'Large attachment', detail: '9.8 MB PDF', points: 1.2},
+    ],
+    auth: {
+      spf: ['none', 'No record published'],
+      dkim: ['none', 'No signature'],
+      dmarc: ['none', 'No policy published'],
+    },
+    history: {firstSeen: 'Jun 29', weeks: [0, 0, 0, 0, 0, 0, 0, 2], released: 0, reported: 0},
+    body: ['Dear Dr. Adeyemi,', 'Your badge and the full schedule are attached. Doors open at 8:15 AM.'],
+    file: 'ncc-badge-schedule.pdf, 9.8 MB',
+  },
+  {
+    id: 'm13',
+    name: 'Elliot Marsh',
+    local: 'e.marsh',
+    domain: 'harborview-trust.example',
+    subject: 'Reviewer comments on the falls grant',
+    verdict: 'Probably real. A mailing list broke the signature.',
+    time: 'Yesterday',
+    minute: -402,
+    to: ['Marisol Vega', 'Ruth Adeyemi'],
+    rules: [
+      {label: 'Broken signature', detail: 'DKIM fails after a list footer', points: 2.2},
+      {label: 'Came through a list', detail: 'grants-north mailing list', points: 1.9},
+      {label: 'Link shortener', detail: 'One shortened address', points: 1.7},
+      {label: 'Known contact', detail: '36 messages since 2024', points: -0.6},
+    ],
+    auth: {
+      spf: ['pass', 'Sent from a listed server'],
+      dkim: ['fail', 'Changed after signing'],
+      dmarc: ['pass', 'Matches through SPF'],
+    },
+    history: {firstSeen: 'Aug 2024', weeks: [1, 0, 2, 1, 0, 1, 2, 1], released: 3, reported: 0},
+    body: ['Hi both,', 'The reviewers liked the falls work and have two questions on staffing. Comments are in the shared folder.', 'Elliot'],
+  },
+  {
+    id: 'm14',
+    name: 'Alder Health Careers',
+    local: 'talent',
+    domain: 'alder-health.example',
+    subject: 'Night shift cover, July and August',
+    verdict: 'Probably real, but nobody here has written to them.',
+    time: '6:30 AM',
+    minute: 390,
+    to: ['Rota team'],
+    rules: [
+      {label: 'New sender', detail: 'First seen today', points: 1.4},
+      {label: 'Bulk mail', detail: 'Sent to 40 clinics', points: 2.1},
+      {label: 'Unsigned mail', detail: 'No DKIM signature', points: 1.1},
+      {label: 'Money mentioned', detail: '“$68 an hour”', points: 0.8},
+    ],
+    auth: {
+      spf: ['pass', 'Sent from a listed server'],
+      dkim: ['none', 'No signature'],
+      dmarc: ['none', 'No policy published'],
+    },
+    history: {firstSeen: 'Today', weeks: [0, 0, 0, 0, 0, 0, 0, 1], released: 0, reported: 0},
+    body: ['We have four nurses free for night cover in July and August, from $68 an hour. Reply for profiles.'],
   },
 ];
 
-// Header stat strip — fixed daily counters for the console chrome.
-const STAT_CHIPS = [
-  {id: 'quarantined', icon: ShieldAlertIcon, label: '47 quarantined today'},
-  {id: 'blocked', icon: ShieldBanIcon, label: '312 auto-blocked'},
-  {id: 'false-positive', icon: ShieldCheckIcon, label: 'false-positive rate 0.4%'},
-] as const;
+const INITIAL_STATUS: Record<string, Status> = {m11: 'released', m6: 'deleted'};
 
-function severityOf(score: number): Severity {
-  if (score >= 8) {
-    return 'high';
-  }
-  return score >= 5 ? 'medium' : 'low';
+const scoreOf = (message: Message) =>
+  Math.round(message.rules.reduce((sum, rule) => sum + rule.points, 0) * 10) / 10;
+const addressOf = (message: Message) => `${message.local}@${message.domain}`;
+
+type Risk = 'high' | 'medium' | 'low';
+const riskOf = (score: number): Risk =>
+  score >= 8 ? 'high' : score >= 6 ? 'medium' : 'low';
+
+const RISK_RANGES: Array<{id: Risk; label: string; from: number; to: number}> = [
+  {id: 'high', label: 'High', from: 8, to: 10},
+  {id: 'medium', label: 'Medium', from: 6, to: 7.9},
+  {id: 'low', label: 'Low', from: 5, to: 5.9},
+];
+
+interface Range {
+  from: number;
+  to: number;
 }
 
-const SEVERITY_BADGE: Record<Severity, 'error' | 'warning' | 'neutral'> = {
-  high: 'error',
-  medium: 'warning',
-  low: 'neutral',
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+// ============= STYLES =============
+
+/** Weir's ink and the risk ramp. light-dark() has to live outside stylex. */
+const TOKENS = {
+  '--color-accent': 'light-dark(#0A5F6B, #7FD3DE)',
+  '--color-text-accent': 'light-dark(#0A5F6B, #7FD3DE)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #04262B)',
+  '--color-accent-muted': 'light-dark(rgba(10, 95, 107, 0.09), rgba(127, 211, 222, 0.14))',
+  '--weir-high': 'light-dark(#C8321F, #FF7A66)',
+  '--weir-medium': 'light-dark(#D98200, #F5B041)',
+  '--weir-low': 'light-dark(#7C8A99, #8E9AA8)',
+  '--weir-high-text': 'light-dark(#B02413, #FF9A8A)',
+  '--weir-medium-text': 'light-dark(#8A5200, #F5B957)',
+  '--weir-low-text': 'light-dark(#55626F, #B0BAC5)',
+  '--weir-good': 'light-dark(#2C7A4B, #6CC792)',
+  '--weir-mark': 'light-dark(rgba(200, 50, 31, 0.14), rgba(255, 122, 102, 0.24))',
+  '--weir-track': 'light-dark(#E9EDF1, #303237)',
+  '--weir-bar': 'light-dark(#13262A, #34383D)',
+  '--weir-bar-ink': 'light-dark(#FFFFFF, #F2F4F6)',
+  '--weir-bar-hover': 'rgba(255, 255, 255, 0.12)',
+  '--weir-bar-line': 'rgba(255, 255, 255, 0.22)',
+} as CSSProperties;
+
+const RISK_FILL: Record<Risk, string> = {
+  high: 'var(--weir-high)',
+  medium: 'var(--weir-medium)',
+  low: 'var(--weir-low)',
+};
+const RISK_TEXT: Record<Risk, string> = {
+  high: 'var(--weir-high-text)',
+  medium: 'var(--weir-medium-text)',
+  low: 'var(--weir-low-text)',
 };
 
-const SEVERITY_PROGRESS: Record<Severity, 'error' | 'warning' | 'neutral'> = {
-  high: 'error',
-  medium: 'warning',
-  low: 'neutral',
-};
+const PHONE = '@media (max-width: 719px)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const QUIET = 'var(--color-text-secondary)';
 
-/** Newest first, stable — fixtures are unique by receivedAt. */
-function byNewest(a: QuarantineRow, b: QuarantineRow): number {
-  return a.receivedAt < b.receivedAt ? 1 : -1;
+const rise = stylex.keyframes({
+  from: {opacity: 0, transform: 'translate(-50%, 12px)'},
+  to: {opacity: 1, transform: 'translate(-50%, 0)'},
+});
+
+const s = stylex.create({
+  root: {
+    height: '100dvh',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: {default: 14, [PHONE]: 8},
+    height: 56,
+    paddingInline: {default: 20, [PHONE]: 14},
+  },
+  mark: {display: 'block', flexShrink: 0},
+  title: {fontSize: {default: 16, [PHONE]: 15}, lineHeight: '22px', letterSpacing: '-0.01em'},
+  org: {color: QUIET, display: {default: 'inline', [PHONE]: 'none'}},
+  headerEnd: {display: 'flex', alignItems: 'center', gap: 20, marginInlineStart: 'auto'},
+  stat: {
+    color: QUIET,
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
+    display: {default: 'inline', '@media (max-width: 1079px)': 'none'},
+  },
+  statStrong: {color: 'var(--color-text-primary)', fontWeight: 600},
+
+  // ---- filter bar ----
+  pane: {position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  filters: {
+    display: 'flex',
+    flexWrap: {default: 'nowrap', [PHONE]: 'wrap'},
+    alignItems: 'center',
+    gap: {default: 12, [PHONE]: 10},
+    paddingInline: {default: 20, [PHONE]: 14},
+    paddingBlock: 12,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  search: {width: {default: 260, [PHONE]: '100%'}, flexShrink: 1, minWidth: 160},
+  pills: {display: 'flex', gap: 6, flexShrink: 0},
+  pill: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 7,
+    height: 32,
+    paddingInline: 12,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-full)',
+    font: 'inherit',
+    fontSize: 13,
+    color: 'var(--color-text-primary)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    cursor: 'pointer',
+    outline: FOCUS,
+    outlineOffset: 2,
+  },
+  pillOn: {
+    borderColor: 'var(--color-accent)',
+    backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'},
+  },
+  pillDot: (color: string) => ({width: 8, height: 8, borderRadius: 2, backgroundColor: color}),
+  pillCount: {color: QUIET, fontVariantNumeric: 'tabular-nums'},
+
+  histogram: {
+    display: {default: 'flex', '@media (max-width: 899px)': 'none'},
+    alignItems: 'flex-end',
+    gap: 8,
+    marginInlineStart: 'auto',
+    flexShrink: 0,
+  },
+  histogramEdge: {fontSize: 11, lineHeight: '12px', color: QUIET, fontVariantNumeric: 'tabular-nums'},
+  bins: {display: 'flex', alignItems: 'flex-end', gap: 2, height: 36},
+  bin: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'flex-end',
+    width: 16,
+    height: 36,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 3,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    cursor: 'pointer',
+    outline: FOCUS,
+  },
+  binBar: (color: string, height: number, opacity: number) => ({
+    display: 'block',
+    width: '100%',
+    height,
+    borderRadius: 2,
+    backgroundColor: color,
+    opacity,
+    transitionProperty: 'opacity',
+    transitionDuration: {default: '140ms', [CALM]: '0ms'},
+  }),
+
+  // ---- queue ----
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain'},
+  scrollPad: {paddingBottom: 88},
+  head: {
+    position: 'sticky',
+    top: 0,
+    zIndex: 2,
+    display: {default: 'grid', [PHONE]: 'none'},
+    alignItems: 'center',
+    height: 36,
+    fontSize: 12,
+    color: QUIET,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  grid: {
+    gridTemplateColumns: {
+      default: '24px 52px minmax(150px, 210px) minmax(0, 1fr) 148px 70px',
+      '@media (max-width: 899px)': '24px 52px minmax(120px, 170px) minmax(0, 1fr) 70px',
+      [PHONE]: '28px 44px minmax(0, 1fr)',
+    },
+    columnGap: {default: 14, [PHONE]: 10},
+    paddingInline: {default: 20, [PHONE]: 14},
+  },
+  authCol: {display: {default: 'flex', '@media (max-width: 899px)': 'none'}},
+  sort: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 3,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 4,
+    font: 'inherit',
+    color: {default: QUIET, ':hover': 'var(--color-text-primary)'},
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: FOCUS,
+    outlineOffset: 2,
+  },
+  sortOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  sortEnd: {justifySelf: 'end'},
+  row: {
+    position: 'relative',
+    display: 'grid',
+    alignItems: 'center',
+    minHeight: {default: 56, [PHONE]: 84},
+    paddingBlock: {default: 0, [PHONE]: 10},
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  rowOpen: {
+    backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'},
+    boxShadow: 'inset 2px 0 0 var(--color-accent)',
+  },
+  // The whole row opens the message; the button's hit area is stretched over it.
+  rowButton: {
+    padding: 0,
+    borderWidth: 0,
+    font: 'inherit',
+    fontWeight: 500,
+    color: 'inherit',
+    textAlign: 'start',
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: 'none',
+    display: 'block',
+    width: '100%',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    '::after': {
+      content: '""',
+      position: 'absolute',
+      inset: 0,
+      outline: 'none',
+    },
+    ':focus-visible::after': {
+      outline: '2px solid var(--color-accent)',
+      outlineOffset: -2,
+    },
+  },
+  check: {position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', minHeight: 40},
+  two: {minWidth: 0},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  sub: {color: QUIET, fontSize: 13, lineHeight: '18px'},
+  strong: {fontWeight: 600},
+  desktopOnly: {display: {default: 'block', [PHONE]: 'none'}},
+  phoneLine: {display: {default: 'none', [PHONE]: 'flex'}, alignItems: 'baseline', gap: 10},
+  phoneTime: {marginInlineStart: 'auto', flexShrink: 0, color: QUIET, fontSize: 12},
+  time: {justifySelf: 'end', color: QUIET, fontSize: 13, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums'},
+
+  score: {display: 'flex', flexDirection: 'column', gap: 4, width: 36},
+  scoreText: (color: string) => ({
+    fontSize: 15,
+    lineHeight: '18px',
+    fontWeight: 650,
+    fontVariantNumeric: 'tabular-nums',
+    color,
+  }),
+  scoreTrack: {height: 3, borderRadius: 2, backgroundColor: 'var(--weir-track)', overflow: 'hidden'},
+  scoreFill: (color: string, percent: number) => ({
+    display: 'block',
+    width: `${percent}%`,
+    height: '100%',
+    backgroundColor: color,
+  }),
+
+  authSet: {display: 'flex', gap: 10},
+  authMini: {display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, lineHeight: '14px', letterSpacing: '0.02em', color: QUIET},
+  authFail: {color: 'var(--weir-high-text)', fontWeight: 600},
+  authNone: {opacity: 0.8},
+
+  // ---- bulk bar ----
+  bulk: {
+    position: 'absolute',
+    insetInlineStart: '50%',
+    bottom: 20,
+    zIndex: 5,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 4,
+    height: 48,
+    paddingInlineStart: 18,
+    paddingInlineEnd: 6,
+    borderRadius: 'var(--radius-full)',
+    color: 'var(--weir-bar-ink)',
+    backgroundColor: 'var(--weir-bar)',
+    boxShadow: 'var(--shadow-high)',
+    whiteSpace: 'nowrap',
+    transform: 'translate(-50%, 0)',
+    animationName: {default: rise, [CALM]: 'none'},
+    animationDuration: '180ms',
+  },
+  bulkCount: {fontWeight: 600, fontVariantNumeric: 'tabular-nums', marginInlineEnd: 6},
+  bulkLine: {width: 1, height: 20, marginInline: 4, backgroundColor: 'var(--weir-bar-line)'},
+  bulkButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    height: 36,
+    minWidth: 36,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    font: 'inherit',
+    fontWeight: 500,
+    color: 'inherit',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--weir-bar-hover)'},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid currentColor'},
+    outlineOffset: -3,
+  },
+  bulkLabel: {display: {default: 'inline', [PHONE]: 'none'}},
+
+  // ---- explain panel ----
+  panel: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, backgroundColor: 'var(--color-background-surface)'},
+  panelScroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain'},
+  section: {
+    paddingInline: 20,
+    paddingBlock: 18,
+    borderTopWidth: {default: 1, ':first-child': 0},
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+  },
+  sectionTitle: {fontSize: 13, lineHeight: '18px', fontWeight: 600, marginBottom: 10},
+  subject: {fontSize: 18, lineHeight: '25px', letterSpacing: '-0.01em', overflowWrap: 'anywhere'},
+  from: {display: 'flex', gap: 10, marginTop: 12},
+  fromText: {minWidth: 0, flexGrow: 1},
+  address: {fontFamily: 'var(--font-family-code)', fontSize: 12, lineHeight: '18px', color: QUIET, overflowWrap: 'anywhere'},
+  fromTime: {flexShrink: 0, color: QUIET, fontSize: 13},
+
+  verdictRow: {display: 'flex', alignItems: 'center', gap: 16},
+  big: (color: string) => ({
+    fontSize: 44,
+    lineHeight: '44px',
+    fontWeight: 650,
+    letterSpacing: '-0.03em',
+    fontVariantNumeric: 'tabular-nums',
+    color,
+  }),
+  verdict: {fontSize: 15, lineHeight: '21px', fontWeight: 600, textWrap: 'pretty'},
+
+  // Waterfall: each bar starts where the one above it stopped.
+  fall: {display: 'flex', flexDirection: 'column', marginTop: 16},
+  fallGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 132px 36px',
+    columnGap: 14,
+    alignItems: 'stretch',
+  },
+  fallHead: {height: 18, fontSize: 11, lineHeight: '14px', color: QUIET, fontVariantNumeric: 'tabular-nums'},
+  fallHold: {position: 'relative'},
+  fallHoldText: {position: 'absolute', insetInlineStart: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap'},
+  fallText: {paddingBlock: 7, minWidth: 0},
+  fallLabel: {display: 'block', fontWeight: 500, lineHeight: '18px'},
+  fallDetail: {display: 'block', color: QUIET, fontSize: 12, lineHeight: '17px'},
+  fallTrack: {
+    position: 'relative',
+    // The hold line runs unbroken through every row at half of the 0-10 scale.
+    '::before': {
+      content: '""',
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      insetInlineStart: '50%',
+      width: 1,
+      backgroundColor: 'var(--color-border-emphasized)',
+    },
+  },
+  fallBar: (color: string, start: number, width: number) => ({
+    position: 'absolute',
+    top: '50%',
+    insetInlineStart: `${start}%`,
+    width: `${width}%`,
+    height: 12,
+    marginTop: -6,
+    borderRadius: 3,
+    backgroundColor: color,
+  }),
+  points: {alignSelf: 'center', textAlign: 'end', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  pointsGood: {color: 'var(--weir-good)'},
+
+  lookalike: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 14, rowGap: 4, margin: 0, alignItems: 'baseline'},
+  lookTerm: {color: QUIET, fontSize: 13},
+  mono: {margin: 0, fontFamily: 'var(--font-family-code)', fontSize: 13, overflowWrap: 'anywhere'},
+  diff: {
+    borderRadius: 3,
+    paddingBlock: 1,
+    color: 'var(--weir-high-text)',
+    fontWeight: 700,
+    backgroundColor: 'var(--weir-mark)',
+    boxShadow: 'inset 0 -2px 0 var(--weir-high)',
+  },
+
+  authGrid: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14},
+  authName: {display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600},
+  authDetail: {marginTop: 3, color: QUIET, fontSize: 12, lineHeight: '16px'},
+
+  history: {display: 'flex', alignItems: 'flex-end', gap: 20},
+  weeks: {display: 'flex', alignItems: 'flex-end', gap: 3, height: 32, flexShrink: 0},
+  week: (height: number) => ({
+    width: 9,
+    height,
+    borderRadius: 2,
+    backgroundColor: height > 2 ? 'var(--color-accent)' : 'var(--weir-track)',
+  }),
+  historyText: {color: QUIET, fontSize: 13, lineHeight: '18px'},
+
+  paper: {
+    padding: 14,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-muted)',
+  },
+  para: {margin: 0, marginBottom: 10, lineHeight: '21px', overflowWrap: 'anywhere'},
+  linkBox: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 14, rowGap: 4, margin: 0, marginTop: 12},
+  fileRow: {display: 'flex', alignItems: 'center', gap: 6, marginTop: 12, color: QUIET, fontSize: 13},
+
+  actions: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+    paddingInline: 20,
+    paddingBlock: 12,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  grow: {flexGrow: 1},
+  empty: {display: 'grid', placeItems: 'center', height: '100%', minHeight: 320, padding: 24},
+});
+
+// ============= DOMAIN GLYPHS =============
+
+/** Water held behind a board, with one stream let through. */
+function WeirMark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g stroke="var(--color-on-accent)" strokeWidth="2.2" strokeLinecap="round" fill="none">
+        <path d="M6.5 9h7M6.5 14h7M6.5 19h7" opacity="0.55" />
+        <path d="M16.5 6.5v5M16.5 16.5v5" />
+        <path d="M16.5 14h5.5" />
+      </g>
+    </svg>
+  );
+}
+
+function AuthGlyph({state}: {state: AuthState}) {
+  const color =
+    state === 'fail' ? 'var(--weir-high)' : state === 'pass' ? 'var(--weir-good)' : 'var(--weir-low)';
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style={{flexShrink: 0}}>
+      {state === 'fail' ? (
+        <>
+          <circle cx="6" cy="6" r="6" fill={color} />
+          <path d="M4 4l4 4M8 4l-4 4" stroke="var(--color-background-surface)" strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      ) : state === 'pass' ? (
+        <path d="M2.2 6.4l2.6 2.6 5-5.6" stroke={color} strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      ) : (
+        <circle cx="6" cy="6" r="4.6" stroke={color} strokeWidth="1.4" strokeDasharray="2.2 2" fill="none" />
+      )}
+    </svg>
+  );
+}
+
+const AUTH_KEYS = [
+  ['spf', 'SPF'],
+  ['dkim', 'DKIM'],
+  ['dmarc', 'DMARC'],
+] as const;
+const AUTH_WORD: Record<AuthState, string> = {pass: 'passes', fail: 'fails', none: 'is missing'};
+
+function AuthMini({auth}: {auth: Message['auth']}) {
+  return (
+    <span
+      role="img"
+      aria-label={AUTH_KEYS.map(([key, label]) => `${label} ${AUTH_WORD[auth[key][0]]}`).join(', ')}
+      {...stylex.props(s.authSet)}>
+      {AUTH_KEYS.map(([key, label]) => (
+        <span
+          key={key}
+          {...stylex.props(
+            s.authMini,
+            auth[key][0] === 'fail' && s.authFail,
+            auth[key][0] === 'none' && s.authNone,
+          )}>
+          <AuthGlyph state={auth[key][0]} />
+          {label}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function ScoreMeter({score}: {score: number}) {
+  const risk = riskOf(score);
+  return (
+    <div role="img" aria-label={`Score ${score.toFixed(1)}`} {...stylex.props(s.score)}>
+      <span {...stylex.props(s.scoreText(RISK_TEXT[risk]))}>{score.toFixed(1)}</span>
+      <span {...stylex.props(s.scoreTrack)}>
+        <span {...stylex.props(s.scoreFill(RISK_FILL[risk], score * 10))} />
+      </span>
+    </div>
+  );
+}
+
+/** Marks the characters in `text` that are not part of `reference`. */
+function diffChars(text: string, reference: string): boolean[] {
+  const rows = text.length;
+  const cols = reference.length;
+  const lcs = Array.from({length: rows + 1}, () => new Array<number>(cols + 1).fill(0));
+  for (let i = rows - 1; i >= 0; i--) {
+    for (let j = cols - 1; j >= 0; j--) {
+      lcs[i][j] =
+        text[i] === reference[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+  const marks = new Array<boolean>(rows).fill(true);
+  let i = 0;
+  let j = 0;
+  while (i < rows && j < cols) {
+    if (text[i] === reference[j]) {
+      marks[i] = false;
+      i++;
+      j++;
+    } else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
+    else j++;
+  }
+  return marks;
+}
+
+function DiffText({text, reference}: {text: string; reference: string}) {
+  const marks = diffChars(text, reference);
+  const runs: Array<{text: string; isDiff: boolean}> = [];
+  [...text].forEach((char, index) => {
+    const last = runs[runs.length - 1];
+    if (last && last.isDiff === marks[index]) last.text += char;
+    else runs.push({text: char, isDiff: marks[index]});
+  });
+  return (
+    <>
+      {runs.map((run, index) =>
+        run.isDiff ? (
+          <mark key={index} {...stylex.props(s.diff)}>
+            {run.text}
+          </mark>
+        ) : (
+          <span key={index}>{run.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+// ============= SCORE HISTOGRAM =============
+
+const BINS = Array.from({length: 10}, (_, index) => 5 + index * 0.5);
+const inBin = (score: number, bin: number) =>
+  score >= bin && (score < bin + 0.5 || (bin === 9.5 && score <= 10));
+
+function ScoreHistogram({
+  scores,
+  range,
+  onRange,
+}: {
+  scores: number[];
+  range: Range | null;
+  onRange: (range: Range | null) => void;
+}) {
+  const counts = BINS.map(bin => scores.filter(score => inBin(score, bin)).length);
+  const peak = Math.max(1, ...counts);
+  return (
+    <div role="group" aria-label="Filter by score" {...stylex.props(s.histogram)}>
+      <span {...stylex.props(s.histogramEdge)}>5</span>
+      <div {...stylex.props(s.bins)}>
+        {BINS.map((bin, index) => {
+          const to = bin === 9.5 ? 10 : bin + 0.4;
+          const isOnly = range?.from === bin && range.to === to;
+          const isIn = !range || (bin >= range.from && to <= range.to + 0.05);
+          return (
+            <button
+              key={bin}
+              type="button"
+              aria-pressed={isOnly}
+              aria-label={`Scores ${bin.toFixed(1)} to ${to.toFixed(1)}, ${plural(counts[index], 'message')}`}
+              title={`${bin.toFixed(1)} to ${to.toFixed(1)}: ${counts[index]}`}
+              onClick={() => onRange(isOnly ? null : {from: bin, to})}
+              {...stylex.props(s.bin)}>
+              <span
+                {...stylex.props(
+                  s.binBar(
+                    counts[index] ? RISK_FILL[riskOf(bin)] : 'var(--weir-track)',
+                    counts[index] ? 8 + (counts[index] / peak) * 26 : 3,
+                    isIn ? 1 : 0.28,
+                  ),
+                )}
+              />
+            </button>
+          );
+        })}
+      </div>
+      <span {...stylex.props(s.histogramEdge)}>10</span>
+    </div>
+  );
+}
+
+// ============= EXPLAIN PANEL =============
+
+function Section({title, children}: {title?: string; children: ReactNode}) {
+  return (
+    <section {...stylex.props(s.section)}>
+      {title && (
+        <Heading level={3} xstyle={s.sectionTitle}>
+          {title}
+        </Heading>
+      )}
+      {children}
+    </section>
+  );
+}
+
+function ScoreWaterfall({message}: {message: Message}) {
+  let running = 0;
+  const color = RISK_FILL[riskOf(scoreOf(message))];
+  return (
+    <div {...stylex.props(s.fall)}>
+      <div aria-hidden="true" {...stylex.props(s.fallGrid, s.fallHead)}>
+        <span />
+        <span {...stylex.props(s.fallHold)}>
+          <span {...stylex.props(s.fallHoldText)}>held at {HOLD_AT.toFixed(1)}</span>
+        </span>
+        <span />
+      </div>
+      {message.rules.map(rule => {
+        const before = running;
+        running += rule.points;
+        const isGood = rule.points < 0;
+        return (
+          <div key={rule.label} {...stylex.props(s.fallGrid)}>
+            <span {...stylex.props(s.fallText)}>
+              <span {...stylex.props(s.fallLabel)}>{rule.label}</span>
+              <span {...stylex.props(s.fallDetail)}>{rule.detail}</span>
+            </span>
+            <span aria-hidden="true" {...stylex.props(s.fallTrack)}>
+              <span
+                {...stylex.props(
+                  s.fallBar(
+                    isGood ? 'var(--weir-good)' : color,
+                    Math.min(before, running) * 10,
+                    Math.abs(rule.points) * 10,
+                  ),
+                )}
+              />
+            </span>
+            <span {...stylex.props(s.points, isGood && s.pointsGood)}>
+              {isGood ? '−' : '+'}
+              {Math.abs(rule.points).toFixed(1)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function historyLine({history}: Message): string {
+  const parts = [`First seen ${history.firstSeen.toLowerCase() === 'today' ? 'today' : history.firstSeen.replace('Yesterday', 'yesterday')}.`];
+  parts.push(history.released ? `Released ${history.released === 1 ? 'once' : `${history.released} times`} before.` : 'Never released before.');
+  if (history.reported) parts.push(`Reported by ${history.reported === 1 ? 'one person' : `${history.reported} people`}.`);
+  return parts.join(' ');
+}
+
+function ExplainPanel({
+  message,
+  status,
+  onClose,
+  onRelease,
+  onBlock,
+  onDelete,
+  onRestore,
+}: {
+  message: Message;
+  status: Status;
+  onClose?: () => void;
+  onRelease: () => void;
+  onBlock: () => void;
+  onDelete: () => void;
+  onRestore: () => void;
+}) {
+  const score = scoreOf(message);
+  const total = message.history.weeks.reduce((sum, week) => sum + week, 0);
+  const peak = Math.max(...message.history.weeks, 1);
+  const isLinkHonest = message.link?.shown === message.link?.goes;
+  return (
+    <div {...stylex.props(s.panel)}>
+      <div {...stylex.props(s.actions)}>
+        {status === 'held' ? (
+          <>
+            <Button label="Release" variant="primary" icon={<Icon icon={MailCheckIcon} size="sm" />} tooltip="Release (R)" onClick={onRelease} />
+            <Button label="Block domain" icon={<Icon icon={BanIcon} size="sm" />} tooltip="Block domain (B)" onClick={onBlock} />
+            <span {...stylex.props(s.grow)} />
+            <IconButton label="Delete" tooltip="Delete (D)" icon={<Icon icon={Trash2Icon} />} variant="ghost" onClick={onDelete} />
+          </>
+        ) : (
+          <>
+            <Button label="Put back in quarantine" icon={<Icon icon={Undo2Icon} size="sm" />} onClick={onRestore} />
+            <span {...stylex.props(s.sub, s.grow)}>
+              {status === 'released' ? 'Delivered' : status === 'blocked' ? 'Domain blocked' : 'Deleted'}
+            </span>
+          </>
+        )}
+        {onClose && (
+          <IconButton label="Close" icon={<Icon icon={XIcon} />} variant="ghost" onClick={onClose} />
+        )}
+      </div>
+      <div key={message.id} {...stylex.props(s.panelScroll)}>
+        <Section>
+          <Heading level={2} xstyle={s.subject}>
+            {message.subject}
+          </Heading>
+          <div {...stylex.props(s.from)}>
+            <Avatar name={message.name} size={36} tooltip={false} />
+            <div {...stylex.props(s.fromText)}>
+              <div {...stylex.props(s.strong)}>{message.name}</div>
+              <div {...stylex.props(s.address)}>{addressOf(message)}</div>
+              <div {...stylex.props(s.sub)}>To {message.to.join(', ')}</div>
+            </div>
+            <span {...stylex.props(s.fromTime)}>{message.time}</span>
+          </div>
+        </Section>
+
+        <Section>
+          <div {...stylex.props(s.verdictRow)}>
+            <span aria-label={`Score ${score.toFixed(1)} of 10`} role="img" {...stylex.props(s.big(RISK_TEXT[riskOf(score)]))}>
+              {score.toFixed(1)}
+            </span>
+            <span {...stylex.props(s.verdict)}>{message.verdict}</span>
+          </div>
+          <ScoreWaterfall message={message} />
+        </Section>
+
+        {message.imitates && (
+          <Section title="Domain comparison">
+            <dl {...stylex.props(s.lookalike)}>
+              <dt {...stylex.props(s.lookTerm)}>Real</dt>
+              <dd {...stylex.props(s.mono)}>{message.imitates}</dd>
+              <dt {...stylex.props(s.lookTerm)}>This one</dt>
+              <dd {...stylex.props(s.mono)}>
+                <DiffText text={message.domain} reference={message.imitates} />
+              </dd>
+            </dl>
+          </Section>
+        )}
+
+        <Section title="Sender checks">
+          <div {...stylex.props(s.authGrid)}>
+            {AUTH_KEYS.map(([key, label]) => (
+              <div key={key}>
+                <div {...stylex.props(s.authName)}>
+                  <AuthGlyph state={message.auth[key][0]} />
+                  {label}
+                </div>
+                <div {...stylex.props(s.authDetail)}>{message.auth[key][1]}</div>
+              </div>
+            ))}
+          </div>
+        </Section>
+
+        <Section title="Message">
+          <div {...stylex.props(s.paper)}>
+            {message.body.map((text, index) => (
+              <p key={index} {...stylex.props(s.para)} style={index === message.body.length - 1 ? {marginBottom: 0} : undefined}>
+                {text}
+              </p>
+            ))}
+            {message.link && (
+              <dl {...stylex.props(s.linkBox)}>
+                <dt {...stylex.props(s.lookTerm)}>Link says</dt>
+                <dd {...stylex.props(s.mono)}>{message.link.shown}</dd>
+                <dt {...stylex.props(s.lookTerm)}>Goes to</dt>
+                <dd {...stylex.props(s.mono)}>
+                  {isLinkHonest ? message.link.goes : <mark {...stylex.props(s.diff)}>{message.link.goes}</mark>}
+                </dd>
+              </dl>
+            )}
+            {message.file && (
+              <div {...stylex.props(s.fileRow)}>
+                <Icon icon={PaperclipIcon} size="sm" />
+                {message.file}
+              </div>
+            )}
+          </div>
+        </Section>
+
+        <Section title="Sender history">
+          <div {...stylex.props(s.history)}>
+            <div
+              role="img"
+              aria-label={`${plural(total, 'message')} in the last 8 weeks`}
+              {...stylex.props(s.weeks)}>
+              {message.history.weeks.map((week, index) => (
+                <span key={index} {...stylex.props(s.week(week ? 6 + (week / peak) * 26 : 2))} />
+              ))}
+            </div>
+            <div {...stylex.props(s.historyText)}>
+              {plural(total, 'message')} in 8 weeks. {historyLine(message)}
+            </div>
+          </div>
+        </Section>
+      </div>
+    </div>
+  );
 }
 
 // ============= PAGE =============
 
-export default function SpamQuarantineConsoleTemplate() {
-  const [rows, setRows] = useState<QuarantineRow[]>(
-    () => [...QUARANTINE_FIXTURES].sort(byNewest),
-  );
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [openRowId, setOpenRowId] = useState<string | null>(null);
-  const [severityFilter, setSeverityFilter] = useState('all');
-  const [domainQuery, setDomainQuery] = useState('');
-  const [blockedDomains, setBlockedDomains] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [banner, setBanner] = useState<{
-    status: 'success' | 'info';
-    title: string;
-  } | null>(null);
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+type SortKey = 'score' | 'time';
+type Confirm = {kind: 'release' | 'delete'; ids: string[]};
 
-  // Responsive contract (see file header).
-  const isPanelOverlay = useMediaQuery('(max-width: 1000px)');
-  const isNarrow = useMediaQuery('(max-width: 760px)');
-  // <=640px: bulk-bar Buttons collapse to icon-only and sm controls grow
-  // to ~40px touch targets.
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const iconTapTargetStyle = isPhone ? styles.iconTapTarget : undefined;
+export default function SpamQuarantineConsole() {
+  const showToast = useToast();
+  const isPanelDocked = useMediaQuery('(min-width: 1180px)');
 
-  // ---- derived state ----
-  const normalizedQuery = domainQuery.trim().toLowerCase();
-  const visibleRows = useMemo(
-    () =>
-      rows.filter(row => {
-        if (severityFilter !== 'all' && severityOf(row.score) !== severityFilter) {
-          return false;
-        }
-        if (normalizedQuery === '') {
-          return true;
-        }
-        return `${row.sender}@${row.domain}`
+  const [statuses, setStatuses] = useState<Record<string, Status>>(INITIAL_STATUS);
+  const [view, setView] = useState<View>('held');
+  const [query, setQuery] = useState('');
+  const [range, setRange] = useState<Range | null>(null);
+  const [sort, setSort] = useState<SortKey>('score');
+  const [openId, setOpenId] = useState('m1');
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+
+  const statusOf = (id: string): Status => statuses[id] ?? 'held';
+  const viewOf = (id: string): View => {
+    const status = statusOf(id);
+    return status === 'held' || status === 'released' ? status : 'removed';
+  };
+  const viewCounts = {held: 0, released: 0, removed: 0};
+  MESSAGES.forEach(message => viewCounts[viewOf(message.id)]++);
+
+  const needle = query.trim().toLowerCase();
+  const searched = MESSAGES.filter(
+    message =>
+      viewOf(message.id) === view &&
+      (needle === '' ||
+        `${message.name} ${addressOf(message)} ${message.subject} ${message.to.join(' ')}`
           .toLowerCase()
-          .includes(normalizedQuery);
-      }),
-    [rows, severityFilter, normalizedQuery],
+          .includes(needle)),
+  );
+  const rows = useMemo(
+    () =>
+      searched
+        .filter(message => !range || (scoreOf(message) >= range.from && scoreOf(message) <= range.to))
+        .sort((a, b) => (sort === 'score' ? scoreOf(b) - scoreOf(a) : b.minute - a.minute)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [statuses, view, needle, range, sort],
   );
 
-  // Bulk actions only ever operate on rows the admin can currently see.
-  const selectedVisibleIds = useMemo(
-    () => visibleRows.filter(row => selectedIds.has(row.id)).map(row => row.id),
-    [visibleRows, selectedIds],
-  );
-  const selectedCount = selectedVisibleIds.length;
-  const allVisibleSelected =
-    visibleRows.length > 0 && selectedCount === visibleRows.length;
+  const open = rows.find(message => message.id === openId) ?? rows[0];
+  const picked = rows.filter(message => checked.has(message.id)).map(message => message.id);
 
-  const openRow = rows.find(row => row.id === openRowId) ?? null;
-  const openRowBlocked = openRow != null && blockedDomains.has(openRow.domain);
-
-  // ---- selection ----
-  const toggleRow = (id: string, checked: boolean) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (checked) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
+  const openRow = (id: string) => {
+    setOpenId(id);
+    if (!isPanelDocked) setIsDrawerOpen(true);
   };
-
-  const toggleAllVisible = (checked: boolean) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      for (const row of visibleRows) {
-        if (checked) {
-          next.add(row.id);
-        } else {
-          next.delete(row.id);
-        }
-      }
-      return next;
-    });
-  };
-
-  const clearSelection = () => setSelectedIds(new Set());
-
-  // ---- verdict actions ----
-  const removeRows = (ids: string[]) => {
-    const removed = new Set(ids);
-    setRows(prev => prev.filter(row => !removed.has(row.id)));
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      for (const id of ids) {
-        next.delete(id);
-      }
-      return next;
-    });
-    if (openRowId != null && removed.has(openRowId)) {
-      setOpenRowId(null);
+  const step = (by: number) => {
+    if (!open) return;
+    const next = rows[rows.indexOf(open) + by];
+    if (next) {
+      setOpenId(next.id);
+      document.getElementById(`weir-${next.id}`)?.scrollIntoView({block: 'nearest'});
     }
   };
-
-  const releaseRows = (ids: string[]) => {
-    if (ids.length === 0) {
-      return;
-    }
-    removeRows(ids);
-    setBanner({
-      status: 'success',
-      title: `Released ${ids.length} ${
-        ids.length === 1 ? 'message' : 'messages'
-      } to recipient ${ids.length === 1 ? 'inbox' : 'inboxes'}.`,
+  const toggle = (id: string) =>
+    setChecked(current => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
     });
-  };
 
-  const blockSelectedSenders = () => {
-    if (selectedCount === 0) {
-      return;
-    }
-    const domains = new Set(
-      rows
-        .filter(row => selectedVisibleIds.includes(row.id))
-        .map(row => row.domain),
-    );
-    setBlockedDomains(prev => new Set([...prev, ...domains]));
-    setBanner({
-      status: 'info',
-      title: `Blocked ${domains.size} sender ${
-        domains.size === 1 ? 'domain' : 'domains'
-      } — future mail is rejected at the gateway.`,
-    });
-    clearSelection();
-  };
-
-  const deleteSelected = () => {
-    const count = selectedCount;
-    removeRows(selectedVisibleIds);
-    setIsDeleteDialogOpen(false);
-    setBanner({
-      status: 'info',
-      title: `Deleted ${count} ${
-        count === 1 ? 'message' : 'messages'
-      } permanently.`,
-    });
-  };
-
-  const blockDomain = (domain: string) => {
-    setBlockedDomains(prev => new Set([...prev, domain]));
-  };
-
-  // ---- table ----
-  // Tokens never wrap to a second line: render up to `budget` inline and
-  // collapse the rest into a '+N' Token with a Tooltip. The budget shrinks
-  // to one when the reasons column is squeezed (narrow viewport or open
-  // detail panel).
-  const reasonTokenBudget = isNarrow || openRowId != null ? 1 : 2;
-  const reasonTokens = (row: QuarantineRow) => {
-    const color = severityOf(row.score) === 'high' ? 'red' : 'default';
-    const visible = row.reasons.slice(0, reasonTokenBudget);
-    const hidden = row.reasons.slice(reasonTokenBudget);
-    return (
-      <HStack gap={1} vAlign="center" style={{whiteSpace: 'nowrap'}}>
-        {visible.map(reason => (
-          <Token key={reason} label={reason} size="sm" color={color} />
-        ))}
-        {hidden.length > 0 && (
-          <Tooltip content={hidden.join(' · ')}>
-            <Token label={`+${hidden.length}`} size="sm" />
-          </Tooltip>
-        )}
-      </HStack>
-    );
-  };
-
-  const columns: TableColumn<QuarantineRow>[] = [
-    {
-      key: 'select',
-      header: (
-        <CheckboxInput
-          label="Select all visible messages"
-          isLabelHidden
+  /** The one place a verdict is applied. Every surface goes through it. */
+  const decide = (ids: string[], status: Status, body: string) => {
+    if (ids.length === 0) return;
+    const before = statuses;
+    const gone = new Set(ids);
+    const from = open ? rows.indexOf(open) : 0;
+    const next =
+      rows.slice(from).find(message => !gone.has(message.id)) ??
+      rows.slice(0, from).reverse().find(message => !gone.has(message.id));
+    setStatuses({...statuses, ...Object.fromEntries(ids.map(id => [id, status]))});
+    setChecked(new Set());
+    if (next) setOpenId(next.id);
+    setIsDrawerOpen(false);
+    const dismiss = showToast({
+      body,
+      uniqueID: 'weir-verdict',
+      collisionBehavior: 'overwrite',
+      endContent: (
+        <Button
+          label="Undo"
           size="sm"
-          value={
-            allVisibleSelected
-              ? true
-              : selectedCount > 0
-                ? 'indeterminate'
-                : false
-          }
-          onChange={toggleAllVisible}
+          onClick={() => {
+            setStatuses(before);
+            setOpenId(ids[0]);
+            dismiss();
+          }}
         />
       ),
-      width: pixel(44),
-      renderCell: row => (
-        // The wrapper is the real touch target: it stops the click so
-        // checking a row never also opens the panel, and a tap on the
-        // hit area around the checkbox (>=40px at <=640px) toggles
-        // selection itself.
-        <div
-          style={isPhone ? styles.checkboxHit : undefined}
-          onClick={event => {
-            event.stopPropagation();
-            if (event.target === event.currentTarget) {
-              toggleRow(row.id, !selectedIds.has(row.id));
-            }
-          }}>
-          <CheckboxInput
-            label={`Select message from ${row.sender}@${row.domain}`}
-            isLabelHidden
-            size="sm"
-            value={selectedIds.has(row.id)}
-            onChange={checked => toggleRow(row.id, checked)}
-          />
-        </div>
-      ),
-    },
-    {
-      key: 'sender',
-      header: 'Sender',
-      width: proportional(1.2),
-      renderCell: row => (
-        <VStack gap={0}>
-          <Text type="label" maxLines={1}>
-            {row.sender}
-          </Text>
-          <HStack gap={1} vAlign="center">
-            {blockedDomains.has(row.domain) && (
-              <StatusDot variant="error" label="Domain blocked" />
-            )}
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {blockedDomains.has(row.domain)
-                ? `${row.domain} · blocked`
-                : row.domain}
-            </Text>
-          </HStack>
-        </VStack>
-      ),
-    },
-    {
-      key: 'subject',
-      header: 'Subject',
-      width: proportional(2),
-      renderCell: row => (
-        <Text type="body" maxLines={1}>
-          {row.subject}
-        </Text>
-      ),
-    },
-    {
-      key: 'score',
-      header: 'Score',
-      width: pixel(84),
-      renderCell: row => (
-        <Badge
-          label={row.score.toFixed(1)}
-          variant={SEVERITY_BADGE[severityOf(row.score)]}
-        />
-      ),
-    },
-    {
-      key: 'reasons',
-      header: 'Detection reasons',
-      width: proportional(1.8),
-      renderCell: reasonTokens,
-    },
-    {
-      key: 'received',
-      header: 'Received',
-      width: pixel(150),
-      align: 'end',
-      renderCell: row => (
-        <div style={styles.rowTimestamp}>
-          <Timestamp
-            value={row.receivedAt}
-            format="date_time"
-            hasTooltip={false}
-            type="supporting"
-            color="secondary"
-          />
-        </div>
-      ),
-    },
-  ];
-
-  // Row click opens the score-breakdown panel; the open row keeps an
-  // accent wash so the admin can see which message the panel explains.
-  const rowOpenPlugin: TablePlugin<QuarantineRow> = {
-    transformBodyRow: (props, item) => ({
-      ...props,
-      htmlProps: {
-        ...props.htmlProps,
-        onClick: () => setOpenRowId(item.id),
-        style: {
-          ...props.htmlProps.style,
-          cursor: 'pointer',
-          backgroundColor:
-            item.id === openRowId ? 'var(--color-accent-muted)' : undefined,
-        },
-      },
-    }),
+    });
   };
 
-  // ---- detail panel ----
-  const panelContent =
-    openRow === null ? null : (
-      <VStack gap={4} style={styles.panelBody}>
-        <HStack gap={2} vAlign="start">
-          <StackItem size="fill">
-            <VStack gap={1}>
-              <HStack gap={2} vAlign="center">
-                <Heading level={2}>Score {openRow.score.toFixed(1)}</Heading>
-                <Badge
-                  label={severityOf(openRow.score)}
-                  variant={SEVERITY_BADGE[severityOf(openRow.score)]}
-                />
-              </HStack>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {openRow.sender}@{openRow.domain}
-              </Text>
-              <Text type="label" maxLines={2}>
-                {openRow.subject}
-              </Text>
-            </VStack>
-          </StackItem>
-          <IconButton
-            label="Close details"
-            tooltip="Close"
-            size="sm"
-            variant="ghost"
-            icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-            style={iconTapTargetStyle}
-            onClick={() => setOpenRowId(null)}
-          />
-        </HStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <Heading level={3}>Rule breakdown</Heading>
-          {openRow.breakdown.map(entry => (
-            <VStack key={entry.rule} gap={0.5}>
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <Text type="supporting" color="primary" maxLines={1}>
-                    {entry.rule}
-                  </Text>
-                </StackItem>
-                <div style={styles.breakdownPoints}>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    +{entry.points.toFixed(1)}
-                  </Text>
-                </div>
-              </HStack>
-              <ProgressBar
-                label={`${entry.rule} contribution`}
-                isLabelHidden
-                value={entry.points}
-                max={openRow.score}
-                variant={SEVERITY_PROGRESS[severityOf(openRow.score)]}
-              />
-            </VStack>
-          ))}
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Rules sum to the quarantine score: {openRow.score.toFixed(1)} /
-            threshold 5.0
-          </Text>
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <Heading level={3}>Sender reputation</Heading>
-          <MetadataList columns="single">
-            <MetadataListItem label="First seen">
-              <Timestamp
-                value={openRow.firstSeen}
-                format="date"
-                hasTooltip={false}
-              />
-            </MetadataListItem>
-            <MetadataListItem label="Messages received">
-              {openRow.messagesReceived}
-            </MetadataListItem>
-            <MetadataListItem label="Released before">
-              {openRow.priorReleases}
-            </MetadataListItem>
-            <MetadataListItem label="Domain status">
-              <HStack gap={1} vAlign="center">
-                <StatusDot
-                  variant={openRowBlocked ? 'error' : 'warning'}
-                  label={openRowBlocked ? 'Blocked' : 'Under review'}
-                />
-                <Text type="body">
-                  {openRowBlocked ? 'Blocked' : 'Under review'}
-                </Text>
-              </HStack>
-            </MetadataListItem>
-          </MetadataList>
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <Heading level={3}>Body preview</Heading>
-          <div style={styles.bodyPreview}>
-            <Text type="supporting" color="secondary">
-              {openRow.bodyPreview}
-            </Text>
-          </div>
-        </VStack>
-
-        <ButtonGroup label="Verdict" size="sm">
-          <Button
-            label="Release"
-            variant="secondary"
-            icon={<Icon icon={MailCheckIcon} size="sm" color="inherit" />}
-            onClick={() => releaseRows([openRow.id])}
-          />
-          <Button
-            label={openRowBlocked ? 'Domain blocked' : 'Block domain'}
-            variant="secondary"
-            icon={<Icon icon={BanIcon} size="sm" color="inherit" />}
-            isDisabled={openRowBlocked}
-            onClick={() => blockDomain(openRow.domain)}
-          />
-        </ButtonGroup>
-      </VStack>
+  const byId = (id: string) => MESSAGES.find(message => message.id === id) as Message;
+  const release = (ids: string[], isConfirmed = false) => {
+    if (ids.length === 0) return;
+    if (!isConfirmed && ids.some(id => scoreOf(byId(id)) >= 8)) {
+      setConfirm({kind: 'release', ids});
+      return;
+    }
+    decide(ids, 'released', ids.length === 1 ? `Released to ${byId(ids[0]).to.join(' and ')}` : `Released ${plural(ids.length, 'message')}`);
+  };
+  const block = (ids: string[]) => {
+    const domains = [...new Set(ids.map(id => byId(id).domain))];
+    const affected = MESSAGES.filter(
+      message => statusOf(message.id) === 'held' && domains.includes(message.domain),
+    ).map(message => message.id);
+    decide(
+      affected,
+      'blocked',
+      `Blocked ${domains.length === 1 ? domains[0] : plural(domains.length, 'domain')}, removed ${plural(affected.length, 'message')}`,
     );
+  };
+  const remove = (ids: string[]) => ids.length > 0 && setConfirm({kind: 'delete', ids});
 
-  // ---- header ----
-  const header = (
-    <LayoutHeader hasDivider>
-      <VStack gap={2}>
-        <HStack gap={3} vAlign="center" style={{flexWrap: 'wrap'}}>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={ShieldAlertIcon} size="md" color="secondary" />
-            <Heading level={1}>Spam quarantine</Heading>
-          </HStack>
-          <StackItem size="fill">
-            <HStack gap={2} vAlign="center" style={{flexWrap: 'wrap'}}>
-              {STAT_CHIPS.map(chip => (
-                <span key={chip.id} style={styles.statChip}>
-                  <Icon icon={chip.icon} size="xsm" color="secondary" />
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {chip.label}
-                  </Text>
-                </span>
-              ))}
-            </HStack>
-          </StackItem>
-        </HStack>
-        <HStack gap={2} vAlign="center" style={{flexWrap: 'wrap'}}>
-          <SegmentedControl
-            label="Severity filter"
-            value={severityFilter}
-            onChange={setSeverityFilter}
-            size="sm">
-            <SegmentedControlItem value="all" label="All" />
-            <SegmentedControlItem value="high" label="High" />
-            <SegmentedControlItem value="medium" label="Medium" />
-            <SegmentedControlItem value="low" label="Low" />
-          </SegmentedControl>
-          <TextInput
-            label="Filter by sender domain"
-            isLabelHidden
-            size="sm"
-            width={240}
-            placeholder="Filter by sender domain…"
-            startIcon={SearchIcon}
-            value={domainQuery}
-            onChange={setDomainQuery}
-          />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {visibleRows.length} of {rows.length} shown
-          </Text>
-        </HStack>
-      </VStack>
-    </LayoutHeader>
+  const isHeldView = view === 'held';
+  const targets = picked.length ? picked : open ? [open.id] : [];
+  useHotkeys([
+    {keys: 'j', onPress: () => step(1)},
+    {keys: 'k', onPress: () => step(-1)},
+    {keys: 'x', onPress: () => open && isHeldView && toggle(open.id)},
+    {keys: 'r', onPress: () => isHeldView && !confirm && release(targets)},
+    {keys: 'b', onPress: () => isHeldView && !confirm && block(targets)},
+    {keys: 'd', onPress: () => isHeldView && !confirm && remove(targets)},
+  ]);
+
+  const isFiltered = needle !== '' || range !== null;
+  const clearFilters = () => {
+    setQuery('');
+    setRange(null);
+  };
+  const highInConfirm = confirm?.ids.filter(id => scoreOf(byId(id)) >= 8).length ?? 0;
+
+  const panel = open && (
+    <ExplainPanel
+      message={open}
+      status={statusOf(open.id)}
+      onClose={isPanelDocked ? undefined : () => setIsDrawerOpen(false)}
+      onRelease={() => release([open.id])}
+      onBlock={() => block([open.id])}
+      onDelete={() => remove([open.id])}
+      onRestore={() => decide([open.id], 'held', 'Put back in quarantine')}
+    />
   );
 
-  // ---- floating bulk toolbar ----
-  // <=640px the three action Buttons collapse to icon-only (labels stay
-  // as accessible names and tooltips — the count keeps living in the
-  // '{N} selected' text) so the bar's min-content width fits inside the
-  // calc(100% - 32px) cap on a 375px viewport.
-  const bulkToolbar =
-    selectedCount === 0 ? null : (
-      <div style={styles.bulkBar}>
-        <div style={styles.bulkBarSurface}>
-          <Toolbar
-            label="Bulk quarantine actions"
-            size="sm"
-            gap={2}
-            startContent={
-              <HStack gap={2} vAlign="center">
-                <Text
-                  type="label"
-                  hasTabularNumbers
-                  style={{whiteSpace: 'nowrap'}}>
-                  {selectedCount} selected
-                </Text>
-                <IconButton
-                  label="Clear selection"
-                  tooltip="Clear selection"
-                  size="sm"
-                  variant="ghost"
-                  icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-                  style={iconTapTargetStyle}
-                  onClick={clearSelection}
-                />
-              </HStack>
-            }
-            endContent={
-              <HStack gap={2} vAlign="center">
-                <Button
-                  label={`Release ${selectedCount}`}
-                  variant="secondary"
-                  size="sm"
-                  isIconOnly={isPhone}
-                  tooltip={isPhone ? `Release ${selectedCount}` : undefined}
-                  icon={<Icon icon={MailCheckIcon} size="sm" color="inherit" />}
-                  style={iconTapTargetStyle}
-                  onClick={() => releaseRows(selectedVisibleIds)}
-                />
-                <Button
-                  label="Block senders"
-                  variant="secondary"
-                  size="sm"
-                  isIconOnly={isPhone}
-                  tooltip={isPhone ? 'Block senders' : undefined}
-                  icon={<Icon icon={BanIcon} size="sm" color="inherit" />}
-                  style={iconTapTargetStyle}
-                  onClick={blockSelectedSenders}
-                />
-                <Button
-                  label="Delete"
-                  variant="destructive"
-                  size="sm"
-                  isIconOnly={isPhone}
-                  tooltip={isPhone ? 'Delete' : undefined}
-                  icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-                  style={iconTapTargetStyle}
-                  onClick={() => setIsDeleteDialogOpen(true)}
-                />
-              </HStack>
-            }
-          />
-        </div>
-      </div>
-    );
-
-  const emptyTitle =
-    rows.length === 0 ? 'Quarantine is clear' : 'No messages match';
-  const emptyDescription =
-    rows.length === 0
-      ? 'Every quarantined message has been released, blocked, or deleted.'
-      : 'Adjust the severity filter or the sender-domain search.';
+  const sortButton = (key: SortKey, label: string, isEnd = false) => (
+    <button
+      type="button"
+      aria-label={`Sort by ${label.toLowerCase()}`}
+      aria-pressed={sort === key}
+      onClick={() => setSort(key)}
+      {...stylex.props(s.sort, sort === key && s.sortOn, isEnd && s.sortEnd)}>
+      {label}
+      {sort === key && <Icon icon={ArrowDownIcon} size="xsm" />}
+    </button>
+  );
 
   return (
-    <Layout
-      height="fill"
-      header={header}
-      content={
-        <LayoutContent padding={0}>
-          <div style={styles.contentWrap}>
-            {banner != null && (
-              <div style={styles.bannerRow}>
-                <Banner
-                  status={banner.status}
-                  title={banner.title}
-                  isDismissable
-                  onDismiss={() => setBanner(null)}
-                />
+    <div {...stylex.props(s.root)} style={TOKENS}>
+      <Layout
+        height="fill"
+        padding={0}
+        header={
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.header)}>
+              <WeirMark />
+              <Heading level={1} xstyle={s.title}>
+                Quarantine
+              </Heading>
+              <span {...stylex.props(s.org)}>fernhill.example</span>
+              <div {...stylex.props(s.headerEnd)}>
+                <span {...stylex.props(s.stat)}>
+                  <span {...stylex.props(s.statStrong)}>312</span> blocked before delivery today
+                </span>
+                <SegmentedControl
+                  label="Queue"
+                  value={view}
+                  size="sm"
+                  onChange={value => {
+                    setView(value as View);
+                    setChecked(new Set());
+                    setRange(null);
+                  }}>
+                  <SegmentedControlItem value="held" label={`Held ${viewCounts.held}`} />
+                  <SegmentedControlItem value="released" label={`Released ${viewCounts.released}`} />
+                  <SegmentedControlItem value="removed" label={`Removed ${viewCounts.removed}`} />
+                </SegmentedControl>
               </div>
-            )}
-            <div style={styles.tableScroll}>
-              <Table<QuarantineRow>
-                data={visibleRows}
-                columns={columns}
-                idKey="id"
-                density="balanced"
-                dividers="rows"
-                hasHover
-                plugins={{rowOpen: rowOpenPlugin}}
-                emptyState={
-                  <VStack gap={1} hAlign="center">
-                    <Icon icon={InboxIcon} size="lg" color="secondary" />
-                    <Text type="label">{emptyTitle}</Text>
-                    <Text type="supporting" color="secondary">
-                      {emptyDescription}
-                    </Text>
-                  </VStack>
-                }
-              />
             </div>
-            {bulkToolbar}
-            {/* <=1000px: the detail panel renders as an overlay sheet over
-                the table instead of an end LayoutPanel; tapping the scrim
-                behind it closes the sheet. */}
-            {isPanelOverlay && openRow !== null && (
-              <>
-                <div
-                  style={styles.sheetScrim}
-                  aria-hidden
-                  onClick={() => setOpenRowId(null)}
-                />
-                <div
-                  style={styles.overlaySheet}
-                  role="dialog"
-                  aria-label="Message details">
-                  {panelContent}
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false} label="Quarantined mail">
+            <div {...stylex.props(s.pane)}>
+              <div {...stylex.props(s.filters)}>
+                <div {...stylex.props(s.search)}>
+                  <TextInput
+                    label="Search quarantine"
+                    isLabelHidden
+                    startIcon={SearchIcon}
+                    placeholder="Sender, domain, subject"
+                    value={query}
+                    onChange={setQuery}
+                    hasClear
+                    width="100%"
+                  />
                 </div>
-              </>
-            )}
-          </div>
-        </LayoutContent>
-      }
-      end={
-        !isPanelOverlay && openRow !== null ? (
-          <LayoutPanel
-            width={380}
-            padding={0}
-            isScrollable
-            hasDivider
-            label="Message details">
-            {panelContent}
-          </LayoutPanel>
-        ) : undefined
-      }>
-      <AlertDialog
-        isOpen={isDeleteDialogOpen}
-        onOpenChange={setIsDeleteDialogOpen}
-        title={`Delete ${selectedCount} ${
-          selectedCount === 1 ? 'message' : 'messages'
-        }?`}
-        description="Deleted quarantine messages cannot be recovered, and recipients are never notified. Release instead if any message might be legitimate."
-        cancelLabel="Cancel"
-        actionLabel="Delete permanently"
-        actionVariant="destructive"
-        onAction={deleteSelected}
+                <div role="group" aria-label="Filter by risk" {...stylex.props(s.pills)}>
+                  {RISK_RANGES.map(risk => {
+                    const isOn = range?.from === risk.from && range.to === risk.to;
+                    const count = searched.filter(message => riskOf(scoreOf(message)) === risk.id).length;
+                    return (
+                      <button
+                        key={risk.id}
+                        type="button"
+                        aria-pressed={isOn}
+                        onClick={() => setRange(isOn ? null : {from: risk.from, to: risk.to})}
+                        {...stylex.props(s.pill, isOn && s.pillOn)}>
+                        <span {...stylex.props(s.pillDot(RISK_FILL[risk.id]))} />
+                        {risk.label}
+                        <span {...stylex.props(s.pillCount)}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <ScoreHistogram scores={searched.map(scoreOf)} range={range} onRange={setRange} />
+              </div>
+
+              <div {...stylex.props(s.scroll, picked.length > 0 && s.scrollPad)}>
+                {rows.length > 0 && (
+                  <div {...stylex.props(s.head, s.grid)}>
+                    {isHeldView ? (
+                      <CheckboxInput
+                        label="Select all"
+                        isLabelHidden
+                        size="sm"
+                        value={picked.length === 0 ? false : picked.length === rows.length ? true : 'indeterminate'}
+                        onChange={() =>
+                          setChecked(picked.length === rows.length ? new Set() : new Set(rows.map(message => message.id)))
+                        }
+                      />
+                    ) : (
+                      <span />
+                    )}
+                    {sortButton('score', 'Score')}
+                    <span>Sender</span>
+                    <span>Subject and main reason</span>
+                    <span {...stylex.props(s.authCol)}>Sender checks</span>
+                    {sortButton('time', 'Received', true)}
+                  </div>
+                )}
+                {rows.map(message => (
+                  <div
+                    key={message.id}
+                    id={`weir-${message.id}`}
+                    {...stylex.props(s.row, s.grid, isPanelDocked && open?.id === message.id && s.rowOpen)}>
+                    <div {...stylex.props(s.check)}>
+                      {isHeldView && (
+                        <CheckboxInput
+                          label={`Select ${message.subject}`}
+                          isLabelHidden
+                          size="sm"
+                          value={checked.has(message.id)}
+                          onChange={() => toggle(message.id)}
+                        />
+                      )}
+                    </div>
+                    <ScoreMeter score={scoreOf(message)} />
+                    <div {...stylex.props(s.two, s.desktopOnly)}>
+                      <div {...stylex.props(s.clip, s.strong)}>{message.name}</div>
+                      <div {...stylex.props(s.clip, s.sub)}>{message.domain}</div>
+                    </div>
+                    <div {...stylex.props(s.two)}>
+                      <div {...stylex.props(s.phoneLine)}>
+                        <span {...stylex.props(s.clip, s.strong)}>{message.name}</span>
+                        <span {...stylex.props(s.phoneTime)}>{message.time}</span>
+                      </div>
+                      <button
+                        type="button"
+                        aria-current={open?.id === message.id || undefined}
+                        onClick={() => openRow(message.id)}
+                        {...stylex.props(s.rowButton)}>
+                        {message.subject}
+                      </button>
+                      <div {...stylex.props(s.clip, s.sub)}>
+                        {message.rules[0].label}
+                        {`, ${message.rules[1].label.charAt(0).toLowerCase()}${message.rules[1].label.slice(1)}`}
+                      </div>
+                    </div>
+                    <div {...stylex.props(s.authCol)}>
+                      <AuthMini auth={message.auth} />
+                    </div>
+                    <span {...stylex.props(s.time, s.desktopOnly)}>{message.time}</span>
+                  </div>
+                ))}
+                {rows.length === 0 && (
+                  <div {...stylex.props(s.empty)}>
+                    <EmptyState
+                      icon={<Icon icon={isFiltered ? SearchIcon : InboxIcon} size="lg" />}
+                      title={isFiltered ? 'No messages match' : isHeldView ? 'Nothing is being held' : 'Nothing here yet'}
+                      description={
+                        isFiltered
+                          ? 'Try another sender or a wider score range.'
+                          : isHeldView
+                            ? 'New suspicious mail will wait here for you.'
+                            : 'Messages show up here after you decide on them.'
+                      }
+                      actions={isFiltered ? <Button label="Clear filters" onClick={clearFilters} /> : undefined}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {picked.length > 0 && isHeldView && (
+                <div role="toolbar" aria-label="Actions for selected messages" {...stylex.props(s.bulk)}>
+                  <span {...stylex.props(s.bulkCount)}>{picked.length} selected</span>
+                  <BulkButton label="Release" icon={CheckIcon} onClick={() => release(picked)} />
+                  <BulkButton label="Block domains" icon={BanIcon} onClick={() => block(picked)} />
+                  <BulkButton label="Delete" icon={Trash2Icon} onClick={() => remove(picked)} />
+                  <span {...stylex.props(s.bulkLine)} />
+                  <BulkButton label="Clear selection" icon={XIcon} isIconOnly onClick={() => setChecked(new Set())} />
+                </div>
+              )}
+            </div>
+          </LayoutContent>
+        }
+        end={
+          isPanelDocked && panel ? (
+            <LayoutPanel width={440} padding={0} hasDivider isScrollable={false} label="Why this message was held">
+              {panel}
+            </LayoutPanel>
+          ) : undefined
+        }
       />
-    </Layout>
+
+      {!isPanelDocked && panel && (
+        <Drawer
+          isOpen={isDrawerOpen}
+          onOpenChange={setIsDrawerOpen}
+          side="end"
+          width={440}
+          padding={0}
+          label="Why this message was held"
+          experimental={{isFullWidthOnMobile: true}}>
+          {panel}
+        </Drawer>
+      )}
+
+      <AlertDialog
+        isOpen={confirm !== null}
+        onOpenChange={isOpen => !isOpen && setConfirm(null)}
+        title={
+          confirm?.kind === 'release'
+            ? confirm.ids.length === 1
+              ? 'Release a high-risk message?'
+              : `Release ${confirm.ids.length} messages?`
+            : `Delete ${plural(confirm?.ids.length ?? 0, 'message')}?`
+        }
+        description={
+          confirm?.kind === 'release'
+            ? confirm.ids.length === 1
+              ? `It scored ${scoreOf(byId(confirm.ids[0])).toFixed(1)} and will reach ${byId(confirm.ids[0]).to.join(' and ')} with its links and files intact.`
+              : `${highInConfirm} of them scored 8.0 or higher. Their links and files will work.`
+            : 'The people it was sent to will not be told. You can undo this until the notice closes.'
+        }
+        actionLabel={confirm?.kind === 'release' ? 'Release anyway' : 'Delete'}
+        onAction={() => {
+          if (confirm?.kind === 'release') release(confirm.ids, true);
+          else if (confirm) decide(confirm.ids, 'deleted', `Deleted ${plural(confirm.ids.length, 'message')}`);
+          setConfirm(null);
+        }}
+      />
+    </div>
+  );
+}
+
+function BulkButton({
+  label,
+  icon,
+  isIconOnly,
+  onClick,
+}: {
+  label: string;
+  icon: typeof XIcon;
+  isIconOnly?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} {...stylex.props(s.bulkButton)}>
+      <Icon icon={icon} size="sm" color="inherit" />
+      {!isIconOnly && <span {...stylex.props(s.bulkLabel)}>{label}</span>}
+    </button>
   );
 }
