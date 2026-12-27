@@ -4,19 +4,15 @@ const template = {
   type: 'page',
   name: 'Session Sheet Stack',
   description:
-    'Full-height agent chat with two stacked right-side sheets over a progressively dimmed main transcript: an outer forked-session sheet (purple Fork Badge, mini transcript, working composer) and an inner aside sheet (uppercase ASIDE eyebrow, single Q&A kept out of the main chat). Sheet headers carry collapse-to-rail and close controls; collapsing yields a 44px vertical rail with a rotated title, Escape closes the top sheet, and closed sheets reopen from the header or the inline fork marker. Choose over ai-chat-tool-stream when the story is layered parallel conversations (forks and asides), not tool execution.',
+    'AI chat with a stack of side sheets for following work down to the line of code: a test run, a helper agent, a source file and logs link to each other, and each link lays a new sheet on top. Lower sheets stay visible as 44px named edges that peel on hover and return on click, Escape takes off the top sheet, and accepting a one-line fix updates the file, the test run and the conversation. Phones stack sheets from the bottom with visible lips. Choose over ai-chat-tool-stream when people drill through linked evidence rather than read one tool log.',
   category: 'AI Chat - Sheet Stack',
   componentsUsed: [
-    'Avatar',
-    'Badge',
     'Button',
-    'Chat',
+    'Heading',
+    'Icon',
     'IconButton',
     'Kbd',
-    'Layout',
-    'StatusDot',
-    'TextArea',
-    'Timestamp',
+    'Spinner',
   ],
 } satisfies AstryxPageTemplate;
 

@@ -4,25 +4,16 @@ const template = {
   type: 'page',
   name: 'Assistant Landing',
   description:
-    'Signed-in assistant landing rendered before the first message: a centered column with a workspace context pill whose Popover lists Personal, starred-default team workspaces with mono hashtags, an Archived section, and a create-workspace footer; a boot-checklist strip caught mid-boot with a Spinner and mono status line; a dismissible workspace-routing Banner; the composer card with attach, model pill, and send; dismissable suggested-action pills (one with a confidence percent); and a recent-sessions grid of ClickableCards with status dots. Choose over ai-chat-tool-stream when the surface is the empty-state launchpad, not an active transcript.',
+    'First screen of an AI workspace before anything is asked: a greeting, a large centered composer with attach, model and machine pickers (live load, sleeping machines that wake), picture cards for recent chats with the ones that need you first, and starter skills that write a prompt and select the part to fill in. A workspace switcher swaps chats, skills and project, and sending turns the page into the chat. Choose over ai-chat-tool-stream when the surface is the empty-state launchpad, not an active transcript.',
   category: 'AI Chat - Landing',
   componentsUsed: [
-    'Avatar',
-    'Banner',
     'Button',
-    'ClickableCard',
-    'Divider',
+    'DropdownMenu',
     'Heading',
     'Icon',
     'IconButton',
-    'Item',
-    'Layout',
     'Popover',
-    'Selector',
     'Spinner',
-    'StatusDot',
-    'Text',
-    'TextArea',
   ],
 } satisfies AstryxPageTemplate;
 
