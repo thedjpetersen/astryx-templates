@@ -4,18 +4,18 @@ const template = {
   type: 'page',
   name: 'Split Dashboard',
   description:
-    'Revenue analytics surface with a two-pane split: left half is one primary time-series chart Card with a SegmentedControl range switcher that swaps the fixture series, right half stacks supporting Stat cards over a revenue-by-plan breakdown list with ProgressBar share bars; the halves stack on narrow viewports.',
+    'Billing dashboard in two full-height panes without cards. The left pane is one revenue chart whose headline follows the pointer, with supporting stats and recurring-revenue movement. The right pane shows plan mix and recent invoices with payment retry. Selecting a plan re-scopes both panes; they stack on narrow viewports.',
   category: 'Dashboard - Split',
   componentsUsed: [
     'Button',
-    'Card',
-    'Divider',
-    'Grid',
-    'IconButton',
+    'EmptyState',
+    'Heading',
+    'HStack',
+    'Icon',
     'Layout',
-    'ProgressBar',
     'SegmentedControl',
-    'Stat',
+    'StatusDot',
+    'Text',
   ],
 } satisfies AstryxPageTemplate;
 

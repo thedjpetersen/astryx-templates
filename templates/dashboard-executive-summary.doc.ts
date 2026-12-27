@@ -4,18 +4,20 @@ const template = {
   type: 'page',
   name: 'Executive Summary Dashboard',
   description:
-    'Executive revenue summary with a hero quarterly-revenue Stat card (trailing eight-quarter bar chart and plan-attainment progress), a right-hand rail of compact sparkline trend Stats (ARR, NRR, churn, pipeline), and a full-width regional breakdown Table with proportional and pixel columns; a fiscal-quarter SegmentedControl in the header swaps the whole fixture set.',
+    'Quarterly executive brief that opens with the result as a sentence, then backs it up: an eight-quarter revenue-against-plan bar chart, a rail of four company metrics with trend lines, and a regional table with plan-attainment bullets that opens the story behind each region. The quarter picker or the chart bars swap the whole brief.',
   category: 'Dashboard - Executive Summary',
   componentsUsed: [
-    'Badge',
+    'Avatar',
+    'Button',
     'Card',
-    'Grid',
-    'IconButton',
+    'Heading',
+    'HStack',
+    'Icon',
     'Layout',
-    'ProgressBar',
     'SegmentedControl',
-    'Stat',
     'Table',
+    'Text',
+    'VStack',
   ],
 } satisfies AstryxPageTemplate;
 

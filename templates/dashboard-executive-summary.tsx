@@ -3,720 +3,954 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (per-quarter revenue series, trend
- *   metric sparklines, and regional performance rows keyed by fiscal quarter)
- * @output Executive summary dashboard: header with a fiscal-quarter
- *   SegmentedControl that swaps the whole fixture set, a hero revenue Stat
- *   card with a trailing eight-quarter bar chart and plan-attainment
- *   progress, a right-hand rail of four compact sparkline trend Stats (ARR,
- *   NRR, churn, pipeline), and a full-width regional breakdown table
+ * @file dashboard-executive-summary.tsx
+ * @input Deterministic fixtures only (three fiscal quarters of revenue, plan,
+ *   company metrics, and regional results; regional rows sum to the headline)
+ * @output Quarterly brief for "Meridian", a software company. It opens with the
+ *   result as a sentence, then the evidence: revenue against plan for eight
+ *   quarters, four company metrics, and regions with the story behind each.
  * @position Page template; emitted by `astryx template dashboard-executive-summary`
  *
+ * Frame: LayoutHeader (brand, quarter picker, copy) over one scrolling
+ *   LayoutContent. Both rows share a fluid column plus a 340px column, so the
+ *   metric rail and the region story line up.
+ * Container policy: the headline sits on the page; evidence sits in Cards.
  * Responsive contract:
- * - Frame: Layout height="fill" — LayoutHeader stays pinned and the
- *   dashboard body scrolls inside LayoutContent.
- * - Header: the header HStack wraps, so the fiscal-quarter SegmentedControl
- *   and Refresh button drop to a second row when the title row runs out of
- *   room; below 640px the supporting subtitle hides so the quarter control
- *   stays fully on-screen on phones.
- * - Hero region: two-column CSS grid — fluid hero card (minmax(0, 1fr)) with
- *   a fixed 340px trend rail — above 960px; below 960px the rail drops under
- *   the hero.
- * - Trend rail: a vertical VStack of four compact Stats when docked right;
- *   when stacked below the hero it becomes Grid columns={{minWidth: 220,
- *   max: 2}} so trends go 2-up on tablets and 1-up on phones.
- * - Regional table: the Region column is proportional and absorbs remaining
- *   width; pixel columns keep numeric cells stable. Card header caption stays
- *   pinned right via HStack hAlign="between".
+ * - <=1000px: the 340px column drops under the fluid one; metrics go 2-up.
+ * - <=640px: the table keeps Region / Revenue / Attainment, metrics stack, and
+ *   the header puts the quarter picker on its own row.
+ * Fixture policy: static figures, no clocks, randomness, or network assets.
  */
 
-import {useState, type CSSProperties} from 'react';
+import {useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
 import {
-  VStack,
   HStack,
-  StackItem,
   Layout,
   LayoutContent,
   LayoutHeader,
+  StackItem,
+  VStack,
 } from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
+import {Avatar} from '@astryxdesign/core/Avatar';
+import {Button} from '@astryxdesign/core/Button';
 import {Card} from '@astryxdesign/core/Card';
-import {Grid} from '@astryxdesign/core/Grid';
-import {Stat} from '@astryxdesign/core/Stat';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@astryxdesign/core/SegmentedControl';
-import {Table, proportional, pixel} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {
-  ChartV2 as Chart,
-  ChartGrid,
-  ChartAxis,
-  line,
-  bar,
-} from '@astryxdesign/lab';
-import {RefreshCwIcon} from 'lucide-react';
+  Table,
+  pixel,
+  proportional,
+  type TableColumn,
+  type TablePlugin,
+} from '@astryxdesign/core/Table';
+import {Heading, Text} from '@astryxdesign/core/Text';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {CheckIcon, CopyIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= BRAND + SEMANTIC COLOR =============
 
-const styles: Record<string, CSSProperties> = {
-  // Hero region: fluid hero card + fixed-width trend rail. The narrow
-  // variant collapses to a single column (rail drops below the hero).
-  heroGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) 340px',
-    gap: 'var(--spacing-4)',
-    alignItems: 'stretch',
-  },
-  heroGridStacked: {
-    gridTemplateColumns: 'minmax(0, 1fr)',
-  },
-  // Reserve each sparkline's box so the four trend cards keep equal height.
-  sparkline: {height: 36, width: '100%'},
-  // Keep the hero chart from collapsing when the card flexes below min width.
-  heroChart: {minWidth: 0, paddingTop: 'var(--spacing-2)'},
-  // Numeric table cells use tabular numerals so digit columns stay aligned.
-  numericCell: {fontVariantNumeric: 'tabular-nums'},
-};
+/** Scheme pairs stay out of stylex.create so light-dark() is never downleveled. */
+const THEME = {
+  // A viewport-tall frame keeps the header pinned while content scrolls.
+  height: '100dvh',
+  '--meridian': 'light-dark(#0E6B50, #4CC498)',
+  '--meridian-soft': 'light-dark(#CFE3DB, #2B473E)',
+  '--meridian-hover': 'light-dark(#A9CDBF, #38655A)',
+  '--meridian-selected': 'light-dark(#EDF5F2, #26312E)',
+  '--meridian-good': 'light-dark(#0D7A2B, #5FD38A)',
+  '--meridian-bad': 'light-dark(#B4231F, #FF9A8F)',
+} as CSSProperties;
 
-// Chart series colors via Astryx design tokens (CSS custom properties).
-// Fallbacks are light-dark() pairs so charts stay legible when the theme
-// doesn't define the categorical data tokens: light values match the
-// original palette exactly; dark values are lighter same-hue equivalents.
-const chartColors = {
-  revenue:
-    'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9FFF))',
-  spark: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D7BFF))',
-};
+const PHONE = '@media (max-width: 640px)';
+const STACKED = '@media (max-width: 1000px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
 
 // ============= DATA =============
 
-type QuarterKey = 'q4-fy25' | 'q1-fy26' | 'q2-fy26';
+type QuarterId = 'Q4 FY25' | 'Q1 FY26' | 'Q2 FY26';
+type RegionId = 'na' | 'emea' | 'apac' | 'japan' | 'latam';
 
-type Delta = {
-  value: string;
-  direction: 'up' | 'down' | 'flat';
-  sentiment?: 'positive' | 'negative' | 'neutral';
-};
+const QUARTER_IDS: QuarterId[] = ['Q4 FY25', 'Q1 FY26', 'Q2 FY26'];
 
-// Full quarterly net revenue history ($M), oldest first. Each quarter's
-// hero chart shows the trailing eight quarters ending at the selection.
-const REVENUE_HISTORY = [
-  {quarter: 'Q1 FY24', revenue: 28.4},
-  {quarter: 'Q2 FY24', revenue: 29.9},
-  {quarter: 'Q3 FY24', revenue: 31.2},
-  {quarter: 'Q4 FY24', revenue: 33.8},
-  {quarter: 'Q1 FY25', revenue: 35.1},
-  {quarter: 'Q2 FY25', revenue: 39.5},
-  {quarter: 'Q3 FY25', revenue: 41.7},
-  {quarter: 'Q4 FY25', revenue: 43.9},
-  {quarter: 'Q1 FY26', revenue: 44.4},
-  {quarter: 'Q2 FY26', revenue: 48.6},
+/** Net revenue and plan in $M, oldest first. */
+const HISTORY = [
+  {id: 'Q1 FY24', revenue: 28.4, plan: 28.0},
+  {id: 'Q2 FY24', revenue: 29.9, plan: 30.5},
+  {id: 'Q3 FY24', revenue: 31.2, plan: 31.0},
+  {id: 'Q4 FY24', revenue: 33.8, plan: 33.0},
+  {id: 'Q1 FY25', revenue: 35.1, plan: 35.5},
+  {id: 'Q2 FY25', revenue: 39.5, plan: 38.5},
+  {id: 'Q3 FY25', revenue: 41.7, plan: 41.0},
+  {id: 'Q4 FY25', revenue: 43.9, plan: 43.0},
+  {id: 'Q1 FY26', revenue: 44.4, plan: 45.5},
+  {id: 'Q2 FY26', revenue: 48.6, plan: 50.0},
 ];
 
-interface HeroFixture {
+interface CompanyMetric {
   label: string;
   value: string;
-  delta: Delta;
-  description: string;
-  planTarget: number;
-  planActual: number;
-  planCaption: string;
+  delta: string;
+  against: string;
+  isGood: boolean;
+  spark: number[];
 }
 
-// Trend rail — one entry per compact Stat. `sentiment` inverts the delta
-// color mapping where a drop is good (gross churn). Sparklines are 12
-// deterministic monthly samples ending in the selected quarter.
-interface TrendMetric {
-  label: string;
-  value: string;
-  delta: Delta;
-  description: string;
-  spark: readonly number[];
+interface RegionResult {
+  revenue: number;
+  plan: number;
+  priorYear: number;
+  logos: number;
+  retention: number;
+  story: string;
 }
 
-// Regional breakdown rows — each quarter's regional revenue sums to that
-// quarter's hero figure.
-interface RegionRow extends Record<string, unknown> {
-  id: string;
-  region: string;
-  revenue: string;
-  planAttainment: string;
-  yoyGrowth: string;
-  newLogos: string;
-  nrr: string;
-  status: 'ahead' | 'on-plan' | 'behind';
+interface QuarterBrief {
+  /** The result as a sentence. Marked parts carry the numbers. */
+  headline: ReactNode;
+  plainHeadline: string;
+  status: string;
+  metrics: CompanyMetric[];
+  regions: Record<RegionId, RegionResult>;
 }
 
-interface QuarterFixture {
-  hero: HeroFixture;
-  chart: ReadonlyArray<{quarter: string; revenue: number}>;
-  trends: readonly TrendMetric[];
-  regions: RegionRow[];
-  tableCaption: string;
-}
+const REGIONS: Array<{id: RegionId; name: string; lead: string}> = [
+  {id: 'na', name: 'North America', lead: 'Dana Whitlock'},
+  {id: 'emea', name: 'EMEA', lead: 'Tomasz Reuter'},
+  {id: 'apac', name: 'Asia Pacific', lead: 'Priya Raman'},
+  {id: 'japan', name: 'Japan', lead: 'Kenji Morita'},
+  {id: 'latam', name: 'Latin America', lead: 'Lucía Ferrer'},
+];
 
-// The fiscal-quarter SegmentedControl in the header swaps the whole
-// fixture set: hero metric, chart series, trend rail, and regional table.
-const QUARTER_FIXTURES: Record<QuarterKey, QuarterFixture> = {
-  'q4-fy25': {
-    hero: {
-      label: 'Net revenue — Q4 FY25',
-      value: '$43.9M',
-      delta: {value: '+5.3%', direction: 'up'},
-      description: 'vs. Q3 FY25 · +29.9% YoY',
-      planTarget: 43.0,
-      planActual: 43.9,
-      planCaption: 'Closed at 102% of the $43.0M quarterly plan.',
+/** The three largest accounts per region, as a share of regional revenue. */
+const ACCOUNTS: Record<RegionId, Array<{name: string; share: number}>> = {
+  na: [
+    {name: 'Hartwell & Boone', share: 0.112},
+    {name: 'Cobalt Health', share: 0.087},
+    {name: 'Fairbanks Logistics', share: 0.061},
+  ],
+  emea: [
+    {name: 'Osterberg Group', share: 0.134},
+    {name: 'Meridiana Foods', share: 0.092},
+    {name: 'Vantaa Mobility', share: 0.058},
+  ],
+  apac: [
+    {name: 'Southbridge Bank', share: 0.171},
+    {name: 'Kestrel Mining', share: 0.104},
+    {name: 'Lotus Air', share: 0.079},
+  ],
+  japan: [
+    {name: 'Kishimoto Retail', share: 0.243},
+    {name: 'Aozora Rail', share: 0.166},
+    {name: 'Tanabe Pharma', share: 0.121},
+  ],
+  latam: [
+    {name: 'Rio Verde Media', share: 0.208},
+    {name: 'Banco Andino', share: 0.154},
+    {name: 'Selva Energy', share: 0.097},
+  ],
+};
+
+const BRIEFS: Record<QuarterId, QuarterBrief> = {
+  'Q4 FY25': {
+    headline: (
+      <>
+        Fiscal 2025 closed with <Figure>$43.9M</Figure> in the fourth quarter,{' '}
+        <Figure>$0.9M ahead of plan</Figure> and 30% above the year before.
+      </>
+    ),
+    plainHeadline:
+      'Fiscal 2025 closed with $43.9M in the fourth quarter, $0.9M ahead of plan and 30% above the year before.',
+    status: 'Final, books closed',
+    metrics: [
+      {label: 'Annual recurring revenue', value: '$167.2M', delta: '+26%', against: 'year over year', isGood: true, spark: [132, 135, 138, 141, 143, 146, 149, 152, 155, 158, 162, 167]},
+      {label: 'Net revenue retention', value: '113%', delta: '+1 pt', against: 'on last quarter', isGood: true, spark: [109, 109, 110, 110, 111, 111, 112, 112, 112, 113, 113, 113]},
+      {label: 'Gross churn, annualized', value: '2.4%', delta: '−0.3 pts', against: 'on last quarter', isGood: true, spark: [3.1, 3, 3, 2.9, 2.9, 2.8, 2.7, 2.7, 2.6, 2.5, 2.5, 2.4]},
+      {label: 'Qualified pipeline', value: '$82.5M', delta: '+5.6%', against: 'on last quarter', isGood: true, spark: [69, 70, 72, 71, 73, 75, 76, 78, 77, 80, 81, 82]},
+    ],
+    regions: {
+      na: {revenue: 19.6, plan: 18.9, priorYear: 15.3, logos: 61, retention: 120, story: 'Year-end expansion at Hartwell & Boone landed three weeks early and covered the entire regional overage.'},
+      emea: {revenue: 12.7, plan: 12.2, priorYear: 10.1, logos: 44, retention: 117, story: 'Nordic renewals closed at list price after the packaging change in October.'},
+      apac: {revenue: 6.9, plan: 6.9, priorYear: 4.7, logos: 29, retention: 116, story: 'On plan to the dollar. Singapore carried the quarter while Sydney rebuilt its enterprise team.'},
+      japan: {revenue: 2.9, plan: 3.1, priorYear: 2.4, logos: 11, retention: 109, story: 'One distributor contract moved to the new fiscal year. No accounts were lost.'},
+      latam: {revenue: 1.8, plan: 1.9, priorYear: 1.3, logos: 12, retention: 110, story: 'Demand held, but peso weakness took about $0.1M off reported revenue.'},
     },
-    chart: REVENUE_HISTORY.slice(0, 8),
-    trends: [
-      {
-        label: 'ARR',
-        value: '$171.4M',
-        delta: {value: '+12.8%', direction: 'up'},
-        description: 'YoY',
-        spark: [152, 154, 155, 157, 159, 160, 162, 164, 166, 168, 169, 171],
-      },
-      {
-        label: 'Net revenue retention',
-        value: '113%',
-        delta: {value: '+1 pt', direction: 'up'},
-        description: 'vs. Q3 FY25',
-        spark: [109, 109, 110, 110, 111, 111, 112, 112, 112, 113, 113, 113],
-      },
-      {
-        label: 'Gross churn (annualized)',
-        value: '2.4%',
-        delta: {value: '-0.3 pts', direction: 'down', sentiment: 'positive'},
-        description: 'vs. Q3 FY25',
-        spark: [3.1, 3.0, 3.0, 2.9, 2.9, 2.8, 2.7, 2.7, 2.6, 2.5, 2.5, 2.4],
-      },
-      {
-        label: 'Qualified pipeline',
-        value: '$82.5M',
-        delta: {value: '+5.6%', direction: 'up'},
-        description: 'QoQ',
-        spark: [69, 70, 72, 71, 73, 75, 76, 78, 77, 80, 81, 82],
-      },
-    ],
-    regions: [
-      {
-        id: '1',
-        region: 'North America',
-        revenue: '$19.6M',
-        planAttainment: '103%',
-        yoyGrowth: '+12.1%',
-        newLogos: '61',
-        nrr: '120%',
-        status: 'ahead',
-      },
-      {
-        id: '2',
-        region: 'EMEA',
-        revenue: '$12.7M',
-        planAttainment: '101%',
-        yoyGrowth: '+10.2%',
-        newLogos: '44',
-        nrr: '117%',
-        status: 'on-plan',
-      },
-      {
-        id: '3',
-        region: 'APAC',
-        revenue: '$6.9M',
-        planAttainment: '99%',
-        yoyGrowth: '+15.4%',
-        newLogos: '29',
-        nrr: '116%',
-        status: 'on-plan',
-      },
-      {
-        id: '4',
-        region: 'Japan',
-        revenue: '$2.9M',
-        planAttainment: '95%',
-        yoyGrowth: '+5.0%',
-        newLogos: '11',
-        nrr: '109%',
-        status: 'behind',
-      },
-      {
-        id: '5',
-        region: 'Latin America',
-        revenue: '$1.8M',
-        planAttainment: '92%',
-        yoyGrowth: '+9.8%',
-        newLogos: '12',
-        nrr: '110%',
-        status: 'behind',
-      },
-    ],
-    tableCaption: 'Full quarter vs. plan',
   },
-  'q1-fy26': {
-    hero: {
-      label: 'Net revenue — Q1 FY26',
-      value: '$44.4M',
-      delta: {value: '+1.1%', direction: 'up'},
-      description: 'vs. Q4 FY25 · +26.5% YoY',
-      planTarget: 45.5,
-      planActual: 44.4,
-      planCaption: 'Closed at 98% of the $45.5M quarterly plan.',
+  'Q1 FY26': {
+    headline: (
+      <>
+        First-quarter revenue was <Figure>$44.4M</Figure>, 26% above last year but{' '}
+        <Figure>$1.1M short of plan</Figure>. North America and EMEA account for all of it.
+      </>
+    ),
+    plainHeadline:
+      'First-quarter revenue was $44.4M, 26% above last year but $1.1M short of plan. North America and EMEA account for all of it.',
+    status: 'Final, books closed',
+    metrics: [
+      {label: 'Annual recurring revenue', value: '$177.4M', delta: '+24%', against: 'year over year', isGood: true, spark: [143, 146, 149, 152, 155, 158, 162, 167, 169, 171, 174, 177]},
+      {label: 'Net revenue retention', value: '115%', delta: '+2 pts', against: 'on last quarter', isGood: true, spark: [110, 110, 111, 111, 112, 112, 113, 113, 114, 114, 115, 115]},
+      {label: 'Gross churn, annualized', value: '2.2%', delta: '−0.2 pts', against: 'on last quarter', isGood: true, spark: [2.9, 2.8, 2.8, 2.7, 2.7, 2.6, 2.5, 2.5, 2.4, 2.3, 2.3, 2.2]},
+      {label: 'Qualified pipeline', value: '$80.9M', delta: '−1.9%', against: 'on last quarter', isGood: false, spark: [74, 75, 77, 78, 80, 81, 82, 83, 82, 81, 80, 81]},
+    ],
+    regions: {
+      na: {revenue: 19.9, plan: 20.3, priorYear: 15.9, logos: 58, retention: 119, story: 'Two healthcare deals waited on security review. Both signed in the first week of April.'},
+      emea: {revenue: 12.6, plan: 13.3, priorYear: 10.4, logos: 37, retention: 115, story: 'New-logo volume fell by seven after the partner program paused in Germany.'},
+      apac: {revenue: 7.1, plan: 6.8, priorYear: 5.0, logos: 31, retention: 118, story: 'Southbridge Bank doubled its seats, putting the region ahead for the first time in a year.'},
+      japan: {revenue: 2.8, plan: 3.2, priorYear: 2.4, logos: 8, retention: 107, story: 'The delayed distributor contract is still in legal review and is now forecast for summer.'},
+      latam: {revenue: 2.0, plan: 1.9, priorYear: 1.4, logos: 15, retention: 111, story: 'Banco Andino went live in January and brought two sister companies with it.'},
     },
-    chart: REVENUE_HISTORY.slice(1, 9),
-    trends: [
-      {
-        label: 'ARR',
-        value: '$178.9M',
-        delta: {value: '+13.5%', direction: 'up'},
-        description: 'YoY',
-        spark: [158, 160, 161, 163, 165, 166, 168, 170, 172, 174, 176, 179],
-      },
-      {
-        label: 'Net revenue retention',
-        value: '115%',
-        delta: {value: '+2 pts', direction: 'up'},
-        description: 'vs. Q4 FY25',
-        spark: [110, 110, 111, 111, 112, 112, 113, 113, 114, 114, 115, 115],
-      },
-      {
-        label: 'Gross churn (annualized)',
-        value: '2.2%',
-        delta: {value: '-0.2 pts', direction: 'down', sentiment: 'positive'},
-        description: 'vs. Q4 FY25',
-        spark: [2.9, 2.8, 2.8, 2.7, 2.7, 2.6, 2.5, 2.5, 2.4, 2.3, 2.3, 2.2],
-      },
-      {
-        label: 'Qualified pipeline',
-        value: '$86.5M',
-        delta: {value: '+4.9%', direction: 'up'},
-        description: 'QoQ',
-        spark: [74, 75, 76, 78, 77, 79, 81, 82, 84, 83, 85, 86],
-      },
-    ],
-    regions: [
-      {
-        id: '1',
-        region: 'North America',
-        revenue: '$19.9M',
-        planAttainment: '99%',
-        yoyGrowth: '+10.4%',
-        newLogos: '58',
-        nrr: '119%',
-        status: 'on-plan',
-      },
-      {
-        id: '2',
-        region: 'EMEA',
-        revenue: '$12.6M',
-        planAttainment: '97%',
-        yoyGrowth: '+8.8%',
-        newLogos: '37',
-        nrr: '115%',
-        status: 'on-plan',
-      },
-      {
-        id: '3',
-        region: 'APAC',
-        revenue: '$7.1M',
-        planAttainment: '103%',
-        yoyGrowth: '+16.9%',
-        newLogos: '31',
-        nrr: '118%',
-        status: 'ahead',
-      },
-      {
-        id: '4',
-        region: 'Japan',
-        revenue: '$2.8M',
-        planAttainment: '93%',
-        yoyGrowth: '+3.5%',
-        newLogos: '8',
-        nrr: '107%',
-        status: 'behind',
-      },
-      {
-        id: '5',
-        region: 'Latin America',
-        revenue: '$2.0M',
-        planAttainment: '105%',
-        yoyGrowth: '+14.2%',
-        newLogos: '15',
-        nrr: '111%',
-        status: 'ahead',
-      },
-    ],
-    tableCaption: 'Full quarter vs. plan',
   },
-  'q2-fy26': {
-    hero: {
-      label: 'Net revenue — Q2 FY26',
-      value: '$48.6M',
-      delta: {value: '+9.4%', direction: 'up'},
-      description: 'vs. Q1 FY26 · +23.0% YoY',
-      planTarget: 50.0,
-      planActual: 48.6,
-      planCaption:
-        '97% of the $50.0M quarterly plan with four selling days remaining.',
+  'Q2 FY26': {
+    headline: (
+      <>
+        Second-quarter revenue stands at <Figure>$48.6M</Figure>, 23% above last year. We are{' '}
+        <Figure>$1.4M short of plan</Figure> with four selling days left.
+      </>
+    ),
+    plainHeadline:
+      'Second-quarter revenue stands at $48.6M, 23% above last year. We are $1.4M short of plan with four selling days left.',
+    status: 'Preliminary, as of June 24, 2026',
+    metrics: [
+      {label: 'Annual recurring revenue', value: '$186.2M', delta: '+22%', against: 'year over year', isGood: true, spark: [152, 155, 158, 162, 167, 169, 171, 174, 177, 180, 183, 186]},
+      {label: 'Net revenue retention', value: '118%', delta: '+3 pts', against: 'on last quarter', isGood: true, spark: [111, 112, 112, 113, 114, 113, 115, 115, 116, 117, 117, 118]},
+      {label: 'Gross churn, annualized', value: '1.8%', delta: '−0.4 pts', against: 'on last quarter', isGood: true, spark: [2.6, 2.5, 2.5, 2.4, 2.3, 2.3, 2.2, 2.1, 2, 2, 1.9, 1.8]},
+      {label: 'Qualified pipeline', value: '$92.4M', delta: '+14%', against: 'on last quarter', isGood: true, spark: [79, 80, 82, 83, 82, 81, 80, 81, 84, 87, 90, 92]},
+    ],
+    regions: {
+      na: {revenue: 21.4, plan: 21.2, priorYear: 17.7, logos: 64, retention: 121, story: 'Both healthcare deals from last quarter are now live, and Cobalt Health added analytics.'},
+      emea: {revenue: 13.9, plan: 14.9, priorYear: 11.7, logos: 41, retention: 116, story: 'Osterberg Group moved a $0.8M renewal to July to line up with its own budget year. That is most of the gap.'},
+      apac: {revenue: 8.2, plan: 8.1, priorYear: 5.8, logos: 38, retention: 119, story: 'The fastest-growing region again. Lotus Air chose us over the incumbent in a six-month trial.'},
+      japan: {revenue: 3.1, plan: 3.5, priorYear: 2.7, logos: 9, retention: 108, story: 'The distributor contract signed on June 18, too late to book more than a month of revenue.'},
+      latam: {revenue: 2.0, plan: 2.3, priorYear: 1.6, logos: 14, retention: 109, story: 'Selva Energy cut its deployment by half after a leadership change.'},
     },
-    chart: REVENUE_HISTORY.slice(2, 10),
-    trends: [
-      {
-        label: 'ARR',
-        value: '$186.2M',
-        delta: {value: '+14.2%', direction: 'up'},
-        description: 'YoY',
-        spark: [163, 165, 168, 170, 172, 174, 177, 179, 181, 182, 184, 186],
-      },
-      {
-        label: 'Net revenue retention',
-        value: '118%',
-        delta: {value: '+3 pts', direction: 'up'},
-        description: 'vs. Q1 FY26',
-        spark: [111, 112, 112, 113, 114, 113, 115, 115, 116, 117, 117, 118],
-      },
-      {
-        label: 'Gross churn (annualized)',
-        value: '1.8%',
-        delta: {value: '-0.4 pts', direction: 'down', sentiment: 'positive'},
-        description: 'vs. Q1 FY26',
-        spark: [2.6, 2.5, 2.5, 2.4, 2.3, 2.3, 2.2, 2.1, 2.0, 2.0, 1.9, 1.8],
-      },
-      {
-        label: 'Qualified pipeline',
-        value: '$92.4M',
-        delta: {value: '+6.8%', direction: 'up'},
-        description: 'QoQ',
-        spark: [78, 79, 81, 80, 83, 84, 86, 85, 88, 90, 91, 92],
-      },
-    ],
-    regions: [
-      {
-        id: '1',
-        region: 'North America',
-        revenue: '$21.4M',
-        planAttainment: '102%',
-        yoyGrowth: '+11.2%',
-        newLogos: '64',
-        nrr: '121%',
-        status: 'ahead',
-      },
-      {
-        id: '2',
-        region: 'EMEA',
-        revenue: '$13.9M',
-        planAttainment: '98%',
-        yoyGrowth: '+9.6%',
-        newLogos: '41',
-        nrr: '116%',
-        status: 'on-plan',
-      },
-      {
-        id: '3',
-        region: 'APAC',
-        revenue: '$7.8M',
-        planAttainment: '104%',
-        yoyGrowth: '+18.3%',
-        newLogos: '35',
-        nrr: '119%',
-        status: 'ahead',
-      },
-      {
-        id: '4',
-        region: 'Japan',
-        revenue: '$3.1M',
-        planAttainment: '91%',
-        yoyGrowth: '+4.1%',
-        newLogos: '9',
-        nrr: '108%',
-        status: 'behind',
-      },
-      {
-        id: '5',
-        region: 'Latin America',
-        revenue: '$2.4M',
-        planAttainment: '96%',
-        yoyGrowth: '+12.7%',
-        newLogos: '17',
-        nrr: '112%',
-        status: 'on-plan',
-      },
-    ],
-    tableCaption: 'Quarter to date vs. plan',
   },
 };
 
-const statusVariant: Record<RegionRow['status'], 'green' | 'blue' | 'orange'> =
-  {
-    ahead: 'green',
-    'on-plan': 'blue',
-    behind: 'orange',
-  };
+const money = (millions: number) => `$${millions.toFixed(1)}M`;
+const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
 
-const statusLabel: Record<RegionRow['status'], string> = {
-  ahead: 'Ahead',
-  'on-plan': 'On plan',
-  behind: 'Behind',
-};
+function useElementWidth(fallback: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(fallback);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.observe(el);
+    setWidth(el.clientWidth);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
 
-function numericCell(value: string) {
+// ============= STYLES =============
+
+const s = stylex.create({
+  // LayoutHeader brings 16px; this lines the brand up with the page gutter.
+  header: {paddingInline: {default: 'var(--spacing-2)', [PHONE]: 0}},
+  quarterPicker: {fontSize: '0.8125rem'},
+  page: {
+    maxWidth: 1392,
+    marginInline: 'auto',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-4)',
+    fontSize: 'var(--font-size-base)',
+  },
+  mark: {display: 'block', flexShrink: 0, color: 'var(--meridian)'},
+
+  // Headline
+  opening: {
+    paddingBlockStart: {default: 'var(--spacing-2)', [PHONE]: 0},
+    paddingBlockEnd: 'var(--spacing-3)',
+  },
+  headline: {
+    margin: 0,
+    maxWidth: '40ch',
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: '2rem', [STACKED]: '1.75rem', [PHONE]: '1.375rem'},
+    lineHeight: 1.28,
+    fontWeight: 500,
+    letterSpacing: '-0.018em',
+    textWrap: 'balance',
+    color: 'var(--color-text-secondary)',
+  },
+  figure: {color: 'var(--color-text-primary)', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  status: {
+    marginBlockStart: 'var(--spacing-3)',
+    marginBlockEnd: 0,
+    fontSize: '0.8125rem',
+    color: 'var(--color-text-secondary)',
+  },
+
+  // Shared two-column grid
+  split: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 340px', [STACKED]: 'minmax(0, 1fr)'},
+    gap: 'var(--spacing-4)',
+    alignItems: 'stretch',
+  },
+  cardPad: {
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    paddingBlock: 'var(--spacing-4)',
+  },
+
+  // Revenue card
+  revenueHead: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    columnGap: 'var(--spacing-6)',
+    rowGap: 'var(--spacing-3)',
+  },
+  hero: {
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: '1.8125rem',
+    lineHeight: 1.25,
+    fontWeight: 600,
+    letterSpacing: '-0.025em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  heroNote: {fontSize: '0.8125rem', color: 'var(--color-text-secondary)'},
+  attainment: {width: {default: 260, [PHONE]: '100%'}},
+  attainmentRow: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    fontSize: '0.8125rem',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  meter: {
+    position: 'relative',
+    height: 8,
+    marginBlockStart: 'var(--spacing-2)',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--meridian-soft)',
+    overflow: 'hidden',
+  },
+  meterFill: {
+    height: '100%',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--meridian)',
+    transitionProperty: 'width',
+    transitionDuration: {default: 'var(--duration-medium)', [CALM]: '0s'},
+    transitionTimingFunction: 'var(--ease-standard)',
+  },
+  chart: {position: 'relative', marginBlockStart: 'var(--spacing-4)'},
+  axis: {
+    fill: 'var(--color-text-secondary)',
+    fontSize: 11,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  barValue: {
+    fill: 'var(--color-text-secondary)',
+    fontSize: 12,
+    fontWeight: 500,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  barValueOn: {fill: 'var(--color-text-primary)', fontWeight: 700},
+  bar: {
+    fill: {default: 'var(--meridian-soft)', ':hover': {default: null, [HOVER]: 'var(--meridian-hover)'}},
+    transitionProperty: 'fill',
+    transitionDuration: {default: 'var(--duration-fast)', [CALM]: '0s'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  barOn: {fill: 'var(--meridian)'},
+  barPick: {cursor: 'pointer'},
+  tip: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    width: 164,
+    paddingBlock: 'var(--spacing-2)',
+    paddingInline: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-inner)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-med)',
+    fontSize: 'var(--font-size-sm)',
+    lineHeight: 1.6,
+    pointerEvents: 'none',
+  },
+  tipRow: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  tipStrong: {color: 'var(--color-text-primary)', fontWeight: 600},
+
+  // Metric rail
+  metrics: {
+    display: 'grid',
+    height: '100%',
+    gridTemplateColumns: {
+      default: 'minmax(0, 1fr)',
+      [STACKED]: 'repeat(2, minmax(0, 1fr))',
+      [PHONE]: 'minmax(0, 1fr)',
+    },
+  },
+  metric: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 96px',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    paddingBlock: 'var(--spacing-3)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  metricFirst: {borderBlockStartWidth: 0},
+  metricSecond: {borderBlockStartWidth: {default: 1, [STACKED]: 0, [PHONE]: 1}},
+  metricLabel: {fontSize: '0.8125rem', color: 'var(--color-text-secondary)'},
+  metricValue: {
+    fontSize: '1.375rem',
+    lineHeight: 1.3,
+    fontWeight: 600,
+    letterSpacing: '-0.015em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  metricDelta: {
+    fontSize: 'var(--font-size-sm)',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
+  },
+  good: {color: 'var(--meridian-good)', fontWeight: 500},
+  bad: {color: 'var(--meridian-bad)', fontWeight: 500},
+
+  // Region table
+  tableTitle: {
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    paddingBlockStart: 'var(--spacing-4)',
+    paddingBlockEnd: 'var(--spacing-2)',
+  },
+  tableWrap: {
+    paddingInline: {default: 'var(--spacing-3)', [PHONE]: 'var(--spacing-2)'},
+    paddingBlockEnd: 'var(--spacing-3)',
+  },
+  regionButton: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 'var(--font-size-base)',
+    fontWeight: 500,
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 4,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  bullet: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)'},
+  bulletTrack: {
+    position: 'relative',
+    flexGrow: 1,
+    minWidth: 0,
+    height: 8,
+    borderRadius: 2,
+    backgroundColor: 'var(--color-background-muted)',
+  },
+  bulletFill: {
+    position: 'absolute',
+    insetBlock: 0,
+    insetInlineStart: 0,
+    borderRadius: 2,
+    backgroundColor: 'var(--meridian)',
+    transitionProperty: 'width',
+    transitionDuration: {default: 'var(--duration-medium)', [CALM]: '0s'},
+    transitionTimingFunction: 'var(--ease-standard)',
+  },
+  bulletPlan: {
+    position: 'absolute',
+    insetBlock: -4,
+    width: 2,
+    borderRadius: 1,
+    backgroundColor: 'var(--color-text-primary)',
+  },
+  bulletValue: {width: 40, textAlign: 'end', fontWeight: 500},
+
+  // Region story
+  story: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', height: '100%', boxSizing: 'border-box'},
+  storyText: {margin: 0, fontSize: '0.9375rem', lineHeight: 1.55, textWrap: 'pretty'},
+  accounts: {
+    margin: 0,
+    padding: 0,
+    listStyleType: 'none',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    paddingBlockStart: 'var(--spacing-3)',
+    marginBlockStart: 'auto',
+  },
+  account: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    fontSize: '0.8125rem',
+    lineHeight: '26px',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  accountsLabel: {fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)'},
+});
+
+// ============= PIECES =============
+
+function Figure({children}: {children: ReactNode}) {
+  return <strong {...stylex.props(s.figure)}>{children}</strong>;
+}
+
+/** Meridian's mark: a globe reduced to its prime meridian. */
+function MeridianMark() {
   return (
-    <span style={styles.numericCell}>
-      <Text type="body">{value}</Text>
-    </span>
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden {...stylex.props(s.mark)}>
+      <circle cx="12" cy="12" r="11" fill="currentColor" />
+      <path
+        d="M12 4.5c-5 4.4-5 10.6 0 15M12 4.5c5 4.4 5 10.6 0 15M12 4.5v15"
+        fill="none"
+        stroke="var(--color-background-card)"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
-const regionColumns: TableColumn<RegionRow>[] = [
-  {
-    key: 'region',
-    header: 'Region',
-    width: proportional(2),
-    renderCell: (item: RegionRow) => <Text type="body">{item.region}</Text>,
-  },
-  {
-    key: 'revenue',
-    header: 'Revenue (QTD)',
-    width: pixel(130),
-    renderCell: (item: RegionRow) => numericCell(item.revenue),
-  },
-  {
-    key: 'planAttainment',
-    header: 'Plan attainment',
-    width: pixel(130),
-    renderCell: (item: RegionRow) => numericCell(item.planAttainment),
-  },
-  {
-    key: 'yoyGrowth',
-    header: 'YoY growth',
-    width: pixel(110),
-    renderCell: (item: RegionRow) => numericCell(item.yoyGrowth),
-  },
-  {
-    key: 'newLogos',
-    header: 'New logos',
-    width: pixel(100),
-    renderCell: (item: RegionRow) => numericCell(item.newLogos),
-  },
-  {
-    key: 'nrr',
-    header: 'NRR',
-    width: pixel(90),
-    renderCell: (item: RegionRow) => numericCell(item.nrr),
-  },
-  {
-    key: 'status',
-    header: 'Status',
-    width: pixel(110),
-    renderCell: (item: RegionRow) => (
-      <Badge
-        label={statusLabel[item.status]}
-        variant={statusVariant[item.status]}
-      />
-    ),
-  },
-];
+/** Eight quarters of revenue. The dark rule over each bar is that quarter's plan. */
+function PlanChart({
+  quarter,
+  onPick,
+}: {
+  quarter: QuarterId;
+  onPick: (id: QuarterId) => void;
+}) {
+  const [ref, width] = useElementWidth(820);
+  const [hovered, setHovered] = useState<number | null>(null);
+  const end = HISTORY.findIndex(q => q.id === quarter) + 1;
+  const bars = HISTORY.slice(end - 8, end);
 
-// ============= WIDGET COMPONENTS =============
+  const height = 216;
+  const top = 26;
+  const bottom = 40;
+  const band = width / bars.length;
+  const barWidth = Math.min(64, band * 0.62);
+  const base = height - bottom;
+  const y = (v: number) => base - (v / 52) * (base - top);
+  const tip = hovered === null ? null : bars[hovered];
 
-/** Minimal trend line for a Stat's media slot — no axes, grid, or tooltip. */
-function TrendSparkline({data}: {data: readonly number[]}) {
-  const chartData = data.map((value, index) => ({index, value}));
   return (
-    <div style={styles.sparkline}>
-      <Chart
-        data={chartData}
-        xKey="index"
-        series={[line('value', {color: chartColors.spark})]}
-        height={36}
-        margin={{top: 4, right: 0, bottom: 4, left: 0}}
-      />
+    <div ref={ref} {...stylex.props(s.chart)} onPointerLeave={() => setHovered(null)}>
+      <svg width={width} height={height} style={{display: 'block'}} role="group" aria-label="Net revenue against plan, last eight quarters">
+        <line x1="0" x2={width} y1={base + 0.5} y2={base + 0.5} stroke="var(--color-border-emphasized)" />
+        {bars.map((bar, i) => {
+          const center = band * i + band / 2;
+          const isOn = bar.id === quarter;
+          const pick = QUARTER_IDS.find(id => id === bar.id);
+          const [q, year] = bar.id.split(' ');
+          const showYear = i === 0 || q === 'Q1';
+          return (
+            <g key={bar.id} onPointerEnter={() => setHovered(i)}>
+              {/* Full-band hit area so thin bars are easy to hover. */}
+              <rect x={band * i} y="0" width={band} height={base} fill="transparent" />
+              <path
+                d={`M${center - barWidth / 2} ${base}V${y(bar.revenue) + 4}q0-4 4-4h${barWidth - 8}q4 0 4 4V${base}Z`}
+                {...stylex.props(s.bar, isOn && s.barOn, Boolean(pick) && s.barPick)}
+                {...(pick
+                  ? {
+                      role: 'button',
+                      tabIndex: 0,
+                      'aria-label': `${bar.id}: ${money(bar.revenue)}, plan ${money(bar.plan)}. Open this quarter`,
+                      'aria-pressed': isOn,
+                      onClick: () => onPick(pick),
+                      onKeyDown: event => {
+                        if (event.key !== 'Enter' && event.key !== ' ') return;
+                        event.preventDefault();
+                        onPick(pick);
+                      },
+                    }
+                  : null)}
+              />
+              <line
+                x1={center - barWidth / 2 - 5}
+                x2={center + barWidth / 2 + 5}
+                y1={y(bar.plan)}
+                y2={y(bar.plan)}
+                stroke="var(--color-text-primary)"
+                strokeWidth="1.5"
+                pointerEvents="none"
+              />
+              <text
+                x={center}
+                y={y(Math.max(bar.revenue, bar.plan)) - 8}
+                textAnchor="middle"
+                {...stylex.props(s.barValue, isOn && s.barValueOn)}>
+                {bar.revenue.toFixed(1)}
+              </text>
+              <text x={center} y={base + 17} textAnchor="middle" {...stylex.props(s.axis)}>
+                {q}
+              </text>
+              {showYear ? (
+                <text x={center} y={base + 33} textAnchor="middle" {...stylex.props(s.axis)}>
+                  {year}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+      {tip && hovered !== null ? (
+        <div
+          {...stylex.props(s.tip)}
+          style={
+            hovered < 4
+              ? {left: band * hovered + band / 2 + barWidth / 2 + 12}
+              : {right: width - (band * hovered + band / 2) + barWidth / 2 + 12}
+          }>
+          <span {...stylex.props(s.tipStrong)}>{tip.id}</span>
+          <div {...stylex.props(s.tipRow)}>
+            <span>Revenue</span>
+            <span {...stylex.props(s.tipStrong)}>{money(tip.revenue)}</span>
+          </div>
+          <div {...stylex.props(s.tipRow)}>
+            <span>Plan</span>
+            <span>{money(tip.plan)}</span>
+          </div>
+          <div {...stylex.props(s.tipRow)}>
+            <span>Attainment</span>
+            <span>{percent(tip.revenue / tip.plan)}</span>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-/** One compact trend Stat in a Card — used by the right-hand rail. */
-function TrendStatCard({metric}: {metric: TrendMetric}) {
+function TrendLine({values}: {values: number[]}) {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const at = values.map(
+    (v, i) => [2 + (i / (values.length - 1)) * 88, 30 - ((v - lo) / (hi - lo)) * 24] as const,
+  );
+  const path = at.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
+  const [endX, endY] = at[at.length - 1];
   return (
-    <Card>
-      <Stat
-        label={metric.label}
-        value={metric.value}
-        delta={metric.delta}
-        description={metric.description}
-        media={<TrendSparkline data={metric.spark} />}
-      />
-    </Card>
+    <svg width="96" height="36" aria-hidden>
+      <path d={`${path}L${endX} 36L2 36Z`} fill="var(--meridian)" opacity="0.1" />
+      <path d={path} fill="none" stroke="var(--meridian)" strokeWidth="1.75" strokeLinejoin="round" />
+      <circle cx={endX} cy={endY} r="2.75" fill="var(--meridian)" />
+    </svg>
   );
 }
 
-/**
- * Hero revenue card: large Stat with the trailing eight-quarter bar chart
- * and a plan-attainment progress bar as the media slot.
- */
-function HeroRevenueCard({
-  hero,
-  chart,
-}: {
-  hero: HeroFixture;
-  chart: ReadonlyArray<{quarter: string; revenue: number}>;
-}) {
-  const attainment = Math.round((hero.planActual / hero.planTarget) * 100);
+/** Attainment on a 70–110% scale with the plan drawn as a fixed rule. */
+function BulletBar({ratio}: {ratio: number}) {
+  const scale = (value: number) => `${Math.max(0, Math.min(1, (value - 0.7) / 0.4)) * 100}%`;
   return (
-    <Card>
-      <Stat
-        label={hero.label}
-        value={hero.value}
-        delta={hero.delta}
-        description={hero.description}
-        media={
-          <VStack gap={3}>
-            <div style={styles.heroChart}>
-              <Chart
-                data={[...chart]}
-                xKey="quarter"
-                series={[
-                  bar('revenue', {
-                    color: chartColors.revenue,
-                    radius: 4,
-                    label: 'Net revenue',
-                  }),
-                ]}
-                tooltip={true}
-                grid={<ChartGrid horizontal />}
-                axes={
-                  <>
-                    <ChartAxis position="bottom" />
-                    <ChartAxis
-                      position="left"
-                      tickFormat={(v: unknown) => `$${v}M`}
-                    />
-                  </>
-                }
-                height={240}
-                margin={{left: 44, right: 10, top: 10, bottom: 30}}
-              />
-            </div>
-            <VStack gap={1}>
-              <ProgressBar
-                value={hero.planActual}
-                max={hero.planTarget}
-                label="Quarterly plan attainment"
-                variant={attainment >= 100 ? 'success' : 'accent'}
-                hasValueLabel
-                formatValueLabel={(value, max) =>
-                  `$${value.toFixed(1)}M of $${max.toFixed(1)}M`
-                }
-              />
-              <Text type="supporting" color="secondary">
-                {hero.planCaption}
-              </Text>
-            </VStack>
-          </VStack>
-        }
-      />
-    </Card>
+    <span {...stylex.props(s.bullet)}>
+      <span {...stylex.props(s.bulletTrack)}>
+        <span {...stylex.props(s.bulletFill)} style={{width: scale(ratio)}} />
+        <span {...stylex.props(s.bulletPlan)} style={{left: scale(1)}} />
+      </span>
+      <span {...stylex.props(s.num, s.bulletValue, Math.round(ratio * 100) < 95 && s.bad)}>{percent(ratio)}</span>
+    </span>
   );
+}
+
+interface RegionRow extends RegionResult, Record<string, unknown> {
+  id: RegionId;
+  name: string;
 }
 
 // ============= PAGE =============
 
 export default function DashboardExecutiveSummaryTemplate() {
-  const [quarter, setQuarter] = useState<QuarterKey>('q2-fy26');
-  // Below 960px the trend rail drops under the hero and reflows 2-up.
-  const isStacked = useMediaQuery('(max-width: 960px)');
-  // Below 640px the header subtitle hides so the quarter SegmentedControl
-  // (the page's primary control) keeps room when it wraps to a second row.
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const fixture = QUARTER_FIXTURES[quarter];
+  const [quarter, setQuarter] = useState<QuarterId>('Q2 FY26');
+  const [regionId, setRegionId] = useState<RegionId>('emea');
+  const [copied, setCopied] = useState<QuarterId | null>(null);
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const isTablet = useMediaQuery('(max-width: 860px)');
+
+  const brief = BRIEFS[quarter];
+  const index = HISTORY.findIndex(q => q.id === quarter);
+  const now = HISTORY[index];
+  const yearAgo = HISTORY[index - 4];
+  const attainment = now.revenue / now.plan;
+  const gap = now.revenue - now.plan;
+
+  const region = REGIONS.find(r => r.id === regionId) ?? REGIONS[0];
+  const result = brief.regions[region.id];
+  const regionGap = result.revenue - result.plan;
+  const rows: RegionRow[] = REGIONS.map(r => ({id: r.id, name: r.name, ...brief.regions[r.id]}));
+
+  const copySummary = () => {
+    void navigator.clipboard?.writeText(brief.plainHeadline).catch(() => undefined);
+    setCopied(quarter);
+  };
+
+  const selectable: TablePlugin<RegionRow> = {
+    transformBodyRow: (props, item) => ({
+      ...props,
+      htmlProps: {
+        ...props.htmlProps,
+        onClick: () => setRegionId(item.id),
+        style: {
+          ...props.htmlProps.style,
+          cursor: 'pointer',
+        },
+      },
+    }),
+    // Fill cells, not the row: the 1px shadow hides seams between them.
+    transformBodyCell: (props, _column, item) =>
+      item.id === regionId
+        ? {
+            ...props,
+            htmlProps: {
+              ...props.htmlProps,
+              style: {
+                ...props.htmlProps.style,
+                backgroundColor: 'var(--meridian-selected)',
+                boxShadow: '1px 0 0 var(--meridian-selected)',
+              },
+            },
+          }
+        : props,
+  };
+
+  const columns: TableColumn<RegionRow>[] = [
+    {
+      key: 'name',
+      header: 'Region',
+      width: proportional(1, {minWidth: 112}),
+      renderCell: item => (
+        <button type="button" aria-pressed={item.id === regionId} {...stylex.props(s.regionButton)}>
+          {item.name}
+        </button>
+      ),
+    },
+    {
+      key: 'revenue',
+      header: 'Revenue',
+      width: pixel(isPhone ? 80 : 96),
+      align: 'end',
+      renderCell: item => <span {...stylex.props(s.num)}>{money(item.revenue)}</span>,
+    },
+    {
+      key: 'plan',
+      header: isPhone ? 'Of plan' : 'Attainment',
+      width: pixel(isPhone ? 124 : isTablet ? 160 : 220),
+      renderCell: item => <BulletBar ratio={item.revenue / item.plan} />,
+    },
+    ...(isPhone
+      ? []
+      : [
+          {
+            key: 'growth',
+            header: 'Growth',
+            width: pixel(84),
+            align: 'end' as const,
+            renderCell: (item: RegionRow) => (
+              <span {...stylex.props(s.num)}>
+                +{Math.round((item.revenue / item.priorYear - 1) * 100)}%
+              </span>
+            ),
+          },
+          {
+            key: 'logos',
+            header: 'New logos',
+            width: pixel(100),
+            align: 'end' as const,
+            renderCell: (item: RegionRow) => <span {...stylex.props(s.num)}>{item.logos}</span>,
+          },
+          {
+            key: 'retention',
+            header: 'Retention',
+            width: pixel(100),
+            align: 'end' as const,
+            renderCell: (item: RegionRow) => (
+              <span {...stylex.props(s.num)}>{item.retention}%</span>
+            ),
+          },
+        ]),
+  ];
 
   return (
     <Layout
       height="fill"
+      style={THEME}
       header={
-        <LayoutHeader hasDivider>
+        <LayoutHeader hasDivider xstyle={s.header}>
           <HStack gap={3} vAlign="center" wrap="wrap">
             <StackItem size="fill">
               <HStack gap={2} vAlign="center">
-                <Heading level={1}>Executive summary</Heading>
-                {!isCompact && (
-                  <Text type="supporting" color="secondary">
-                    Meridian Cloud · Board review
-                  </Text>
-                )}
+                <MeridianMark />
+                <Heading level={3} accessibilityLevel={1} maxLines={1}>
+                  Quarterly brief
+                </Heading>
               </HStack>
             </StackItem>
             <SegmentedControl
-              value={quarter}
-              onChange={value => setQuarter(value as QuarterKey)}
               label="Fiscal quarter"
-              size="md">
-              <SegmentedControlItem value="q4-fy25" label="Q4 FY25" />
-              <SegmentedControlItem value="q1-fy26" label="Q1 FY26" />
-              <SegmentedControlItem value="q2-fy26" label="Q2 QTD" />
+              size="sm"
+              xstyle={s.quarterPicker}
+              value={quarter}
+              onChange={value => setQuarter(value as QuarterId)}>
+              {QUARTER_IDS.map(id => (
+                <SegmentedControlItem key={id} value={id} label={id} />
+              ))}
             </SegmentedControl>
-            <IconButton
-              label="Refresh"
-              icon={<Icon icon={RefreshCwIcon} size="sm" />}
-              variant="ghost"
+            <Button
+              label={copied === quarter ? 'Copied' : 'Copy summary'}
+              size="sm"
+              variant="secondary"
+              isIconOnly={isPhone}
+              xstyle={s.quarterPicker}
+              icon={<Icon icon={copied === quarter ? CheckIcon : CopyIcon} size="sm" />}
+              onClick={copySummary}
             />
           </HStack>
         </LayoutHeader>
       }
       content={
-        <LayoutContent padding={6}>
-          <VStack gap={6}>
-            {/* Hero region — fluid revenue card + fixed trend rail */}
-            <div
-              style={{
-                ...styles.heroGrid,
-                ...(isStacked ? styles.heroGridStacked : undefined),
-              }}>
-              <HeroRevenueCard hero={fixture.hero} chart={fixture.chart} />
-              {isStacked ? (
-                <Grid columns={{minWidth: 220, max: 2}} gap={4}>
-                  {fixture.trends.map(metric => (
-                    <TrendStatCard key={metric.label} metric={metric} />
+        <LayoutContent padding={isPhone ? 4 : 6} label="Quarterly brief">
+          <div {...stylex.props(s.page)}>
+            <section aria-live="polite" {...stylex.props(s.opening)}>
+              <p {...stylex.props(s.headline)}>{brief.headline}</p>
+              <p {...stylex.props(s.status)}>{brief.status}</p>
+            </section>
+
+            <div {...stylex.props(s.split)}>
+              <Card padding={0}>
+                <div {...stylex.props(s.cardPad)}>
+                  <div {...stylex.props(s.revenueHead)}>
+                    <VStack gap={0}>
+                      <Heading level={4} accessibilityLevel={2}>
+                        Net revenue
+                      </Heading>
+                      <span {...stylex.props(s.hero)}>{money(now.revenue)}</span>
+                      <span {...stylex.props(s.heroNote)}>
+                        <span {...stylex.props(s.good)}>
+                          +{Math.round((now.revenue / yearAgo.revenue - 1) * 100)}%
+                        </span>{' '}
+                        from {money(yearAgo.revenue)} in {yearAgo.id}
+                      </span>
+                    </VStack>
+                    <div {...stylex.props(s.attainment)}>
+                      <div {...stylex.props(s.attainmentRow)}>
+                        <span>{percent(attainment)} of plan</span>
+                        <span {...stylex.props(gap < 0 ? s.bad : s.good)}>
+                          {money(Math.abs(gap))} {gap < 0 ? 'short' : 'ahead'}
+                        </span>
+                      </div>
+                      <div
+                        role="meter"
+                        aria-label="Plan attainment"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.min(100, Math.round(attainment * 100))}
+                        aria-valuetext={percent(attainment)}
+                        {...stylex.props(s.meter)}>
+                        <div
+                          {...stylex.props(s.meterFill)}
+                          style={{width: `${Math.min(100, attainment * 100)}%`}}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <PlanChart quarter={quarter} onPick={setQuarter} />
+                  <Text type="supporting" color="secondary">
+                    $ millions. The rule across each bar marks that quarter’s plan.
+                  </Text>
+                </div>
+              </Card>
+
+              <Card padding={0}>
+                <div {...stylex.props(s.metrics)}>
+                  {brief.metrics.map((metric, i) => (
+                    <div
+                      key={metric.label}
+                      {...stylex.props(
+                        s.metric,
+                        i === 0 && s.metricFirst,
+                        i === 1 && s.metricSecond,
+                      )}>
+                      <VStack gap={0}>
+                        <span {...stylex.props(s.metricLabel)}>{metric.label}</span>
+                        <span {...stylex.props(s.metricValue)}>{metric.value}</span>
+                        <span {...stylex.props(s.metricDelta)}>
+                          <span {...stylex.props(metric.isGood ? s.good : s.bad)}>
+                            {metric.delta}
+                          </span>{' '}
+                          {metric.against}
+                        </span>
+                      </VStack>
+                      <TrendLine values={metric.spark} />
+                    </div>
                   ))}
-                </Grid>
-              ) : (
-                <VStack gap={4}>
-                  {fixture.trends.map(metric => (
-                    <TrendStatCard key={metric.label} metric={metric} />
-                  ))}
-                </VStack>
-              )}
+                </div>
+              </Card>
             </div>
 
-            {/* Regional breakdown */}
-            <Card>
-              <VStack gap={4}>
-                <HStack hAlign="between" vAlign="center">
-                  <Heading level={3}>Regional performance</Heading>
-                  <Text type="supporting" color="secondary">
-                    {fixture.tableCaption}
-                  </Text>
-                </HStack>
-                <Table<RegionRow>
-                  data={fixture.regions}
-                  columns={regionColumns}
-                  idKey="id"
-                  density="compact"
-                  dividers="rows"
-                  hasHover
-                />
-              </VStack>
-            </Card>
-          </VStack>
+            <div {...stylex.props(s.split)}>
+              <Card padding={0}>
+                <div {...stylex.props(s.tableTitle)}>
+                  <Heading level={4} accessibilityLevel={2}>
+                    Regions
+                  </Heading>
+                </div>
+                <div {...stylex.props(s.tableWrap)}>
+                  <Table<RegionRow>
+                    aria-label="Regional results"
+                    data={rows}
+                    columns={columns}
+                    idKey="id"
+                    density="balanced"
+                    dividers="rows"
+                    hasHover
+                    plugins={{selectable}}
+                  />
+                </div>
+              </Card>
+
+              <Card padding={0}>
+                <div aria-live="polite" {...stylex.props(s.cardPad, s.story)}>
+                  <HStack gap={3} vAlign="center">
+                    <Avatar name={region.lead} size={36} />
+                    <VStack gap={0}>
+                      <Heading level={4} accessibilityLevel={2}>
+                        {region.name}
+                      </Heading>
+                      <Text type="supporting" color="secondary">
+                        {region.lead},{' '}
+                        <span {...stylex.props(s.num, regionGap < 0 ? s.bad : s.good)}>
+                          {Math.abs(regionGap) < 0.05
+                            ? 'on plan'
+                            : `${money(Math.abs(regionGap))} ${regionGap < 0 ? 'short' : 'ahead'}`}
+                        </span>
+                      </Text>
+                    </VStack>
+                  </HStack>
+                  <p {...stylex.props(s.storyText)}>{result.story}</p>
+                  <ul {...stylex.props(s.accounts)}>
+                    <li {...stylex.props(s.accountsLabel)}>Largest accounts this quarter</li>
+                    {ACCOUNTS[region.id].map(account => (
+                      <li key={account.name} {...stylex.props(s.account)}>
+                        <span>{account.name}</span>
+                        <span>{`$${(account.share * result.revenue).toFixed(2)}M`}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </Card>
+            </div>
+          </div>
         </LayoutContent>
       }
     />
