@@ -3,1482 +3,774 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one shipment — order TS-482915 from
- *   'Trailhead Supply', placed 2026-06-27, carrier 'Meridian Express',
- *   tracking MX-4821-9937-5502: five fulfillment stages with 'Out for
- *   delivery' current, a four-stop schematic route Portland → Salt Lake City
- *   → Dallas → Austin, ten carrier scan events with fixed ISO timestamps
- *   between 2026-06-27T09:34:00Z and 2026-07-01T08:12:00Z, three line items
- *   with gradient placeholder art, and a fixed delivery address)
- * @output Post-purchase order tracking page: a header with the order number,
- *   an 'Out for delivery' Badge, placed-date note, and copy-tracking /
- *   carrier-site actions; a main column stacking a five-stage progress
- *   stepper (placed → packed → shipped → out for delivery → delivered, the
- *   current stage pulsing, an 'Arriving today by 8:00 PM' ETA line), a
- *   schematic route strip (origin warehouse, two hubs, destination home as
- *   styled nodes on a progress rail with a truck marker riding the active
- *   leg — no real map), a shipment-facts MetadataList, and a carrier event
- *   timeline (rail markers, Timestamps, locations) that collapses older
- *   scans behind a 'Show 6 earlier events' toggle; a 340px end panel with
- *   the line-item list (return-mode CheckboxInputs), order totals, delivery
- *   address, and support actions — 'Report an issue' opens a Dialog
- *   (RadioList reason + TextArea details) and 'Return items' runs an
- *   item-selection flow, both confirming with success Banners
- * @position Page template; emitted by `astryx template order-tracking`
+ * Track one parcel: where the van is, when it gets here, how it came.
  *
- * Frame: Layout height="fill". LayoutHeader carries the order chrome
- * (PackageIcon + order number Heading + status Badge + placed note, copy
- * tracking + carrier-site Buttons). LayoutContent hosts the centered
- * (max 840px) tracking column; LayoutPanel end 340 hosts the scrolling
- * items/address/support rail. Choose over deployment-detail when the
- * "thing in flight" is a PHYSICAL PARCEL — stages, hubs, scans — not a
- * build; choose over timeline when the feed is subordinate to a status
- * stepper and route schematic rather than the whole page.
+ * Frame: Layout height="fill". A 432px panel with the answer (time, stops,
+ * driver, drop spot, history, contents) beside a map that fills the rest. The
+ * map has two scales: today's streets, and the trip across the country.
+ *
+ * Everything hangs off one clock, in minutes after midnight. The van's place
+ * on its route, the stops it has made, the arrival time and the stage bar are
+ * all read from it. The clock runs on its own; the slider under the map moves
+ * it by hand, and Live hands it back.
+ *
+ * Interaction contract:
+ *   slider                 replays the round or looks ahead to the door
+ *   Live                   returns to now; the van keeps moving
+ *   a line in the history  shows where that happened, on the right map
+ *   drop spot              tells the driver, and changes the delivery photo
+ *   reaching the door      the page turns to Delivered, with the photo
+ *   report a problem       offered at any time, answered in the panel
  *
  * Responsive contract:
- * - >768px: header | tracking column (fill, scrolls internally) | end panel
- *   340 (fixed width, scrolls internally). Only those two regions scroll.
- * - <=768px: the end panel leaves the right edge and stacks below the
- *   tracking column as full-width sections; the column flows at natural
- *   height and LayoutContent scrolls it as one page.
- * - <=640px: the progress stepper flips from a horizontal node row to a
- *   vertical rail (five labeled rows fit a 375px viewport without
- *   squeezing); the header wraps its action row under the title and every
- *   primary control (copy tracking, show-earlier, report issue, return
- *   flow) raises to a >=40px min-height tap target; the route strip pans
- *   horizontally inside an overflow-x scroller (560px min width) so the
- *   four nodes and leg labels keep their alignment instead of wrapping;
- *   event Timestamps wrap under the event title instead of pinning right.
- * - Nothing is hover-only: copy/toggle/marker affordances are real Buttons
- *   and labeled controls; Timestamp tooltips only supplement visible text.
+ *   >=900px  panel | map, each scrolls on its own
+ *   <900px   map on top at 46% height, panel below it, one scroll
  *
- * Container policy (post-purchase tracker archetype): the page chrome is
- * frame-first rows and panels; Cards wrap the stepper, route strip, and
- * shipment facts; carrier events are plain rail rows (timeline idiom); the
- * end panel is sectioned with Dividers, not nested cards; Banners confirm
- * the return and issue-report flows. All fixtures are fixed — no clocks,
- * randomness, or network assets; item thumbnails are gradient placeholders.
- *
- * Color policy: token-pure except the line-item thumbnail art. Every chrome
- * color is a var(--color-*) token (accent fills use --color-on-accent for
- * their glyphs) or an explicit light-dark() pair (the truck-badge shadow).
- * The three item-thumbnail gradients are deliberately scheme-locked
- * (colorScheme: 'light' on itemArt): they stand in for fixed product
- * photography/brand art and must not reflow with the scheme, so both the
- * gradient stops and the white icon sitting on them stay raw literals.
+ * Fixture policy: today is Thursday, July 9, 2026. Streets are invented and
+ * the country is a dot grid, so nothing loads from a map service.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useEffect, useMemo, useState, type CSSProperties, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
 import {Icon} from '@astryxdesign/core/Icon';
-import type {IconType} from '@astryxdesign/core/Icon';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutPanel} from '@astryxdesign/core/Layout';
 import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Slider} from '@astryxdesign/core/Slider';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  BackpackIcon,
-  Building2Icon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CoffeeIcon,
-  CopyIcon,
-  ExternalLinkIcon,
-  HomeIcon,
-  LifeBuoyIcon,
-  MapPinIcon,
-  MessageSquareWarningIcon,
-  NavigationIcon,
-  PackageIcon,
-  ReceiptTextIcon,
-  RotateCcwIcon,
-  ShirtIcon,
-  TruckIcon,
-  WarehouseIcon,
-  XIcon,
-} from 'lucide-react';
+import {CheckIcon, CopyIcon, DoorOpenIcon, HandIcon, HouseIcon, MessageCircleIcon, PackageCheckIcon, PackageIcon, PlaneIcon, TruckIcon, UsersIcon, WarehouseIcon} from 'lucide-react';
+
+// ============= THE ROUND =============
+
+type Point = [x: number, y: number];
+
+/** Street corners the van turns at, from the depot to the door. */
+const ROUTE: Point[] = [
+  [100, 800], [240, 800], [240, 570], [380, 570], [380, 450], [240, 450], [240, 330], [380, 330], [380, 210],
+  [660, 210], [660, 330], [520, 330], [520, 450], [660, 450], [660, 570], [800, 570], [800, 330], [872, 330],
+];
+
+const LEGS = ROUTE.slice(1).map(([x, y], i) => Math.abs(x - ROUTE[i][0]) + Math.abs(y - ROUTE[i][1]));
+const ROUTE_LENGTH = LEGS.reduce((sum, n) => sum + n, 0);
+
+/** Where a distance along the route is, and which way the van faces there. */
+function along(distance: number): {at: Point; heading: number; leg: number} {
+  let rest = Math.min(Math.max(distance, 0), ROUTE_LENGTH);
+  for (let i = 0; i < LEGS.length; i++) {
+    if (rest <= LEGS[i] || i === LEGS.length - 1) {
+      const [ax, ay] = ROUTE[i];
+      const [bx, by] = ROUTE[i + 1];
+      const part = Math.min(1, rest / LEGS[i]);
+      return {at: [ax + (bx - ax) * part, ay + (by - ay) * part], heading: (Math.atan2(by - ay, bx - ax) * 180) / Math.PI, leg: i};
+    }
+    rest -= LEGS[i];
+  }
+  return {at: ROUTE[0], heading: 0, leg: 0};
+}
+
+const STOPS = 26;
+const START = 12 * 60 + 40;
+const DOOR = 15 * 60 + 36;
+const NOW = 15 * 60 + 8;
+
+const distanceAt = (minute: number) => ((minute - START) / (DOOR - START)) * ROUTE_LENGTH;
+const stopDistance = (i: number) => ((i + 1) / STOPS) * ROUTE_LENGTH;
+
+function clockText(minute: number) {
+  const whole = Math.round(minute);
+  const h = Math.floor(whole / 60);
+  return `${((h + 11) % 12) + 1}:${String(whole % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+const pathOf = (points: Point[]) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join(' ');
+
+// ============= THE COUNTRY =============
+
+const OUTLINE: Point[] = [
+  [-124.7, 48.4], [-123, 49], [-95, 49], [-89.5, 48], [-84.5, 46.5], [-82.5, 45.3], [-82.4, 43], [-83, 41.8], [-79, 42.8], [-76.5, 43.5],
+  [-75, 45], [-71.5, 45], [-69, 47.4], [-67.8, 47], [-67, 44.8], [-70, 43.7], [-70, 41.7], [-74, 40.6], [-75.5, 38.5], [-75.6, 35.3],
+  [-78, 33.9], [-81, 31.9], [-81.4, 30.5], [-80, 26.8], [-80.4, 25.2], [-81.8, 26.1], [-82.7, 29], [-84, 30], [-85.5, 29.8], [-89.5, 30.3],
+  [-89.2, 29.2], [-94, 29.6], [-97.2, 27.8], [-97.2, 25.9], [-99, 26.4], [-101.4, 29.8], [-103, 29], [-104.5, 29.6], [-106.5, 31.8],
+  [-111, 31.3], [-114.8, 32.5], [-117.1, 32.5], [-118.5, 34], [-120.6, 34.6], [-122.4, 37.2], [-124.3, 40.4], [-124.1, 43], [-124, 46.2],
+];
+
+const project = ([lon, lat]: Point): Point => [70 + (lon + 125) * 14.8, 170 + (49.5 - lat) * 19.4];
+
+function isInside([x, y]: Point, shape: Point[]) {
+  let inside = false;
+  for (let i = 0, j = shape.length - 1; i < shape.length; j = i++) {
+    const [xi, yi] = shape[i];
+    const [xj, yj] = shape[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+const LAND = OUTLINE.map(project);
+const DOTS: Point[] = Array.from({length: 62 * 36}, (_, i): Point => [70 + (i % 62) * 14.5 + (Math.floor(i / 62) % 2) * 7.25, 170 + Math.floor(i / 62) * 13]).filter(p => isInside(p, LAND));
+
+type HubId = 'portland' | 'saltlake' | 'austin';
+
+const HUBS: Record<HubId, {name: string; at: Point; note: string}> = {
+  portland: {name: 'Portland', at: project([-122.7, 45.5]), note: 'Packed here'},
+  saltlake: {name: 'Salt Lake City', at: project([-111.9, 40.76]), note: 'Sorted overnight'},
+  austin: {name: 'Austin', at: project([-97.74, 30.27]), note: 'Your city'},
+};
+
+const arc = ([ax, ay]: Point, [bx, by]: Point) => `M${ax} ${ay} Q${(ax + bx) / 2 + 20} ${(ay + by) / 2 - 90} ${bx} ${by}`;
+
+// ============= HISTORY =============
+
+interface Scan {
+  id: string;
+  day: string;
+  time: string;
+  text: string;
+  place: string;
+  hub: HubId;
+  /** Set for scans on today's round. */
+  minute?: number;
+}
+
+const SCANS: Scan[] = [
+  {id: 'van', day: 'Today', time: '12:40 PM', text: 'On the van', place: 'Austin South depot', hub: 'austin', minute: START},
+  {id: 'depot', day: 'Today', time: '6:15 AM', text: 'Reached Austin', place: 'Austin South depot', hub: 'austin'},
+  {id: 'left', day: 'Wed, Jul 8', time: '11:20 AM', text: 'Left the sorting center', place: 'Salt Lake City, UT', hub: 'saltlake'},
+  {id: 'sort', day: 'Wed, Jul 8', time: '2:05 AM', text: 'Reached the sorting center', place: 'Salt Lake City, UT', hub: 'saltlake'},
+  {id: 'pickup', day: 'Tue, Jul 7', time: '5:40 PM', text: 'Picked up from the shop', place: 'Portland, OR', hub: 'portland'},
+  {id: 'packed', day: 'Tue, Jul 7', time: '2:12 PM', text: 'Packed by Anneke', place: 'Fieldnote workshop, Portland', hub: 'portland'},
+];
+
+type DropId = 'door' | 'hand' | 'neighbor';
+
+const DROPS: {id: DropId; name: string; icon: typeof HandIcon; told: string; done: string}[] = [
+  {id: 'door', name: 'By the door', icon: DoorOpenIcon, told: 'Rosa will leave it by the door', done: 'Left by the front door'},
+  {id: 'hand', name: 'Hand to me', icon: HandIcon, told: 'Rosa will ring the bell and wait', done: 'Handed to you'},
+  {id: 'neighbor', name: 'Next door', icon: UsersIcon, told: 'Rosa will take it to number 2219', done: 'Left with number 2219'},
+];
+
+const PROBLEMS = [
+  {value: 'late', label: 'I will not be home'},
+  {value: 'address', label: 'The address is wrong'},
+  {value: 'contents', label: 'I need to change the order'},
+];
 
 // ============= STYLES =============
-// Plain inline styles using Astryx design-token CSS variables (declared at
-// :root by `@astryxdesign/core/astryx.css`). No StyleX compiler required.
 
-const styles: Record<string, CSSProperties> = {
-  // Centered tracking column; keeps line lengths readable on wide screens.
-  column: {
-    maxWidth: 840,
-    margin: '0 auto',
-    width: '100%',
-  },
-  mono: {
-    fontFamily: 'var(--font-family-code)',
-  },
-  headerRow: {
-    width: '100%',
-  },
-  // Primary controls grow to a >=40px hit box on touch-first widths; Button
-  // md/lg heights (32/36px) stay for pointer-first layouts.
-  tapTarget: {
-    minHeight: 40,
-  },
+const VARS = {
+  '--trk': 'light-dark(#2450D8, #8FAEFF)',
+  '--trk-on': 'light-dark(#FFFFFF, #0B1840)',
+  '--trk-soft': 'light-dark(rgba(36, 80, 216, 0.1), rgba(143, 174, 255, 0.16))',
+  '--land': 'light-dark(#EDEBE4, #1D2024)',
+  '--block': 'light-dark(#E2DFD6, #262A30)',
+  '--road': 'light-dark(#FFFFFF, #343A43)',
+  '--edge': 'light-dark(#D8D4C9, #17191C)',
+  '--water': 'light-dark(#B9D6E6, #1B3442)',
+  '--park': 'light-dark(#CBDDBC, #24372A)',
+  '--street': 'light-dark(#77736A, #9BA2AD)',
+  '--left': 'light-dark(#8C9BC9, #5C6FA8)',
+  '--dots': 'light-dark(#C9C5B9, #3C424B)',
+  '--page': 'light-dark(#FFFFFF, #17181A)',
+} as CSSProperties;
 
-  // ---- progress stepper (horizontal) ----
-  stepRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-  },
-  stepCell: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    flex: 1,
-    minWidth: 0,
-    gap: 'var(--spacing-2)',
-    textAlign: 'center',
-  },
-  // Connector bars sit between node circles, vertically centered on them.
-  stepBar: {
-    flex: 1,
-    height: 3,
-    borderRadius: 2,
-    marginTop: 17, // half of the 36px node = circle midline
-    minWidth: 12,
-  },
-  stepBarDone: {
-    backgroundColor: 'var(--color-accent)',
-  },
-  stepBarUpcoming: {
-    backgroundColor: 'var(--color-border)',
-  },
-  stepNode: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 36,
-    height: 36,
-    borderRadius: '50%',
-    flexShrink: 0,
-    boxSizing: 'border-box',
-  },
-  stepNodeDone: {
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  stepNodeActive: {
-    border: '2px solid var(--color-accent)',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-accent)',
-  },
-  stepNodeUpcoming: {
-    border: '2px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-secondary)',
-  },
+const NARROW = '@media (max-width: 899px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
 
-  // ---- progress stepper (vertical, <=640px) ----
-  stepRowVertical: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-  },
-  stepGutter: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    flexShrink: 0,
-    width: 36,
-  },
-  stepConnectorVertical: {
-    flex: 1,
-    width: 3,
-    borderRadius: 2,
-    marginTop: 'var(--spacing-1)',
-    marginBottom: 'var(--spacing-1)',
-    minHeight: 16,
-  },
-  stepBodyVertical: {
-    flex: 1,
-    minWidth: 0,
-    paddingBottom: 'var(--spacing-4)',
-  },
-  stepBodyVerticalLast: {
-    paddingBottom: 0,
-  },
+const ping = stylex.keyframes({
+  '0%': {transform: 'scale(0.6)', opacity: 0.5},
+  '100%': {transform: 'scale(1.9)', opacity: 0},
+});
 
-  // ---- schematic route strip ----
-  // At narrow widths the strip pans horizontally so the four nodes and leg
-  // labels keep alignment instead of sliver-wrapping.
-  routeScroll: {
-    overflowX: 'auto',
-  },
-  routeScrollInner: {
-    minWidth: 560,
-  },
-  routeRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-  },
-  routeStop: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: 108,
-    flexShrink: 0,
-    textAlign: 'center',
-  },
-  routeNode: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    flexShrink: 0,
-    boxSizing: 'border-box',
-  },
-  routeNodeDone: {
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  routeNodeUpcoming: {
-    border: '2px dashed var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-  },
-  // Legs between stops: a rail that carries the truck marker on the active
-  // leg. Completed legs are solid accent; the pending remainder is dashed.
-  routeLeg: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    minWidth: 48,
-    paddingTop: 19, // node midline (40px / 2 - rail 2px / 2)
-  },
-  routeLegRail: {
-    display: 'flex',
-    alignItems: 'center',
-    width: '100%',
-  },
-  routeLegLine: {
-    height: 3,
-    borderRadius: 2,
-    flex: 1,
-  },
-  routeLegLineDone: {
-    backgroundColor: 'var(--color-accent)',
-  },
-  routeLegLinePending: {
-    borderTop: '3px dashed var(--color-border)',
-    height: 0,
-    borderRadius: 0,
-  },
-  routeTruck: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-    flexShrink: 0,
-    margin: '0 var(--spacing-1)',
-    marginTop: -13, // recenter the badge on the rail line
-    boxShadow: '0 1px 3px light-dark(rgba(15, 23, 42, 0.25), rgba(0, 0, 0, 0.55))',
-  },
+const s = stylex.create({
+  root: {height: '100dvh', backgroundColor: 'var(--page)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', lineHeight: '20px'},
+  stack: {display: 'flex', flexDirection: 'column', minHeight: '100dvh'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
+  grow: {flexGrow: 1, minWidth: 0},
 
-  // ---- carrier event timeline ----
-  eventRow: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-  },
-  eventGutter: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    flexShrink: 0,
-    width: 28,
-  },
-  eventMarker: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-background-muted)',
-    flexShrink: 0,
-  },
-  eventMarkerCurrent: {
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  eventConnector: {
-    flex: 1,
-    width: 2,
-    marginTop: 'var(--spacing-1)',
-    backgroundColor: 'var(--color-border)',
-    borderRadius: 1,
-  },
-  eventBody: {
-    flex: 1,
-    minWidth: 0,
-    paddingBottom: 'var(--spacing-4)',
-  },
-  eventBodyLast: {
-    paddingBottom: 'var(--spacing-1)',
-  },
+  panel: {display: 'flex', flexDirection: 'column', gap: 26, padding: {default: 28, [NARROW]: 20}},
+  shop: {display: 'flex', alignItems: 'center', gap: 10},
+  eta: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '2.5rem', lineHeight: '44px', fontWeight: 600, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
+  etaNote: {marginTop: 6, fontSize: '1.0625rem', lineHeight: '24px', color: 'var(--color-text-secondary)'},
+  h2: {margin: 0, marginBottom: 10, fontFamily: 'var(--font-family-heading)', fontSize: '0.9375rem', lineHeight: '22px', fontWeight: 600},
 
-  // ---- end panel ----
-  panelScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  // Gradient placeholder thumbnails stand in for product photography.
-  // Scheme-locked (see "Color policy" in the header doc): the gradients are
-  // fixed brand/product art, so colorScheme is pinned and the icon stays a
-  // literal white that reads on all three gradients in both schemes.
-  itemArt: {
-    colorScheme: 'light',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 44,
-    height: 44,
-    borderRadius: 8,
-    color: '#FFFFFF',
-    flexShrink: 0,
-  },
-  fullWidth: {
-    width: '100%',
-  },
-};
+  stages: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4},
+  stage: {display: 'flex', flexDirection: 'column', gap: 8, color: 'var(--color-text-secondary)'},
+  stageOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  stageTrack: {height: 6, borderRadius: 3, backgroundColor: 'var(--color-border-emphasized)', overflow: 'hidden'},
+  stageFill: (width: string) => ({width, height: '100%', borderRadius: 3, backgroundColor: 'var(--trk)'}),
 
-// ============= DATA =============
-// Deterministic fixtures: one order, fixed ISO timestamps, no clocks or
-// randomness. "Today" in copy refers to the fixed fixture date 2026-07-01.
+  driver: {display: 'flex', alignItems: 'center', gap: 12},
+  drops: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8},
+  drop: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10, minHeight: 78, padding: 12, borderWidth: 1, borderStyle: 'solid', borderColor: {default: 'var(--color-border-emphasized)', [HOVER]: {default: 'var(--color-border-emphasized)', ':hover': 'var(--color-text-secondary)'}}, borderRadius: 16, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 500, textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: 2},
+  dropOn: {borderColor: 'var(--trk)', backgroundColor: 'var(--trk-soft)', boxShadow: 'inset 0 0 0 1px var(--trk)'},
+  told: {marginTop: 10, color: 'var(--color-text-secondary)'},
 
-const STORE_NAME = 'Trailhead Supply';
-const ORDER_NUMBER = 'TS-482915';
-const PLACED_NOTE = 'Placed Jun 27, 2026';
-const CARRIER_NAME = 'Meridian Express';
-const TRACKING_NUMBER = 'MX-4821-9937-5502';
-const ETA_HEADLINE = 'Arriving today by 8:00 PM';
-const ETA_DETAIL = 'On the truck since 8:12 AM · 14 stops away';
-const SUPPORT_EMAIL = 'avery.w@example.com';
+  scans: {display: 'flex', flexDirection: 'column', marginInline: -12},
+  scan: {position: 'relative', display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) auto', columnGap: 14, width: '100%', paddingInline: 12, paddingBlock: 9, borderWidth: 0, borderRadius: 12, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', textAlign: 'start', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  scanOn: {backgroundColor: 'var(--trk-soft)'},
+  scanWhen: {textAlign: 'end', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  bead: {position: 'relative', width: 10, height: 10, marginTop: 5, marginInlineStart: 2, borderRadius: 5, backgroundColor: 'var(--left)', zIndex: 1},
+  beadNow: {backgroundColor: 'var(--trk)', boxShadow: '0 0 0 4px var(--trk-soft)'},
+  thread: {position: 'absolute', insetInlineStart: 18, top: 24, bottom: -12, width: 2, backgroundColor: 'var(--color-border-emphasized)'},
 
-// ---- fulfillment stages ----
+  things: {display: 'flex', flexDirection: 'column', gap: 12},
+  thing: {display: 'flex', alignItems: 'center', gap: 14},
+  thingArt: {width: 56, height: 56, borderRadius: 14, backgroundColor: 'var(--color-background-muted)', flexShrink: 0},
+  foot: {display: 'flex', flexWrap: 'wrap', gap: 8},
+  photo: {borderRadius: 20, overflow: 'hidden', aspectRatio: '16 / 10'},
 
-type StageStatus = 'done' | 'active' | 'upcoming';
+  map: {position: 'relative', height: {default: '100%', [NARROW]: '46dvh'}, minHeight: {default: 0, [NARROW]: 340}, backgroundColor: 'var(--land)', overflow: 'hidden'},
+  scale: {position: 'absolute', top: 16, insetInlineEnd: {default: 16, [NARROW]: 'auto'}, insetInlineStart: {default: 'auto', [NARROW]: 16}, borderRadius: 14, backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-med)'},
+  time: {position: 'absolute', bottom: {default: 24, [NARROW]: 12}, insetInline: 16, marginInline: 'auto', maxWidth: 560, display: 'flex', alignItems: 'center', gap: 16, paddingInline: 18, paddingBlock: 10, borderRadius: 20, backgroundColor: 'var(--color-background-popover)', boxShadow: 'var(--shadow-med)'},
+  timeText: {minWidth: 72, fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  live: {display: 'inline-block', width: 8, height: 8, borderRadius: 4, backgroundColor: 'var(--color-success)'},
+  ping: {transformOrigin: 'center', transformBox: 'fill-box', animationName: {default: ping, [CALM]: 'none'}, animationDuration: '2s', animationIterationCount: 'infinite', animationTimingFunction: 'ease-out'},
 
-interface Stage {
-  id: string;
-  label: string;
-  icon: IconType;
-  /** Fixed caption under the stage label: a date for past stages, a live
-   * note for the active one, an expectation for upcoming ones. */
-  note: string;
-}
+  dialog: {display: 'flex', flexDirection: 'column', gap: 18, padding: 20},
+  dialogFoot: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+});
 
-const STAGES: ReadonlyArray<Stage> = [
-  {id: 'placed', label: 'Placed', icon: ReceiptTextIcon, note: 'Jun 27, 9:34 AM'},
-  {id: 'packed', label: 'Packed', icon: PackageIcon, note: 'Jun 27, 11:08 AM'},
-  {id: 'shipped', label: 'Shipped', icon: TruckIcon, note: 'Jun 28, 6:05 AM'},
-  {
-    id: 'out-for-delivery',
-    label: 'Out for delivery',
-    icon: NavigationIcon,
-    note: 'Today, 8:12 AM',
-  },
-  {id: 'delivered', label: 'Delivered', icon: HomeIcon, note: 'By 8:00 PM'},
+// ============= MAPS =============
+
+const COLS = [100, 240, 380, 520, 660, 800, 940];
+const ROWS = [90, 210, 330, 450, 570, 800];
+const STREETS: [name: string, x: number, y: number, isDown?: boolean][] = [
+  ['Juniper Street', 450, 326],
+  ['Mill Road', 756, 206],
+  ['Canal Walk', 520, 566],
+  ['Foundry Lane', 516, 520, true],
+  ['Orchard Avenue', 796, 150, true],
+  ['Lantern Street', 236, 270, true],
+  ['Depot Road', 450, 796],
 ];
 
-// 'Out for delivery' is the current stage.
-const CURRENT_STAGE_INDEX = 3;
+/** Building footprints, two or three to a block, sized by position. */
+const HOUSES = COLS.slice(0, -1).flatMap((x, i) =>
+  [90, 210, 330, 450].flatMap((y, j) => {
+    const k = (i * 7 + j * 5) % 4;
+    if ((i === 4 && j === 0) || (i === 1 && j === 2) || (i === 2 && j === 0)) return [];
+    const parts: [number, number, number, number][] = [
+      [x + 18, y + 18, 44 + k * 6, 34 + k * 4],
+      [x + 74 + k * 6, y + 18, 48 - k * 6, 50 - k * 5],
+      [x + 18, y + 66 + k * 4, 60 - k * 5, 36 - k * 4],
+      [x + 90, y + 78 - k * 3, 32, 24 + k * 3],
+    ];
+    return parts;
+  }),
+);
 
-const stageStatus = (index: number): StageStatus =>
-  index < CURRENT_STAGE_INDEX
-    ? 'done'
-    : index === CURRENT_STAGE_INDEX
-      ? 'active'
-      : 'upcoming';
-
-// ---- schematic route (styled nodes, no real map) ----
-
-interface RouteStop {
-  id: string;
-  kind: 'origin' | 'hub' | 'destination';
-  city: string;
-  facility: string;
-  isReached: boolean;
-}
-
-const ROUTE_STOPS: ReadonlyArray<RouteStop> = [
-  {
-    id: 'pdx',
-    kind: 'origin',
-    city: 'Portland, OR',
-    facility: 'Fulfillment center',
-    isReached: true,
-  },
-  {
-    id: 'slc',
-    kind: 'hub',
-    city: 'Salt Lake City, UT',
-    facility: 'Regional hub',
-    isReached: true,
-  },
-  {
-    id: 'dal',
-    kind: 'hub',
-    city: 'Dallas, TX',
-    facility: 'Regional hub',
-    isReached: true,
-  },
-  {
-    id: 'aus',
-    kind: 'destination',
-    city: 'Austin, TX',
-    facility: 'Delivery address',
-    isReached: false,
-  },
-];
-
-// The truck marker rides the leg between these two stop indexes.
-const ACTIVE_LEG_INDEX = 2; // Dallas → Austin
-
-const ROUTE_STOP_ICON: Record<RouteStop['kind'], IconType> = {
-  origin: WarehouseIcon,
-  hub: Building2Icon,
-  destination: HomeIcon,
-};
-
-// ---- carrier events ----
-
-interface CarrierEvent {
-  id: string;
-  ts: string; // fixed ISO timestamp
-  title: string;
-  location: string;
-  icon: IconType;
-  isCurrent?: boolean;
-}
-
-// Newest first, matching how a shopper scans "where is it right now?".
-const CARRIER_EVENTS: ReadonlyArray<CarrierEvent> = [
-  {
-    id: 'ev-10',
-    ts: '2026-07-01T08:12:00Z',
-    title: 'Out for delivery',
-    location: 'Austin, TX — South Congress delivery station',
-    icon: NavigationIcon,
-    isCurrent: true,
-  },
-  {
-    id: 'ev-09',
-    ts: '2026-07-01T05:47:00Z',
-    title: 'Arrived at delivery station',
-    location: 'Austin, TX — South Congress delivery station',
-    icon: MapPinIcon,
-  },
-  {
-    id: 'ev-08',
-    ts: '2026-06-30T22:03:00Z',
-    title: 'Departed regional hub',
-    location: 'Dallas, TX — Meridian hub 14',
-    icon: TruckIcon,
-  },
-  {
-    id: 'ev-07',
-    ts: '2026-06-30T14:31:00Z',
-    title: 'Arrived at regional hub',
-    location: 'Dallas, TX — Meridian hub 14',
-    icon: Building2Icon,
-  },
-  {
-    id: 'ev-06',
-    ts: '2026-06-29T03:18:00Z',
-    title: 'Departed regional hub',
-    location: 'Salt Lake City, UT — Meridian hub 6',
-    icon: TruckIcon,
-  },
-  {
-    id: 'ev-05',
-    ts: '2026-06-28T19:42:00Z',
-    title: 'Arrived at regional hub',
-    location: 'Salt Lake City, UT — Meridian hub 6',
-    icon: Building2Icon,
-  },
-  {
-    id: 'ev-04',
-    ts: '2026-06-28T06:05:00Z',
-    title: 'Picked up by carrier',
-    location: 'Portland, OR — Trailhead fulfillment center',
-    icon: TruckIcon,
-  },
-  {
-    id: 'ev-03',
-    ts: '2026-06-27T16:22:00Z',
-    title: 'Shipping label created',
-    location: 'Portland, OR — Trailhead fulfillment center',
-    icon: ReceiptTextIcon,
-  },
-  {
-    id: 'ev-02',
-    ts: '2026-06-27T11:08:00Z',
-    title: 'Order packed',
-    location: 'Portland, OR — Trailhead fulfillment center',
-    icon: PackageIcon,
-  },
-  {
-    id: 'ev-01',
-    ts: '2026-06-27T09:34:00Z',
-    title: 'Order placed',
-    location: 'trailheadsupply.example.com',
-    icon: ReceiptTextIcon,
-  },
-];
-
-// The four latest scans show by default; the rest sit behind the toggle.
-const RECENT_EVENT_COUNT = 4;
-
-// ---- shipment facts ----
-
-const SHIPMENT_FACTS: ReadonlyArray<{label: string; value: string}> = [
-  {label: 'Carrier', value: CARRIER_NAME},
-  {label: 'Service', value: 'Ground Saver'},
-  {label: 'Tracking', value: TRACKING_NUMBER},
-  {label: 'Weight', value: '6.4 lb · 1 box'},
-  {label: 'Shipped', value: 'Jun 28, 2026'},
-  {label: 'Est. delivery', value: 'Jul 1, by 8:00 PM'},
-];
-
-// ---- line items ----
-
-interface LineItem {
-  id: string;
-  name: string;
-  variant: string;
-  qty: number;
-  unitPriceCents: number;
-  icon: IconType;
-  gradient: string; // placeholder art — no network images
-}
-
-const LINE_ITEMS: ReadonlyArray<LineItem> = [
-  {
-    id: 'item-pack',
-    name: 'Cascade 65L Trekking Pack',
-    variant: 'Moss · One size',
-    qty: 1,
-    unitPriceCents: 18900,
-    icon: BackpackIcon,
-    gradient: 'linear-gradient(135deg, #2F6B4F, #7BB08A)',
-  },
-  {
-    id: 'item-jacket',
-    name: 'Ridgeline Insulated Jacket',
-    variant: 'Slate · Medium',
-    qty: 1,
-    unitPriceCents: 14800,
-    icon: ShirtIcon,
-    gradient: 'linear-gradient(135deg, #3C4A5C, #8296AC)',
-  },
-  {
-    id: 'item-mug',
-    name: 'Basecamp Titanium Mug',
-    variant: '450 ml · 2-pack',
-    qty: 2,
-    unitPriceCents: 1600,
-    icon: CoffeeIcon,
-    gradient: 'linear-gradient(135deg, #8A5A2B, #C99B62)',
-  },
-];
-
-const SHIPPING_CENTS = 0;
-const TAX_CENTS = 3044;
-
-/** Cents -> "$1,234.56"; deterministic, no locale surprises in fixtures. */
-const usd = (cents: number): string => {
-  const dollars = Math.floor(cents / 100);
-  const remainder = `${cents % 100}`.padStart(2, '0');
-  return `$${dollars.toLocaleString('en-US')}.${remainder}`;
-};
-
-// ---- delivery address ----
-
-const ADDRESS = {
-  recipient: 'Avery Whitman',
-  lines: ['2114 Bluff Springs Rd, Apt 227', 'Austin, TX 78744'],
-  instructions: 'Gate code #4482 — leave with the concierge if no answer.',
-};
-
-// ---- issue report options ----
-
-const ISSUE_OPTIONS: ReadonlyArray<{
-  value: string;
-  label: string;
-  description: string;
-}> = [
-  {
-    value: 'damaged',
-    label: 'Item arrived damaged',
-    description: 'Something in the box is broken or unusable.',
-  },
-  {
-    value: 'missing',
-    label: 'Item is missing',
-    description: 'The box arrived but something was not inside.',
-  },
-  {
-    value: 'late',
-    label: 'Delivery is late',
-    description: 'The package has not moved or missed its window.',
-  },
-  {
-    value: 'other',
-    label: 'Something else',
-    description: 'Billing, address, or anything not listed above.',
-  },
-];
-
-// ============= COMPONENTS =============
-
-/** One node circle in the fulfillment stepper. */
-function StageNode({stage, status}: {stage: Stage; status: StageStatus}) {
-  const nodeStyle =
-    status === 'done'
-      ? styles.stepNodeDone
-      : status === 'active'
-        ? styles.stepNodeActive
-        : styles.stepNodeUpcoming;
+function Van({at, heading}: {at: Point; heading: number}) {
   return (
-    <div style={{...styles.stepNode, ...nodeStyle}}>
-      <Icon
-        icon={status === 'done' ? CheckIcon : stage.icon}
-        size="sm"
-        color="inherit"
-        aria-hidden
-      />
-    </div>
+    <g transform={`translate(${at[0]} ${at[1]})`}>
+      <circle r="30" fill="var(--trk)" {...stylex.props(s.ping)} />
+      <g transform={`rotate(${heading})`}>
+        <rect x="-23" y="-12" width="46" height="26" rx="6" fill="#000000" opacity="0.2" />
+        <rect x="-23" y="-14" width="33" height="28" rx="4" fill="var(--trk)" />
+        <path d="M10 -12 h6 q8 0 8 8 v8 q0 8 -8 8 h-6z" fill="var(--trk)" />
+        <path d="M12 -10 h3 q5 1 5 6 v8 q0 5 -5 6 h-3z" fill="#DCE8FF" />
+        <path d="M-17 -9 h21 M-17 9 h21" stroke="var(--trk-on)" strokeWidth="1.6" opacity="0.5" />
+        <rect x="-15" y="-4" width="17" height="8" rx="2" fill="var(--trk-on)" opacity="0.9" />
+      </g>
+    </g>
   );
 }
 
-function StageCaption({stage, status}: {stage: Stage; status: StageStatus}) {
+function StreetMap({minute, isPhone}: {minute: number; isPhone: boolean}) {
+  const distance = distanceAt(minute);
+  const {at, heading, leg} = along(distance);
+  const done = pathOf([...ROUTE.slice(0, leg + 1), at]);
+  const left = pathOf([at, ...ROUTE.slice(leg + 1)]);
+  const label = {fontSize: isPhone ? 15 : 13, fontWeight: 500, fill: 'var(--street)', fontFamily: 'var(--font-family-body)'} as const;
   return (
-    <VStack gap={0.5}>
-      <Text
-        type="body"
-        weight={status === 'active' ? 'semibold' : 'normal'}
-        color={status === 'upcoming' ? 'secondary' : undefined}>
-        {stage.label}
-      </Text>
-      <Text type="supporting" color="secondary">
-        {stage.note}
-      </Text>
-    </VStack>
-  );
-}
-
-/**
- * Five-stage fulfillment stepper. Horizontal node row above 640px; a
- * vertical rail below so all five labels fit a 375px viewport unsqueezed.
- */
-function StageStepper({isVertical}: {isVertical: boolean}) {
-  if (isVertical) {
-    return (
-      <VStack gap={0}>
-        {STAGES.map((stage, index) => {
-          const status = stageStatus(index);
-          const isLast = index === STAGES.length - 1;
-          return (
-            <div key={stage.id} style={styles.stepRowVertical}>
-              <div style={styles.stepGutter}>
-                <StageNode stage={stage} status={status} />
-                {!isLast && (
-                  <div
-                    style={{
-                      ...styles.stepConnectorVertical,
-                      ...(index < CURRENT_STAGE_INDEX
-                        ? styles.stepBarDone
-                        : styles.stepBarUpcoming),
-                    }}
-                  />
-                )}
-              </div>
-              <div
-                style={{
-                  ...styles.stepBodyVertical,
-                  ...(isLast ? styles.stepBodyVerticalLast : undefined),
-                }}>
-                <StageCaption stage={stage} status={status} />
-              </div>
-            </div>
-          );
+    <svg viewBox={isPhone ? '510 205 430 470' : '0 0 1000 900'} width="100%" height="100%" preserveAspectRatio="xMidYMid slice" role="img" aria-label={`Map of the round. The van is at stop ${Math.floor((distance / ROUTE_LENGTH) * STOPS)} of ${STOPS}.`} style={{display: 'block'}}>
+      <g transform="rotate(-7 500 450)">
+        <rect x="-300" y="-300" width="1600" height="1500" fill="var(--land)" />
+        {HOUSES.map(([x, y, w, h], i) => (
+          <rect key={i} x={x} y={y} width={w} height={h} rx="3" fill="var(--block)" />
+        ))}
+        <path d="M676 106 h108 v88 h-108z M396 106 h108 v88 h-108z" fill="var(--park)" />
+        <path d="M256 346 h108 v88 h-108z" fill="var(--park)" />
+        <path d="M-300 596 H1300 V560 H-300z" fill="var(--land)" />
+        <path d="M-300 660 C-60 630 120 690 330 668 S 700 616 900 660 S 1200 690 1300 660 V738 C1200 770 1060 742 900 738 S 600 706 400 742 S 0 726 -300 748z" fill="var(--water)" />
+        <path d="M-300 640 C-60 612 120 672 330 650 S 700 598 900 642 S 1200 672 1300 642" fill="none" stroke="var(--park)" strokeWidth="18" />
+        {[...HOUSES].slice(0, 26).map(([x, , w, h], i) => (
+          <rect key={`s${i}`} x={x * 1.02} y={820 + (i % 3) * 40} width={w} height={h} rx="3" fill="var(--block)" />
+        ))}
+        <g fill="none" strokeLinecap="round">
+          <g stroke="var(--edge)">
+            {COLS.map(x => (
+              <path key={x} d={`M${x} -300 V${x === 240 || x === 660 ? 1200 : 600}`} strokeWidth="19" />
+            ))}
+            {ROWS.map(y => (
+              <path key={y} d={`M-300 ${y} H1300`} strokeWidth="19" />
+            ))}
+            <path d="M170 -100 V570 M590 210 V450 M100 800 V1200 M800 800 V1200 M450 800 V1200" strokeWidth="11" />
+          </g>
+          <g stroke="var(--road)">
+            <path d="M170 -100 V570 M590 210 V450 M100 800 V1200 M800 800 V1200 M450 800 V1200" strokeWidth="8" />
+            {COLS.map(x => (
+              <path key={x} d={`M${x} -300 V${x === 240 || x === 660 ? 1200 : 600}`} strokeWidth="16" />
+            ))}
+            {ROWS.map(y => (
+              <path key={y} d={`M-300 ${y} H1300`} strokeWidth="16" />
+            ))}
+          </g>
+        </g>
+        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <path d={done} stroke="var(--left)" strokeWidth="7" />
+          <path d={left} stroke="var(--trk)" strokeWidth="7" />
+        </g>
+        {Array.from({length: STOPS - 1}, (_, i) => {
+          const d = stopDistance(i);
+          const [x, y] = along(d).at;
+          const isMade = d <= distance + 1;
+          return <circle key={i} cx={x} cy={y} r="5.5" fill={isMade ? 'var(--left)' : 'var(--color-background-popover)'} stroke={isMade ? 'var(--road)' : 'var(--trk)'} strokeWidth="2.6" />;
         })}
-      </VStack>
-    );
-  }
+        {STREETS.map(([name, x, y, isDown]) => (
+          <text key={name} x={x} y={y} dy={isDown ? 0 : 8} dx={isDown ? 8 : 0} textAnchor="middle" transform={isDown ? `rotate(-90 ${x} ${y})` : undefined} style={{...label, stroke: 'var(--road)', strokeWidth: 4, paintOrder: 'stroke'}}>
+            {name}
+          </text>
+        ))}
+        <g transform="translate(100 800)">
+          <circle r="17" fill="var(--color-background-popover)" stroke="var(--left)" strokeWidth="3" />
+          <path d="M-8 6 V-3 L0 -8 L8 -3 V6 M-4 6 V0 H4 V6" fill="none" stroke="var(--left)" strokeWidth="2.2" strokeLinejoin="round" />
+        </g>
+        <g transform="translate(872 330) rotate(7)">
+          <path d="M0 0 L-10 -16 H10z" fill="var(--color-accent)" />
+          <circle cy="-32" r="21" fill="var(--color-accent)" />
+          <path d="M-9.5 -31 L0 -40 L9.5 -31 M-6.5 -33 V-23 H6.5 V-33" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+        <Van at={at} heading={heading} />
+      </g>
+    </svg>
+  );
+}
 
+function CountryMap({hub, isPhone}: {hub: HubId | null; isPhone: boolean}) {
+  const ids = Object.keys(HUBS) as HubId[];
   return (
-    <div style={styles.stepRow}>
-      {STAGES.map((stage, index) => {
-        const status = stageStatus(index);
+    <svg viewBox={isPhone ? '60 85 900 640' : '40 25 940 760'} width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="The parcel went from Portland to Salt Lake City to Austin" style={{display: 'block'}}>
+      <g fill="var(--dots)">
+        {DOTS.map(([x, y]) => (
+          <circle key={`${x},${y}`} cx={x} cy={y} r="3.6" />
+        ))}
+      </g>
+      <g fill="none" stroke="var(--trk)" strokeWidth="4.5" strokeLinecap="round">
+        <path d={arc(HUBS.portland.at, HUBS.saltlake.at)} />
+        <path d={arc(HUBS.saltlake.at, HUBS.austin.at)} />
+      </g>
+      {ids.map(id => {
+        const {name, at, note} = HUBS[id];
+        const isOn = id === hub;
+        const size = isPhone ? 34 : 19;
+        // Each label sits where the route does not pass.
+        const [lx, ly, noteY, anchor] = id === 'portland' ? ([0, -28, -52, 'start'] as const) : id === 'saltlake' ? ([0, 44, 66, 'middle'] as const) : ([24, 2, 24, 'start'] as const);
         return (
-          <div key={stage.id} style={{display: 'contents'}}>
-            {index > 0 && (
-              <div
-                style={{
-                  ...styles.stepBar,
-                  ...(index <= CURRENT_STAGE_INDEX
-                    ? styles.stepBarDone
-                    : styles.stepBarUpcoming),
-                }}
-              />
-            )}
-            <div style={styles.stepCell}>
-              <StageNode stage={stage} status={status} />
-              <StageCaption stage={stage} status={status} />
-            </div>
-          </div>
+          <g key={id} transform={`translate(${at[0]} ${at[1]})`}>
+            {isOn && <circle r="24" fill="var(--trk)" {...stylex.props(s.ping)} />}
+            <circle r={isOn ? 13 : 9} fill={isOn ? 'var(--trk)' : 'var(--color-background-popover)'} stroke="var(--trk)" strokeWidth="4.5" />
+            <g fontFamily="var(--font-family-body)" stroke="var(--land)" strokeWidth="7" style={{paintOrder: 'stroke'}}>
+              <text x={lx} y={ly} textAnchor={anchor} fontSize={size} fontWeight="600" fill="var(--color-text-primary)" style={{paintOrder: 'stroke'}}>
+                {name}
+              </text>
+              {!isPhone && (
+                <text x={lx} y={noteY} textAnchor={anchor} fontSize="15" fill="var(--color-text-secondary)" style={{paintOrder: 'stroke'}}>
+                  {note}
+                </text>
+              )}
+            </g>
+          </g>
         );
       })}
-    </div>
+    </svg>
   );
 }
 
-/**
- * Schematic route strip: origin, hubs, and destination as styled nodes on a
- * progress rail. The truck badge rides the active leg; no real map or tiles.
- */
-function RouteStrip() {
-  return (
-    <div style={styles.routeScroll}>
-      <div style={styles.routeScrollInner}>
-        <div style={styles.routeRow}>
-          {ROUTE_STOPS.map((stop, index) => {
-            const legIndex = index - 1; // leg arriving at this stop
-            const isLegDone = legIndex < ACTIVE_LEG_INDEX;
-            const isActiveLeg = legIndex === ACTIVE_LEG_INDEX;
-            return (
-              <div key={stop.id} style={{display: 'contents'}}>
-                {index > 0 && (
-                  <div style={styles.routeLeg}>
-                    <div style={styles.routeLegRail}>
-                      {isActiveLeg ? (
-                        <>
-                          <div
-                            style={{
-                              ...styles.routeLegLine,
-                              ...styles.routeLegLineDone,
-                            }}
-                          />
-                          <div style={styles.routeTruck}>
-                            <Icon
-                              icon={TruckIcon}
-                              size="sm"
-                              color="inherit"
-                              aria-label="Package in transit on this leg"
-                            />
-                          </div>
-                          <div
-                            style={{
-                              ...styles.routeLegLine,
-                              ...styles.routeLegLinePending,
-                            }}
-                          />
-                        </>
-                      ) : (
-                        <div
-                          style={{
-                            ...styles.routeLegLine,
-                            ...(isLegDone
-                              ? styles.routeLegLineDone
-                              : styles.routeLegLinePending),
-                          }}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-                <div style={styles.routeStop}>
-                  <div
-                    style={{
-                      ...styles.routeNode,
-                      ...(stop.isReached
-                        ? styles.routeNodeDone
-                        : styles.routeNodeUpcoming),
-                    }}>
-                    <Icon
-                      icon={ROUTE_STOP_ICON[stop.kind]}
-                      size="sm"
-                      color="inherit"
-                      aria-hidden
-                    />
-                  </div>
-                  <VStack gap={0.5}>
-                    <Text
-                      type="body"
-                      weight={stop.isReached ? 'normal' : 'semibold'}
-                      maxLines={1}>
-                      {stop.city}
-                    </Text>
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {stop.facility}
-                    </Text>
-                  </VStack>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
+// ============= DRAWINGS =============
 
-/** One carrier scan on the event rail. */
-function EventRow({
-  event,
-  isLast,
-  isNarrow,
-}: {
-  event: CarrierEvent;
-  isLast: boolean;
-  isNarrow: boolean;
-}) {
-  const timestamp = (
-    <Timestamp value={event.ts} format="date_time" color="secondary" />
-  );
+function DoorPhoto({drop}: {drop: DropId}) {
+  const wall = drop === 'neighbor' ? '#8FA39A' : '#C9A184';
+  const door = drop === 'neighbor' ? '#C8553A' : '#2F4B6E';
   return (
-    <div style={styles.eventRow}>
-      <div style={styles.eventGutter}>
-        <div
-          style={{
-            ...styles.eventMarker,
-            ...(event.isCurrent ? styles.eventMarkerCurrent : undefined),
-          }}>
-          <Icon
-            icon={event.icon}
-            size="sm"
-            color={event.isCurrent ? 'inherit' : 'secondary'}
-            aria-hidden
-          />
-        </div>
-        {!isLast && <div style={styles.eventConnector} />}
-      </div>
-      <div
-        style={{
-          ...styles.eventBody,
-          ...(isLast ? styles.eventBodyLast : undefined),
-        }}>
-        <VStack gap={0.5}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Text type="body" weight={event.isCurrent ? 'semibold' : 'normal'}>
-                  {event.title}
-                </Text>
-                {event.isCurrent && (
-                  <Token label="Latest scan" color="blue" size="sm" />
-                )}
-              </HStack>
-            </StackItem>
-            {!isNarrow && timestamp}
-          </HStack>
-          <Text type="supporting" color="secondary">
-            {event.location}
-          </Text>
-          {isNarrow && timestamp}
-        </VStack>
-      </div>
-    </div>
-  );
-}
-
-/** One line item row; grows a return CheckboxInput in return mode. */
-function LineItemRow({
-  item,
-  isReturnMode,
-  isSelected,
-  onToggle,
-}: {
-  item: LineItem;
-  isReturnMode: boolean;
-  isSelected: boolean;
-  onToggle: (id: string, checked: boolean) => void;
-}) {
-  return (
-    <HStack gap={3} vAlign="center">
-      {isReturnMode && (
-        <CheckboxInput
-          label={`Return ${item.name}`}
-          isLabelHidden
-          value={isSelected}
-          onChange={checked => onToggle(item.id, checked)}
-        />
+    <svg viewBox="0 0 400 250" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" role="img" aria-label={`Photo from the driver: ${DROPS.find(d => d.id === drop)?.done.toLowerCase()}`} style={{display: 'block'}}>
+      <rect width="400" height="250" fill={wall} />
+      <path d="M0 24 H400 M0 52 H400 M0 80 H400 M0 108 H400 M0 136 H400 M0 164 H400" stroke="#000000" strokeWidth="2" opacity="0.08" />
+      <rect y="186" width="400" height="64" fill="#8B8479" />
+      <rect y="186" width="400" height="9" fill="#A8A195" />
+      <rect x="136" y="16" width="116" height="172" fill="#F1ECE1" />
+      <rect x="146" y="26" width="96" height="162" fill={door} />
+      <rect x="158" y="40" width="72" height="50" rx="3" fill="#E9DDB9" />
+      <path d="M194 40 v50" stroke={door} strokeWidth="4" />
+      <rect x="158" y="104" width="72" height="66" rx="3" fill="#000000" opacity="0.14" />
+      <circle cx="232" cy="112" r="4.5" fill="#E3BC62" />
+      <text x="276" y="74" fontSize="22" fontWeight="700" fill="#2B2620" fontFamily="var(--font-family-body)">
+        {drop === 'neighbor' ? '2219' : '2217'}
+      </text>
+      <path d="M60 196 h44 l-6 -38 h-32z" fill="#A65B3C" />
+      <path d="M82 160 C60 140 58 110 66 96 C80 112 82 130 82 160 C84 126 96 108 108 104 C110 126 100 146 82 160" fill="#557A52" />
+      <rect x="140" y="196" width="108" height="14" rx="2" fill="#5B544A" />
+      {drop === 'hand' ? (
+        <g>
+          <path d="M400 150 C360 146 330 160 300 176 L306 206 C344 196 372 200 400 208z" fill="#A9714F" />
+          <path d="M400 142 L352 150 L356 206 L400 214z" fill="#3E5A8C" />
+          <rect x="238" y="140" width="78" height="62" rx="3" fill="#C79A66" />
+          <path d="M238 162 h78" stroke="#E7CFA6" strokeWidth="9" />
+          <path d="M296 176 q-14 2 -18 12 q8 8 24 6z" fill="#A9714F" />
+        </g>
+      ) : (
+        <g transform={drop === 'neighbor' ? 'translate(-6 0)' : 'translate(66 4)'}>
+          <ellipse cx="206" cy="222" rx="58" ry="8" fill="#000000" opacity="0.22" />
+          <rect x="160" y="158" width="92" height="64" rx="3" fill="#C79A66" />
+          <rect x="222" y="158" width="30" height="64" rx="3" fill="#A97F50" />
+          <path d="M160 182 h92" stroke="#E7CFA6" strokeWidth="10" />
+          <rect x="170" y="196" width="30" height="18" rx="2" fill="#F5F0E6" />
+        </g>
       )}
-      <div style={{...styles.itemArt, background: item.gradient}}>
-        <Icon icon={item.icon} size="sm" color="inherit" aria-hidden />
-      </div>
-      <StackItem size="fill">
-        <VStack gap={0.5}>
-          <Text type="body" maxLines={1}>
-            {item.name}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {item.variant} · Qty {item.qty}
-          </Text>
-        </VStack>
-      </StackItem>
-      <Text type="body" hasTabularNumbers>
-        {usd(item.unitPriceCents * item.qty)}
-      </Text>
-    </HStack>
+    </svg>
   );
 }
 
-/** Right-aligned money row for the totals block. */
-function TotalRow({
-  label,
-  value,
-  isEmphasized,
-}: {
-  label: string;
-  value: string;
-  isEmphasized?: boolean;
-}) {
+const THINGS: {name: string; detail: string; art: ReactNode}[] = [
+  {
+    name: 'Pocket notebooks',
+    detail: 'Three, dotted, forest cover',
+    art: (
+      <g>
+        <rect x="16" y="12" width="28" height="36" rx="3" fill="#C9A55E" transform="rotate(-10 30 30)" />
+        <rect x="18" y="12" width="28" height="36" rx="3" fill="#B65A3C" transform="rotate(-2 30 30)" />
+        <rect x="18" y="12" width="28" height="36" rx="3" fill="#3F6A54" transform="rotate(7 30 30)" />
+        <path d="M27 21 l14 1.7" stroke="#F0E9D9" strokeWidth="3" strokeLinecap="round" />
+      </g>
+    ),
+  },
+  {
+    name: 'Brass bullet pencil',
+    detail: 'With six refills',
+    art: (
+      <g transform="rotate(-42 30 30)">
+        <rect x="10" y="26" width="30" height="8" rx="2" fill="#D2A749" />
+        <rect x="10" y="26" width="30" height="3" rx="1.5" fill="#F0D28A" />
+        <rect x="8" y="25" width="6" height="10" rx="2" fill="#A57C2A" />
+        <path d="M40 26 L50 30 L40 34z" fill="#E9C99B" />
+        <path d="M46.500 28.600 L50 30 L46.500 31.400z" fill="#2D2B28" />
+      </g>
+    ),
+  },
+];
+
+function ShopMark() {
   return (
-    <HStack gap={2} vAlign="center">
-      <StackItem size="fill">
-        <Text
-          type={isEmphasized ? 'body' : 'supporting'}
-          weight={isEmphasized ? 'semibold' : 'normal'}
-          color={isEmphasized ? undefined : 'secondary'}>
-          {label}
-        </Text>
-      </StackItem>
-      <Text
-        type={isEmphasized ? 'body' : 'supporting'}
-        weight={isEmphasized ? 'semibold' : 'normal'}
-        color={isEmphasized ? undefined : 'secondary'}
-        hasTabularNumbers>
-        {value}
-      </Text>
-    </HStack>
+    <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true" style={{display: 'block', flexShrink: 0}}>
+      <rect width="32" height="32" rx="10" fill="var(--trk)" />
+      <path d="M9 9 H23 V23 H9z M13 9 V23" fill="none" stroke="var(--trk-on)" strokeWidth="2.4" strokeLinejoin="round" />
+      <path d="M16.500 14 H20" stroke="var(--trk-on)" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function DriverFace() {
+  return (
+    <svg viewBox="0 0 44 44" width="44" height="44" role="img" aria-label="Rosa" style={{display: 'block', flexShrink: 0, borderRadius: 22}}>
+      <rect width="44" height="44" fill="#F2C48D" />
+      <path d="M8 44 C8 33 15 31 22 31 C29 31 36 33 36 44z" fill="#2450D8" />
+      <path d="M11 24 C9 10 16 7 22 7 C29 7 35 10 33 25 C33 31 30 33 29 28 L15 28 C13 33 11 30 11 24z" fill="#3B241B" />
+      <path d="M18 27 h8 v6 q-4 3 -8 0z" fill="#A66B49" />
+      <ellipse cx="22" cy="21" rx="7.500" ry="9" fill="#B97C57" />
+      <path d="M13 17 C14 9 30 9 31 17 L35 18.500 H13z" fill="#1C2F6B" />
+      <path d="M19 25.500 q3 2 6 0" fill="none" stroke="#6E3E27" strokeWidth="1.300" strokeLinecap="round" />
+    </svg>
   );
 }
 
 // ============= PAGE =============
 
-export default function OrderTrackingPage() {
-  // Responsive contract: <=768px the end panel stacks below the tracking
-  // column; <=640px the stepper flips vertical and controls grow tap boxes.
-  const isStacked = useMediaQuery('(max-width: 768px)');
-  const isNarrow = useMediaQuery('(max-width: 640px)');
+function Tracker() {
+  const isNarrow = useMediaQuery('(max-width: 899px)');
+  const toast = useToast();
 
-  // ---- interactive state ----
-  const [hasCopiedTracking, setHasCopiedTracking] = useState(false);
-  const [isShowingAllEvents, setIsShowingAllEvents] = useState(false);
-  const [isReturnMode, setIsReturnMode] = useState(false);
-  const [returnSelection, setReturnSelection] = useState<Set<string>>(
-    () => new Set(),
+  const [live, setLive] = useState(NOW);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [scale, setScale] = useState<'today' | 'trip'>('today');
+  const [scanId, setScanId] = useState<string | null>(null);
+  const [drop, setDrop] = useState<DropId>('door');
+  const [isReporting, setIsReporting] = useState(false);
+  const [problem, setProblem] = useState('late');
+  const [note, setNote] = useState('');
+  const [reported, setReported] = useState<string | null>(null);
+
+  /** One minute on the page takes four seconds, in eight small steps. */
+  useEffect(() => {
+    const timer = window.setInterval(() => setLive(m => Math.min(DOOR, m + 0.125)), 500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const minute = scrub ?? live;
+  const isDone = minute >= DOOR;
+  const minutesLeft = Math.ceil(DOOR - minute);
+  const stopsLeft = Math.max(0, STOPS - Math.floor((distanceAt(minute) / ROUTE_LENGTH) * STOPS + 0.001));
+  const dropAt = DROPS.find(d => d.id === drop) ?? DROPS[0];
+  const scan = SCANS.find(x => x.id === scanId) ?? null;
+
+  const stages = useMemo(
+    () => [
+      {name: 'Packed', fill: 100, icon: PackageIcon},
+      {name: 'Shipped', fill: 100, icon: PlaneIcon},
+      {name: 'On the van', fill: Math.round(((minute - START) / (DOOR - START)) * 100), icon: TruckIcon},
+      {name: 'Delivered', fill: isDone ? 100 : 0, icon: PackageCheckIcon},
+    ],
+    [minute, isDone],
   );
-  const [returnBanner, setReturnBanner] = useState<string | null>(null);
-  const [isIssueDialogOpen, setIsIssueDialogOpen] = useState(false);
-  const [issueReason, setIssueReason] = useState('damaged');
-  const [issueDetails, setIssueDetails] = useState('');
-  const [hasReportedIssue, setHasReportedIssue] = useState(false);
+  const current = isDone ? 3 : 2;
 
-  const visibleEvents = useMemo(
-    () =>
-      isShowingAllEvents
-        ? CARRIER_EVENTS
-        : CARRIER_EVENTS.slice(0, RECENT_EVENT_COUNT),
-    [isShowingAllEvents],
-  );
-  const hiddenEventCount = CARRIER_EVENTS.length - RECENT_EVENT_COUNT;
-
-  const subtotalCents = LINE_ITEMS.reduce(
-    (total, item) => total + item.unitPriceCents * item.qty,
-    0,
-  );
-  const totalCents = subtotalCents + SHIPPING_CENTS + TAX_CENTS;
-  const itemCount = LINE_ITEMS.reduce((total, item) => total + item.qty, 0);
-
-  // ---- interactions ----
-  const handleCopyTracking = () => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard != null) {
-      void navigator.clipboard.writeText(TRACKING_NUMBER);
+  function openScan(next: Scan) {
+    setScanId(next.id);
+    if (next.minute === undefined) setScale('trip');
+    else {
+      setScale('today');
+      setScrub(next.minute);
     }
-    setHasCopiedTracking(true);
-  };
+  }
 
-  const toggleReturnItem = (id: string, checked: boolean) => {
-    setReturnSelection(prev => {
-      const next = new Set(prev);
-      if (checked) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  };
+  function move(next: number) {
+    setScanId(null);
+    setScrub(next);
+  }
 
-  const enterReturnMode = () => {
-    setIsReturnMode(true);
-    setReturnBanner(null);
-  };
+  const timeline: Scan[] = isDone ? [{id: 'done', day: 'Today', time: clockText(DOOR), text: 'Delivered', place: dropAt.done, hub: 'austin', minute: DOOR}, ...SCANS] : SCANS;
 
-  const cancelReturnMode = () => {
-    setIsReturnMode(false);
-    setReturnSelection(new Set());
-  };
-
-  const startReturn = () => {
-    const count = returnSelection.size;
-    setReturnBanner(
-      `Return started for ${count} ${count === 1 ? 'item' : 'items'} — a prepaid label was emailed to ${SUPPORT_EMAIL}.`,
-    );
-    setIsReturnMode(false);
-    setReturnSelection(new Set());
-  };
-
-  const openIssueDialog = () => {
-    setIsIssueDialogOpen(true);
-  };
-
-  const submitIssue = () => {
-    setHasReportedIssue(true);
-    setIsIssueDialogOpen(false);
-    setIssueDetails('');
-  };
-
-  // Tap-target raise applied to primary controls on touch-first widths.
-  const tapStyle = isNarrow ? styles.tapTarget : undefined;
-
-  // ---- header ----
-  const copyButton = (
-    <Button
-      label={hasCopiedTracking ? 'Copied' : 'Copy tracking'}
-      variant="secondary"
-      icon={
-        <Icon
-          icon={hasCopiedTracking ? CheckIcon : CopyIcon}
-          size="sm"
-          color="inherit"
-        />
-      }
-      onClick={handleCopyTracking}
-      style={tapStyle}
-    />
-  );
-
-  const carrierButton = (
-    <Button
-      label="Carrier site"
-      variant="ghost"
-      icon={<Icon icon={ExternalLinkIcon} size="sm" color="inherit" />}
-      style={tapStyle}
-    />
-  );
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap" style={styles.headerRow}>
-        <StackItem size="fill">
-          <VStack gap={1}>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Icon icon={PackageIcon} size="md" color="secondary" />
-              <Heading level={1}>
-                Order <span style={styles.mono}>{ORDER_NUMBER}</span>
-              </Heading>
-              <Badge label="Out for delivery" variant="info" />
-            </HStack>
-            <Text type="supporting" color="secondary">
-              {STORE_NAME} · {PLACED_NOTE} · {itemCount} items
-            </Text>
-          </VStack>
-        </StackItem>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          {copyButton}
-          {carrierButton}
-        </HStack>
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ---- main column sections ----
-  const progressCard = (
-    <Card padding={4}>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StatusDot variant="accent" label="Out for delivery" isPulsing />
-          <StackItem size="fill">
-            <Text type="body" weight="semibold">
-              {ETA_HEADLINE}
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary">
-            {ETA_DETAIL}
-          </Text>
-        </HStack>
-        <StageStepper isVertical={isNarrow} />
-      </VStack>
-    </Card>
-  );
-
-  const routeCard = (
-    <Card padding={4}>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={3}>Route</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary">
-            Portland, OR → Austin, TX · 3 legs
-          </Text>
-        </HStack>
-        <RouteStrip />
-      </VStack>
-    </Card>
-  );
-
-  const factsCard = (
-    <Card padding={4}>
-      <MetadataList
-        columns={isNarrow ? 'single' : 'multi'}
-        label={{position: 'start', width: 104}}>
-        {SHIPMENT_FACTS.map(fact => (
-          <MetadataListItem key={fact.label} label={fact.label}>
-            {fact.label === 'Tracking' ? (
-              <Text type="body">
-                <span style={styles.mono}>{fact.value}</span>
-              </Text>
-            ) : (
-              <Text type="body">{fact.value}</Text>
-            )}
-          </MetadataListItem>
-        ))}
-      </MetadataList>
-    </Card>
-  );
-
-  const eventSection = (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Heading level={3}>Carrier updates</Heading>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {CARRIER_EVENTS.length} scans · {CARRIER_NAME}
-        </Text>
-      </HStack>
-      <div>
-        {visibleEvents.map((event, index) => (
-          <EventRow
-            key={event.id}
-            event={event}
-            isLast={index === visibleEvents.length - 1}
-            isNarrow={isNarrow}
-          />
-        ))}
-      </div>
-      <div>
+  const panel = (
+    <div {...stylex.props(s.panel)}>
+      <div {...stylex.props(s.shop)}>
+        <ShopMark />
+        <div {...stylex.props(s.grow)}>
+          <div {...stylex.props(s.strong)}>Fieldnote Supply</div>
+          <div {...stylex.props(s.quiet, s.num)}>Order FN-48213</div>
+        </div>
         <Button
-          label={
-            isShowingAllEvents
-              ? 'Show recent scans only'
-              : `Show ${hiddenEventCount} earlier events`
-          }
+          label="Copy tracking number"
           variant="ghost"
           size="sm"
-          icon={
-            <Icon
-              icon={isShowingAllEvents ? ChevronUpIcon : ChevronDownIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          onClick={() => setIsShowingAllEvents(prev => !prev)}
-          style={tapStyle}
-        />
+          icon={<Icon icon={CopyIcon} size="sm" />}
+          onClick={() => {
+            void navigator.clipboard?.writeText('MX 4821 9937 5502').catch(() => undefined);
+            toast({body: 'MX 4821 9937 5502 is copied', uniqueID: 'copy', collisionBehavior: 'overwrite'});
+          }}
+        >
+          9937 5502
+        </Button>
       </div>
-    </VStack>
-  );
 
-  const trackingColumn = (
-    <div style={styles.column}>
-      <VStack gap={4}>
-        {progressCard}
-        {routeCard}
-        {factsCard}
-        {eventSection}
-      </VStack>
+      <div role="status">
+        <h1 {...stylex.props(s.eta)}>{isDone ? 'Delivered' : `Here at ${clockText(DOOR)}`}</h1>
+        <div {...stylex.props(s.etaNote, s.num)}>
+          {isDone ? `${dropAt.done} at ${clockText(DOOR)}` : `In ${minutesLeft} minutes, ${stopsLeft === 1 ? 'you are the next stop' : `${stopsLeft} stops away`}`}
+        </div>
+      </div>
+
+      <div {...stylex.props(s.stages)}>
+        {stages.map((x, i) => (
+          <div key={x.name} {...stylex.props(s.stage, i === current && s.stageOn)}>
+            <div {...stylex.props(s.stageTrack)}>
+              <div {...stylex.props(s.stageFill(`${x.fill}%`))} />
+            </div>
+            <span>{x.name}</span>
+          </div>
+        ))}
+      </div>
+
+      {reported && (
+        <Banner status="info" title="We told the depot" description={`${reported}. Someone will text you within ten minutes.`} isDismissable onDismiss={() => setReported(null)} />
+      )}
+
+      {isDone ? (
+        <div {...stylex.props(s.photo)}>
+          <DoorPhoto drop={drop} />
+        </div>
+      ) : (
+        <>
+          <div {...stylex.props(s.driver)}>
+            <DriverFace />
+            <div {...stylex.props(s.grow)}>
+              <div {...stylex.props(s.strong)}>Rosa is driving</div>
+              <div {...stylex.props(s.quiet)}>Blue van, plate KTX 2291</div>
+            </div>
+            <IconButton label="Message Rosa" variant="secondary" size="lg" icon={<Icon icon={MessageCircleIcon} size="sm" />} onClick={() => toast({body: 'Rosa will see your message at her next stop'})} />
+          </div>
+          <section>
+            <h2 {...stylex.props(s.h2)}>Where should it go?</h2>
+            <div {...stylex.props(s.drops)} role="radiogroup" aria-label="Where should it go?">
+              {DROPS.map(d => {
+                const isOn = d.id === drop;
+                return (
+                  <button key={d.id} type="button" role="radio" aria-checked={isOn} onClick={() => setDrop(d.id)} {...stylex.props(s.drop, isOn && s.dropOn)}>
+                    <Icon icon={d.icon} size="sm" color="inherit" />
+                    {d.name}
+                  </button>
+                );
+              })}
+            </div>
+            <div {...stylex.props(s.told)} role="status">
+              {dropAt.told}
+            </div>
+          </section>
+        </>
+      )}
+
+      <section>
+        <h2 {...stylex.props(s.h2)}>How it got here</h2>
+        <div {...stylex.props(s.scans)}>
+          {timeline.map((x, i) => {
+            const isOn = x.id === scanId;
+            return (
+              <button key={x.id} type="button" aria-pressed={isOn} onClick={() => openScan(x)} {...stylex.props(s.scan, isOn && s.scanOn)}>
+                {i < timeline.length - 1 && <span {...stylex.props(s.thread)} />}
+                <span {...stylex.props(s.bead, i === 0 && s.beadNow)} />
+                <span>
+                  <span {...stylex.props(s.strong)}>{x.text}</span>
+                  <br />
+                  <span {...stylex.props(s.quiet)}>{x.place}</span>
+                </span>
+                <span {...stylex.props(s.scanWhen)}>
+                  {x.time}
+                  <br />
+                  {x.day}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section>
+        <h2 {...stylex.props(s.h2)}>In the box</h2>
+        <div {...stylex.props(s.things)}>
+          {THINGS.map(x => (
+            <div key={x.name} {...stylex.props(s.thing)}>
+              <svg viewBox="0 0 60 60" aria-hidden="true" {...stylex.props(s.thingArt)}>
+                {x.art}
+              </svg>
+              <div>
+                <div {...stylex.props(s.strong)}>{x.name}</div>
+                <div {...stylex.props(s.quiet)}>{x.detail}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2 {...stylex.props(s.h2)}>Going to</h2>
+        <div>Mae Castellano</div>
+        <div {...stylex.props(s.quiet)}>2217 Juniper Street, Austin, TX 78704</div>
+      </section>
+
+      <div {...stylex.props(s.foot)}>
+        <Button label={isDone ? 'It is not here' : 'Report a problem'} variant="secondary" onClick={() => setIsReporting(true)} />
+      </div>
     </div>
   );
 
-  // ---- end panel sections (docked >768px, stacked below otherwise) ----
-  const itemsSection = (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Heading level={3}>Items</Heading>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {itemCount} items
-        </Text>
-      </HStack>
-      {returnBanner != null && (
-        <Banner
-          status="success"
-          title="Return started"
-          description={returnBanner}
-          isDismissable
-          onDismiss={() => setReturnBanner(null)}
-        />
+  const map = (
+    <div {...stylex.props(s.map)}>
+      {scale === 'today' ? <StreetMap minute={minute} isPhone={isNarrow} /> : <CountryMap hub={scan?.hub ?? null} isPhone={isNarrow} />}
+      <div {...stylex.props(s.scale)}>
+        <SegmentedControl
+          label="Map"
+          value={scale}
+          onChange={value => {
+            setScale(value as 'today' | 'trip');
+            setScanId(null);
+          }}
+        >
+          <SegmentedControlItem value="today" label="Today" icon={<Icon icon={HouseIcon} size="sm" color="inherit" />} />
+          <SegmentedControlItem value="trip" label="Whole trip" icon={<Icon icon={WarehouseIcon} size="sm" color="inherit" />} />
+        </SegmentedControl>
+      </div>
+      {scale === 'today' && (
+        <div {...stylex.props(s.time)}>
+          <span {...stylex.props(s.timeText)}>{clockText(minute)}</span>
+          <div {...stylex.props(s.grow)}>
+            <Slider label="Time" isLabelHidden min={START} max={DOOR} step={1} value={Math.round(minute)} onChange={move} valueDisplay="none" formatValue={clockText} />
+          </div>
+          <Button label="Live" size="sm" variant={scrub === null ? 'ghost' : 'primary'} icon={scrub === null ? <span {...stylex.props(s.live)} /> : undefined} aria-pressed={scrub === null} onClick={() => setScrub(null)}>
+            {scrub === null ? 'Live' : 'Back to live'}
+          </Button>
+        </div>
       )}
-      {isReturnMode && (
-        <Text type="supporting" color="secondary">
-          Select the items you want to send back.
-        </Text>
-      )}
-      <VStack gap={3}>
-        {LINE_ITEMS.map(item => (
-          <LineItemRow
-            key={item.id}
-            item={item}
-            isReturnMode={isReturnMode}
-            isSelected={returnSelection.has(item.id)}
-            onToggle={toggleReturnItem}
-          />
-        ))}
-      </VStack>
-      <Divider />
-      <VStack gap={1.5}>
-        <TotalRow label="Subtotal" value={usd(subtotalCents)} />
-        <TotalRow
-          label="Shipping"
-          value={SHIPPING_CENTS === 0 ? 'Free' : usd(SHIPPING_CENTS)}
-        />
-        <TotalRow label="Tax" value={usd(TAX_CENTS)} />
-        <TotalRow label="Total" value={usd(totalCents)} isEmphasized />
-      </VStack>
-    </VStack>
-  );
-
-  const addressSection = (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={MapPinIcon} size="sm" color="secondary" />
-        <Heading level={3}>Delivery address</Heading>
-      </HStack>
-      <VStack gap={0.5}>
-        <Text type="body" weight="semibold">
-          {ADDRESS.recipient}
-        </Text>
-        {ADDRESS.lines.map(line => (
-          <Text key={line} type="body" color="secondary">
-            {line}
-          </Text>
-        ))}
-      </VStack>
-      <Card variant="muted" padding={3}>
-        <Text type="supporting" color="secondary">
-          {ADDRESS.instructions}
-        </Text>
-      </Card>
-    </VStack>
-  );
-
-  const supportSection = (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={LifeBuoyIcon} size="sm" color="secondary" />
-        <Heading level={3}>Need help?</Heading>
-      </HStack>
-      {hasReportedIssue && (
-        <Banner
-          status="success"
-          title="Issue reported"
-          description={`Support will reply to ${SUPPORT_EMAIL} within 24 hours.`}
-          isDismissable
-          onDismiss={() => setHasReportedIssue(false)}
-        />
-      )}
-      <VStack gap={2}>
-        <Button
-          label="Report an issue"
-          variant="secondary"
-          icon={
-            <Icon icon={MessageSquareWarningIcon} size="sm" color="inherit" />
-          }
-          onClick={openIssueDialog}
-          style={{...styles.fullWidth, ...tapStyle}}
-        />
-        {isReturnMode ? (
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Button
-                label={
-                  returnSelection.size === 0
-                    ? 'Start return'
-                    : `Start return (${returnSelection.size})`
-                }
-                variant="primary"
-                isDisabled={returnSelection.size === 0}
-                onClick={startReturn}
-                style={{...styles.fullWidth, ...tapStyle}}
-              />
-            </StackItem>
-            <Button
-              label="Cancel"
-              variant="ghost"
-              icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-              onClick={cancelReturnMode}
-              style={tapStyle}
-            />
-          </HStack>
-        ) : (
-          <Button
-            label="Return items"
-            variant="secondary"
-            icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-            onClick={enterReturnMode}
-            style={{...styles.fullWidth, ...tapStyle}}
-          />
-        )}
-      </VStack>
-      <Text type="supporting" color="secondary">
-        Returns are free within 60 days of delivery.
-      </Text>
-    </VStack>
-  );
-
-  const panelContent = (
-    <VStack gap={4}>
-      {itemsSection}
-      <Divider />
-      {addressSection}
-      <Divider />
-      {supportSection}
-    </VStack>
-  );
-
-  // ---- report-issue dialog ----
-  const issueDialog = (
-    <Dialog
-      isOpen={isIssueDialogOpen}
-      onOpenChange={setIsIssueDialogOpen}
-      width={isNarrow ? 340 : 480}>
-      <Layout
-        header={
-          <DialogHeader
-            title="Report an issue"
-            subtitle={`Order ${ORDER_NUMBER} · ${STORE_NAME}`}
-            onOpenChange={setIsIssueDialogOpen}
-            hasDivider
-          />
-        }
-        content={
-          <LayoutContent>
-            <VStack gap={4}>
-              <RadioList
-                label="What went wrong?"
-                value={issueReason}
-                onChange={setIssueReason}>
-                {ISSUE_OPTIONS.map(option => (
-                  <RadioListItem
-                    key={option.value}
-                    value={option.value}
-                    label={option.label}
-                    description={option.description}
-                  />
-                ))}
-              </RadioList>
-              <TextArea
-                label="Details"
-                isOptional
-                placeholder="Anything that helps us sort it out faster"
-                rows={3}
-                value={issueDetails}
-                onChange={setIssueDetails}
-              />
-              <HStack gap={2} vAlign="center" hAlign="end">
-                <Button
-                  label="Cancel"
-                  variant="ghost"
-                  onClick={() => setIsIssueDialogOpen(false)}
-                  style={tapStyle}
-                />
-                <Button
-                  label="Submit report"
-                  variant="primary"
-                  onClick={submitIssue}
-                  style={tapStyle}
-                />
-              </HStack>
-            </VStack>
-          </LayoutContent>
-        }
-      />
-    </Dialog>
+    </div>
   );
 
   return (
-    <>
-      <Layout
-        height="fill"
-        header={header}
-        end={
-          isStacked ? undefined : (
-            <LayoutPanel width={340} padding={0} label="Order summary">
-              <div style={styles.panelScroll}>{panelContent}</div>
+    <div {...stylex.props(s.root)} style={VARS}>
+      {isNarrow ? (
+        <main {...stylex.props(s.stack)}>
+          {map}
+          {panel}
+        </main>
+      ) : (
+        <Layout
+          height="fill"
+          start={
+            <LayoutPanel hasDivider width={432} padding={0} role="main" label="Your parcel" style={{backgroundColor: 'var(--page)'}}>
+              {panel}
             </LayoutPanel>
-          )
-        }
-        content={
-          <LayoutContent padding={4} label="Order tracking">
-            {isStacked ? (
-              // Single-pane fallback: the panel sections flow below the
-              // tracking column and the page scrolls as one column.
-              <VStack gap={5}>
-                {trackingColumn}
-                <Divider />
-                {panelContent}
-              </VStack>
-            ) : (
-              trackingColumn
-            )}
-          </LayoutContent>
-        }
-      />
-      {issueDialog}
-    </>
+          }
+          content={
+            <LayoutContent padding={0} isScrollable={false} role="region" label="Map">
+              {map}
+            </LayoutContent>
+          }
+        />
+      )}
+
+      <Dialog isOpen={isReporting} onOpenChange={setIsReporting} width={isNarrow ? 'calc(100vw - 24px)' : 440} padding={0} purpose="form" aria-label="Report a problem">
+        <div style={{padding: '16px 16px 0 20px'}}>
+          <DialogHeader title={isDone ? 'It is not here' : 'What is wrong?'} onOpenChange={setIsReporting} />
+        </div>
+        <div {...stylex.props(s.dialog)}>
+          {!isDone && (
+            <RadioList label="Problem" isLabelHidden value={problem} onChange={setProblem}>
+              {PROBLEMS.map(x => (
+                <RadioListItem key={x.value} value={x.value} label={x.label} />
+              ))}
+            </RadioList>
+          )}
+          <TextArea label="Anything the driver should know?" isOptional rows={3} value={note} onChange={setNote} />
+          <div {...stylex.props(s.dialogFoot)}>
+            <Button label="Cancel" variant="ghost" onClick={() => setIsReporting(false)} />
+            <Button
+              label="Send"
+              variant="primary"
+              icon={<Icon icon={CheckIcon} size="sm" color="inherit" />}
+              onClick={() => {
+                setReported(isDone ? 'The parcel is missing' : PROBLEMS.find(x => x.value === problem)?.label ?? 'There is a problem');
+                setIsReporting(false);
+                setNote('');
+                toast({body: 'We told the depot'});
+              }}
+            />
+          </div>
+        </div>
+      </Dialog>
+    </div>
+  );
+}
+
+export default function OrderTracking() {
+  return (
+    <ToastViewport position="bottomStart">
+      <Tracker />
+    </ToastViewport>
   );
 }

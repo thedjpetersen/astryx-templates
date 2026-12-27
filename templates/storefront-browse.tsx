@@ -3,1538 +3,975 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (16-product Foundry & Loom home-goods
- *   catalog across five departments with price, compare-at price, rating,
- *   review count, availability state, "new this season" flags, and finish
- *   options; every product tile is a two-color CSS gradient keyed by a
- *   deterministic name hash with an initial-letter watermark — no image
- *   assets, no clocks, no randomness)
- * @output Faceted storefront browse: a left filter rail (department
- *   CheckboxList with facet counts, price range Slider, minimum-rating
- *   RadioList, "In stock only" Switch) driving a results toolbar (live
- *   count, sort Selector, and — on compact — a Filters button that opens
- *   the same facets in a Dialog), an applied-filter Token row where every
- *   Token's onRemove actually clears its facet plus a "Clear all" Button,
- *   a responsive Grid of product Cards with Sale/New corner Badges,
- *   always-visible wishlist ToggleButtons, availability Badges, quick-view
- *   and add-to-cart actions, a quick-view Dialog (large art, finish
- *   SegmentedControl, quantity stepper, add-to-cart that increments the
- *   header cart count, wishlist toggle, shipping/returns perks), and a
- *   load-more pagination footer that appends a page at a time and resets
- *   whenever any facet or the sort changes.
- * @position Page template; emitted by `astryx template storefront-browse`
+ * Norrby, a catalog of sixteen objects for the house.
  *
- * Frame: Layout height="fill". LayoutHeader carries the department title,
- * a storefront byline (or the active-filter summary on compact), and the
- * wishlist + cart actions with live count Badges. The start LayoutPanel
- * (280px) is the filter rail; the header "Filters" toggle collapses it.
- * Cards are the correct container for catalog tiles; the chrome stays
- * frame-first and the quick-view surface is a Dialog, not a panel.
+ * Frame: Layout height="fill". 64px header (mark, search, saved, bag) over one
+ * scrolling page: a strip of departments, a filter bar that sticks, and the
+ * grid. The first result takes a two by two place on wide screens.
+ *
+ * Every object is drawn in SVG from one base color, so picking a finish in the
+ * filter bar repaints the whole catalog, not only the matching swatch. Each
+ * drawing also knows its own outline, which is what "Measurements" draws on.
+ *
+ * Interaction contract:
+ *   department, finish, price, stock, search   combine; counts ignore own group
+ *   swatch on a tile        repaints that tile only
+ *   plus on a tile          adds the finish shown to the bag
+ *   tile                    opens the object; arrow keys step through results
+ *   bag                     quantities, subtotal, and what is left to free delivery
  *
  * Responsive contract:
- * - >640px: filter rail is a 280px start LayoutPanel (collapsible via its
- *   hide IconButton or the header "Filters" toggle); the product area
- *   fills the rest and scrolls independently.
- * - <=640px (single-pane fallback for the docked panel): the rail and its
- *   header toggle disappear entirely — the toolbar grows a "Filters"
- *   Button (with a live active-facet Badge) that opens the identical
- *   facet stack in a full-width Dialog with a "Show N results" footer.
- *   The header byline swaps to a compact active-filter summary, and the
- *   wishlist/cart Buttons collapse to IconButtons with overlay count
- *   Badges so the header never overflows at 375px.
- * - Toolbar and applied-token rows use wrap="wrap" so the sort Selector
- *   and Tokens drop to new lines instead of forcing horizontal overflow;
- *   nothing on the page scrolls sideways.
- * - Grid: columns={{minWidth: 230}} — 4-up on wide viewports, reflowing
- *   to 2-up and a single column at 375px.
- * - Quick-view Dialog: side-by-side art + details above 640px; at <=640px
- *   it stacks vertically inside width min(720px, 94vw) and scrolls.
- * - Touch targets: card actions (Quick view, add-to-cart, wishlist
- *   toggle), stepper IconButtons, and every toolbar control are md-size
- *   (~40px). Nothing is hover-only — wishlist toggles and quick-view
- *   buttons are always visible and keyboard reachable.
+ *   >=1100px  four columns, first result 2x2
+ *   >=720px   three columns, first result 2x2
+ *   <720px    two columns, first result full width; search moves to its own
+ *             row; departments and finishes scroll sideways inside their strip
  *
- * Container policy (commerce-browse archetype): frame-first chrome; Cards
- * for catalog tiles; Dialogs for the quick view and the compact filter
- * sheet; gradient art divs keyed to product names keep the catalog
- * deterministic and asset-free.
- *
- * Color policy: the product-art tiles (GRADIENT_PAIRS hex stops, the white
- * key-light radial, and the white initial watermark + its soft shadow) are
- * deliberately scheme-locked — they stand in for product photography, and
- * photos do not reskin in dark mode. styles.art pins colorScheme: 'light'
- * on that surface, and everything painted on it stays a literal so it reads
- * identically in both schemes. All remaining chrome is Astryx components on
- * tokens, so the rest of the page adapts via light-dark() automatically.
+ * Fixture policy: fixed prices and stock, no clock, no network images.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  EyeIcon,
-  HeartIcon,
-  MinusIcon,
-  PackageSearchIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  ShoppingBagIcon,
-  SlidersHorizontalIcon,
-  TruckIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {CheckboxList, CheckboxListItem} from '@astryxdesign/core/CheckboxList';
-import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Dialog} from '@astryxdesign/core/Dialog';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Grid} from '@astryxdesign/core/Grid';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {RadioList, RadioListItem} from '@astryxdesign/core/RadioList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {Popover} from '@astryxdesign/core/Popover';
 import {Selector} from '@astryxdesign/core/Selector';
 import {Slider} from '@astryxdesign/core/Slider';
 import {Switch} from '@astryxdesign/core/Switch';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
+import {Heading} from '@astryxdesign/core/Text';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  HeartIcon,
+  MinusIcon,
+  PlusIcon,
+  RulerIcon,
+  SearchIcon,
+  ShoppingBagIcon,
+  XIcon,
+} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= COLOR =============
 
-const styles: Record<string, CSSProperties> = {
-  // Card art area: fixed 4:3 box so every tile keeps the same height
-  // regardless of name length; badge + wishlist overlays pin to its
-  // corners.
-  mediaBox: {
-    position: 'relative',
-    borderRadius: 'var(--radius-container)',
-    overflow: 'hidden',
-  },
-  // Gradient stand-in for product photography; the aspect ratio is set
-  // per usage (4:3 tiles, 1:1 quick-view art). Scheme-locked (see "Color
-  // policy" in the header doc): product "photos" render identically in
-  // light and dark, so colorScheme is pinned and the paint stays literal.
-  art: {
-    position: 'relative',
-    width: '100%',
-    colorScheme: 'light',
-  },
-  // Oversized initial watermark centered over the gradient. Literal white
-  // + literal shadow on the scheme-locked art surface (not tokens) so it
-  // never flips against the fixed gradient.
-  artInitial: {
-    position: 'absolute',
-    inset: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: 56,
-    fontWeight: 800,
-    letterSpacing: '0.02em',
-    color: 'rgba(255, 255, 255, 0.55)',
-    textShadow: '0 1px 2px rgba(0, 0, 0, 0.08)',
-    userSelect: 'none',
-    pointerEvents: 'none',
-  },
-  // Corner overlays inside the tile art. They paint on the scheme-locked
-  // art surface (see "Color policy" in the header doc), so they pin
-  // colorScheme: 'light' too — Badge/ToggleButton tokens resolve to their
-  // light values, which is the only rendering that stays readable over the
-  // fixed pastel gradients (dark-scheme text tokens wash out on them).
-  badgeOverlay: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    zIndex: 2,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    alignItems: 'flex-start',
-    colorScheme: 'light',
-  },
-  wishlistOverlay: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    zIndex: 2,
-    colorScheme: 'light',
-  },
-  // Compact header actions: IconButton with an overlay count Badge.
-  countWrap: {position: 'relative', display: 'inline-flex'},
-  countDot: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    zIndex: 1,
-    pointerEvents: 'none',
-  },
-  // Quick-view art column keeps its width beside the detail stack.
-  quickArtRail: {width: 260, flexShrink: 0},
-  // Slider mark labels ($0/$600) hang below the track absolutely
-  // positioned, so they add no layout height; without this pad the next
-  // section Divider sits flush against the label glyphs.
-  sliderMarkPad: {paddingBottom: 14},
-};
-
-// Muted home-goods gradient pairs; a name hash picks the pair so every
-// tile is stable across renders and sessions. Scheme-locked literals (see
-// "Color policy" in the header doc): these are product-photo stand-ins and
-// keep the same hex stops in dark mode under styles.art's pinned
-// colorScheme.
-const GRADIENT_PAIRS: ReadonlyArray<readonly [string, string]> = [
-  ['#D9C8B4', '#A98F76'],
-  ['#C9D6C3', '#8FA98B'],
-  ['#D6CFE6', '#9A8FC0'],
-  ['#F0D3C0', '#D19A7A'],
-  ['#C7D9E3', '#7FA3B8'],
-  ['#E6D8C4', '#B99C6B'],
-  ['#D8D8D2', '#9A9A90'],
-  ['#E3C9CF', '#B98793'],
-];
-
-/** Stable name hash (charCode fold) — no Math.random anywhere. */
-function gradientFor(name: string): readonly [string, string] {
-  let hash = 7;
-  for (let i = 0; i < name.length; i++) {
-    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  }
-  return GRADIENT_PAIRS[hash % GRADIENT_PAIRS.length];
+function mix(from: string, to: string, amount: number) {
+  const a = parseInt(from.slice(1), 16);
+  const b = parseInt(to.slice(1), 16);
+  const channel = (shift: number) => {
+    const x = (a >> shift) & 255;
+    const y = (b >> shift) & 255;
+    return Math.round(x + (y - x) * amount);
+  };
+  return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
 }
 
-// ============= DATA =============
-// Foundry & Loom — Home & Living storefront, Spring '26 collection.
-// Fixed catalog; no clocks, randomness, or network image assets (every
-// tile is a deterministic gradient with an initial watermark).
+interface Tone {
+  base: string;
+  shade: string;
+  deep: string;
+  light: string;
+  glint: string;
+}
 
-type DepartmentId = 'lighting' | 'textiles' | 'tableware' | 'furniture' | 'decor';
+function toneOf(hex: string): Tone {
+  return {
+    base: hex,
+    shade: mix(hex, '#1A120C', 0.24),
+    deep: mix(hex, '#1A120C', 0.5),
+    light: mix(hex, '#FFFFFF', 0.2),
+    glint: mix(hex, '#FFFFFF', 0.45),
+  };
+}
 
-const DEPARTMENTS: ReadonlyArray<{id: DepartmentId; label: string}> = [
-  {id: 'lighting', label: 'Lighting'},
-  {id: 'textiles', label: 'Textiles & bedding'},
-  {id: 'tableware', label: 'Tableware'},
-  {id: 'furniture', label: 'Furniture'},
-  {id: 'decor', label: 'Decor & accents'},
+type FinishId = 'oak' | 'walnut' | 'clay' | 'brass' | 'sage' | 'bone' | 'ink';
+
+const FINISHES: Record<FinishId, {name: string; hex: string}> = {
+  oak: {name: 'Oak', hex: '#CF9F68'},
+  walnut: {name: 'Walnut', hex: '#80543A'},
+  clay: {name: 'Clay', hex: '#BC5C3D'},
+  brass: {name: 'Brass', hex: '#CBA045'},
+  sage: {name: 'Sage', hex: '#7F9378'},
+  bone: {name: 'Bone', hex: '#E9DFCE'},
+  ink: {name: 'Ink', hex: '#3D434B'},
+};
+
+const FINISH_IDS = Object.keys(FINISHES) as FinishId[];
+
+const TONES = Object.fromEntries(FINISH_IDS.map(id => [id, toneOf(FINISHES[id].hex)])) as Record<FinishId, Tone>;
+
+// ============= DRAWINGS (240 x 240, floor at 206) =============
+
+type ArtId =
+  | 'arc' | 'sling' | 'pendants' | 'sidetable' | 'vase' | 'stool' | 'bench' | 'mushroom'
+  | 'pitcher' | 'bowls' | 'cushion' | 'throw' | 'shelf' | 'candles' | 'armchair' | 'mirror';
+
+function Drawing({art, t}: {art: ArtId; t: Tone}): ReactNode {
+  switch (art) {
+    case 'arc':
+      return (
+        <g>
+          <path d="M66 200 V104 C66 20 178 10 178 74" fill="none" stroke={t.shade} strokeWidth="5" strokeLinecap="round" />
+          <path d="M65 200 V104 C65 21 177 11 177 74" fill="none" stroke={t.glint} strokeWidth="1.2" opacity="0.7" />
+          <path d="M36 200 a30 7 0 0 1 60 0 v3 a30 7 0 0 1 -60 0z" fill="#8E8A84" />
+          <ellipse cx="66" cy="200" rx="30" ry="7" fill="#C9C5BE" />
+          <path d="M50 199 q10 -4 18 1 t16 -1" fill="none" stroke="#A5A099" strokeWidth="1" />
+          <path d="M142 109 L214 109 L226 204 a48 8 0 0 1 -96 0z" fill="var(--glow)" />
+          <circle cx="178" cy="110" r="13" fill="#FFF1CC" />
+          <path d="M142 110 C142 84 158 74 178 74 C198 74 214 84 214 110z" fill={t.base} />
+          <path d="M142 110 C142 84 158 74 178 74 C160 80 154 92 153 110z" fill={t.light} />
+          <path d="M200 110 C200 92 194 80 178 74 C198 74 214 84 214 110z" fill={t.shade} />
+          <rect x="173" y="68" width="10" height="8" rx="2" fill={t.deep} />
+        </g>
+      );
+    case 'sling':
+      return (
+        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M96 140 L70 204 M176 134 L190 204" stroke={t.deep} strokeWidth="6" />
+          <path d="M60 62 L104 154 L196 128" stroke={t.shade} strokeWidth="6" />
+          <path d="M92 150 L176 204 M168 142 L82 204" stroke={t.shade} strokeWidth="5.5" />
+          <path d="M66 70 C78 112 84 138 104 146 C130 155 160 142 190 126" stroke={t.base} strokeWidth="17" />
+          <path d="M64 66 C76 108 82 133 102 141 C128 150 158 137 188 121" stroke={t.light} strokeWidth="5" />
+          <path d="M71 86 l10 -4 M80 112 l10 -5 M122 153 l1 -12 M154 145 l-4 -12" stroke={t.shade} strokeWidth="1.4" />
+          <path d="M56 60 l14 -5" stroke={t.deep} strokeWidth="7" />
+        </g>
+      );
+    case 'pendants':
+      return (
+        <g>
+          {([[76, 96, 27], [122, 142, 31], [170, 82, 23]] as const).map(([x, y, r]) => (
+            <g key={x}>
+              <path d={`M${x} -80 V${y - r}`} stroke={t.deep} strokeWidth="1.8" />
+              <circle cx={x} cy={y} r={r} fill={t.base} />
+              <path d={`M${x} ${y - r} a${r} ${r} 0 0 1 0 ${2 * r} a${r * 0.62} ${r} 0 0 0 0 ${-2 * r}`} fill={t.shade} opacity="0.75" />
+              <ellipse cx={x - r * 0.38} cy={y - r * 0.4} rx={r * 0.2} ry={r * 0.32} fill={t.glint} transform={`rotate(28 ${x - r * 0.38} ${y - r * 0.4})`} />
+              <path d={`M${x - r * 0.62} ${y + r * 0.78} a${r} ${r * 0.36} 0 0 0 ${r * 1.24} 0`} fill="#FFF1CC" />
+              <rect x={x - 5} y={y - r - 7} width="10" height="9" rx="2" fill={t.deep} />
+            </g>
+          ))}
+        </g>
+      );
+    case 'sidetable':
+      return (
+        <g>
+          <path d="M118 124 L122 124 L128 192 L112 192z" fill={t.deep} />
+          <path d="M80 124 L90 124 L82 204 L74 204z" fill={t.shade} />
+          <path d="M150 124 L160 124 L166 204 L158 204z" fill={t.shade} />
+          <path d="M58 112 v7 a62 13 0 0 0 124 0 v-7z" fill={t.shade} />
+          <ellipse cx="120" cy="112" rx="62" ry="13" fill={t.base} />
+          <path d="M72 109 q46 -9 92 -1 M80 116 q42 6 84 -1 M96 112 q26 -3 50 0" fill="none" stroke={t.shade} strokeWidth="1" opacity="0.6" />
+          <path d="M96 109 v-15 h20 v15 a10 3 0 0 1 -20 0z" fill="#F4F0E8" />
+          <path d="M116 97 q9 0 8 6 q-1 5 -8 5" fill="none" stroke="#F4F0E8" strokeWidth="2.6" />
+          <ellipse cx="106" cy="94" rx="10" ry="2.6" fill="#5B4030" />
+        </g>
+      );
+    case 'vase':
+      return (
+        <g>
+          <g fill="none" stroke="#6E5A45" strokeLinecap="round" strokeWidth="2">
+            <path d="M120 74 C116 48 100 36 92 14 M120 74 C124 46 142 38 150 20 M112 50 C104 46 96 46 88 40" />
+          </g>
+          <g fill="#8D9C79">
+            <ellipse cx="90" cy="12" rx="5" ry="10" transform="rotate(-24 90 12)" />
+            <ellipse cx="104" cy="32" rx="5" ry="10" transform="rotate(40 104 32)" />
+            <ellipse cx="84" cy="38" rx="5" ry="10" transform="rotate(-70 84 38)" />
+            <ellipse cx="152" cy="18" rx="5" ry="10" transform="rotate(30 152 18)" />
+            <ellipse cx="134" cy="32" rx="5" ry="10" transform="rotate(-38 134 32)" />
+          </g>
+          <path d="M106 72 C106 94 74 108 74 150 C74 186 96 204 120 204 C144 204 166 186 166 150 C166 108 134 94 134 72z" fill={t.base} />
+          <path d="M106 72 C106 94 74 108 74 150 C74 186 96 204 120 204 C98 196 90 176 92 150 C94 116 116 98 116 72z" fill={t.light} />
+          <path d="M134 72 C134 94 166 108 166 150 C166 186 144 204 120 204 C146 190 150 168 148 146 C146 118 128 96 128 72z" fill={t.shade} />
+          <ellipse cx="120" cy="72" rx="14" ry="3.6" fill={t.deep} />
+          <path d="M76 138 q44 10 88 0 M74 152 q46 11 92 0" fill="none" stroke={t.deep} strokeWidth="1.2" opacity="0.45" />
+        </g>
+      );
+    case 'stool':
+      return (
+        <g>
+          <path d="M116 116 h9 l3 84 h-14z" fill={t.deep} />
+          <path d="M84 114 h11 l-13 92 h-8z" fill={t.shade} />
+          <path d="M145 114 h11 l10 92 h-8z" fill={t.shade} />
+          <path d="M81 164 q39 10 79 0" fill="none" stroke={t.base} strokeWidth="5" />
+          <path d="M72 102 q0 -9 14 -10 q34 -4 68 0 q14 1 14 10 v6 q0 9 -14 10 q-34 4 -68 0 q-14 -1 -14 -10z" fill={t.shade} />
+          <ellipse cx="120" cy="101" rx="48" ry="11" fill={t.base} />
+          <path d="M84 98 q34 -7 70 0 M82 104 q38 5 74 0" fill="none" stroke={t.shade} strokeWidth="1" opacity="0.6" />
+        </g>
+      );
+    case 'bench':
+      return (
+        <g>
+          <path d="M42 142 h12 l-4 64 h-10z M186 142 h12 l2 64 h-10z" fill={t.shade} />
+          <path d="M62 142 h9 l-2 50 h-7z M169 142 h9 l0 50 h-7z" fill={t.deep} />
+          <rect x="20" y="130" width="200" height="14" rx="3" fill={t.base} />
+          <rect x="20" y="130" width="200" height="4" rx="2" fill={t.light} />
+          <path d="M30 138 h70 M116 139 h84 M54 141 h60" stroke={t.shade} strokeWidth="1" opacity="0.6" />
+          <path d="M66 130 q-3 -13 12 -13 h54 q14 0 12 13z" fill="#D9D2C5" />
+          <path d="M68 126 q36 -5 74 0" fill="none" stroke="#BDB4A3" strokeWidth="1.4" />
+        </g>
+      );
+    case 'mushroom':
+      return (
+        <g>
+          <path d="M60 122 L180 122 L206 203 a86 9 0 0 1 -172 0z" fill="var(--glow)" />
+          <path d="M104 120 h32 l6 74 h-44z" fill={t.shade} />
+          <path d="M104 120 h12 l-6 74 h-12z" fill={t.base} />
+          <path d="M84 198 a36 9 0 0 1 72 0 v3 a36 8 0 0 1 -72 0z" fill={t.shade} />
+          <ellipse cx="120" cy="197" rx="36" ry="8" fill={t.base} />
+          <ellipse cx="120" cy="120" rx="60" ry="9" fill="#FFF1CC" />
+          <path d="M54 120 C54 78 84 56 120 56 C156 56 186 78 186 120 a66 9 0 0 0 -132 0z" fill={t.base} />
+          <path d="M54 120 C54 78 84 56 120 56 C92 66 76 86 74 114 q-14 2 -20 6z" fill={t.light} />
+          <path d="M186 120 C186 78 156 56 120 56 C150 70 164 90 166 114 q14 2 20 6z" fill={t.shade} />
+        </g>
+      );
+    case 'pitcher':
+      return (
+        <g>
+          <path d="M150 112 C184 104 188 164 152 172" fill="none" stroke={t.shade} strokeWidth="9" strokeLinecap="round" />
+          <path d="M84 88 L74 78 C90 82 140 82 150 88 C150 122 160 138 160 166 C160 192 144 204 118 204 C92 204 76 192 76 166 C76 138 86 122 86 98z" fill={t.base} />
+          <path d="M84 88 L74 78 C80 80 90 81 100 82 C104 112 92 138 92 168 C92 186 100 198 112 204 C90 203 76 192 76 166 C76 138 86 122 86 98z" fill={t.light} />
+          <path d="M150 88 C150 122 160 138 160 166 C160 192 144 204 122 204 C142 194 146 178 144 160 C142 136 136 118 136 85z" fill={t.shade} />
+          <path d="M80 82 C96 78 140 80 150 88 C130 92 96 92 84 88z" fill={t.deep} />
+          <path d="M77 162 q42 9 83 0" fill="none" stroke={t.deep} strokeWidth="1.2" opacity="0.4" />
+        </g>
+      );
+    case 'bowls':
+      return (
+        <g>
+          <path d="M88 118 h64 c0 14 -14 24 -32 24 s-32 -10 -32 -24z" fill={t.light} />
+          <ellipse cx="120" cy="118" rx="32" ry="6" fill={t.shade} />
+          <path d="M74 136 h92 c0 18 -20 30 -46 30 s-46 -12 -46 -30z" fill={t.base} />
+          <path d="M74 136 a46 8 0 0 1 14 -5 c4 12 16 18 32 18 s28 -6 32 -18 a46 8 0 0 1 14 5 q-46 12 -92 0z" fill={t.shade} />
+          <path d="M56 160 h128 c0 26 -24 42 -48 42 h-32 c-24 0 -48 -16 -48 -42z" fill={t.shade} />
+          <path d="M56 160 q30 -9 24 -8 c4 10 20 18 40 18 s36 -8 40 -18 q14 3 24 8 q-64 16 -128 0z" fill={t.deep} />
+          <path d="M56 160 q64 16 128 0 c0 6 -2 12 -5 17 q-60 12 -118 0 c-3 -5 -5 -11 -5 -17z" fill={t.base} />
+          <rect x="98" y="200" width="44" height="5" rx="1.5" fill={t.deep} />
+        </g>
+      );
+    case 'cushion':
+      return (
+        <g>
+          <path d="M52 92 C82 100 158 100 190 88 C180 118 180 172 192 204 C160 194 84 194 50 206 C62 172 62 122 52 92z" fill={t.base} />
+          <path d="M52 92 C82 100 158 100 190 88 C188 95 186 102 185 110 C150 118 94 118 59 112 C57 104 55 98 52 92z" fill={t.light} />
+          <path d="M190 88 C180 118 180 172 192 204 C184 201 176 199 166 198 C158 168 160 124 172 94z" fill={t.shade} />
+          <g fill="none" stroke={t.deep} strokeWidth="1.3" opacity="0.5">
+            <path d="M80 98 C86 130 84 168 78 199 M100 100 C104 130 104 166 100 197 M120 100 V197 M140 99 C136 130 136 166 141 197 M160 96 C154 130 155 166 162 198" />
+          </g>
+          <path d="M52 92 C82 100 158 100 190 88 M50 206 C84 194 160 194 192 204" fill="none" stroke={t.glint} strokeWidth="1.4" />
+        </g>
+      );
+    case 'throw':
+      return (
+        <g>
+          <rect x="46" y="176" width="148" height="28" rx="13" fill={t.shade} />
+          <rect x="46" y="150" width="148" height="29" rx="13" fill={t.base} />
+          <rect x="50" y="125" width="140" height="28" rx="13" fill={t.light} />
+          <path d="M104 125 h40 v79 h-40z" fill={t.glint} opacity="0.55" />
+          <path d="M110 125 v79 M116 125 v79 M132 125 v79 M138 125 v79" stroke={t.deep} strokeWidth="1.4" opacity="0.5" />
+          <path d="M58 146 q60 8 126 0 M54 172 q64 8 132 0 M54 198 q64 6 132 0" fill="none" stroke={t.deep} strokeWidth="1.2" opacity="0.4" />
+          <g stroke={t.shade} strokeWidth="2" strokeLinecap="round">
+            {[0, 1, 2, 3, 4, 5, 6].map(i => (
+              <path key={i} d={`M${106 + i * 6} 203 v${8 + (i % 2) * 3}`} />
+            ))}
+          </g>
+        </g>
+      );
+    case 'shelf':
+      return (
+        <g>
+          <path d="M56 36 h6 v170 h-6z M178 36 h6 v170 h-6z" fill={t.shade} />
+          <path d="M68 44 h3 v154 h-3z M169 44 h3 v154 h-3z" fill={t.deep} />
+          <g>
+            <path d="M74 50 h9 v30 h-9z" fill="#A65A3E" />
+            <path d="M84 46 h7 v34 h-7z" fill="#E7DDCB" />
+            <path d="M92 52 h10 v28 h-10z" fill="#5F7580" />
+            <circle cx="146" cy="68" r="12" fill="#D8CDB9" />
+            <path d="M82 108 h30 c0 12 -7 18 -15 18 s-15 -6 -15 -18z" fill="#8D9C79" />
+            <path d="M136 98 h18 l4 28 h-26z" fill="#BFB4A0" />
+            <rect x="76" y="156" width="36" height="16" rx="2" fill="#C7A77C" />
+            <rect x="78" y="146" width="30" height="10" rx="2" fill="#E7DDCB" />
+            <path d="M140 172 v-24 q0 -6 8 -6 t8 6 v24z" fill="#6E5A52" />
+          </g>
+          {[36, 80, 126, 172].map(y => (
+            <g key={y}>
+              <rect x="54" y={y} width="132" height="7" rx="1" fill={t.base} />
+              <rect x="54" y={y} width="132" height="2" rx="1" fill={t.light} />
+            </g>
+          ))}
+        </g>
+      );
+    case 'candles':
+      return (
+        <g>
+          {([[84, 128, 15], [120, 96, 17], [158, 146, 14]] as const).map(([x, y, r]) => (
+            <g key={x}>
+              <path d={`M${x} ${y - 57} q7 9 0 15 q-7 -6 0 -15`} fill="#F3B544" />
+              <rect x={x - 5} y={y - 41} width="10" height="44" rx="1.5" fill="#F4EEE1" />
+              <rect x={x + 1} y={y - 41} width="4" height="44" rx="1.5" fill="#DDD3BF" />
+              <path d={`M${x - 9} ${y} h18 l-3 8 h-12z`} fill={t.light} />
+              <path d={`M${x - 3.5} ${y + 8} h7 V198 h-7z`} fill={t.shade} />
+              <path d={`M${x - r - 4} 202 q${r} -12 ${r + 4} -12 q4 0 ${r + 4} 12 v3 h${-2 * r - 8}z`} fill={t.base} />
+              <circle cx={x} cy={(y + 200) / 2 + 2} r="6" fill={t.base} />
+            </g>
+          ))}
+        </g>
+      );
+    case 'armchair':
+      return (
+        <g>
+          <path d="M52 190 h9 v16 h-7z M179 190 h9 l-2 16 h-7z" fill="#6B4A34" />
+          <path d="M58 104 q0 -18 18 -18 h88 q18 0 18 18 v56 h-124z" fill={t.base} />
+          <path d="M66 104 q0 -11 12 -11 h84 q12 0 12 11 v50 h-108z" fill={t.light} />
+          <path d="M120 93 v61" stroke={t.shade} strokeWidth="1.4" opacity="0.6" />
+          <rect x="62" y="148" width="116" height="25" rx="8" fill={t.light} />
+          <path d="M62 163 h116 v2 q0 8 -8 8 h-100 q-8 0 -8 -8z" fill={t.shade} opacity="0.5" />
+          <rect x="56" y="170" width="128" height="24" rx="4" fill={t.shade} />
+          <path d="M34 142 q0 -14 16 -14 t16 14 v52 h-28 q-4 0 -4 -5z" fill={t.base} />
+          <path d="M174 142 q0 -14 16 -14 t16 14 v47 q0 5 -4 5 h-28z" fill={t.shade} />
+          <path d="M34 142 q0 -14 16 -14 t16 14 q-4 -7 -16 -7 t-16 7z" fill={t.glint} opacity="0.8" />
+        </g>
+      );
+    case 'mirror':
+      return (
+        <g>
+          <path d="M72 206 V90 C72 54 92 34 122 34 C152 34 172 54 172 90 V206z" fill={t.base} />
+          <path d="M72 206 V90 C72 54 92 34 122 34 C94 38 78 58 78 92 V206z" fill={t.light} />
+          <path d="M81 198 V92 C81 62 98 43 122 43 C146 43 163 62 163 92 V198z" fill="#C5D2D8" />
+          <path d="M81 170 L163 112 V198 H81z" fill="#A9BAC2" />
+          <path d="M92 142 L142 58 M100 158 L154 70" stroke="#F2F7F9" strokeWidth="5" strokeLinecap="round" opacity="0.75" />
+          <rect x="68" y="199" width="108" height="7" rx="2" fill={t.shade} />
+        </g>
+      );
+  }
+}
+
+// ============= CATALOG =============
+
+type DeptId = 'lighting' | 'seating' | 'tables' | 'vessels' | 'textiles' | 'accents';
+
+const DEPARTMENTS: {id: DeptId; name: string; art: ArtId; finish: FinishId}[] = [
+  {id: 'lighting', name: 'Lighting', art: 'mushroom', finish: 'clay'},
+  {id: 'seating', name: 'Seating', art: 'armchair', finish: 'sage'},
+  {id: 'tables', name: 'Tables and storage', art: 'sidetable', finish: 'oak'},
+  {id: 'vessels', name: 'Vessels', art: 'pitcher', finish: 'bone'},
+  {id: 'textiles', name: 'Textiles', art: 'throw', finish: 'walnut'},
+  {id: 'accents', name: 'Mirrors and candles', art: 'mirror', finish: 'brass'},
 ];
 
-const ALL_DEPARTMENT_IDS = DEPARTMENTS.map(department => department.id);
-
-const DEPARTMENT_LABEL: Record<DepartmentId, string> = Object.fromEntries(
-  DEPARTMENTS.map(department => [department.id, department.label]),
-) as Record<DepartmentId, string>;
-
-const PRICE_MIN = 0;
-const PRICE_MAX = 600;
-
-type Availability = 'in-stock' | 'low-stock' | 'backordered';
-
-// Array order is the "Featured" sort (merchandising rank). `compareAt`
-// marks sale items, `isNew` drives the New badge and the Newest sort,
-// and `stockLeft` only applies to low-stock items.
 interface Product {
   id: string;
   name: string;
-  brand: string;
-  department: DepartmentId;
+  maker: string;
+  material: string;
+  dept: DeptId;
+  art: ArtId;
   price: number;
-  compareAt?: number;
-  rating: number;
-  reviews: number;
-  availability: Availability;
-  stockLeft?: number;
+  was?: number;
+  finishes: FinishId[];
+  /** Units on hand; 0 means the note in `back` applies. */
+  stock: number;
+  back?: string;
   isNew?: boolean;
-  finishes: string[];
-  blurb: string;
+  /** Outline in drawing units: left, top, right, bottom. */
+  box: [number, number, number, number];
+  wide: number;
+  tall: number;
+  deep: number;
+  text: string;
 }
 
-const PRODUCTS: ReadonlyArray<Product> = [
-  {
-    id: 'sku-01',
-    name: 'Halo Arc Floor Lamp',
-    brand: 'Ferrow & Co',
-    department: 'lighting',
-    price: 329,
-    rating: 4.7,
-    reviews: 412,
-    availability: 'in-stock',
-    finishes: ['Brass', 'Matte black'],
-    blurb:
-      'A 78-inch cantilevered arc with a weighted marble base and a dimmable frosted globe.',
-  },
-  {
-    id: 'sku-02',
-    name: 'Sling Lounge Chair',
-    brand: 'Fern & Frame',
-    department: 'furniture',
-    price: 549,
-    rating: 4.6,
-    reviews: 132,
-    availability: 'in-stock',
-    isNew: true,
-    finishes: ['Tan leather', 'Black leather'],
-    blurb:
-      'Vegetable-tanned leather slung over a solid ash frame — it breaks in, not down.',
-  },
-  {
-    id: 'sku-03',
-    name: 'Stonewashed Linen Duvet Set',
-    brand: 'Alba Textiles',
-    department: 'textiles',
-    price: 219,
-    compareAt: 259,
-    rating: 4.7,
-    reviews: 623,
-    availability: 'in-stock',
-    finishes: ['White', 'Flax', 'Storm'],
-    blurb:
-      'Pre-washed European flax that arrives soft — duvet cover plus two shams.',
-  },
-  {
-    id: 'sku-04',
-    name: 'Lumen Pendant Trio',
-    brand: 'Ferrow & Co',
-    department: 'lighting',
-    price: 249,
-    rating: 4.8,
-    reviews: 96,
-    availability: 'low-stock',
-    stockLeft: 2,
-    isNew: true,
-    finishes: ['Smoked glass', 'Opal'],
-    blurb:
-      'Three staggered hand-blown globes on a single canopy for over-island drama.',
-  },
-  {
-    id: 'sku-05',
-    name: 'Merino Waffle Throw',
-    brand: 'Alba Textiles',
-    department: 'textiles',
-    price: 129,
-    rating: 4.6,
-    reviews: 844,
-    availability: 'in-stock',
-    finishes: ['Oat', 'Charcoal', 'Rust'],
-    blurb:
-      'Thermal-weave merino that traps warmth without weight — 50 by 70 inches.',
-  },
-  {
-    id: 'sku-06',
-    name: 'Stoneware Dinner Set (16 pc)',
-    brand: 'Kiln House',
-    department: 'tableware',
-    price: 189,
-    rating: 4.5,
-    reviews: 709,
-    availability: 'in-stock',
-    finishes: ['Glaze white', 'Basalt'],
-    blurb:
-      'Reactive-glaze service for four: dinner plates, salad plates, bowls, and mugs.',
-  },
-  {
-    id: 'sku-07',
-    name: 'Drift Oak Side Table',
-    brand: 'Fern & Frame',
-    department: 'furniture',
-    price: 239,
-    compareAt: 289,
-    rating: 4.4,
-    reviews: 218,
-    availability: 'in-stock',
-    finishes: ['Natural oak', 'Smoked oak'],
-    blurb:
-      'A single steam-bent oak sheet looped into a C-shape that slides over sofa arms.',
-  },
-  {
-    id: 'sku-08',
-    name: 'Dusk Ceramic Table Lamp',
-    brand: 'Kiln House',
-    department: 'lighting',
-    price: 119,
-    compareAt: 149,
-    rating: 4.5,
-    reviews: 268,
-    availability: 'in-stock',
-    finishes: ['Sand', 'Sage'],
-    blurb:
-      'Hand-thrown gourd base with a linen drum shade; three-way switch included.',
-  },
-  {
-    id: 'sku-09',
-    name: 'Berber Wool Rug 5×8',
-    brand: 'Atlas Weave',
-    department: 'textiles',
-    price: 449,
-    rating: 4.4,
-    reviews: 187,
-    availability: 'backordered',
-    finishes: ['Ivory', 'Slate'],
-    blurb:
-      'High-pile hand-knotted wool with a lattice motif — ships with a rug pad.',
-  },
-  {
-    id: 'sku-10',
-    name: 'Walnut Serving Board',
-    brand: 'Grove Goods',
-    department: 'tableware',
-    price: 72,
-    rating: 4.8,
-    reviews: 458,
-    availability: 'low-stock',
-    stockLeft: 4,
-    finishes: ['Walnut'],
-    blurb:
-      'End-grain walnut with a juice groove and a leather hanging loop — 20 inches.',
-  },
-  {
-    id: 'sku-11',
-    name: 'Smoked Glass Tumblers (6)',
-    brand: 'Meridian Glassworks',
-    department: 'tableware',
-    price: 54,
-    rating: 3.8,
-    reviews: 342,
-    availability: 'in-stock',
-    isNew: true,
-    finishes: ['Smoke', 'Amber'],
-    blurb:
-      'Mouth-blown 12-ounce tumblers with a ribbed grip and a moody ombré tint.',
-  },
-  {
-    id: 'sku-12',
-    name: 'Loop Counter Stool',
-    brand: 'Fern & Frame',
-    department: 'furniture',
-    price: 179,
-    rating: 4.3,
-    reviews: 305,
-    availability: 'low-stock',
-    stockLeft: 3,
-    finishes: ['Black', 'Birch'],
-    blurb:
-      'Bent-ply seat on a powder-coated loop base; 26-inch counter height.',
-  },
-  {
-    id: 'sku-13',
-    name: 'Framed Botanical Prints (3)',
-    brand: 'Grove Goods',
-    department: 'decor',
-    price: 112,
-    rating: 4.6,
-    reviews: 389,
-    availability: 'backordered',
-    finishes: ['Oak frame', 'Black frame'],
-    blurb:
-      'Archival giclée fern studies behind UV acrylic, ready to hang as a set.',
-  },
-  {
-    id: 'sku-14',
-    name: 'Duo Ceramic Vases',
-    brand: 'Kiln House',
-    department: 'decor',
-    price: 68,
-    rating: 4.5,
-    reviews: 264,
-    availability: 'in-stock',
-    finishes: ['Bone', 'Terracotta'],
-    blurb:
-      'A tall bottleneck and a low bud vase glazed to pair — stems optional.',
-  },
-  {
-    id: 'sku-15',
-    name: 'Brass Orbit Candleholders',
-    brand: 'Ferrow & Co',
-    department: 'decor',
-    price: 84,
-    compareAt: 98,
-    rating: 3.9,
-    reviews: 156,
-    availability: 'in-stock',
-    finishes: ['Brass'],
-    blurb:
-      'Interlocking spun-brass rings that hold tapers at three staggered heights.',
-  },
-  {
-    id: 'sku-16',
-    name: 'Ember Wall Sconce',
-    brand: 'Kiln House',
-    department: 'lighting',
-    price: 89,
-    rating: 4.3,
-    reviews: 531,
-    availability: 'in-stock',
-    finishes: ['Aged brass', 'Nickel'],
-    blurb:
-      'Hardwired half-moon sconce that washes the wall in a warm up-glow.',
-  },
+const PRODUCTS: Product[] = [
+  {id: 'arc', name: 'Halo arc lamp', maker: 'Ferrow', material: 'Steel, travertine foot', dept: 'lighting', art: 'arc', price: 480, finishes: ['clay', 'brass', 'ink'], stock: 14, isNew: true, box: [36, 28, 214, 206], wide: 142, tall: 198, deep: 38, text: 'One bent tube carries the shade out over a sofa, so the light lands on the page and not in your eyes. The travertine foot weighs 16 kg and keeps it standing.'},
+  {id: 'sling', name: 'Sling chair', maker: 'Fern & Frame', material: 'Ash, saddle leather', dept: 'seating', art: 'sling', price: 640, finishes: ['walnut', 'ink', 'clay'], stock: 6, box: [56, 55, 196, 206], wide: 68, tall: 82, deep: 74, text: 'A single hide hung between two ash frames. It is firm for the first month and then takes your shape.'},
+  {id: 'vase', name: 'Shoulder vase', maker: 'Kiln House', material: 'Stoneware', dept: 'vessels', art: 'vase', price: 86, finishes: ['sage', 'bone', 'clay', 'ink'], stock: 32, box: [74, 70, 166, 205], wide: 19, tall: 28, deep: 19, text: 'Thrown on the wheel, with two finger lines left at the shoulder. Watertight, and heavy enough for branches.'},
+  {id: 'sidetable', name: 'Drift side table', maker: 'Fern & Frame', material: 'Solid wood', dept: 'tables', art: 'sidetable', price: 239, was: 289, finishes: ['oak', 'walnut', 'ink'], stock: 11, box: [58, 98, 182, 205], wide: 48, tall: 46, deep: 48, text: 'Three legs, so it never rocks on an old floor. The top is turned from one board.'},
+  {id: 'pendants', name: 'Lumen pendant trio', maker: 'Ferrow', material: 'Spun aluminium', dept: 'lighting', art: 'pendants', price: 349, finishes: ['bone', 'brass', 'sage', 'ink'], stock: 3, box: [49, 52, 194, 173], wide: 72, tall: 60, deep: 30, text: 'Three shades from one ceiling plate. Set each cord to its own height when you hang it.'},
+  {id: 'armchair', name: 'Block armchair', maker: 'Fern & Frame', material: 'Wool boucle, oak feet', dept: 'seating', art: 'armchair', price: 890, finishes: ['sage', 'bone', 'clay'], stock: 4, box: [34, 86, 206, 206], wide: 92, tall: 71, deep: 84, text: 'Deep enough to sit sideways in. The covers zip off, and the seat cushion turns over.'},
+  {id: 'pitcher', name: 'Pour pitcher', maker: 'Kiln House', material: 'Stoneware, 1.2 L', dept: 'vessels', art: 'pitcher', price: 58, finishes: ['bone', 'sage', 'clay'], stock: 41, box: [74, 78, 180, 205], wide: 17, tall: 20, deep: 13, text: 'The spout is cut sharp so it does not drip. Fine for water, milk or cut flowers.'},
+  {id: 'throw', name: 'Waffle throw', maker: 'Alba', material: 'Merino wool', dept: 'textiles', art: 'throw', price: 129, finishes: ['clay', 'sage', 'bone', 'ink'], stock: 27, box: [46, 125, 194, 212], wide: 130, tall: 180, deep: 1, text: 'A deep waffle weave that traps warm air without the weight. Washed before it ships, so it will not shrink on you.'},
+  {id: 'mushroom', name: 'Morel table lamp', maker: 'Ferrow', material: 'Powder-coated steel', dept: 'lighting', art: 'mushroom', price: 195, was: 230, finishes: ['brass', 'clay', 'sage', 'ink'], stock: 19, box: [54, 56, 186, 206], wide: 32, tall: 37, deep: 32, text: 'Turn the cap to dim it. The light stays low on the table and leaves the room dark.'},
+  {id: 'stool', name: 'Three leg stool', maker: 'Fern & Frame', material: 'Solid wood', dept: 'seating', art: 'stool', price: 165, finishes: ['oak', 'walnut', 'ink'], stock: 0, back: 'Back in March', box: [72, 90, 168, 206], wide: 36, tall: 45, deep: 36, text: 'A dished seat and a ring to put your feet on. Also a good bedside table.'},
+  {id: 'mirror', name: 'Arch floor mirror', maker: 'Osk', material: 'Glass, metal frame', dept: 'accents', art: 'mirror', price: 420, finishes: ['brass', 'ink', 'bone'], stock: 8, box: [68, 34, 176, 206], wide: 76, tall: 172, deep: 4, text: 'Stands on the floor and leans on the wall. A strap for fixing it to the wall is in the box.'},
+  {id: 'bowls', name: 'Nesting bowls, three', maker: 'Kiln House', material: 'Stoneware', dept: 'vessels', art: 'bowls', price: 74, finishes: ['sage', 'bone', 'clay', 'ink'], stock: 38, isNew: true, box: [56, 112, 184, 205], wide: 26, tall: 11, deep: 26, text: 'One for salad, one for dough, one for eggs. They stack into the space of the largest.'},
+  {id: 'bench', name: 'Long bench', maker: 'Fern & Frame', material: 'Solid wood', dept: 'seating', art: 'bench', price: 395, finishes: ['oak', 'walnut', 'ink'], stock: 5, box: [20, 117, 220, 206], wide: 140, tall: 45, deep: 34, text: 'Seats three at a table or one person with a boot to tie in the hall.'},
+  {id: 'cushion', name: 'Channel cushion', maker: 'Alba', material: 'Cotton velvet', dept: 'textiles', art: 'cushion', price: 64, finishes: ['clay', 'sage', 'brass', 'ink'], stock: 52, box: [50, 88, 192, 206], wide: 50, tall: 50, deep: 14, text: 'Stitched in even channels so the filling stays where it is. Duck feather inside.'},
+  {id: 'shelf', name: 'Open shelf', maker: 'Osk', material: 'Ash, steel pins', dept: 'tables', art: 'shelf', price: 560, finishes: ['oak', 'walnut', 'ink'], stock: 7, box: [54, 36, 186, 206], wide: 110, tall: 142, deep: 32, text: 'Goes together without tools in about ten minutes. Put two side by side and they share a post.'},
+  {id: 'candles', name: 'Turned holders, three', maker: 'Osk', material: 'Cast metal', dept: 'accents', art: 'candles', price: 98, finishes: ['brass', 'ink', 'clay'], stock: 0, back: 'Back in April', box: [65, 39, 176, 205], wide: 26, tall: 24, deep: 9, text: 'Three heights, sold together. They take a standard 22 mm dinner candle.'},
 ];
 
-const SORT_OPTIONS = [
+const byId = (id: string) => PRODUCTS.find(p => p.id === id) as Product;
+const money = (value: number) => `$${value.toLocaleString('en-US')}`;
+const PRICE_MAX = 900;
+const PRICE_STEP = 100;
+const FREE_DELIVERY = 600;
+
+type Sort = 'featured' | 'low' | 'high' | 'new';
+
+const SORTS = [
   {value: 'featured', label: 'Featured'},
-  {value: 'newest', label: 'Newest'},
-  {value: 'price-asc', label: 'Price: Low to high'},
-  {value: 'price-desc', label: 'Price: High to low'},
-  {value: 'rating', label: 'Top rated'},
+  {value: 'new', label: 'Newest'},
+  {value: 'low', label: 'Price, low to high'},
+  {value: 'high', label: 'Price, high to low'},
 ];
 
-// Minimum-rating facet: a single-select threshold, not a multi-select.
-const RATING_OPTIONS = [
-  {value: 'any', label: 'Any rating', min: 0},
-  {value: '4.5', label: '4.5 & up', min: 4.5},
-  {value: '4.0', label: '4.0 & up', min: 4.0},
-] as const;
+// ============= STYLES =============
 
-type RatingValue = (typeof RATING_OPTIONS)[number]['value'];
+const VARS = {
+  '--norr': 'light-dark(#8C3F22, #F0A88A)',
+  '--norr-on': 'light-dark(#FFFFFF, #2A1209)',
+  '--norr-soft': 'light-dark(rgba(140, 63, 34, 0.1), rgba(240, 168, 138, 0.16))',
+  '--wall': 'light-dark(#F1ECE4, #34322F)',
+  '--floor': 'light-dark(#E5DDD1, #2A2826)',
+  '--cast': 'light-dark(rgba(66, 46, 30, 0.2), rgba(0, 0, 0, 0.42))',
+  '--glow': 'light-dark(rgba(255, 226, 160, 0.3), rgba(255, 226, 160, 0.13))',
+  '--rule': 'light-dark(#8C3F22, #F6C2AA)',
+  '--page': 'light-dark(#FFFFFF, #18181A)',
+} as CSSProperties;
 
-/** First page plus each "Load more" click. */
-const PAGE_SIZE = 8;
+const MID = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 719px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
 
-// ============= FORMATTERS =============
+const s = stylex.create({
+  root: {height: '100dvh', backgroundColor: 'var(--page)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', lineHeight: '20px'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
+  grow: {flexGrow: 1, minWidth: 0},
 
-/** Whole-dollar prices render without cents: $329 vs. $449.95. */
-function formatPrice(value: number): string {
-  return Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2)}`;
-}
+  header: {display: 'flex', alignItems: 'center', flexWrap: {default: 'nowrap', [PHONE]: 'wrap'}, columnGap: {default: 24, [PHONE]: 4}, rowGap: 10, width: '100%', minHeight: 64, paddingBlock: {default: 0, [PHONE]: 12}},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontFamily: 'var(--font-family-heading)', fontSize: '1.25rem', fontWeight: 600, letterSpacing: '-0.01em', flexGrow: {default: 0, [PHONE]: 1}},
+  searchBox: {flexGrow: 1, maxWidth: {default: 440, [PHONE]: 'none'}, order: {default: 0, [PHONE]: 3}, width: {default: 'auto', [PHONE]: '100%'}},
+  push: {flexGrow: {default: 1, [PHONE]: 0}},
+  count: {display: 'inline-grid', placeItems: 'center', minWidth: 20, height: 20, paddingInline: 6, borderRadius: 10, backgroundColor: 'var(--norr)', color: 'var(--norr-on)', fontSize: '0.75rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
 
-/** "1,240" review counts. */
-function formatCount(value: number): string {
-  return value.toLocaleString('en-US');
-}
+  page: {maxWidth: 1480, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingBottom: 72},
 
-/** Strong ratings read green; everything else stays neutral. */
-function ratingVariant(rating: number): 'green' | 'neutral' {
-  return rating >= 4.5 ? 'green' : 'neutral';
-}
+  strip: {display: 'grid', gridAutoFlow: 'column', gridAutoColumns: {default: 'minmax(0, 1fr)', [MID]: '148px', [PHONE]: '116px'}, gap: {default: 12, [PHONE]: 8}, paddingTop: {default: 20, [PHONE]: 16}, overflowX: {default: 'visible', [MID]: 'auto'}, scrollbarWidth: 'none', paddingBlockEnd: 4, marginInline: {default: 0, [MID]: -32, [PHONE]: -16}, paddingInline: {default: 0, [MID]: 32, [PHONE]: 16}},
+  dept: {display: 'flex', flexDirection: 'column', gap: 8, padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', textAlign: 'start', cursor: 'pointer', borderRadius: 14, outline: RING, outlineOffset: 2},
+  deptArt: {display: 'block', height: {default: 84, [PHONE]: 72}, borderRadius: 14, overflow: 'hidden', backgroundColor: 'var(--wall)', boxShadow: {default: 'inset 0 0 0 1px transparent', [HOVER]: {default: 'inset 0 0 0 1px transparent', ':hover': 'inset 0 0 0 1px var(--color-border-emphasized)'}}, transitionProperty: 'box-shadow', transitionDuration: {default: '140ms', [CALM]: '0ms'}},
+  deptOn: {boxShadow: 'inset 0 0 0 2px var(--norr)'},
+  deptName: {display: 'flex', justifyContent: 'space-between', gap: 6, paddingInline: 2, fontWeight: 500, whiteSpace: 'nowrap'},
+  deptText: {overflow: 'hidden', textOverflow: 'ellipsis'},
 
-function minRatingFor(value: RatingValue): number {
-  return RATING_OPTIONS.find(option => option.value === value)?.min ?? 0;
-}
+  bar: {position: 'sticky', top: 0, zIndex: 5, display: 'flex', alignItems: 'center', flexWrap: {default: 'nowrap', [MID]: 'wrap'}, columnGap: 20, rowGap: 10, paddingBlock: 14, marginTop: 14, marginInline: -8, paddingInline: 8, backgroundColor: 'var(--page)'},
+  barTitle: {display: 'flex', alignItems: 'baseline', gap: 10, flexGrow: 1, minWidth: 0, width: {default: 'auto', [PHONE]: '100%'}},
+  swatches: {display: 'flex', alignItems: 'center', gap: 6, paddingBlock: 3},
+  swatchHit: {display: 'grid', placeItems: 'center', width: 32, height: 32, padding: 0, borderWidth: 0, borderRadius: 16, backgroundColor: 'transparent', cursor: 'pointer', outline: RING, outlineOffset: 1},
+  swatch: (color: string) => ({width: 22, height: 22, borderRadius: 11, backgroundColor: color, boxShadow: 'inset 0 0 0 1px rgba(0, 0, 0, 0.14), inset 0 0 0 2px rgba(255, 255, 255, 0.12)'}),
+  swatchOn: {boxShadow: 'inset 0 0 0 1px rgba(0, 0, 0, 0.14), 0 0 0 2px var(--page), 0 0 0 4px var(--color-text-primary)'},
+  controls: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: {default: 12, [PHONE]: 8}},
+  pop: {width: 296, padding: 18},
+  popHead: {display: 'flex', justifyContent: 'space-between', marginBottom: 12, fontWeight: 600},
+  bars: {display: 'flex', alignItems: 'flex-end', gap: 3, height: 64, marginInline: 10},
+  histo: (height: string) => ({flexGrow: 1, flexBasis: 0, height, minHeight: 2, borderRadius: '4px 4px 0 0'}),
+  histoIn: {backgroundColor: 'var(--norr)'},
+  histoOut: {backgroundColor: 'var(--color-border-emphasized)'},
 
-// ============= PRODUCT ART =============
+  grid: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [MID]: 'repeat(3, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, columnGap: {default: 20, [PHONE]: 12}, rowGap: {default: 32, [PHONE]: 24}, gridAutoFlow: 'dense', paddingTop: 4},
+  tile: {'--lift': {default: '0px', [HOVER]: {default: '0px', ':hover': '-3px'}, [CALM]: '0px'}, position: 'relative', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0},
+  lead: {gridColumn: 'span 2', gridRow: {default: 'span 2', [PHONE]: 'auto'}},
+  stage: {position: 'relative', display: 'block', width: '100%', aspectRatio: '1 / 1', padding: 0, borderWidth: 0, borderRadius: {default: 18, [PHONE]: 14}, overflow: 'hidden', backgroundColor: 'var(--wall)', cursor: 'pointer', outline: RING, outlineOffset: 2},
+  stageLead: {aspectRatio: {default: 'auto', [PHONE]: '1 / 1'}, flexGrow: 1, minHeight: 0},
+  object: {transform: 'translateY(var(--lift))', transitionProperty: 'transform', transitionDuration: {default: '220ms', [CALM]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
+  note: {position: 'absolute', top: {default: 14, [PHONE]: 10}, insetInlineStart: {default: 16, [PHONE]: 12}, color: 'var(--norr)', fontWeight: 600, fontSize: '0.8125rem', pointerEvents: 'none'},
+  heart: {position: 'absolute', top: {default: 8, [PHONE]: 4}, insetInlineEnd: {default: 8, [PHONE]: 4}, display: 'grid', placeItems: 'center', width: 40, height: 40, padding: 0, borderWidth: 0, borderRadius: 20, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'var(--color-text-primary)', cursor: 'pointer', outline: RING},
+  heartOn: {color: 'var(--norr)'},
+  text: {display: 'flex', gap: 10, alignItems: 'flex-start'},
+  name: {fontSize: '0.9375rem', fontWeight: 600, overflowWrap: 'anywhere'},
+  line: {display: 'flex', flexWrap: 'wrap', columnGap: 8},
+  was: {textDecorationLine: 'line-through', color: 'var(--color-text-secondary)'},
+  dots: {display: 'flex', marginInlineStart: -5, marginTop: 4},
+  dotHit: {display: 'grid', placeItems: 'center', width: 24, height: 28, padding: 0, borderWidth: 0, backgroundColor: 'transparent', cursor: 'pointer', borderRadius: 8, outline: RING},
+  dot: (color: string) => ({width: 14, height: 14, borderRadius: 7, backgroundColor: color, boxShadow: 'inset 0 0 0 1px rgba(0, 0, 0, 0.16), inset 0 0 0 1.5px rgba(255, 255, 255, 0.14)'}),
+  dotOn: {boxShadow: '0 0 0 2px var(--page), 0 0 0 3.5px var(--color-text-primary)'},
+  add: {display: 'grid', placeItems: 'center', flexShrink: 0, width: 40, height: 40, padding: 0, borderWidth: 1, borderStyle: 'solid', borderColor: {default: 'var(--color-border-emphasized)', [HOVER]: {default: 'var(--color-border-emphasized)', ':hover': 'var(--color-text-primary)'}}, borderRadius: 20, backgroundColor: 'transparent', color: 'var(--color-text-primary)', cursor: 'pointer', outline: RING, outlineOffset: 2, transitionProperty: 'background-color, border-color', transitionDuration: {default: '140ms', [CALM]: '0ms'}},
+  addOn: {backgroundColor: 'var(--norr)', borderColor: 'var(--norr)', color: 'var(--norr-on)'},
+  addOff: {opacity: 0.35, cursor: 'not-allowed'},
 
-/**
- * Deterministic product art: a two-color gradient keyed to the product
- * name, a soft key-light radial, and a centered initial watermark. Stands
- * in for every product photo — the template ships zero image assets. The
- * whole surface is scheme-locked via styles.art (see "Color policy" in the
- * header doc), so the white radial literal below stays a literal.
- */
-function ProductArt({name, ratio}: {name: string; ratio: string}) {
-  const [from, to] = gradientFor(name);
+  look: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}},
+  lookArt: {position: 'relative', aspectRatio: {default: 'auto', [PHONE]: '1 / 0.92'}, minHeight: {default: 540, [PHONE]: 0}, backgroundColor: 'var(--wall)', overflow: 'hidden'},
+  lookNav: {position: 'absolute', bottom: 14, insetInlineStart: 14, display: 'flex', gap: 6},
+  lookBody: {display: 'flex', flexDirection: 'column', gap: 18, padding: {default: 28, [PHONE]: 20}},
+  lookClose: {position: 'absolute', top: 14, insetInlineEnd: 14, zIndex: 2},
+  prose: {margin: 0, fontSize: '0.9375rem', lineHeight: '23px'},
+  facts: {display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 20, rowGap: 6, margin: 0},
+  fact: {margin: 0},
+  buy: {display: 'flex', alignItems: 'center', gap: 12, marginTop: 'auto'},
+  stepper: {display: 'flex', alignItems: 'center', borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border-emphasized)', borderRadius: 20, height: 36, paddingInline: 2, flexShrink: 0},
+  qty: {minWidth: 22, textAlign: 'center', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+
+  bag: {display: 'flex', flexDirection: 'column', height: '100%'},
+  bagList: {flexGrow: 1, overflowY: 'auto', paddingInline: 20},
+  bagRow: {display: 'flex', gap: 14, paddingBlock: 14, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  bagArt: {width: 84, height: 84, borderRadius: 12, overflow: 'hidden', flexShrink: 0, backgroundColor: 'var(--wall)'},
+  bagMeta: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8},
+  bagFoot: {padding: 20, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', display: 'flex', flexDirection: 'column', gap: 14},
+  track: {height: 6, borderRadius: 3, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden', marginTop: 8},
+  fill: (width: string) => ({height: '100%', width, borderRadius: 3, backgroundColor: 'var(--norr)', transitionProperty: 'width', transitionDuration: '240ms'}),
+  total: {display: 'flex', justifyContent: 'space-between', fontSize: '1.0625rem', fontWeight: 600},
+});
+
+// ============= PIECES =============
+
+function NorrbyMark() {
   return (
-    <div
-      style={{
-        ...styles.art,
-        aspectRatio: ratio,
-        background: [
-          'radial-gradient(120% 90% at 22% 14%, rgba(255, 255, 255, 0.5), transparent 58%)',
-          `linear-gradient(150deg, ${from} 0%, ${to} 115%)`,
-        ].join(', '),
-      }}>
-      <span style={styles.artInitial} aria-hidden>
-        {name.charAt(0)}
-      </span>
+    <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true" style={{display: 'block', flexShrink: 0}}>
+      <path d="M3 25 V13 A11 11 0 0 1 14 2 V25z" fill="var(--norr)" />
+      <path d="M14 25 A11 11 0 0 0 25 14 V3 H14z" fill="var(--norr)" opacity="0.45" />
+    </svg>
+  );
+}
+
+/** Lines and numbers drawn on the outline of one object. */
+function Measures({product}: {product: Product}) {
+  const [x0, y0, x1, y1] = product.box;
+  const below = Math.min(y1 + 12, 222);
+  const right = Math.min(x1 + 12, 222);
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const label = {fontSize: 9.5, fontWeight: 600, fill: 'var(--rule)', stroke: 'none', fontFamily: 'var(--font-family-body)'} as const;
+  return (
+    <g stroke="var(--rule)" strokeWidth="1" fill="none">
+      <path d={`M${x0} ${below} H${cx - 21} M${cx + 21} ${below} H${x1} M${x0} ${below - 4} v8 M${x1} ${below - 4} v8`} />
+      <path d={`M${right} ${y0} V${cy - 23} M${right} ${cy + 23} V${y1} M${right - 4} ${y0} h8 M${right - 4} ${y1} h8`} />
+      <text x={cx} y={below + 3.4} textAnchor="middle" style={label}>
+        {product.wide} cm
+      </text>
+      <text x={right} y={cy} textAnchor="middle" transform={`rotate(-90 ${right} ${cy})`} dy="3.4" style={label}>
+        {product.tall} cm
+      </text>
+    </g>
+  );
+}
+
+function Scene({product, finish, isMeasured = false}: {product: Product; finish: FinishId; isMeasured?: boolean}) {
+  const [x0, , x1] = product.box;
+  const hangs = product.art === 'pendants';
+  // The arc lamp only touches the floor at its foot.
+  const isArc = product.art === 'arc';
+  return (
+    <svg viewBox="0 0 240 240" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style={{display: 'block'}}>
+      <rect x="-200" y="-200" width="640" height="386" fill="var(--wall)" />
+      <rect x="-200" y="186" width="640" height="260" fill="var(--floor)" />
+      <g {...stylex.props(s.object)}>
+        {!hangs && <ellipse cx={isArc ? 74 : (x0 + x1) / 2 + 5} cy="206" rx={isArc ? 34 : (x1 - x0) / 2 + 5} ry="7" fill="var(--cast)" />}
+        <g transform={isArc ? 'translate(8 20.6) scale(0.9)' : undefined}>
+          <Drawing art={product.art} t={TONES[finish]} />
+          {isMeasured && <Measures product={product} />}
+        </g>
+      </g>
+    </svg>
+  );
+}
+
+function Thumb({art, finish}: {art: ArtId; finish: FinishId}) {
+  return (
+    <svg viewBox="-40 14 320 204" width="100%" height="100%" preserveAspectRatio="xMidYMax meet" aria-hidden="true" style={{display: 'block', overflow: 'visible'}}>
+      <rect x="-600" y="186" width="1440" height="60" fill="var(--floor)" />
+      <ellipse cx="124" cy="206" rx="76" ry="6" fill="var(--cast)" />
+      <Drawing art={art} t={TONES[finish]} />
+    </svg>
+  );
+}
+
+function Quantity({value, onChange, label}: {value: number; onChange: (next: number) => void; label: string}) {
+  return (
+    <div {...stylex.props(s.stepper)} role="group" aria-label={label}>
+      <IconButton label="One less" variant="ghost" size="sm" isDisabled={value <= 1} icon={<Icon icon={MinusIcon} size="xsm" />} onClick={() => onChange(value - 1)} />
+      <span {...stylex.props(s.qty)}>{value}</span>
+      <IconButton label="One more" variant="ghost" size="sm" isDisabled={value >= 9} icon={<Icon icon={PlusIcon} size="xsm" />} onClick={() => onChange(value + 1)} />
     </div>
   );
 }
 
-// ============= WISHLIST TOGGLE =============
-
-/** Heart toggle shared by cards and the quick view — never hover-only. */
-function WishlistToggle({
-  product,
-  isWished,
-  onToggle,
-  showLabel = false,
-}: {
-  product: Product;
-  isWished: boolean;
-  onToggle: (id: string, next: boolean) => void;
-  showLabel?: boolean;
-}) {
+function Finishes({ids, value, onPick, isLarge = false}: {ids: FinishId[]; value: FinishId; onPick: (id: FinishId) => void; isLarge?: boolean}) {
   return (
-    <ToggleButton
-      label={
-        isWished
-          ? `Remove ${product.name} from wishlist`
-          : `Add ${product.name} to wishlist`
-      }
-      isIconOnly={!showLabel}
-      icon={<Icon icon={HeartIcon} size="sm" color="inherit" />}
-      isPressed={isWished}
-      onPressedChange={next => onToggle(product.id, next)}
-      tooltip={isWished ? 'Remove from wishlist' : 'Add to wishlist'}>
-      {showLabel ? (isWished ? 'Saved' : 'Save') : undefined}
-    </ToggleButton>
-  );
-}
-
-// ============= FILTER FIELDS =============
-
-interface FilterState {
-  departments: string[];
-  priceRange: [number, number];
-  minRating: RatingValue;
-  inStockOnly: boolean;
-}
-
-/**
- * The facet stack itself, shared verbatim by the desktop LayoutPanel rail
- * and the compact filter Dialog so both surfaces stay in lockstep.
- */
-function FilterFields({
-  filters,
-  onDepartmentsChange,
-  onPriceRangeChange,
-  onMinRatingChange,
-  onInStockOnlyChange,
-}: {
-  filters: FilterState;
-  onDepartmentsChange: (values: string[]) => void;
-  onPriceRangeChange: (value: [number, number]) => void;
-  onMinRatingChange: (value: RatingValue) => void;
-  onInStockOnlyChange: (value: boolean) => void;
-}) {
-  // Facet counts come from the unfiltered catalog, so the rail keeps
-  // teaching what each facet would add even while filters are applied.
-  const departmentCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const product of PRODUCTS) {
-      counts[product.department] = (counts[product.department] ?? 0) + 1;
-    }
-    return counts;
-  }, []);
-
-  const ratingCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const option of RATING_OPTIONS) {
-      counts[option.value] = PRODUCTS.filter(
-        product => product.rating >= option.min,
-      ).length;
-    }
-    return counts;
-  }, []);
-
-  return (
-    <VStack gap={4}>
-      <CheckboxList
-        label="Department"
-        value={filters.departments}
-        onChange={onDepartmentsChange}>
-        {DEPARTMENTS.map(department => (
-          <CheckboxListItem
-            key={department.id}
-            value={department.id}
-            label={department.label}
-            endContent={
-              <Badge label={String(departmentCounts[department.id] ?? 0)} />
-            }
-          />
-        ))}
-      </CheckboxList>
-      <Divider />
-      {/* Live range readout lives in the description line — the inline
-          "text" valueDisplay sits flush against the track and collides
-          with the max-position thumb. The pad wrapper reserves room for
-          the absolutely-positioned $0/$600 mark labels (styles.sliderMarkPad). */}
-      <div style={styles.sliderMarkPad}>
-        <Slider
-          label="Price"
-          description={`$${filters.priceRange[0]} – $${filters.priceRange[1]}`}
-          value={filters.priceRange}
-          onChange={onPriceRangeChange}
-          min={PRICE_MIN}
-          max={PRICE_MAX}
-          step={25}
-          formatValue={value => `$${value}`}
-          valueDisplay="none"
-          marks={[
-            {value: PRICE_MIN, label: `$${PRICE_MIN}`},
-            {value: PRICE_MAX, label: `$${PRICE_MAX}`},
-          ]}
-          width="100%"
-        />
-      </div>
-      <Divider />
-      <RadioList
-        label="Rating"
-        value={filters.minRating}
-        onChange={value => onMinRatingChange(value as RatingValue)}>
-        {RATING_OPTIONS.map(option => (
-          <RadioListItem
-            key={option.value}
-            value={option.value}
-            label={option.label}
-            endContent={<Badge label={String(ratingCounts[option.value])} />}
-          />
-        ))}
-      </RadioList>
-      <Divider />
-      {/* Default spacing keeps the toggle and its label side by side on
-          the left, matching the checkbox/radio rows above ("spread" left
-          the control orphaned at the far edge of the rail). */}
-      <Switch
-        label="In stock only"
-        description="Hide backordered items"
-        value={filters.inStockOnly}
-        onChange={onInStockOnlyChange}
-      />
-    </VStack>
-  );
-}
-
-/** Desktop rail: FilterFields under a header with Reset + hide controls. */
-function FilterRail({
-  filters,
-  activeCount,
-  onReset,
-  onHide,
-  fieldHandlers,
-}: {
-  filters: FilterState;
-  activeCount: number;
-  onReset: () => void;
-  onHide: () => void;
-  fieldHandlers: {
-    onDepartmentsChange: (values: string[]) => void;
-    onPriceRangeChange: (value: [number, number]) => void;
-    onMinRatingChange: (value: RatingValue) => void;
-    onInStockOnlyChange: (value: boolean) => void;
-  };
-}) {
-  return (
-    <VStack gap={4}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="label">Filters</Text>
-        </StackItem>
-        {activeCount > 0 ? (
-          <Button label="Reset" variant="ghost" size="sm" onClick={onReset} />
-        ) : null}
-        <IconButton
-          label="Hide filters"
-          icon={<Icon icon={XIcon} size="sm" />}
-          variant="ghost"
-          size="sm"
-          onClick={onHide}
-        />
-      </HStack>
-      <FilterFields filters={filters} {...fieldHandlers} />
-    </VStack>
-  );
-}
-
-// ============= APPLIED FILTER TOKENS =============
-
-interface AppliedFilter {
-  key: string;
-  label: string;
-  onRemove: () => void;
-}
-
-/** Removable Token per applied facet, plus Clear all when 2+ are active. */
-function AppliedFilterRow({
-  applied,
-  onClearAll,
-}: {
-  applied: AppliedFilter[];
-  onClearAll: () => void;
-}) {
-  if (applied.length === 0) {
-    return null;
-  }
-  return (
-    <HStack gap={1.5} vAlign="center" wrap="wrap">
-      {applied.map(filter => (
-        <Token
-          key={filter.key}
-          label={filter.label}
-          onRemove={filter.onRemove}
-        />
-      ))}
-      {applied.length > 1 ? (
-        <Button
-          label="Clear all filters"
-          variant="ghost"
-          size="sm"
-          onClick={onClearAll}>
-          Clear all
-        </Button>
-      ) : null}
-    </HStack>
-  );
-}
-
-// ============= PRODUCT CARD =============
-
-/** Rating + review count pair, shared by cards and the quick view. */
-function RatingLine({product}: {product: Product}) {
-  return (
-    <HStack gap={1.5} vAlign="center">
-      <Badge
-        variant={ratingVariant(product.rating)}
-        label={`★ ${product.rating.toFixed(1)}`}
-      />
-      <Text type="supporting" color="secondary">
-        ({formatCount(product.reviews)})
-      </Text>
-    </HStack>
-  );
-}
-
-/** Price with sale strikethrough when compareAt is set. */
-function PriceLine({product}: {product: Product}) {
-  return (
-    <HStack gap={2} vAlign="center">
-      <Text type="label">{formatPrice(product.price)}</Text>
-      {product.compareAt != null ? (
-        <Text type="supporting" color="secondary" hasStrikethrough>
-          {formatPrice(product.compareAt)}
-        </Text>
-      ) : null}
-    </HStack>
-  );
-}
-
-/** Availability chip: low stock warns, backordered reads neutral. */
-function AvailabilityBadge({product}: {product: Product}) {
-  if (product.availability === 'low-stock') {
-    return (
-      <Badge variant="warning" label={`Only ${product.stockLeft ?? 1} left`} />
-    );
-  }
-  if (product.availability === 'backordered') {
-    return <Badge variant="neutral" label="Backordered" />;
-  }
-  return null;
-}
-
-/**
- * Catalog tile: gradient art with Sale/New corner Badges and an
- * always-visible wishlist toggle, then identity, rating, price, and the
- * Quick view + add-to-cart actions. Nothing here depends on hover.
- */
-function ProductCard({
-  product,
-  isWished,
-  onToggleWish,
-  onQuickView,
-  onAddToCart,
-}: {
-  product: Product;
-  isWished: boolean;
-  onToggleWish: (id: string, next: boolean) => void;
-  onQuickView: (id: string) => void;
-  onAddToCart: (product: Product, quantity: number) => void;
-}) {
-  const canAdd = product.availability !== 'backordered';
-  return (
-    <Card padding={3} height="100%">
-      <VStack gap={2}>
-        <div style={styles.mediaBox}>
-          <ProductArt name={product.name} ratio="4 / 3" />
-          <div style={styles.badgeOverlay}>
-            {product.compareAt != null ? (
-              <Badge variant="red" label="Sale" />
-            ) : null}
-            {product.isNew ? <Badge variant="info" label="New" /> : null}
-          </div>
-          <div style={styles.wishlistOverlay}>
-            <WishlistToggle
-              product={product}
-              isWished={isWished}
-              onToggle={onToggleWish}
-            />
-          </div>
-        </div>
-        <VStack gap={0.5}>
-          <Text type="body" maxLines={2}>
-            {product.name}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {product.brand} · {DEPARTMENT_LABEL[product.department]}
-          </Text>
-        </VStack>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <RatingLine product={product} />
-          </StackItem>
-          <AvailabilityBadge product={product} />
-        </HStack>
-        <PriceLine product={product} />
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Button
-              label={`Quick view ${product.name}`}
-              variant="secondary"
-              icon={<Icon icon={EyeIcon} size="sm" color="inherit" />}
-              onClick={() => onQuickView(product.id)}>
-              Quick view
-            </Button>
-          </StackItem>
-          <Button
-            label={
-              canAdd
-                ? `Add ${product.name} to cart`
-                : `${product.name} is backordered`
-            }
-            variant="primary"
-            icon={<Icon icon={ShoppingBagIcon} size="sm" color="inherit" />}
-            isIconOnly
-            isDisabled={!canAdd}
-            tooltip={canAdd ? 'Add to cart' : 'Backordered'}
-            onClick={() => onAddToCart(product, 1)}
-          />
-        </HStack>
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= QUICK VIEW DIALOG =============
-
-/**
- * Quick view: large art beside (or, compact, above) the detail stack —
- * finish SegmentedControl, quantity stepper, add-to-cart wired to the
- * header cart count, wishlist toggle, and shipping/returns perks. Mounted
- * with key={product.id} so quantity/finish reset per product.
- */
-function QuickViewDialog({
-  product,
-  isCompact,
-  isWished,
-  onToggleWish,
-  onAddToCart,
-  onOpenChange,
-}: {
-  product: Product;
-  isCompact: boolean;
-  isWished: boolean;
-  onToggleWish: (id: string, next: boolean) => void;
-  onAddToCart: (product: Product, quantity: number) => void;
-  onOpenChange: (isOpen: boolean) => void;
-}) {
-  const [finish, setFinish] = useState(product.finishes[0]);
-  const [quantity, setQuantity] = useState(1);
-  const canAdd = product.availability !== 'backordered';
-  // Low-stock items cap the stepper at what's left; everything else at 9.
-  const maxQuantity =
-    product.availability === 'low-stock' ? (product.stockLeft ?? 1) : 9;
-
-  const details = (
-    <VStack gap={3}>
-      <VStack gap={1}>
-        <Text type="supporting" color="secondary">
-          {product.brand} · {DEPARTMENT_LABEL[product.department]}
-        </Text>
-        <HStack gap={1.5} vAlign="center" wrap="wrap">
-          {product.compareAt != null ? (
-            <Badge variant="red" label="Sale" />
-          ) : null}
-          {product.isNew ? <Badge variant="info" label="New" /> : null}
-          <AvailabilityBadge product={product} />
-          <RatingLine product={product} />
-        </HStack>
-      </VStack>
-      <PriceLine product={product} />
-      <Text type="body" color="secondary">
-        {product.blurb}
-      </Text>
-      {product.finishes.length > 1 ? (
-        <SegmentedControl
-          label="Finish"
-          value={finish}
-          onChange={setFinish}>
-          {product.finishes.map(option => (
-            <SegmentedControlItem key={option} label={option} value={option} />
-          ))}
-        </SegmentedControl>
-      ) : (
-        <Text type="supporting" color="secondary">
-          Finish: {product.finishes[0]}
-        </Text>
-      )}
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <HStack gap={1} vAlign="center">
-          <IconButton
-            label="Decrease quantity"
-            icon={<Icon icon={MinusIcon} size="sm" />}
-            variant="secondary"
-            isDisabled={!canAdd || quantity <= 1}
-            onClick={() => setQuantity(current => Math.max(1, current - 1))}
-          />
-          <Text type="label" hasTabularNumbers>
-            {quantity}
-          </Text>
-          <IconButton
-            label="Increase quantity"
-            icon={<Icon icon={PlusIcon} size="sm" />}
-            variant="secondary"
-            isDisabled={!canAdd || quantity >= maxQuantity}
-            onClick={() =>
-              setQuantity(current => Math.min(maxQuantity, current + 1))
-            }
-          />
-        </HStack>
-        <StackItem size="fill">
-          <Button
-            label={
-              canAdd
-                ? `Add ${quantity} to cart — ${finish}`
-                : `${product.name} is backordered`
-            }
-            variant="primary"
-            icon={<Icon icon={ShoppingBagIcon} size="sm" color="inherit" />}
-            isDisabled={!canAdd}
-            onClick={() => {
-              onAddToCart(product, quantity);
-              onOpenChange(false);
-            }}>
-            {canAdd ? `Add ${quantity} to cart` : 'Backordered'}
-          </Button>
-        </StackItem>
-        <WishlistToggle
-          product={product}
-          isWished={isWished}
-          onToggle={onToggleWish}
-          showLabel
-        />
-      </HStack>
-      <Divider />
-      <VStack gap={1.5}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={TruckIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            Free shipping on orders over $75
-          </Text>
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={RotateCcwIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            60-day returns, no restocking fee
-          </Text>
-        </HStack>
-      </VStack>
-    </VStack>
-  );
-
-  return (
-    <Dialog
-      isOpen
-      onOpenChange={onOpenChange}
-      purpose="info"
-      width="min(720px, 94vw)">
-      <Layout
-        header={
-          <DialogHeader
-            title={product.name}
-            subtitle={`${product.brand} · ${DEPARTMENT_LABEL[product.department]}`}
-            onOpenChange={onOpenChange}
-          />
-        }
-        content={
-          <LayoutContent>
-            {isCompact ? (
-              <VStack gap={4}>
-                <div style={styles.mediaBox}>
-                  <ProductArt name={product.name} ratio="4 / 3" />
-                </div>
-                {details}
-              </VStack>
-            ) : (
-              <HStack gap={5} vAlign="start">
-                <div style={{...styles.mediaBox, ...styles.quickArtRail}}>
-                  <ProductArt name={product.name} ratio="1 / 1" />
-                </div>
-                <StackItem size="fill">{details}</StackItem>
-              </HStack>
-            )}
-          </LayoutContent>
-        }
-      />
-    </Dialog>
-  );
-}
-
-// ============= COMPACT FILTER DIALOG =============
-
-/** <=640px fallback for the docked rail: same facets, full-width Dialog. */
-function FilterDialog({
-  filters,
-  resultCount,
-  activeCount,
-  onReset,
-  onOpenChange,
-  fieldHandlers,
-}: {
-  filters: FilterState;
-  resultCount: number;
-  activeCount: number;
-  onReset: () => void;
-  onOpenChange: (isOpen: boolean) => void;
-  fieldHandlers: {
-    onDepartmentsChange: (values: string[]) => void;
-    onPriceRangeChange: (value: [number, number]) => void;
-    onMinRatingChange: (value: RatingValue) => void;
-    onInStockOnlyChange: (value: boolean) => void;
-  };
-}) {
-  return (
-    <Dialog
-      isOpen
-      onOpenChange={onOpenChange}
-      purpose="info"
-      width="min(420px, 94vw)">
-      <Layout
-        header={
-          <DialogHeader
-            title="Filters"
-            subtitle={`${resultCount} ${resultCount === 1 ? 'match' : 'matches'} in Home & Living`}
-            onOpenChange={onOpenChange}
-          />
-        }
-        content={
-          <LayoutContent>
-            <VStack gap={4}>
-              <FilterFields filters={filters} {...fieldHandlers} />
-              <HStack gap={2} vAlign="center">
-                {activeCount > 0 ? (
-                  <Button
-                    label="Reset all filters"
-                    variant="secondary"
-                    onClick={onReset}>
-                    Reset
-                  </Button>
-                ) : null}
-                <StackItem size="fill">
-                  <Button
-                    label={`Show ${resultCount} results`}
-                    variant="primary"
-                    onClick={() => onOpenChange(false)}>
-                    Show {resultCount} results
-                  </Button>
-                </StackItem>
-              </HStack>
-            </VStack>
-          </LayoutContent>
-        }
-      />
-    </Dialog>
+    <div {...stylex.props(isLarge ? s.swatches : s.dots)}>
+      {ids.map(id => {
+        const isOn = id === value;
+        return (
+          <button key={id} type="button" aria-label={FINISHES[id].name} aria-pressed={isOn} title={FINISHES[id].name} onClick={() => onPick(id)} {...stylex.props(isLarge ? s.swatchHit : s.dotHit)}>
+            {isLarge ? <span {...stylex.props(s.swatch(FINISHES[id].hex), isOn && s.swatchOn)} /> : <span {...stylex.props(s.dot(FINISHES[id].hex), isOn && s.dotOn)} />}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function StorefrontBrowseTemplate() {
-  const [departments, setDepartments] = useState<string[]>([
-    ...ALL_DEPARTMENT_IDS,
-  ]);
-  const [priceRange, setPriceRange] = useState<[number, number]>([
-    PRICE_MIN,
-    PRICE_MAX,
-  ]);
-  const [minRating, setMinRating] = useState<RatingValue>('any');
-  const [inStockOnly, setInStockOnly] = useState(false);
-  const [sort, setSort] = useState('featured');
-  // Load-more pagination: how many filtered products are revealed.
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [isRailOpen, setIsRailOpen] = useState(true);
-  const [isFilterDialogOpen, setIsFilterDialogOpen] = useState(false);
-  const [wishlist, setWishlist] = useState<string[]>(['sku-04']);
-  const [cartCount, setCartCount] = useState(0);
-  const [quickViewId, setQuickViewId] = useState<string | null>(null);
+interface BagLine {
+  id: string;
+  finish: FinishId;
+  qty: number;
+}
 
-  // Single-pane fallback breakpoint: below this the rail becomes a Dialog.
-  const isCompact = useMediaQuery('(max-width: 640px)');
+function Storefront() {
+  const isPhone = useMediaQuery('(max-width: 719px)');
+  const toast = useToast();
 
-  // ----- Filter handlers: every facet change rewinds the pagination -----
+  const [query, setQuery] = useState('');
+  const [dept, setDept] = useState<DeptId | 'all'>('all');
+  const [finish, setFinish] = useState<FinishId | null>(null);
+  const [range, setRange] = useState<[number, number]>([0, PRICE_MAX]);
+  const [inStock, setInStock] = useState(false);
+  const [sort, setSort] = useState<Sort>('featured');
+  const [isMeasured, setIsMeasured] = useState(false);
+  const [painted, setPainted] = useState<Record<string, FinishId>>({});
+  const [saved, setSaved] = useState<string[]>(['vase']);
+  const [onlySaved, setOnlySaved] = useState(false);
+  const [bag, setBag] = useState<BagLine[]>([{id: 'bowls', finish: 'sage', qty: 1}]);
+  const [isBagOpen, setIsBagOpen] = useState(false);
+  const [isPriceOpen, setIsPriceOpen] = useState(false);
+  const [lookId, setLookId] = useState<string | null>(null);
+  const [lookQty, setLookQty] = useState(1);
 
-  const handleDepartmentsChange = (values: string[]) => {
-    setDepartments(values);
-    setVisibleCount(PAGE_SIZE);
-  };
-  const handlePriceRangeChange = (value: [number, number]) => {
-    setPriceRange(value);
-    setVisibleCount(PAGE_SIZE);
-  };
-  const handleMinRatingChange = (value: RatingValue) => {
-    setMinRating(value);
-    setVisibleCount(PAGE_SIZE);
-  };
-  const handleInStockOnlyChange = (value: boolean) => {
-    setInStockOnly(value);
-    setVisibleCount(PAGE_SIZE);
-  };
-  const handleSortChange = (value: string) => {
-    setSort(value);
-    setVisibleCount(PAGE_SIZE);
-  };
+  /** Applies every filter but the ones named, so a group can count itself. */
+  const pick = (skip: {dept?: boolean; price?: boolean}) =>
+    PRODUCTS.filter(p => {
+      const words = `${p.name} ${p.maker} ${p.material}`.toLowerCase();
+      return (
+        words.includes(query.trim().toLowerCase()) &&
+        (skip.dept || dept === 'all' || p.dept === dept) &&
+        (finish === null || p.finishes.includes(finish)) &&
+        (skip.price || (p.price >= range[0] && p.price <= range[1])) &&
+        (!inStock || p.stock > 0) &&
+        (!onlySaved || saved.includes(p.id))
+      );
+    });
 
-  const fieldHandlers = {
-    onDepartmentsChange: handleDepartmentsChange,
-    onPriceRangeChange: handlePriceRangeChange,
-    onMinRatingChange: handleMinRatingChange,
-    onInStockOnlyChange: handleInStockOnlyChange,
-  };
+  const results = useMemo(() => {
+    const list = pick({});
+    if (sort === 'low') return [...list].sort((a, b) => a.price - b.price);
+    if (sort === 'high') return [...list].sort((a, b) => b.price - a.price);
+    if (sort === 'new') return [...list].sort((a, b) => Number(b.isNew ?? false) - Number(a.isNew ?? false));
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, dept, finish, range, inStock, sort, onlySaved, saved]);
 
-  const resetFilters = () => {
-    setDepartments([...ALL_DEPARTMENT_IDS]);
-    setPriceRange([PRICE_MIN, PRICE_MAX]);
-    setMinRating('any');
-    setInStockOnly(false);
-    setVisibleCount(PAGE_SIZE);
-  };
+  const forDept = pick({dept: true});
+  const forPrice = pick({price: true});
+  const bins = Array.from({length: PRICE_MAX / PRICE_STEP}, (_, i) => forPrice.filter(p => p.price >= i * PRICE_STEP && p.price < (i + 1) * PRICE_STEP).length);
+  const tallest = Math.max(1, ...bins);
+  const isPriced = range[0] > 0 || range[1] < PRICE_MAX;
+  const isFiltered = query !== '' || dept !== 'all' || finish !== null || isPriced || inStock || onlySaved;
 
-  const filters: FilterState = {departments, priceRange, minRating, inStockOnly};
+  const shown = (p: Product): FinishId => (finish && p.finishes.includes(finish) ? finish : painted[p.id] ?? p.finishes[0]);
+  const bagCount = bag.reduce((sum, line) => sum + line.qty, 0);
+  const subtotal = bag.reduce((sum, line) => sum + line.qty * byId(line.id).price, 0);
+  const look = lookId ? byId(lookId) : null;
+  const lookIndex = results.findIndex(p => p.id === lookId);
+  const heading = onlySaved ? 'Saved' : dept === 'all' ? 'All objects' : DEPARTMENTS.find(d => d.id === dept)?.name ?? '';
 
-  const activeFilterCount =
-    (departments.length < ALL_DEPARTMENT_IDS.length ? 1 : 0) +
-    (priceRange[0] !== PRICE_MIN || priceRange[1] !== PRICE_MAX ? 1 : 0) +
-    (minRating !== 'any' ? 1 : 0) +
-    (inStockOnly ? 1 : 0);
+  function clear() {
+    setQuery('');
+    setDept('all');
+    setFinish(null);
+    setRange([0, PRICE_MAX]);
+    setInStock(false);
+    setOnlySaved(false);
+  }
 
-  // ----- Derived data: filter, then sort ("featured" keeps catalog order) --
+  function paint(id: string, next: FinishId) {
+    setPainted(prev => ({...prev, [id]: next}));
+    // The page-wide finish would hide this choice, so it gives way.
+    if (finish !== null && finish !== next) setFinish(null);
+  }
 
-  const filteredProducts = useMemo(() => {
-    const threshold = minRatingFor(minRating);
-    const filtered = PRODUCTS.filter(
-      product =>
-        departments.includes(product.department) &&
-        product.price >= priceRange[0] &&
-        product.price <= priceRange[1] &&
-        product.rating >= threshold &&
-        (!inStockOnly || product.availability !== 'backordered'),
-    );
-    const sorted = [...filtered];
-    if (sort === 'price-asc') {
-      sorted.sort((a, b) => a.price - b.price);
-    } else if (sort === 'price-desc') {
-      sorted.sort((a, b) => b.price - a.price);
-    } else if (sort === 'rating') {
-      sorted.sort((a, b) => b.rating - a.rating || b.reviews - a.reviews);
-    } else if (sort === 'newest') {
-      // Stable: new-this-season first, catalog order within each group.
-      sorted.sort((a, b) => Number(b.isNew ?? false) - Number(a.isNew ?? false));
-    }
-    return sorted;
-  }, [departments, priceRange, minRating, inStockOnly, sort]);
+  function addToBag(p: Product, qty: number) {
+    const tone = shown(p);
+    setBag(prev => {
+      const hit = prev.find(line => line.id === p.id && line.finish === tone);
+      return hit ? prev.map(line => (line === hit ? {...line, qty: Math.min(9, line.qty + qty)} : line)) : [...prev, {id: p.id, finish: tone, qty}];
+    });
+    toast({body: `${p.name} in ${FINISHES[tone].name.toLowerCase()} is in your bag`, uniqueID: 'bag', collisionBehavior: 'overwrite'});
+  }
 
-  const visibleProducts = filteredProducts.slice(0, visibleCount);
-  const remainingCount = filteredProducts.length - visibleProducts.length;
+  function setQty(line: BagLine, qty: number) {
+    setBag(prev => prev.map(l => (l.id === line.id && l.finish === line.finish ? {...l, qty} : l)));
+  }
 
-  // ----- Applied-filter tokens: each one removes exactly its facet -----
+  function toggleSaved(id: string) {
+    setSaved(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+  }
 
-  const appliedFilters: AppliedFilter[] = [
-    ...(departments.length < ALL_DEPARTMENT_IDS.length
-      ? departments.map(id => ({
-          key: `department-${id}`,
-          label: DEPARTMENT_LABEL[id as DepartmentId],
-          onRemove: () =>
-            handleDepartmentsChange(departments.filter(value => value !== id)),
-        }))
-      : []),
-    ...(priceRange[0] !== PRICE_MIN || priceRange[1] !== PRICE_MAX
-      ? [
-          {
-            key: 'price',
-            label: `$${priceRange[0]}–$${priceRange[1]}`,
-            onRemove: () => handlePriceRangeChange([PRICE_MIN, PRICE_MAX]),
-          },
-        ]
-      : []),
-    ...(minRating !== 'any'
-      ? [
-          {
-            key: 'rating',
-            label: `★ ${minRating} & up`,
-            onRemove: () => handleMinRatingChange('any'),
-          },
-        ]
-      : []),
-    ...(inStockOnly
-      ? [
-          {
-            key: 'stock',
-            label: 'In stock',
-            onRemove: () => handleInStockOnlyChange(false),
-          },
-        ]
-      : []),
-  ];
+  function openLook(id: string) {
+    setLookQty(1);
+    setLookId(id);
+  }
 
-  // ----- Wishlist / cart / quick view -----
+  function step(by: number) {
+    if (results.length === 0) return;
+    const next = (Math.max(lookIndex, 0) + by + results.length) % results.length;
+    openLook(results[next].id);
+  }
 
-  const toggleWishlist = (id: string, next: boolean) => {
-    setWishlist(previous =>
-      next ? [...previous, id] : previous.filter(item => item !== id),
-    );
-  };
-
-  const addToCart = (_product: Product, quantity: number) => {
-    setCartCount(previous => previous + quantity);
-  };
-
-  const quickViewProduct =
-    quickViewId != null
-      ? PRODUCTS.find(product => product.id === quickViewId)
-      : undefined;
-
-  const filterSummary = `${departments.length} of ${ALL_DEPARTMENT_IDS.length} departments · $${priceRange[0]}–$${priceRange[1]} · ${
-    minRating === 'any' ? 'Any rating' : `★ ${minRating}+`
-  } · ${inStockOnly ? 'In stock' : 'All items'}`;
-
-  const showRail = !isCompact && isRailOpen;
-
-  // Header commerce actions: full Buttons on wide viewports; IconButtons
-  // with overlay count Badges on compact so the header fits at 375px.
-  const headerActions = isCompact ? (
-    <HStack gap={2} vAlign="center">
-      <div style={styles.countWrap}>
-        <IconButton
-          label={`Wishlist, ${wishlist.length} saved`}
-          icon={<Icon icon={HeartIcon} size="sm" />}
-          variant="secondary"
-        />
-        {wishlist.length > 0 ? (
-          <div style={styles.countDot}>
-            <Badge label={String(wishlist.length)} variant="info" />
-          </div>
-        ) : null}
+  const pricePanel = (
+    <div {...stylex.props(s.pop)}>
+      <div {...stylex.props(s.popHead)}>
+        <span>Price</span>
+        <span {...stylex.props(s.num)}>
+          {money(range[0])} to {money(range[1])}
+        </span>
       </div>
-      <div style={styles.countWrap}>
-        <IconButton
-          label={`Cart, ${cartCount} items`}
-          icon={<Icon icon={ShoppingBagIcon} size="sm" />}
-          variant="secondary"
-        />
-        {cartCount > 0 ? (
-          <div style={styles.countDot}>
-            <Badge label={String(cartCount)} variant="info" />
-          </div>
-        ) : null}
+      <div {...stylex.props(s.bars)} aria-hidden="true">
+        {bins.map((n, i) => {
+          const isIn = (i + 1) * PRICE_STEP > range[0] && i * PRICE_STEP < range[1];
+          const height = `${(n / tallest) * 100}%`;
+          return <span key={i} {...stylex.props(s.histo(height), isIn ? s.histoIn : s.histoOut)} />;
+        })}
       </div>
-    </HStack>
-  ) : (
-    <HStack gap={2} vAlign="center">
-      <Button
-        label={showRail ? 'Hide filters' : 'Show filters'}
-        variant="secondary"
-        icon={<Icon icon={SlidersHorizontalIcon} size="sm" color="inherit" />}
-        onClick={() => setIsRailOpen(open => !open)}
-        endContent={
-          activeFilterCount > 0 ? (
-            <Badge label={String(activeFilterCount)} variant="info" />
-          ) : undefined
-        }>
-        {showRail ? 'Hide filters' : 'Filters'}
-      </Button>
-      <Button
-        label={`Wishlist, ${wishlist.length} saved`}
-        variant="secondary"
-        icon={<Icon icon={HeartIcon} size="sm" color="inherit" />}
-        endContent={
-          wishlist.length > 0 ? (
-            <Badge label={String(wishlist.length)} variant="info" />
-          ) : undefined
-        }>
-        Wishlist
-      </Button>
-      <Button
-        label={`Cart, ${cartCount} items`}
-        variant="secondary"
-        icon={<Icon icon={ShoppingBagIcon} size="sm" color="inherit" />}
-        endContent={
-          cartCount > 0 ? (
-            <Badge label={String(cartCount)} variant="info" />
-          ) : undefined
-        }>
-        Cart
-      </Button>
-    </HStack>
+      <Slider label="Price range" isLabelHidden min={0} max={PRICE_MAX} step={25} value={range} onChange={setRange} valueDisplay="none" formatValue={money} />
+    </div>
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Heading level={1}>Home &amp; Living</Heading>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {isCompact
-                    ? filterSummary
-                    : "Foundry & Loom · Spring '26 collection"}
-                </Text>
-              </VStack>
-            </StackItem>
-            {headerActions}
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        showRail ? (
-          <LayoutPanel
-            width={280}
-            padding={4}
-            hasDivider
-            isScrollable
-            label="Product filters">
-            <FilterRail
-              filters={filters}
-              activeCount={activeFilterCount}
-              onReset={resetFilters}
-              onHide={() => setIsRailOpen(false)}
-              fieldHandlers={fieldHandlers}
-            />
-          </LayoutPanel>
-        ) : undefined
-      }
-      content={
-        <LayoutContent padding={6} label="Product results">
-          <VStack gap={4}>
-            {/* Results toolbar: count on the left, compact Filters button +
-                sort Selector on the right. wrap="wrap" lets the controls
-                drop below the count instead of overflowing sideways. */}
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <Text type="supporting" color="secondary">
-                  Showing {visibleProducts.length} of {filteredProducts.length}{' '}
-                  products
-                </Text>
-              </StackItem>
-              {isCompact ? (
-                <Button
-                  label="Open filters"
-                  variant="secondary"
-                  icon={
-                    <Icon
-                      icon={SlidersHorizontalIcon}
-                      size="sm"
-                      color="inherit"
-                    />
-                  }
-                  onClick={() => setIsFilterDialogOpen(true)}
-                  endContent={
-                    activeFilterCount > 0 ? (
-                      <Badge label={String(activeFilterCount)} variant="info" />
-                    ) : undefined
-                  }>
-                  Filters
-                </Button>
-              ) : null}
-              <Selector
-                label="Sort by"
-                isLabelHidden
-                options={SORT_OPTIONS}
-                value={sort}
-                onChange={handleSortChange}
-                width={180}
-              />
-            </HStack>
+    <div {...stylex.props(s.root)} style={VARS}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={0} style={{paddingInline: isPhone ? 16 : 32, backgroundColor: 'var(--page)'}}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <NorrbyMark />
+                Norrby
+              </div>
+              <div {...stylex.props(s.searchBox)}>
+                <TextInput label="Search objects" isLabelHidden size="lg" startIcon={SearchIcon} placeholder="Search lamps, chairs, stoneware" value={query} onChange={setQuery} hasClear />
+              </div>
+              <div {...stylex.props(s.push)} />
+              <Button label={`Saved, ${saved.length}`} variant={onlySaved ? 'secondary' : 'ghost'} size="lg" icon={<Icon icon={HeartIcon} size="sm" />} isIconOnly={isPhone} aria-pressed={onlySaved} onClick={() => setOnlySaved(v => !v)}>
+                {isPhone ? undefined : `Saved ${saved.length}`}
+              </Button>
+              <Button label={`Bag, ${bagCount}`} variant="ghost" size="lg" icon={<Icon icon={ShoppingBagIcon} size="sm" />} endContent={<span {...stylex.props(s.count)}>{bagCount}</span>} onClick={() => setIsBagOpen(true)}>
+                {isPhone ? '' : 'Bag'}
+              </Button>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main">
+            <div {...stylex.props(s.page)}>
+              <div {...stylex.props(s.strip)} role="group" aria-label="Departments">
+                {DEPARTMENTS.map(d => {
+                  const isOn = dept === d.id;
+                  const n = forDept.filter(p => p.dept === d.id).length;
+                  return (
+                    <button key={d.id} type="button" aria-pressed={isOn} onClick={() => setDept(isOn ? 'all' : d.id)} {...stylex.props(s.dept)}>
+                      <span {...stylex.props(s.deptArt, isOn && s.deptOn)}>
+                        <Thumb art={d.art} finish={finish ?? d.finish} />
+                      </span>
+                      <span {...stylex.props(s.deptName)}>
+                        <span {...stylex.props(s.deptText)}>{d.name}</span>
+                        <span {...stylex.props(s.quiet, s.num)}>{n}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            <AppliedFilterRow
-              applied={appliedFilters}
-              onClearAll={resetFilters}
-            />
-
-            {filteredProducts.length === 0 ? (
-              <EmptyState
-                icon={<Icon icon={PackageSearchIcon} size="lg" />}
-                title="No products match your filters"
-                description="Try widening the price range or adding departments back."
-                actions={
-                  <Button
-                    label="Reset filters"
-                    variant="secondary"
-                    onClick={resetFilters}
-                  />
-                }
-              />
-            ) : (
-              <>
-                <Grid columns={{minWidth: 230}} gap={4}>
-                  {visibleProducts.map(product => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      isWished={wishlist.includes(product.id)}
-                      onToggleWish={toggleWishlist}
-                      onQuickView={setQuickViewId}
-                      onAddToCart={addToCart}
-                    />
-                  ))}
-                </Grid>
-
-                {/* Load-more pagination footer. The running count lives in
-                    the toolbar above the grid — repeating it here read as a
-                    duplicate. */}
-                <VStack gap={2} hAlign="center">
-                  {remainingCount > 0 ? (
-                    <Button
-                      label={`Load ${Math.min(PAGE_SIZE, remainingCount)} more products`}
-                      variant="secondary"
-                      onClick={() =>
-                        setVisibleCount(current => current + PAGE_SIZE)
-                      }>
-                      Load {Math.min(PAGE_SIZE, remainingCount)} more
+              <div {...stylex.props(s.bar)}>
+                <div {...stylex.props(s.barTitle)}>
+                  <Heading level={1}>{heading}</Heading>
+                  <span {...stylex.props(s.quiet, s.num)} role="status">
+                    {results.length} of {PRODUCTS.length}
+                  </span>
+                  {isFiltered && <Button label="Clear filters" variant="ghost" size="sm" onClick={clear} />}
+                </div>
+                <div {...stylex.props(s.swatches)} role="group" aria-label="Show everything in one finish">
+                  {FINISH_IDS.map(id => {
+                    const isOn = finish === id;
+                    return (
+                      <button key={id} type="button" aria-label={`Show in ${FINISHES[id].name.toLowerCase()}`} title={FINISHES[id].name} aria-pressed={isOn} onClick={() => setFinish(isOn ? null : id)} {...stylex.props(s.swatchHit)}>
+                        <span {...stylex.props(s.swatch(FINISHES[id].hex), isOn && s.swatchOn)} />
+                      </button>
+                    );
+                  })}
+                </div>
+                <div {...stylex.props(s.controls)}>
+                  <Popover label="Price" isOpen={isPriceOpen} onOpenChange={setIsPriceOpen} padding={0} placement="below" content={pricePanel}>
+                    <Button label="Price" variant="secondary" endContent={<Icon icon={ChevronDownIcon} size="xsm" />}>
+                      {isPriced ? `${money(range[0])} to ${money(range[1])}` : 'Price'}
                     </Button>
-                  ) : filteredProducts.length > PAGE_SIZE ? (
-                    <Text type="supporting" color="secondary">
-                      You&apos;ve reached the end of the collection.
-                    </Text>
-                  ) : null}
-                </VStack>
-              </>
-            )}
-          </VStack>
-        </LayoutContent>
-      }
-      footer={
-        <>
-          {quickViewProduct != null ? (
-            <QuickViewDialog
-              key={quickViewProduct.id}
-              product={quickViewProduct}
-              isCompact={isCompact}
-              isWished={wishlist.includes(quickViewProduct.id)}
-              onToggleWish={toggleWishlist}
-              onAddToCart={addToCart}
-              onOpenChange={open => {
-                if (!open) {
-                  setQuickViewId(null);
-                }
-              }}
-            />
-          ) : null}
-          {isCompact && isFilterDialogOpen ? (
-            <FilterDialog
-              filters={filters}
-              resultCount={filteredProducts.length}
-              activeCount={activeFilterCount}
-              onReset={resetFilters}
-              onOpenChange={setIsFilterDialogOpen}
-              fieldHandlers={fieldHandlers}
-            />
-          ) : null}
-        </>
-      }
-    />
+                  </Popover>
+                  <Button label="Measurements" variant={isMeasured ? 'primary' : 'secondary'} aria-pressed={isMeasured} icon={<Icon icon={RulerIcon} size="sm" color="inherit" />} isIconOnly={isPhone} onClick={() => setIsMeasured(v => !v)} />
+                  <Selector label="Sort" isLabelHidden options={SORTS} value={sort} onChange={value => setSort(value as Sort)} width={isPhone ? 116 : 176} />
+                  <Switch label="In stock" size="sm" value={inStock} onChange={setInStock} />
+                </div>
+              </div>
+
+              {results.length === 0 ? (
+                <EmptyState
+                  icon={<Icon icon={SearchIcon} size="lg" />}
+                  title="Nothing fits all of that"
+                  description="Try another finish or a wider price range."
+                  actions={<Button label="Clear filters" variant="primary" onClick={clear} />}
+                />
+              ) : (
+                <div {...stylex.props(s.grid)}>
+                  {results.map((p, i) => {
+                    const tone = shown(p);
+                    const isLead = i === 0 && results.length > 2;
+                    const isSaved = saved.includes(p.id);
+                    const isIn = bag.some(line => line.id === p.id && line.finish === tone);
+                    const isOut = p.stock === 0;
+                    const note = p.back ?? (p.stock <= 3 ? `${p.stock} left` : p.isNew ? 'New' : p.was ? `Save ${money(p.was - p.price)}` : null);
+                    return (
+                      <article key={p.id} {...stylex.props(s.tile, isLead && s.lead)}>
+                        <button type="button" aria-label={`Look at ${p.name}`} onClick={() => openLook(p.id)} {...stylex.props(s.stage, isLead && s.stageLead)}>
+                          <Scene product={p} finish={tone} isMeasured={isMeasured} />
+                        </button>
+                        {note && <span {...stylex.props(s.note)}>{note}</span>}
+                        <button type="button" aria-label={isSaved ? `Remove ${p.name} from saved` : `Save ${p.name}`} aria-pressed={isSaved} onClick={() => toggleSaved(p.id)} {...stylex.props(s.heart, isSaved && s.heartOn)}>
+                          <HeartIcon size={18} fill={isSaved ? 'currentColor' : 'none'} />
+                        </button>
+                        <div {...stylex.props(s.text)}>
+                          <div {...stylex.props(s.grow)}>
+                            <div {...stylex.props(s.name)}>{p.name}</div>
+                            <div {...stylex.props(s.line)}>
+                              <span {...stylex.props(s.num)}>{money(p.price)}</span>
+                              {p.was && <span {...stylex.props(s.was, s.num)}>{money(p.was)}</span>}
+                              {!isPhone && <span {...stylex.props(s.quiet)}>{p.material}</span>}
+                            </div>
+                            <Finishes ids={p.finishes} value={tone} onPick={id => paint(p.id, id)} />
+                          </div>
+                          <button type="button" disabled={isOut} aria-label={isOut ? `${p.name} is sold out` : `Add ${p.name} to bag`} onClick={() => addToBag(p, 1)} {...stylex.props(s.add, isIn && s.addOn, isOut && s.addOff)}>
+                            <Icon icon={isIn ? CheckIcon : PlusIcon} size="sm" color="inherit" />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </LayoutContent>
+        }
+      />
+
+      <Dialog
+        isOpen={look !== null}
+        onOpenChange={isOpen => !isOpen && setLookId(null)}
+        width={isPhone ? 'calc(100vw - 24px)' : 920}
+        padding={0}
+        aria-label={look?.name ?? 'Object'}
+        onKeyDown={event => {
+          if (event.key === 'ArrowRight') step(1);
+          if (event.key === 'ArrowLeft') step(-1);
+        }}
+      >
+        {look && (
+          <div {...stylex.props(s.look)}>
+            <div {...stylex.props(s.lookArt)}>
+              <Scene product={look} finish={shown(look)} isMeasured />
+              <div {...stylex.props(s.lookNav)}>
+                <IconButton label="Previous object" variant="secondary" icon={<Icon icon={ChevronLeftIcon} size="sm" />} onClick={() => step(-1)} />
+                <IconButton label="Next object" variant="secondary" icon={<Icon icon={ChevronRightIcon} size="sm" />} onClick={() => step(1)} />
+              </div>
+            </div>
+            <div {...stylex.props(s.lookBody)}>
+              <div {...stylex.props(s.lookClose)}>
+                <IconButton label="Close" variant="secondary" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setLookId(null)} />
+              </div>
+              <div style={{paddingInlineEnd: 44}}>
+                <Heading level={2}>{look.name}</Heading>
+                <div {...stylex.props(s.quiet)}>
+                  {look.maker}, {look.material.toLowerCase()}
+                </div>
+              </div>
+              <div {...stylex.props(s.line, s.name)} style={{fontSize: '1.25rem'}}>
+                <span {...stylex.props(s.num)}>{money(look.price)}</span>
+                {look.was && <span {...stylex.props(s.was, s.num)}>{money(look.was)}</span>}
+              </div>
+              <p {...stylex.props(s.prose)}>{look.text}</p>
+              <div>
+                <div {...stylex.props(s.strong)}>{FINISHES[shown(look)].name}</div>
+                <div style={{marginInlineStart: -5}}>
+                  <Finishes isLarge ids={look.finishes} value={shown(look)} onPick={id => paint(look.id, id)} />
+                </div>
+              </div>
+              <dl {...stylex.props(s.facts)}>
+                <dt {...stylex.props(s.quiet)}>Size</dt>
+                <dd {...stylex.props(s.fact, s.num)}>
+                  {look.wide} × {look.deep} × {look.tall} cm
+                </dd>
+                <dt {...stylex.props(s.quiet)}>Stock</dt>
+                <dd {...stylex.props(s.fact)}>{look.back ?? `${look.stock} ready to ship`}</dd>
+                <dt {...stylex.props(s.quiet)}>Returns</dt>
+                <dd {...stylex.props(s.fact)}>60 days, we collect it</dd>
+              </dl>
+              <div {...stylex.props(s.buy)}>
+                {look.stock > 0 && <Quantity label="Quantity" value={lookQty} onChange={next => setLookQty(Math.min(next, look.stock))} />}
+                <Button label={look.stock > 0 ? `Add to bag, ${money(look.price * lookQty)}` : 'Sold out'} variant="primary" size="lg" width="100%" isDisabled={look.stock === 0} onClick={() => addToBag(look, lookQty)} />
+              </div>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      <Drawer isOpen={isBagOpen} onOpenChange={setIsBagOpen} label="Bag" width="min(420px, 100vw)" padding={0}>
+        <div {...stylex.props(s.bag)}>
+          <div style={{padding: '16px 12px 8px 20px'}}>
+            <DrawerHeader title="Bag" onOpenChange={setIsBagOpen} />
+          </div>
+          <div {...stylex.props(s.bagList)}>
+            {bag.length === 0 && <EmptyState isCompact icon={<Icon icon={ShoppingBagIcon} size="lg" />} title="Your bag is empty" description="Use the plus on any object to add it." />}
+            {bag.map(line => {
+              const p = byId(line.id);
+              return (
+                <div key={`${line.id}-${line.finish}`} {...stylex.props(s.bagRow)}>
+                  <div {...stylex.props(s.bagArt)}>
+                    <Scene product={p} finish={line.finish} />
+                  </div>
+                  <div {...stylex.props(s.grow)}>
+                    <div style={{display: 'flex', justifyContent: 'space-between', gap: 8}}>
+                      <span {...stylex.props(s.strong)}>{p.name}</span>
+                      <span {...stylex.props(s.num)}>{money(p.price * line.qty)}</span>
+                    </div>
+                    <div {...stylex.props(s.quiet)}>{FINISHES[line.finish].name}</div>
+                    <div {...stylex.props(s.bagMeta)}>
+                      <Quantity label={`Quantity of ${p.name}`} value={line.qty} onChange={qty => setQty(line, qty)} />
+                      <Button label="Remove" variant="ghost" size="sm" onClick={() => setBag(prev => prev.filter(l => l !== line))} />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div {...stylex.props(s.bagFoot)}>
+            <div>
+              <span>{subtotal >= FREE_DELIVERY ? 'Delivery is free on this order' : `${money(FREE_DELIVERY - subtotal)} more for free delivery`}</span>
+              <div {...stylex.props(s.track)}>
+                <div {...stylex.props(s.fill(`${Math.min(100, (subtotal / FREE_DELIVERY) * 100)}%`))} />
+              </div>
+            </div>
+            <div {...stylex.props(s.total)}>
+              <span>Subtotal</span>
+              <span {...stylex.props(s.num)}>{money(subtotal)}</span>
+            </div>
+            <Button label="Go to checkout" variant="primary" size="lg" width="100%" isDisabled={bag.length === 0} onClick={() => toast({body: 'Checkout would open here'})} />
+          </div>
+        </div>
+      </Drawer>
+    </div>
+  );
+}
+
+export default function StorefrontBrowse() {
+  return (
+    <ToastViewport position="bottomStart">
+      <Storefront />
+    </ToastViewport>
   );
 }

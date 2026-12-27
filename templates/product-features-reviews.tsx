@@ -3,1708 +3,1107 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one product — the 'Tessera 75'
- *   gasket-mounted mechanical keyboard by Keyfield at $189, compare-at
- *   $219 — with three narrative feature rows rendered as layered CSS
- *   gradient art, a three-group tech-spec definition table plus four
- *   fixed highlight stats, a four-item feature accordion whose inline
- *   diagrams are pure CSS, and 12 reviews with fixed authors,
- *   relative-age labels, ratings, verified flags, photo-chip labels, and
- *   helpful counts — no clocks, no randomness, no network image assets)
- * @output Below-the-fold PDP surface with two major regions. Features:
- *   a SegmentedControl swaps three presentation variants — alternating
- *   image/spec rows with gradient product art, a two-column tech-spec
- *   MetadataList table under a highlights callout Card, and an
- *   expandable feature accordion whose Collapsibles reveal inline CSS
- *   diagrams (gasket stack, latency chips, battery gauge, RGB spectrum).
- *   Reviews: a summary panel with the computed average, a star-
- *   distribution histogram whose bar rows are real buttons that filter
- *   the list (with a clear-filter chip and an EmptyState for the empty
- *   2-star band), a recent/highest/lowest/most-helpful sort Selector
- *   that combines with the filter, 12 review rows with verified-purchase
- *   Badges, photo-placeholder chips, and helpful-vote buttons that
- *   increment exactly once per review, plus a write-a-review form with a
- *   star picker and validation that prepends the new review. A sticky
- *   mini product header keeps price and add-to-cart in view throughout.
- * @position Page template; emitted by `astryx template
- *   product-features-reviews`
+ * Tessera 75, the feature story and reviews for one keyboard.
  *
- * Frame: Layout height="fill". LayoutHeader carries the Breadcrumbs
- * trail (Home / Keyboards / Tessera 75). LayoutContent (padding 0)
- * scrolls the whole page; a mini product bar (thumb, name, price,
- * rating, add-to-cart wired to a live cart count) is position: sticky
- * at the top of the scroller so the buy action never leaves view. Below
- * it, a centered maxWidth 1120 wrapper stacks the features region
- * (variant switcher + active variant) and the reviews region (summary
- * panel | review list). This is the below-the-fold half of a PDP —
- * choose product-detail-gallery for the gallery/buy-box top half and
- * storefront-browse for the catalog grid.
+ * Frame: Layout height="fill". The 60px header is the buying bar: name, jump
+ * links, price and Add stay in reach while the page scrolls through five
+ * parts: the keyboard, its layers, its switches, its light, its reviews.
+ *
+ * The keyboard is drawn key by key from a layout table, so it can do things a
+ * photo cannot. It repaints in four colors, its keys go down when you type,
+ * it comes apart, and it lights up.
+ *
+ * Interaction contract:
+ *   type, or press a drawn key   the same key moves on screen
+ *   color                        repaints every drawing on the page
+ *   layers                       a slider lifts them apart; pick one to read it
+ *   switches                     push the key down and watch weight and contact
+ *   light                        brightness trades against days between charges
+ *   reviews                      filter by stars, switch and photos; sort; write
+ *                                one, and the average and the bars move
  *
  * Responsive contract:
- * - >960px: the reviews region is a two-column pair — summary panel 320
- *   (fixed width, histogram + write-a-review entry point) | review list
- *   (fills). <=960px it stacks summary-then-list in one column.
- * - >768px: alternating feature rows are true two-column rows (art |
- *   copy, order flipping per row) and the tech-spec groups sit in a
- *   two-column grid. <=768px rows stack art-first and spec groups go
- *   single column (MetadataList switches to single-column labels).
- * - <=640px: the mini product bar drops the rating Badge and compare-at
- *   price so name + price + a 40px add-to-cart button fit a 375px
- *   frame; Breadcrumbs shorten to the last segment; the sort Selector
- *   and variant SegmentedControl go full width; star-picker buttons,
- *   histogram bar rows, and helpful buttons take 40px tap targets.
- * - Nothing is hover-only: histogram bars are labeled buttons with
- *   aria-pressed, accordion triggers are Collapsible buttons, photo
- *   chips carry visible labels, and every control works by tap and
- *   keyboard. The page never scrolls sideways at any width.
+ *   >=960px   drawing and text side by side; review summary sticks
+ *   <960px    stacked, drawing first
+ *   <640px    jump links go; the keyboard keeps its full width at 358px
  *
- * Container policy (PDP features + reviews archetype): frame-first page
- * chrome; Cards for the highlights callout, spec groups, accordion
- * items, the summary panel, and the review form. Feature rows, histogram
- * bars, and review entries are plain rows/buttons — no card-in-card
- * nesting. All product art and diagrams are layered CSS gradients, so
- * the template ships zero image assets.
- *
- * Color policy: the CSS product/photo art is deliberately scheme-locked —
- * the feature-row art tiles (featureArtStyle, including its rgba() corner
- * scrim), the mini-bar thumb, the gasket-stack diagram bars, and the
- * review photo chips stand in for product photography and diagram inks
- * that never re-render for dark mode. Those surfaces keep literal
- * hsl/rgba stops and pin colorScheme: 'dark' (they are dark-toned in both
- * schemes), and the icons/labels sitting on them stay literal #FFFFFF so
- * they remain readable on the locked art. Every other color in this file
- * is an Astryx token that inherits light-dark() from the theme.
+ * Fixture policy: fixed reviews and counts. No clock, no network.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  BluetoothIcon,
-  CameraIcon,
-  CheckIcon,
-  KeyboardIcon,
-  PenLineIcon,
-  ShieldCheckIcon,
-  ShoppingBagIcon,
-  SparklesIcon,
-  StarIcon,
-  ThumbsUpIcon,
-  UsbIcon,
-  WifiIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {AspectRatio} from '@astryxdesign/core/AspectRatio';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Breadcrumbs, BreadcrumbItem} from '@astryxdesign/core/Breadcrumbs';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {FormLayout} from '@astryxdesign/core/FormLayout';
 import {Icon} from '@astryxdesign/core/Icon';
-import {
-  MetadataList,
-  MetadataListItem,
-} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
 import {Selector} from '@astryxdesign/core/Selector';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Slider} from '@astryxdesign/core/Slider';
+import {Switch} from '@astryxdesign/core/Switch';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {CheckIcon, PencilLineIcon, SearchIcon, StarIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= KEYBOARD =============
 
-const styles: Record<string, CSSProperties> = {
-  // Centered page wrapper below the sticky mini bar.
-  wrapper: {
-    width: '100%',
-    maxWidth: 1120,
-    marginInline: 'auto',
-    padding: 'var(--spacing-5)',
-  },
-  // Sticky mini product header: pins to the top of the LayoutContent
-  // scroller so price + add-to-cart stay in view at every scroll depth.
-  miniBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 10,
-    backgroundColor: 'var(--color-background-body)',
-    borderBottom: '1px solid var(--color-border)',
-    paddingInline: 'var(--spacing-5)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  miniBarInner: {width: '100%', maxWidth: 1120, marginInline: 'auto'},
-  // Product-art thumb: scheme-locked gradient standing in for a product
-  // photo (see "Color policy" in the header doc) — literal stops, literal
-  // white icon, colorScheme pinned dark in both themes.
-  miniThumb: {
-    width: 40,
-    height: 40,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-element)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#FFFFFF',
-    colorScheme: 'dark',
-    background:
-      'linear-gradient(135deg, hsl(258, 46%, 46%) 0%, hsl(212, 52%, 26%) 100%)',
-  },
-  miniName: {minWidth: 0},
-  // Alternating feature rows: art | copy pairs that flip per row.
-  featureRow: {
-    display: 'flex',
-    gap: 'var(--spacing-6)',
-    alignItems: 'center',
-  },
-  featureRowReverse: {flexDirection: 'row-reverse'},
-  featureRowStacked: {flexDirection: 'column', alignItems: 'stretch'},
-  featureHalf: {flex: 1, minWidth: 0},
-  // Feature-art tile: scheme-locked CSS "product photo" (see Color
-  // policy) — featureArtStyle paints literal hsl/rgba layers on it.
-  featureArt: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 'var(--radius-element)',
-    colorScheme: 'dark',
-  },
-  featureArtFrame: {
-    borderRadius: 'var(--radius-element)',
-    overflow: 'hidden',
-    boxShadow: 'var(--shadow-low)',
-  },
-  // Tech specs: highlight chips wrap; spec groups sit in a 2-up grid.
-  highlightGrid: {display: 'flex', gap: 'var(--spacing-3)', flexWrap: 'wrap'},
-  highlightChip: {flex: 1, minWidth: 150},
-  specGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  specGridStacked: {gridTemplateColumns: 'minmax(0, 1fr)'},
-  // Accordion diagrams: pure CSS — layer bars, chips, gauges, spectrum.
-  // The stack-layer bars are scheme-locked diagram inks (see Color
-  // policy): literal hsl gradient fills with literal white labels.
-  diagramLayer: {
-    height: 22,
-    borderRadius: 6,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 10,
-    color: '#FFFFFF',
-    colorScheme: 'dark',
-    fontSize: 11,
-    lineHeight: 1,
-    whiteSpace: 'nowrap',
-  },
-  diagramChipRow: {display: 'flex', gap: 'var(--spacing-2)', flexWrap: 'wrap'},
-  diagramChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    border: '1px solid var(--color-border)',
-    borderRadius: 999,
-    paddingInline: 10,
-    paddingBlock: 6,
-  },
-  gaugeTrack: {
-    height: 10,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-gray)',
-    overflow: 'hidden',
-  },
-  gaugeFill: {
-    height: '100%',
-    borderRadius: 999,
-    background: 'linear-gradient(90deg, hsl(152, 55%, 42%), hsl(152, 60%, 34%))',
-  },
-  spectrumBar: {
-    height: 18,
-    borderRadius: 999,
-    background:
-      'linear-gradient(90deg, hsl(0, 78%, 58%), hsl(45, 82%, 55%), hsl(120, 55%, 48%), hsl(200, 72%, 52%), hsl(268, 62%, 58%), hsl(330, 70%, 56%))',
-  },
-  // Reviews region: summary panel 320 | list fills; stacks <=960px.
-  reviewColumns: {
-    display: 'flex',
-    gap: 'var(--spacing-6)',
-    alignItems: 'flex-start',
-  },
-  summaryCol: {width: 320, flexShrink: 0},
-  listCol: {flex: 1, minWidth: 0},
-  // Histogram rows are real buttons: label + track + count, aria-pressed
-  // when that band is the active filter.
-  histRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 32,
-    padding: '2px 6px',
-    border: '1px solid transparent',
-    borderRadius: 'var(--radius-element)',
-    background: 'none',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  histRowActive: {
-    borderColor: 'var(--color-accent)',
-    backgroundColor: 'var(--color-background-gray)',
-  },
-  histRowTouch: {minHeight: 40},
-  histStars: {width: 28, flexShrink: 0, textAlign: 'left'},
-  histTrack: {
-    flex: 1,
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-gray)',
-    overflow: 'hidden',
-  },
-  histFill: {
-    height: '100%',
-    borderRadius: 999,
-    backgroundColor: 'var(--color-accent)',
-  },
-  histCount: {width: 32, flexShrink: 0, textAlign: 'right'},
-  // Star picker: 40px buttons whose ★ glyphs fill up to the hovered-free
-  // selected rating; selection is click/keyboard, never hover-only.
-  starBtn: {
-    width: 40,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 0,
-    border: 'none',
-    background: 'none',
-    cursor: 'pointer',
-    fontSize: 24,
-    lineHeight: 1,
-    color: 'var(--color-border)',
-  },
-  starBtnActive: {color: 'var(--color-accent)'},
-  // Photo-placeholder chips: labeled gradient squares, no image assets.
-  photoChip: {
-    width: 64,
-    flexShrink: 0,
-    borderRadius: 'var(--radius-element)',
-    overflow: 'hidden',
-    border: '1px solid var(--color-border)',
-  },
-  // Photo-chip art: scheme-locked gradient stand-in for a review photo
-  // (see Color policy) — literal white icon on the locked art.
-  photoArt: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#FFFFFF',
-    colorScheme: 'dark',
-  },
-  photoLabel: {
-    paddingInline: 4,
-    paddingBlock: 2,
-    fontSize: 10,
-    lineHeight: 1.3,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    color: 'var(--color-text-secondary)',
-  },
-  photoRow: {display: 'flex', gap: 8, flexWrap: 'wrap'},
-  reviewBody: {minWidth: 0},
-  errorText: {color: 'var(--color-error)'},
-  controlTouch: {width: 40, height: 40},
-  controlTouchWide: {height: 40},
-  fullWidth: {width: '100%'},
+type ColorId = 'dune' | 'graphite' | 'moss' | 'sky';
+
+interface Colorway {
+  name: string;
+  body: string;
+  bodyDark: string;
+  alpha: string;
+  alphaDark: string;
+  mod: string;
+  modDark: string;
+  pop: string;
+  popDark: string;
+  legend: string;
+  popLegend: string;
+}
+
+const COLORS: Record<ColorId, Colorway> = {
+  dune: {name: 'Dune', body: '#D9CFBE', bodyDark: '#A89B85', alpha: '#F6F1E8', alphaDark: '#CFC6B6', mod: '#C6B9A3', modDark: '#9A8D76', pop: '#EA6B32', popDark: '#A9451A', legend: '#3A342B', popLegend: '#FFFFFF'},
+  graphite: {name: 'Graphite', body: '#44484E', bodyDark: '#24272B', alpha: '#666B73', alphaDark: '#3E4248', mod: '#4B5057', modDark: '#2B2E33', pop: '#F08A4B', popDark: '#AE5823', legend: '#F0F1F2', popLegend: '#2A1608'},
+  moss: {name: 'Moss', body: '#56674F', bodyDark: '#34402F', alpha: '#EFEBDA', alphaDark: '#C2BDA7', mod: '#93A485', modDark: '#67775A', pop: '#E6B53F', popDark: '#A67C1C', legend: '#2A3227', popLegend: '#2F2406'},
+  sky: {name: 'Sky', body: '#A3B9CA', bodyDark: '#71899C', alpha: '#F3F6F8', alphaDark: '#C6D0D8', mod: '#BFCEDA', modDark: '#8DA2B3', pop: '#2F628F', popDark: '#1B4060', legend: '#24333F', popLegend: '#FFFFFF'},
 };
 
-// ============= DATA =============
-// Keyfield — Tessera 75. Fixed catalog data; no clocks, randomness, or
-// network media — feature art, diagrams, and photo chips are CSS only.
+const COLOR_IDS = Object.keys(COLORS) as ColorId[];
 
-const PRODUCT_NAME = 'Tessera 75';
-const BRAND_NAME = 'Keyfield';
-const PRICE = 189;
-const COMPARE_AT = 219;
-const STYLE_CODE = 'KF-T75-GSK';
-
-const BREADCRUMB_TRAIL = ['Home', 'Keyboards'];
-
-// ----- Features: alternating narrative rows -----
-
-interface FeatureRow {
-  id: string;
-  kicker: string;
-  title: string;
-  body: string;
-  bullets: string[];
-  /** Fixed gradient hues + pattern seed for the mock product art. */
-  hues: [number, number];
-  pattern: 'keys' | 'stack' | 'signal';
-}
-
-const FEATURE_ROWS: ReadonlyArray<FeatureRow> = [
-  {
-    id: 'fr-typing',
-    kicker: 'Typing feel',
-    title: 'Gasket-mounted flex, tuned at the factory',
-    body: 'The plate floats on 14 silicone gaskets instead of screwing into the case, so every keystroke lands with a soft, even bounce — no metallic ping, no dead spots at the edges of the board.',
-    bullets: [
-      'FR4 half-plate with relief cuts under the spacebar',
-      'Two layers of case foam and a PET switch pad, pre-installed',
-      'Stabilizers hand-lubed and clipped before boxing',
-    ],
-    hues: [258, 212],
-    pattern: 'keys',
-  },
-  {
-    id: 'fr-hotswap',
-    kicker: 'Endlessly rebuildable',
-    title: 'Hot-swap every switch, no soldering iron',
-    body: 'Five-pin sockets on every position mean the switches you buy today are never a commitment. Pull, swap, and retune the whole board in an afternoon — the socket rating outlasts three full rebuilds.',
-    bullets: [
-      '5-pin Kailh sockets rated for 100 swap cycles per position',
-      'South-facing LEDs clear every Cherry-profile keycap set',
-      'Included puller handles switches and caps',
-    ],
-    hues: [152, 186],
-    pattern: 'stack',
-  },
-  {
-    id: 'fr-wireless',
-    kicker: 'Three ways to connect',
-    title: 'Tri-mode: 2.4 GHz, Bluetooth, or wired',
-    body: 'A dedicated low-latency dongle for the desk, Bluetooth for the laptop bag, USB-C when the battery indicator finally asks. The 8,000 mAh cell runs weeks with the backlight off, not days.',
-    bullets: [
-      '1,000 Hz polling on the 2.4 GHz dongle',
-      'Pairs with three Bluetooth hosts; Fn-key switching',
-      '8,000 mAh battery — about 5 weeks per charge, RGB off',
-    ],
-    hues: [212, 268],
-    pattern: 'signal',
-  },
-];
-
-// ----- Features: tech-spec definition table -----
-
-const HIGHLIGHTS: ReadonlyArray<{stat: string; label: string}> = [
-  {stat: '8,000 mAh', label: 'Battery — weeks, not days'},
-  {stat: '1,000 Hz', label: 'Polling over 2.4 GHz'},
-  {stat: '5-pin', label: 'Hot-swap sockets everywhere'},
-  {stat: 'QMK / VIA', label: 'Remap without flashing'},
-];
-
-interface SpecGroup {
-  id: string;
-  title: string;
-  rows: ReadonlyArray<{label: string; value: string}>;
-}
-
-const SPEC_GROUPS: ReadonlyArray<SpecGroup> = [
-  {
-    id: 'sg-chassis',
-    title: 'Chassis',
-    rows: [
-      {label: 'Layout', value: '75% — 82 keys, knob included'},
-      {label: 'Mount', value: 'Gasket, 14 silicone socks'},
-      {label: 'Case', value: 'CNC aluminum, bead-blasted'},
-      {label: 'Weight', value: '1.9 kg assembled'},
-      {label: 'Typing angle', value: '6°, fixed'},
-    ],
-  },
-  {
-    id: 'sg-switches',
-    title: 'Switches & keycaps',
-    rows: [
-      {label: 'Sockets', value: '5-pin hot-swap, all positions'},
-      {label: 'Stock switches', value: 'Linear, 45 g, factory-lubed'},
-      {label: 'Keycaps', value: 'Double-shot PBT, Cherry profile'},
-      {label: 'Stabilizers', value: 'Plate-mount, pre-tuned'},
-      {label: 'LEDs', value: 'South-facing, per-key RGB'},
-    ],
-  },
-  {
-    id: 'sg-connectivity',
-    title: 'Connectivity & power',
-    rows: [
-      {label: 'Modes', value: '2.4 GHz · Bluetooth 5.1 · USB-C'},
-      {label: 'Polling', value: '1,000 Hz dongle / 125 Hz BT'},
-      {label: 'Battery', value: '8,000 mAh'},
-      {label: 'Runtime', value: '~5 weeks (RGB off)'},
-      {label: 'Firmware', value: 'QMK with VIA support'},
-    ],
-  },
-];
-
-// ----- Features: accordion with inline CSS diagrams -----
-
-type DiagramKind = 'stack' | 'latency' | 'battery' | 'spectrum';
-
-interface AccordionFeature {
-  id: string;
-  title: string;
-  summary: string;
-  body: string;
-  diagram: DiagramKind;
-  diagramCaption: string;
-}
-
-const ACCORDION_FEATURES: ReadonlyArray<AccordionFeature> = [
-  {
-    id: 'af-stack',
-    title: 'Inside the gasket stack',
-    summary: 'Five layers between your fingers and the desk',
-    body: 'Sound and feel come from the sandwich, not the switch alone. From the top: keycap, switch, the FR4 plate riding on its gaskets, a PET pad that sharpens the bottom-out, and case foam that swallows the hollowness aluminum cases are known for.',
-    diagram: 'stack',
-    diagramCaption: 'Layer stack, top of keypress to case floor',
-  },
-  {
-    id: 'af-latency',
-    title: 'Latency by connection mode',
-    summary: 'The dongle is desk-grade; Bluetooth is bag-grade',
-    body: 'Over the 2.4 GHz dongle the board polls at 1,000 Hz — indistinguishable from wired in blind testing. Bluetooth trades speed for convenience and three saved hosts. Wired is the fallback that also charges.',
-    diagram: 'latency',
-    diagramCaption: 'Round-trip input latency per mode',
-  },
-  {
-    id: 'af-battery',
-    title: 'Battery life, honestly measured',
-    summary: 'Five weeks with the lights off, five days with them on',
-    body: 'The 8,000 mAh cell is the largest we have shipped. Our figure comes from eight-hour workdays at 1,000 Hz over the dongle. Per-key RGB at full brightness cuts runtime roughly seven-fold — the gauge shows the RGB-off case.',
-    diagram: 'battery',
-    diagramCaption: 'Charge remaining after 4 weeks of workdays: 22%',
-  },
-  {
-    id: 'af-rgb',
-    title: 'Per-key RGB that clears the caps',
-    summary: 'South-facing LEDs, 16.8M colors, VIA-mapped',
-    body: 'LEDs sit south of the switch stem so Cherry-profile keycaps never sit on the diffuser. Every key is individually addressable from VIA — layer indicators, caps-lock warnings, or the full spectrum wave shown here.',
-    diagram: 'spectrum',
-    diagramCaption: 'Full-gamut spectrum sweep across the alpha row',
-  },
-];
-
-/** Fixed layer bars for the gasket-stack diagram (width % + hue). */
-const STACK_LAYERS: ReadonlyArray<{label: string; width: number; hue: number}> =
-  [
-    {label: 'Keycap — double-shot PBT', width: 100, hue: 258},
-    {label: 'Switch — linear 45 g', width: 88, hue: 232},
-    {label: 'FR4 plate on 14 gaskets', width: 96, hue: 206},
-    {label: 'PET switch pad', width: 80, hue: 180},
-    {label: 'Case foam + aluminum floor', width: 100, hue: 154},
-  ];
-
-const LATENCY_MODES: ReadonlyArray<{
-  id: string;
+interface Key {
+  code: string;
   label: string;
-  value: string;
-  icon: typeof WifiIcon;
-}> = [
-  {id: 'lm-24', label: '2.4 GHz dongle', value: '1 ms', icon: WifiIcon},
-  {id: 'lm-bt', label: 'Bluetooth 5.1', value: '8 ms', icon: BluetoothIcon},
-  {id: 'lm-usb', label: 'USB-C wired', value: '1 ms', icon: UsbIcon},
+  x: number;
+  y: number;
+  w: number;
+  tone: 'alpha' | 'mod' | 'pop';
+}
+
+type RowSpec = [code: string, label: string, width?: number, tone?: Key['tone']][];
+
+const letters = (text: string): RowSpec => [...text].map(c => [`Key${c}`, c]);
+const M = 'mod' as const;
+
+const ROWS: RowSpec[] = [
+  [['Escape', 'esc', 1, 'pop'], ...Array.from({length: 12}, (_, i): RowSpec[number] => [`F${i + 1}`, `F${i + 1}`, 1, i > 3 && i < 8 ? 'mod' : 'alpha']), ['PrintScreen', 'prt', 1, M], ['Delete', 'del', 1, M]],
+  [['Backquote', '`', 1, M], ...Array.from({length: 10}, (_, i): RowSpec[number] => [`Digit${(i + 1) % 10}`, `${(i + 1) % 10}`]), ['Minus', '-'], ['Equal', '='], ['Backspace', 'delete', 2, M], ['Home', 'home', 1, M]],
+  [['Tab', 'tab', 1.5, M], ...letters('QWERTYUIOP'), ['BracketLeft', '['], ['BracketRight', ']'], ['Backslash', '\\', 1.5, M], ['PageUp', 'pg up', 1, M]],
+  [['CapsLock', 'caps', 1.75, M], ...letters('ASDFGHJKL'), ['Semicolon', ';'], ['Quote', "'"], ['Enter', 'return', 2.25, 'pop'], ['PageDown', 'pg dn', 1, M]],
+  [['ShiftLeft', 'shift', 2.25, M], ...letters('ZXCVBNM'), ['Comma', ','], ['Period', '.'], ['Slash', '/'], ['ShiftRight', 'shift', 1.75, M], ['ArrowUp', '↑', 1, M], ['End', 'end', 1, M]],
+  [['ControlLeft', 'ctrl', 1.25, M], ['AltLeft', 'opt', 1.25, M], ['MetaLeft', 'cmd', 1.25, M], ['Space', '', 6.25], ['MetaRight', 'cmd', 1, M], ['Fn', 'fn', 1, M], ['ControlRight', 'ctrl', 1, M], ['ArrowLeft', '←', 1, M], ['ArrowDown', '↓', 1, M], ['ArrowRight', '→', 1, M]],
 ];
 
-const BATTERY_REMAINING_PCT = 22;
+const U = 40;
+const KEYS: Key[] = ROWS.flatMap((row, r) => {
+  let x = 0;
+  return row.map(([code, label, w = 1, tone = 'alpha']) => {
+    const key: Key = {code, label, x: x * U, y: r * U + (r > 0 ? 8 : 0), w: w * U, tone};
+    x += w;
+    return key;
+  });
+});
+const KEYS_WIDE = 16 * U;
+const KEYS_TALL = 6 * U + 8;
 
-// ----- Reviews -----
+/** One key: skirt, then a dished top that drops when it is held. */
+const KeyCap = memo(function KeyCap({k, c, isDown, glow, onPress}: {k: Key; c: Colorway; isDown: boolean; glow: string | null; onPress?: (code: string) => void}) {
+  const top = k.tone === 'alpha' ? c.alpha : k.tone === 'mod' ? c.mod : c.pop;
+  const side = k.tone === 'alpha' ? c.alphaDark : k.tone === 'mod' ? c.modDark : c.popDark;
+  const legend = glow ?? (k.tone === 'pop' ? c.popLegend : c.legend);
+  const small = k.label.length > 1;
+  return (
+    <g onPointerDown={onPress ? () => onPress(k.code) : undefined} style={{cursor: onPress ? 'pointer' : undefined}}>
+      <rect x={k.x + 1.2} y={k.y + 1.2} width={k.w - 2.4} height={U - 2.4} rx="5" fill={side} />
+      <g {...stylex.props(s.cap, isDown && s.capDown)}>
+        <rect x={k.x + 4.6} y={k.y + 2.6} width={k.w - 9.2} height={U - 11} rx="4.5" fill={top} />
+        <rect x={k.x + 6.6} y={k.y + 3.6} width={k.w - 13.2} height="1.2" rx="0.6" fill="#FFFFFF" opacity="0.35" />
+        {k.code === 'KeyF' || k.code === 'KeyJ' ? <rect x={k.x + k.w / 2 - 4} y={k.y + 26} width="8" height="1.6" rx="0.8" fill={legend} opacity="0.6" /> : null}
+        {k.label && (
+          <text x={small ? k.x + 9 : k.x + k.w / 2} y={small ? k.y + 24 : k.y + 21.5} textAnchor={small ? 'start' : 'middle'} fontSize={small ? 8.4 : 13} fontWeight="600" fill={legend} fontFamily="var(--font-family-body)" style={{userSelect: 'none', filter: glow ? `drop-shadow(0 0 2.5px ${glow})` : undefined}}>
+            {k.label}
+          </text>
+        )}
+      </g>
+    </g>
+  );
+});
 
-interface Review {
-  id: string;
-  author: string;
-  /** Fixed relative-age label (no clocks). */
-  age: string;
-  /** Fixed rank for the recent sort — lower is newer. */
-  ageRank: number;
-  rating: number;
-  title: string;
-  text: string;
-  isVerified: boolean;
-  /** Photo-placeholder chip labels; chips are CSS gradients. */
-  photos: string[];
-  helpful: number;
+function Keys({c, down, glow = null, onPress}: {c: Colorway; down?: string[]; glow?: string | null; onPress?: (code: string) => void}) {
+  return (
+    <g>
+      {KEYS.map(k => (
+        <KeyCap key={k.code} k={k} c={c} isDown={down?.includes(k.code) ?? false} glow={glow} onPress={onPress} />
+      ))}
+    </g>
+  );
 }
 
-// 12 fixed reviews. Distribution: 7×5★, 3×4★, 1×3★, 0×2★ (the empty
-// band that exercises the EmptyState), 1×1★. Average = 51/12 → 4.3.
-const REVIEWS: ReadonlyArray<Review> = [
-  {
-    id: 'rv-01',
-    author: 'Imogen Hart',
-    age: '3 days ago',
-    ageRank: 1,
-    rating: 5,
-    title: 'The gasket flex is real, not marketing',
-    text: 'Coming from a tray-mount board the difference is immediate — long typing sessions stopped leaving my fingertips buzzy. The stock stabilizers are genuinely pre-tuned; my spacebar has zero rattle out of the box.',
-    isVerified: true,
-    photos: ['desk-setup', 'knob-detail'],
-    helpful: 41,
-  },
-  {
-    id: 'rv-02',
-    author: 'Theo Marchetti',
-    age: '1 week ago',
-    ageRank: 2,
-    rating: 4,
-    title: 'Superb board, chunky footprint',
-    text: 'Typing feel and the tri-mode switching are flawless. Just know that 1.9 kg of aluminum is a permanent desk resident, not a bag board — the weight is a feature until you try to move it.',
-    isVerified: true,
-    photos: [],
-    helpful: 28,
-  },
-  {
-    id: 'rv-03',
-    author: 'Priya Sundaram',
-    age: '1 week ago',
-    ageRank: 3,
-    rating: 5,
-    title: 'Hot-swap saved my wallet twice',
-    text: 'Swapped the stock linears for tactiles in twenty minutes, hated them, swapped back the same evening. No solder, no drama. VIA remapping meant my whole layout moved over in one export.',
-    isVerified: true,
-    photos: ['switch-swap'],
-    helpful: 35,
-  },
-  {
-    id: 'rv-04',
-    author: 'Callum Reyes',
-    age: '2 weeks ago',
-    ageRank: 4,
-    rating: 5,
-    title: 'Battery claims actually undersell it',
-    text: 'Six weeks on the dongle with RGB off before the first charge warning. I stopped thinking about the battery entirely, which is the highest praise a wireless board can earn.',
-    isVerified: true,
-    photos: [],
-    helpful: 22,
-  },
-  {
-    id: 'rv-05',
-    author: 'Nadia Osei',
-    age: '3 weeks ago',
-    ageRank: 5,
-    rating: 3,
-    title: 'Great hardware, the software lags behind',
-    text: 'The board itself is excellent, but VIA took me an evening of forum-diving to detect it on Linux. Once configured it has been rock solid — knock a star off for the setup friction, not the keyboard.',
-    isVerified: true,
-    photos: [],
-    helpful: 19,
-  },
-  {
-    id: 'rv-06',
-    author: 'Jonas Lindqvist',
-    age: '1 month ago',
-    ageRank: 6,
-    rating: 5,
-    title: 'Quietest aluminum board I have owned',
-    text: 'The foam sandwich kills the case ping completely. My open-plan desk neighbors went from complaining about my last board to asking what this one is.',
-    isVerified: true,
-    photos: ['side-profile'],
-    helpful: 31,
-  },
-  {
-    id: 'rv-07',
-    author: 'Beatriz Fonseca',
-    age: '1 month ago',
-    ageRank: 7,
-    rating: 4,
-    title: 'Knob is more useful than expected',
-    text: 'I mapped the knob to per-app volume and now I miss it on every other keyboard. Bluetooth host switching has a half-second pause that keeps this from a fifth star.',
-    isVerified: false,
-    photos: [],
-    helpful: 14,
-  },
-  {
-    id: 'rv-08',
-    author: 'Owen Gallagher',
-    age: '2 months ago',
-    ageRank: 8,
-    rating: 5,
-    title: 'Bought for work, kept for everything',
-    text: 'Three Bluetooth hosts cover my work laptop, personal desktop, and tablet. Fn+1/2/3 switching became muscle memory in a day. The double-shot caps show zero shine after two months.',
-    isVerified: true,
-    photos: ['three-hosts'],
-    helpful: 17,
-  },
-  {
-    id: 'rv-09',
-    author: 'Mei-Ling Chao',
-    age: '2 months ago',
-    ageRank: 9,
-    rating: 5,
-    title: 'First custom-adjacent board, no regrets',
-    text: 'I was intimidated by the enthusiast rabbit hole, but this ships tuned — nothing to lube, nothing to film. It sounds like the videos, which is apparently rare.',
-    isVerified: true,
-    photos: [],
-    helpful: 26,
-  },
-  {
-    id: 'rv-10',
-    author: 'Stefan Brandt',
-    age: '3 months ago',
-    ageRank: 10,
-    rating: 1,
-    title: 'Mine arrived with a dead RGB column',
-    text: 'Column of six LEDs dead on arrival. Support shipped a replacement PCB quickly and the new one is fine, but QC letting that through on a board at this price stings.',
-    isVerified: true,
-    photos: ['dead-leds'],
-    helpful: 44,
-  },
-  {
-    id: 'rv-11',
-    author: 'Rosa Delgado',
-    age: '3 months ago',
-    ageRank: 11,
-    rating: 4,
-    title: 'Excellent typing, average feet',
-    text: 'The fixed 6° angle is right for me but the rubber feet slide on a glass desk. A deskmat solved it. Everything above the feet is five-star hardware.',
-    isVerified: false,
-    photos: [],
-    helpful: 9,
-  },
-  {
-    id: 'rv-12',
-    author: 'Anders Vik',
-    age: '4 months ago',
-    ageRank: 12,
-    rating: 5,
-    title: 'Replaced a board twice its price',
-    text: 'I sold a boutique group-buy build after two weeks on the Tessera. The factory tuning is that close, and hot-swap means the gap will only shrink as I tinker.',
-    isVerified: true,
-    photos: ['family-photo', 'artisan-cap'],
-    helpful: 38,
-  },
+function Keyboard({c, down, glow = null, spill = 0, onPress, turn = 0}: {c: Colorway; down?: string[]; glow?: string | null; spill?: number; onPress?: (code: string) => void; turn?: number}) {
+  const pad = 16;
+  return (
+    <g>
+      <rect x={-pad} y={-pad + 9} width={KEYS_WIDE + pad * 2} height={KEYS_TALL + pad * 2 + 2} rx="20" fill={c.bodyDark} />
+      <rect x={-pad} y={-pad} width={KEYS_WIDE + pad * 2} height={KEYS_TALL + pad * 2} rx="20" fill={c.body} />
+      <rect x={-pad + 18} y={-pad + 1.5} width={KEYS_WIDE + pad * 2 - 36} height="1.6" rx="0.8" fill="#FFFFFF" opacity="0.4" />
+      <rect x="-5" y="-5" width={KEYS_WIDE + 10} height={KEYS_TALL + 10} rx="9" fill={c.bodyDark} />
+      {glow && <rect x="-3" y="-3" width={KEYS_WIDE + 6} height={KEYS_TALL + 6} rx="8" fill={glow} opacity={spill} />}
+      <Keys c={c} down={down} glow={glow} onPress={onPress} />
+      <g transform={`translate(${15.5 * U} ${U / 2})`}>
+        <circle r="17.5" fill={c.bodyDark} />
+        <circle r="15.5" fill={c.popDark} />
+        <circle r="13.5" fill={c.pop} />
+        <path d="M0 -12 V-6" stroke={c.popLegend} strokeWidth="2" strokeLinecap="round" transform={`rotate(${turn})`} />
+        <path d="M-9 -7 A11.5 11.5 0 0 1 5 -10" fill="none" stroke="#FFFFFF" strokeWidth="1.4" opacity="0.4" strokeLinecap="round" />
+      </g>
+    </g>
+  );
+}
+
+// ============= LAYERS =============
+
+type LayerId = 'caps' | 'switches' | 'plate' | 'gasket' | 'board' | 'foam' | 'body';
+
+const LAYERS: {id: LayerId; name: string; text: string; weight: string}[] = [
+  {id: 'caps', name: 'Keycaps', text: 'PBT plastic, 1.5 mm thick. The letters are dyed into it, so they cannot wear off.', weight: '112 g'},
+  {id: 'switches', name: 'Switches', text: 'They pull out and push in by hand. Change one, or all 83.', weight: '141 g'},
+  {id: 'plate', name: 'Plate', text: 'Fiberglass. It gives a little under your fingers, where steel would not.', weight: '64 g'},
+  {id: 'gasket', name: 'Gaskets', text: 'Ten soft strips. The plate rests on these and never touches the metal, which is why it sounds low.', weight: '4 g'},
+  {id: 'board', name: 'Circuit board', text: 'Reads every key 1,000 times a second. The battery sits under it.', weight: '96 g'},
+  {id: 'foam', name: 'Foam', text: 'Fills the hollow, so the case does not ring.', weight: '9 g'},
+  {id: 'body', name: 'Case', text: 'Cut from one block of aluminium and blasted with glass beads.', weight: '914 g'},
 ];
 
-const STAR_BANDS = [5, 4, 3, 2, 1] as const;
-
-type SortId = 'recent' | 'highest' | 'lowest' | 'helpful';
-
-const SORT_OPTIONS = [
-  {value: 'recent', label: 'Most recent'},
-  {value: 'highest', label: 'Highest rated'},
-  {value: 'lowest', label: 'Lowest rated'},
-  {value: 'helpful', label: 'Most helpful'},
-];
-
-type FeatureVariant = 'rows' | 'specs' | 'accordion';
-
-// ============= HELPERS =============
-
-/** Whole-dollar prices render without cents: $189 vs. $189.50. */
-function formatPrice(value: number): string {
-  return Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2)}`;
+function Slab({depth, side, top, inset = 0}: {depth: number; side: string; top: string; inset?: number}) {
+  const box = {x: -14 + inset, y: -14 + inset, width: KEYS_WIDE + 28 - inset * 2, height: KEYS_TALL + 28 - inset * 2, rx: 18 - inset / 2};
+  return (
+    <g>
+      {Array.from({length: depth}, (_, i) => (
+        // Down the page is (+x, +y) in the tilted plane, solved from ISO below.
+        <rect key={i} {...box} fill={side} transform={`translate(${(depth - i) * 0.95} ${(depth - i) * 1.38})`} />
+      ))}
+      <rect {...box} fill={top} />
+    </g>
+  );
 }
 
-/**
- * Deterministic feature art: each row composes a distinct layered
- * gradient/pattern stack from its fixed hue pair — keycap grids, an
- * exploded layer stack, or radiating signal arcs. No image assets.
- */
-function featureArtStyle(row: FeatureRow): CSSProperties {
-  const [h1, h2] = row.hues;
-  const base = `linear-gradient(150deg, hsl(${h1}, 44%, 38%) 0%, hsl(${h2}, 48%, 20%) 100%)`;
-  let layers: string[];
-  switch (row.pattern) {
-    case 'keys':
-      // Keycap grid: two crossing repeating gradients read as rows of caps.
-      layers = [
-        `repeating-linear-gradient(0deg, hsla(${h1}, 55%, 80%, 0.22) 0 26px, transparent 26px 34px)`,
-        `repeating-linear-gradient(90deg, hsla(${h2}, 45%, 85%, 0.16) 0 34px, transparent 34px 42px)`,
-        `radial-gradient(110% 80% at 25% 15%, hsla(${h1}, 65%, 72%, 0.45), transparent 60%)`,
-        base,
-      ];
-      break;
-    case 'stack':
-      // Exploded stack: broad horizontal bands like separated layers.
-      layers = [
-        `repeating-linear-gradient(180deg, hsla(${h1}, 50%, 78%, 0.3) 0 18px, transparent 18px 44px)`,
-        `radial-gradient(90% 70% at 70% 25%, hsla(${h2}, 60%, 70%, 0.4), transparent 62%)`,
-        base,
-      ];
-      break;
-    case 'signal':
-      // Signal arcs: concentric radial rings off one corner. The rgba()
-      // corner shade is part of the scheme-locked art (see Color policy),
-      // not a UI scrim — it stays literal in both themes.
-      layers = [
-        `repeating-radial-gradient(circle at 18% 22%, hsla(${h1}, 60%, 82%, 0.28) 0 10px, transparent 10px 34px)`,
-        `radial-gradient(120% 90% at 80% 85%, rgba(8, 8, 12, 0.5), transparent 70%)`,
-        base,
-      ];
-      break;
-  }
-  return {background: layers.join(', ')};
-}
+const ISO = 'matrix(0.86 0.26 -0.594 0.42 0 0)';
 
-/** Photo chips reuse a small fixed hue wheel keyed by label length. */
-function photoArtStyle(label: string): CSSProperties {
-  const hue = (label.length * 47) % 360;
-  return {
-    background: `linear-gradient(135deg, hsl(${hue}, 45%, 46%) 0%, hsl(${(hue + 40) % 360}, 50%, 26%) 100%)`,
-  };
-}
-
-function averageRating(reviews: ReadonlyArray<Review>): string {
-  const total = reviews.reduce((sum, review) => sum + review.rating, 0);
-  return (total / reviews.length).toFixed(1);
-}
-
-function bandCount(reviews: ReadonlyArray<Review>, stars: number): number {
-  return reviews.filter(review => review.rating === stars).length;
-}
-
-function sortReviews(
-  reviews: ReadonlyArray<Review>,
-  sort: SortId,
-): Review[] {
-  const copy = [...reviews];
-  switch (sort) {
-    case 'recent':
-      return copy.sort((a, b) => a.ageRank - b.ageRank);
-    case 'highest':
-      return copy.sort((a, b) => b.rating - a.rating || a.ageRank - b.ageRank);
-    case 'lowest':
-      return copy.sort((a, b) => a.rating - b.rating || a.ageRank - b.ageRank);
-    case 'helpful':
-      return copy.sort(
-        (a, b) => b.helpful - a.helpful || a.ageRank - b.ageRank,
+function LayerArt({id, c}: {id: LayerId; c: Colorway}): ReactNode {
+  switch (id) {
+    case 'caps':
+      return (
+        <g>
+          {KEYS.map(k => {
+            const top = k.tone === 'alpha' ? c.alpha : k.tone === 'mod' ? c.mod : c.pop;
+            const side = k.tone === 'alpha' ? c.alphaDark : k.tone === 'mod' ? c.modDark : c.popDark;
+            return (
+              <g key={k.code}>
+                <rect x={k.x + 9} y={k.y + 12} width={k.w - 4} height={U - 4} rx="5" fill={side} />
+                <rect x={k.x + 5} y={k.y + 6} width={k.w - 4} height={U - 4} rx="5" fill={side} />
+                <rect x={k.x + 2} y={k.y + 2} width={k.w - 4} height={U - 4} rx="5" fill={top} />
+              </g>
+            );
+          })}
+        </g>
+      );
+    case 'switches':
+      return (
+        <g>
+          {KEYS.map(k => {
+            const x = k.x + k.w / 2;
+            const y = k.y + U / 2;
+            return (
+              <g key={k.code}>
+                <rect x={x - 6} y={y - 4} width="24" height="24" rx="3" fill="#2B2E33" />
+                <rect x={x - 12} y={y - 12} width="24" height="24" rx="3" fill="#4C5158" />
+                <path d={`M${x - 6} ${y} h12 M${x} ${y - 6} v12`} stroke={c.pop} strokeWidth="5" />
+              </g>
+            );
+          })}
+        </g>
+      );
+    case 'plate':
+      return (
+        <g>
+          <Slab depth={3} side="#A9A48F" top="#DEDAC8" />
+          {KEYS.map(k => (
+            <rect key={k.code} x={k.x + k.w / 2 - 12} y={k.y + U / 2 - 12} width="24" height="24" rx="2" fill="#8F8A76" />
+          ))}
+        </g>
+      );
+    case 'gasket':
+      return (
+        <g>
+          {[0, 1, 2, 3].flatMap(i =>
+            [-10, KEYS_TALL - 2].map(y => (
+              <g key={`${i}${y}`}>
+                <rect x={24 + i * 160 + 5} y={y + 7} width="112" height="12" rx="6" fill="#8D2E2E" />
+                <rect x={24 + i * 160} y={y} width="112" height="12" rx="6" fill="#D2544E" />
+              </g>
+            )),
+          )}
+          {[-10, KEYS_WIDE - 2].map(x => (
+            <g key={x}>
+              <rect x={x + 5} y="77" width="12" height="110" rx="6" fill="#8D2E2E" />
+              <rect x={x} y="70" width="12" height="110" rx="6" fill="#D2544E" />
+            </g>
+          ))}
+        </g>
+      );
+    case 'board':
+      return (
+        <g>
+          <Slab depth={3} side="#16432F" top="#23684A" inset={4} />
+          <g fill="none" stroke="#5BA37F" strokeWidth="2">
+            {Array.from({length: 9}, (_, i) => (
+              <path key={i} d={`M${20 + i * 34} 8 V${70 + i * 12} H${330 + i * 30} V240`} opacity="0.6" />
+            ))}
+          </g>
+          {KEYS.map(k => (
+            <circle key={k.code} cx={k.x + k.w / 2} cy={k.y + U / 2} r="4.5" fill="#D8B45A" />
+          ))}
+          <rect x="470" y="84" width="52" height="52" rx="4" fill="#1B1E21" />
+          <rect x="60" y="196" width="90" height="26" rx="4" fill="#C9CDD0" />
+        </g>
+      );
+    case 'foam':
+      return (
+        <g>
+          <Slab depth={8} side="#30343A" top="#565C64" inset={8} />
+          {Array.from({length: 56}, (_, i) => (
+            <circle key={i} cx={24 + ((i * 97) % 600)} cy={16 + ((i * 61) % 222)} r="3" fill="#434950" />
+          ))}
+        </g>
+      );
+    case 'body':
+      return (
+        <g>
+          <Slab depth={26} side={c.bodyDark} top={c.body} />
+          <rect x="2" y="2" width={KEYS_WIDE - 4} height={KEYS_TALL - 4} rx="8" fill={c.bodyDark} />
+          <rect x="2" y="2" width={KEYS_WIDE - 4} height="12" rx="6" fill="#000000" opacity="0.25" />
+          <rect x="230" y="120" width="180" height="60" rx="6" fill="#000000" opacity="0.18" />
+        </g>
       );
   }
 }
 
-// ============= STICKY MINI HEADER =============
-
-interface MiniHeaderProps {
-  cartCount: number;
-  averageLabel: string;
-  reviewCount: number;
-  isPhone: boolean;
-  onAddToCart: () => void;
+function Exploded({c, lift, picked}: {c: Colorway; lift: number; picked: LayerId}) {
+  const step = 8 + lift * 0.62;
+  const tall = 330 + LAYERS.length * step;
+  return (
+    <svg viewBox={`0 0 760 ${330 + LAYERS.length * 70}`} width="100%" aria-hidden="true" style={{display: 'block'}}>
+      <g transform={`translate(172 ${(330 + LAYERS.length * 70 - tall) / 2 + 24})`}>
+        <ellipse cx="206" cy={LAYERS.length * step + 170} rx="330" ry="74" fill="var(--cast)" />
+        {[...LAYERS].reverse().map((layer, i) => {
+          const at = LAYERS.length - 1 - i;
+          // Everything stacked on top of the picked layer steps aside.
+          const dim = at < LAYERS.findIndex(x => x.id === picked);
+          return (
+            <g key={layer.id} style={{transform: `translateY(${at * step}px)`, opacity: dim ? 0.1 : 1, transition: 'opacity 180ms'}}>
+              <g transform={ISO}>
+                <LayerArt id={layer.id} c={c} />
+              </g>
+            </g>
+          );
+        })}
+      </g>
+    </svg>
+  );
 }
 
-/**
- * The sticky product bar: thumb, name, price (+ compare-at), rating, and
- * an add-to-cart wired to the live cart count. Pins to the top of the
- * LayoutContent scroller so the buy action survives the whole page.
- */
-function MiniHeader({
-  cartCount,
-  averageLabel,
-  reviewCount,
-  isPhone,
-  onAddToCart,
-}: MiniHeaderProps) {
+// ============= SWITCHES =============
+
+type SwitchId = 'glide' | 'nudge' | 'hush';
+
+interface SwitchKind {
+  name: string;
+  stem: string;
+  text: string;
+  sound: string;
+  /** Depth in mm at which the key registers. */
+  contact: number;
+  force: (mm: number) => number;
+}
+
+const bump = (x: number, at: number, wide: number) => Math.exp(-(((x - at) / wide) ** 2));
+
+const SWITCHES: Record<SwitchId, SwitchKind> = {
+  glide: {name: 'Glide', stem: '#D9483B', text: 'The same push all the way down. Fast, and easy to hold.', sound: '52 dB', contact: 1.8, force: x => 34 + x * 6.5 + bump(x, 4.05, 0.22) * 18},
+  nudge: {name: 'Nudge', stem: '#B5762F', text: 'A small bump tells your finger the key has registered, so you can stop there.', sound: '55 dB', contact: 1.6, force: x => 32 + x * 5.2 + bump(x, 1.1, 0.42) * 24 - bump(x, 1.85, 0.34) * 9 + bump(x, 4.05, 0.22) * 18},
+  hush: {name: 'Hush', stem: '#6E8FA8', text: 'Rubber feet catch the stem at both ends. Made for shared rooms and late nights.', sound: '38 dB', contact: 1.9, force: x => 36 + x * 5.6 + bump(x, 4.1, 0.75) * 10},
+};
+
+const SWITCH_IDS = Object.keys(SWITCHES) as SwitchId[];
+
+function SwitchCut({kind, travel}: {kind: SwitchKind; travel: number}) {
+  const drop = travel * 15;
+  const coil = 118 - drop;
+  const turns = 7;
   return (
-    <div style={styles.miniBar}>
-      <div style={styles.miniBarInner}>
-        <HStack gap={3} vAlign="center">
-          <div style={styles.miniThumb} aria-hidden>
-            <Icon icon={KeyboardIcon} size="sm" color="inherit" />
-          </div>
-          <StackItem size="fill" style={styles.miniName}>
-            <VStack gap={0}>
-              <Text type="body" weight="semibold" maxLines={1}>
-                {PRODUCT_NAME}
-              </Text>
-              <HStack gap={2} vAlign="center">
-                <Text type="supporting" weight="semibold">
-                  {formatPrice(PRICE)}
-                </Text>
-                {!isPhone && (
-                  <Text type="supporting" color="secondary" hasStrikethrough>
-                    {formatPrice(COMPARE_AT)}
-                  </Text>
-                )}
-                {!isPhone && (
-                  <Text
-                    type="supporting"
-                    color="secondary"
-                    hasTabularNumbers>
-                    ★ {averageLabel} · {reviewCount} reviews
-                  </Text>
-                )}
-              </HStack>
-            </VStack>
-          </StackItem>
-          {cartCount > 0 && (
-            <Badge label={`${cartCount} in cart`} variant="info" />
-          )}
-          <Button
-            label={`Add ${PRODUCT_NAME} to cart`}
-            variant="primary"
-            size="sm"
-            icon={<Icon icon={ShoppingBagIcon} size="sm" color="inherit" />}
-            onClick={onAddToCart}
-            style={styles.controlTouchWide}>
-            {isPhone ? 'Add' : 'Add to cart'}
-          </Button>
-        </HStack>
+    <svg viewBox="0 0 240 320" width="100%" height="100%" aria-hidden="true" style={{display: 'block'}}>
+      <path d="M58 152 L70 92 H170 L182 152z" fill="var(--glass)" />
+      <g transform={`translate(0 ${drop})`}>
+        <path d="M94 44 h52 v14 h-19 v30 h-14 v-30 h-19z" fill={kind.stem} />
+        <path d="M84 86 h72 v44 h-12 v38 h-48 v-38 h-12z" fill={kind.stem} />
+        <path d="M84 86 h72 v7 h-72z" fill="#FFFFFF" opacity="0.28" />
+        <path d="M112 168 h16 v44 h-16z" fill={kind.stem} />
+      </g>
+      <g fill="none" stroke="var(--spring)" strokeWidth="4" strokeLinecap="round">
+        {Array.from({length: turns}, (_, i) => {
+          const y = 168 + drop + (i * coil) / turns;
+          return <path key={i} d={`M98 ${y} L142 ${y + coil / turns / 2} L98 ${y + coil / turns}`} strokeLinejoin="round" />;
+        })}
+      </g>
+      <path d="M46 152 H76 V276 H164 V152 H194 V296 Q194 304 186 304 H54 Q46 304 46 296z" fill="var(--housing)" />
+      <path d="M46 152 H76 V162 H46z M164 152 H194 V162 H164z" fill="#FFFFFF" opacity="0.16" />
+      <path d={`M164 ${196} h-8 l${travel >= kind.contact ? -2 : -14} 22 l${travel >= kind.contact ? 2 : 14} 22 h8z`} fill="#D8AE4C" />
+      <circle cx="179" cy="218" r="7" fill={travel >= kind.contact ? 'var(--key)' : 'var(--color-border-emphasized)'} />
+      <path d="M96 304 v12 M144 304 v12" stroke="#D8AE4C" strokeWidth="6" />
+    </svg>
+  );
+}
+
+const CHART = {w: 350, h: 256, l: 30, r: 10, t: 14, b: 32};
+const chartX = (mm: number) => CHART.l + (mm / 4) * (CHART.w - CHART.l - CHART.r);
+const chartY = (g: number) => CHART.h - CHART.b - ((g - 20) / 60) * (CHART.h - CHART.t - CHART.b);
+const curve = (kind: SwitchKind) => Array.from({length: 81}, (_, i) => `${i ? 'L' : 'M'}${chartX(i / 20).toFixed(1)} ${chartY(kind.force(i / 20)).toFixed(1)}`).join(' ');
+
+function ForceChart({id, travel}: {id: SwitchId; travel: number}) {
+  const clip = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const kind = SWITCHES[id];
+  const label = {fontSize: 14, fill: 'var(--color-text-secondary)', fontFamily: 'var(--font-family-body)'} as const;
+  return (
+    <svg viewBox={`0 0 ${CHART.w} ${CHART.h}`} width="100%" role="img" aria-label={`${kind.name}: ${Math.round(kind.force(travel))} grams at ${travel} millimetres`} style={{display: 'block'}}>
+      {[20, 40, 60, 80].map(g => (
+        <g key={g}>
+          <path d={`M${CHART.l} ${chartY(g)} H${CHART.w - CHART.r}`} stroke="var(--color-border)" />
+          <text x={CHART.l - 8} y={chartY(g) + 4} textAnchor="end" style={label}>
+            {g}
+          </text>
+        </g>
+      ))}
+      {[0, 1, 2, 3, 4].map(mm => (
+        <text key={mm} x={chartX(mm)} y={CHART.h - 10} textAnchor={mm === 4 ? 'end' : 'middle'} style={label}>
+          {mm === 4 ? '4 mm' : mm}
+        </text>
+      ))}
+      {SWITCH_IDS.filter(x => x !== id).map(x => (
+        <path key={x} d={curve(SWITCHES[x])} fill="none" stroke="var(--color-text-disabled)" strokeWidth="1.5" />
+      ))}
+      <clipPath id={clip}>
+        <rect x="0" y="0" width={chartX(travel)} height={CHART.h} />
+      </clipPath>
+      <path d={curve(kind)} fill="none" stroke={kind.stem} strokeWidth="3" opacity="0.35" />
+      <path d={curve(kind)} fill="none" stroke={kind.stem} strokeWidth="3.5" clipPath={`url(#${clip})`} />
+      <path d={`M${chartX(kind.contact)} ${chartY(20)} V${CHART.t + 14}`} stroke="var(--color-text-primary)" strokeDasharray="3 4" />
+      <text x={chartX(kind.contact) + 7} y={CHART.t + 16} style={{...label, fill: 'var(--color-text-primary)'}}>
+        registers
+      </text>
+      <circle cx={chartX(travel)} cy={chartY(kind.force(travel))} r="7" fill={kind.stem} stroke="var(--page)" strokeWidth="3" />
+    </svg>
+  );
+}
+
+// ============= REVIEWS =============
+
+type SceneId = 'studio' | 'cafe' | 'night' | 'attic';
+
+interface Review {
+  id: string;
+  who: string;
+  stars: number;
+  title: string;
+  text: string;
+  kind: SwitchId;
+  color: ColorId;
+  days: number;
+  helpful: number;
+  /** 1 quiet to 5 loud. */
+  sound: number;
+  scene?: SceneId;
+  isMine?: boolean;
+}
+
+const REVIEWS: Review[] = [
+  {id: 'k1', who: 'Dana Achterberg', stars: 5, title: 'Finally a keyboard my office can live with', text: 'I sit a meter from two people who take calls all day. With Hush switches nobody has said a word. It feels soft without feeling mushy.', kind: 'hush', color: 'moss', days: 4, helpful: 88, sound: 1, scene: 'studio'},
+  {id: 'k2', who: 'Yusuf Demir', stars: 5, title: 'Heavy in the best way', text: 'It has not moved on the desk once. I swapped the whole thing to Nudge in half an hour with the puller from the box.', kind: 'nudge', color: 'dune', days: 11, helpful: 63, sound: 3, scene: 'cafe'},
+  {id: 'k3', who: 'Priya Raman', stars: 4, title: 'Great typing, plain software', text: 'Remapping works in the browser and stays on the board, which is what I wanted. Making a macro took me three tries to work out.', kind: 'glide', color: 'graphite', days: 19, helpful: 41, sound: 3, scene: 'night'},
+  {id: 'k4', who: 'Lars Heikkinen', stars: 5, title: 'Coffee test passed', text: 'Half a cup went into it on day two. I took it apart, dried it, put it back. All the screws are the same size, thank you.', kind: 'nudge', color: 'sky', days: 26, helpful: 57, sound: 4, scene: 'attic'},
+  {id: 'k5', who: 'Camille Fournier', stars: 3, title: 'Taller than I expected', text: 'The front edge is 19 mm high and I needed a wrist rest after a week. With the rest it is lovely.', kind: 'glide', color: 'dune', days: 33, helpful: 36, sound: 3},
+  {id: 'k6', who: 'Owen Mbeki', stars: 5, title: 'Quiet, but not silent', text: 'The space bar still makes a low knock. Everything else disappears.', kind: 'hush', color: 'graphite', days: 40, helpful: 24, sound: 2},
+  {id: 'k7', who: 'Sofia Lindgren', stars: 2, title: 'Two keys double typed', text: 'E and T sent twice from the first day. Support posted new switches and that fixed it, but it should not leave the factory like that.', kind: 'glide', color: 'sky', days: 52, helpful: 45, sound: 3},
+  {id: 'k8', who: 'Theo Marchetti', stars: 4, title: 'Lights off, battery forever', text: 'I charged it in spring and again in autumn. With lights on I get about three weeks.', kind: 'nudge', color: 'moss', days: 61, helpful: 19, sound: 4},
+];
+
+/** Ratings left without a comment, so the totals look like a real product. */
+const SILENT: Record<number, number> = {5: 608, 4: 146, 3: 35, 2: 10, 1: 7};
+
+const SCENES: Record<SceneId, ReactNode> = {
+  studio: (
+    <g>
+      <rect width="400" height="300" fill="#D8C3A5" />
+      <path d="M0 70 H400 M0 160 H400 M0 246 H400" stroke="#C6AE8D" strokeWidth="2" />
+      <rect x="262" y="-30" width="170" height="110" rx="6" fill="#F5F0E6" transform="rotate(7 340 20)" />
+      <circle cx="66" cy="52" r="34" fill="#F6F2EA" />
+      <circle cx="66" cy="52" r="26" fill="#5E3B25" />
+    </g>
+  ),
+  cafe: (
+    <g>
+      <rect width="400" height="300" fill="#56665E" />
+      <circle cx="350" cy="46" r="56" fill="#E9E4D8" />
+      <circle cx="350" cy="46" r="38" fill="#D2CBBB" />
+      <path d="M318 40 q30 -28 60 4 q-10 30 -40 24z" fill="#D59A4E" />
+      <rect x="-20" y="230" width="150" height="100" rx="8" fill="#2C3531" transform="rotate(-8 40 270)" />
+    </g>
+  ),
+  night: (
+    <g>
+      <rect width="400" height="300" fill="#1E2026" />
+      <ellipse cx="200" cy="40" rx="260" ry="120" fill="#2D3350" />
+      <rect x="60" y="-60" width="280" height="96" rx="8" fill="#0F1116" />
+      <rect x="70" y="-60" width="260" height="86" fill="#4E63B8" />
+      <path d="M92 -8 h90 M92 6 h140" stroke="#AEBBF0" strokeWidth="4" />
+    </g>
+  ),
+  attic: (
+    <g>
+      <rect width="400" height="300" fill="#C78A62" />
+      <path d="M0 40 L400 90 M0 120 L400 170 M0 200 L400 250" stroke="#B27750" strokeWidth="3" />
+      <path d="M30 330 C30 250 70 240 84 200 M60 330 C70 270 110 260 130 240" stroke="#4F6B45" strokeWidth="5" fill="none" />
+      <ellipse cx="86" cy="206" rx="16" ry="34" fill="#6B8B5C" transform="rotate(24 86 206)" />
+      <ellipse cx="40" cy="236" rx="16" ry="34" fill="#5B7A4E" transform="rotate(-20 40 236)" />
+      <rect x="290" y="-14" width="80" height="76" rx="8" fill="#F1E9DA" transform="rotate(12 330 20)" />
+    </g>
+  ),
+};
+
+const TILT: Record<SceneId, string> = {
+  studio: 'translate(72 104) rotate(-6) scale(0.42)',
+  cafe: 'translate(48 92) rotate(5) scale(0.44)',
+  night: 'translate(58 100) scale(0.44)',
+  attic: 'translate(84 118) rotate(-9) scale(0.42)',
+};
+
+function Photo({review}: {review: Review}) {
+  if (!review.scene) return null;
+  return (
+    <svg viewBox="0 0 400 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" role="img" aria-label={`${review.who}'s ${COLORS[review.color].name} keyboard on a desk`} style={{display: 'block'}}>
+      {SCENES[review.scene]}
+      <g transform={TILT[review.scene]}>
+        <rect x="-6" y="6" width={KEYS_WIDE + 32} height={KEYS_TALL + 46} rx="22" fill="#000000" opacity="0.22" />
+        <Keyboard c={COLORS[review.color]} glow={review.scene === 'night' ? '#FFD9A0' : null} spill={0.5} />
+      </g>
+    </svg>
+  );
+}
+
+const ago = (days: number) => (days === 0 ? 'Just now' : days < 14 ? `${days} days ago` : days < 60 ? `${Math.round(days / 7)} weeks ago` : `${Math.round(days / 30)} months ago`);
+const SOUND_WORDS = ['Silent', 'Quiet', 'Medium', 'Clicky', 'Loud'];
+const range = (n: number) => Array.from({length: n}, (_, i) => i);
+
+const SORTS = [
+  {value: 'helpful', label: 'Most helpful'},
+  {value: 'recent', label: 'Newest'},
+  {value: 'low', label: 'Lowest rated'},
+];
+
+// ============= STYLES =============
+
+const VARS = {
+  '--key': 'light-dark(#C24A17, #F7995F)',
+  '--key-soft': 'light-dark(rgba(194, 74, 23, 0.1), rgba(247, 153, 95, 0.16))',
+  '--stage': 'light-dark(#ECE9E4, #26272A)',
+  '--cast': 'light-dark(rgba(50, 40, 28, 0.13), rgba(0, 0, 0, 0.4))',
+  '--glass': 'light-dark(rgba(120, 130, 140, 0.24), rgba(210, 220, 230, 0.16))',
+  '--housing': 'light-dark(#3D4249, #6A7079)',
+  '--spring': 'light-dark(#8D969F, #C3CAD1)',
+  '--star': 'light-dark(#C98A00, #F2C14E)',
+  '--page': 'light-dark(#FFFFFF, #17181A)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 959px)';
+const PHONE = '@media (max-width: 639px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+
+const s = stylex.create({
+  root: {height: '100dvh', backgroundColor: 'var(--page)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', lineHeight: '20px'},
+  cap: {transitionProperty: 'transform, filter', transitionDuration: {default: '90ms', [CALM]: '0ms'}},
+  capDown: {transform: 'translateY(4px)', filter: 'brightness(0.9)'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
+
+  header: {display: 'flex', alignItems: 'center', gap: {default: 20, [PHONE]: 12}, width: '100%', height: 60},
+  mini: {width: 58, flexShrink: 0},
+  name: {fontFamily: 'var(--font-family-heading)', fontSize: '1.0625rem', fontWeight: 600, whiteSpace: 'nowrap'},
+  jumps: {display: {default: 'flex', [NARROW]: 'none'}, gap: 2, marginInlineStart: 12},
+  jump: {height: 32, paddingInline: 12, borderWidth: 0, borderRadius: 16, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'var(--color-text-secondary)', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 500, cursor: 'pointer', outline: RING},
+  jumpOn: {color: 'var(--color-text-primary)', backgroundColor: 'var(--color-overlay-pressed)'},
+  push: {flexGrow: 1},
+
+  hero: {backgroundColor: 'var(--stage)', paddingInline: {default: 32, [PHONE]: 16}, paddingTop: {default: 40, [PHONE]: 28}, paddingBottom: {default: 36, [PHONE]: 24}, scrollMarginTop: 0},
+  wrap: {maxWidth: 1160, marginInline: 'auto'},
+  heroTop: {display: 'flex', alignItems: {default: 'flex-end', [NARROW]: 'flex-start'}, flexDirection: {default: 'row', [NARROW]: 'column'}, justifyContent: 'space-between', gap: {default: 32, [NARROW]: 12}, marginBottom: {default: 28, [PHONE]: 20}},
+  h1: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: '3.5rem', [PHONE]: '2.5rem'}, lineHeight: 1.02, fontWeight: 600, letterSpacing: '-0.035em'},
+  lede: {margin: 0, maxWidth: 440, fontSize: '1.0625rem', lineHeight: '26px', color: 'var(--color-text-secondary)'},
+  board: {touchAction: 'manipulation'},
+  heroFoot: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16, marginTop: {default: 22, [PHONE]: 16}},
+  colors: {display: 'flex', gap: {default: 6, [PHONE]: 0}, flexWrap: 'wrap', marginInlineStart: {default: 0, [PHONE]: -4}},
+  color: {display: 'flex', alignItems: 'center', gap: {default: 8, [PHONE]: 6}, height: 40, paddingInlineStart: 6, paddingInlineEnd: {default: 14, [PHONE]: 11}, borderWidth: 0, borderRadius: 20, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 500, cursor: 'pointer', outline: RING},
+  colorOn: {backgroundColor: 'var(--page)', boxShadow: 'var(--shadow-low)'},
+  chip: (left: string, right: string) => ({width: 28, height: 28, borderRadius: 14, backgroundImage: `linear-gradient(90deg, ${left} 50%, ${right} 50%)`, boxShadow: 'inset 0 0 0 1px rgba(0, 0, 0, 0.14)'}),
+  typed: {display: 'flex', alignItems: 'center', minHeight: 40, minWidth: {default: 260, [PHONE]: 0}, justifyContent: {default: 'flex-end', [PHONE]: 'flex-start'}, fontSize: '1.0625rem', fontWeight: 500, whiteSpace: 'pre', overflow: 'hidden'},
+
+  section: {maxWidth: 1224, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingTop: {default: 88, [PHONE]: 56}, scrollMarginTop: 0},
+  split: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.25fr) minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 64, rowGap: 28, alignItems: 'center'},
+  h2: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: '2rem', [PHONE]: '1.625rem'}, lineHeight: 1.15, fontWeight: 600, letterSpacing: '-0.02em'},
+  prose: {margin: 0, fontSize: '0.9375rem', lineHeight: '23px'},
+  art: {borderRadius: {default: 24, [PHONE]: 18}, backgroundColor: 'var(--stage)', overflow: 'hidden', padding: {default: '8px 16px 20px', [PHONE]: '4px 4px 16px'}},
+  artFoot: {maxWidth: 320, marginInline: 'auto', paddingInline: 12},
+  layers: {display: 'flex', flexDirection: 'column', marginTop: 20, marginInline: -12},
+  layer: {display: 'grid', gridTemplateColumns: '1fr auto', columnGap: 12, width: '100%', paddingInline: 12, paddingBlock: 10, borderWidth: 0, borderRadius: 12, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'inherit', fontFamily: 'inherit', fontSize: '0.9375rem', lineHeight: '22px', textAlign: 'start', cursor: 'pointer', outline: RING},
+  layerOn: {backgroundColor: 'var(--key-soft)'},
+  layerText: {gridColumn: '1 / -1', marginTop: 2, fontSize: '0.875rem', lineHeight: '20px', color: 'var(--color-text-secondary)'},
+
+  bench: {display: 'grid', gridTemplateColumns: {default: '190px minmax(0, 1fr)', [PHONE]: '92px minmax(0, 1fr)'}, columnGap: {default: 24, [PHONE]: 8}, alignItems: 'center', padding: {default: 28, [PHONE]: 14}, borderRadius: {default: 24, [PHONE]: 18}, backgroundColor: 'var(--stage)'},
+  benchFoot: {gridColumn: '1 / -1', marginTop: 12},
+  facts: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 16, margin: 0, marginTop: 24},
+  fact: {margin: 0, fontSize: '1.375rem', lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.01em', fontVariantNumeric: 'tabular-nums'},
+
+  dark: {marginTop: {default: 88, [PHONE]: 56}, backgroundColor: '#0E0F12', color: '#EDEEF0', paddingBlock: {default: 72, [PHONE]: 44}, paddingInline: {default: 32, [PHONE]: 16}, colorScheme: 'dark'},
+  darkRow: {display: 'grid', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', [NARROW]: 'minmax(0, 1fr)'}, gap: 32, alignItems: 'end', marginTop: 36},
+  darkText: {color: '#A9ADB5'},
+  days: {fontSize: '3rem', lineHeight: 1, fontWeight: 600, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
+  glows: {display: 'flex', gap: 10},
+  glow: (color: string) => ({width: 40, height: 40, padding: 0, borderWidth: 0, borderRadius: 20, backgroundColor: color, cursor: 'pointer'}),
+  glowRing: {outline: {default: 'none', ':focus-visible': '2px solid #FFFFFF'}, outlineOffset: 5},
+  glowOn: {boxShadow: '0 0 0 3px #0E0F12, 0 0 0 5px #FFFFFF'},
+
+  reviews: {display: 'grid', gridTemplateColumns: {default: '320px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 64, rowGap: 36, alignItems: 'start', marginTop: 24, paddingBottom: 88},
+  summary: {position: {default: 'sticky', [NARROW]: 'static'}, top: 24, display: 'flex', flexDirection: 'column', gap: 26},
+  mean: {display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12},
+  band: {display: 'grid', gridTemplateColumns: '14px 1fr 34px', alignItems: 'center', gap: 12, width: '100%', height: 32, paddingInline: 8, marginInline: -8, boxSizing: 'content-box', borderWidth: 0, borderRadius: 8, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', textAlign: 'start', cursor: 'pointer', outline: RING, fontVariantNumeric: 'tabular-nums'},
+  bandOn: {backgroundColor: 'var(--color-overlay-pressed)', fontWeight: 600},
+  track: {height: 8, borderRadius: 4, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden'},
+  fill: (width: string) => ({display: 'block', width, height: '100%', borderRadius: 4, backgroundColor: 'var(--star)', transitionProperty: 'width', transitionDuration: '240ms'}),
+  end: {textAlign: 'end'},
+  meters: {display: 'flex', flexDirection: 'column', gap: 18},
+  meterRow: {display: 'flex', justifyContent: 'space-between', gap: 8},
+  meter: {display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', alignItems: 'end', gap: 3, height: 34, marginBlock: 6},
+  cell: (height: string) => ({height, minHeight: 4, borderRadius: 3, backgroundColor: 'var(--color-border-emphasized)'}),
+  cellTop: {backgroundColor: 'var(--key)'},
+  photos: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, gap: {default: 12, [PHONE]: 8}, marginBottom: 20},
+  photo: {aspectRatio: '4 / 3', padding: 0, borderWidth: 0, borderRadius: 14, overflow: 'hidden', cursor: 'zoom-in', backgroundColor: 'var(--stage)', outline: RING, outlineOffset: 2},
+  tools: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, paddingBottom: 6},
+  review: {paddingBlock: 22, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', display: 'flex', flexDirection: 'column', gap: 8},
+  mine: {backgroundColor: 'var(--key-soft)', marginInline: -16, paddingInline: 16, borderRadius: 16, borderBottomColor: 'transparent'},
+  reviewTitle: {fontSize: '1.0625rem', fontWeight: 600, lineHeight: '24px'},
+  meta: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 2, color: 'var(--color-text-secondary)'},
+  verified: {display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--color-text-success)'},
+  stars: {display: 'inline-flex', gap: 2, color: 'var(--star)'},
+
+  form: {display: 'flex', flexDirection: 'column', gap: 18, padding: 20},
+  pick: {display: 'flex', gap: 4, marginInlineStart: -6},
+  pickStar: {display: 'grid', placeItems: 'center', width: 44, height: 44, padding: 0, borderWidth: 0, borderRadius: 12, backgroundColor: 'transparent', color: 'var(--star)', cursor: 'pointer', outline: RING},
+  error: {color: 'var(--color-text-error)'},
+  formFoot: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+  big: {padding: 24, display: 'flex', flexDirection: 'column', gap: 8},
+});
+
+// ============= PIECES =============
+
+function Stars({value, size = 14}: {value: number; size?: number}) {
+  return (
+    <span role="img" aria-label={`${value} out of 5`} {...stylex.props(s.stars)}>
+      {range(5).map(i => (
+        <StarIcon key={i} size={size} fill={i < Math.round(value) ? 'currentColor' : 'none'} strokeWidth={1.6} />
+      ))}
+    </span>
+  );
+}
+
+function Meter({name, low, high, cells}: {name: string; low: string; high: string; cells: number[]}) {
+  const top = Math.max(...cells);
+  return (
+    <div>
+      <div {...stylex.props(s.strong)}>{name}</div>
+      <div {...stylex.props(s.meter)} role="img" aria-label={`${name}, from ${low.toLowerCase()} to ${high.toLowerCase()}: ${cells.join(', ')} percent`}>
+        {cells.map((n, i) => {
+          const height = `${(n / top) * 100}%`;
+          return <span key={i} {...stylex.props(s.cell(height), n === top && s.cellTop)} />;
+        })}
+      </div>
+      <div {...stylex.props(s.meterRow, s.quiet)}>
+        <span>{low}</span>
+        <span>{high}</span>
       </div>
     </div>
   );
 }
 
-// ============= FEATURES: ALTERNATING ROWS =============
+function ReviewForm({kind, color, onSend, onClose}: {kind: SwitchId; color: ColorId; onSend: (review: Review) => void; onClose: () => void}) {
+  const [stars, setStars] = useState(0);
+  const [who, setWho] = useState('');
+  const [title, setTitle] = useState('');
+  const [text, setText] = useState('');
+  const [sound, setSound] = useState(3);
+  const [isTried, setIsTried] = useState(false);
+  const need = (value: string, message: string) => (isTried && value.trim() === '' ? ({type: 'error', message} as const) : undefined);
 
-function FeatureRowsVariant({isStackedRows}: {isStackedRows: boolean}) {
+  function send() {
+    setIsTried(true);
+    if (stars === 0 || !who.trim() || !title.trim() || !text.trim()) return;
+    onSend({id: 'mine', who: who.trim(), stars, title: title.trim(), text: text.trim(), kind, color, days: 0, helpful: 0, sound, isMine: true});
+  }
+
   return (
-    <VStack gap={6}>
-      {FEATURE_ROWS.map((row, index) => (
-        <div
-          key={row.id}
-          style={{
-            ...styles.featureRow,
-            ...(index % 2 === 1 ? styles.featureRowReverse : undefined),
-            ...(isStackedRows ? styles.featureRowStacked : undefined),
-          }}>
-          <div style={styles.featureHalf}>
-            <div style={styles.featureArtFrame}>
-              <AspectRatio ratio={4 / 3}>
-                <div style={{...styles.featureArt, ...featureArtStyle(row)}} />
-              </AspectRatio>
-            </div>
-          </div>
-          <div style={styles.featureHalf}>
-            <VStack gap={2}>
-              <Text type="label" color="secondary">
-                {row.kicker}
-              </Text>
-              <Heading level={3}>{row.title}</Heading>
-              <Text type="body">{row.body}</Text>
-              <VStack gap={1}>
-                {row.bullets.map(bullet => (
-                  <HStack key={bullet} gap={2} vAlign="start">
-                    <Icon icon={CheckIcon} size="sm" color="secondary" />
-                    <StackItem size="fill">
-                      <Text type="supporting" color="secondary">
-                        {bullet}
-                      </Text>
-                    </StackItem>
-                  </HStack>
-                ))}
-              </VStack>
-            </VStack>
-          </div>
+    <div {...stylex.props(s.form)}>
+      <div>
+        <span {...stylex.props(s.strong)}>How was it?</span>
+        <div {...stylex.props(s.pick)} role="radiogroup" aria-label="Stars">
+          {range(5).map(i => (
+            <button key={i} type="button" role="radio" aria-checked={stars === i + 1} aria-label={`${i + 1} stars`} onClick={() => setStars(i + 1)} {...stylex.props(s.pickStar)}>
+              <StarIcon size={28} fill={i < stars ? 'currentColor' : 'none'} strokeWidth={1.4} />
+            </button>
+          ))}
         </div>
-      ))}
-    </VStack>
-  );
-}
-
-// ============= FEATURES: TECH SPECS =============
-
-function TechSpecsVariant({isStackedRows}: {isStackedRows: boolean}) {
-  return (
-    <VStack gap={4}>
-      {/* Highlights callout: the four numbers that sell the board. */}
-      <Card padding={4}>
-        <VStack gap={3}>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={SparklesIcon} size="sm" color="secondary" />
-            <Text type="body" weight="semibold">
-              Highlights
-            </Text>
-          </HStack>
-          <div style={styles.highlightGrid}>
-            {HIGHLIGHTS.map(highlight => (
-              <div key={highlight.stat} style={styles.highlightChip}>
-                <VStack gap={0}>
-                  <Heading level={3}>{highlight.stat}</Heading>
-                  <Text type="supporting" color="secondary">
-                    {highlight.label}
-                  </Text>
-                </VStack>
-              </div>
-            ))}
-          </div>
-        </VStack>
-      </Card>
-      {/* Two-column definition table; single column when stacked. */}
-      <div
-        style={{
-          ...styles.specGrid,
-          ...(isStackedRows ? styles.specGridStacked : undefined),
-        }}>
-        {SPEC_GROUPS.map(group => (
-          <Card key={group.id} padding={3}>
-            <VStack gap={2}>
-              <Text type="body" weight="semibold">
-                {group.title}
-              </Text>
-              <MetadataList
-                columns="single"
-                label={{position: 'start', width: 118}}>
-                {group.rows.map(row => (
-                  <MetadataListItem key={row.label} label={row.label}>
-                    <Text type="body">{row.value}</Text>
-                  </MetadataListItem>
-                ))}
-              </MetadataList>
-            </VStack>
-          </Card>
-        ))}
+        {isTried && stars === 0 && <span {...stylex.props(s.error)}>Pick a number of stars</span>}
       </div>
-    </VStack>
-  );
-}
-
-// ============= FEATURES: ACCORDION + DIAGRAMS =============
-
-/** Inline CSS diagrams — one per accordion feature, zero image assets. */
-function FeatureDiagram({kind}: {kind: DiagramKind}) {
-  switch (kind) {
-    case 'stack':
-      return (
-        <VStack gap={1}>
-          {STACK_LAYERS.map(layer => (
-            <div
-              key={layer.label}
-              style={{
-                ...styles.diagramLayer,
-                width: `${layer.width}%`,
-                background: `linear-gradient(90deg, hsl(${layer.hue}, 45%, 42%), hsl(${layer.hue}, 50%, 30%))`,
-              }}>
-              {layer.label}
-            </div>
-          ))}
-        </VStack>
-      );
-    case 'latency':
-      return (
-        <div style={styles.diagramChipRow}>
-          {LATENCY_MODES.map(mode => (
-            <div key={mode.id} style={styles.diagramChip}>
-              <Icon icon={mode.icon} size="sm" color="secondary" />
-              <Text type="supporting" color="secondary">
-                {mode.label}
-              </Text>
-              <Text type="supporting" weight="semibold" hasTabularNumbers>
-                {mode.value}
-              </Text>
-            </div>
-          ))}
-        </div>
-      );
-    case 'battery':
-      return (
-        <VStack gap={1}>
-          <div
-            style={styles.gaugeTrack}
-            role="img"
-            aria-label={`Battery gauge: ${BATTERY_REMAINING_PCT}% remaining`}>
-            <div
-              style={{
-                ...styles.gaugeFill,
-                width: `${BATTERY_REMAINING_PCT}%`,
-              }}
-            />
-          </div>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {BATTERY_REMAINING_PCT}% after 4 weeks of 8-hour days
-          </Text>
-        </VStack>
-      );
-    case 'spectrum':
-      return (
-        <div
-          style={styles.spectrumBar}
-          role="img"
-          aria-label="RGB spectrum sweep from red through violet"
-        />
-      );
-  }
-}
-
-function AccordionVariant({
-  openIds,
-  onToggle,
-}: {
-  openIds: string[];
-  onToggle: (id: string, isOpen: boolean) => void;
-}) {
-  return (
-    <VStack gap={3}>
-      {ACCORDION_FEATURES.map(feature => {
-        const isOpen = openIds.includes(feature.id);
-        return (
-          <Card key={feature.id} padding={3}>
-            <Collapsible
-              isOpen={isOpen}
-              onOpenChange={next => onToggle(feature.id, next)}
-              trigger={
-                <HStack gap={2} vAlign="center">
-                  <Text type="body" weight="semibold">
-                    {feature.title}
-                  </Text>
-                  {!isOpen && (
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {feature.summary}
-                    </Text>
-                  )}
-                </HStack>
-              }>
-              <VStack gap={3}>
-                <Text type="body">{feature.body}</Text>
-                <FeatureDiagram kind={feature.diagram} />
-                <Text type="supporting" color="secondary">
-                  {feature.diagramCaption}
-                </Text>
-              </VStack>
-            </Collapsible>
-          </Card>
-        );
-      })}
-    </VStack>
-  );
-}
-
-// ============= REVIEWS: SUMMARY PANEL =============
-
-interface SummaryPanelProps {
-  reviews: ReadonlyArray<Review>;
-  starFilter: number | null;
-  isPhone: boolean;
-  isFormOpen: boolean;
-  onStarFilter: (stars: number) => void;
-  onWriteToggle: () => void;
-}
-
-/**
- * Average, verified share, and the star-distribution histogram. Every
- * bar row is a real button: clicking filters the list to that band and
- * clicking the active band again clears it (aria-pressed reflects it).
- */
-function SummaryPanel({
-  reviews,
-  starFilter,
-  isPhone,
-  isFormOpen,
-  onStarFilter,
-  onWriteToggle,
-}: SummaryPanelProps) {
-  const verifiedCount = reviews.filter(review => review.isVerified).length;
-  return (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="end">
-          <Heading level={2}>{averageRating(reviews)}</Heading>
-          <Text type="supporting" color="secondary">
-            out of 5
-          </Text>
-        </HStack>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {reviews.length} reviews · {verifiedCount} verified purchases
-        </Text>
-        <VStack gap={1}>
-          {STAR_BANDS.map(stars => {
-            const count = bandCount(reviews, stars);
-            const pct = Math.round((count / reviews.length) * 100);
-            const isActive = starFilter === stars;
-            return (
-              <button
-                key={stars}
-                type="button"
-                aria-pressed={isActive}
-                aria-label={
-                  isActive
-                    ? `Clear the ${stars}-star filter`
-                    : `Show only ${stars}-star reviews (${count})`
-                }
-                style={{
-                  ...styles.histRow,
-                  ...(isPhone ? styles.histRowTouch : undefined),
-                  ...(isActive ? styles.histRowActive : undefined),
-                }}
-                onClick={() => onStarFilter(stars)}>
-                <Text
-                  type="supporting"
-                  color="secondary"
-                  hasTabularNumbers
-                  style={styles.histStars}>
-                  {stars}★
-                </Text>
-                <div style={styles.histTrack}>
-                  <div style={{...styles.histFill, width: `${pct}%`}} />
-                </div>
-                <Text
-                  type="supporting"
-                  color="secondary"
-                  hasTabularNumbers
-                  style={styles.histCount}>
-                  {count}
-                </Text>
-              </button>
-            );
-          })}
-        </VStack>
-        <Divider />
-        <Button
-          label={isFormOpen ? 'Close the review form' : 'Write a review'}
-          variant={isFormOpen ? 'secondary' : 'primary'}
-          icon={
-            <Icon
-              icon={isFormOpen ? XIcon : PenLineIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          onClick={onWriteToggle}
-          style={styles.controlTouchWide}>
-          {isFormOpen ? 'Close form' : 'Write a review'}
-        </Button>
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= REVIEWS: WRITE-A-REVIEW FORM =============
-
-interface ReviewDraft {
-  rating: number;
-  title: string;
-  body: string;
-  name: string;
-}
-
-interface DraftErrors {
-  rating?: string;
-  title?: string;
-  body?: string;
-  name?: string;
-}
-
-const EMPTY_DRAFT: ReviewDraft = {rating: 0, title: '', body: '', name: ''};
-
-function validateDraft(draft: ReviewDraft): DraftErrors {
-  const errors: DraftErrors = {};
-  if (draft.rating === 0) {
-    errors.rating = 'Pick a star rating first.';
-  }
-  if (draft.title.trim().length < 4) {
-    errors.title = 'Give your review a short headline (4+ characters).';
-  }
-  if (draft.body.trim().length < 20) {
-    errors.body = 'Tell other buyers a bit more (20+ characters).';
-  }
-  if (draft.name.trim().length === 0) {
-    errors.name = 'Add a display name.';
-  }
-  return errors;
-}
-
-function WriteReviewForm({
-  draft,
-  errors,
-  onDraftChange,
-  onSubmit,
-  onCancel,
-}: {
-  draft: ReviewDraft;
-  errors: DraftErrors;
-  onDraftChange: (draft: ReviewDraft) => void;
-  onSubmit: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <Text type="body" weight="semibold">
-          Write a review — {PRODUCT_NAME}
-        </Text>
-        {/* Star picker: five 40px buttons; click or keyboard, no hover. */}
-        <VStack gap={1}>
-          <Text type="label">Your rating</Text>
-          <HStack gap={0} vAlign="center">
-            {[1, 2, 3, 4, 5].map(stars => (
-              <button
-                key={stars}
-                type="button"
-                aria-label={`Rate ${stars} ${stars === 1 ? 'star' : 'stars'}`}
-                aria-pressed={draft.rating >= stars}
-                style={{
-                  ...styles.starBtn,
-                  ...(draft.rating >= stars
-                    ? styles.starBtnActive
-                    : undefined),
-                }}
-                onClick={() => onDraftChange({...draft, rating: stars})}>
-                ★
-              </button>
-            ))}
-            {draft.rating > 0 && (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {draft.rating} of 5
-              </Text>
-            )}
-          </HStack>
-          {errors.rating != null && (
-            <Text type="supporting" style={styles.errorText}>
-              {errors.rating}
-            </Text>
-          )}
-        </VStack>
-        <FormLayout>
-          <TextInput
-            label="Headline"
-            placeholder="Sum it up in one line"
-            value={draft.title}
-            onChange={title => onDraftChange({...draft, title})}
-            isRequired
-            status={
-              errors.title != null
-                ? {type: 'error', message: errors.title}
-                : undefined
-            }
-            width="100%"
-          />
-          <TextArea
-            label="Your review"
-            placeholder="What should other buyers know about the typing feel, battery, or build?"
-            value={draft.body}
-            onChange={body => onDraftChange({...draft, body})}
-            rows={4}
-            width="100%"
-          />
-          {errors.body != null && (
-            <Text type="supporting" style={styles.errorText}>
-              {errors.body}
-            </Text>
-          )}
-          <TextInput
-            label="Display name"
-            placeholder="e.g. Jordan R."
-            value={draft.name}
-            onChange={name => onDraftChange({...draft, name})}
-            isRequired
-            status={
-              errors.name != null
-                ? {type: 'error', message: errors.name}
-                : undefined
-            }
-            width="100%"
-          />
-        </FormLayout>
-        <HStack gap={2}>
-          <Button
-            label="Submit review"
-            variant="primary"
-            onClick={onSubmit}
-            style={styles.controlTouchWide}>
-            Submit review
-          </Button>
-          <Button
-            label="Cancel writing a review"
-            variant="secondary"
-            onClick={onCancel}
-            style={styles.controlTouchWide}>
-            Cancel
-          </Button>
-        </HStack>
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= REVIEWS: LIST =============
-
-function ReviewRow({
-  review,
-  hasVoted,
-  isPhone,
-  onHelpfulVote,
-}: {
-  review: Review;
-  hasVoted: boolean;
-  isPhone: boolean;
-  onHelpfulVote: (id: string) => void;
-}) {
-  const helpfulCount = review.helpful + (hasVoted ? 1 : 0);
-  return (
-    <VStack gap={1} style={styles.reviewBody}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Badge
-          variant={review.rating >= 4 ? 'green' : 'neutral'}
-          label={`★ ${review.rating.toFixed(1)}`}
-        />
-        <Text type="body" weight="semibold">
-          {review.author}
-        </Text>
-        <Text type="supporting" color="secondary">
-          {review.age}
-        </Text>
-        {review.isVerified && (
-          <Badge
-            variant="info"
-            label="Verified purchase"
-            icon={<Icon icon={ShieldCheckIcon} size="xsm" color="inherit" />}
-          />
-        )}
-      </HStack>
-      <Text type="body" weight="semibold">
-        {review.title}
-      </Text>
-      <Text type="body">{review.text}</Text>
-      {review.photos.length > 0 && (
-        <div style={styles.photoRow}>
-          {review.photos.map(photo => (
-            <div key={photo} style={styles.photoChip}>
-              <div style={{...styles.photoArt, ...photoArtStyle(photo)}}>
-                <Icon icon={CameraIcon} size="sm" color="inherit" />
-              </div>
-              <div style={styles.photoLabel}>{photo}</div>
-            </div>
-          ))}
-        </div>
-      )}
-      <HStack gap={2} vAlign="center">
-        {/* One vote per review: after voting the button reads "Helpful ·
-            voted" and further clicks are no-ops (never decrements). */}
-        <Button
-          label={
-            hasVoted
-              ? `You marked the review by ${review.author} helpful`
-              : `Mark the review by ${review.author} helpful`
-          }
-          variant="secondary"
-          size="sm"
-          icon={
-            <Icon
-              icon={hasVoted ? CheckIcon : ThumbsUpIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          onClick={() => onHelpfulVote(review.id)}
-          style={isPhone ? styles.controlTouchWide : undefined}>
-          {hasVoted ? 'Voted' : 'Helpful'}
-        </Button>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {helpfulCount} found this helpful
-        </Text>
-      </HStack>
-    </VStack>
+      <TextInput label="Your name" value={who} onChange={setWho} status={need(who, 'Add the name to show')} />
+      <TextInput label="In one line" value={title} onChange={setTitle} status={need(title, 'Give it a title')} />
+      <TextArea label="What should people know?" rows={4} value={text} onChange={setText} status={need(text, 'Write a sentence or two')} />
+      <Slider label={`Sound: ${SOUND_WORDS[sound - 1].toLowerCase()}`} min={1} max={5} step={1} value={sound} onChange={setSound} valueDisplay="none" />
+      <div {...stylex.props(s.formFoot)}>
+        <Button label="Cancel" variant="ghost" onClick={onClose} />
+        <Button label="Post review" variant="primary" onClick={send} />
+      </div>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function ProductFeaturesReviewsTemplate() {
-  // Features region.
-  const [featureVariant, setFeatureVariant] = useState<FeatureVariant>('rows');
-  const [openAccordionIds, setOpenAccordionIds] = useState<string[]>([
-    ACCORDION_FEATURES[0].id,
-  ]);
+const PARTS = [
+  {id: 'board', name: 'Keyboard'},
+  {id: 'layers', name: 'Inside'},
+  {id: 'switches', name: 'Switches'},
+  {id: 'light', name: 'Light'},
+  {id: 'reviews', name: 'Reviews'},
+];
 
-  // Reviews region.
-  const [reviews, setReviews] = useState<Review[]>([...REVIEWS]);
-  const [starFilter, setStarFilter] = useState<number | null>(null);
-  const [sort, setSort] = useState<SortId>('recent');
-  const [votedIds, setVotedIds] = useState<string[]>([]);
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [draft, setDraft] = useState<ReviewDraft>(EMPTY_DRAFT);
-  const [draftErrors, setDraftErrors] = useState<DraftErrors>({});
-  const [submittedCount, setSubmittedCount] = useState(0);
+const GLOWS = [
+  {name: 'Lamp', color: '#FFC98A'},
+  {name: 'White', color: '#F1F4FF'},
+  {name: 'Coral', color: '#FF8B73'},
+  {name: 'Lagoon', color: '#6FE3D6'},
+];
 
-  // Commerce chrome.
-  const [cartCount, setCartCount] = useState(0);
+function FeaturePage() {
+  const isPhone = useMediaQuery('(max-width: 639px)');
+  const toast = useToast();
+  const rootRef = useRef<HTMLDivElement>(null);
 
-  // Responsive contract: <=960px the reviews summary stacks above the
-  // list; <=768px feature rows and spec groups go single column; <=640px
-  // the mini bar compacts and controls take 40px tap targets.
-  const isReviewsStacked = useMediaQuery('(max-width: 960px)');
-  const isStackedRows = useMediaQuery('(max-width: 768px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [part, setPart] = useState('board');
+  const [colorId, setColorId] = useState<ColorId>('dune');
+  const [kindId, setKindId] = useState<SwitchId>('nudge');
+  const [down, setDown] = useState<string[]>([]);
+  const [typed, setTyped] = useState('');
+  const [lift, setLift] = useState(70);
+  const [picked, setPicked] = useState<LayerId>('caps');
+  const [travel, setTravel] = useState(1.6);
+  const [light, setLight] = useState(60);
+  const [glow, setGlow] = useState(GLOWS[0].color);
+  const [cart, setCart] = useState(0);
+  const [mine, setMine] = useState<Review[]>([]);
+  const [band, setBand] = useState<number | null>(null);
+  const [onlyKind, setOnlyKind] = useState('all');
+  const [onlyPhotos, setOnlyPhotos] = useState(false);
+  const [sort, setSort] = useState('helpful');
+  const [voted, setVoted] = useState<string[]>([]);
+  const [isWriting, setIsWriting] = useState(false);
+  const [photoId, setPhotoId] = useState<string | null>(null);
 
-  // ----- Handlers -----
+  const c = COLORS[colorId];
+  const kind = SWITCHES[kindId];
 
-  const handleAccordionToggle = (id: string, isOpen: boolean) => {
-    setOpenAccordionIds(previous =>
-      isOpen ? [...previous, id] : previous.filter(value => value !== id),
+  /** Marks which part is under the header, for the jump links. */
+  useEffect(() => {
+    const seen = new IntersectionObserver(
+      entries => {
+        for (const entry of entries) if (entry.isIntersecting) setPart(entry.target.id);
+      },
+      {rootMargin: '-35% 0px -60% 0px'},
     );
-  };
-
-  /** Clicking the active band again clears the filter. */
-  const handleStarFilter = (stars: number) => {
-    setStarFilter(previous => (previous === stars ? null : stars));
-  };
-
-  /** One-way vote: increments once and never decrements. */
-  const handleHelpfulVote = (id: string) => {
-    setVotedIds(previous =>
-      previous.includes(id) ? previous : [...previous, id],
-    );
-  };
-
-  const handleDraftChange = (next: ReviewDraft) => {
-    setDraft(next);
-    // Live-clear errors the user has fixed; never add new ones mid-typing.
-    setDraftErrors(previous => {
-      const stillFailing = validateDraft(next);
-      return {
-        rating: previous.rating != null ? stillFailing.rating : undefined,
-        title: previous.title != null ? stillFailing.title : undefined,
-        body: previous.body != null ? stillFailing.body : undefined,
-        name: previous.name != null ? stillFailing.name : undefined,
-      };
-    });
-  };
-
-  const handleSubmitReview = () => {
-    const errors = validateDraft(draft);
-    if (
-      errors.rating != null ||
-      errors.title != null ||
-      errors.body != null ||
-      errors.name != null
-    ) {
-      setDraftErrors(errors);
-      return;
+    for (const {id} of PARTS) {
+      const el = document.getElementById(id);
+      if (el) seen.observe(el);
     }
-    const nextIndex = submittedCount + 1;
-    const newReview: Review = {
-      id: `rv-user-${nextIndex}`,
-      author: draft.name.trim(),
-      age: 'Just now',
-      // Newer than every fixture so the recent sort tops it.
-      ageRank: -nextIndex,
-      rating: draft.rating,
-      title: draft.title.trim(),
-      text: draft.body.trim(),
-      isVerified: false,
-      photos: [],
-      helpful: 0,
+    return () => seen.disconnect();
+  }, []);
+
+  /** The real keyboard drives the drawn one, unless you are filling in a field. */
+  useEffect(() => {
+    const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && target.closest('input, textarea, dialog, [role="slider"], [role="listbox"]') !== null;
+    function press(event: KeyboardEvent) {
+      if (isTyping(event.target) || part !== 'board') return;
+      const onButton = event.target instanceof HTMLElement && event.target.closest('button') !== null;
+      if (event.code === 'Space' && !onButton) event.preventDefault();
+      setDown(prev => (prev.includes(event.code) ? prev : [...prev, event.code]));
+      if (event.metaKey || event.ctrlKey || onButton) return;
+      if (event.key === 'Backspace') setTyped(prev => prev.slice(0, -1));
+      else if (event.key.length === 1) setTyped(prev => (prev + event.key).slice(-28));
+    }
+    function release(event: KeyboardEvent) {
+      setDown(prev => (event.code.startsWith('Meta') ? [] : prev.filter(code => code !== event.code)));
+    }
+    window.addEventListener('keydown', press);
+    window.addEventListener('keyup', release);
+    return () => {
+      window.removeEventListener('keydown', press);
+      window.removeEventListener('keyup', release);
     };
-    setReviews(previous => [newReview, ...previous]);
-    setSubmittedCount(nextIndex);
-    setDraft(EMPTY_DRAFT);
-    setDraftErrors({});
-    setIsFormOpen(false);
-    // Surface the new review immediately: recent sort, no star filter.
-    setSort('recent');
-    setStarFilter(null);
-  };
+  }, [part]);
 
-  const handleWriteToggle = () => {
-    setIsFormOpen(previous => !previous);
-    setDraftErrors({});
-  };
+  function tap(code: string) {
+    const key = KEYS.find(k => k.code === code);
+    setDown(prev => [...prev, code]);
+    window.setTimeout(() => setDown(prev => prev.filter(x => x !== code)), 130);
+    if (code === 'Space') setTyped(prev => `${prev} `.slice(-28));
+    else if (code === 'Backspace') setTyped(prev => prev.slice(0, -1));
+    else if (key?.label.length === 1 && key.tone === 'alpha') setTyped(prev => (prev + key.label.toLowerCase()).slice(-28));
+  }
 
-  // ----- Derived review list: filter, then sort -----
+  function jump(id: string) {
+    document.getElementById(id)?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  }
 
-  const filtered =
-    starFilter == null
-      ? reviews
-      : reviews.filter(review => review.rating === starFilter);
-  const visibleReviews = sortReviews(filtered, sort);
+  const all = useMemo(() => [...mine, ...REVIEWS], [mine]);
+  const counts = [5, 4, 3, 2, 1].map(n => ({n, count: SILENT[n] + all.filter(r => r.stars === n).length}));
+  const total = counts.reduce((sum, x) => sum + x.count, 0);
+  const mean = Math.round((counts.reduce((sum, x) => sum + x.n * x.count, 0) / total) * 10) / 10;
+  const listed = all
+    .filter(r => (band === null || r.stars === band) && (onlyKind === 'all' || r.kind === onlyKind) && (!onlyPhotos || r.scene))
+    .sort((a, b) => Number(b.isMine ?? false) - Number(a.isMine ?? false) || (sort === 'recent' ? a.days - b.days : sort === 'low' ? a.stars - b.stars : b.helpful - a.helpful));
+  const isFiltered = band !== null || onlyKind !== 'all' || onlyPhotos;
+  const photo = REVIEWS.find(r => r.id === photoId) ?? null;
+  const days = Math.round(140 / (1 + light * 0.145));
 
-  // ----- Header: breadcrumbs (shortened on phones) -----
-
-  const trail = isPhone
-    ? [BREADCRUMB_TRAIL[BREADCRUMB_TRAIL.length - 1], PRODUCT_NAME]
-    : [...BREADCRUMB_TRAIL, PRODUCT_NAME];
-
-  // ----- Features region -----
-
-  const activeVariant: ReactNode =
-    featureVariant === 'rows' ? (
-      <FeatureRowsVariant isStackedRows={isStackedRows} />
-    ) : featureVariant === 'specs' ? (
-      <TechSpecsVariant isStackedRows={isStackedRows} />
-    ) : (
-      <AccordionVariant
-        openIds={openAccordionIds}
-        onToggle={handleAccordionToggle}
-      />
-    );
-
-  const featuresRegion = (
-    <VStack gap={4}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Heading level={2}>Why the {PRODUCT_NAME}</Heading>
-            <Text type="supporting" color="secondary">
-              {BRAND_NAME} · Style {STYLE_CODE}
-            </Text>
-          </VStack>
-        </StackItem>
-        <SegmentedControl
-          value={featureVariant}
-          onChange={value => setFeatureVariant(value as FeatureVariant)}
-          label="Feature presentation"
-          size="sm"
-          style={isPhone ? styles.fullWidth : undefined}>
-          <SegmentedControlItem value="rows" label="Story" />
-          <SegmentedControlItem value="specs" label="Tech specs" />
-          <SegmentedControlItem value="accordion" label="Deep dive" />
-        </SegmentedControl>
-      </HStack>
-      {activeVariant}
-    </VStack>
-  );
-
-  // ----- Reviews region -----
-
-  const summaryPanel = (
-    <SummaryPanel
-      reviews={reviews}
-      starFilter={starFilter}
-      isPhone={isPhone}
-      isFormOpen={isFormOpen}
-      onStarFilter={handleStarFilter}
-      onWriteToggle={handleWriteToggle}
-    />
-  );
-
-  const listToolbar = (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <StackItem size="fill">
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {starFilter == null
-            ? `Showing all ${visibleReviews.length} reviews`
-            : `Showing ${visibleReviews.length} of ${reviews.length} reviews`}
-        </Text>
-      </StackItem>
-      {/* The clear-filter chip: combines with (and survives) any sort. */}
-      {starFilter != null && (
-        <Button
-          label={`Clear the ${starFilter}-star filter`}
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-          onClick={() => setStarFilter(null)}
-          style={isPhone ? styles.controlTouchWide : undefined}>
-          {starFilter}★ only
-        </Button>
-      )}
-      <Selector
-        label="Sort reviews"
-        isLabelHidden
-        size="sm"
-        options={SORT_OPTIONS}
-        value={sort}
-        onChange={value => setSort(value as SortId)}
-        width={isPhone ? '100%' : 200}
-      />
-    </HStack>
-  );
-
-  const reviewList =
-    visibleReviews.length === 0 ? (
-      <EmptyState
-        isCompact
-        icon={<Icon icon={StarIcon} size="lg" color="secondary" />}
-        title={`No ${starFilter ?? 0}-star reviews yet`}
-        description="Nobody has rated the board in this band. Clear the filter to read the rest, or be the first to write one."
-        actions={
-          <Button
-            label="Clear the star filter"
-            variant="primary"
-            onClick={() => setStarFilter(null)}>
-            Clear filter
-          </Button>
-        }
-      />
-    ) : (
-      <VStack gap={4}>
-        {visibleReviews.map((review, index) => (
-          <VStack key={review.id} gap={4}>
-            {index > 0 && <Divider />}
-            <ReviewRow
-              review={review}
-              hasVoted={votedIds.includes(review.id)}
-              isPhone={isPhone}
-              onHelpfulVote={handleHelpfulVote}
-            />
-          </VStack>
-        ))}
-      </VStack>
-    );
-
-  const listColumn = (
-    <VStack gap={4}>
-      {isFormOpen && (
-        <WriteReviewForm
-          draft={draft}
-          errors={draftErrors}
-          onDraftChange={handleDraftChange}
-          onSubmit={handleSubmitReview}
-          onCancel={handleWriteToggle}
-        />
-      )}
-      {listToolbar}
-      {reviewList}
-    </VStack>
-  );
-
-  const reviewsRegion = (
-    <VStack gap={4}>
-      <Heading level={2}>Reviews</Heading>
-      {isReviewsStacked ? (
-        <VStack gap={4}>
-          {summaryPanel}
-          {listColumn}
-        </VStack>
-      ) : (
-        <div style={styles.reviewColumns}>
-          <div style={styles.summaryCol}>{summaryPanel}</div>
-          <div style={styles.listCol}>{listColumn}</div>
-        </div>
-      )}
-    </VStack>
-  );
+  function clear() {
+    setBand(null);
+    setOnlyKind('all');
+    setOnlyPhotos(false);
+  }
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <Breadcrumbs variant="supporting" label="Catalog path">
-            {trail.map((segment, index) => (
-              <BreadcrumbItem
-                key={`${index}-${segment}`}
-                isCurrent={index === trail.length - 1}
-                onClick={index === trail.length - 1 ? undefined : () => {}}>
-                {segment}
-              </BreadcrumbItem>
-            ))}
-          </Breadcrumbs>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent padding={0} label="Product features and reviews">
-          <MiniHeader
-            cartCount={cartCount}
-            averageLabel={averageRating(reviews)}
-            reviewCount={reviews.length}
-            isPhone={isPhone}
-            onAddToCart={() => setCartCount(previous => previous + 1)}
-          />
-          <div style={styles.wrapper}>
-            <VStack gap={6}>
-              {featuresRegion}
-              <Divider />
-              {reviewsRegion}
-            </VStack>
+    <div ref={rootRef} {...stylex.props(s.root)} style={VARS}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={0} style={{paddingInline: isPhone ? 16 : 32, backgroundColor: 'var(--page)'}}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.mini)}>
+                <svg viewBox={`-18 -18 ${KEYS_WIDE + 36} ${KEYS_TALL + 46}`} width="100%" aria-hidden="true" style={{display: 'block'}}>
+                  <Keyboard c={c} />
+                </svg>
+              </div>
+              <div>
+                <div {...stylex.props(s.name)}>Tessera 75</div>
+                {isPhone && <div {...stylex.props(s.quiet, s.num)}>$189</div>}
+              </div>
+              <nav aria-label="On this page" {...stylex.props(s.jumps)}>
+                {PARTS.map(p => {
+                  const isOn = p.id === part;
+                  return (
+                    <button key={p.id} type="button" aria-current={isOn ? 'true' : undefined} onClick={() => jump(p.id)} {...stylex.props(s.jump, isOn && s.jumpOn)}>
+                      {p.name}
+                    </button>
+                  );
+                })}
+              </nav>
+              <div {...stylex.props(s.push)} />
+              {!isPhone && (
+                <span {...stylex.props(s.num)}>
+                  {c.name}, {kind.name} switches, <span {...stylex.props(s.strong)}>$189</span>
+                </span>
+              )}
+              <Button
+                label={cart > 0 ? `In cart, ${cart}` : 'Add to cart'}
+                variant="primary"
+                size="lg"
+                icon={cart > 0 ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : undefined}
+                onClick={() => {
+                  setCart(n => n + 1);
+                  toast({body: `Tessera 75 in ${c.name} with ${kind.name} switches is in your cart`, uniqueID: 'cart', collisionBehavior: 'overwrite'});
+                }}
+              />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main">
+            <section id="board" {...stylex.props(s.hero)}>
+              <div {...stylex.props(s.wrap)}>
+                <div {...stylex.props(s.heroTop)}>
+                  <h1 {...stylex.props(s.h1)}>Go on, type.</h1>
+                  <p {...stylex.props(s.lede)}>A 75 percent keyboard in solid aluminium. 83 keys, one knob, and nothing inside that you cannot take out.</p>
+                </div>
+                <svg viewBox={`-18 -18 ${KEYS_WIDE + 36} ${KEYS_TALL + 46}`} width="100%" role="img" aria-label={`Tessera 75 in ${c.name}`} {...stylex.props(s.board)} style={{display: 'block'}}>
+                  <Keyboard c={c} down={down} onPress={tap} turn={typed.length * 14} />
+                </svg>
+                <div {...stylex.props(s.heroFoot)}>
+                  <div {...stylex.props(s.colors)} role="group" aria-label="Color">
+                    {COLOR_IDS.map(id => {
+                      const isOn = id === colorId;
+                      return (
+                        <button key={id} type="button" aria-pressed={isOn} onClick={() => setColorId(id)} {...stylex.props(s.color, isOn && s.colorOn)}>
+                          <span {...stylex.props(s.chip(COLORS[id].body, COLORS[id].pop))} />
+                          {COLORS[id].name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div {...stylex.props(s.typed)} aria-live="off">
+                    {typed || <span {...stylex.props(s.quiet)}>{isPhone ? 'Tap a key' : 'Use your own keyboard'}</span>}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section id="layers" {...stylex.props(s.section)}>
+              <div {...stylex.props(s.split)}>
+                <div {...stylex.props(s.art)}>
+                  <Exploded c={c} lift={lift} picked={picked} />
+                  <div {...stylex.props(s.artFoot)}>
+                    <Slider label="Lift the layers apart" isLabelHidden min={0} max={100} value={lift} onChange={setLift} valueDisplay="none" />
+                  </div>
+                </div>
+                <div>
+                  <h2 {...stylex.props(s.h2)}>Seven layers, eight screws</h2>
+                  <div {...stylex.props(s.layers)}>
+                    {LAYERS.map(layer => {
+                      const isOn = layer.id === picked;
+                      return (
+                        <button
+                          key={layer.id}
+                          type="button"
+                          aria-pressed={isOn}
+                          onClick={() => {
+                            setPicked(layer.id);
+                            if (lift < 40) setLift(70);
+                          }}
+                          {...stylex.props(s.layer, isOn && s.layerOn)}
+                        >
+                          <span {...stylex.props(s.strong)}>{layer.name}</span>
+                          <span {...stylex.props(s.quiet, s.num)}>{layer.weight}</span>
+                          {isOn && <span {...stylex.props(s.layerText)}>{layer.text}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section id="switches" {...stylex.props(s.section)}>
+              <div {...stylex.props(s.split)}>
+                <div {...stylex.props(s.bench)}>
+                  <SwitchCut kind={kind} travel={travel} />
+                  <ForceChart id={kindId} travel={travel} />
+                  <div {...stylex.props(s.benchFoot)}>
+                    <Slider label="Push the key down" min={0} max={4} step={0.1} value={travel} onChange={setTravel} valueDisplay="text" formatValue={v => `${v.toFixed(1)} mm`} />
+                  </div>
+                </div>
+                <div>
+                  <h2 {...stylex.props(s.h2)}>Pick how it pushes back</h2>
+                  <div style={{marginBlock: 20}}>
+                    <SegmentedControl label="Switch" value={kindId} onChange={value => setKindId(value as SwitchId)} layout="fill" size="lg">
+                      {SWITCH_IDS.map(id => (
+                        <SegmentedControlItem key={id} value={id} label={SWITCHES[id].name} />
+                      ))}
+                    </SegmentedControl>
+                  </div>
+                  <p {...stylex.props(s.prose)}>{kind.text}</p>
+                  <dl {...stylex.props(s.facts)}>
+                    <div>
+                      <dt {...stylex.props(s.quiet)}>Weight here</dt>
+                      <dd {...stylex.props(s.fact)}>{Math.round(kind.force(travel))} g</dd>
+                    </div>
+                    <div>
+                      <dt {...stylex.props(s.quiet)}>Key press</dt>
+                      <dd {...stylex.props(s.fact)}>{travel >= kind.contact ? 'Sent' : 'Not yet'}</dd>
+                    </div>
+                    <div>
+                      <dt {...stylex.props(s.quiet)}>Sound</dt>
+                      <dd {...stylex.props(s.fact)}>{kind.sound}</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+            </section>
+
+            <section id="light" {...stylex.props(s.dark)}>
+              <div {...stylex.props(s.wrap)}>
+                <svg viewBox={`-60 -50 ${KEYS_WIDE + 120} ${KEYS_TALL + 110}`} width="100%" aria-hidden="true" style={{display: 'block'}}>
+                  <ellipse cx={KEYS_WIDE / 2} cy={KEYS_TALL / 2 + 10} rx="380" ry="170" fill={glow} opacity={light / 1100} style={{filter: 'blur(26px)'}} />
+                  <Keyboard c={COLORS.graphite} glow={light > 0 ? glow : null} spill={(light / 100) * 0.85} />
+                  <rect x="-18" y="-18" width={KEYS_WIDE + 36} height={KEYS_TALL + 46} rx="20" fill="#0E0F12" opacity={0.42 - light * 0.0032} />
+                </svg>
+                <div {...stylex.props(s.darkRow)}>
+                  <div>
+                    <h2 {...stylex.props(s.h2)}>Light when you want it</h2>
+                    <p {...stylex.props(s.prose, s.darkText)}>It turns off when you walk away, and comes back when a finger lands.</p>
+                  </div>
+                  <div>
+                    <div {...stylex.props(s.meterRow)} style={{marginBottom: 8}}>
+                      <span {...stylex.props(s.strong)}>Brightness</span>
+                      <span {...stylex.props(s.num)}>{light === 0 ? 'Off' : `${light}%`}</span>
+                    </div>
+                    <Slider label="Brightness" isLabelHidden min={0} max={100} step={5} value={light} onChange={setLight} valueDisplay="none" />
+                    <div {...stylex.props(s.glows)} role="group" aria-label="Light color" style={{marginTop: 18}}>
+                      {GLOWS.map(g => {
+                        const isOn = g.color === glow;
+                        return <button key={g.name} type="button" aria-label={g.name} title={g.name} aria-pressed={isOn} onClick={() => setGlow(g.color)} {...stylex.props(s.glow(g.color), s.glowRing, isOn && s.glowOn)} />;
+                      })}
+                    </div>
+                  </div>
+                  <div role="status">
+                    <div {...stylex.props(s.days)}>{days} days</div>
+                    <div {...stylex.props(s.darkText)}>between charges, at eight hours a day</div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section id="reviews" {...stylex.props(s.section)}>
+              <h2 {...stylex.props(s.h2)}>Reviews</h2>
+              <div {...stylex.props(s.reviews)}>
+                <div {...stylex.props(s.summary)}>
+                  <div>
+                    <div {...stylex.props(s.mean)}>
+                      <span {...stylex.props(s.days)}>{mean.toFixed(1)}</span>
+                      <div>
+                        <Stars value={mean} size={18} />
+                        <div {...stylex.props(s.quiet, s.num)}>{total} ratings</div>
+                      </div>
+                    </div>
+                    {counts.map(({n, count}) => {
+                      const isOn = band === n;
+                      const width = `${(count / total) * 100}%`;
+                      return (
+                        <button key={n} type="button" aria-pressed={isOn} aria-label={`${n} stars, ${count} ratings`} onClick={() => setBand(isOn ? null : n)} {...stylex.props(s.band, isOn && s.bandOn)}>
+                          <span>{n}</span>
+                          <span {...stylex.props(s.track)}>
+                            <span {...stylex.props(s.fill(width))} />
+                          </span>
+                          <span {...stylex.props(s.quiet, s.end)}>{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div {...stylex.props(s.meters)}>
+                    <Meter name="Sound" low="Silent" high="Loud" cells={[14, 27, 38, 16, 5]} />
+                    <Meter name="Key weight" low="Light" high="Heavy" cells={[6, 21, 49, 19, 5]} />
+                    <Meter name="Height at the front" low="Low" high="Tall" cells={[2, 9, 34, 41, 14]} />
+                  </div>
+                  <Button label={mine.length > 0 ? 'Thanks for your review' : 'Write a review'} variant="secondary" size="lg" isDisabled={mine.length > 0} icon={<Icon icon={PencilLineIcon} size="sm" />} onClick={() => setIsWriting(true)} />
+                </div>
+
+                <div>
+                  <div {...stylex.props(s.photos)}>
+                    {REVIEWS.filter(r => r.scene).map(r => (
+                      <button key={r.id} type="button" aria-label={`Open ${r.who}'s photo`} onClick={() => setPhotoId(r.id)} {...stylex.props(s.photo)}>
+                        <Photo review={r} />
+                      </button>
+                    ))}
+                  </div>
+                  <div {...stylex.props(s.tools)}>
+                    <Selector label="Sort" isLabelHidden options={SORTS} value={sort} onChange={setSort} width={150} />
+                    <Selector label="Switch" isLabelHidden options={[{value: 'all', label: 'Any switch'}, ...SWITCH_IDS.map(id => ({value: id, label: SWITCHES[id].name}))]} value={onlyKind} onChange={setOnlyKind} width={136} />
+                    <Switch label="With photos" size="sm" value={onlyPhotos} onChange={setOnlyPhotos} />
+                    {isFiltered && <Button label={band ? `Clear ${band} star filter` : 'Clear filters'} variant="ghost" size="sm" onClick={clear} />}
+                  </div>
+                  {listed.length === 0 && <EmptyState isCompact icon={<Icon icon={SearchIcon} size="lg" />} title="No written reviews match" description="People left ratings here without a comment." actions={<Button label="Clear filters" variant="secondary" onClick={clear} />} />}
+                  {listed.map(r => {
+                    const hasVoted = voted.includes(r.id);
+                    return (
+                      <article key={r.id} {...stylex.props(s.review, r.isMine && s.mine)}>
+                        <Stars value={r.stars} />
+                        <div {...stylex.props(s.reviewTitle)}>{r.title}</div>
+                        <p {...stylex.props(s.prose)}>{r.text}</p>
+                        <div {...stylex.props(s.meta)}>
+                          <span>{r.isMine ? `${r.who} (you)` : r.who}</span>
+                          {!r.isMine && (
+                            <span {...stylex.props(s.verified)}>
+                              <CheckIcon size={14} /> Bought here
+                            </span>
+                          )}
+                          <span>
+                            {COLORS[r.color].name}, {SWITCHES[r.kind].name}, {SOUND_WORDS[r.sound - 1].toLowerCase()}
+                          </span>
+                          <span>{ago(r.days)}</span>
+                          {!r.isMine && <Button label={`Helpful, ${r.helpful + (hasVoted ? 1 : 0)}`} variant={hasVoted ? 'secondary' : 'ghost'} size="sm" aria-pressed={hasVoted} onClick={() => setVoted(prev => (hasVoted ? prev.filter(x => x !== r.id) : [...prev, r.id]))} />}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          </LayoutContent>
+        }
+      />
+
+      <Dialog isOpen={isWriting} onOpenChange={setIsWriting} width={isPhone ? 'calc(100vw - 24px)' : 480} padding={0} purpose="form" aria-label="Write a review">
+        <div style={{padding: '16px 16px 0 20px'}}>
+          <DialogHeader title="Write a review" subtitle={`Tessera 75, ${c.name}, ${kind.name}`} onOpenChange={setIsWriting} />
+        </div>
+        <ReviewForm
+          kind={kindId}
+          color={colorId}
+          onClose={() => setIsWriting(false)}
+          onSend={review => {
+            setMine([review]);
+            clear();
+            setIsWriting(false);
+            toast({body: 'Your review is posted'});
+          }}
+        />
+      </Dialog>
+
+      <Dialog isOpen={photo !== null} onOpenChange={isOpen => !isOpen && setPhotoId(null)} width={isPhone ? 'calc(100vw - 24px)' : 720} padding={0} aria-label="Photo from a review">
+        {photo && (
+          <div>
+            <div style={{aspectRatio: '4 / 3'}}>
+              <Photo review={photo} />
+            </div>
+            <div {...stylex.props(s.big)}>
+              <div {...stylex.props(s.meterRow)}>
+                <span {...stylex.props(s.reviewTitle)}>{photo.title}</span>
+                <Button label="Close" variant="secondary" onClick={() => setPhotoId(null)} />
+              </div>
+              <div {...stylex.props(s.quiet)}>
+                {photo.who}, {COLORS[photo.color].name} with {SWITCHES[photo.kind].name} switches
+              </div>
+            </div>
           </div>
-        </LayoutContent>
-      }
-    />
+        )}
+      </Dialog>
+    </div>
+  );
+}
+
+export default function ProductFeaturesReviews() {
+  return (
+    <ToastViewport position="bottomStart">
+      <FeaturePage />
+    </ToastViewport>
   );
 }

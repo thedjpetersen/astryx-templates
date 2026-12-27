@@ -4,28 +4,9 @@ const template = {
   type: 'page',
   name: 'Cart & Checkout',
   description:
-    'Four-step commerce checkout: cart review with qty steppers, remove, and a working promo-code field; shipping address with saved SelectableCards, a new-address form, and a shipping-method RadioList; payment method with saved cards and a billing toggle; order review with Edit links and a Place order confirmation state. Numbered stepper header and a persistent order-summary rail with live subtotal/promo/shipping/tax totals.',
+    'One-page checkout split in two: the live cart on a brand-colored half, and the payment form on the other. Quantities, removal, a suggested extra and a promo code (FIRSTPOUR, SHIPFREE) stay editable until you pay, and every total follows. The form has express pay, joined address cells with address suggestions, delivery speeds whose prices depend on the cart, and card, bank or installment payment. The card cell formats digits, recognizes the brand and checks the number; submitting focuses the first field that needs a look. After paying, the form becomes a receipt and the cart locks. On phones the cart folds into a bar with the total. Choose over form-wizard when the form is a purchase with money math that must stay in view.',
   category: 'Commerce - Cart & Checkout',
-  componentsUsed: [
-    'Badge',
-    'Button',
-    'Card',
-    'Divider',
-    'EmptyState',
-    'FieldStatus',
-    'FormLayout',
-    'Icon',
-    'IconButton',
-    'Layout',
-    'LayoutPanel',
-    'Link',
-    'MetadataList',
-    'RadioList',
-    'SelectableCard',
-    'Selector',
-    'Switch',
-    'TextInput',
-  ],
+  componentsUsed: ['Button', 'EmptyState', 'Icon', 'IconButton', 'Switch', 'TextInput'],
 } satisfies AstryxPageTemplate;
 
 export default template;

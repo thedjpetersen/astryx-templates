@@ -3,1601 +3,795 @@
 'use client';
 
 /**
- * @file order-history-page.tsx
- * @input Deterministic fixtures only (one account — Avery Whitman at
- *   'Trailhead Supply' — with 9 orders spanning 2025–2026 across five
- *   statuses: delivered, shipped, processing, cancelled, and returned;
- *   each order carries fixed ISO placed dates, 1–3 line items with
- *   gradient placeholder art, shipping/tax cents, a payment-method label,
- *   and a fulfillment stage index; lifetime stats derive from the same
- *   fixture array so chips and list never disagree)
- * @output Account-scoped order history page: a header with the page title,
- *   signed-in scope line, and a live cart-count Button; a content column
- *   opening with lifetime-stats chips (orders, lifetime spend, items,
- *   member-since), then a filter bar (status Selector, year Selector,
- *   product search TextInput, Cards/Table SegmentedControl, contextual
- *   Clear-filters); two switchable list layouts — detailed order Cards
- *   with item thumbnails, per-item Buy-again and Review buttons, a status
- *   Badge with a delivery-date note, and an inline Details expansion
- *   (payment summary + mini four-stage progress strip); or a compact
- *   table variant whose rows expand inline to the same detail block plus
- *   line items. View-invoice opens a formatted invoice Dialog with a
- *   download action; Track-package toasts a deep link toward the
- *   order-tracking template; Buy-again increments the header cart count;
- *   filters and search compose live with a no-results EmptyState and
- *   clear-filters action; cancelled and returned orders render distinct
- *   muted/refund treatments
- * @position Page template; emitted by `astryx template order-history-page`
+ * Two years of orders at Rule & Ink, an art supply shop.
  *
- * Frame: Layout height="fill" owns the page. LayoutHeader carries the
- * title, account scope line, and the cart-count Button. LayoutContent
- * scrolls the column; contentWidth={960} centers it on wide viewports.
- * Stats chips and the filter bar sit above the list; each order is a Card
- * in the detailed layout, while the compact layout is one Card hosting a
- * grid table with expandable rows. Choose over order-tracking when the
- * surface is the WHOLE purchase history — many orders, filters, two list
- * densities — not one shipment in flight; choose over a generic data
- * table when rows are commerce orders that expand into line items,
- * payment summaries, and fulfillment progress.
+ * Frame: Layout height="fill". 60px header | list of orders | 416px receipt.
+ * The receipt is the detail view: it looks like the slip that came in the box
+ * and does the work of one (buy again, return, save).
+ *
+ * The chart above the list is a filter as much as a picture. Each bar is a
+ * month; pick one and the list, the counts and the total follow. Money sent
+ * back is hatched, so the bars agree with what the card was charged.
  *
  * Interaction contract:
- * - Layout toggle: a Cards/Table SegmentedControl swaps list densities.
- *   The toggle and every expanded row persist while filtering — expansion
- *   is keyed by order id in a Set, never reset by filter changes.
- * - Filters: status Selector, year Selector, and product search compose
- *   live (AND semantics). Search matches order numbers, item names, and
- *   variants. Zero matches renders an EmptyState whose action clears all
- *   three controls; a Clear-filters button also appears in the bar while
- *   any filter is active.
- * - Detailed cards: each line item offers Buy again (increments the
- *   header cart count and toasts) and, on delivered/returned orders,
- *   Review (flips to a checked 'Reviewed' state per item). A Details
- *   toggle expands the payment summary and a mini four-stage progress
- *   strip (placed → packed → shipped → delivered; cancelled orders show
- *   a truncated placed → cancelled strip in error color).
- * - Compact table: the whole row is a real <button> that toggles its
- *   inline expansion (line items + payment summary + progress strip +
- *   order actions); the chevron glyph flips with state.
- * - View invoice opens a formatted invoice Dialog (bill-to, line-item
- *   rows, totals, payment method, refund line when applicable) with a
- *   Download-PDF action that flips to 'Downloaded'. Track package (only
- *   on shipped/processing orders) toasts the deep link toward the
- *   order-tracking template.
+ *   month bar        narrows to that month; again to clear
+ *   status, search   combine with the month; counts ignore the status
+ *   order            opens its receipt; arrow keys move through the list
+ *   Buy again        adds what is still sold, and says what is not
+ *   Return           pick lines, see the refund, send; the order, the chart
+ *                    and the totals change with it
  *
  * Responsive contract:
- * - Column: Layout contentWidth={960} centers a max 960px column on wide
- *   viewports; below that the column keeps full width minus slot padding.
- * - Header: the cart Button wraps under the title line at <=640px and
- *   grows to a 40px tap target; nothing is hover-only anywhere — every
- *   affordance is a labeled Button/IconButton or a real row button.
- * - Filter bar: controls wrap onto multiple lines at <=640px; the search
- *   input keeps a 180px minimum so typing room never collapses; Selector,
- *   SegmentedControl, and Clear-filters grow to 40px tap targets.
- * - Detailed cards: the order header wraps its action cluster (invoice /
- *   track / details) onto its own line at <=640px; item rows stack their
- *   Buy-again/Review buttons under the item text instead of squeezing the
- *   name column; all sm buttons grow to 40px tap targets.
- * - Compact table: the grid keeps a 640px minimum and pans horizontally
- *   inside a deliberate overflow-x scroller at narrow widths so columns
- *   never sliver-wrap; expanded detail blocks live outside the scroller
- *   and wrap naturally at 375px.
- * - Invoice dialog: width min(560px, 92vw) so it never overflows small
- *   screens; the footer keeps Close + Download side by side at 375px.
+ *   >=1100px  list | docked receipt
+ *   <1100px   receipt opens in a drawer
+ *   <640px    rows stack: pictures, then names and total; the chart keeps all
+ *             nineteen months; Buy again lives in the receipt
  *
- * Container policy (account purchase-history archetype): page chrome is
- * frame-first; the detailed layout uses one Card per order (each order is
- * a self-contained receipt surface); the compact layout is a single Card
- * hosting grid rows + Dividers (table idiom); stats chips are styled
- * pills, not Cards, so they read as summary chrome rather than widgets.
- * All fixtures are fixed — no clocks, randomness, or network assets; item
- * thumbnails and the invoice header are styled gradient placeholders.
- *
- * Color policy: all chrome uses semantic tokens and adapts to light/dark.
- * The ONLY scheme-locked surfaces are the product-thumbnail gradient tiles
- * (each item's `gradient` literal + styles.itemArt): they stand in for
- * product photography, so like real images they keep identical brand
- * gradients in both schemes (colorScheme locked to 'light' on the tile),
- * and the overlaid icon stays a literal #FFFFFF — not a token — so it
- * remains readable on the fixed gradient regardless of scheme.
+ * Fixture policy: today is July 9, 2026. No clock, no network.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useId, useState, type CSSProperties, type KeyboardEvent, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Icon} from '@astryxdesign/core/Icon';
-import type {IconType} from '@astryxdesign/core/Icon';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Popover} from '@astryxdesign/core/Popover';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {useToast} from '@astryxdesign/core/Toast';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  BackpackIcon,
-  CalendarIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CoffeeIcon,
-  CompassIcon,
-  CreditCardIcon,
-  DownloadIcon,
-  FlameIcon,
-  FlashlightIcon,
-  FootprintsIcon,
-  HomeIcon,
-  MapIcon,
-  PackageIcon,
-  PackageSearchIcon,
-  ReceiptTextIcon,
-  RotateCcwIcon,
-  SearchIcon,
-  ShirtIcon,
-  ShoppingCartIcon,
-  StarIcon,
-  TentIcon,
-  TruckIcon,
-  WalletIcon,
-  WatchIcon,
-  XIcon,
-} from 'lucide-react';
+import {DownloadIcon, RotateCcwIcon, SearchIcon, ShoppingBasketIcon, Undo2Icon, XIcon} from 'lucide-react';
 
-// ============= STYLES =============
-// Plain inline styles using Astryx design-token CSS variables (declared at
-// :root by `@astryxdesign/core/astryx.css`). No StyleX compiler required.
+// ============= SUPPLIES (60 x 60) =============
 
-const styles: Record<string, CSSProperties> = {
-  mono: {
-    fontFamily: 'var(--font-family-code)',
-  },
-  headerRow: {
-    width: '100%',
-  },
-  // <=640px: primary controls grow to >=40px hit boxes; Button md/sm
-  // heights stay for pointer-first layouts.
-  tapTarget: {
-    minHeight: 40,
-  },
-  iconTapTarget: {
-    width: 40,
-    height: 40,
-  },
+type SupplyId = 'sketchbook' | 'ink' | 'brush' | 'pencils' | 'paints' | 'tape' | 'knife' | 'marker' | 'ruler' | 'pen' | 'roll' | 'eraser';
 
-  // ---- lifetime stats chips ----
-  statChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 999,
-    padding: 'var(--spacing-1) var(--spacing-3)',
-    minHeight: 36,
-    backgroundColor: 'var(--color-background-body)',
-  },
+function SupplyArt({id}: {id: SupplyId}): ReactNode {
+  switch (id) {
+    case 'sketchbook':
+      return (
+        <g transform="rotate(-6 30 30)">
+          <rect x="15" y="11" width="32" height="40" rx="2.5" fill="#3E434C" />
+          <rect x="17" y="10" width="32" height="40" rx="2.5" fill="#F3EEE3" />
+          <rect x="13" y="9" width="32" height="40" rx="2.5" fill="#2F6F73" />
+          <path d="M39 9 V49" stroke="#1C4A4D" strokeWidth="2.4" />
+          <rect x="18" y="18" width="16" height="9" rx="1.5" fill="#F3EEE3" />
+        </g>
+      );
+    case 'ink':
+      return (
+        <g>
+          <rect x="22" y="9" width="16" height="11" rx="2" fill="#3E434C" />
+          <path d="M24 20 H36 V24 L45 31 V49 Q45 52 42 52 H18 Q15 52 15 49 V31 L24 24z" fill="#BFD3E4" />
+          <path d="M15 35 H45 V49 Q45 52 42 52 H18 Q15 52 15 49z" fill="#27408F" />
+          <rect x="20" y="36" width="20" height="11" rx="1.5" fill="#F8F3E8" />
+          <path d="M24 41.500 h12" stroke="#27408F" strokeWidth="2" />
+        </g>
+      );
+    case 'brush':
+      return (
+        <g transform="rotate(38 30 30)">
+          <path d="M28 26 H32 L31.500 56 Q30 58 28.500 56z" fill="#B5432F" />
+          <rect x="26.500" y="17" width="7" height="10" rx="1" fill="#C9CDD2" />
+          <path d="M26.500 20 h7 M26.500 23 h7" stroke="#8E959C" strokeWidth="1" />
+          <path d="M26.500 17 C25 10 28 6 30 2 C32 6 35 10 33.500 17z" fill="#6B4A33" />
+          <path d="M28 8 L30 2 L32 8 Q30 10 28 8" fill="#27408F" />
+        </g>
+      );
+    case 'pencils':
+      return (
+        <g>
+          {(
+            [
+              ['#D6483A', 14, 4],
+              ['#E8A93A', 22, 0],
+              ['#3E8E63', 30, 3],
+              ['#3566B8', 38, 1],
+            ] as const
+          ).map(([color, x, dy]) => (
+            <g key={color} transform={`translate(${x} ${dy})`}>
+              <path d="M0 17 L4 7 L8 17z" fill="#EBCFA2" />
+              <path d="M2.700 10.500 L4 7 L5.300 10.500z" fill={color} />
+              <path d="M0 17 H8 V51 H0z" fill={color} />
+              <path d="M5.500 17 H8 V51 H5.500z" fill="#000000" opacity="0.18" />
+            </g>
+          ))}
+        </g>
+      );
+    case 'paints':
+      return (
+        <g>
+          <rect x="7" y="17" width="46" height="30" rx="4" fill="#3E434C" />
+          <rect x="10" y="20" width="40" height="24" rx="2" fill="#F3EEE3" />
+          {['#D6483A', '#E8A93A', '#F2DD6B', '#3E8E63', '#3566B8', '#6A4C9C', '#8A5A3A', '#3E434C'].map((color, i) => (
+            <rect key={color} x={12 + (i % 4) * 9.400} y={22 + Math.floor(i / 4) * 10.500} width="7.800" height="9" rx="1.200" fill={color} />
+          ))}
+        </g>
+      );
+    case 'tape':
+      return (
+        <g>
+          <circle cx="29" cy="31" r="20" fill="#E8B84A" />
+          <circle cx="29" cy="31" r="20" fill="none" stroke="#C6962B" strokeWidth="2" />
+          <circle cx="29" cy="31" r="11" fill="#C6962B" />
+          <circle cx="29" cy="31" r="9" fill="var(--well)" />
+          <path d="M29 51 H54 V45 H44z" fill="#F2CD72" />
+        </g>
+      );
+    case 'knife':
+      return (
+        <g transform="rotate(-40 30 30)">
+          <path d="M42 26 H56 L50 34 H42z" fill="#D5DADF" />
+          <rect x="4" y="24" width="40" height="12" rx="3" fill="#E8A93A" />
+          <rect x="30" y="24" width="14" height="12" rx="2" fill="#3E434C" />
+          <rect x="14" y="27" width="12" height="5" rx="2.500" fill="#3E434C" />
+        </g>
+      );
+    case 'marker':
+      return (
+        <g transform="rotate(32 30 30)">
+          <rect x="24" y="12" width="12" height="38" rx="2" fill="#F3EEE3" />
+          <rect x="24" y="30" width="12" height="22" rx="2" fill="#D05B8E" />
+          <path d="M26 12 H34 L32.500 5 L29 3 L27.500 6z" fill="#D05B8E" />
+          <rect x="24" y="24" width="12" height="3" fill="#3E434C" />
+        </g>
+      );
+    case 'ruler':
+      return (
+        <g transform="rotate(-32 30 30)">
+          <rect x="3" y="22" width="54" height="15" rx="2" fill="#C9CDD2" />
+          <path d={Array.from({length: 13}, (_, i) => `M${7 + i * 4} 22 v${i % 4 ? 4 : 8}`).join(' ')} stroke="#4C535A" strokeWidth="1.200" />
+          <circle cx="51" cy="32" r="1.800" fill="var(--well)" />
+        </g>
+      );
+    case 'pen':
+      return (
+        <g transform="rotate(45 30 30)">
+          <rect x="25" y="18" width="10" height="34" rx="4" fill="#2E7060" />
+          <rect x="25" y="24" width="10" height="3" fill="#D2A749" />
+          <path d="M26 18 H34 L30 3z" fill="#D2A749" />
+          <path d="M30 15 V6" stroke="#6E521A" strokeWidth="1.200" />
+          <circle cx="30" cy="14" r="1.400" fill="#6E521A" />
+        </g>
+      );
+    case 'roll':
+      return (
+        <g>
+          <path d="M14 14 H40 V50 H14z" fill="#E3CFA8" />
+          <path d="M14 14 q6 6 13 6 t13 -6 V50 q-6 -5 -13 -5 t-13 5z" fill="#D2BA8C" opacity="0.5" />
+          <rect x="38" y="9" width="10" height="46" rx="5" fill="#C2A671" />
+          <ellipse cx="43" cy="11" rx="5" ry="2.600" fill="#8D7444" />
+        </g>
+      );
+    case 'eraser':
+      return (
+        <g transform="rotate(-18 30 30)">
+          <rect x="12" y="20" width="36" height="20" rx="4" fill="#F7F4EE" />
+          <path d="M24 20 H44 Q48 20 48 24 V36 Q48 40 44 40 H24z" fill="#3566B8" />
+          <path d="M31 20 V40" stroke="#F7F4EE" strokeWidth="3" />
+          <path d="M12 34 V36 Q12 40 16 40 H24 V34z" fill="#D9D3C6" />
+        </g>
+      );
+  }
+}
 
-  // ---- filter bar ----
-  searchSlot: {
-    minWidth: 180,
-    flex: '1 1 220px',
-  },
+// ============= ORDERS (money in cents) =============
 
-  // ---- detailed order cards ----
-  // Scheme-locked surface (see header Color policy): gradient placeholder
-  // thumbnails stand in for product photography, so their fixture gradients
-  // never flip with the color scheme; colorScheme is pinned and the overlay
-  // icon stays literal white so it reads on the fixed gradient in both
-  // schemes.
-  itemArt: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-    colorScheme: 'light',
-    color: '#FFFFFF',
-    flexShrink: 0,
-  },
-  itemArtMuted: {
-    opacity: 0.55,
-  },
-  // Expanded details block inside a card or under a table row.
-  detailBlock: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
+interface Supply {
+  name: string;
+  detail: string;
+  price: number;
+  /** Why it can no longer be bought. */
+  gone?: string;
+}
 
-  // ---- mini progress strip ----
-  stripRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-  },
-  stripCell: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    flex: 1,
-    minWidth: 0,
-    textAlign: 'center',
-  },
-  stripNode: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 26,
-    height: 26,
-    borderRadius: '50%',
-    flexShrink: 0,
-    boxSizing: 'border-box',
-  },
-  stripNodeDone: {
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  stripNodeActive: {
-    border: '2px solid var(--color-accent)',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-accent)',
-  },
-  stripNodeUpcoming: {
-    border: '2px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-secondary)',
-  },
-  stripNodeError: {
-    backgroundColor: 'var(--color-error)',
-    color: 'var(--color-on-error)',
-  },
-  stripBar: {
-    flex: 1,
-    height: 3,
-    borderRadius: 2,
-    marginTop: 12, // half of the 26px node = circle midline
-    minWidth: 10,
-  },
-  stripBarDone: {
-    backgroundColor: 'var(--color-accent)',
-  },
-  stripBarUpcoming: {
-    backgroundColor: 'var(--color-border)',
-  },
-  stripBarError: {
-    backgroundColor: 'var(--color-error)',
-  },
-
-  // ---- compact table variant ----
-  // The grid keeps a 640px minimum and pans horizontally inside this
-  // deliberate overflow-x scroller at narrow widths.
-  tableScroll: {
-    overflowX: 'auto',
-  },
-  tableScrollInner: {
-    minWidth: 640,
-  },
-  tableGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(200px, 1.6fr) 110px 150px 56px 96px 36px',
-    alignItems: 'center',
-    columnGap: 'var(--spacing-2)',
-    width: '100%',
-    boxSizing: 'border-box',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  // The whole compact row is a real <button>: keyboard-reachable, no
-  // hover-only affordances, ~48px tall tap target.
-  tableRowButton: {
-    background: 'none',
-    border: 'none',
-    borderRadius: 'var(--radius-container)',
-    cursor: 'pointer',
-    textAlign: 'left',
-    font: 'inherit',
-    color: 'inherit',
-    minHeight: 48,
-  },
-  tableCell: {
-    minWidth: 0,
-  },
-  tableDetail: {
-    padding: 'var(--spacing-1) var(--spacing-3) var(--spacing-3)',
-  },
-  errorText: {
-    color: 'var(--color-error)',
-  },
-  fullWidth: {
-    width: '100%',
-  },
+const SUPPLIES: Record<SupplyId, Supply> = {
+  sketchbook: {name: 'Sewn sketchbook', detail: 'A5, 160 pages', price: 2400},
+  ink: {name: 'Ultramarine ink', detail: '50 ml', price: 1650},
+  brush: {name: 'Sable brush, no. 8', detail: 'Round', price: 3850},
+  pencils: {name: 'Color pencils', detail: 'Set of 24', price: 4200},
+  paints: {name: 'Travel watercolors', detail: 'Eight half pans', price: 5600},
+  tape: {name: 'Washi tape', detail: '15 mm, ochre', price: 480},
+  knife: {name: 'Craft knife', detail: 'Five spare blades', price: 1290},
+  marker: {name: 'Paint marker', detail: 'Rose, 4 mm', price: 720, gone: 'sold out until August'},
+  ruler: {name: 'Steel ruler', detail: '30 cm, cork back', price: 1100},
+  pen: {name: 'Fountain pen', detail: 'Pine green, medium', price: 9800},
+  roll: {name: 'Kraft paper roll', detail: '10 m', price: 1850},
+  eraser: {name: 'Plastic eraser', detail: 'Pair', price: 390, gone: 'no longer made'},
 };
 
-// ============= DATA =============
-// Deterministic fixtures: nine orders across 2025–2026 for one account.
-// No clocks, no randomness, no network assets. "Today" in copy refers to
-// the fixed fixture date 2026-07-01.
+type Status = 'moving' | 'delivered' | 'returned' | 'cancelled';
 
-const STORE_NAME = 'Trailhead Supply';
-const ACCOUNT_NAME = 'Avery Whitman';
-const ACCOUNT_EMAIL = 'avery.w@example.com';
-const MEMBER_SINCE = '2024';
-const BILL_TO_LINES = ['2114 Bluff Springs Rd, Apt 227', 'Austin, TX 78744'];
-
-type OrderStatus =
-  | 'delivered'
-  | 'shipped'
-  | 'processing'
-  | 'cancelled'
-  | 'returned';
-
-interface OrderItem {
-  id: string;
-  name: string;
-  variant: string;
+interface Line {
+  id: SupplyId;
   qty: number;
-  unitPriceCents: number;
-  icon: IconType;
-  gradient: string; // placeholder art — no network images
 }
 
 interface Order {
   id: string;
-  number: string;
-  placedOn: string; // fixed ISO date
-  year: '2026' | '2025';
-  status: OrderStatus;
-  /** Fixed date-bearing caption beside the status Badge: delivery date,
-   * ETA, refund note — whatever the status makes primary. */
-  statusNote: string;
-  /** Completed-stage count for the mini progress strip (0–4). Ignored for
-   * cancelled orders, which render a truncated error strip. */
-  stageIndex: number;
-  items: OrderItem[];
-  shippingCents: number;
-  taxCents: number;
-  paymentLabel: string;
-  /** Refund already issued (returned/cancelled orders). */
-  refundCents?: number;
+  /** Months after January 2025, then the day. */
+  month: number;
+  day: number;
+  lines: Line[];
+  delivery: number;
+  status: Status;
+  note: string;
+  card: string;
+  back: SupplyId[];
 }
 
-const STATUS_META: Record<
-  OrderStatus,
-  {
-    label: string;
-    badge: 'success' | 'info' | 'neutral' | 'error' | 'warning';
-    icon: IconType;
-  }
-> = {
-  delivered: {label: 'Delivered', badge: 'success', icon: CheckIcon},
-  shipped: {label: 'Shipped', badge: 'info', icon: TruckIcon},
-  processing: {label: 'Processing', badge: 'neutral', icon: PackageIcon},
-  cancelled: {label: 'Cancelled', badge: 'error', icon: XIcon},
-  returned: {label: 'Returned', badge: 'warning', icon: RotateCcwIcon},
+const VISA = 'Visa ending 4417';
+const AMEX = 'Amex ending 1009';
+
+const ORDERS: Order[] = [
+  {id: 'RI-3092', month: 18, day: 6, lines: [{id: 'paints', qty: 1}, {id: 'brush', qty: 1}, {id: 'sketchbook', qty: 2}], delivery: 0, status: 'moving', note: 'Arrives Friday, July 10', card: VISA, back: []},
+  {id: 'RI-3027', month: 17, day: 19, lines: [{id: 'marker', qty: 3}, {id: 'tape', qty: 2}], delivery: 490, status: 'delivered', note: 'Delivered June 22', card: VISA, back: []},
+  {id: 'RI-2961', month: 16, day: 3, lines: [{id: 'pen', qty: 1}, {id: 'ink', qty: 2}], delivery: 0, status: 'delivered', note: 'Delivered May 6', card: AMEX, back: []},
+  {id: 'RI-2840', month: 14, day: 21, lines: [{id: 'pencils', qty: 1}, {id: 'eraser', qty: 1}, {id: 'sketchbook', qty: 1}], delivery: 0, status: 'returned', note: 'Pencils returned April 2', card: VISA, back: ['pencils']},
+  {id: 'RI-2788', month: 13, day: 8, lines: [{id: 'roll', qty: 2}, {id: 'knife', qty: 1}, {id: 'ruler', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered February 11', card: VISA, back: []},
+  {id: 'RI-2655', month: 11, day: 14, lines: [{id: 'pen', qty: 1}, {id: 'paints', qty: 1}, {id: 'sketchbook', qty: 3}, {id: 'roll', qty: 1}, {id: 'tape', qty: 4}], delivery: 0, status: 'delivered', note: 'Delivered December 18', card: AMEX, back: []},
+  {id: 'RI-2583', month: 10, day: 27, lines: [{id: 'brush', qty: 2}], delivery: 0, status: 'cancelled', note: 'Cancelled before it shipped', card: VISA, back: []},
+  {id: 'RI-2419', month: 8, day: 11, lines: [{id: 'ink', qty: 1}, {id: 'sketchbook', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered September 15', card: VISA, back: []},
+  {id: 'RI-2304', month: 6, day: 2, lines: [{id: 'pencils', qty: 1}, {id: 'ruler', qty: 1}, {id: 'eraser', qty: 2}], delivery: 0, status: 'delivered', note: 'Delivered July 5', card: VISA, back: []},
+  {id: 'RI-2177', month: 3, day: 24, lines: [{id: 'brush', qty: 1}, {id: 'ink', qty: 1}, {id: 'tape', qty: 1}], delivery: 0, status: 'delivered', note: 'Delivered April 28', card: AMEX, back: []},
+  {id: 'RI-2051', month: 1, day: 13, lines: [{id: 'knife', qty: 1}, {id: 'roll', qty: 1}], delivery: 490, status: 'delivered', note: 'Delivered February 17', card: VISA, back: []},
+];
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH_COUNT = 19;
+const TAX = 0.0725;
+
+const monthName = (m: number) => `${MONTHS[m % 12]} ${2025 + Math.floor(m / 12)}`;
+const dayName = (o: Order) => `${MONTHS[o.month % 12].slice(0, 3)} ${o.day}`;
+const money = (cents: number) => (cents / 100).toLocaleString('en-US', {style: 'currency', currency: 'USD'});
+const whole = (cents: number) => `$${Math.round(cents / 100).toLocaleString('en-US')}`;
+
+const goodsOf = (o: Order) => o.lines.reduce((sum, l) => sum + SUPPLIES[l.id].price * l.qty, 0);
+const totalOf = (o: Order) => (o.status === 'cancelled' ? 0 : goodsOf(o) + o.delivery + Math.round(goodsOf(o) * TAX));
+/** Goods and their tax; delivery is not refunded. */
+function refundOf(o: Order, ids: SupplyId[]) {
+  const goods = o.lines.filter(l => ids.includes(l.id)).reduce((sum, l) => sum + SUPPLIES[l.id].price * l.qty, 0);
+  return goods + Math.round(goods * TAX);
+}
+const paidOf = (o: Order) => totalOf(o) - refundOf(o, o.back);
+const titleOf = (o: Order) => {
+  const names = o.lines.map(l => SUPPLIES[l.id].name);
+  return names.length > 2 ? `${names[0]}, ${names[1].toLowerCase()} and ${names.length - 2} more` : names.map((n, i) => (i ? n[0].toLowerCase() + n.slice(1) : n)).join(' and ');
 };
 
-// Nine orders, newest first. TS-482915 mirrors the shipment tracked by
-// the order-tracking template so Track package reads as a real deep link.
-const ORDERS: ReadonlyArray<Order> = [
-  {
-    id: 'ord-482915',
-    number: 'TS-482915',
-    placedOn: '2026-06-27T09:34:00Z',
-    year: '2026',
-    status: 'shipped',
-    statusNote: 'Arriving Jul 1, by 8:00 PM',
-    stageIndex: 2,
-    items: [
-      {
-        id: 'item-pack',
-        name: 'Cascade 65L Trekking Pack',
-        variant: 'Moss · One size',
-        qty: 1,
-        unitPriceCents: 18900,
-        icon: BackpackIcon,
-        gradient: 'linear-gradient(135deg, #2F6B4F, #7BB08A)',
-      },
-      {
-        id: 'item-jacket',
-        name: 'Ridgeline Insulated Jacket',
-        variant: 'Slate · Medium',
-        qty: 1,
-        unitPriceCents: 14800,
-        icon: ShirtIcon,
-        gradient: 'linear-gradient(135deg, #3C4A5C, #8296AC)',
-      },
-      {
-        id: 'item-mug',
-        name: 'Basecamp Titanium Mug',
-        variant: '450 ml · 2-pack',
-        qty: 2,
-        unitPriceCents: 1600,
-        icon: CoffeeIcon,
-        gradient: 'linear-gradient(135deg, #8A5A2B, #C99B62)',
-      },
-    ],
-    shippingCents: 0,
-    taxCents: 3044,
-    paymentLabel: 'Visa •••• 4242',
-  },
-  {
-    id: 'ord-471203',
-    number: 'TS-471203',
-    placedOn: '2026-06-30T15:12:00Z',
-    year: '2026',
-    status: 'processing',
-    statusNote: 'Preparing to ship · est. Jul 8',
-    stageIndex: 1,
-    items: [
-      {
-        id: 'item-stove',
-        name: 'Emberline Canister Stove',
-        variant: 'Titanium · 88 g',
-        qty: 1,
-        unitPriceCents: 6400,
-        icon: FlameIcon,
-        gradient: 'linear-gradient(135deg, #B0451F, #E08A4C)',
-      },
-    ],
-    shippingCents: 595,
-    taxCents: 577,
-    paymentLabel: 'Visa •••• 4242',
-  },
-  {
-    id: 'ord-458820',
-    number: 'TS-458820',
-    placedOn: '2026-06-06T18:40:00Z',
-    year: '2026',
-    status: 'delivered',
-    statusNote: 'Delivered Jun 14, 2026',
-    stageIndex: 4,
-    items: [
-      {
-        id: 'item-boots',
-        name: 'Talus Mid Hiking Boots',
-        variant: 'Walnut · US 10',
-        qty: 1,
-        unitPriceCents: 16500,
-        icon: FootprintsIcon,
-        gradient: 'linear-gradient(135deg, #5C4327, #A98A5B)',
-      },
-      {
-        id: 'item-socks',
-        name: 'Merino Trail Socks',
-        variant: 'Crew · 3-pack',
-        qty: 1,
-        unitPriceCents: 3600,
-        icon: ShirtIcon,
-        gradient: 'linear-gradient(135deg, #4E5D3A, #93A76B)',
-      },
-    ],
-    shippingCents: 0,
-    taxCents: 1658,
-    paymentLabel: 'Visa •••• 4242',
-  },
-  {
-    id: 'ord-440511',
-    number: 'TS-440511',
-    placedOn: '2026-04-19T12:05:00Z',
-    year: '2026',
-    status: 'delivered',
-    statusNote: 'Delivered Apr 24, 2026',
-    stageIndex: 4,
-    items: [
-      {
-        id: 'item-tent',
-        name: 'Stargazer 2P Backpacking Tent',
-        variant: 'Juniper · 2-person',
-        qty: 1,
-        unitPriceCents: 32900,
-        icon: TentIcon,
-        gradient: 'linear-gradient(135deg, #1F5F5B, #58A39A)',
-      },
-      {
-        id: 'item-lantern',
-        name: 'Firefly Camp Lantern',
-        variant: '350 lm · USB-C',
-        qty: 1,
-        unitPriceCents: 4200,
-        icon: FlashlightIcon,
-        gradient: 'linear-gradient(135deg, #91762B, #D8BC6A)',
-      },
-    ],
-    shippingCents: 0,
-    taxCents: 3061,
-    paymentLabel: 'Mastercard •••• 8210',
-  },
-  {
-    id: 'ord-433976',
-    number: 'TS-433976',
-    placedOn: '2026-03-14T09:18:00Z',
-    year: '2026',
-    status: 'returned',
-    statusNote: 'Returned Mar 30 · $93.42 refunded',
-    stageIndex: 4,
-    items: [
-      {
-        id: 'item-watch',
-        name: 'Summit Alti-Watch',
-        variant: 'Graphite · 42 mm',
-        qty: 1,
-        unitPriceCents: 8600,
-        icon: WatchIcon,
-        gradient: 'linear-gradient(135deg, #33383F, #6E7B8A)',
-      },
-    ],
-    shippingCents: 0,
-    taxCents: 742,
-    paymentLabel: 'Visa •••• 4242',
-    refundCents: 9342,
-  },
-  {
-    id: 'ord-421040',
-    number: 'TS-421040',
-    placedOn: '2026-02-07T20:51:00Z',
-    year: '2026',
-    status: 'cancelled',
-    statusNote: 'Cancelled Feb 9 · refund issued',
-    stageIndex: 0,
-    items: [
-      {
-        id: 'item-compass',
-        name: 'Northlight Baseplate Compass',
-        variant: 'Declination-adjustable',
-        qty: 1,
-        unitPriceCents: 3800,
-        icon: CompassIcon,
-        gradient: 'linear-gradient(135deg, #7A2E2E, #C46A5A)',
-      },
-      {
-        id: 'item-map',
-        name: 'Hill Country Topo Map Set',
-        variant: 'Waterproof · 4 maps',
-        qty: 1,
-        unitPriceCents: 2900,
-        icon: MapIcon,
-        gradient: 'linear-gradient(135deg, #2E5E7A, #6AA3C4)',
-      },
-    ],
-    shippingCents: 595,
-    taxCents: 604,
-    paymentLabel: 'Mastercard •••• 8210',
-    refundCents: 7699,
-  },
-  {
-    id: 'ord-398155',
-    number: 'TS-398155',
-    placedOn: '2025-11-28T08:02:00Z',
-    year: '2025',
-    status: 'delivered',
-    statusNote: 'Delivered Dec 4, 2025',
-    stageIndex: 4,
-    items: [
-      {
-        id: 'item-parka',
-        name: 'Timberline Down Parka',
-        variant: 'Pine · Medium',
-        qty: 1,
-        unitPriceCents: 24900,
-        icon: ShirtIcon,
-        gradient: 'linear-gradient(135deg, #274633, #5F8A6C)',
-      },
-      {
-        id: 'item-beanie',
-        name: 'Wool Ridge Beanie',
-        variant: 'Ember · One size',
-        qty: 2,
-        unitPriceCents: 2400,
-        icon: ShirtIcon,
-        gradient: 'linear-gradient(135deg, #96402A, #D07E55)',
-      },
-      {
-        id: 'item-headlamp',
-        name: 'Nightfall Headlamp',
-        variant: '600 lm · rechargeable',
-        qty: 1,
-        unitPriceCents: 5400,
-        icon: FlashlightIcon,
-        gradient: 'linear-gradient(135deg, #3A3357, #7A6FA3)',
-      },
-    ],
-    shippingCents: 0,
-    taxCents: 2900,
-    paymentLabel: 'Visa •••• 4242',
-  },
-  {
-    id: 'ord-380402',
-    number: 'TS-380402',
-    placedOn: '2025-08-16T14:27:00Z',
-    year: '2025',
-    status: 'delivered',
-    statusNote: 'Delivered Aug 21, 2025',
-    stageIndex: 4,
-    items: [
-      {
-        id: 'item-hammock',
-        name: 'Driftwood Camp Hammock',
-        variant: 'Sandstone · single',
-        qty: 1,
-        unitPriceCents: 7200,
-        icon: TentIcon,
-        gradient: 'linear-gradient(135deg, #8A6A3B, #C9A972)',
-      },
-    ],
-    shippingCents: 595,
-    taxCents: 643,
-    paymentLabel: 'Visa •••• 4242',
-  },
-  {
-    id: 'ord-362219',
-    number: 'TS-362219',
-    placedOn: '2025-05-03T10:44:00Z',
-    year: '2025',
-    status: 'delivered',
-    statusNote: 'Delivered May 9, 2025',
-    stageIndex: 4,
-    items: [
-      {
-        id: 'item-daypack',
-        name: 'Switchback 24L Daypack',
-        variant: 'Cobalt · One size',
-        qty: 1,
-        unitPriceCents: 8900,
-        icon: BackpackIcon,
-        gradient: 'linear-gradient(135deg, #2B4E8A, #6C8FC9)',
-      },
-      {
-        id: 'item-press',
-        name: 'Trailside Coffee Press',
-        variant: '350 ml · insulated',
-        qty: 1,
-        unitPriceCents: 3400,
-        icon: CoffeeIcon,
-        gradient: 'linear-gradient(135deg, #4A3226, #8A6A55)',
-      },
-    ],
-    shippingCents: 595,
-    taxCents: 1064,
-    paymentLabel: 'Mastercard •••• 8210',
-  },
-];
-
-// ---- filter options ----
-
-const STATUS_OPTIONS = [
-  {value: 'all', label: 'All statuses'},
-  {value: 'delivered', label: 'Delivered'},
-  {value: 'shipped', label: 'Shipped'},
-  {value: 'processing', label: 'Processing'},
-  {value: 'cancelled', label: 'Cancelled'},
-  {value: 'returned', label: 'Returned'},
-];
-
-const YEAR_OPTIONS = [
-  {value: 'all', label: 'All years'},
-  {value: '2026', label: '2026'},
-  {value: '2025', label: '2025'},
-];
-
-// ---- mini progress strip stages ----
-
-interface StripStage {
-  label: string;
-  icon: IconType;
-  state: 'done' | 'active' | 'upcoming' | 'error';
-}
-
-const FULFILLMENT_STAGES: ReadonlyArray<{label: string; icon: IconType}> = [
-  {label: 'Placed', icon: ReceiptTextIcon},
-  {label: 'Packed', icon: PackageIcon},
-  {label: 'Shipped', icon: TruckIcon},
-  {label: 'Delivered', icon: HomeIcon},
-];
-
-/** Stage list for one order. Cancelled orders truncate to an error strip;
- * everything else walks the four fulfillment stages by stageIndex. */
-function stagesFor(order: Order): StripStage[] {
-  if (order.status === 'cancelled') {
-    return [
-      {label: 'Placed', icon: ReceiptTextIcon, state: 'done'},
-      {label: 'Cancelled', icon: XIcon, state: 'error'},
-    ];
-  }
-  return FULFILLMENT_STAGES.map((stage, index) => ({
-    ...stage,
-    state:
-      index < order.stageIndex
-        ? 'done'
-        : index === order.stageIndex
-          ? 'active'
-          : 'upcoming',
-  }));
-}
-
-// ============= HELPERS =============
-
-/** Cents -> "$1,234.56"; deterministic, no locale surprises in fixtures. */
-const usd = (cents: number): string => {
-  const dollars = Math.floor(cents / 100);
-  const remainder = `${cents % 100}`.padStart(2, '0');
-  return `$${dollars.toLocaleString('en-US')}.${remainder}`;
+const STATUS: Record<Status, {name: string; color: string}> = {
+  moving: {name: 'On the way', color: 'var(--rule)'},
+  delivered: {name: 'Delivered', color: 'var(--color-success)'},
+  returned: {name: 'Returned', color: 'var(--color-warning)'},
+  cancelled: {name: 'Cancelled', color: 'var(--color-text-disabled)'},
 };
 
-const orderSubtotalCents = (order: Order): number =>
-  order.items.reduce((total, item) => total + item.unitPriceCents * item.qty, 0);
+const REASONS = [
+  {value: 'color', label: 'Not the color I expected'},
+  {value: 'broken', label: 'Arrived damaged'},
+  {value: 'extra', label: 'I bought too much'},
+];
 
-const orderTotalCents = (order: Order): number =>
-  orderSubtotalCents(order) + order.shippingCents + order.taxCents;
+// ============= STYLES =============
 
-const orderItemCount = (order: Order): number =>
-  order.items.reduce((total, item) => total + item.qty, 0);
+const VARS = {
+  '--rule': 'light-dark(#5A3DB3, #BCA8FF)',
+  '--rule-on': 'light-dark(#FFFFFF, #1D1240)',
+  '--rule-soft': 'light-dark(rgba(90, 61, 179, 0.09), rgba(188, 168, 255, 0.15))',
+  '--bar': 'light-dark(#CFC6EA, #4B4270)',
+  '--well': 'light-dark(#F0EEF5, #2D2B34)',
+  '--desk': 'light-dark(#ECEAF2, #121114)',
+  '--paper': 'light-dark(#FFFEFB, #29272F)',
+  '--page': 'light-dark(#FFFFFF, #19181C)',
+} as CSSProperties;
 
-// Lifetime stats derive from the same fixture array as the list, so the
-// chips and rows can never disagree. Cancelled orders do not count toward
-// spend or items — they were refunded before fulfillment.
-const LIFETIME_ORDER_COUNT = ORDERS.length;
-const LIFETIME_SPEND_CENTS = ORDERS.filter(
-  order => order.status !== 'cancelled',
-).reduce((total, order) => total + orderTotalCents(order), 0);
-const LIFETIME_ITEM_COUNT = ORDERS.filter(
-  order => order.status !== 'cancelled',
-).reduce((total, order) => total + orderItemCount(order), 0);
+const PHONE = '@media (max-width: 639px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
 
-// ============= SMALL PIECES =============
+const s = stylex.create({
+  root: {height: '100dvh', backgroundColor: 'var(--page)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', lineHeight: '20px'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
+  grow: {flexGrow: 1, minWidth: 0},
+  between: {display: 'flex', justifyContent: 'space-between', gap: 12},
 
-/** One lifetime-stat pill in the page intro. */
-function StatChip({
-  icon,
-  value,
-  label,
-}: {
-  icon: IconType;
-  value: string;
-  label: string;
-}) {
+  header: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', height: 60},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontFamily: 'var(--font-family-heading)', fontSize: '1.125rem', fontWeight: 600, letterSpacing: '-0.01em'},
+  count: {display: 'inline-grid', placeItems: 'center', minWidth: 20, height: 20, paddingInline: 6, borderRadius: 10, backgroundColor: 'var(--rule)', color: 'var(--rule-on)', fontSize: '0.75rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+
+  page: {maxWidth: 940, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingTop: {default: 28, [PHONE]: 20}, paddingBottom: 72},
+  top: {display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap'},
+  h1: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '1.75rem', lineHeight: '34px', fontWeight: 600, letterSpacing: '-0.02em'},
+  spent: {textAlign: 'end'},
+  spentBig: {fontSize: '1.375rem', lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.015em', fontVariantNumeric: 'tabular-nums'},
+
+  chart: {display: 'grid', gridTemplateColumns: `repeat(${MONTH_COUNT}, minmax(0, 1fr))`, columnGap: {default: 6, [PHONE]: 3}, height: 132, marginTop: 20},
+  month: {position: 'relative', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: 108, padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', cursor: {default: 'pointer', ':disabled': 'default'}, borderRadius: 8, outline: RING, outlineOffset: 2},
+  bar: (height: string) => ({height, display: 'block'}),
+  barBase: {width: '100%', minHeight: 4, borderRadius: 6, backgroundColor: {default: 'var(--bar)', [HOVER]: {default: 'var(--bar)', ':hover': 'var(--rule)'}}, transitionProperty: 'height, background-color', transitionDuration: {default: '220ms', [CALM]: '0ms'}},
+  barOn: {backgroundColor: 'var(--rule)'},
+  barNone: {minHeight: 4, backgroundColor: 'var(--color-border)'},
+  hatch: {width: '100%', display: 'block', marginBottom: 3, borderRadius: 6, backgroundImage: 'repeating-linear-gradient(135deg, var(--bar) 0 3px, transparent 3px 6px)', boxShadow: 'inset 0 0 0 1px var(--bar)'},
+  tick: {position: 'absolute', top: 'calc(100% + 6px)', insetInlineStart: 0, insetInlineEnd: 0, textAlign: 'center', fontSize: '0.75rem', lineHeight: '16px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  tickYear: {fontWeight: 600, color: 'var(--color-text-primary)'},
+
+  tools: {display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 22, marginBottom: 6},
+  find: {flexGrow: 1, minWidth: {default: 200, [PHONE]: '100%'}},
+
+  year: {margin: 0, paddingTop: 22, paddingBottom: 6, fontFamily: 'var(--font-family-heading)', fontSize: '0.9375rem', lineHeight: '22px', fontWeight: 600},
+  row: {position: 'relative', display: 'grid', gridTemplateColumns: {default: '148px minmax(0, 1fr) 92px 112px', [PHONE]: 'minmax(0, 1fr) auto'}, columnGap: 18, rowGap: 10, alignItems: 'center', paddingInline: 14, paddingBlock: 12, marginInline: -14, borderRadius: 18, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}},
+  rowOn: {backgroundColor: 'var(--rule-soft)'},
+  rowHit: {position: 'absolute', inset: 0, padding: 0, borderWidth: 0, borderRadius: 18, backgroundColor: 'transparent', cursor: 'pointer', outline: RING, outlineOffset: -2},
+  pics: {display: 'flex', gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  pic: {width: 52, height: 52, borderRadius: 14, backgroundColor: 'var(--well)', boxShadow: '0 0 0 3px var(--page)', flexShrink: 0},
+  picNext: {marginInlineStart: -4},
+  picGray: {filter: 'grayscale(1)', opacity: 0.55},
+  rowTitle: {fontSize: '0.9375rem', lineHeight: '22px', fontWeight: 600},
+  status: {display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap'},
+  dot: (color: string) => ({width: 8, height: 8, borderRadius: 4, backgroundColor: color, flexShrink: 0}),
+  total: {textAlign: 'end', fontSize: '0.9375rem', fontVariantNumeric: 'tabular-nums'},
+  struck: {textDecorationLine: 'line-through', color: 'var(--color-text-secondary)'},
+  again: {position: 'relative', zIndex: 1, justifySelf: 'end', display: {default: 'block', [PHONE]: 'none'}},
+
+  desk: {minHeight: '100%', padding: {default: 28, [PHONE]: 16}, paddingBottom: 40, backgroundColor: 'var(--desk)', display: 'flex', flexDirection: 'column', gap: 18},
+  slip: {filter: 'drop-shadow(0 6px 14px rgba(20, 14, 40, 0.13))'},
+  paper: {position: 'relative', padding: 24, paddingBottom: 18, backgroundColor: 'var(--paper)', borderStartStartRadius: 14, borderStartEndRadius: 14},
+  slipClose: {position: 'absolute', top: 14, insetInlineEnd: 14},
+  tear: {display: 'block', width: '100%', height: 10, marginTop: -0.5},
+  slipHead: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, textAlign: 'center', paddingBottom: 18},
+  dash: {borderTopWidth: 1.5, borderTopStyle: 'dashed', borderTopColor: 'var(--color-border-emphasized)', paddingTop: 14, marginTop: 14},
+  slipLine: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', paddingBlock: 6},
+  slipPic: {width: 44, height: 44, borderRadius: 12, backgroundColor: 'var(--well)'},
+  sums: {display: 'flex', flexDirection: 'column', gap: 6, fontVariantNumeric: 'tabular-nums'},
+  grand: {fontSize: '1.125rem', lineHeight: '26px', fontWeight: 600, paddingTop: 6},
+  back: {color: 'var(--color-text-success)'},
+  bars: {display: 'block', width: '100%', height: 46, marginTop: 4},
+  actions: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8},
+  wide: {gridColumn: '1 / -1'},
+  returning: {display: 'flex', flexDirection: 'column', gap: 14, padding: 18, borderRadius: 18, backgroundColor: 'var(--paper)'},
+
+  basket: {width: 'min(320px, calc(100vw - 32px))', padding: 16},
+  basketRow: {display: 'grid', gridTemplateColumns: '44px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', paddingBlock: 6},
+  basketFoot: {display: 'flex', justifyContent: 'space-between', paddingBlock: 12, marginTop: 6, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontWeight: 600},
+});
+
+// ============= PIECES =============
+
+function ShopMark() {
   return (
-    <div style={styles.statChip}>
-      <Icon icon={icon} size="sm" color="secondary" aria-hidden />
-      <Text type="body" weight="semibold" hasTabularNumbers>
-        {value}
-      </Text>
-      <Text type="supporting" color="secondary">
-        {label}
-      </Text>
-    </div>
+    <svg viewBox="0 0 30 30" width="30" height="30" aria-hidden="true" style={{display: 'block', flexShrink: 0}}>
+      <rect width="30" height="30" rx="9" fill="var(--rule)" />
+      <path d="M8 22 V8 M8 11 h4 M8 15 h6 M8 19 h4" stroke="var(--rule-on)" strokeWidth="2" strokeLinecap="round" />
+      <path d="M20.500 7 C24 12.500 25 15 25 17.500 a4.500 4.500 0 0 1 -9 0 C16 15 17 12.500 20.500 7z" fill="var(--rule-on)" />
+    </svg>
   );
 }
 
-/** Gradient placeholder thumbnail — no network images. */
-function ItemArt({item, isMuted}: {item: OrderItem; isMuted: boolean}) {
+function Pic({id, xstyle}: {id: SupplyId; xstyle: stylex.StyleXStyles}) {
   return (
-    <div
-      aria-hidden
-      style={{
-        ...styles.itemArt,
-        background: item.gradient,
-        ...(isMuted ? styles.itemArtMuted : undefined),
-      }}>
-      <Icon icon={item.icon} size="sm" color="inherit" />
-    </div>
+    <svg viewBox="-3 -3 66 66" aria-hidden="true" {...stylex.props(xstyle)}>
+      <SupplyArt id={id} />
+    </svg>
   );
 }
 
-/**
- * Mini four-stage fulfillment strip (placed → packed → shipped →
- * delivered). Cancelled orders render a truncated placed → cancelled
- * strip in error color so the terminal state is unmistakable.
- */
-function ProgressStrip({order}: {order: Order}) {
-  const stages = stagesFor(order);
-  const isError = order.status === 'cancelled';
+/** Bars whose widths come from the order number, so each slip has its own. */
+function Barcode({text}: {text: string}) {
+  const widths = [...`${text}${text}${text}`].flatMap(c => {
+    const code = c.charCodeAt(0);
+    return [1 + (code % 3), 1 + ((code >> 2) % 3), 1 + ((code >> 4) % 2), 1 + ((code >> 1) % 3)];
+  });
+  const sum = widths.reduce((a, b) => a + b, 0);
+  let x = 0;
   return (
-    <div style={styles.stripRow}>
-      {stages.map((stage, index) => {
-        const nodeStyle =
-          stage.state === 'done'
-            ? styles.stripNodeDone
-            : stage.state === 'active'
-              ? styles.stripNodeActive
-              : stage.state === 'error'
-                ? styles.stripNodeError
-                : styles.stripNodeUpcoming;
-        const barStyle = isError
-          ? styles.stripBarError
-          : index <= order.stageIndex
-            ? styles.stripBarDone
-            : styles.stripBarUpcoming;
-        return (
-          <div key={stage.label} style={{display: 'contents'}}>
-            {index > 0 && <div style={{...styles.stripBar, ...barStyle}} />}
-            <div style={styles.stripCell}>
-              <div style={{...styles.stripNode, ...nodeStyle}}>
-                <Icon
-                  icon={stage.state === 'done' ? CheckIcon : stage.icon}
-                  size="xsm"
-                  color="inherit"
-                  aria-hidden
-                />
-              </div>
-              <Text
-                type="supporting"
-                color={stage.state === 'upcoming' ? 'secondary' : undefined}
-                style={stage.state === 'error' ? styles.errorText : undefined}
-                maxLines={1}>
-                {stage.label}
-              </Text>
+    <svg viewBox={`0 0 ${sum} 20`} preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.bars)}>
+      {widths.map((w, i) => {
+        const at = x;
+        x += w;
+        return i % 2 ? null : <rect key={i} x={at} width={w} height="20" fill="var(--color-text-primary)" />;
+      })}
+    </svg>
+  );
+}
+
+const TEETH = Array.from({length: 24}, (_, i) => `L${i * 10 + 5} 10 L${i * 10 + 10} 0`).join(' ');
+
+interface ReceiptProps {
+  order: Order;
+  onClose?: () => void;
+  onBuy: (lines: Line[]) => void;
+  onReturn: (ids: SupplyId[]) => void;
+  onSave: () => void;
+}
+
+function Receipt({order, onClose, onBuy, onReturn, onSave}: ReceiptProps) {
+  const [isReturning, setIsReturning] = useState(false);
+  const [picked, setPicked] = useState<SupplyId[]>([]);
+  const [reason, setReason] = useState('extra');
+  const isCancelled = order.status === 'cancelled';
+  const canReturn = order.status === 'delivered' && order.month >= 16;
+  const refund = refundOf(order, picked);
+  const status = STATUS[order.status];
+  return (
+    <div {...stylex.props(s.desk)}>
+      <div {...stylex.props(s.slip)}>
+        <div {...stylex.props(s.paper)}>
+          {onClose && (
+            <div {...stylex.props(s.slipClose)}>
+              <IconButton label="Close receipt" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />
+            </div>
+          )}
+          <div {...stylex.props(s.slipHead)}>
+            <ShopMark />
+            <div {...stylex.props(s.strong)} style={{marginTop: 6}}>
+              Rule &amp; Ink
+            </div>
+            <div {...stylex.props(s.quiet, s.num)}>
+              {order.id}, {MONTHS[order.month % 12]} {order.day}, {2025 + Math.floor(order.month / 12)}
+            </div>
+            <div {...stylex.props(s.status)} style={{marginTop: 6}}>
+              <span {...stylex.props(s.dot(status.color))} />
+              {order.note}
             </div>
           </div>
-        );
-      })}
-    </div>
-  );
-}
+          <div {...stylex.props(s.dash)} style={{marginTop: 0}}>
+            {order.lines.map(l => {
+              const item = SUPPLIES[l.id];
+              const isBack = order.back.includes(l.id);
+              return (
+                <div key={l.id} {...stylex.props(s.slipLine)}>
+                  <Pic id={l.id} xstyle={s.slipPic} />
+                  <div>
+                    <div>{item.name}</div>
+                    <div {...stylex.props(s.quiet, s.num)}>{isBack ? 'Sent back' : l.qty > 1 ? `${l.qty} at ${money(item.price)}` : item.detail}</div>
+                  </div>
+                  <span {...stylex.props(s.num, (isBack || isCancelled) && s.struck)}>{money(item.price * l.qty)}</span>
+                </div>
+              );
+            })}
+          </div>
+          <div {...stylex.props(s.dash, s.sums)}>
+            <div {...stylex.props(s.between)}>
+              <span {...stylex.props(s.quiet)}>Goods</span>
+              <span>{money(goodsOf(order))}</span>
+            </div>
+            <div {...stylex.props(s.between)}>
+              <span {...stylex.props(s.quiet)}>Delivery</span>
+              <span>{order.delivery ? money(order.delivery) : 'Free'}</span>
+            </div>
+            <div {...stylex.props(s.between)}>
+              <span {...stylex.props(s.quiet)}>Tax, 7.25%</span>
+              <span>{money(Math.round(goodsOf(order) * TAX))}</span>
+            </div>
+            {order.back.length > 0 && (
+              <div {...stylex.props(s.between, s.back)}>
+                <span>Refunded</span>
+                <span>−{money(refundOf(order, order.back))}</span>
+              </div>
+            )}
+            <div {...stylex.props(s.between, s.grand)}>
+              <span>{isCancelled ? 'Not charged' : 'Paid'}</span>
+              <span>{money(paidOf(order))}</span>
+            </div>
+            <div {...stylex.props(s.quiet)}>{order.card}</div>
+          </div>
+          <div {...stylex.props(s.dash)}>
+            <Barcode text={order.id} />
+          </div>
+        </div>
+        <svg viewBox="0 0 240 10" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.tear)}>
+          <path d={`M0 0 ${TEETH} V0 H0z`} fill="var(--paper)" />
+        </svg>
+      </div>
 
-/** Right-aligned money row for payment summaries and the invoice. */
-function TotalRow({
-  label,
-  value,
-  isEmphasized,
-  isRefund,
-}: {
-  label: string;
-  value: string;
-  isEmphasized?: boolean;
-  isRefund?: boolean;
-}) {
-  return (
-    <HStack gap={2} vAlign="center">
-      <StackItem size="fill">
-        <Text
-          type={isEmphasized ? 'body' : 'supporting'}
-          weight={isEmphasized ? 'semibold' : 'normal'}
-          color={isEmphasized || isRefund ? undefined : 'secondary'}
-          style={isRefund ? styles.errorText : undefined}>
-          {label}
-        </Text>
-      </StackItem>
-      <Text
-        type={isEmphasized ? 'body' : 'supporting'}
-        weight={isEmphasized ? 'semibold' : 'normal'}
-        color={isEmphasized || isRefund ? undefined : 'secondary'}
-        style={isRefund ? styles.errorText : undefined}
-        hasTabularNumbers>
-        {value}
-      </Text>
-    </HStack>
-  );
-}
-
-/** Payment summary shared by card expansion, table expansion, and the
- * invoice dialog footprint. */
-function PaymentSummary({order}: {order: Order}) {
-  return (
-    <VStack gap={1.5}>
-      <TotalRow label="Subtotal" value={usd(orderSubtotalCents(order))} />
-      <TotalRow
-        label="Shipping"
-        value={order.shippingCents === 0 ? 'Free' : usd(order.shippingCents)}
-      />
-      <TotalRow label="Tax" value={usd(order.taxCents)} />
-      <TotalRow label="Total" value={usd(orderTotalCents(order))} isEmphasized />
-      {order.refundCents != null && (
-        <TotalRow
-          label="Refund issued"
-          value={`−${usd(order.refundCents)}`}
-          isRefund
-        />
+      {isReturning ? (
+        <div {...stylex.props(s.returning)}>
+          <span {...stylex.props(s.strong)}>What is going back?</span>
+          {order.lines.map(l => (
+            <CheckboxInput key={l.id} label={l.qty > 1 ? `${SUPPLIES[l.id].name}, all ${l.qty}` : SUPPLIES[l.id].name} value={picked.includes(l.id)} onChange={isOn => setPicked(prev => (isOn ? [...prev, l.id] : prev.filter(x => x !== l.id)))} />
+          ))}
+          <Selector label="Why?" options={REASONS} value={reason} onChange={setReason} />
+          <div {...stylex.props(s.between)}>
+            <span>Back on {order.card.split(' ')[0]}</span>
+            <span {...stylex.props(s.strong, s.num)}>{money(refund)}</span>
+          </div>
+          <div {...stylex.props(s.actions)}>
+            <Button label="Keep it all" variant="secondary" onClick={() => setIsReturning(false)} />
+            <Button label="Send it back" variant="primary" isDisabled={picked.length === 0} onClick={() => onReturn(picked)} />
+          </div>
+        </div>
+      ) : (
+        <div {...stylex.props(s.actions)}>
+          <div {...stylex.props(s.wide)}>
+            <Button label="Buy it all again" variant="primary" size="lg" width="100%" icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />} onClick={() => onBuy(order.lines)} />
+          </div>
+          <Button label="Save receipt" variant="secondary" width="100%" icon={<Icon icon={DownloadIcon} size="sm" />} onClick={onSave} />
+          <Button label="Return" variant="secondary" width="100%" isDisabled={!canReturn} tooltip={canReturn ? undefined : order.status === 'delivered' ? 'Returns close after 90 days' : 'Nothing to return yet'} icon={<Icon icon={Undo2Icon} size="sm" />} onClick={() => setIsReturning(true)} />
+        </div>
       )}
-      <HStack gap={2} vAlign="center">
-        <Icon icon={CreditCardIcon} size="sm" color="secondary" aria-hidden />
-        <Text type="supporting" color="secondary">
-          {order.paymentLabel}
-        </Text>
-      </HStack>
-    </VStack>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function OrderHistoryPage() {
-  // Responsive contract: <=640px wraps chrome, grows tap targets, and
-  // stacks per-item actions under the item text.
-  const isCompact = useMediaQuery('(max-width: 640px)');
+type Filter = 'all' | Status;
+
+function History() {
+  const isDocked = useMediaQuery('(min-width: 1100px)');
+  const isPhone = useMediaQuery('(max-width: 639px)');
+  const listId = useId();
   const toast = useToast();
 
-  // ---- interactive state ----
-  // Layout toggle and the expansion Set survive every filter change: the
-  // Set is keyed by order id and only mutated by explicit toggles.
-  const [layoutMode, setLayoutMode] = useState('cards');
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [yearFilter, setYearFilter] = useState('all');
+  const [orders, setOrders] = useState(ORDERS);
+  const [month, setMonth] = useState<number | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
-  const [cartCount, setCartCount] = useState(0);
-  const [reviewedKeys, setReviewedKeys] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
-  const [hasDownloadedInvoice, setHasDownloadedInvoice] = useState(false);
+  const [openId, setOpenId] = useState(ORDERS[0].id);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [basket, setBasket] = useState<Line[]>([]);
+  const [isBasketOpen, setIsBasketOpen] = useState(false);
 
-  const hasActiveFilters =
-    statusFilter !== 'all' || yearFilter !== 'all' || query.trim() !== '';
+  const words = query.trim().toLowerCase();
+  const found = orders.filter(o => (month === null || o.month === month) && (words === '' || `${o.id} ${o.lines.map(l => SUPPLIES[l.id].name).join(' ')}`.toLowerCase().includes(words)));
+  const listed = found.filter(o => filter === 'all' || o.status === filter);
+  const open = orders.find(o => o.id === openId) ?? orders[0];
+  const paid = listed.reduce((sum, o) => sum + paidOf(o), 0);
+  const isFiltered = month !== null || filter !== 'all' || words !== '';
+  const basketCount = basket.reduce((sum, l) => sum + l.qty, 0);
+  const basketTotal = basket.reduce((sum, l) => sum + l.qty * SUPPLIES[l.id].price, 0);
 
-  // Filters and search compose live with AND semantics. Search matches
-  // order numbers, item names, and variants, case-insensitively.
-  const visibleOrders = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return ORDERS.filter(order => {
-      if (statusFilter !== 'all' && order.status !== statusFilter) {
-        return false;
-      }
-      if (yearFilter !== 'all' && order.year !== yearFilter) {
-        return false;
-      }
-      if (needle === '') {
-        return true;
-      }
-      const haystack = [
-        order.number,
-        ...order.items.map(item => `${item.name} ${item.variant}`),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(needle);
-    });
-  }, [statusFilter, yearFilter, query]);
+  const months = Array.from({length: MONTH_COUNT}, (_, m) => {
+    const inMonth = orders.filter(o => o.month === m);
+    return {m, paid: inMonth.reduce((sum, o) => sum + paidOf(o), 0), back: inMonth.reduce((sum, o) => sum + refundOf(o, o.back), 0), count: inMonth.length};
+  });
+  const top = Math.max(...months.map(x => x.paid + x.back));
 
-  // ---- interactions ----
+  const countOf = (status: Status) => found.filter(o => o.status === status).length;
+  const tabs: {value: Filter; label: string}[] = [
+    {value: 'all', label: isPhone ? 'All' : `All ${found.length}`},
+    {value: 'moving', label: isPhone ? 'Coming' : `On the way ${countOf('moving')}`},
+    {value: 'delivered', label: isPhone ? 'Here' : `Delivered ${countOf('delivered')}`},
+    {value: 'returned', label: isPhone ? 'Returned' : `Returned ${countOf('returned')}`},
+  ];
 
-  const toggleExpanded = (id: string) => {
-    setExpandedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
+  function clear() {
+    setMonth(null);
+    setFilter('all');
+    setQuery('');
+  }
+
+  function openOrder(id: string) {
+    setOpenId(id);
+    if (!isDocked) setIsDrawerOpen(true);
+  }
+
+  function onListKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const at = listed.findIndex(o => o.id === openId);
+    const next = listed[at + (event.key === 'ArrowDown' ? 1 : -1)];
+    if (!next) return;
+    event.preventDefault();
+    if (isDocked) setOpenId(next.id);
+    document.getElementById(`${listId}-${next.id}`)?.focus();
+  }
+
+  function buy(lines: Line[]) {
+    const sold = lines.filter(l => !SUPPLIES[l.id].gone);
+    const gone = lines.filter(l => SUPPLIES[l.id].gone);
+    setBasket(prev => {
+      const next = prev.map(l => ({...l}));
+      for (const l of sold) {
+        const hit = next.find(x => x.id === l.id);
+        if (hit) hit.qty += l.qty;
+        else next.push({...l});
       }
       return next;
     });
-  };
+    const missing = gone.map(l => `${SUPPLIES[l.id].name.toLowerCase()} is ${SUPPLIES[l.id].gone}`).join(', and the ');
+    const added = sold.reduce((sum, l) => sum + l.qty, 0);
+    toast({body: gone.length === 0 ? `${added} ${added === 1 ? 'thing' : 'things'} added to your basket` : `${added} added. The ${missing}.`, uniqueID: 'basket', collisionBehavior: 'overwrite'});
+  }
 
-  const clearFilters = () => {
-    setStatusFilter('all');
-    setYearFilter('all');
-    setQuery('');
-  };
+  function sendBack(ids: SupplyId[]) {
+    const names = ids.map(id => SUPPLIES[id].name.toLowerCase()).join(' and ');
+    setOrders(prev => prev.map(o => (o.id === open.id ? {...o, back: ids, status: 'returned', note: `${names[0].toUpperCase()}${names.slice(1)} going back`} : o)));
+    toast({body: `${money(refundOf(open, ids))} goes back on your card once it reaches us`});
+  }
 
-  const buyAgain = (item: OrderItem) => {
-    setCartCount(prev => prev + 1);
-    toast({body: `Added ${item.name} to your cart`});
-  };
+  /** A plain text copy, made in the page. */
+  function save() {
+    const rows = open.lines.map(l => `${l.qty} x ${SUPPLIES[l.id].name}  ${money(SUPPLIES[l.id].price * l.qty)}`);
+    const text = ['Rule & Ink', `${open.id}, ${monthName(open.month)}`, '', ...rows, '', `Paid ${money(paidOf(open))}, ${open.card}`].join('\n');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([text], {type: 'text/plain'}));
+    link.download = `${open.id}.txt`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    toast({body: `${open.id}.txt is in your downloads`});
+  }
 
-  const reviewItem = (orderId: string, item: OrderItem) => {
-    setReviewedKeys(prev => new Set(prev).add(`${orderId}/${item.id}`));
-    toast({body: `Thanks — your review of ${item.name} is saved`});
-  };
-
-  const trackPackage = (order: Order) => {
-    // Deep link toward the order-tracking template; fixtures share the
-    // same TS-482915 shipment so the hand-off reads as real.
-    toast({
-      body: `Opening tracking for ${order.number} — continues in the Order Tracking page`,
-    });
-  };
-
-  const openInvoice = (order: Order) => {
-    setInvoiceOrder(order);
-    setHasDownloadedInvoice(false);
-  };
-
-  // Tap-target raise applied to primary controls on touch-first widths.
-  const tapStyle = isCompact ? styles.tapTarget : undefined;
-
-  // ---- header ----
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap" style={styles.headerRow}>
-        <StackItem size="fill">
-          <VStack gap={1}>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Icon icon={PackageSearchIcon} size="md" color="secondary" />
-              <Heading level={1}>Order history</Heading>
-            </HStack>
-            <Text type="supporting" color="secondary">
-              {STORE_NAME} · signed in as {ACCOUNT_NAME} ({ACCOUNT_EMAIL})
-            </Text>
-          </VStack>
-        </StackItem>
-        <Button
-          label={cartCount === 0 ? 'Cart' : `Cart (${cartCount})`}
-          variant="secondary"
-          icon={<Icon icon={ShoppingCartIcon} size="sm" color="inherit" />}
-          onClick={() =>
-            toast({
-              body:
-                cartCount === 0
-                  ? 'Your cart is empty — Buy again adds items here'
-                  : `Cart has ${cartCount} ${cartCount === 1 ? 'item' : 'items'} ready for checkout`,
-            })
-          }
-          style={tapStyle}
-        />
-      </HStack>
-    </LayoutHeader>
+  const receipt = (
+    <Receipt
+      key={`${open.id}${open.status}`}
+      order={open}
+      onClose={isDocked ? undefined : () => setIsDrawerOpen(false)}
+      onBuy={buy}
+      onReturn={sendBack}
+      onSave={save}
+    />
   );
 
-  // ---- lifetime stats chips ----
-
-  const statsRow = (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <StatChip
-        icon={PackageIcon}
-        value={`${LIFETIME_ORDER_COUNT}`}
-        label="orders"
-      />
-      <StatChip
-        icon={WalletIcon}
-        value={usd(LIFETIME_SPEND_CENTS)}
-        label="lifetime"
-      />
-      <StatChip
-        icon={ShoppingCartIcon}
-        value={`${LIFETIME_ITEM_COUNT}`}
-        label="items"
-      />
-      <StatChip
-        icon={CalendarIcon}
-        value={MEMBER_SINCE}
-        label="member since"
-      />
-    </HStack>
-  );
-
-  // ---- filter bar ----
-
-  const filterBar = (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <Selector
-        label="Status"
-        isLabelHidden
-        size="sm"
-        options={STATUS_OPTIONS}
-        value={statusFilter}
-        onChange={setStatusFilter}
-        controlStyle={tapStyle}
-      />
-      <Selector
-        label="Year"
-        isLabelHidden
-        size="sm"
-        options={YEAR_OPTIONS}
-        value={yearFilter}
-        onChange={setYearFilter}
-        controlStyle={tapStyle}
-      />
-      <div style={styles.searchSlot}>
-        <TextInput
-          label="Search products"
-          isLabelHidden
-          size="sm"
-          placeholder="Search products or order numbers…"
-          startIcon={<Icon icon={SearchIcon} size="sm" />}
-          value={query}
-          onChange={setQuery}
-          hasClear
-          controlStyle={tapStyle}
-        />
-      </div>
-      <SegmentedControl
-        label="List layout"
-        size="sm"
-        value={layoutMode}
-        onChange={setLayoutMode}
-        style={tapStyle}>
-        <SegmentedControlItem label="Cards" value="cards" />
-        <SegmentedControlItem label="Table" value="table" />
-      </SegmentedControl>
-      {hasActiveFilters && (
-        <Button
-          label="Clear filters"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-          onClick={clearFilters}
-          style={tapStyle}
-        />
-      )}
-    </HStack>
-  );
-
-  const resultLine = (
-    <Text type="supporting" color="secondary" hasTabularNumbers>
-      Showing {visibleOrders.length} of {ORDERS.length} orders
-      {hasActiveFilters ? ' · filters active' : ''}
-    </Text>
-  );
-
-  // ---- shared per-order pieces ----
-
-  /** Action cluster for one order: invoice, tracking (when in flight),
-   * and the details/expansion toggle. */
-  const orderActions = (order: Order, isExpanded: boolean) => (
-    <HStack gap={1} vAlign="center" wrap="wrap">
-      <Button
-        label="View invoice"
-        variant="ghost"
-        size="sm"
-        icon={<Icon icon={ReceiptTextIcon} size="sm" color="inherit" />}
-        onClick={() => openInvoice(order)}
-        style={tapStyle}
-      />
-      {(order.status === 'shipped' || order.status === 'processing') && (
-        <Button
-          label="Track package"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={TruckIcon} size="sm" color="inherit" />}
-          onClick={() => trackPackage(order)}
-          style={tapStyle}
-        />
-      )}
-      <Button
-        label={isExpanded ? 'Hide details' : 'Details'}
-        variant="ghost"
-        size="sm"
-        icon={
-          <Icon
-            icon={isExpanded ? ChevronUpIcon : ChevronDownIcon}
-            size="sm"
-            color="inherit"
-          />
-        }
-        onClick={() => toggleExpanded(order.id)}
-        style={tapStyle}
-      />
-    </HStack>
-  );
-
-  /** Buy-again + Review buttons for one line item. Review only exists on
-   * delivered/returned orders; once used it flips to a checked state. */
-  const itemActions = (order: Order, item: OrderItem) => {
-    const reviewKey = `${order.id}/${item.id}`;
-    const isReviewed = reviewedKeys.has(reviewKey);
-    const canReview = order.status === 'delivered' || order.status === 'returned';
-    return (
-      <HStack gap={1} vAlign="center" wrap="wrap">
-        <Button
-          label="Buy again"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-          onClick={() => buyAgain(item)}
-          style={tapStyle}
-        />
-        {canReview && (
-          <Button
-            label={isReviewed ? 'Reviewed' : 'Review'}
-            variant="ghost"
-            size="sm"
-            isDisabled={isReviewed}
-            icon={
-              <Icon
-                icon={isReviewed ? CheckIcon : StarIcon}
-                size="sm"
-                color="inherit"
-              />
-            }
-            onClick={() => reviewItem(order.id, item)}
-            style={tapStyle}
-          />
-        )}
-      </HStack>
-    );
-  };
-
-  /** One item row in the detailed card (or table expansion). At <=640px
-   * the action buttons stack under the item text instead of squeezing it. */
-  const itemRow = (order: Order, item: OrderItem, showActions: boolean) => {
-    const isMuted = order.status === 'cancelled';
-    const details = (
-      <StackItem size="fill">
-        <VStack gap={0.5} style={styles.tableCell}>
-          <Text
-            type="body"
-            color={isMuted ? 'secondary' : undefined}
-            maxLines={1}>
-            {item.name}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {item.variant} · Qty {item.qty} · {usd(item.unitPriceCents)} each
-          </Text>
-        </VStack>
-      </StackItem>
-    );
-    const price = (
-      <Text type="body" hasTabularNumbers color={isMuted ? 'secondary' : undefined}>
-        {usd(item.unitPriceCents * item.qty)}
-      </Text>
-    );
-    if (isCompact && showActions) {
-      return (
-        <VStack key={item.id} gap={2}>
-          <HStack gap={3} vAlign="center">
-            <ItemArt item={item} isMuted={isMuted} />
-            {details}
-            {price}
-          </HStack>
-          {itemActions(order, item)}
-        </VStack>
-      );
-    }
-    return (
-      <HStack key={item.id} gap={3} vAlign="center">
-        <ItemArt item={item} isMuted={isMuted} />
-        {details}
-        {showActions && itemActions(order, item)}
-        {price}
-      </HStack>
-    );
-  };
-
-  /** Expanded detail block: payment summary + mini progress strip. Shared
-   * by both layouts; the table variant also lists items above it. */
-  const detailBlock = (order: Order, withItems: boolean) => (
-    <div style={styles.detailBlock}>
-      <VStack gap={3}>
-        {withItems && (
-          <>
-            <Text type="label" color="secondary">
-              Items
-            </Text>
-            <VStack gap={3}>
-              {order.items.map(item => itemRow(order, item, true))}
-            </VStack>
-            <Divider />
-          </>
-        )}
-        <Text type="label" color="secondary">
-          Fulfillment
-        </Text>
-        <ProgressStrip order={order} />
-        <Divider />
-        <Text type="label" color="secondary">
-          Payment
-        </Text>
-        <PaymentSummary order={order} />
-      </VStack>
-    </div>
-  );
-
-  // ---- detailed card layout ----
-
-  const orderCard = (order: Order) => {
-    const meta = STATUS_META[order.status];
-    const isExpanded = expandedIds.has(order.id);
-    const isTerminalBad = order.status === 'cancelled';
-    return (
-      <Card
-        key={order.id}
-        padding={4}
-        variant={isTerminalBad ? 'muted' : undefined}>
-        <VStack gap={3}>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <VStack gap={0.5} style={styles.tableCell}>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Text type="body" weight="semibold">
-                    <span style={styles.mono}>{order.number}</span>
-                  </Text>
-                  <Badge label={meta.label} variant={meta.badge} />
-                  <Text type="supporting" color="secondary">
-                    {order.statusNote}
-                  </Text>
-                </HStack>
-                <HStack gap={1} vAlign="center" wrap="wrap">
-                  <Text type="supporting" color="secondary">
-                    Placed
-                  </Text>
-                  <Timestamp
-                    value={order.placedOn}
-                    format="date"
-                    color="secondary"
-                  />
-                  <Text type="supporting" color="secondary">
-                    · {orderItemCount(order)}{' '}
-                    {orderItemCount(order) === 1 ? 'item' : 'items'} ·{' '}
-                    {usd(orderTotalCents(order))}
-                  </Text>
-                </HStack>
-              </VStack>
-            </StackItem>
-            {orderActions(order, isExpanded)}
-          </HStack>
-          <Divider />
-          <VStack gap={3}>
-            {order.items.map(item => itemRow(order, item, true))}
-          </VStack>
-          {isExpanded && detailBlock(order, false)}
-        </VStack>
-      </Card>
-    );
-  };
-
-  // ---- compact table layout ----
-
-  const tableHeader = (
-    <div style={styles.tableGrid}>
-      <Text type="label" color="secondary">
-        Order
-      </Text>
-      <Text type="label" color="secondary">
-        Placed
-      </Text>
-      <Text type="label" color="secondary">
-        Status
-      </Text>
-      <Text type="label" color="secondary" hasTabularNumbers>
-        Items
-      </Text>
-      <Text type="label" color="secondary">
-        Total
-      </Text>
-      <span aria-hidden />
-    </div>
-  );
-
-  const tableRow = (order: Order) => {
-    const meta = STATUS_META[order.status];
-    const isExpanded = expandedIds.has(order.id);
-    const firstItem = order.items[0];
-    const extraCount = order.items.length - 1;
-    return (
-      <div key={order.id}>
-        <Divider />
-        {/* Deliberate overflow-x scroller: the grid keeps a 640px minimum
-            so columns never sliver-wrap at 375px. */}
-        <div style={styles.tableScroll}>
-          <div style={styles.tableScrollInner}>
-            <button
-              type="button"
-              aria-expanded={isExpanded}
-              onClick={() => toggleExpanded(order.id)}
-              style={{...styles.tableGrid, ...styles.tableRowButton}}>
-              <VStack gap={0.5} style={styles.tableCell}>
-                <Text type="body" weight="semibold" maxLines={1}>
-                  <span style={styles.mono}>{order.number}</span>
-                </Text>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {firstItem.name}
-                  {extraCount > 0 ? ` + ${extraCount} more` : ''}
-                </Text>
-              </VStack>
-              <Timestamp value={order.placedOn} format="date" color="secondary" />
-              <VStack gap={0.5} style={styles.tableCell}>
-                <div>
-                  <Badge label={meta.label} variant={meta.badge} />
+  const basketPanel = (
+    <div {...stylex.props(s.basket)} style={VARS}>
+      {basket.length === 0 ? (
+        <EmptyState isCompact icon={<Icon icon={ShoppingBasketIcon} size="lg" />} title="Your basket is empty" description="Buy again adds a whole order at once." />
+      ) : (
+        <>
+          {basket.map(l => (
+            <div key={l.id} {...stylex.props(s.basketRow)}>
+              <Pic id={l.id} xstyle={s.slipPic} />
+              <div>
+                <div>{SUPPLIES[l.id].name}</div>
+                <div {...stylex.props(s.quiet, s.num)}>
+                  {l.qty} at {money(SUPPLIES[l.id].price)}
                 </div>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {order.statusNote}
-                </Text>
-              </VStack>
-              <Text type="body" hasTabularNumbers>
-                {orderItemCount(order)}
-              </Text>
-              <Text type="body" hasTabularNumbers>
-                {usd(orderTotalCents(order))}
-              </Text>
-              <Icon
-                icon={isExpanded ? ChevronUpIcon : ChevronDownIcon}
-                size="sm"
-                color="secondary"
-                aria-hidden
-              />
-            </button>
+              </div>
+              <IconButton label={`Remove ${SUPPLIES[l.id].name}`} variant="ghost" size="sm" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setBasket(prev => prev.filter(x => x.id !== l.id))} />
+            </div>
+          ))}
+          <div {...stylex.props(s.basketFoot)}>
+            <span>Total</span>
+            <span {...stylex.props(s.num)}>{money(basketTotal)}</span>
           </div>
-        </div>
-        {isExpanded && (
-          <div style={styles.tableDetail}>
-            <VStack gap={3}>
-              {detailBlock(order, true)}
-              {orderActions(order, isExpanded)}
-            </VStack>
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  const tableCard = (
-    <Card padding={2}>
-      <div style={styles.tableScroll}>
-        <div style={styles.tableScrollInner}>{tableHeader}</div>
-      </div>
-      {visibleOrders.map(order => tableRow(order))}
-    </Card>
+          <Button label="Go to checkout" variant="primary" width="100%" onClick={() => toast({body: 'Checkout would open here'})} />
+        </>
+      )}
+    </div>
   );
-
-  // ---- empty state ----
-
-  const emptyState = (
-    <Card padding={4}>
-      <EmptyState
-        icon={<Icon icon={SearchIcon} size="lg" />}
-        title="No orders match"
-        description="Nothing in your history matches the current status, year, and search filters."
-        actions={
-          <Button
-            label="Clear filters"
-            variant="secondary"
-            icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-            onClick={clearFilters}
-            style={tapStyle}
-          />
-        }
-      />
-    </Card>
-  );
-
-  // ---- invoice dialog ----
-
-  const invoiceDialog = invoiceOrder != null && (
-    <Dialog
-      isOpen
-      onOpenChange={isOpen => {
-        if (!isOpen) {
-          setInvoiceOrder(null);
-        }
-      }}
-      width="min(560px, 92vw)">
-      <Layout
-        header={
-          <DialogHeader
-            title={`Invoice INV-${invoiceOrder.number}`}
-            subtitle={`${STORE_NAME} · order ${invoiceOrder.number}`}
-            onOpenChange={isOpen => {
-              if (!isOpen) {
-                setInvoiceOrder(null);
-              }
-            }}
-            hasDivider
-          />
-        }
-        content={
-          <LayoutContent>
-            <VStack gap={4}>
-              <HStack gap={3} vAlign="start" wrap="wrap">
-                <StackItem size="fill">
-                  <VStack gap={0.5}>
-                    <Text type="label" color="secondary">
-                      Billed to
-                    </Text>
-                    <Text type="body" weight="semibold">
-                      {ACCOUNT_NAME}
-                    </Text>
-                    {BILL_TO_LINES.map(line => (
-                      <Text key={line} type="supporting" color="secondary">
-                        {line}
-                      </Text>
-                    ))}
-                  </VStack>
-                </StackItem>
-                <VStack gap={0.5}>
-                  <Text type="label" color="secondary">
-                    Issued
-                  </Text>
-                  <Timestamp value={invoiceOrder.placedOn} format="date" />
-                  <Badge
-                    label={STATUS_META[invoiceOrder.status].label}
-                    variant={STATUS_META[invoiceOrder.status].badge}
-                  />
-                </VStack>
-              </HStack>
-              <Divider />
-              <VStack gap={2}>
-                {invoiceOrder.items.map(item => (
-                  <HStack key={item.id} gap={2} vAlign="center">
-                    <StackItem size="fill">
-                      <Text type="body" maxLines={1}>
-                        {item.name}
-                      </Text>
-                      <Text type="supporting" color="secondary" maxLines={1}>
-                        {item.qty} × {usd(item.unitPriceCents)}
-                      </Text>
-                    </StackItem>
-                    <Text type="body" hasTabularNumbers>
-                      {usd(item.unitPriceCents * item.qty)}
-                    </Text>
-                  </HStack>
-                ))}
-              </VStack>
-              <Divider />
-              <PaymentSummary order={invoiceOrder} />
-              <Text type="supporting" color="secondary">
-                Questions about this invoice? Reply to your order confirmation
-                or write to billing@trailheadsupply.example.com.
-              </Text>
-            </VStack>
-          </LayoutContent>
-        }
-        footer={
-          <LayoutFooter hasDivider>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill" />
-              <Button
-                label="Close"
-                variant="ghost"
-                onClick={() => setInvoiceOrder(null)}
-                style={tapStyle}
-              />
-              <Button
-                label={hasDownloadedInvoice ? 'Downloaded' : 'Download PDF'}
-                variant="secondary"
-                isDisabled={hasDownloadedInvoice}
-                icon={
-                  <Icon
-                    icon={hasDownloadedInvoice ? CheckIcon : DownloadIcon}
-                    size="sm"
-                    color="inherit"
-                  />
-                }
-                onClick={() => setHasDownloadedInvoice(true)}
-                style={tapStyle}
-              />
-            </HStack>
-          </LayoutFooter>
-        }
-      />
-    </Dialog>
-  );
-
-  // ---- page ----
 
   return (
-    <>
+    <div {...stylex.props(s.root)} style={VARS}>
       <Layout
         height="fill"
-        contentWidth={960}
-        header={header}
+        header={
+          <LayoutHeader hasDivider padding={0} style={{paddingInline: isPhone ? 16 : 24, backgroundColor: 'var(--page)'}}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <ShopMark />
+                Rule &amp; Ink
+              </div>
+              <Popover label="Basket" isOpen={isBasketOpen} onOpenChange={setIsBasketOpen} padding={0} placement="below" alignment="end" content={basketPanel}>
+                <Button label={`Basket, ${basketCount}`} variant="ghost" size="lg" icon={<Icon icon={ShoppingBasketIcon} size="sm" />} endContent={<span {...stylex.props(s.count)}>{basketCount}</span>}>
+                  Basket
+                </Button>
+              </Popover>
+            </div>
+          </LayoutHeader>
+        }
         content={
-          <LayoutContent padding={4} label="Order history">
-            <VStack gap={4}>
-              {statsRow}
-              <VStack gap={2}>
-                {filterBar}
-                {resultLine}
-              </VStack>
-              {visibleOrders.length === 0 ? (
-                emptyState
-              ) : layoutMode === 'cards' ? (
-                <VStack gap={3}>
-                  {visibleOrders.map(order => orderCard(order))}
-                </VStack>
+          <LayoutContent padding={0} role="main">
+            <div {...stylex.props(s.page)}>
+              <div {...stylex.props(s.top)}>
+                <h1 {...stylex.props(s.h1)}>Your orders</h1>
+                <div {...stylex.props(s.spent)} role="status">
+                  <div {...stylex.props(s.spentBig)}>{money(paid)}</div>
+                  <div {...stylex.props(s.quiet, s.num)}>
+                    {listed.length} {listed.length === 1 ? 'order' : 'orders'}
+                    {month === null ? ' since January 2025' : ` in ${monthName(month)}`}
+                  </div>
+                </div>
+              </div>
+
+              <div {...stylex.props(s.chart)} role="group" aria-label="Spending by month">
+                {months.map(x => {
+                  const isOn = month === null ? false : month === x.m;
+                  const isDim = month !== null && !isOn;
+                  const isYear = x.m % 12 === 0;
+                  const height = `${(x.paid / top) * 100}%`;
+                  const backHeight = `${(x.back / top) * 100}%`;
+                  return (
+                    <button key={x.m} type="button" disabled={x.count === 0} aria-pressed={isOn} aria-label={`${monthName(x.m)}, ${money(x.paid)}`} title={x.count > 0 ? `${monthName(x.m)}, ${whole(x.paid)}` : undefined} onClick={() => setMonth(isOn ? null : x.m)} {...stylex.props(s.month)} style={{opacity: isDim ? 0.55 : 1}}>
+                      {x.back > 0 && <span {...stylex.props(s.hatch, s.bar(backHeight))} />}
+                      <span {...stylex.props(s.barBase, s.bar(height), x.count === 0 && s.barNone, isOn && s.barOn)} />
+                      <span {...stylex.props(s.tick, isYear && s.tickYear)}>{isYear ? 2025 + x.m / 12 : isPhone ? '' : MONTHS[x.m % 12].slice(0, 3)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div {...stylex.props(s.tools)}>
+                <SegmentedControl label="Status" value={filter} onChange={value => setFilter(value as Filter)} layout={isPhone ? 'fill' : 'hug'} style={{width: isPhone ? '100%' : undefined}}>
+                  {tabs.map(x => (
+                    <SegmentedControlItem key={x.value} value={x.value} label={x.label} />
+                  ))}
+                </SegmentedControl>
+                <div {...stylex.props(s.find)}>
+                  <TextInput label="Search orders" isLabelHidden startIcon={SearchIcon} placeholder="Search ink, brushes, RI-2655" value={query} onChange={setQuery} hasClear />
+                </div>
+                {isFiltered && <Button label="Clear" variant="ghost" onClick={clear} />}
+              </div>
+
+              {listed.length === 0 ? (
+                <EmptyState icon={<Icon icon={SearchIcon} size="lg" />} title="No orders match" description="Try another month or a shorter search." actions={<Button label="Show every order" variant="primary" onClick={clear} />} />
               ) : (
-                tableCard
+                <div onKeyDown={onListKey}>
+                  {listed.map((o, i) => {
+                    const year = 2025 + Math.floor(o.month / 12);
+                    const isFirst = i === 0 || Math.floor(listed[i - 1].month / 12) !== Math.floor(o.month / 12);
+                    const isOn = o.id === openId && isDocked;
+                    const isCancelled = o.status === 'cancelled';
+                    const status = STATUS[o.status];
+                    return (
+                      <div key={o.id}>
+                        {isFirst && <h2 {...stylex.props(s.year)}>{year}</h2>}
+                        <article {...stylex.props(s.row, isOn && s.rowOn)}>
+                          <button id={`${listId}-${o.id}`} type="button" aria-label={`Receipt for ${titleOf(o)}`} aria-pressed={isOn} onClick={() => openOrder(o.id)} {...stylex.props(s.rowHit)} />
+                          <div {...stylex.props(s.pics)}>
+                            {o.lines.slice(0, 3).map((l, n) => {
+                              const isNext = n > 0;
+                              return (
+                                <svg key={l.id} viewBox="-3 -3 66 66" aria-hidden="true" {...stylex.props(s.pic, isNext && s.picNext, isCancelled && s.picGray)}>
+                                  <SupplyArt id={l.id} />
+                                </svg>
+                              );
+                            })}
+                          </div>
+                          <div>
+                            <div {...stylex.props(s.rowTitle)}>{titleOf(o)}</div>
+                            <div {...stylex.props(s.status, s.quiet)}>
+                              <span {...stylex.props(s.dot(status.color))} />
+                              <span>{o.note}</span>
+                            </div>
+                          </div>
+                          <div {...stylex.props(s.total)}>
+                            <div {...stylex.props(s.strong, isCancelled && s.struck)}>{money(isCancelled ? goodsOf(o) : paidOf(o))}</div>
+                            <div {...stylex.props(s.quiet)} style={{fontSize: '0.875rem'}}>
+                              {dayName(o)}
+                            </div>
+                          </div>
+                          <div {...stylex.props(s.again)}>
+                            <Button label="Buy again" variant="secondary" onClick={() => buy(o.lines)} />
+                          </div>
+                        </article>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-            </VStack>
+            </div>
           </LayoutContent>
         }
+        end={
+          isDocked ? (
+            <LayoutPanel hasDivider width={416} padding={0} role="complementary" label="Receipt">
+              {receipt}
+            </LayoutPanel>
+          ) : undefined
+        }
       />
-      {invoiceDialog}
-    </>
+      {!isDocked && (
+        <Drawer isOpen={isDrawerOpen} onOpenChange={setIsDrawerOpen} label={`Receipt ${open.id}`} width="min(420px, 100vw)" padding={0} experimental={{isFullWidthOnMobile: true}}>
+          {receipt}
+        </Drawer>
+      )}
+    </div>
+  );
+}
+
+export default function OrderHistoryPage() {
+  return (
+    <ToastViewport position="bottomStart">
+      <History />
+    </ToastViewport>
   );
 }

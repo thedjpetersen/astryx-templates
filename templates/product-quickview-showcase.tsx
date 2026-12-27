@@ -3,1468 +3,796 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (an 8-piece Atelier Vega fall
- *   lookbook of apparel items with price, compare-at price, rating,
- *   review count, "new" flags, two-to-three colorways per piece rendered
- *   as layered CSS gradient/pattern weaves, a five-size XS–XL run with
- *   per-color stock exceptions so in-stock / low-stock / sold-out states
- *   are all reachable, and fabric/fit/shipping copy for the details
- *   accordion — no clocks, no randomness, no network image assets)
- * @output Product quickview showcase: a compact lookbook Grid where every
- *   Card opens a quickview, demonstrated in three switchable dialog
- *   variants pinned by a SegmentedControl — a standard modal with an art
- *   pane, color swatches, size chips, and a quantity stepper; a wide
- *   modal that adds a Collapsible fabric/fit/shipping accordion and a
- *   per-size stock-hint row; and a right-edge slide-over drawer for
- *   narrow viewports. Selecting a color re-renders the gradient product
- *   art everywhere in the dialog, choosing a sold-out size swaps the buy
- *   button for a notify-me toggle (requests persist per color+size
- *   across reopens), and Add to bag validates that a size is chosen
- *   (inline role="alert" error), pops the header bag count with a
- *   one-shot keyframe animation, closes the dialog, and confirms with a
- *   Toast. Dialogs are native <dialog> surfaces: focus is trapped, focus
- *   returns to the opener on close, and Escape/backdrop both dismiss.
- * @position Page template; emitted by `astryx template product-quickview-showcase`
+ * Vega, eight pieces for winter, and three ways to look at one quickly.
  *
- * Frame: Layout height="fill". LayoutHeader carries the boutique title,
- * a lookbook byline, the quickview-style SegmentedControl (wide
- * viewports), and the bag Button whose count Badge remounts through a
- * pop keyframe on every add. LayoutContent holds a toolbar row (piece
- * count, sold-out demo hint, and — on compact — the same variant
- * switcher) above the lookbook Grid. Cards are the correct container for
- * lookbook tiles; every quickview surface is a Dialog (never a panel) so
- * focus trapping, focus restore, and Escape/backdrop dismissal come from
- * the native element. This page demos the quickview pattern itself —
- * choose storefront-browse for faceted catalog filtering and
- * product-detail-gallery for the single-product purchase page.
+ * Frame: Layout height="fill". A 60px header (mark, bag) over one scrolling
+ * page: a title row with the three-way switch, then the grid.
+ *
+ * One quick look, three containers. "In place" opens a full-width row under
+ * the piece you picked and keeps the page readable. "Drawer" has no scrim, so
+ * the grid stays live and picking another piece swaps the drawer. "Dialog"
+ * takes over. The contents and the choices you made are the same in all three.
+ *
+ * Interaction contract:
+ *   piece               opens it; picking it again closes it
+ *   left, right, Esc    previous piece, next piece, close
+ *   color               repaints the drawing in the grid and in the quick look
+ *   size                shows chest or waist and length; sold out offers email
+ *   add to bag          needs a size; the bag counts up and the look stays open
  *
  * Responsive contract:
- * - >640px: the variant switcher lives in the header beside the bag
- *   Button; the modal variant lays art beside the detail stack, and the
- *   wide variant adds a larger art rail plus the accordion column.
- * - <=640px: the switcher drops out of the header into the toolbar row
- *   (wrap="wrap") so the header holds only title + bag IconButton with
- *   an overlay count Badge and never overflows a 375px frame. Modal and
- *   wide quickviews stack art above the detail stack inside
- *   width min(*, 94vw) and scroll within maxHeight; the drawer variant —
- *   built for this width — anchors to the right edge at
- *   min(420px, 100vw) and runs full height.
- * - Grid: columns={{minWidth: 210}} — 4-up wide, 2-up mid, single column
- *   at 375px. Tile art is a real 3:4 button so the whole picture is a
- *   tap target in addition to the Quick view button.
- * - Touch targets: color swatches (40px), size chips (min 48x40), the
- *   stepper IconButtons (40px), Quick view / Add to bag / notify-me
- *   buttons, and every switcher segment are tap-sized. Nothing is
- *   hover-only: swatch Tooltips are reinforced by the "Color · Camel"
- *   label, sold-out sizes stay rendered and selectable (dashed chip) to
- *   reach the notify-me control, and stock hints are plain text.
- * - No sideways scrolling anywhere; toolbar and dialog action rows use
- *   wrap="wrap" instead of overflowing.
+ *   >=1040px  four columns, three beside an open drawer; quick look is
+ *             drawing | choices | fabric
+ *   >=720px   three columns; quick look is drawing | choices
+ *   <720px    two columns; quick look stacks; drawer leaves a strip of grid
  *
- * Container policy (quickview-showcase archetype): frame-first chrome;
- * Cards for lookbook tiles only; Dialogs for all three quickview
- * variants (the drawer is a position-pinned Dialog, keeping native focus
- * and dismissal semantics); Collapsibles for the wide variant's
- * accordion; layered CSS gradient weaves keyed to each colorway keep the
- * lookbook deterministic and asset-free.
- *
- * Color policy: all chrome (chips, error ring, badges, backgrounds) uses
- * Astryx tokens and adapts to light/dark automatically. The garment art
- * itself — the colorway-keyed hsl gradient weaves, the near-black
- * rgba(10, 10, 12, 0.16) panel-stitch overlay, and the #FFFFFF check on
- * the swatch gradients — is deliberately scheme-locked product imagery
- * (a camel coat stays camel in dark mode), so those surfaces set
- * colorScheme: 'light' and keep raw literals for anything drawn on them.
+ * Fixture policy: fixed stock and prices. Every garment is drawn. No network.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useId, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
-import {
-  BellIcon,
-  CheckIcon,
-  EyeIcon,
-  MinusIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  ShoppingBagIcon,
-  TruckIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {AspectRatio} from '@astryxdesign/core/AspectRatio';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
+import {Dialog} from '@astryxdesign/core/Dialog';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {useToast} from '@astryxdesign/core/Toast';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {Popover} from '@astryxdesign/core/Popover';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, PanelRightIcon, Rows3Icon, ShoppingBagIcon, SquareIcon, XIcon} from 'lucide-react';
+
+// ============= COLOR =============
+
+function mix(from: string, to: string, amount: number) {
+  const a = parseInt(from.slice(1), 16);
+  const b = parseInt(to.slice(1), 16);
+  const channel = (shift: number) => Math.round(((a >> shift) & 255) + (((b >> shift) & 255) - ((a >> shift) & 255)) * amount);
+  return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
+}
+
+const HUES = {
+  camel: {name: 'Camel', hex: '#BD9162'},
+  charcoal: {name: 'Charcoal', hex: '#50545B'},
+  bordeaux: {name: 'Bordeaux', hex: '#863246'},
+  oat: {name: 'Oat', hex: '#E6DCCB'},
+  forest: {name: 'Forest', hex: '#476050'},
+  mist: {name: 'Mist', hex: '#A5BACB'},
+  rust: {name: 'Rust', hex: '#BC6040'},
+  navy: {name: 'Navy', hex: '#394866'},
+  butter: {name: 'Butter', hex: '#E8CC82'},
+} as const;
+
+type HueId = keyof typeof HUES;
+
+interface Tone {
+  base: string;
+  shade: string;
+  deep: string;
+  light: string;
+  line: string;
+}
+
+function toneOf(id: HueId): Tone {
+  const hex = HUES[id].hex;
+  return {base: hex, shade: mix(hex, '#17110F', 0.2), deep: mix(hex, '#17110F', 0.48), light: mix(hex, '#FFFFFF', 0.24), line: mix(hex, '#17110F', 0.34)};
+}
+
+// ============= GARMENTS (240 x 280) =============
+
+type PieceId = 'coat' | 'cable' | 'trouser' | 'shirt' | 'scarf' | 'beanie' | 'tote' | 'skirt';
+
+const range = (n: number) => Array.from({length: n}, (_, i) => i);
+
+/** Draws the right half again, mirrored, so both sides always match. */
+function Both({children}: {children: ReactNode}) {
+  return (
+    <>
+      {children}
+      <g transform="translate(240 0) scale(-1 1)">{children}</g>
+    </>
+  );
+}
+
+function Garment({id, hue}: {id: PieceId; hue: HueId}): ReactNode {
+  const clip = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const t = toneOf(hue);
+  const stroke = {fill: 'none', stroke: t.line, strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round'} as const;
+  switch (id) {
+    case 'coat':
+      return (
+        <g>
+          <path d="M96 30 Q120 44 144 30 L142 60 L120 82 L98 60z" fill={t.deep} />
+          <Both>
+            <path d="M74 44 Q50 52 44 84 L32 196 Q31 204 39 205 L54 206 Q60 206 61 199 L72 110z" fill={t.shade} />
+            <path d="M34 186 L59 189" {...stroke} />
+          </Both>
+          <path d="M96 30 L70 44 Q64 48 64 58 L54 254 Q54 260 60 260 H180 Q186 260 186 254 L176 58 Q176 48 170 44 L144 30 L120 78z" fill={t.base} />
+          <path d="M120 78 L144 30 L170 44 Q176 48 176 58 L186 254 Q186 260 180 260 H132z" fill={t.shade} opacity="0.35" />
+          <path d="M132 92 V260" {...stroke} />
+          <path d="M96 30 L82 38 L76 78 L92 82 L88 90 L120 128 L120 78z" fill={t.light} />
+          <path d="M144 30 L158 38 L164 78 L148 82 L152 90 L120 128 L120 78z" fill={t.light} />
+          <path d="M96 30 L82 38 L76 78 L92 82 L88 90 L120 128 L152 90 L148 82 L164 78 L158 38 L144 30" {...stroke} />
+          <path d="M66 172 L92 168 V178 L66 182z M176 172 L156 169 V179 L176 182z" fill={t.light} stroke={t.line} strokeWidth="1.2" />
+          {[142, 176, 210].map(y => (
+            <g key={y}>
+              <circle cx="112" cy={y} r="4.4" fill={t.deep} />
+              <circle cx="146" cy={y} r="4.4" fill={t.deep} />
+            </g>
+          ))}
+        </g>
+      );
+    case 'cable':
+      return (
+        <g>
+          <clipPath id={clip}>
+            <path d="M92 52 Q120 70 148 52 L172 62 Q184 68 184 82 L182 220 H58 L56 82 Q56 68 68 62z" />
+          </clipPath>
+          <Both>
+            <path d="M68 62 Q44 72 38 104 L26 198 L52 204 L70 130z" fill={t.shade} />
+            <path d="M26 198 L52 204 L50 222 Q48 226 44 225 L27 221 Q23 220 24 216z" fill={t.light} />
+            <path d="M30 200 l-2 20 M36 201 l-2 21 M42 202 l-2 22 M48 203 l-2 21 M60 74 L44 190" {...stroke} strokeWidth="1.1" />
+          </Both>
+          <g clipPath={`url(#${clip})`}>
+            <rect x="50" y="40" width="140" height="190" fill={t.base} />
+            <rect x="150" y="40" width="40" height="190" fill={t.shade} opacity="0.35" />
+            {[74, 107, 140].map(x => (
+              <g key={x} {...stroke} strokeWidth="2">
+                {range(9).map(i => (
+                  <g key={i}>
+                    <path d={`M${x} ${48 + i * 21} C${x} ${60 + i * 21} ${x + 26} ${57 + i * 21} ${x + 26} ${69 + i * 21}`} />
+                    <path d={`M${x + 26} ${48 + i * 21} C${x + 26} ${54 + i * 21} ${x + 19} ${56 + i * 21} ${x + 16} ${57.5 + i * 21} M${x + 10} ${60 + i * 21} C${x + 5} ${62 + i * 21} ${x} ${64 + i * 21} ${x} ${69 + i * 21}`} />
+                  </g>
+                ))}
+              </g>
+            ))}
+            {[70, 103.5, 136.5, 170].map(x => (
+              <path key={x} d={`M${x} 40 V230`} {...stroke} strokeWidth="1" strokeDasharray="1 4" />
+            ))}
+          </g>
+          <path d="M58 218 H182 L180 240 Q180 244 176 244 H64 Q60 244 60 240z" fill={t.light} />
+          <path d={range(19).map(i => `M${66 + i * 6} 220 V242`).join(' ')} {...stroke} strokeWidth="1.1" />
+          <path d="M90 50 Q120 74 150 50 L146 42 Q120 58 94 42z" fill={t.light} />
+          <path d="M94 42 Q120 58 146 42 Q120 48 94 42" fill={t.deep} />
+          <path d="M90 50 Q120 74 150 50" {...stroke} />
+        </g>
+      );
+    case 'trouser':
+      return (
+        <g>
+          <path d="M78 34 H162 L176 252 Q176 258 170 258 H138 Q133 258 132 252 L121 118 H119 L108 252 Q107 258 102 258 H70 Q64 258 64 252z" fill={t.base} />
+          <path d="M120 34 H162 L176 252 Q176 258 170 258 H138 Q133 258 132 252 L121 118z" fill={t.shade} opacity="0.4" />
+          <path d="M78 34 H162 L163 48 H77z" fill={t.light} />
+          <path d="M77 48 H163 M120 48 V104 Q128 98 128 84 V48" {...stroke} />
+          <path d="M96 50 L90 256 M144 50 L151 256" {...stroke} strokeWidth="1.1" />
+          <path d="M80 54 Q82 74 74 84 M160 54 Q158 74 166 84" {...stroke} />
+          <path d="M90 32 v18 M150 32 v18 M106 32 v18 M134 32 v18" stroke={t.shade} strokeWidth="4" />
+          <circle cx="124" cy="41" r="2.6" fill={t.deep} />
+          <path d="M64 246 H108 M132 246 H176" {...stroke} strokeWidth="1.1" />
+        </g>
+      );
+    case 'shirt':
+      return (
+        <g>
+          <clipPath id={clip}>
+            <path d="M96 42 L68 52 Q58 56 57 68 L56 226 Q88 250 120 236 Q152 250 184 226 L183 68 Q182 56 172 52 L144 42 L120 62z" />
+          </clipPath>
+          <clipPath id={`${clip}s`}>
+            <path d="M68 52 Q42 62 36 94 L26 204 L52 208 L64 120z" />
+          </clipPath>
+          <Both>
+            <g clipPath={`url(#${clip}s)`}>
+              <rect x="20" y="40" width="60" height="180" fill={t.shade} />
+              <path d={range(9).map(i => `M${10 + i * 9} 230 L${26 + i * 9} 40`).join(' ')} stroke={t.deep} strokeWidth="1.4" opacity="0.4" />
+              <path d={range(12).map(i => `M16 ${50 + i * 15} L90 ${58 + i * 15}`).join(' ')} stroke={t.deep} strokeWidth="1.4" opacity="0.4" />
+            </g>
+            <path d="M26 188 L53 192 L52 208 L26 204z" fill={t.light} />
+          </Both>
+          <g clipPath={`url(#${clip})`}>
+            <rect x="50" y="36" width="140" height="220" fill={t.base} />
+            <path d={range(10).map(i => `M${59 + i * 13.6} 30 V260`).join(' ')} stroke={t.deep} strokeWidth="1.6" opacity="0.42" />
+            <path d={range(10).map(i => `M${65.8 + i * 13.6} 30 V260`).join(' ')} stroke={t.light} strokeWidth="2.4" opacity="0.6" />
+            <path d={range(14).map(i => `M50 ${52 + i * 15} H190`).join(' ')} stroke={t.deep} strokeWidth="1.6" opacity="0.42" />
+            <path d={range(14).map(i => `M50 ${59.5 + i * 15} H190`).join(' ')} stroke={t.light} strokeWidth="2.4" opacity="0.6" />
+          </g>
+          <path d="M114 62 H127 V239 L120 236 L114 238z" fill={t.base} stroke={t.line} strokeWidth="1.1" />
+          {range(7).map(i => (
+            <circle key={i} cx="120.5" cy={78 + i * 24} r="2.3" fill="#F7F3EC" stroke={t.line} strokeWidth="0.8" />
+          ))}
+          <path d="M142 96 H168 V122 L155 128 L142 122z" fill={t.base} stroke={t.line} strokeWidth="1.2" />
+          <path d="M142 103 H168" {...stroke} strokeWidth="1.1" />
+          <path d="M96 42 Q120 30 144 42 L122 66 H118z" fill={t.deep} />
+          <path d="M96 41 L84 52 L100 74 L120 58z M144 41 L156 52 L140 74 L120 58z" fill={t.light} stroke={t.line} strokeWidth="1.2" strokeLinejoin="round" />
+        </g>
+      );
+    case 'scarf':
+      return (
+        <g>
+          <path d="M126 96 L166 90 L184 238 L142 244z" fill={t.shade} />
+          <path d="M128 118 L170 112 M130 128 L171 122 M139 214 L181 208 M140 224 L182 218" stroke={t.light} strokeWidth="5" />
+          <path d="M74 96 L118 104 L112 226 L66 222z" fill={t.base} />
+          <path d="M73 118 L117 124 M72 130 L116 136 M67 196 L113 202 M66 208 L112 214" stroke={t.light} strokeWidth="6" />
+          <g stroke={t.shade} strokeWidth="2.2" strokeLinecap="round">
+            {range(9).map(i => (
+              <path key={i} d={`M${68 + i * 5.2} ${222 + i * 0.4} l${i % 2 ? -1 : 1} 20`} />
+            ))}
+            {range(8).map(i => (
+              <path key={`b${i}`} d={`M${145 + i * 5.4} ${243 - i * 0.7} l${i % 2 ? 2 : 0} 18`} stroke={t.deep} />
+            ))}
+          </g>
+          <path d="M58 76 C58 40 182 40 182 76 C182 108 150 118 120 118 C90 118 58 108 58 76z M88 74 C88 88 152 88 152 74 C152 62 88 62 88 74z" fill={t.base} fillRule="evenodd" />
+          <path d="M88 74 C88 62 152 62 152 74 C152 68 88 68 88 74z" fill={t.deep} />
+          <path d="M66 64 C84 98 150 104 178 88 M72 56 C92 60 90 60 96 54 M62 86 C84 112 130 116 158 108" {...stroke} />
+          <path d="M100 98 Q126 90 134 118 L108 124 Q94 112 100 98z" fill={t.light} opacity="0.7" />
+        </g>
+      );
+    case 'beanie':
+      return (
+        <g>
+          <path d="M58 176 C52 92 84 62 120 62 C156 62 188 92 182 176z" fill={t.base} />
+          <path d="M120 62 C156 62 188 92 182 176 H152 C160 110 146 74 120 62z" fill={t.shade} opacity="0.55" />
+          <g {...stroke} strokeWidth="1.6">
+            {range(9).map(i => {
+              const x = 70 + i * 12.5;
+              return <path key={i} d={`M${x} 176 C${x - 2 + (i - 4) * 0.4} 124 ${x + (120 - x) * 0.55} 82 ${120 + (i - 4) * 1.6} 64`} />;
+            })}
+          </g>
+          <path d="M50 164 Q120 184 190 164 Q194 164 194 169 L191 208 Q190 214 184 215 Q120 230 56 215 Q50 214 49 208 L46 169 Q46 164 50 164z" fill={t.light} />
+          <path d={range(22).map(i => `M${54 + i * 6.3} ${168 + Math.round(Math.sin((i / 21) * Math.PI) * 90) / 10} v44`).join(' ')} {...stroke} strokeWidth="1.3" />
+          <rect x="108" y="186" width="24" height="16" rx="2" fill="#F7F3EC" stroke={t.line} strokeWidth="0.8" />
+          <text x="120" y="197" textAnchor="middle" fontSize="7" fontWeight="700" letterSpacing="0.8" fill="#4A3A35" fontFamily="var(--font-family-body)">
+            VEGA
+          </text>
+        </g>
+      );
+    case 'tote':
+      return (
+        <g>
+          <path d="M86 112 C84 40 156 40 154 112" fill="none" stroke={t.deep} strokeWidth="9" />
+          <path d="M46 104 H194 L202 236 Q202 246 192 246 H48 Q38 246 38 236z" fill={t.base} />
+          <path d="M150 104 H194 L202 236 Q202 246 192 246 H158z" fill={t.shade} opacity="0.45" />
+          <path d="M46 104 H194 L195 118 H45z" fill={t.light} />
+          <path d="M38 222 Q120 232 202 222" {...stroke} />
+          <path d="M78 116 V150 H94 V116 M146 116 V150 H162 V116" fill={t.shade} stroke={t.line} strokeWidth="1" />
+          <path d="M86 122 C84 58 156 58 154 122" fill="none" stroke={t.shade} strokeWidth="9" />
+          <path d="M86 122 C84 58 156 58 154 122" fill="none" stroke={t.light} strokeWidth="1.2" strokeDasharray="4 4" />
+          <path d="M50 126 H190" {...stroke} strokeDasharray="4 3" strokeWidth="1.2" />
+          <circle cx="86" cy="142" r="2.4" fill="#D8B25C" />
+          <circle cx="154" cy="142" r="2.4" fill="#D8B25C" />
+          <rect x="100" y="164" width="40" height="22" rx="3" fill={t.shade} />
+          <text x="120" y="179" textAnchor="middle" fontSize="10" fontWeight="700" letterSpacing="1.4" fill={t.light} fontFamily="var(--font-family-body)">
+            VEGA
+          </text>
+        </g>
+      );
+    case 'skirt':
+      return (
+        <g>
+          <path d="M80 52 H160 L200 232 Q160 250 120 246 Q80 250 40 232z" fill={t.base} />
+          {range(8).map(i => {
+            const top = 80 + i * 10;
+            const bottom = 40 + i * 20;
+            return <path key={i} d={`M${top + 5} 60 L${bottom + 11} 243 L${bottom + 20} 241 L${top + 10} 60z`} fill={i > 4 ? t.deep : t.shade} opacity={i > 4 ? 0.55 : 0.7} />;
+          })}
+          <path d={range(7).map(i => `M${90 + i * 10} 60 L${60 + i * 20} 242`).join(' ')} {...stroke} strokeWidth="1.2" />
+          <path d="M79 40 H161 V60 Q120 66 79 60z" fill={t.light} />
+          <path d="M79 60 Q120 66 161 60" {...stroke} />
+          <path d="M142 44 h12 v12 h-12z" fill={t.deep} opacity="0.5" />
+          <circle cx="148" cy="50" r="3" fill="#D8B25C" />
+        </g>
+      );
+  }
+}
+
+// ============= CATALOG =============
+
+interface Piece {
+  id: PieceId;
+  name: string;
+  price: number;
+  was?: number;
+  hues: HueId[];
+  sizes: string[];
+  /** "hue size" pairs with none left, then with the number left. */
+  out: string[];
+  low: Record<string, number>;
+  /** What the size changes, as [name, smallest, step] in cm. */
+  measures: [string, number, number][];
+  fit: string;
+  text: string;
+  fabric: [string, number][];
+  care: string;
+}
+
+const LETTERS = ['XS', 'S', 'M', 'L', 'XL'];
+
+const PIECES: Piece[] = [
+  {id: 'coat', name: 'Harbor coat', price: 620, hues: ['camel', 'charcoal', 'bordeaux'], sizes: LETTERS, out: ['camel S', 'bordeaux XL'], low: {'camel M': 2, 'charcoal XS': 1}, measures: [['Chest', 98, 6], ['Length', 104, 2]], fit: 'Cut wide. Take your usual size and it goes over a thick sweater.', text: 'Double-faced wool, sewn by hand along every edge, so there is no lining to wear through.', fabric: [['Wool', 90], ['Cashmere', 10]], care: 'Brush it, air it, dry clean once a year.'},
+  {id: 'cable', name: 'Three cable sweater', price: 245, hues: ['oat', 'forest', 'rust', 'navy'], sizes: LETTERS, out: ['oat L', 'rust XS'], low: {'forest S': 3, 'oat M': 2}, measures: [['Chest', 100, 6], ['Length', 60, 2]], fit: 'True to size. The cables pull in a little when it is new.', text: 'Knitted in one piece from the hem up, so there are no side seams to twist.', fabric: [['Merino', 70], ['Alpaca', 30]], care: 'Hand wash cold and dry it flat.'},
+  {id: 'trouser', name: 'Pressed trouser', price: 210, was: 260, hues: ['charcoal', 'camel', 'navy'], sizes: LETTERS, out: ['navy M'], low: {'camel L': 1}, measures: [['Waist', 68, 5], ['Inside leg', 78, 1]], fit: 'High in the waist. Between sizes, go up.', text: 'A straight leg with the crease stitched in, so it survives a train and a week in a bag.', fabric: [['Wool', 96], ['Elastane', 4]], care: 'Steam it. Dry clean when it needs it.'},
+  {id: 'shirt', name: 'Checked overshirt', price: 165, hues: ['rust', 'mist', 'forest'], sizes: LETTERS, out: ['mist XL', 'mist L'], low: {}, measures: [['Chest', 104, 6], ['Length', 72, 2]], fit: 'Cut to go over a T-shirt. Take one size down to wear it alone.', text: 'Brushed on both sides. It is a shirt until October and a jacket after that.', fabric: [['Cotton', 100]], care: 'Machine wash at 30 degrees.'},
+  {id: 'scarf', name: 'Long scarf', price: 95, hues: ['bordeaux', 'mist', 'camel', 'charcoal'], sizes: ['One size'], out: ['mist One size'], low: {'camel One size': 4}, measures: [['Length', 200, 0], ['Width', 32, 0]], fit: 'Goes round twice with enough left to tuck in.', text: 'Woven slowly on old looms in the Borders, then brushed with thistles. Really.', fabric: [['Lambswool', 100]], care: 'Hand wash cold and dry it flat.'},
+  {id: 'beanie', name: 'Rib beanie', price: 48, hues: ['butter', 'navy', 'rust', 'forest'], sizes: ['One size'], out: [], low: {}, measures: [['Around', 52, 0], ['Height', 23, 0]], fit: 'Stretches from 52 to 62 cm. Fold the cuff once or twice.', text: 'A deep rib with a cuff that stays where you put it.', fabric: [['Merino', 100]], care: 'Hand wash cold.'},
+  {id: 'tote', name: 'Market tote', price: 180, hues: ['forest', 'camel', 'bordeaux'], sizes: ['One size'], out: ['bordeaux One size'], low: {'forest One size': 2}, measures: [['Width', 42, 0], ['Height', 36, 0]], fit: 'Holds a 16 inch laptop and dinner for four.', text: 'Heavy waxed canvas with leather at the handles, where bags like this usually give up.', fabric: [['Waxed cotton', 85], ['Leather', 15]], care: 'Wipe it down. Wax it again each spring.'},
+  {id: 'skirt', name: 'Knife pleat skirt', price: 198, hues: ['navy', 'bordeaux', 'oat'], sizes: LETTERS, out: ['navy XS', 'oat M'], low: {'bordeaux M': 1}, measures: [['Waist', 64, 5], ['Length', 76, 1]], fit: 'Sits at the natural waist. True to size.', text: 'Forty pleats, set with steam. Sit down, stand up, they fall straight back.', fabric: [['Wool', 55], ['Polyester', 45]], care: 'Dry clean only.'},
+];
+
+function indexOfPiece(id: PieceId | null) {
+  return PIECES.findIndex(p => p.id === id);
+}
+
+const byId = (id: PieceId) => PIECES.find(p => p.id === id) as Piece;
+const money = (value: number) => `$${value.toLocaleString('en-US')}`;
+
+type Mode = 'row' | 'drawer' | 'dialog';
 
 // ============= STYLES =============
 
-// One-shot pop for the header bag count. Re-triggered by remounting the
-// badge wrapper with the new count as its key — no timers involved.
-const BAG_POP_KEYFRAMES = `
-@keyframes quickview-bag-pop {
-  0% { transform: scale(1); }
-  45% { transform: scale(1.4); }
-  100% { transform: scale(1); }
-}`;
+const VARS = {
+  '--vega': 'light-dark(#7E2A40, #F1A9B9)',
+  '--vega-on': 'light-dark(#FFFFFF, #35101B)',
+  '--tile': 'light-dark(#F1EEE9, #2C2B2E)',
+  '--panel': 'light-dark(#F7F5F1, #222124)',
+  '--drop': 'light-dark(rgba(50, 34, 26, 0.2), rgba(0, 0, 0, 0.5))',
+  '--page': 'light-dark(#FFFFFF, #171618)',
+} as CSSProperties;
 
-const styles: Record<string, CSSProperties> = {
-  // Lookbook tile art: the whole 3:4 picture is a real button so the
-  // image itself opens the quickview (bigger tap target than the label).
-  tileArtButton: {
-    display: 'block',
-    width: '100%',
-    padding: 0,
-    border: 'none',
-    background: 'none',
-    cursor: 'pointer',
-    borderRadius: 'var(--radius-container)',
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  tileArt: {width: '100%', height: '100%'},
-  tileBadges: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    zIndex: 2,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    alignItems: 'flex-start',
-  },
-  // Quickview art panes keep their width beside the detail stack.
-  artRailModal: {width: 240, flexShrink: 0},
-  artRailWide: {width: 320, flexShrink: 0},
-  artBox: {
-    borderRadius: 'var(--radius-container)',
-    overflow: 'hidden',
-  },
-  artFill: {width: '100%', height: '100%'},
-  // Color swatches: 40px round gradient buttons with a selected ring.
-  swatchRow: {display: 'flex', gap: 10, flexWrap: 'wrap'},
-  swatch: {
-    width: 40,
-    height: 40,
-    borderRadius: '50%',
-    border: '2px solid var(--color-border)',
-    padding: 0,
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    // Scheme-locked: the check sits on the fixed colorway gradient art
-    // (see header color policy), so it stays literal white in both modes.
-    color: '#FFFFFF',
-    colorScheme: 'light',
-  },
-  swatchSelected: {
-    borderColor: 'var(--color-accent)',
-    boxShadow:
-      '0 0 0 2px var(--color-background-body), 0 0 0 4px var(--color-accent)',
-  },
-  // Size chips: min 48x40 tap targets. Sold-out chips stay clickable
-  // (dashed border, muted label) so the notify-me flow is reachable.
-  sizeGrid: {display: 'flex', gap: 8, flexWrap: 'wrap'},
-  sizeChip: {
-    minWidth: 48,
-    height: 40,
-    paddingInline: 12,
-    borderRadius: 'var(--radius-element)',
-    border: '1px solid var(--color-border)',
-    background: 'var(--color-background-body)',
-    color: 'inherit',
-    font: 'inherit',
-    fontSize: 14,
-    cursor: 'pointer',
-  },
-  sizeChipSelected: {
-    borderColor: 'var(--color-accent)',
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    fontWeight: 600,
-  },
-  sizeChipOut: {
-    borderStyle: 'dashed',
-    color: 'var(--color-text-secondary)',
-    backgroundColor: 'var(--color-background-gray)',
-  },
-  // The size group grows a red ring while the choose-a-size error shows.
-  sizeGroupError: {
-    borderRadius: 'var(--radius-element)',
-    outline: '1px solid var(--color-text-red)',
-    outlineOffset: 6,
-  },
-  errorText: {
-    margin: 0,
-    fontSize: 13,
-    color: 'var(--color-text-red)',
-  },
-  // Quantity stepper: 40px IconButtons flanking a tabular count.
-  stepperCount: {minWidth: 32, textAlign: 'center'},
-  controlTouch: {width: 40, height: 40},
-  controlTouchWide: {height: 40},
-  // Header bag count: remounted per add so the pop keyframe replays.
-  bagPop: {
-    display: 'inline-flex',
-    animation: 'quickview-bag-pop 320ms ease-out',
-  },
-  countWrap: {position: 'relative', display: 'inline-flex'},
-  countDot: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    zIndex: 1,
-    pointerEvents: 'none',
-  },
-};
+const MID = '@media (max-width: 1039px)';
+const PHONE = '@media (max-width: 719px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
 
-// ============= DATA =============
-// Atelier Vega — fall lookbook. Fixed catalog data; no clocks,
-// randomness, or network media — every tile, quickview pane, and swatch
-// is a layered CSS gradient/pattern weave keyed to the colorway.
+const pop = stylex.keyframes({
+  '0%': {transform: 'scale(1)'},
+  '40%': {transform: 'scale(1.35)'},
+  '100%': {transform: 'scale(1)'},
+});
+const open = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(-10px)'},
+  to: {opacity: 1, transform: 'translateY(0)'},
+});
 
-type VariantId = 'modal' | 'wide' | 'drawer';
+const s = stylex.create({
+  root: {height: '100dvh', backgroundColor: 'var(--page)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', lineHeight: '20px'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
 
-const VARIANTS: ReadonlyArray<{id: VariantId; label: string}> = [
-  {id: 'modal', label: 'Modal'},
-  {id: 'wide', label: 'Wide'},
-  {id: 'drawer', label: 'Drawer'},
-];
+  header: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', height: 60},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontFamily: 'var(--font-family-heading)', fontSize: '1.25rem', fontWeight: 700, letterSpacing: '0.02em'},
+  count: {display: 'inline-grid', placeItems: 'center', minWidth: 20, height: 20, paddingInline: 6, borderRadius: 10, backgroundColor: 'var(--vega)', color: 'var(--vega-on)', fontSize: '0.75rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  popped: {animationName: {default: pop, [CALM]: 'none'}, animationDuration: '320ms'},
 
-const VARIANT_LABEL: Record<VariantId, string> = {
-  modal: 'standard modal',
-  wide: 'wide modal with details',
-  drawer: 'slide-over drawer',
-};
+  page: {maxWidth: 1440, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingBottom: 72},
+  top: {display: 'flex', alignItems: {default: 'center', [PHONE]: 'stretch'}, justifyContent: 'space-between', flexDirection: {default: 'row', [PHONE]: 'column'}, gap: 14, paddingBlock: {default: 24, [PHONE]: 18}},
+  h1: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: '1.75rem', [PHONE]: '1.5rem'}, lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.02em'},
 
-const SIZES = ['XS', 'S', 'M', 'L', 'XL'] as const;
+  grid: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [MID]: 'repeat(3, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, columnGap: {default: 20, [PHONE]: 12}, rowGap: {default: 28, [PHONE]: 22}},
+  /** With the drawer docked, the page makes room so no piece sits under it. */
+  docked: {paddingInlineEnd: 420},
+  gridDocked: {gridTemplateColumns: 'repeat(3, minmax(0, 1fr))'},
+  tile: {display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0},
+  stage: {'--lift': {default: '0px', [HOVER]: {default: '0px', ':hover': '-4px'}, [CALM]: '0px'}, position: 'relative', display: 'block', width: '100%', aspectRatio: {default: '1 / 1.06', [PHONE]: '1 / 1.16'}, padding: 0, borderWidth: 0, borderRadius: {default: 18, [PHONE]: 14}, overflow: 'hidden', backgroundColor: 'var(--tile)', cursor: 'pointer', outline: RING, outlineOffset: 2},
+  stageOn: {boxShadow: '0 0 0 2px var(--page), 0 0 0 4px var(--vega)'},
+  cloth: {transform: 'translateY(var(--lift, 0px))', transitionProperty: 'transform', transitionDuration: {default: '220ms', [CALM]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0, 0, 1)'},
+  sale: {position: 'absolute', top: 14, insetInlineStart: 16, color: 'var(--vega)', fontWeight: 600, fontSize: '0.8125rem'},
+  line: {display: 'flex', flexDirection: {default: 'row', [PHONE]: 'column'}, justifyContent: 'space-between', columnGap: 10},
+  name: {fontSize: '0.9375rem', fontWeight: 600},
+  was: {textDecorationLine: 'line-through', color: 'var(--color-text-secondary)', marginInlineEnd: 6},
+  dots: {display: 'flex', marginInlineStart: -5, marginTop: 2},
+  dotHit: {display: 'grid', placeItems: 'center', width: 24, height: 28, padding: 0, borderWidth: 0, borderRadius: 8, backgroundColor: 'transparent', cursor: 'pointer', outline: RING},
+  dot: (color: string) => ({width: 14, height: 14, borderRadius: 7, backgroundColor: color, boxShadow: 'inset 0 0 0 1px rgba(0, 0, 0, 0.16), inset 0 0 0 1.5px rgba(255, 255, 255, 0.14)'}),
+  dotOn: {boxShadow: '0 0 0 2px var(--page), 0 0 0 3.5px var(--color-text-primary)'},
 
-type SizeId = (typeof SIZES)[number];
+  row: {gridColumn: '1 / -1', position: 'relative', borderRadius: {default: 24, [PHONE]: 18}, backgroundColor: 'var(--panel)', scrollMarginBlock: 20, animationName: {default: open, [CALM]: 'none'}, animationDuration: '200ms'},
+  notch: (left: string) => ({position: 'absolute', top: -9, left, width: 20, height: 20, marginLeft: -10, borderRadius: 4, backgroundColor: 'var(--panel)', transform: 'rotate(45deg)'}),
 
-type StockState = 'in' | 'low' | 'out';
+  look: {position: 'relative', display: 'grid', gridTemplateColumns: {default: '340px minmax(0, 1fr) 280px', [MID]: '260px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 24, padding: {default: 28, [PHONE]: 16}},
+  lookNarrow: {gridTemplateColumns: 'minmax(0, 1fr)', padding: {default: 20, [PHONE]: 16}},
+  lookDialog: {gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, padding: {default: 24, [PHONE]: 16}},
+  lookArt: {position: 'relative', borderRadius: 18, overflow: 'hidden', backgroundColor: 'var(--tile)', aspectRatio: {default: '1 / 1.12', [PHONE]: '1 / 0.94'}, alignSelf: 'start'},
+  lookArtNarrow: {aspectRatio: '1 / 0.86'},
+  step: {position: 'absolute', bottom: 12, insetInlineStart: 12, display: 'flex', gap: 6},
+  close: {position: 'absolute', top: {default: 16, [PHONE]: 24}, insetInlineEnd: {default: 16, [PHONE]: 24}, zIndex: 2},
+  closeNarrow: {top: 28, insetInlineEnd: 28},
+  choices: {display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0},
+  lookName: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '1.5rem', lineHeight: '30px', fontWeight: 600, letterSpacing: '-0.015em', paddingInlineEnd: 48},
+  price: {fontSize: '1.0625rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  prose: {margin: 0, fontSize: '0.9375rem', lineHeight: '23px'},
+  swatches: {display: 'flex', gap: 10, marginTop: 8},
+  swatch: {width: 44, height: 44, padding: 0, borderWidth: 0, borderRadius: 14, overflow: 'hidden', cursor: 'pointer', outline: RING, outlineOffset: 5},
+  swatchFill: (color: string) => ({backgroundColor: color}),
+  ringOn: {boxShadow: '0 0 0 3px var(--panel), 0 0 0 5px var(--color-text-primary)'},
+  sizes: {display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8},
+  size: {minWidth: 52, height: 44, paddingInline: 14, borderWidth: 1, borderStyle: 'solid', borderColor: {default: 'var(--color-border-emphasized)', [HOVER]: {default: 'var(--color-border-emphasized)', ':hover': 'var(--color-text-secondary)'}}, borderRadius: 14, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: '0.875rem', fontWeight: 600, cursor: 'pointer', outline: RING, outlineOffset: 2},
+  sizeOut: {borderStyle: 'dashed', color: 'var(--color-text-secondary)', fontWeight: 400},
+  sizeOn: {backgroundColor: 'var(--color-accent)', borderColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  hint: {minHeight: 20, marginTop: 8},
+  error: {color: 'var(--color-text-error)'},
+  buy: {marginTop: 'auto'},
 
-interface SizeStock {
-  state: StockState;
-  /** Units remaining; only meaningful for low-stock entries. */
-  left?: number;
-}
+  facts: {display: {default: 'flex', [MID]: 'none'}, flexDirection: 'column', gap: 20, paddingInlineStart: 28, paddingTop: 44, borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border)'},
+  factsShown: {display: 'flex', paddingInlineStart: 0, paddingTop: 0, borderInlineStartWidth: 0},
+  factsWide: {display: 'grid', gridColumn: '1 / -1', gridTemplateColumns: {default: 'repeat(3, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, gap: 24, paddingInlineStart: 0, paddingTop: {default: 20, [PHONE]: 0}, borderInlineStartWidth: 0, borderTopWidth: {default: 1, [PHONE]: 0}, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  weave: {display: 'flex', gap: 2, height: 10, borderRadius: 5, overflow: 'hidden', marginBlock: 8},
+  thread: (width: string, color: string) => ({width, backgroundColor: color}),
+  measure: {display: 'flex', gap: 28},
+  big: {fontSize: '1.375rem', lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.01em', fontVariantNumeric: 'tabular-nums'},
 
-interface ColorOption {
-  id: string;
-  label: string;
-  /** Fixed gradient hue pair + saturation for every weave layer. */
-  h1: number;
-  h2: number;
-  s: number;
-}
+  bag: {width: 'min(340px, calc(100vw - 32px))', padding: 16},
+  bagRow: {display: 'grid', gridTemplateColumns: '56px 1fr auto', gap: 12, alignItems: 'center', paddingBlock: 8},
+  bagArt: {width: 56, height: 60, borderRadius: 10, backgroundColor: 'var(--tile)', overflow: 'hidden'},
+  bagFoot: {display: 'flex', justifyContent: 'space-between', paddingBlock: 12, marginTop: 6, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontWeight: 600},
+});
 
-// Weave pattern per piece; cycled by catalog index so tiles read as
-// different garments even though every one is pure CSS.
-type WeaveId = 'twill' | 'rib' | 'panel' | 'pleat';
+// ============= PIECES OF UI =============
 
-interface Product {
-  id: string;
-  name: string;
-  brand: string;
-  price: number;
-  compareAt?: number;
-  rating: number;
-  reviews: number;
-  isNew?: boolean;
-  blurb: string;
-  fabric: string;
-  fit: string;
-  colors: ColorOption[];
-  /** Per-color exceptions; any size not listed is fully in stock. */
-  stock: Record<string, Partial<Record<SizeId, SizeStock>>>;
-}
-
-const PRODUCTS: ReadonlyArray<Product> = [
-  {
-    id: 'av-01',
-    name: 'Drift Wool Overcoat',
-    brand: 'Meridian Atelier',
-    price: 348,
-    compareAt: 420,
-    rating: 4.8,
-    reviews: 212,
-    blurb:
-      'A double-faced wool topcoat with a dropped shoulder and hidden placket — the lookbook anchor piece.',
-    fabric: '78% recycled wool, 20% polyamide, 2% cashmere. Double-faced, unlined.',
-    fit: 'Relaxed through the body with a dropped shoulder; runs a half size large. Bracelet-length sleeve on the model (5\'9", size S).',
-    colors: [
-      {id: 'camel', label: 'Camel', h1: 34, h2: 20, s: 45},
-      {id: 'charcoal', label: 'Charcoal', h1: 220, h2: 240, s: 8},
-    ],
-    stock: {
-      camel: {XL: {state: 'low', left: 2}},
-      charcoal: {XS: {state: 'out'}, S: {state: 'low', left: 1}},
-    },
-  },
-  {
-    id: 'av-02',
-    name: 'Harbor Rib Turtleneck',
-    brand: 'Vega Knits',
-    price: 118,
-    rating: 4.6,
-    reviews: 486,
-    blurb:
-      'A chunky fisherman rib with a fold-over collar, knit in one piece so there are no shoulder seams to rub.',
-    fabric: '100% extra-fine merino, 7-gauge fisherman rib. Hand wash cold.',
-    fit: 'True to size with a close ribbed cuff; size up for a slouchier collar.',
-    colors: [
-      {id: 'ivory', label: 'Ivory', h1: 42, h2: 50, s: 22},
-      {id: 'moss', label: 'Moss', h1: 110, h2: 140, s: 28},
-      {id: 'rust', label: 'Rust', h1: 18, h2: 2, s: 55},
-    ],
-    stock: {
-      moss: {M: {state: 'low', left: 3}},
-      rust: {L: {state: 'out'}, XL: {state: 'out'}},
-    },
-  },
-  {
-    id: 'av-03',
-    name: 'Fieldline Utility Jacket',
-    brand: 'Meridian Atelier',
-    price: 228,
-    rating: 4.5,
-    reviews: 341,
-    blurb:
-      'Four bellows pockets, a corduroy under-collar, and a garment-dyed canvas shell that fades like a workwear original.',
-    fabric: '10 oz organic cotton canvas, garment-dyed. Corozo buttons.',
-    fit: 'Straight through the chest with room for a heavy knit underneath.',
-    colors: [
-      {id: 'olive', label: 'Olive', h1: 80, h2: 60, s: 32},
-      {id: 'sand', label: 'Sand', h1: 40, h2: 30, s: 38},
-    ],
-    stock: {
-      olive: {S: {state: 'out'}},
-      sand: {XS: {state: 'low', left: 2}},
-    },
-  },
-  {
-    id: 'av-04',
-    name: 'Solstice Pleated Midi Skirt',
-    brand: 'Studio Vega',
-    price: 148,
-    compareAt: 178,
-    rating: 4.7,
-    reviews: 264,
-    blurb:
-      'Knife pleats heat-set to survive a suitcase, with an elasticated back waist hidden under a flat front band.',
-    fabric: '100% recycled polyester twill with permanent heat-set pleats.',
-    fit: 'Sits at the natural waist; hits mid-calf on the model (5\'7", size S).',
-    colors: [
-      {id: 'slate', label: 'Slate blue', h1: 215, h2: 240, s: 34},
-      {id: 'plum', label: 'Plum', h1: 300, h2: 330, s: 28},
-    ],
-    stock: {
-      slate: {XS: {state: 'low', left: 1}, XL: {state: 'out'}},
-      plum: {},
-    },
-  },
-  {
-    id: 'av-05',
-    name: 'Verse Straight-Leg Jean',
-    brand: 'Vega Denim',
-    price: 138,
-    rating: 4.4,
-    reviews: 892,
-    blurb:
-      'Rigid 13 oz selvedge that breaks in fast, cut straight from hip to hem with a clean high rise.',
-    fabric: '13 oz Japanese selvedge denim, 100% cotton. Wash inside out, rarely.',
-    fit: 'High rise, straight leg, 28" inseam on every size. Runs true.',
-    colors: [
-      {id: 'indigo', label: 'Indigo', h1: 225, h2: 250, s: 45},
-      {id: 'washed-black', label: 'Washed black', h1: 240, h2: 260, s: 6},
-    ],
-    stock: {
-      indigo: {M: {state: 'low', left: 2}},
-      'washed-black': {S: {state: 'out'}, M: {state: 'out'}},
-    },
-  },
-  {
-    id: 'av-06',
-    name: 'Cinder Boxy Tee',
-    brand: 'Vega Knits',
-    price: 48,
-    rating: 4.3,
-    reviews: 1057,
-    isNew: true,
-    blurb:
-      'A heavyweight boxy tee with a ribbed collar that refuses to bacon — the lookbook layering staple.',
-    fabric: '6.5 oz carded open-end cotton jersey, enzyme washed.',
-    fit: 'Boxy and cropped; the model wears one size up for extra drape.',
-    colors: [
-      {id: 'bone', label: 'Bone', h1: 45, h2: 40, s: 14},
-      {id: 'ink', label: 'Ink', h1: 230, h2: 250, s: 10},
-      {id: 'clay', label: 'Clay', h1: 20, h2: 10, s: 45},
-    ],
-    stock: {
-      ink: {XS: {state: 'low', left: 3}},
-      clay: {XL: {state: 'low', left: 1}},
-    },
-  },
-  {
-    id: 'av-07',
-    name: 'Alpine Down Liner Vest',
-    brand: 'Meridian Atelier',
-    price: 168,
-    rating: 4.6,
-    reviews: 428,
-    blurb:
-      'A featherweight 800-fill vest sized to zip under the Fieldline jacket or wear alone over the Harbor rib.',
-    fabric: '800-fill RDS down, 10-denier ripstop shell. Packs into its chest pocket.',
-    fit: 'Trim liner fit — size up if you want it as an outer layer.',
-    colors: [
-      {id: 'ember', label: 'Ember', h1: 18, h2: 350, s: 55},
-      {id: 'spruce', label: 'Spruce', h1: 160, h2: 180, s: 28},
-    ],
-    stock: {
-      ember: {L: {state: 'low', left: 2}, XL: {state: 'out'}},
-      spruce: {XS: {state: 'out'}},
-    },
-  },
-  {
-    id: 'av-08',
-    name: 'Tidal Linen Shirt',
-    brand: 'Studio Vega',
-    price: 98,
-    compareAt: 124,
-    rating: 4.5,
-    reviews: 613,
-    isNew: true,
-    blurb:
-      'Washed European linen with a camp collar and shell buttons — cut long enough to wear open as a light layer.',
-    fabric: '100% European flax linen, garment washed for softness.',
-    fit: 'Easy through the body with a camp collar; true to size.',
-    colors: [
-      {id: 'seafoam', label: 'Seafoam', h1: 165, h2: 190, s: 30},
-      {id: 'white', label: 'White', h1: 48, h2: 50, s: 6},
-    ],
-    stock: {
-      seafoam: {S: {state: 'low', left: 2}},
-      white: {M: {state: 'out'}},
-    },
-  },
-];
-
-const WEAVES: ReadonlyArray<WeaveId> = ['twill', 'rib', 'panel', 'pleat'];
-
-const SHIPPING_NOTES = [
-  {
-    icon: TruckIcon,
-    title: 'Free shipping over $100',
-    detail: 'Standard delivery in 3–5 business days; ships in 1–2.',
-  },
-  {
-    icon: RotateCcwIcon,
-    title: '45-day returns',
-    detail: 'Free returns and exchanges on unworn pieces with tags.',
-  },
-] as const;
-
-/** Stepper ceiling for fully stocked sizes. */
-const MAX_QUANTITY = 8;
-
-// ============= HELPERS =============
-
-/** Whole-dollar prices render without cents: $348 vs. $348.50. */
-function formatPrice(value: number): string {
-  return Number.isInteger(value) ? `$${value}` : `$${value.toFixed(2)}`;
-}
-
-/** 1057 -> "1,057" (fixed en-US grouping; deterministic). */
-function formatCount(value: number): string {
-  return value.toLocaleString('en-US');
-}
-
-function availabilityFor(
-  product: Product,
-  colorId: string,
-  size: SizeId,
-): SizeStock {
-  return product.stock[colorId]?.[size] ?? {state: 'in'};
-}
-
-function maxQuantityFor(stock: SizeStock): number {
-  if (stock.state === 'out') {
-    return 0;
-  }
-  if (stock.state === 'low') {
-    return stock.left ?? 1;
-  }
-  return MAX_QUANTITY;
-}
-
-function colorById(product: Product, colorId: string): ColorOption {
-  return product.colors.find(color => color.id === colorId) ?? product.colors[0];
-}
-
-/** Each piece keeps one weave pattern across every colorway. */
-function weaveFor(product: Product): WeaveId {
-  const index = PRODUCTS.findIndex(item => item.id === product.id);
-  return WEAVES[Math.max(0, index) % WEAVES.length];
-}
-
-/**
- * Deterministic garment art: a colorway-keyed base gradient under a
- * per-piece weave pattern (twill diagonals, knit ribs, quilted panels,
- * or knife pleats) and a soft key light. Selecting a different swatch
- * re-renders every pane that shows this piece — no image assets anywhere.
- */
-function weaveArtStyle(color: ColorOption, weave: WeaveId): CSSProperties {
-  const {h1, h2, s} = color;
-  const base = `linear-gradient(155deg, hsl(${h1}, ${s}%, 52%) 0%, hsl(${h2}, ${s}%, 30%) 100%)`;
-  const keyLight = `radial-gradient(120% 85% at 24% 14%, hsla(${h1}, ${Math.min(s + 20, 80)}%, 82%, 0.4), transparent 58%)`;
-  let pattern: string;
-  switch (weave) {
-    case 'twill':
-      pattern = `repeating-linear-gradient(45deg, hsla(${h1}, ${s}%, 88%, 0.14) 0 3px, transparent 3px 9px)`;
-      break;
-    case 'rib':
-      pattern = `repeating-linear-gradient(90deg, hsla(${h1}, ${s}%, 90%, 0.18) 0 4px, transparent 4px 11px)`;
-      break;
-    case 'panel':
-      // Scheme-locked stitch shadow on the fixed colorway gradient (see
-      // header color policy) — quilting seams stay dark in both modes.
-      pattern = `repeating-linear-gradient(0deg, rgba(10, 10, 12, 0.16) 0 2px, transparent 2px 34px)`;
-      break;
-    case 'pleat':
-      pattern = `repeating-linear-gradient(100deg, hsla(${h2}, ${s}%, 14%, 0.22) 0 6px, transparent 6px 18px)`;
-      break;
-  }
-  // colorScheme: 'light' locks the art surface — garment colorways are
-  // product imagery and must not shift with the page scheme.
-  return {background: [keyLight, pattern, base].join(', '), colorScheme: 'light'};
-}
-
-function swatchArtStyle(color: ColorOption): CSSProperties {
-  return {
-    background: `linear-gradient(135deg, hsl(${color.h1}, ${color.s}%, 55%) 0%, hsl(${color.h2}, ${color.s}%, 32%) 100%)`,
-    colorScheme: 'light',
-  };
-}
-
-// ============= SHARED PIECES =============
-
-/** Colorway-keyed weave art filling its parent AspectRatio box. */
-function GarmentArt({product, color}: {product: Product; color: ColorOption}) {
+function VegaMark() {
   return (
-    <div
-      style={{...styles.artFill, ...weaveArtStyle(color, weaveFor(product))}}
-      role="img"
-      aria-label={`${product.name} in ${color.label}`}
-    />
+    <svg viewBox="0 0 26 26" width="26" height="26" aria-hidden="true" style={{display: 'block'}}>
+      <path d="M2 3 H9 L13 14 L17 3 H24 L15.5 24 H10.5z" fill="var(--vega)" />
+      <path d="M13 14 L17 3 H24 L15.5 24 H13z" fill="var(--page)" opacity="0.28" />
+    </svg>
   );
 }
 
-/** Price with sale strikethrough when compareAt is set. */
-function PriceLine({product}: {product: Product}) {
+function Cloth({id, hue, isMoving = false}: {id: PieceId; hue: HueId; isMoving?: boolean}) {
   return (
-    <HStack gap={2} vAlign="center">
-      <Text type="label">{formatPrice(product.price)}</Text>
-      {product.compareAt != null ? (
-        <Text type="supporting" color="secondary" hasStrikethrough>
-          {formatPrice(product.compareAt)}
-        </Text>
-      ) : null}
-    </HStack>
+    <svg viewBox="0 0 240 280" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" aria-hidden="true" style={{display: 'block'}}>
+      <g transform="translate(16 18.7) scale(0.8666)">
+        <g {...stylex.props(isMoving && s.cloth)} style={{filter: 'drop-shadow(0 5px 6px var(--drop))'}}>
+          <Garment id={id} hue={hue} />
+        </g>
+      </g>
+    </svg>
   );
 }
 
-/** Rating + review count pair, shared by tiles and quickviews. */
-function RatingLine({product}: {product: Product}) {
-  return (
-    <HStack gap={1.5} vAlign="center">
-      <Badge
-        variant={product.rating >= 4.5 ? 'green' : 'neutral'}
-        label={`★ ${product.rating.toFixed(1)}`}
-      />
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        ({formatCount(product.reviews)})
-      </Text>
-    </HStack>
-  );
-}
-
-/** Availability line for the currently selected color + size pair. */
-function StockStatusLine({
-  stock,
-  hasSize,
-}: {
-  stock: SizeStock;
-  hasSize: boolean;
-}) {
-  if (!hasSize) {
-    return (
-      <Text type="supporting" color="secondary">
-        Pick a size to check availability.
-      </Text>
-    );
-  }
-  if (stock.state === 'out') {
-    return (
-      <HStack gap={2} vAlign="center">
-        <Badge variant="neutral" label="Sold out" />
-        <Text type="supporting" color="secondary">
-          This size is gone in this color.
-        </Text>
-      </HStack>
-    );
-  }
-  if (stock.state === 'low') {
-    return (
-      <HStack gap={2} vAlign="center">
-        <Badge variant="warning" label={`Only ${stock.left ?? 1} left`} />
-        <Text type="supporting" color="secondary">
-          Ships in 1–2 business days.
-        </Text>
-      </HStack>
-    );
-  }
-  return (
-    <HStack gap={2} vAlign="center">
-      <Badge variant="green" label="In stock" />
-      <Text type="supporting" color="secondary">
-        Ships in 1–2 business days.
-      </Text>
-    </HStack>
-  );
-}
-
-// ============= LOOKBOOK TILE =============
-
-/**
- * Lookbook tile: the 3:4 weave art is itself a button that opens the
- * quickview (with Sale/New corner Badges), followed by identity, price,
- * rating, and an explicit Quick view button. Nothing depends on hover.
- */
-function LookbookTile({
-  product,
-  onQuickView,
-}: {
-  product: Product;
-  onQuickView: (id: string) => void;
-}) {
-  const defaultColor = product.colors[0];
-  return (
-    <Card padding={3} height="100%">
-      <VStack gap={2}>
-        <button
-          type="button"
-          aria-label={`Quick view ${product.name}`}
-          style={styles.tileArtButton}
-          onClick={() => onQuickView(product.id)}>
-          <AspectRatio ratio={3 / 4}>
-            <div style={styles.tileArt}>
-              <GarmentArt product={product} color={defaultColor} />
-            </div>
-          </AspectRatio>
-          <div style={styles.tileBadges}>
-            {product.compareAt != null ? (
-              <Badge variant="red" label="Sale" />
-            ) : null}
-            {product.isNew ? <Badge variant="info" label="New" /> : null}
-          </div>
-        </button>
-        <VStack gap={0.5}>
-          <Text type="body" maxLines={2}>
-            {product.name}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {product.brand} · {product.colors.length}{' '}
-            {product.colors.length === 1 ? 'color' : 'colors'}
-          </Text>
-        </VStack>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <PriceLine product={product} />
-          </StackItem>
-          <RatingLine product={product} />
-        </HStack>
-        <Button
-          label={`Quick view ${product.name}`}
-          variant="secondary"
-          icon={<Icon icon={EyeIcon} size="sm" color="inherit" />}
-          onClick={() => onQuickView(product.id)}
-          style={styles.controlTouchWide}>
-          Quick view
-        </Button>
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= QUICKVIEW SELECTORS =============
-
-function ColorSwatchRow({
-  product,
-  selectedId,
-  onSelect,
-}: {
-  product: Product;
-  selectedId: string;
-  onSelect: (id: string) => void;
-}) {
-  const selected = colorById(product, selectedId);
-  return (
-    <VStack gap={2}>
-      <Text type="label">
-        Color ·{' '}
-        <Text type="label" color="secondary">
-          {selected.label}
-        </Text>
-      </Text>
-      <div style={styles.swatchRow}>
-        {product.colors.map(color => (
-          <Tooltip key={color.id} content={color.label}>
-            <button
-              type="button"
-              aria-label={`Select color ${color.label}`}
-              aria-pressed={color.id === selectedId}
-              style={{
-                ...styles.swatch,
-                ...swatchArtStyle(color),
-                ...(color.id === selectedId
-                  ? styles.swatchSelected
-                  : undefined),
-              }}
-              onClick={() => onSelect(color.id)}>
-              {color.id === selectedId ? (
-                <Icon icon={CheckIcon} size="sm" color="inherit" />
-              ) : null}
-            </button>
-          </Tooltip>
-        ))}
-      </div>
-    </VStack>
-  );
-}
-
-/**
- * Size chips. Sold-out sizes stay selectable — picking one is how the
- * notify-me control appears — and are drawn dashed instead of hidden or
- * disabled. While the choose-a-size error is showing, the whole group
- * takes a red outline that clears on the next selection.
- */
-function SizeChipGrid({
-  product,
-  colorId,
-  selectedSize,
-  hasError,
-  onSelect,
-}: {
-  product: Product;
-  colorId: string;
-  selectedSize: SizeId | null;
+interface LookProps {
+  piece: Piece;
+  hue: HueId;
+  size: string | null;
+  mode: Mode;
   hasError: boolean;
-  onSelect: (size: SizeId) => void;
-}) {
+  isWaiting: boolean;
+  onHue: (hue: HueId) => void;
+  onSize: (size: string) => void;
+  onAdd: () => void;
+  onStep: (by: number) => void;
+  onClose: () => void;
+}
+
+function QuickLook({piece, hue, size, mode, hasError, isWaiting, onHue, onSize, onAdd, onStep, onClose}: LookProps) {
+  const isNarrow = mode === 'drawer';
+  const isOut = size !== null && piece.out.includes(`${hue} ${size}`);
+  const left = size !== null ? piece.low[`${hue} ${size}`] : undefined;
+  const at = size === null ? Math.floor(piece.sizes.length / 2) : piece.sizes.indexOf(size);
+  const tone = toneOf(hue);
+  const hint = hasError ? 'Pick a size first' : isOut ? `Sold out in ${HUES[hue].name.toLowerCase()}. Back in about three weeks.` : left ? `${left} left` : size ? 'In stock, ships today' : piece.fit;
   return (
-    <VStack gap={2}>
-      <Text type="label">Size</Text>
-      <div
-        style={{
-          ...styles.sizeGrid,
-          ...(hasError ? styles.sizeGroupError : undefined),
-        }}>
-        {SIZES.map(size => {
-          const stock = availabilityFor(product, colorId, size);
-          const isOut = stock.state === 'out';
-          const isSelected = size === selectedSize;
-          return (
-            <button
-              key={size}
-              type="button"
-              aria-label={
-                isOut
-                  ? `Size ${size}, sold out — select to get notified`
-                  : `Select size ${size}`
-              }
-              aria-pressed={isSelected}
-              style={{
-                ...styles.sizeChip,
-                ...(isOut ? styles.sizeChipOut : undefined),
-                ...(isSelected ? styles.sizeChipSelected : undefined),
-              }}
-              onClick={() => onSelect(size)}>
-              {size}
-            </button>
-          );
-        })}
+    <div {...stylex.props(s.look, isNarrow && s.lookNarrow, mode === 'dialog' && s.lookDialog)}>
+      <div {...stylex.props(s.close, isNarrow && s.closeNarrow)}>
+        <IconButton label="Close" variant="secondary" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />
       </div>
-    </VStack>
-  );
-}
+      <div {...stylex.props(s.lookArt, isNarrow && s.lookArtNarrow)}>
+        <Cloth id={piece.id} hue={hue} />
+        <div {...stylex.props(s.step)}>
+          <IconButton label="Previous piece" variant="secondary" icon={<Icon icon={ChevronLeftIcon} size="sm" />} onClick={() => onStep(-1)} />
+          <IconButton label="Next piece" variant="secondary" icon={<Icon icon={ChevronRightIcon} size="sm" />} onClick={() => onStep(1)} />
+        </div>
+      </div>
 
-/**
- * Per-size stock hints (wide variant only): one supporting line per
- * exception so low and sold-out sizes are visible before selecting.
- */
-function SizeStockHints({
-  product,
-  colorId,
-}: {
-  product: Product;
-  colorId: string;
-}) {
-  const exceptions = SIZES.map(size => ({
-    size,
-    stock: availabilityFor(product, colorId, size),
-  })).filter(entry => entry.stock.state !== 'in');
-  if (exceptions.length === 0) {
-    return (
-      <Text type="supporting" color="secondary">
-        Every size is in stock in this color.
-      </Text>
-    );
-  }
-  return (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      {exceptions.map(entry => (
-        <HStack key={entry.size} gap={1} vAlign="center">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {entry.size} ·
-          </Text>
-          {entry.stock.state === 'out' ? (
-            <Badge variant="neutral" label="Sold out" />
-          ) : (
-            <Badge
-              variant="warning"
-              label={`${entry.stock.left ?? 1} left`}
-            />
-          )}
-        </HStack>
-      ))}
-    </HStack>
-  );
-}
-
-// ============= QUICKVIEW DETAIL STACK =============
-
-interface QuickviewBodyProps {
-  product: Product;
-  variant: VariantId;
-  colorId: string;
-  selectedSize: SizeId | null;
-  quantity: number;
-  sizeError: string | null;
-  notifyRequested: boolean;
-  onColorSelect: (id: string) => void;
-  onSizeSelect: (size: SizeId) => void;
-  onQuantityChange: (quantity: number) => void;
-  onNotifyToggle: () => void;
-  onAddToBag: () => void;
-}
-
-/**
- * The interactive detail stack shared by all three dialog variants:
- * identity + price, color swatches, size chips (with the inline
- * choose-a-size error), stock status, quantity stepper, and either the
- * Add-to-bag button or the notify-me toggle when the selected size is
- * sold out. The wide variant additionally renders per-size stock hints.
- */
-function QuickviewBody({
-  product,
-  variant,
-  colorId,
-  selectedSize,
-  quantity,
-  sizeError,
-  notifyRequested,
-  onColorSelect,
-  onSizeSelect,
-  onQuantityChange,
-  onNotifyToggle,
-  onAddToBag,
-}: QuickviewBodyProps) {
-  const stock =
-    selectedSize != null
-      ? availabilityFor(product, colorId, selectedSize)
-      : ({state: 'in'} as SizeStock);
-  const isOut = selectedSize != null && stock.state === 'out';
-  const maxQuantity = selectedSize != null ? maxQuantityFor(stock) : MAX_QUANTITY;
-  const colorLabel = colorById(product, colorId).label;
-
-  return (
-    <VStack gap={3}>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          {product.compareAt != null ? (
-            <Badge variant="red" label="Sale" />
-          ) : null}
-          {product.isNew ? <Badge variant="info" label="New" /> : null}
-          <RatingLine product={product} />
-        </HStack>
-        <PriceLine product={product} />
-      </VStack>
-
-      <Text type="body" color="secondary">
-        {product.blurb}
-      </Text>
-
-      <ColorSwatchRow
-        product={product}
-        selectedId={colorId}
-        onSelect={onColorSelect}
-      />
-
-      <SizeChipGrid
-        product={product}
-        colorId={colorId}
-        selectedSize={selectedSize}
-        hasError={sizeError != null}
-        onSelect={onSizeSelect}
-      />
-      {sizeError != null ? (
-        <p style={styles.errorText} role="alert">
-          {sizeError}
-        </p>
-      ) : null}
-
-      {variant === 'wide' ? (
-        <SizeStockHints product={product} colorId={colorId} />
-      ) : null}
-
-      <StockStatusLine stock={stock} hasSize={selectedSize != null} />
-
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <HStack gap={1} vAlign="center">
-          <IconButton
-            label="Decrease quantity"
-            icon={<Icon icon={MinusIcon} size="sm" />}
-            variant="secondary"
-            isDisabled={isOut || quantity <= 1}
-            onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
-            style={styles.controlTouch}
-          />
-          <Text type="label" hasTabularNumbers style={styles.stepperCount}>
-            {isOut ? '—' : quantity}
-          </Text>
-          <IconButton
-            label="Increase quantity"
-            icon={<Icon icon={PlusIcon} size="sm" />}
-            variant="secondary"
-            isDisabled={isOut || quantity >= maxQuantity}
-            onClick={() =>
-              onQuantityChange(Math.min(maxQuantity, quantity + 1))
-            }
-            style={styles.controlTouch}
-          />
-        </HStack>
-        <StackItem size="fill">
+      <div {...stylex.props(s.choices)}>
+        <div>
+          <h2 {...stylex.props(s.lookName)}>{piece.name}</h2>
+          <div {...stylex.props(s.price)}>
+            {piece.was && <span {...stylex.props(s.was)}>{money(piece.was)}</span>}
+            {money(piece.price)}
+          </div>
+        </div>
+        <p {...stylex.props(s.prose)}>{piece.text}</p>
+        <div>
+          <span {...stylex.props(s.strong)}>{HUES[hue].name}</span>
+          <div {...stylex.props(s.swatches)} role="group" aria-label="Color">
+            {piece.hues.map(id => {
+              const isOn = id === hue;
+              return <button key={id} type="button" aria-label={HUES[id].name} aria-pressed={isOn} onClick={() => onHue(id)} {...stylex.props(s.swatch, s.swatchFill(HUES[id].hex), isOn && s.ringOn)} />;
+            })}
+          </div>
+        </div>
+        <div>
+          <span {...stylex.props(s.strong)}>Size</span>
+          <div {...stylex.props(s.sizes)} role="group" aria-label="Size">
+            {piece.sizes.map(id => {
+              const isOn = id === size;
+              const isGone = piece.out.includes(`${hue} ${id}`);
+              return (
+                <button key={id} type="button" aria-pressed={isOn} aria-label={isGone ? `${id}, sold out` : id} onClick={() => onSize(id)} {...stylex.props(s.size, isGone && s.sizeOut, isOn && s.sizeOn)}>
+                  {id}
+                </button>
+              );
+            })}
+          </div>
+          <div role={hasError ? 'alert' : 'status'} {...stylex.props(s.hint, hasError ? s.error : s.quiet)}>
+            {hint}
+          </div>
+        </div>
+        <div {...stylex.props(s.buy)}>
           <Button
-            label={
-              isOut
-                ? `${selectedSize ?? ''} in ${colorLabel} is sold out`
-                : selectedSize == null
-                  ? `Add ${product.name} to bag`
-                  : `Add ${quantity} to bag — ${colorLabel}, size ${selectedSize}`
-            }
-            variant="primary"
-            icon={<Icon icon={ShoppingBagIcon} size="sm" color="inherit" />}
-            isDisabled={isOut}
-            onClick={onAddToBag}
-            style={styles.controlTouchWide}>
-            {isOut ? 'Sold out' : `Add ${quantity} to bag`}
-          </Button>
-        </StackItem>
-      </HStack>
+            label={isOut ? (isWaiting ? 'We will email you' : 'Email me when it is back') : 'Add to bag'}
+            variant={isOut && isWaiting ? 'secondary' : 'primary'}
+            size="lg"
+            width="100%"
+            icon={isOut ? <Icon icon={isWaiting ? CheckIcon : BellIcon} size="sm" color="inherit" /> : undefined}
+            onClick={onAdd}
+          />
+        </div>
+      </div>
 
-      {isOut ? (
-        <Button
-          label={
-            notifyRequested
-              ? `Restock alert set for size ${selectedSize} in ${colorLabel}`
-              : `Email me when size ${selectedSize} in ${colorLabel} is back`
-          }
-          variant="secondary"
-          icon={
-            <Icon
-              icon={notifyRequested ? CheckIcon : BellIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          onClick={onNotifyToggle}
-          style={styles.controlTouchWide}>
-          {notifyRequested ? "We'll email you" : 'Notify me when available'}
-        </Button>
-      ) : null}
-    </VStack>
-  );
-}
-
-/**
- * Wide-variant accordion: exclusive Collapsible sections for fabric,
- * fit, and shipping so the larger dialog earns its extra width.
- */
-function DetailsAccordion({
-  product,
-  openSection,
-  onSectionChange,
-}: {
-  product: Product;
-  openSection: string | null;
-  onSectionChange: (section: string | null) => void;
-}) {
-  const sections: ReadonlyArray<{id: string; title: string; body: ReactNode}> = [
-    {
-      id: 'fabric',
-      title: 'Fabric & sourcing',
-      body: <Text type="body">{product.fabric}</Text>,
-    },
-    {
-      id: 'fit',
-      title: 'Fit notes',
-      body: <Text type="body">{product.fit}</Text>,
-    },
-    {
-      id: 'shipping',
-      title: 'Shipping & returns',
-      body: (
-        <VStack gap={2}>
-          {SHIPPING_NOTES.map(note => (
-            <HStack key={note.title} gap={2} vAlign="start">
-              <Icon icon={note.icon} size="sm" color="secondary" />
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="body" weight="semibold">
-                    {note.title}
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    {note.detail}
-                  </Text>
-                </VStack>
-              </StackItem>
-            </HStack>
-          ))}
-        </VStack>
-      ),
-    },
-  ];
-
-  return (
-    <VStack gap={2}>
-      {sections.map((section, index) => (
-        <VStack key={section.id} gap={2}>
-          {index > 0 ? <Divider /> : null}
-          <Collapsible
-            isOpen={openSection === section.id}
-            onOpenChange={isOpen =>
-              onSectionChange(isOpen ? section.id : null)
-            }
-            trigger={
-              <Text type="body" weight="semibold">
-                {section.title}
-              </Text>
-            }>
-            {section.body}
-          </Collapsible>
-        </VStack>
-      ))}
-    </VStack>
-  );
-}
-
-// ============= QUICKVIEW DIALOG =============
-
-interface QuickviewDialogProps {
-  product: Product;
-  variant: VariantId;
-  isPhone: boolean;
-  notifyKeys: string[];
-  onNotifyToggle: (key: string) => void;
-  onAddToBag: (
-    product: Product,
-    colorLabel: string,
-    size: SizeId,
-    quantity: number,
-  ) => void;
-  onOpenChange: (isOpen: boolean) => void;
-}
-
-/**
- * One quickview, three shells. All three are Dialogs (native <dialog>):
- * focus is trapped inside, Escape and backdrop clicks dismiss
- * (purpose="info"), and focus returns to the tile that opened it.
- * - modal: min(660px, 94vw), art beside the detail stack (stacked <=640px).
- * - wide: min(920px, 96vw), bigger art rail + stock hints + accordion.
- * - drawer: min(420px, 100vw) pinned to the top-right edge, full-height
- *   vertical stack — the shell built for narrow viewports.
- * Mounted with key={product.id + variant} so color/size/quantity state
- * resets per product; notify-me requests persist at page level.
- */
-function QuickviewDialog({
-  product,
-  variant,
-  isPhone,
-  notifyKeys,
-  onNotifyToggle,
-  onAddToBag,
-  onOpenChange,
-}: QuickviewDialogProps) {
-  const [colorId, setColorId] = useState(product.colors[0].id);
-  const [selectedSize, setSelectedSize] = useState<SizeId | null>(null);
-  const [quantity, setQuantity] = useState(1);
-  const [sizeError, setSizeError] = useState<string | null>(null);
-  // Wide-variant accordion: exclusive open section, fabric first.
-  const [openSection, setOpenSection] = useState<string | null>('fabric');
-
-  const color = colorById(product, colorId);
-  const notifyKey = `${product.id}:${colorId}:${selectedSize ?? ''}`;
-  const notifyRequested = notifyKeys.includes(notifyKey);
-
-  const clampQuantity = (nextColorId: string, nextSize: SizeId) => {
-    const max = maxQuantityFor(availabilityFor(product, nextColorId, nextSize));
-    setQuantity(current => Math.min(Math.max(1, max), current));
-  };
-
-  const handleColorSelect = (id: string) => {
-    setColorId(id);
-    if (selectedSize != null) {
-      clampQuantity(id, selectedSize);
-    }
-  };
-
-  const handleSizeSelect = (size: SizeId) => {
-    setSelectedSize(size);
-    setSizeError(null);
-    clampQuantity(colorId, size);
-  };
-
-  // Add to bag validates the size choice: no size picked keeps the
-  // dialog open and shows the inline role="alert" error instead.
-  const handleAddToBag = () => {
-    if (selectedSize == null) {
-      setSizeError('Choose a size to add this to your bag.');
-      return;
-    }
-    const stock = availabilityFor(product, colorId, selectedSize);
-    if (stock.state === 'out') {
-      return;
-    }
-    onAddToBag(product, color.label, selectedSize, quantity);
-    onOpenChange(false);
-  };
-
-  const body = (
-    <QuickviewBody
-      product={product}
-      variant={variant}
-      colorId={colorId}
-      selectedSize={selectedSize}
-      quantity={quantity}
-      sizeError={sizeError}
-      notifyRequested={notifyRequested}
-      onColorSelect={handleColorSelect}
-      onSizeSelect={handleSizeSelect}
-      onQuantityChange={setQuantity}
-      onNotifyToggle={() => onNotifyToggle(notifyKey)}
-      onAddToBag={handleAddToBag}
-    />
-  );
-
-  const header = (
-    <DialogHeader
-      title={product.name}
-      subtitle={`${product.brand} · ${formatPrice(product.price)}`}
-      onOpenChange={onOpenChange}
-    />
-  );
-
-  const artPane = (railStyle: CSSProperties | undefined, ratio: number) => (
-    <div style={{...styles.artBox, ...railStyle}}>
-      <AspectRatio ratio={ratio}>
-        <GarmentArt product={product} color={color} />
-      </AspectRatio>
+      <div {...stylex.props(s.facts, isNarrow && s.factsShown, mode === 'dialog' && s.factsWide)}>
+        <div>
+          <span {...stylex.props(s.quiet)}>{size ? `Measured flat, ${size}` : `Measured flat, ${piece.sizes[at]}`}</span>
+          <div {...stylex.props(s.measure)}>
+            {piece.measures.map(([name, from, by]) => (
+              <div key={name}>
+                <div {...stylex.props(s.big)}>{from + by * at} cm</div>
+                <div>{name}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div>
+          <span {...stylex.props(s.quiet)}>Made of</span>
+          <div {...stylex.props(s.weave)} aria-hidden="true">
+            {piece.fabric.map(([name, share], i) => {
+              const color = i === 0 ? tone.base : tone.line;
+              return <span key={name} {...stylex.props(s.thread(`${share}%`, color))} />;
+            })}
+          </div>
+          {piece.fabric.map(([name, share]) => `${share}% ${name.toLowerCase()}`).join(', ')}
+        </div>
+        <div>
+          <span {...stylex.props(s.quiet)}>Care</span>
+          <div>{piece.care}</div>
+        </div>
+      </div>
     </div>
-  );
-
-  if (variant === 'drawer') {
-    // Right-edge slide-over: a Dialog pinned to the top-right corner
-    // running the full viewport height — art on top, stack below.
-    return (
-      <Dialog
-        isOpen
-        onOpenChange={onOpenChange}
-        purpose="info"
-        width="min(420px, 100vw)"
-        maxHeight="100vh"
-        position={{top: 0, end: 0, bottom: 0}}>
-        <Layout
-          height="fill"
-          header={header}
-          content={
-            <LayoutContent>
-              <VStack gap={4}>
-                {artPane(undefined, 4 / 3)}
-                {body}
-              </VStack>
-            </LayoutContent>
-          }
-        />
-      </Dialog>
-    );
-  }
-
-  if (variant === 'wide') {
-    return (
-      <Dialog
-        isOpen
-        onOpenChange={onOpenChange}
-        purpose="info"
-        width="min(920px, 96vw)"
-        maxHeight="88vh">
-        <Layout
-          header={header}
-          content={
-            <LayoutContent>
-              {isPhone ? (
-                <VStack gap={4}>
-                  {artPane(undefined, 4 / 3)}
-                  {body}
-                  <Divider />
-                  <DetailsAccordion
-                    product={product}
-                    openSection={openSection}
-                    onSectionChange={setOpenSection}
-                  />
-                </VStack>
-              ) : (
-                <HStack gap={5} vAlign="start">
-                  {artPane(styles.artRailWide, 3 / 4)}
-                  <StackItem size="fill">
-                    <VStack gap={4}>
-                      {body}
-                      <Divider />
-                      <DetailsAccordion
-                        product={product}
-                        openSection={openSection}
-                        onSectionChange={setOpenSection}
-                      />
-                    </VStack>
-                  </StackItem>
-                </HStack>
-              )}
-            </LayoutContent>
-          }
-        />
-      </Dialog>
-    );
-  }
-
-  return (
-    <Dialog
-      isOpen
-      onOpenChange={onOpenChange}
-      purpose="info"
-      width="min(660px, 94vw)"
-      maxHeight="88vh">
-      <Layout
-        header={header}
-        content={
-          <LayoutContent>
-            {isPhone ? (
-              <VStack gap={4}>
-                {artPane(undefined, 4 / 3)}
-                {body}
-              </VStack>
-            ) : (
-              <HStack gap={5} vAlign="start">
-                {artPane(styles.artRailModal, 3 / 4)}
-                <StackItem size="fill">{body}</StackItem>
-              </HStack>
-            )}
-          </LayoutContent>
-        }
-      />
-    </Dialog>
   );
 }
 
 // ============= PAGE =============
 
-export default function ProductQuickviewShowcaseTemplate() {
-  const [variant, setVariant] = useState<VariantId>('modal');
-  const [quickviewId, setQuickviewId] = useState<string | null>(null);
-  const [bagCount, setBagCount] = useState(0);
-  // Notify-me requests persist across quickview opens, keyed by
-  // product:color:size so each sold-out combination remembers its state.
-  const [notifyKeys, setNotifyKeys] = useState<string[]>([]);
+interface BagLine {
+  id: PieceId;
+  hue: HueId;
+  size: string;
+  qty: number;
+}
+
+function Lookbook() {
+  const isPhone = useMediaQuery('(max-width: 719px)');
+  const isMid = useMediaQuery('(max-width: 1039px)');
+  const columns = isPhone ? 2 : isMid ? 3 : 4;
   const toast = useToast();
+  const rowRef = useRef<HTMLDivElement>(null);
 
-  // Single-pane fallback: the switcher moves from the header into the
-  // toolbar row and modal/wide quickviews stack art above details.
-  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [mode, setMode] = useState<Mode>('row');
+  const [openId, setOpenId] = useState<PieceId | null>('cable');
+  const [hues, setHues] = useState<Partial<Record<PieceId, HueId>>>({});
+  const [sizes, setSizes] = useState<Partial<Record<PieceId, string>>>({cable: 'M'});
+  const [errorId, setErrorId] = useState<PieceId | null>(null);
+  const [waiting, setWaiting] = useState<string[]>([]);
+  const [bag, setBag] = useState<BagLine[]>([]);
+  const [isBagOpen, setIsBagOpen] = useState(false);
 
-  const handleNotifyToggle = (key: string) => {
-    setNotifyKeys(previous =>
-      previous.includes(key)
-        ? previous.filter(value => value !== key)
-        : [...previous, key],
-    );
-  };
+  const at = indexOfPiece(openId);
+  const piece = at < 0 ? null : PIECES[at];
+  const hueOf = (p: Piece) => hues[p.id] ?? p.hues[0];
+  const sizeOf = (p: Piece) => sizes[p.id] ?? (p.sizes.length === 1 ? p.sizes[0] : null);
+  const count = bag.reduce((sum, l) => sum + l.qty, 0);
+  const total = bag.reduce((sum, l) => sum + l.qty * byId(l.id).price, 0);
+  /** The open row goes after the last piece on the picked piece's line. */
+  const rowAfter = at < 0 ? -1 : Math.min(PIECES.length, (Math.floor(at / columns) + 1) * columns) - 1;
 
-  // Add to bag: bump the header count (the Badge remounts through the
-  // pop keyframe) and confirm with a Toast after the dialog closes.
-  const handleAddToBag = (
-    product: Product,
-    colorLabel: string,
-    size: SizeId,
-    quantity: number,
-  ) => {
-    setBagCount(previous => previous + quantity);
-    toast({
-      body: `Added ${quantity} × ${product.name} — ${colorLabel}, size ${size} — to your bag`,
+  function show(id: PieceId | null) {
+    setErrorId(null);
+    setOpenId(id);
+    if (id && mode === 'row') window.requestAnimationFrame(() => rowRef.current?.scrollIntoView({block: 'nearest', behavior: 'smooth'}));
+  }
+
+  function step(by: number) {
+    if (at < 0) return;
+    show(PIECES[(at + by + PIECES.length) % PIECES.length].id);
+  }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (openId === null || (event.target instanceof HTMLElement && event.target.closest('[role="radiogroup"]'))) return;
+      if (event.key === 'ArrowRight') step(1);
+      if (event.key === 'ArrowLeft') step(-1);
+      if (event.key === 'Escape' && mode === 'row') setOpenId(null);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  function add(p: Piece) {
+    const hue = hueOf(p);
+    const size = sizeOf(p);
+    if (size === null) {
+      setErrorId(p.id);
+      return;
+    }
+    const key = `${p.id} ${hue} ${size}`;
+    if (p.out.includes(`${hue} ${size}`)) {
+      setWaiting(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
+      return;
+    }
+    setBag(prev => {
+      const hit = prev.find(l => l.id === p.id && l.hue === hue && l.size === size);
+      return hit ? prev.map(l => (l === hit ? {...l, qty: l.qty + 1} : l)) : [...prev, {id: p.id, hue, size, qty: 1}];
     });
-  };
+    toast({body: `${p.name}, ${HUES[hue].name.toLowerCase()}, ${size} is in your bag`, uniqueID: 'bag', collisionBehavior: 'overwrite'});
+  }
 
-  const quickviewProduct =
-    quickviewId != null
-      ? PRODUCTS.find(product => product.id === quickviewId)
-      : undefined;
-
-  const variantSwitcher = (
-    <SegmentedControl
-      label="Quickview style"
-      value={variant}
-      onChange={value => setVariant(value as VariantId)}>
-      {VARIANTS.map(option => (
-        <SegmentedControlItem
-          key={option.id}
-          label={option.label}
-          value={option.id}
-        />
-      ))}
-    </SegmentedControl>
+  const look = piece && (
+    <QuickLook
+      key={piece.id}
+      piece={piece}
+      hue={hueOf(piece)}
+      size={sizeOf(piece)}
+      mode={mode}
+      hasError={errorId === piece.id}
+      isWaiting={waiting.includes(`${piece.id} ${hueOf(piece)} ${sizeOf(piece)}`)}
+      onHue={hue => setHues(prev => ({...prev, [piece.id]: hue}))}
+      onSize={size => {
+        setErrorId(null);
+        setSizes(prev => ({...prev, [piece.id]: size}));
+      }}
+      onAdd={() => add(piece)}
+      onStep={step}
+      onClose={() => show(null)}
+    />
   );
+  const isDocked = mode === 'drawer' && piece !== null && !isMid;
+  const notchLeft = `${(((at % columns) + 0.5) / columns) * 100}%`;
 
-  // Header bag control: full Button on wide viewports; IconButton with
-  // an overlay count Badge on compact so the header fits at 375px. The
-  // count wrapper is keyed by bagCount so the pop keyframe replays.
-  const bagBadge =
-    bagCount > 0 ? (
-      <span key={bagCount} style={styles.bagPop}>
-        <Badge label={String(bagCount)} variant="info" />
-      </span>
-    ) : undefined;
-
-  const headerActions = isPhone ? (
-    <div style={styles.countWrap}>
-      <IconButton
-        label={`Bag, ${bagCount} items`}
-        icon={<Icon icon={ShoppingBagIcon} size="sm" />}
-        variant="secondary"
-      />
-      {bagCount > 0 ? <div style={styles.countDot}>{bagBadge}</div> : null}
+  const bagPanel = (
+    <div {...stylex.props(s.bag)}>
+      {bag.length === 0 ? (
+        <EmptyState isCompact icon={<Icon icon={ShoppingBagIcon} size="lg" />} title="Nothing in your bag" description="Open a piece, pick a size, add it." />
+      ) : (
+        <>
+          {bag.map(l => (
+            <div key={`${l.id}${l.hue}${l.size}`} {...stylex.props(s.bagRow)}>
+              <div {...stylex.props(s.bagArt)}>
+                <Cloth id={l.id} hue={l.hue} />
+              </div>
+              <div>
+                <div {...stylex.props(s.strong)}>{byId(l.id).name}</div>
+                <div {...stylex.props(s.quiet)}>
+                  {HUES[l.hue].name}, {l.size}
+                  {l.qty > 1 ? `, ${l.qty} of them` : ''}
+                </div>
+              </div>
+              <IconButton label={`Remove ${byId(l.id).name}`} variant="ghost" size="sm" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setBag(prev => prev.filter(x => x !== l))} />
+            </div>
+          ))}
+          <div {...stylex.props(s.bagFoot)}>
+            <span>Total</span>
+            <span {...stylex.props(s.num)}>{money(total)}</span>
+          </div>
+          <Button label="Go to checkout" variant="primary" width="100%" onClick={() => toast({body: 'Checkout would open here'})} />
+        </>
+      )}
     </div>
-  ) : (
-    <HStack gap={2} vAlign="center">
-      {variantSwitcher}
-      <Button
-        label={`Bag, ${bagCount} items`}
-        variant="secondary"
-        icon={<Icon icon={ShoppingBagIcon} size="sm" color="inherit" />}
-        endContent={bagBadge}>
-        Bag
-      </Button>
-    </HStack>
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <style>{BAG_POP_KEYFRAMES}</style>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Heading level={1}>Atelier Vega</Heading>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  Fall lookbook · quickview pattern demo
-                </Text>
-              </VStack>
-            </StackItem>
-            {headerActions}
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent padding={6} label="Lookbook grid">
-          <VStack gap={4}>
-            {/* Toolbar: live variant description, plus the switcher on
-                compact where the header can't hold it. wrap="wrap" keeps
-                everything on-screen at 375px. */}
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <VStack gap={0.5}>
-                  <Text type="supporting" color="secondary">
-                    {PRODUCTS.length} pieces — every card opens a{' '}
-                    {VARIANT_LABEL[variant]} quickview.
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    Try the Verse jean in Washed black or the Drift coat in
-                    Charcoal to reach the sold-out and notify-me states.
-                  </Text>
-                </VStack>
-              </StackItem>
-              {isPhone ? variantSwitcher : null}
-            </HStack>
+    <div {...stylex.props(s.root, isDocked && s.docked)} style={VARS}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider padding={0} style={{paddingInline: isPhone ? 16 : 32, backgroundColor: 'var(--page)'}}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <VegaMark />
+                Vega
+              </div>
+              <Popover label="Bag" isOpen={isBagOpen} onOpenChange={setIsBagOpen} padding={0} placement="below" alignment="end" content={<div style={VARS}>{bagPanel}</div>}>
+                <Button
+                  label={`Bag, ${count}`}
+                  variant="ghost"
+                  size="lg"
+                  icon={<Icon icon={ShoppingBagIcon} size="sm" />}
+                  endContent={
+                    <span key={count} {...stylex.props(s.count, count > 0 && s.popped)}>
+                      {count}
+                    </span>
+                  }
+                >
+                  Bag
+                </Button>
+              </Popover>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main">
+            <div {...stylex.props(s.page)}>
+              <div {...stylex.props(s.top)}>
+                <h1 {...stylex.props(s.h1)}>Eight pieces for winter</h1>
+                <SegmentedControl label="How a piece opens" value={mode} onChange={value => setMode(value as Mode)} layout={isPhone ? 'fill' : 'hug'}>
+                  <SegmentedControlItem value="row" label="In place" icon={<Icon icon={Rows3Icon} size="sm" color="inherit" />} />
+                  <SegmentedControlItem value="drawer" label="Drawer" icon={<Icon icon={PanelRightIcon} size="sm" color="inherit" />} />
+                  <SegmentedControlItem value="dialog" label="Dialog" icon={<Icon icon={SquareIcon} size="sm" color="inherit" />} />
+                </SegmentedControl>
+              </div>
+              <div {...stylex.props(s.grid, isDocked && s.gridDocked)}>
+                {PIECES.flatMap((p, i) => {
+                  const hue = hueOf(p);
+                  const isOn = p.id === openId;
+                  const tile = (
+                    <article key={p.id} {...stylex.props(s.tile)}>
+                      <button type="button" aria-label={`Quick look at ${p.name}`} aria-expanded={isOn} onClick={() => show(isOn ? null : p.id)} {...stylex.props(s.stage, isOn && s.stageOn)}>
+                        <Cloth id={p.id} hue={hue} isMoving />
+                        {p.was && <span {...stylex.props(s.sale)}>Save {money(p.was - p.price)}</span>}
+                      </button>
+                      <div>
+                        <div {...stylex.props(s.line)}>
+                          <span {...stylex.props(s.name)}>{p.name}</span>
+                          <span {...stylex.props(s.num)}>
+                            {p.was && !isPhone && <span {...stylex.props(s.was)}>{money(p.was)}</span>}
+                            {money(p.price)}
+                          </span>
+                        </div>
+                        <div {...stylex.props(s.dots)} role="group" aria-label={`${p.name} colors`}>
+                          {p.hues.map(id => {
+                            const isHue = id === hue;
+                            return (
+                              <button key={id} type="button" aria-label={HUES[id].name} aria-pressed={isHue} title={HUES[id].name} onClick={() => setHues(prev => ({...prev, [p.id]: id}))} {...stylex.props(s.dotHit)}>
+                                <span {...stylex.props(s.dot(HUES[id].hex), isHue && s.dotOn)} />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                  if (mode !== 'row' || i !== rowAfter) return [tile];
+                  return [
+                    tile,
+                    <div key="row" ref={rowRef} role="region" aria-label={piece?.name} {...stylex.props(s.row)}>
+                      <span {...stylex.props(s.notch(notchLeft))} />
+                      {look}
+                    </div>,
+                  ];
+                })}
+              </div>
+            </div>
+          </LayoutContent>
+        }
+      />
 
-            <Grid columns={{minWidth: 210}} gap={4}>
-              {PRODUCTS.map(product => (
-                <LookbookTile
-                  key={product.id}
-                  product={product}
-                  onQuickView={setQuickviewId}
-                />
-              ))}
-            </Grid>
-          </VStack>
-        </LayoutContent>
-      }
-      footer={
-        quickviewProduct != null ? (
-          <QuickviewDialog
-            key={`${quickviewProduct.id}-${variant}`}
-            product={quickviewProduct}
-            variant={variant}
-            isPhone={isPhone}
-            notifyKeys={notifyKeys}
-            onNotifyToggle={handleNotifyToggle}
-            onAddToBag={handleAddToBag}
-            onOpenChange={open => {
-              if (!open) {
-                setQuickviewId(null);
-              }
-            }}
-          />
-        ) : undefined
-      }
-    />
+      <Drawer isOpen={mode === 'drawer' && piece !== null} onOpenChange={isOpen => !isOpen && show(null)} label={piece?.name ?? 'Piece'} hasScrim={false} width={isPhone ? '88vw' : 420} padding={0} style={{['--panel' as string]: 'var(--color-background-surface)'}}>
+        <div style={{height: '100%', overflowY: 'auto'}}>{mode === 'drawer' && look}</div>
+      </Drawer>
+
+      <Dialog isOpen={mode === 'dialog' && piece !== null} onOpenChange={isOpen => !isOpen && show(null)} width={isPhone ? 'calc(100vw - 24px)' : 820} padding={0} aria-label={piece?.name ?? 'Piece'} style={{['--panel' as string]: 'var(--color-background-surface)'}}>
+        {mode === 'dialog' && look}
+      </Dialog>
+    </div>
+  );
+}
+
+export default function ProductQuickviewShowcase() {
+  return (
+    <ToastViewport position="bottomStart">
+      <Lookbook />
+    </ToastViewport>
   );
 }
