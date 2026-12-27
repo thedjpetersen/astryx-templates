@@ -3,1818 +3,827 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one fictional product — Relay, a sync
- *   platform — described across four feature-section variants: six icon-grid
- *   features each with a short blurb and a longer expandable description,
- *   three alternating rows for realtime sync / audit log / roles with
- *   CSS-drawn schematic mocks, four centered-grid capabilities over a
- *   browser-style screenshot panel with two fixture tabs, and a dark API
- *   spotlight whose offset code-card holds fixed TypeScript and cURL
- *   snippets)
- * @output Stacked feature-section showcase: a segmented control in the
- *   header shows all four variants in page order or isolates any single one
- *   for copy-ready viewing. Variant 1 is a 3-column icon grid whose cards
- *   expand on click (tap or Enter/Space) to reveal the longer description,
- *   with Expand all / Collapse all in its section header. Variant 2
- *   alternates image-left/image-right rows whose schematic mocks reveal
- *   with a subtle fade-and-rise as they scroll into view (replayable, and
- *   skipped under prefers-reduced-motion). Variant 3 is a centered 2x2
- *   capability grid above a screenshot panel whose Overview / Audit trail
- *   tabs swap the CSS-drawn mock. Variant 4 is a dark feature spotlight
- *   with an offset codeblock-style card — TypeScript/cURL tabs plus a copy
- *   button — and every CTA fires a corner Toast naming its variant so the
- *   wiring is provable
- * @position Page template; emitted by `astryx template marketing-feature-sections`
+ * Feature Section Showcase — the features of Limelight, which runs theater
+ * lights from a laptop. The preview in every section is a lit stage.
  *
- * Frame: Layout height="fill". LayoutHeader carries the showcase title, a
- * variant-count Badge, and the variant-switcher SegmentedControl
- * (All / Icon grid / Alternating / Centered / Spotlight). LayoutContent
- * scrolls a centered 1040px document column holding the four labeled
- * sections; when a single section is isolated, a dashed copy-ready note
- * replaces the others. The Toast sits fixed bottom-right.
+ * Frame: LayoutHeader (mark, start) | LayoutContent, one scrolling page: the
+ * stage with a cue list, four features beside one shared preview, the
+ * lighting plan beside the stage it describes, a closing spotlight, footer.
  *
- * Interaction contract:
- * - The header SegmentedControl either stacks all four variants or
- *   isolates one; isolation renders an "Isolated for copy-ready viewing"
- *   note so the state is legible.
- * - Icon-grid cards are real buttons: click, Enter, or Space toggles the
- *   longer description open with aria-expanded; the chevron rotates and
- *   Expand all / Collapse all act on the whole grid.
- * - Alternating rows use an IntersectionObserver reveal (30% threshold)
- *   that fades and raises each row once; Replay reveal remounts the rows
- *   to run it again. Without IntersectionObserver, or when
- *   prefers-reduced-motion is set, rows render visible immediately.
- * - The screenshot panel's Overview / Audit trail tabs swap the CSS-drawn
- *   mock body; the code-card's TypeScript / cURL tabs swap the snippet and
- *   reset the copied state; Copy snippet writes the fixture text through a
- *   guarded clipboard call and flips the button to a Copied check.
- * - Every CTA button ("Start syncing", "Read the API docs", per-row Learn
- *   more, etc.) fires the corner Toast naming its variant; no dead buttons.
+ * One Stage component draws every preview from the same data: six lamps with a
+ * gel, a level, and an aim. Cues, sliders, the plan, and the phone remote all
+ * write that data, and the lights fade to the new look over the cue's time.
  *
  * Responsive contract:
- * - >900px: icon grid is 3 columns, the centered grid is 2x2, alternating
- *   rows sit text/mock side by side with mock order flipping per row, and
- *   the spotlight pairs copy left with the offset code-card right.
- * - <=900px: icon grid drops to 2 columns; alternating rows and the
- *   spotlight stack (mock and code-card below the copy, offset removed).
- * - <=640px: both grids go single-column, headline sizes step down, the
- *   header SegmentedControl wraps below the title, and section-header
- *   action rows wrap. All action rows are wrap="wrap" and mocks are
- *   width-fluid, so the page holds at 375px with no overflow-x; only the
- *   code-card scrolls horizontally, deliberately, inside its own bounds.
- * - Tap targets: expandable cards are full-width buttons well over 40px
- *   tall, tab and CTA Buttons carry visible labels, and nothing is
- *   hover-only — reveal-on-scroll is scroll-driven, not hover-driven.
+ * - >=1000px: words left, stage right, in every section.
+ * - <1000px: the stage sits under the words; the feature preview moves above
+ *   the feature list so it stays in view while you use a control.
+ * - <=640px: the stage crops to its middle four lamps.
  *
- * Container policy (marketing-showcase archetype): frame-first page chrome;
- * each feature-section variant is its own painted panel or bordered Card
- * inside the document column. Dark surfaces lock literal fixture gradients
- * via colorScheme so they read identically in light and dark app themes.
- * Color policy: the Variant 4 spotlight panel and its code card are
- * deliberately scheme-locked (colorScheme:'dark' with literal gradient,
- * ring, border, shadow, chip, and syntax-highlight colors — including the
- * literal white/soft-slate text that sits on them) so the marketing art
- * reads identically in both app themes. Everything else follows the app
- * theme: accents on theme-following surfaces use Astryx tokens or
- * light-dark() pairs that keep the light appearance exact and brighten
- * one ramp step in dark.
- * Fixture policy: fixed Relay copy and code snippets only — no Date.now,
- * no randomness, no network assets; every "image" is a CSS-drawn schematic.
+ * Container policy: stages are the only panels. They stay dark in both
+ * schemes because a theater is dark; everything around them follows the theme.
+ *
+ * Fixture policy: fixed cues, gels, and lamps. Lights move only after a press
+ * or a drag. No clocks, randomness, or network art.
  */
 
-import {
-  Fragment,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import {useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Toast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowRightIcon,
-  BookOpenIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ClipboardCopyIcon,
-  FingerprintIcon,
-  GitBranchIcon,
-  KeyRoundIcon,
-  LockIcon,
-  PlayIcon,
-  RefreshCwIcon,
-  RotateCcwIcon,
-  ScrollTextIcon,
-  ShieldCheckIcon,
-  TerminalIcon,
-  UsersIcon,
-  WebhookIcon,
-  ZapIcon,
-} from 'lucide-react';
-import type {ComponentType, SVGProps} from 'react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {Slider} from '@astryxdesign/core/Slider';
+import {Switch} from '@astryxdesign/core/Switch';
+import {CheckIcon} from 'lucide-react';
 
-// ============= PAINT CONSTANTS =============
-// Painted marketing surfaces use literal fixture colors locked with
-// colorScheme:'dark' so the panels read identically in both app themes.
+// ============= FIXTURES =============
 
-const DARK_TEXT = '#FFFFFF';
-const DARK_TEXT_SOFT = 'rgba(226, 232, 240, 0.82)';
-const DARK_TEXT_FAINT = 'rgba(226, 232, 240, 0.62)';
-const CHIP_BG = 'rgba(255, 255, 255, 0.14)';
-const CHIP_BORDER = 'rgba(255, 255, 255, 0.24)';
+type Rgb = [number, number, number];
+interface Lamp {
+  gel: Rgb;
+  /** 0 to 1. */
+  level: number;
+  /** Where the beam lands, in stage units from 0 to 1000. */
+  aim: number;
+}
+interface Look {
+  lamps: Lamp[];
+  wall: Rgb;
+  moon: number;
+}
 
-// Codeblock syntax palette (fixture colors on the dark code card).
-const CODE_KEYWORD = '#C4B5FD';
-const CODE_STRING = '#86EFAC';
-const CODE_FUNCTION = '#93C5FD';
-const CODE_COMMENT = '#64748B';
-const CODE_PLAIN = '#E2E8F0';
+const GELS: {name: string; rgb: Rgb}[] = [
+  {name: 'Straw', rgb: [255, 206, 112]},
+  {name: 'Flame', rgb: [255, 92, 48]},
+  {name: 'Rose', rgb: [255, 96, 158]},
+  {name: 'Congo blue', rgb: [92, 66, 255]},
+  {name: 'Steel', rgb: [122, 190, 255]},
+  {name: 'Moss', rgb: [98, 214, 128]},
+  {name: 'Clear', rgb: [255, 246, 226]},
+];
+const [STRAW, FLAME, ROSE, CONGO, STEEL, MOSS, CLEAR] = GELS.map(gel => gel.rgb);
 
-// ============= ACCENT RAMPS =============
-// Feature accents on theme-following surfaces: light-dark() pairs keep the
-// exact light values and step up to the brighter end of the same hue ramp
-// in dark mode so discs, dots, and tints stay legible on dark backgrounds.
+/** Where each lamp hangs. */
+const LAMP_X = [110, 266, 422, 578, 734, 890];
 
-const ACCENT_INDIGO = 'light-dark(#4F46E5, #818CF8)';
-const ACCENT_INDIGO_TINT =
-  'light-dark(rgba(99, 102, 241, 0.14), rgba(129, 140, 248, 0.2))';
-const ACCENT_SKY = 'light-dark(#0284C7, #38BDF8)';
-const ACCENT_SKY_TINT =
-  'light-dark(rgba(14, 165, 233, 0.14), rgba(56, 189, 248, 0.2))';
-const ACCENT_GREEN = 'light-dark(#16A34A, #4ADE80)';
-const ACCENT_GREEN_TINT =
-  'light-dark(rgba(34, 197, 94, 0.14), rgba(74, 222, 128, 0.2))';
-const ACCENT_ORANGE = 'light-dark(#EA580C, #FB923C)';
-const ACCENT_ORANGE_TINT =
-  'light-dark(rgba(249, 115, 22, 0.14), rgba(251, 146, 60, 0.2))';
-const ACCENT_PURPLE = 'light-dark(#9333EA, #C084FC)';
-const ACCENT_PURPLE_TINT =
-  'light-dark(rgba(168, 85, 247, 0.14), rgba(192, 132, 252, 0.2))';
-const ACCENT_PINK = 'light-dark(#DB2777, #F472B6)';
-const ACCENT_PINK_TINT =
-  'light-dark(rgba(236, 72, 153, 0.14), rgba(244, 114, 182, 0.2))';
+const look = (gels: Rgb[], levels: number[], aims: number[], wall: Rgb, moon: number): Look => ({
+  lamps: gels.map((gel, i) => ({gel, level: levels[i], aim: aims[i]})),
+  wall,
+  moon,
+});
+
+interface Cue {
+  id: number;
+  name: string;
+  seconds: number;
+  look: Look;
+}
+const CUES: Cue[] = [
+  {id: 1, name: 'Late afternoon', seconds: 3, look: look([STRAW, STRAW, CLEAR, STRAW, FLAME, FLAME], [0.8, 0.7, 0.9, 0.6, 0.75, 0.8], [270, 380, 500, 610, 640, 760], [196, 92, 44], 0)},
+  {id: 2, name: 'The argument', seconds: 1, look: look([FLAME, ROSE, FLAME, CONGO, ROSE, FLAME], [1, 0.75, 0.95, 0.8, 0.85, 1], [420, 210, 560, 460, 830, 600], [120, 16, 48], 0)},
+  {id: 3, name: 'Moonrise', seconds: 5, look: look([CONGO, STEEL, CONGO, STEEL, STEEL, CONGO], [0.9, 0.55, 0.7, 0.95, 0.5, 0.85], [180, 330, 470, 500, 700, 850], [30, 36, 130], 1)},
+  {id: 4, name: 'Alone', seconds: 4, look: look([STEEL, STEEL, CLEAR, STEEL, STEEL, STEEL], [0, 0, 1, 0, 0, 0], [500, 500, 500, 500, 500, 500], [10, 12, 26], 0)},
+  {id: 5, name: 'Curtain call', seconds: 2, look: look([ROSE, STRAW, STEEL, MOSS, STRAW, CONGO], [1, 0.95, 0.95, 0.95, 0.95, 1], [760, 300, 640, 360, 560, 240], [70, 30, 120], 0)},
+];
+
+type FeatureId = 'paint' | 'fade' | 'follow' | 'remote';
+const FEATURES: {id: FeatureId; title: string; text: string}[] = [
+  {id: 'paint', title: 'Paint with real gels', text: 'Pick a lamp, then a color. The colors match the gel books on your shelf, so what you see here is what lands on the actors.'},
+  {id: 'fade', title: 'Fade as slowly as you like', text: 'Every cue has its own time. A tenth of a second for a door slam, two minutes for a sunrise.'},
+  {id: 'follow', title: 'Keep the light on whoever moves', text: 'Drag the actor across the stage. Two lamps swing after them, so nobody has to sit on a ladder.'},
+  {id: 'remote', title: 'Run it from row F', text: 'Your phone shows the next cue and one big button. Sit where the audience sits and see what they see.'},
+];
+
+const PLANS = [
+  {name: 'One show', price: 'Free', text: 'Up to 24 lamps, for as long as it runs'},
+  {name: 'A season', price: '$18 a month', text: 'Any number of lamps and shows'},
+  {name: 'A school', price: '$90 a year', text: 'Every class, with a log-in for each student'},
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Document column: 1040px cap with page gutters.
-  column: {
-    width: '100%',
-    maxWidth: 1040,
-    marginInline: 'auto',
-    padding: 'var(--spacing-6)',
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-7)',
-  },
-  columnCompact: {
-    padding: 'var(--spacing-4)',
-    gap: 'var(--spacing-6)',
-  },
-  // ---- copy-ready isolation note ----
-  isolationNote: {
-    border: '1.5px dashed var(--color-border)',
-    borderRadius: 12,
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    color: 'var(--color-text-secondary)',
-  },
-  // ---- variant 1: 3-column icon grid ----
-  featureGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gap: 'var(--spacing-4)',
-    alignItems: 'start',
-  },
-  featureGridTwoCol: {
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-  },
-  featureGridOneCol: {
-    gridTemplateColumns: 'minmax(0, 1fr)',
-  },
-  // Expandable card is a real <button> so tap + keyboard both work.
-  featureCard: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-3)',
-    width: '100%',
-    minHeight: 44,
-    textAlign: 'left',
-    padding: 'var(--spacing-4)',
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text)',
-    cursor: 'pointer',
-    font: 'inherit',
-    boxSizing: 'border-box',
-  },
-  featureCardOpen: {
-    borderColor: 'var(--color-border-focus, light-dark(#6366F1, #818CF8))',
-    boxShadow: 'var(--shadow-med)',
-  },
-  featureIconDisc: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  featureChevron: {
-    marginLeft: 'auto',
-    display: 'flex',
-    alignItems: 'center',
-    color: 'var(--color-text-secondary)',
-    transition: 'transform 160ms ease',
-  },
-  featureChevronOpen: {
-    transform: 'rotate(180deg)',
-  },
-  // ---- variant 2: alternating rows ----
-  altRow: {
-    display: 'flex',
-    gap: 'var(--spacing-6)',
-    alignItems: 'center',
-  },
-  altRowReversed: {
-    flexDirection: 'row-reverse',
-  },
-  altRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-4)',
-  },
-  altRowHalf: {
-    flex: '1 1 0',
-    minWidth: 0,
-  },
-  altReveal: {
-    opacity: 0,
-    transform: 'translateY(18px)',
-    transition: 'opacity 560ms ease, transform 560ms ease',
-  },
-  altRevealVisible: {
-    opacity: 1,
-    transform: 'translateY(0)',
-  },
-  // ---- schematic mocks (CSS-drawn; no imagery) ----
-  mockPanel: {
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    overflow: 'hidden',
-  },
-  mockNode: {
-    flex: '1 1 0',
-    minWidth: 0,
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 6,
-  },
-  mockBar: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'var(--color-background-muted)',
-    border: '1px solid var(--color-border)',
-  },
-  mockBarAccent: {
-    height: 8,
-    borderRadius: 4,
-    backgroundImage:
-      'linear-gradient(90deg, light-dark(rgba(99, 102, 241, 0.55), rgba(129, 140, 248, 0.6)), light-dark(rgba(14, 165, 233, 0.45), rgba(56, 189, 248, 0.5)))',
-    border: 'none',
-  },
-  mockLinkRail: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    color: 'var(--color-text-secondary)',
-  },
-  mockLogRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    padding: '6px 10px',
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  mockLogDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  mockMatrix: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1.4fr) repeat(3, minmax(0, 1fr))',
-    gap: 6,
-  },
-  mockMatrixHead: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.04em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-    padding: '2px 4px',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  mockMatrixCell: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 26,
-    borderRadius: 6,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  mockMatrixLabel: {
-    display: 'flex',
-    alignItems: 'center',
-    height: 26,
-    fontSize: 12,
-    color: 'var(--color-text)',
-    padding: '0 4px',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // ---- variant 3: centered 2x2 grid + screenshot panel ----
-  centeredHeader: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    textAlign: 'center',
-    gap: 'var(--spacing-2)',
-    maxWidth: 640,
-    marginInline: 'auto',
-  },
-  centeredGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gap: 'var(--spacing-4)',
-  },
-  centeredGridOneCol: {
-    gridTemplateColumns: 'minmax(0, 1fr)',
-  },
-  centeredItem: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-4)',
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  screenshotWindow: {
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    overflow: 'hidden',
-    boxShadow: 'var(--shadow-med)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  screenshotChrome: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '8px 12px',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  screenshotDot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-  },
-  screenshotUrl: {
-    flex: 1,
-    marginLeft: 8,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 10,
-    fontSize: 10,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  screenshotBody: {
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    minHeight: 208,
-  },
-  screenshotHero: {
-    height: 56,
-    borderRadius: 8,
-    backgroundImage:
-      'linear-gradient(120deg, light-dark(rgba(99, 102, 241, 0.28), rgba(129, 140, 248, 0.32)), light-dark(rgba(14, 165, 233, 0.22), rgba(56, 189, 248, 0.26)))',
-    border: '1px solid var(--color-border)',
-  },
-  screenshotCards: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-  },
-  screenshotCard: {
-    flex: 1,
-    height: 52,
-    borderRadius: 8,
-    backgroundColor: 'var(--color-background-muted)',
-    border: '1px solid var(--color-border)',
-  },
-  // ---- variant 4: dark spotlight with offset code card ----
-  spotlight: {
+const NIGHT = '#08070D';
+
+const theme = {
+  '--color-background-body': 'light-dark(#F5F4F9, #0F0E15)',
+  '--color-background-surface': 'light-dark(#F5F4F9, #0F0E15)',
+  '--color-accent': 'light-dark(#3A22C9, #B9ABFF)',
+  '--color-text-accent': 'light-dark(#3A22C9, #B9ABFF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #130B4A)',
+  '--color-text-primary': 'light-dark(#14111F, #F1EFF8)',
+  '--color-text-secondary': 'light-dark(#5D586E, #A9A4BA)',
+  '--li-paper': 'light-dark(#E7E4F3, #1A1826)',
+  '--li-line': 'light-dark(rgba(20, 17, 31, 0.16), rgba(241, 239, 248, 0.14))',
+} as CSSProperties;
+const inTheDark = {colorScheme: 'dark', '--color-text-primary': '#FFFFFF', '--color-text-secondary': '#B8B3C9', '--color-accent': '#FFFFFF', '--color-on-accent': '#14111F'} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 999px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 16, lineHeight: '24px'},
+  wrap: {boxSizing: 'border-box', width: '100%', maxWidth: 1312, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}},
+  header: {display: 'flex', alignItems: 'center', gap: 12, width: '100%', maxWidth: 1248, marginInline: 'auto'},
+  brand: {display: 'flex', alignItems: 'center', gap: 9, fontSize: 20, fontWeight: 760, letterSpacing: '-0.035em', marginInlineEnd: 'auto'},
+  tall: {height: 46, paddingInline: 20, fontSize: 16},
+
+  // ---- house ----
+  house: {position: 'relative', overflow: 'hidden', backgroundColor: NIGHT, color: '#FFFFFF'},
+  houseIn: {position: 'relative', display: 'grid', gridTemplateColumns: {default: '400px minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, minHeight: {default: 760, [STACK]: 0}, zIndex: 1, pointerEvents: 'none'},
+  houseText: {pointerEvents: 'auto', paddingBlockStart: {default: 56, [PHONE]: 28}, paddingBlockEnd: {default: 40, [STACK]: 24}},
+  houseStage: {position: {default: 'absolute', [STACK]: 'relative'}, insetBlock: 0, insetInlineEnd: 0, width: {default: 'max(64%, calc(100% - 520px))', [STACK]: '100%'}, height: {default: '100%', [STACK]: 480, [PHONE]: 340}},
+  // Lets the stage come out of the dark instead of starting at a hard edge.
+  houseEdge: {position: 'absolute', insetBlock: 0, insetInlineStart: 0, width: 220, display: {default: 'block', [STACK]: 'none'}, backgroundImage: `linear-gradient(to right, ${NIGHT}, transparent)`, pointerEvents: 'none'},
+  h1: {margin: 0, color: 'inherit', fontSize: {default: 64, [PHONE]: 47}, lineHeight: {default: '68px', [PHONE]: '51px'}, fontWeight: 790, letterSpacing: '-0.052em', textWrap: 'balance'},
+  lede: {margin: 0, marginBlockStart: 16, fontSize: 18, lineHeight: '26px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  cues: {margin: 0, marginBlockStart: 24, marginInline: {default: -14, [PHONE]: -8}, padding: 0, listStyle: 'none'},
+  cue: {
     position: 'relative',
     overflow: 'hidden',
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    borderRadius: 16,
-    backgroundImage: [
-      'radial-gradient(75% 85% at 100% 0%, rgba(56, 189, 248, 0.22), transparent 55%)',
-      'radial-gradient(60% 80% at 0% 100%, rgba(129, 140, 248, 0.24), transparent 55%)',
-      'linear-gradient(160deg, #0B1220 0%, #111827 60%, #1E1B4B 100%)',
-    ].join(', '),
-    padding: 'var(--spacing-7) var(--spacing-6)',
-  },
-  spotlightCompact: {
-    padding: 'var(--spacing-5) var(--spacing-4)',
-  },
-  spotlightRing: {
-    position: 'absolute',
-    left: -90,
-    top: -110,
-    width: 280,
-    height: 280,
-    borderRadius: '50%',
-    border: '1.5px solid rgba(255, 255, 255, 0.12)',
-    pointerEvents: 'none',
-  },
-  spotlightRow: {
-    display: 'flex',
-    gap: 'var(--spacing-6)',
+    display: 'grid',
+    gridTemplateColumns: '20px minmax(0, 1fr) auto',
+    columnGap: 10,
     alignItems: 'center',
-  },
-  spotlightRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-4)',
-  },
-  spotlightCopy: {
-    flex: '1 1 0',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  spotlightCodeWrap: {
-    flex: '1 1 0',
-    minWidth: 0,
-  },
-  // Offset: the code card rises out of the panel on wide screens.
-  spotlightCodeOffset: {
-    transform: 'translateY(-40px) rotate(1.2deg)',
-  },
-  chip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '4px 12px',
-    borderRadius: 999,
-    backgroundColor: CHIP_BG,
-    border: `1px solid ${CHIP_BORDER}`,
-    fontSize: 13,
-    fontWeight: 600,
-    lineHeight: '20px',
-    whiteSpace: 'nowrap',
-    alignSelf: 'flex-start',
-  },
-  headline: {
-    fontSize: 30,
-    fontWeight: 700,
-    lineHeight: 1.2,
-    letterSpacing: '-0.02em',
-    margin: 0,
-  },
-  headlineCompact: {
-    fontSize: 23,
-  },
-  darkSubcopy: {
-    fontSize: 16,
-    lineHeight: 1.55,
-    color: DARK_TEXT_SOFT,
-    margin: 0,
-  },
-  spotlightBullet: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    color: DARK_TEXT_SOFT,
-    fontSize: 14,
-  },
-  // ---- codeblock-style card ----
-  codeCard: {
-    colorScheme: 'dark',
+    width: '100%',
+    minHeight: 46,
+    paddingInline: {default: 14, [PHONE]: 8},
+    borderWidth: 0,
     borderRadius: 12,
-    border: '1px solid rgba(148, 163, 184, 0.28)',
-    backgroundColor: '#0B1120',
-    boxShadow: '0 18px 44px rgba(2, 6, 23, 0.5)',
-    overflow: 'hidden',
-  },
-  codeCardHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderBottom: '1px solid rgba(148, 163, 184, 0.22)',
-    backgroundColor: 'rgba(15, 23, 42, 0.85)',
-  },
-  codeTabButton: {
-    minHeight: 40,
-    padding: '0 14px',
-    borderRadius: 8,
-    border: '1px solid transparent',
-    backgroundColor: 'transparent',
-    color: DARK_TEXT_FAINT,
-    fontSize: 13,
-    fontWeight: 600,
-    cursor: 'pointer',
+    backgroundColor: {default: 'transparent', ':hover': 'rgba(255,255,255,0.08)'},
+    color: '#FFFFFF',
     font: 'inherit',
+    fontSize: 17,
+    textAlign: 'start',
+    cursor: 'pointer',
+    fontVariantNumeric: 'tabular-nums',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: '#FFFFFF',
+    outlineOffset: -2,
   },
-  codeTabButtonActive: {
-    color: DARK_TEXT,
-    backgroundColor: CHIP_BG,
-    border: `1px solid ${CHIP_BORDER}`,
-  },
-  codeBody: {
-    margin: 0,
-    padding: 'var(--spacing-4)',
-    fontFamily:
-      'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
-    fontSize: 13,
-    lineHeight: 1.65,
-    // The one deliberate horizontal scroller on the page.
-    overflowX: 'auto',
-    whiteSpace: 'pre',
-  },
-  codeLineNumber: {
-    display: 'inline-block',
-    width: 26,
-    marginRight: 14,
-    textAlign: 'right',
-    color: 'rgba(100, 116, 139, 0.75)',
-    userSelect: 'none',
-  },
-  // ---- toast ----
-  toastWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 352,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 60,
-  },
-};
+  cueOn: {backgroundColor: {default: 'rgba(255,255,255,0.14)', ':hover': 'rgba(255,255,255,0.14)'}, fontWeight: 650},
+  cueQuiet: {color: 'rgba(255,255,255,0.66)', fontWeight: 450},
+  cueRun: {position: 'absolute', insetInline: 0, insetBlockEnd: 0, height: 3, backgroundColor: '#FFFFFF', transformOrigin: '0 50%'},
+  go: {display: 'flex', alignItems: 'center', gap: 16, marginBlockStart: 18},
 
-// ============= DATA =============
-// One fictional brand across all variants: Relay, a data-sync platform.
-// Fixed copy and code only — no clocks, randomness, or network assets.
+  // ---- stage ----
+  stage: {position: 'relative', overflow: 'hidden', width: '100%', height: '100%', backgroundColor: NIGHT},
+  stageSvg: {display: 'block', width: '100%', height: '100%'},
+  beam: {mixBlendMode: 'screen'},
+  hit: {cursor: 'pointer'},
+  drag: {cursor: 'grab', touchAction: 'none'},
 
-type SectionId = 'all' | 'grid' | 'rows' | 'centered' | 'spotlight';
+  // ---- features ----
+  section: {paddingBlockStart: {default: 104, [PHONE]: 68}},
+  h2: {margin: 0, color: 'inherit', fontSize: {default: 50, [PHONE]: 35}, lineHeight: {default: '51px', [PHONE]: '37px'}, fontWeight: 780, letterSpacing: '-0.045em', textWrap: 'balance', maxWidth: 680},
+  pair: {display: 'grid', gridTemplateColumns: {default: '400px minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 56, rowGap: 20, marginBlockStart: {default: 40, [PHONE]: 24}, alignItems: 'start'},
+  preview: {position: 'relative', overflow: 'hidden', height: {default: 540, [STACK]: 440, [PHONE]: 270}, borderRadius: 24, backgroundColor: NIGHT, order: {default: 2, [STACK]: 0}},
+  features: {margin: 0, padding: 0, listStyle: 'none', order: 1, minHeight: {default: 540, [STACK]: 0}},
+  feature: {borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--li-line)'},
+  featureHead: {
+    display: 'block',
+    width: '100%',
+    paddingBlock: 17,
+    paddingInline: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: 'transparent',
+    color: {default: 'var(--color-text-secondary)', ':hover': 'var(--color-text-primary)'},
+    font: 'inherit',
+    fontSize: 23,
+    lineHeight: '28px',
+    fontWeight: 700,
+    letterSpacing: '-0.028em',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+  },
+  featureOn: {color: {default: 'var(--color-text-primary)', ':hover': 'var(--color-text-primary)'}},
+  featureText: {margin: 0, marginBlockStart: -8, fontSize: 17, lineHeight: '26px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  control: {paddingBlockStart: 16, paddingBlockEnd: 24},
+  gels: {display: 'flex', flexWrap: 'wrap', gap: 8, marginBlockStart: 10},
+  gel: (color: string) => ({
+    width: 42,
+    height: 42,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: color,
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: 5,
+  }),
+  gelOn: {boxShadow: '0 0 0 3px var(--color-background-body), 0 0 0 6px var(--color-text-primary)'},
+  lampRow: {display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center'},
+  split: {display: 'flex', justifyContent: 'space-between', gap: 12, fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  row: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14},
 
-interface SectionMeta {
-  id: Exclude<SectionId, 'all'>;
+  phone: {
+    position: 'absolute',
+    insetBlockEnd: {default: -26, [PHONE]: -120},
+    insetInlineEnd: {default: 44, [PHONE]: 16},
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    boxSizing: 'border-box',
+    width: {default: 216, [PHONE]: 168},
+    height: {default: 400, [PHONE]: 330},
+    paddingBlockStart: {default: 40, [PHONE]: 26},
+    paddingInline: 14,
+    borderRadius: 38,
+    borderWidth: 7,
+    borderStyle: 'solid',
+    borderColor: '#34313F',
+    backgroundColor: '#000000',
+    color: '#FFFFFF',
+    textAlign: 'center',
+    boxShadow: '0 24px 60px rgba(0,0,0,0.6)',
+  },
+  phoneNext: {fontSize: 14, lineHeight: '18px', color: '#B8B3C9'},
+  phoneName: {fontSize: {default: 22, [PHONE]: 18}, lineHeight: {default: '26px', [PHONE]: '22px'}, fontWeight: 720, letterSpacing: '-0.025em'},
+  phoneGo: {
+    width: {default: 142, [PHONE]: 92},
+    height: {default: 142, [PHONE]: 92},
+    marginBlockStart: {default: 26, [PHONE]: 12},
+    borderWidth: 0,
+    borderRadius: '50%',
+    backgroundColor: {default: '#2FD06A', ':hover': '#46DD7E'},
+    color: '#04210F',
+    font: 'inherit',
+    fontSize: {default: 40, [PHONE]: 28},
+    fontWeight: 800,
+    letterSpacing: '-0.04em',
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 3},
+    outlineStyle: 'solid',
+    outlineColor: '#FFFFFF',
+    outlineOffset: 3,
+    transform: {default: 'none', ':active': 'scale(0.95)'},
+    transitionProperty: 'transform',
+    transitionDuration: {default: '100ms', [REDUCED]: '0ms'},
+  },
+
+  // ---- plan ----
+  both: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, gap: {default: 16, [PHONE]: 10}, marginBlockStart: {default: 32, [PHONE]: 24}},
+  plan: {height: {default: 420, [PHONE]: 300}, borderRadius: 24, overflow: 'hidden', backgroundColor: 'var(--li-paper)'},
+  planStage: {height: {default: 420, [PHONE]: 270}, borderRadius: 24, overflow: 'hidden'},
+  planText: {fill: 'var(--color-text-secondary)', fontFamily: 'var(--font-family-body)', fontSize: 17, fontWeight: 600, textAnchor: 'middle'},
+  planNumber: {fontFamily: 'var(--font-family-body)', fontSize: 32, fontWeight: 750, textAnchor: 'middle', pointerEvents: 'none'},
+  planLamp: {cursor: 'pointer', outlineWidth: {default: 0, ':focus-visible': 3}, outlineStyle: 'solid', outlineColor: 'var(--color-accent)', outlineOffset: 4, borderRadius: 12},
+  sub: {margin: 0, marginBlockStart: 14, maxWidth: 580, fontSize: 18, lineHeight: '27px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+
+  // ---- prices ----
+  prices: {margin: 0, marginBlockStart: 24, padding: 0, listStyle: 'none'},
+  price: {display: 'grid', gridTemplateColumns: {default: '220px 200px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr) auto'}, columnGap: 24, rowGap: 2, alignItems: 'baseline', paddingBlock: 18, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--li-line)'},
+  priceName: {fontSize: 22, lineHeight: '28px', fontWeight: 700, letterSpacing: '-0.025em'},
+  priceNote: {color: 'var(--color-text-secondary)', gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+
+  // ---- close ----
+  close: {position: 'relative', overflow: 'hidden', marginBlockStart: {default: 104, [PHONE]: 68}, backgroundColor: NIGHT, color: '#FFFFFF', paddingBlock: {default: 120, [PHONE]: 84}},
+  closeIn: {position: 'relative', textAlign: 'center', pointerEvents: 'none'},
+  closeTitle: {margin: 0, fontSize: {default: 120, [STACK]: 84, [PHONE]: 56}, lineHeight: {default: '112px', [STACK]: '82px', [PHONE]: '55px'}, fontWeight: 800, letterSpacing: '-0.06em', textWrap: 'balance', color: NIGHT},
+  closeButton: {marginBlockStart: 36, pointerEvents: 'auto', display: 'inline-block'},
+  footer: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, paddingBlock: 28, color: 'var(--color-text-secondary)'},
+});
+
+// ============= LIGHT =============
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+const css = (rgb: Rgb) => `rgb(${rgb.map(Math.round).join(' ')})`;
+const mixLook = (a: Look, b: Look, t: number): Look => ({
+  lamps: a.lamps.map((lamp, i) => ({
+    // A lamp that is off takes the new gel at once, so it never fades through gray.
+    gel: lamp.level < 0.02 ? b.lamps[i].gel : mixRgb(lamp.gel, b.lamps[i].gel, t),
+    level: mix(lamp.level, b.lamps[i].level, t),
+    aim: mix(lamp.aim, b.lamps[i].aim, t),
+  })),
+  wall: mixRgb(a.wall, b.wall, t),
+  moon: mix(a.moon, b.moon, t),
+});
+
+/** Runs a look toward a target over a cue's own time. `t` is how far along. */
+function useFade(start: Look): {now: Look; t: number; fade: (to: Look, seconds: number) => void} {
+  const [now, setNow] = useState(start);
+  const [t, setT] = useState(1);
+  const live = useRef(start);
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const fade = (to: Look, seconds: number) => {
+    cancelAnimationFrame(frame.current);
+    const from = live.current;
+    if (seconds <= 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      live.current = to;
+      setNow(to);
+      setT(1);
+      return;
+    }
+    let begin = 0;
+    const step = (time: number) => {
+      if (begin === 0) begin = time;
+      const share = Math.min(1, (time - begin) / (seconds * 1000));
+      const eased = share * share * (3 - 2 * share);
+      live.current = mixLook(from, to, eased);
+      setNow(live.current);
+      setT(share);
+      if (share < 1) frame.current = requestAnimationFrame(step);
+    };
+    frame.current = requestAnimationFrame(step);
+  };
+  return {now, t, fade};
+}
+
+// ============= STAGE =============
+
+const FLOOR = 446;
+const HEADS = [30, 96, 158, 232, 300, 372, 436, 508, 580, 646, 716, 790, 852, 926, 984];
+
+interface StageProps {
+  look: Look;
+  actor?: number;
+  selected?: number;
+  onLamp?: (index: number) => void;
+  onActor?: (x: number) => void;
+  /** Left edge and width of the part of the stage to show. */
+  crop?: [number, number];
   label: string;
-  title: string;
-  description: string;
-  tokenColor: 'purple' | 'blue' | 'green' | 'orange';
 }
 
-const SECTIONS: readonly SectionMeta[] = [
-  {
-    id: 'grid',
-    label: 'Icon grid',
-    title: 'Everything Relay keeps in sync',
-    description:
-      '3-column icon grid, six features. Cards expand on click (or Enter/Space) to reveal the longer description.',
-    tokenColor: 'purple',
-  },
-  {
-    id: 'rows',
-    label: 'Alternating',
-    title: 'How teams run on Relay',
-    description:
-      'Image-left / image-right rows with schematic product mocks; each row fades and rises as it scrolls into view.',
-    tokenColor: 'blue',
-  },
-  {
-    id: 'centered',
-    label: 'Centered',
-    title: 'Built for platform teams',
-    description:
-      'Centered 2x2 capability grid over a screenshot panel; the panel tabs swap between the Overview and Audit trail mocks.',
-    tokenColor: 'green',
-  },
-  {
-    id: 'spotlight',
-    label: 'Spotlight',
-    title: 'Ship on the Relay API',
-    description:
-      'Dark feature spotlight with an offset codeblock-style card — switch snippets between TypeScript and cURL, then copy.',
-    tokenColor: 'orange',
-  },
-];
-
-interface GridFeature {
-  id: string;
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  iconBg: string;
-  iconColor: string;
-  title: string;
-  blurb: string;
-  detail: string;
-}
-
-const GRID_FEATURES: readonly GridFeature[] = [
-  {
-    id: 'sync',
-    icon: RefreshCwIcon,
-    iconBg: ACCENT_INDIGO_TINT,
-    iconColor: ACCENT_INDIGO,
-    title: 'Realtime sync',
-    blurb: 'Every record lands everywhere within 200ms, conflict-free.',
-    detail:
-      'Relay diffs at the field level and merges with CRDT semantics, so two ' +
-      'edits to the same customer record never clobber each other. Offline ' +
-      'writes queue locally and reconcile on reconnect in commit order.',
-  },
-  {
-    id: 'audit',
-    icon: ScrollTextIcon,
-    iconBg: ACCENT_SKY_TINT,
-    iconColor: ACCENT_SKY,
-    title: 'Audit log',
-    blurb: 'An append-only trail of who changed what, and from where.',
-    detail:
-      'Every mutation is written to an immutable ledger with the actor, the ' +
-      'source app, and the before/after values. Export to your SIEM on a ' +
-      'schedule or stream entries the moment they land.',
-  },
-  {
-    id: 'roles',
-    icon: UsersIcon,
-    iconBg: ACCENT_GREEN_TINT,
-    iconColor: ACCENT_GREEN,
-    title: 'Role-based access',
-    blurb: 'Grant by role, not by spreadsheet of one-off exceptions.',
-    detail:
-      'Admins, editors, and read-only auditors are first-class roles, and ' +
-      'custom roles compose per-collection permissions. Access reviews export ' +
-      'as a one-page diff your compliance team can actually read.',
-  },
-  {
-    id: 'api',
-    icon: TerminalIcon,
-    iconBg: ACCENT_ORANGE_TINT,
-    iconColor: ACCENT_ORANGE,
-    title: 'Typed API',
-    blurb: 'REST and streaming endpoints with generated client types.',
-    detail:
-      'The schema you define is the schema you query — SDKs for TypeScript, ' +
-      'Python, and Go are generated from it on every publish, so a breaking ' +
-      'change fails your build instead of your weekend.',
-  },
-  {
-    id: 'webhooks',
-    icon: WebhookIcon,
-    iconBg: ACCENT_PURPLE_TINT,
-    iconColor: ACCENT_PURPLE,
-    title: 'Webhooks',
-    blurb: 'Signed delivery with automatic retries and a replay console.',
-    detail:
-      'Each delivery is HMAC-signed and retried on a backoff curve for 24 ' +
-      'hours. The replay console shows every attempt with response codes, so ' +
-      'a flaky consumer never means silent data loss.',
-  },
-  {
-    id: 'sso',
-    icon: KeyRoundIcon,
-    iconBg: ACCENT_PINK_TINT,
-    iconColor: ACCENT_PINK,
-    title: 'SSO & SCIM',
-    blurb: 'SAML sign-in and directory sync on every paid plan.',
-    detail:
-      'Connect Okta, Entra, or Google Workspace in minutes. SCIM keeps ' +
-      'seats in step with your directory — offboarded users lose access ' +
-      'before the exit interview ends.',
-  },
-];
-
-type AltMockKind = 'sync' | 'audit' | 'roles';
-
-interface AltRow {
-  id: string;
-  mock: AltMockKind;
-  kicker: string;
-  title: string;
-  body: string;
-  bullets: readonly string[];
-  cta: string;
-}
-
-const ALT_ROWS: readonly AltRow[] = [
-  {
-    id: 'row-sync',
-    mock: 'sync',
-    kicker: 'Sync engine',
-    title: 'One source of truth, every surface',
-    body:
-      'Point Relay at your primary store and every app — web, mobile, the ' +
-      'warehouse — reads the same record at the same moment. No nightly ' +
-      'jobs, no “which number is right” meetings.',
-    bullets: [
-      'Field-level merge, not last-write-wins',
-      'Offline queues reconcile in commit order',
-    ],
-    cta: 'See the sync engine',
-  },
-  {
-    id: 'row-audit',
-    mock: 'audit',
-    kicker: 'Audit log',
-    title: 'Answer “who changed this?” in seconds',
-    body:
-      'The ledger keeps actor, source, and before/after values for every ' +
-      'write. Filter to a record, a teammate, or an API key and read the ' +
-      'story straight down the page.',
-    bullets: [
-      'Immutable, append-only entries',
-      'Streaming export to your SIEM',
-    ],
-    cta: 'Browse a sample trail',
-  },
-  {
-    id: 'row-roles',
-    mock: 'roles',
-    kicker: 'Roles & access',
-    title: 'Access that matches your org chart',
-    body:
-      'Compose per-collection permissions into named roles, assign them ' +
-      'from your directory, and let quarterly access reviews export as a ' +
-      'diff instead of a screenshot safari.',
-    bullets: [
-      'Custom roles from per-collection grants',
-      'SCIM keeps seats current automatically',
-    ],
-    cta: 'Explore role controls',
-  },
-];
-
-interface CenteredFeature {
-  id: string;
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  iconBg: string;
-  iconColor: string;
-  title: string;
-  body: string;
-}
-
-const CENTERED_FEATURES: readonly CenteredFeature[] = [
-  {
-    id: 'c-latency',
-    icon: ZapIcon,
-    iconBg: ACCENT_ORANGE_TINT,
-    iconColor: ACCENT_ORANGE,
-    title: 'p99 under 200ms',
-    body: 'Fan-out is edge-cached per region, so reads stay fast at any scale.',
-  },
-  {
-    id: 'c-branch',
-    icon: GitBranchIcon,
-    iconBg: ACCENT_INDIGO_TINT,
-    iconColor: ACCENT_INDIGO,
-    title: 'Schema branching',
-    body: 'Draft schema changes on a branch and merge with a migration plan.',
-  },
-  {
-    id: 'c-lock',
-    icon: LockIcon,
-    iconBg: ACCENT_GREEN_TINT,
-    iconColor: ACCENT_GREEN,
-    title: 'Encryption everywhere',
-    body: 'AES-256 at rest, TLS 1.3 in transit, optional customer-held keys.',
-  },
-  {
-    id: 'c-audit',
-    icon: FingerprintIcon,
-    iconBg: ACCENT_SKY_TINT,
-    iconColor: ACCENT_SKY,
-    title: 'Compliance-ready',
-    body: 'SOC 2 Type II and ISO 27001, with the audit log as your evidence.',
-  },
-];
-
-type ScreenshotTab = 'overview' | 'audit';
-
-const AUDIT_LOG_ROWS: readonly {
-  actor: string;
-  action: string;
-  dotColor: string;
-}[] = [
-  {actor: 'maya@acme.dev', action: 'updated customers/1042 · plan: pro → scale', dotColor: ACCENT_INDIGO},
-  {actor: 'api-key ci-deploy', action: 'created webhooks/checkout-sync', dotColor: ACCENT_SKY},
-  {actor: 'jordan@acme.dev', action: 'granted role auditor to sam@acme.dev', dotColor: ACCENT_GREEN},
-  {actor: 'sam@acme.dev', action: 'exported audit range Q2 · 4,182 entries', dotColor: ACCENT_ORANGE},
-  {actor: 'maya@acme.dev', action: 'merged schema branch billing-v2', dotColor: ACCENT_PURPLE},
-];
-
-const ROLE_MATRIX = {
-  columns: ['Read', 'Write', 'Admin'],
-  rows: [
-    {label: 'Customers', grants: [true, true, false]},
-    {label: 'Invoices', grants: [true, true, false]},
-    {label: 'API keys', grants: [true, false, false]},
-    {label: 'Audit log', grants: [true, false, false]},
-  ],
-} as const;
-
-type CodeTab = 'ts' | 'curl';
-
-interface CodeSegment {
-  text: string;
-  color: string;
-}
-
-type CodeLine = readonly CodeSegment[];
-
-const TS_SNIPPET: readonly CodeLine[] = [
-  [
-    {text: 'import', color: CODE_KEYWORD},
-    {text: ' { Relay } ', color: CODE_PLAIN},
-    {text: 'from', color: CODE_KEYWORD},
-    {text: " '@relay/sdk'", color: CODE_STRING},
-    {text: ';', color: CODE_PLAIN},
-  ],
-  [],
-  [
-    {text: 'const', color: CODE_KEYWORD},
-    {text: ' relay = ', color: CODE_PLAIN},
-    {text: 'new', color: CODE_KEYWORD},
-    {text: ' Relay', color: CODE_FUNCTION},
-    {text: '({ token: process.env.RELAY_TOKEN });', color: CODE_PLAIN},
-  ],
-  [],
-  [{text: '// Subscribe to field-level changes on a collection', color: CODE_COMMENT}],
-  [
-    {text: 'relay.collection', color: CODE_PLAIN},
-    {text: '(', color: CODE_PLAIN},
-    {text: "'customers'", color: CODE_STRING},
-    {text: ').subscribe', color: CODE_FUNCTION},
-    {text: '(event => {', color: CODE_PLAIN},
-  ],
-  [
-    {text: '  console.log', color: CODE_FUNCTION},
-    {text: '(event.actor, event.diff);', color: CODE_PLAIN},
-  ],
-  [{text: '});', color: CODE_PLAIN}],
-  [],
-  [{text: '// Writes merge conflict-free, even offline', color: CODE_COMMENT}],
-  [
-    {text: 'await', color: CODE_KEYWORD},
-    {text: ' relay.update', color: CODE_FUNCTION},
-    {text: '(', color: CODE_PLAIN},
-    {text: "'customers/1042'", color: CODE_STRING},
-    {text: ', { plan: ', color: CODE_PLAIN},
-    {text: "'scale'", color: CODE_STRING},
-    {text: ' });', color: CODE_PLAIN},
-  ],
-];
-
-const CURL_SNIPPET: readonly CodeLine[] = [
-  [{text: '# Read a record with its audit trail inline', color: CODE_COMMENT}],
-  [
-    {text: 'curl', color: CODE_FUNCTION},
-    {text: ' https://api.relay.dev/v1/customers/1042 \\', color: CODE_PLAIN},
-  ],
-  [
-    {text: '  -H ', color: CODE_PLAIN},
-    {text: '"Authorization: Bearer $RELAY_TOKEN"', color: CODE_STRING},
-    {text: ' \\', color: CODE_PLAIN},
-  ],
-  [
-    {text: '  -H ', color: CODE_PLAIN},
-    {text: '"Relay-Include: audit"', color: CODE_STRING},
-  ],
-  [],
-  [{text: '# Update — the merge happens server-side', color: CODE_COMMENT}],
-  [
-    {text: 'curl', color: CODE_FUNCTION},
-    {text: ' -X PATCH https://api.relay.dev/v1/customers/1042 \\', color: CODE_PLAIN},
-  ],
-  [
-    {text: '  -H ', color: CODE_PLAIN},
-    {text: '"Authorization: Bearer $RELAY_TOKEN"', color: CODE_STRING},
-    {text: ' \\', color: CODE_PLAIN},
-  ],
-  [
-    {text: '  -d ', color: CODE_PLAIN},
-    {text: '\'{"plan": "scale"}\'', color: CODE_STRING},
-  ],
-];
-
-/** Plain-text form of each snippet for the copy button. */
-function snippetToText(lines: readonly CodeLine[]): string {
-  return lines
-    .map(line => line.map(segment => segment.text).join(''))
-    .join('\n');
-}
-
-const SPOTLIGHT_BULLETS: readonly string[] = [
-  'Generated SDKs for TypeScript, Python, and Go',
-  'Streaming subscriptions over one WebSocket',
-  'Signed webhooks with a 24-hour retry curve',
-];
-
-// ============= HELPERS =============
-
-/**
- * True once the node has intersected the viewport (30% visible). Falls
- * back to visible when IntersectionObserver is unavailable so rows never
- * stay hidden in static environments.
- */
-function useInView(): [RefObject<HTMLDivElement | null>, boolean] {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [inView, setInView] = useState(false);
-
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) {
-      return;
-    }
-    if (typeof IntersectionObserver === 'undefined') {
-      setInView(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          setInView(true);
-          observer.disconnect();
-        }
-      },
-      {threshold: 0.3},
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  return [ref, inView];
-}
-
-/** True when the OS asks for reduced motion; reveals then render static. */
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) {
-      return;
-    }
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setReduced(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return reduced;
-}
-
-// ============= SMALL PIECES =============
-
-/** Section header: variant Token + title + supporting copy + actions. */
-function SectionHeader({
-  section,
-  actions,
-}: {
-  section: SectionMeta;
-  actions?: ReactNode;
-}) {
+function Actor({x, glow, rim}: {x: number; glow: number; rim: string}) {
   return (
-    <HStack gap={3} vAlign="start" wrap="wrap">
-      <StackItem size="fill">
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={2}>{section.title}</Heading>
-            <Token
-              label={`Variant — ${section.label}`}
-              size="sm"
-              color={section.tokenColor}
-            />
-          </HStack>
-          <Text type="supporting" color="secondary">
-            {section.description}
-          </Text>
-        </VStack>
-      </StackItem>
-      {actions}
-    </HStack>
+    <g transform={`translate(${x} 524)`}>
+      <ellipse cy={4} rx={40} ry={8} fill="#000000" fillOpacity={0.5} />
+      <g fill="#0B0911">
+        <circle cy={-150} r={17} />
+        <path d="M-17 -150Q-18 -170 0 -171Q18 -170 17 -150Q24 -136 18 -128Q14 -140 12 -152Q0 -158 -12 -152Q-14 -140 -18 -128Q-24 -136 -17 -150Z" />
+        <path d="M-20 -124Q0 -134 20 -124L26 -74L18 -72L22 -44L38 0H-38L-22 -44L-18 -72L-26 -74Z" />
+        <path d="M20 -122Q42 -108 54 -138L62 -134Q52 -92 22 -98Z" />
+      </g>
+      <g fill="none" stroke={rim} strokeOpacity={Math.min(1, glow)} strokeWidth={3.500} strokeLinecap="round">
+        <path d="M-14 -160Q-6 -170 6 -168M-20 -122L-25 -78M20 -122Q42 -108 54 -138M-23 -42L-36 -4M24 -42L36 -4" />
+      </g>
+    </g>
   );
 }
 
-/** Tinted rounded disc holding a feature icon. */
-function FeatureIcon({
-  icon,
-  background,
-  color,
-}: {
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  background: string;
-  color: string;
-}) {
+function Stage({look: now, actor = 500, selected, onLamp, onActor, crop = [0, 1000], label}: StageProps) {
+  const id = useId();
+  const svg = useRef<SVGSVGElement>(null);
+  const isDragging = useRef(false);
+  const total = now.lamps.reduce((sum, lamp) => sum + lamp.level, 0);
+  // The actor picks up the color of whichever lamps land near them.
+  let glow = 0;
+  let rim: Rgb = [0, 0, 0];
+  now.lamps.forEach(lamp => {
+    const near = lamp.level * Math.max(0, 1 - Math.abs(lamp.aim - actor) / 190);
+    glow += near;
+    rim = [rim[0] + lamp.gel[0] * near, rim[1] + lamp.gel[1] * near, rim[2] + lamp.gel[2] * near];
+  });
+  const rimColor = css(glow > 0 ? [rim[0] / glow, rim[1] / glow, rim[2] / glow] : [40, 40, 60]);
+  const place = (event: PointerEvent<SVGSVGElement>) => {
+    const matrix = svg.current?.getScreenCTM();
+    if (!matrix) return;
+    onActor?.(Math.round(Math.min(860, Math.max(140, (event.clientX - matrix.e) / matrix.a))));
+  };
   return (
-    <div style={{...styles.featureIconDisc, backgroundColor: background, color}}>
-      <Icon icon={icon} size="sm" color="inherit" />
+    <div {...stylex.props(s.stage)}>
+      <svg
+        ref={svg}
+        viewBox={`${crop[0]} 0 ${crop[1]} 640`}
+        preserveAspectRatio="xMidYMid slice"
+        role="img"
+        aria-label={label}
+        onPointerDown={event => {
+          if (!onActor) return;
+          isDragging.current = true;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          place(event);
+        }}
+        onPointerMove={event => {
+          if (isDragging.current) place(event);
+        }}
+        onPointerUp={() => {
+          isDragging.current = false;
+        }}
+        {...stylex.props(s.stageSvg, onActor && s.drag)}>
+        <defs>
+          <linearGradient id={`${id}w`} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stopColor={css(now.wall)} stopOpacity="0.1" />
+            <stop offset="1" stopColor={css(now.wall)} stopOpacity="1" />
+          </linearGradient>
+          {now.lamps.map((lamp, i) => (
+            <linearGradient key={i} id={`${id}b${i}`} gradientUnits="userSpaceOnUse" x1={LAMP_X[i]} y1={64} x2={lamp.aim} y2={530}>
+              <stop offset="0" stopColor={css(lamp.gel)} stopOpacity={0.95 * lamp.level} />
+              <stop offset="0.35" stopColor={css(lamp.gel)} stopOpacity={0.42 * lamp.level} />
+              <stop offset="1" stopColor={css(lamp.gel)} stopOpacity={0.12 * lamp.level} />
+            </linearGradient>
+          ))}
+        </defs>
+
+        <rect x={-400} width={1800} height={640} fill={NIGHT} />
+        <rect x={-400} y={70} width={1800} height={FLOOR - 70} fill={`url(#${id}w)`} />
+        <circle cx={690} cy={226} r={82} fill="#EAF0FF" fillOpacity={now.moon * 0.92} />
+        <path d={`M-400 ${FLOOR}H1400V640H-400Z`} fill="#15121E" />
+        <path d={`M-400 ${FLOOR}H1400V640H-400Z`} fill={css(now.wall)} fillOpacity={0.2} />
+
+        {/* The set: a doorway and a bare tree. */}
+        <g fill="#0B0911">
+          <path d={`M206 ${FLOOR + 24}V232H332V${FLOOR + 24}H316V248H222V${FLOOR + 24}Z`} />
+          <path d="M196 470H342V482H196Z" />
+          <path d={`M786 ${FLOOR + 30}Q800 380 790 300L752 238L758 234L794 282L798 214L806 214L808 276L852 212L858 217L816 300Q820 338 830 324L872 290L876 296L832 344Q816 390 826 ${FLOOR + 30}Z`} />
+        </g>
+
+        {now.lamps.map((lamp, i) =>
+          lamp.level > 0.01 ? (
+            <g key={i} {...stylex.props(s.beam)}>
+              <path d={`M${LAMP_X[i] - 9} 66H${LAMP_X[i] + 9}L${lamp.aim + 92} 530A92 24 0 0 1 ${lamp.aim - 92} 530Z`} fill={`url(#${id}b${i})`} />
+              <ellipse cx={lamp.aim} cy={530} rx={92} ry={24} fill={css(lamp.gel)} fillOpacity={0.62 * lamp.level} />
+            </g>
+          ) : null,
+        )}
+
+        <Actor x={actor} glow={glow} rim={rimColor} />
+
+        <rect x={-400} y={30} width={1800} height={9} fill="#2A2636" />
+        <path d={Array.from({length: 45}, (_, i) => `M${-400 + i * 40} 39L${-380 + i * 40} 14L${-360 + i * 40} 39`).join('')} fill="none" stroke="#2A2636" strokeWidth={4} />
+        <rect x={-400} y={10} width={1800} height={6} fill="#2A2636" />
+        {now.lamps.map((lamp, i) => {
+          const angle = (-Math.atan2(lamp.aim - LAMP_X[i], 466) * 180) / Math.PI;
+          return (
+            <g key={i} transform={`translate(${LAMP_X[i]} 44)`} onClick={() => onLamp?.(i)} {...stylex.props(onLamp && s.hit)}>
+              {onLamp && <rect x={-50} y={-40} width={100} height={110} fill="transparent" />}
+              <g transform={`rotate(${angle})`}>
+                <path d="M-15 -6H15L19 26H-19Z" fill="#3B364B" />
+                <rect x={-21} y={24} width={42} height={7} rx={3} fill="#565069" />
+                <ellipse cy={31} rx={16} ry={4.500} fill={lamp.level > 0.01 ? css(mixRgb([60, 56, 74], mixRgb(lamp.gel, [255, 255, 255], 0.5), lamp.level)) : '#1B1826'} />
+              </g>
+              {selected === i && <path d="M0 48L-9 62H9Z" fill="#FFFFFF" />}
+            </g>
+          );
+        })}
+
+        <g fill="#050409">
+          {[-4, -3, -2, -1].map(i => (
+            <circle key={i} cx={i * 70} cy={640} r={24} />
+          ))}
+          {HEADS.map((x, i) => (
+            <g key={x} transform={`translate(${x} ${636 + ((i * 7) % 3) * 6})`}>
+              <circle cy={-22} r={20 + (i % 3) * 2} />
+              <path d="M-40 30Q-34 -4 0 -4Q34 -4 40 30Z" />
+            </g>
+          ))}
+        </g>
+        {total < 0.05 && <rect x={-400} width={1800} height={640} fill={NIGHT} fillOpacity={0.4} />}
+      </svg>
     </div>
   );
 }
 
-/** Sync schematic: two app nodes linked through a Relay node. */
-function SyncMock() {
+function LimelightMark() {
   return (
-    <div
-      style={styles.mockPanel}
-      role="img"
-      aria-label="Schematic of two apps syncing through Relay">
-      <div aria-hidden style={{display: 'flex', gap: 10, alignItems: 'stretch'}}>
-        <div style={styles.mockNode}>
-          <div style={{...styles.mockBarAccent, width: '55%'}} />
-          <div style={{...styles.mockBar, width: '90%'}} />
-          <div style={{...styles.mockBar, width: '72%'}} />
-        </div>
-        <div style={styles.mockLinkRail}>
-          <Icon icon={RefreshCwIcon} size="sm" color="inherit" />
-        </div>
-        <div style={styles.mockNode}>
-          <div style={{...styles.mockBarAccent, width: '55%'}} />
-          <div style={{...styles.mockBar, width: '90%'}} />
-          <div style={{...styles.mockBar, width: '72%'}} />
-        </div>
-      </div>
-      <div aria-hidden style={styles.mockLogRow}>
-        <span style={{...styles.mockLogDot, backgroundColor: ACCENT_GREEN}} />
-        customers/1042 · merged 2 fields · 184ms
-      </div>
-    </div>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden>
+      <path d="M9 2H19L21 10H7Z" fill="currentColor" />
+      <path d="M8 13H20L27 27H1Z" fill="var(--color-accent)" />
+    </svg>
   );
 }
 
-/** Audit schematic: a short stack of ledger rows. */
-function AuditMock() {
+// ============= SECTIONS =============
+
+function House({onStart}: {onStart: () => void}) {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [at, setAt] = useState(1);
+  const {now, t, fade} = useFade(CUES[1].look);
+  const run = (i: number) => {
+    setAt(i);
+    fade(CUES[i].look, CUES[i].seconds);
+  };
+  const next = (at + 1) % CUES.length;
   return (
-    <div
-      style={styles.mockPanel}
-      role="img"
-      aria-label="Schematic of the Relay audit ledger">
-      <div aria-hidden style={{display: 'flex', flexDirection: 'column', gap: 6}}>
-        {AUDIT_LOG_ROWS.slice(0, 4).map(row => (
-          <div key={row.action} style={styles.mockLogRow}>
-            <span
-              style={{...styles.mockLogDot, backgroundColor: row.dotColor}}
-            />
-            <strong style={{color: 'var(--color-text)', fontWeight: 600}}>
-              {row.actor}
-            </strong>{' '}
-            {row.action}
+    <section style={inTheDark} {...stylex.props(s.house)}>
+      <div {...stylex.props(s.wrap, s.houseIn)}>
+        <div {...stylex.props(s.houseText)}>
+          <h1 {...stylex.props(s.h1)}>Light the whole show from a laptop</h1>
+          <p {...stylex.props(s.lede)}>Limelight runs every lamp in the theater. Write your cues once, then press Go.</p>
+          <ol {...stylex.props(s.cues)}>
+            {CUES.map((cue, i) => {
+              const isOn = i === at;
+              return (
+                <li key={cue.id}>
+                  <button type="button" aria-current={isOn ? 'step' : undefined} onClick={() => run(i)} {...stylex.props(s.cue, isOn && s.cueOn)}>
+                    <span {...stylex.props(s.cueQuiet)}>{cue.id}</span>
+                    <span>{cue.name}</span>
+                    <span {...stylex.props(s.cueQuiet)}>{cue.seconds} s</span>
+                    {isOn && t < 1 && <span style={{transform: `scaleX(${t})`}} {...stylex.props(s.cueRun)} />}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <div {...stylex.props(s.go)}>
+            <Button size="lg" variant="primary" label={`Go to ${CUES[next].name.toLowerCase()}`} onClick={() => run(next)} xstyle={s.tall} />
+            <Button size="lg" variant="ghost" label="Start free" onClick={onStart} xstyle={s.tall} />
           </div>
-        ))}
+        </div>
       </div>
-    </div>
+      <div {...stylex.props(s.houseStage)}>
+        <Stage look={now} crop={isPhone ? [170, 660] : [-30, 1060]} label={`A stage lit for ${CUES[at].name}`} />
+        <div {...stylex.props(s.houseEdge)} />
+      </div>
+    </section>
   );
 }
 
-/** Roles schematic: a permission matrix with check/blank cells. */
-function RolesMock() {
-  return (
-    <div
-      style={styles.mockPanel}
-      role="img"
-      aria-label="Schematic of a Relay role permission matrix">
-      <div aria-hidden style={styles.mockMatrix}>
-        <span style={styles.mockMatrixHead}>Collection</span>
-        {ROLE_MATRIX.columns.map(column => (
-          <span
-            key={column}
-            style={{...styles.mockMatrixHead, textAlign: 'center'}}>
-            {column}
-          </span>
-        ))}
-        {ROLE_MATRIX.rows.map(row => (
-          <Fragment key={row.label}>
-            <span style={styles.mockMatrixLabel}>{row.label}</span>
-            {row.grants.map((granted, index) => (
-              <span
-                key={`${row.label}-${ROLE_MATRIX.columns[index]}`}
-                style={{
-                  ...styles.mockMatrixCell,
-                  ...(granted
-                    ? {
-                        backgroundColor:
-                          'light-dark(rgba(34, 197, 94, 0.12), rgba(74, 222, 128, 0.16))',
-                        color: ACCENT_GREEN,
-                      }
-                    : {color: 'var(--color-border)'}),
-                }}>
-                {granted ? <Icon icon={CheckIcon} size="xsm" color="inherit" /> : '—'}
-              </span>
-            ))}
-          </Fragment>
-        ))}
-      </div>
-    </div>
-  );
-}
+function Features() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [open, setOpen] = useState<FeatureId>('paint');
+  const {now, t, fade} = useFade(CUES[2].look);
+  const [target, setTarget] = useState(CUES[2].look);
+  const [lamp, setLamp] = useState(2);
+  const [seconds, setSeconds] = useState(4);
+  const [isDay, setDay] = useState(false);
+  const [actor, setActor] = useState(500);
+  const [isFollowing, setFollowing] = useState(true);
+  const [cue, setCue] = useState(2);
 
-const ALT_MOCKS: Record<AltMockKind, ComponentType> = {
-  sync: SyncMock,
-  audit: AuditMock,
-  roles: RolesMock,
-};
+  const go = (to: Look, time: number) => {
+    setTarget(to);
+    fade(to, time);
+  };
+  const aimAt = (x: number, from: Look): Look => ({...from, lamps: from.lamps.map((item, i) => (i === 2 || i === 3 ? {gel: CLEAR, level: 1, aim: x} : {...item, level: Math.min(item.level, 0.45)}))});
+  const show = (id: FeatureId) => {
+    setOpen(id);
+    if (id === 'follow') go(isFollowing ? aimAt(actor, CUES[2].look) : CUES[2].look, 0.7);
+    else {
+      setActor(500);
+      if (id === 'remote') go(CUES[cue].look, 0.7);
+      if (id === 'fade') go(isDay ? CUES[0].look : CUES[2].look, 0.7);
+    }
+  };
+  const walk = (x: number) => {
+    setActor(x);
+    if (isFollowing) go(aimAt(x, CUES[2].look), 0);
+  };
+  const paint = (rgb: Rgb) => go({...target, lamps: target.lamps.map((item, i) => (i === lamp ? {...item, gel: rgb, level: Math.max(0.9, item.level)} : item))}, 0.4);
+  const nextCue = (cue + 1) % CUES.length;
 
-/** One alternating row with the scroll-reveal treatment applied. */
-function AlternatingRow({
-  row,
-  isReversed,
-  isStacked,
-  reduceMotion,
-  onCta,
-}: {
-  row: AltRow;
-  isReversed: boolean;
-  isStacked: boolean;
-  reduceMotion: boolean;
-  onCta: (message: string) => void;
-}) {
-  const [ref, inView] = useInView();
-  const isVisible = reduceMotion || inView;
-  const Mock = ALT_MOCKS[row.mock];
-
-  return (
-    <div
-      ref={ref}
-      style={{
-        ...styles.altRow,
-        ...(isReversed && !isStacked ? styles.altRowReversed : null),
-        ...(isStacked ? styles.altRowStacked : null),
-        ...(reduceMotion ? null : styles.altReveal),
-        ...(isVisible && !reduceMotion ? styles.altRevealVisible : null),
-      }}>
-      <div style={styles.altRowHalf}>
-        <VStack gap={3}>
-          <Token label={row.kicker} size="sm" color="blue" />
-          <Heading level={3}>{row.title}</Heading>
-          <Text type="body" color="secondary">
-            {row.body}
-          </Text>
-          <VStack gap={1}>
-            {row.bullets.map(bullet => (
-              <HStack key={bullet} gap={2} vAlign="center">
-                <Icon icon={CheckIcon} size="xsm" color="success" />
-                <Text size="sm">{bullet}</Text>
-              </HStack>
-            ))}
-          </VStack>
-          <HStack gap={2} wrap="wrap">
-            <Button
-              label={row.cta}
-              variant="secondary"
-              icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-              onClick={() =>
-                onCta(`Alternating rows — ${row.cta} clicked.`)
-              }
-            />
-          </HStack>
-        </VStack>
-      </div>
-      <div style={styles.altRowHalf}>
-        <Mock />
-      </div>
-    </div>
-  );
-}
-
-/** Browser-chrome screenshot panel; the body swaps with the active tab. */
-function ScreenshotPanel({tab}: {tab: ScreenshotTab}) {
-  return (
-    <div
-      style={styles.screenshotWindow}
-      role="img"
-      aria-label={
-        tab === 'overview'
-          ? 'Stylized screenshot of the Relay overview dashboard'
-          : 'Stylized screenshot of the Relay audit trail'
-      }>
-      <div aria-hidden style={styles.screenshotChrome}>
-        <span
-          style={{
-            ...styles.screenshotDot,
-            backgroundColor: 'light-dark(#F87171, #FCA5A5)',
-          }}
-        />
-        <span
-          style={{
-            ...styles.screenshotDot,
-            backgroundColor: 'light-dark(#FBBF24, #FCD34D)',
-          }}
-        />
-        <span
-          style={{
-            ...styles.screenshotDot,
-            backgroundColor: 'light-dark(#34D399, #6EE7B7)',
-          }}
-        />
-        <span style={styles.screenshotUrl}>
-          {tab === 'overview'
-            ? 'relay.dev/app/overview'
-            : 'relay.dev/app/audit'}
+  const controls: Record<FeatureId, ReactNode> = {
+    paint: (
+      <>
+        <div role="group" aria-label="Lamp" {...stylex.props(s.lampRow)}>
+          <span>Lamp</span>
+          {LAMP_X.map((x, i) => (
+            <Button key={x} size="sm" variant={i === lamp ? 'primary' : 'secondary'} label={`${i + 1}`} aria-label={`Lamp ${i + 1}`} aria-pressed={i === lamp} onClick={() => setLamp(i)} />
+          ))}
+        </div>
+        <div role="group" aria-label="Gel" {...stylex.props(s.gels)}>
+          {GELS.map(gel => {
+            const color = css(gel.rgb);
+            const isOn = target.lamps[lamp].gel === gel.rgb;
+            return <button key={gel.name} type="button" title={gel.name} aria-label={gel.name} aria-pressed={isOn} onClick={() => paint(gel.rgb)} {...stylex.props(s.gel(color), isOn && s.gelOn)} />;
+          })}
+        </div>
+      </>
+    ),
+    fade: (
+      <>
+        <div {...stylex.props(s.split)}>
+          <span>Fade time</span>
+          <span>{seconds.toFixed(1)} s</span>
+        </div>
+        <Slider label="Fade time" isLabelHidden valueDisplay="none" min={0.1} max={10} step={0.1} value={seconds} onChange={(value: number) => setSeconds(value)} formatValue={value => `${value.toFixed(1)} seconds`} />
+        <div style={{marginTop: 12}}>
+          <Button
+            size="lg"
+            variant="primary"
+            label={t < 1 ? `${Math.round(t * 100)}%` : isDay ? 'Bring up the moon' : 'Bring up the sun'}
+            onClick={() => {
+              setDay(!isDay);
+              go(isDay ? CUES[2].look : CUES[0].look, seconds);
+            }}
+          />
+        </div>
+      </>
+    ),
+    follow: (
+      <>
+        <Slider label="Actor" isLabelHidden valueDisplay="none" min={140} max={860} step={5} value={actor} onChange={(value: number) => walk(value)} formatValue={value => `${Math.round((value - 140) / 7.2)}% across the stage`} />
+        <div style={{marginTop: 12}}>
+          <Switch
+            label="Follow the actor"
+            value={isFollowing}
+            onChange={checked => {
+              setFollowing(checked);
+              go(checked ? aimAt(actor, CUES[2].look) : CUES[2].look, 0.7);
+            }}
+          />
+        </div>
+      </>
+    ),
+    remote: (
+      <div role="status" {...stylex.props(s.row)}>
+        <span>
+          On stage now: <strong>{CUES[cue].name}</strong>
         </span>
       </div>
-      <div aria-hidden style={styles.screenshotBody}>
-        {tab === 'overview' ? (
-          <>
-            <div style={styles.screenshotHero} />
-            <div style={{...styles.mockBar, width: '58%'}} />
-            <div style={styles.screenshotCards}>
-              <div style={styles.screenshotCard} />
-              <div style={styles.screenshotCard} />
-              <div style={styles.screenshotCard} />
-            </div>
-            <div style={{...styles.mockBar, width: '42%'}} />
-          </>
-        ) : (
-          <>
-            <div style={{...styles.mockBar, width: '36%'}} />
-            {AUDIT_LOG_ROWS.map(row => (
-              <div key={row.action} style={styles.mockLogRow}>
-                <span
-                  style={{...styles.mockLogDot, backgroundColor: row.dotColor}}
-                />
-                <strong style={{color: 'var(--color-text)', fontWeight: 600}}>
-                  {row.actor}
-                </strong>{' '}
-                {row.action}
-              </div>
-            ))}
-          </>
+    ),
+  };
+
+  return (
+    <div {...stylex.props(s.pair)}>
+      <div {...stylex.props(s.preview)}>
+        <Stage look={now} actor={actor} crop={isPhone ? [130, 740] : [60, 880]} selected={open === 'paint' ? lamp : undefined} onLamp={open === 'paint' ? setLamp : undefined} onActor={open === 'follow' ? walk : undefined} label="Preview of the stage" />
+        {open === 'remote' && (
+          <div {...stylex.props(s.phone)}>
+            <span {...stylex.props(s.phoneNext)}>Next</span>
+            <span {...stylex.props(s.phoneName)}>{CUES[nextCue].name}</span>
+            <button
+              type="button"
+              aria-label={`Go to ${CUES[nextCue].name}`}
+              onClick={() => {
+                setCue(nextCue);
+                go(CUES[nextCue].look, CUES[nextCue].seconds);
+              }}
+              {...stylex.props(s.phoneGo)}>
+              Go
+            </button>
+          </div>
         )}
+      </div>
+      <ul {...stylex.props(s.features)}>
+        {FEATURES.map(feature => {
+          const isOn = feature.id === open;
+          return (
+            <li key={feature.id} {...stylex.props(s.feature)}>
+              <h3 style={{margin: 0}}>
+                <button type="button" aria-expanded={isOn} onClick={() => show(feature.id)} {...stylex.props(s.featureHead, isOn && s.featureOn)}>
+                  {feature.title}
+                </button>
+              </h3>
+              {isOn && (
+                <>
+                  <p {...stylex.props(s.featureText)}>{feature.text}</p>
+                  <div {...stylex.props(s.control)}>{controls[feature.id]}</div>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** The same six lamps from above, drawn the way a lighting plan is drawn. */
+function Plan() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const start = CUES[4].look;
+  const [isOn, setOn] = useState([true, false, true, true, false, true]);
+  const lit = (on: boolean[]): Look => ({...start, lamps: start.lamps.map((lamp, i) => ({...lamp, level: on[i] ? 1 : 0}))});
+  const {now, fade} = useFade(lit([true, false, true, true, false, true]));
+  const flip = (i: number) => {
+    const next = isOn.map((value, j) => (j === i ? !value : value));
+    setOn(next);
+    fade(lit(next), 0.5);
+  };
+  return (
+    <div {...stylex.props(s.both)}>
+      <div {...stylex.props(s.plan)}>
+        <svg viewBox="0 0 1000 680" width="100%" height="100%" role="group" aria-label="Lighting plan">
+          <path d={Array.from({length: 19}, (_, i) => `M${50 + i * 50} 40V640`).join('') + Array.from({length: 13}, (_, i) => `M50 ${40 + i * 50}H950`).join('')} stroke="var(--li-line)" strokeWidth={1.500} />
+          <path d="M50 40H950V470Q500 590 50 470Z" fill="none" stroke="var(--color-text-primary)" strokeWidth={4} />
+          <path d="M210 150H336" stroke="var(--color-text-primary)" strokeWidth={9} />
+          <path d="M210 150A126 126 0 0 1 298 60" fill="none" stroke="var(--color-text-primary)" strokeWidth={2.500} />
+          <circle cx={806} cy={150} r={34} fill="none" stroke="var(--color-text-primary)" strokeWidth={4} />
+          <path d="M806 116V184M772 150H840" stroke="var(--color-text-primary)" strokeWidth={2.500} />
+          {start.lamps.map((lamp, i) =>
+            isOn[i] ? <path key={i} d={`M${LAMP_X[i]} 560L${lamp.aim - 78} 316A78 58 0 0 1 ${lamp.aim + 78} 316Z`} fill={css(lamp.gel)} fillOpacity={0.4} stroke={css(lamp.gel)} strokeWidth={3} /> : null,
+          )}
+          <circle cx={500} cy={330} r={15} fill="var(--color-text-primary)" />
+          <path d="M30 594H970" stroke="var(--color-text-primary)" strokeWidth={8} strokeLinecap="round" />
+          {start.lamps.map((lamp, i) => (
+            <g
+              key={i}
+              role="switch"
+              tabIndex={0}
+              aria-checked={isOn[i]}
+              aria-label={`Lamp ${i + 1}`}
+              onClick={() => flip(i)}
+              onKeyDown={event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                flip(i);
+              }}
+              {...stylex.props(s.planLamp)}>
+              <path d={`M${LAMP_X[i] - 36} 550H${LAMP_X[i] + 36}L${LAMP_X[i] + 28} 640H${LAMP_X[i] - 28}Z`} fill={isOn[i] ? css(lamp.gel) : 'var(--li-paper)'} stroke="var(--color-text-primary)" strokeWidth={4} strokeLinejoin="round" />
+              <text x={LAMP_X[i]} y={608} style={{fill: isOn[i] ? '#14111F' : 'var(--color-text-primary)'}} {...stylex.props(s.planNumber)}>
+                {i + 1}
+              </text>
+            </g>
+          ))}
+        </svg>
+      </div>
+      <div {...stylex.props(s.planStage)}>
+        <Stage look={now} crop={isPhone ? [130, 740] : [40, 920]} label={`The stage with ${isOn.filter(Boolean).length} lamps on`} />
       </div>
     </div>
   );
 }
 
-/** Codeblock-style card: header tabs + copy, numbered syntax-tinted lines. */
-function CodeCard({
-  tab,
-  isCopied,
-  onTabChange,
-  onCopy,
-}: {
-  tab: CodeTab;
-  isCopied: boolean;
-  onTabChange: (tab: CodeTab) => void;
-  onCopy: () => void;
-}) {
-  const lines = tab === 'ts' ? TS_SNIPPET : CURL_SNIPPET;
+/** Text you can only read where the light falls. */
+function Closing({isStarted, onStart}: {isStarted: boolean; onStart: () => void}) {
+  const [light, setLight] = useState({x: 50, y: 42});
+  // At rest the light covers the whole line, however narrow the page is.
+  const reach = useMediaQuery('(min-width: 1000px)') ? '62% 78%' : '86% 84%';
   return (
-    <div style={styles.codeCard}>
-      <div style={styles.codeCardHeader}>
-        <button
-          type="button"
-          style={{
-            ...styles.codeTabButton,
-            ...(tab === 'ts' ? styles.codeTabButtonActive : null),
-          }}
-          aria-pressed={tab === 'ts'}
-          onClick={() => onTabChange('ts')}>
-          TypeScript
-        </button>
-        <button
-          type="button"
-          style={{
-            ...styles.codeTabButton,
-            ...(tab === 'curl' ? styles.codeTabButtonActive : null),
-          }}
-          aria-pressed={tab === 'curl'}
-          onClick={() => onTabChange('curl')}>
-          cURL
-        </button>
-        <span style={{flex: '1 1 0'}} />
-        <Button
-          label={isCopied ? 'Copied' : 'Copy snippet'}
-          variant="ghost"
-          size="sm"
-          icon={
-            <Icon
-              icon={isCopied ? CheckIcon : ClipboardCopyIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          onClick={onCopy}
-        />
+    <section
+      style={{...inTheDark, backgroundImage: `radial-gradient(ellipse ${reach} at ${light.x}% ${light.y}%, #FFF3D0 0%, #F3D48F 46%, rgba(120, 88, 50, 0.55) 62%, ${NIGHT} 78%)`}}
+      onPointerMove={event => {
+        const box = event.currentTarget.getBoundingClientRect();
+        setLight({x: ((event.clientX - box.left) / box.width) * 100, y: ((event.clientY - box.top) / box.height) * 100});
+      }}
+      onPointerLeave={() => setLight({x: 50, y: 42})}
+      {...stylex.props(s.close)}>
+      <div {...stylex.props(s.wrap, s.closeIn)}>
+        <h2 {...stylex.props(s.closeTitle)}>You’re on in five</h2>
+        <div style={{'--color-accent': '#14111F', '--color-on-accent': '#FFFFFF'} as CSSProperties} {...stylex.props(s.closeButton)}>
+          <Button size="lg" variant="primary" icon={isStarted ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : undefined} label={isStarted ? 'Your first show is ready' : 'Start your first show'} onClick={onStart} xstyle={s.tall} />
+        </div>
       </div>
-      <pre style={styles.codeBody} tabIndex={0} aria-label="Code sample">
-        {lines.map((line, lineIndex) => (
-          <span key={`${tab}-${lineIndex}`}>
-            <span style={styles.codeLineNumber}>{lineIndex + 1}</span>
-            {line.map((segment, segmentIndex) => (
-              <span
-                key={`${tab}-${lineIndex}-${segmentIndex}`}
-                style={{color: segment.color}}>
-                {segment.text}
-              </span>
-            ))}
-            {'\n'}
-          </span>
-        ))}
-      </pre>
-    </div>
+    </section>
   );
 }
 
 // ============= PAGE =============
 
-export default function MarketingFeatureSectionsTemplate() {
-  // ---- variant switcher: 'all' stacks everything; else isolate one ----
-  const [activeSection, setActiveSection] = useState<SectionId>('all');
-
-  // ---- variant 1: expanded icon-grid cards ----
-  const [openFeatures, setOpenFeatures] = useState<Record<string, boolean>>(
-    {},
-  );
-
-  // ---- variant 2: reveal replay token (remounts the rows) ----
-  const [revealToken, setRevealToken] = useState(0);
-
-  // ---- variant 3: screenshot panel tab ----
-  const [screenshotTab, setScreenshotTab] = useState<ScreenshotTab>('overview');
-
-  // ---- variant 4: code card tab + copied state ----
-  const [codeTab, setCodeTab] = useState<CodeTab>('ts');
-  const [isCopied, setIsCopied] = useState(false);
-
-  // ---- toast: keyed so back-to-back clicks re-announce ----
-  const [toast, setToast] = useState<{key: number; message: string} | null>(
-    null,
-  );
-
-  // Responsive contract: <=900px stacks rows/spotlight and drops the grid
-  // to 2 columns; <=640px goes single column and steps headlines down.
-  const isStacked = useMediaQuery('(max-width: 900px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const reduceMotion = usePrefersReducedMotion();
-
-  // ---- derived ----
-  const openCount = GRID_FEATURES.filter(
-    feature => openFeatures[feature.id],
-  ).length;
-  const allOpen = openCount === GRID_FEATURES.length;
-  const showSection = (id: Exclude<SectionId, 'all'>) =>
-    activeSection === 'all' || activeSection === id;
-
-  // ---- interactions ----
-  const fireToast = (message: string) => {
-    setToast(previous => ({key: (previous?.key ?? 0) + 1, message}));
-  };
-
-  const toggleFeature = (id: string) => {
-    setOpenFeatures(previous => ({...previous, [id]: !previous[id]}));
-  };
-
-  const setAllFeatures = (open: boolean) => {
-    const next: Record<string, boolean> = {};
-    for (const feature of GRID_FEATURES) {
-      next[feature.id] = open;
-    }
-    setOpenFeatures(next);
-  };
-
-  const replayReveal = () => {
-    setRevealToken(previous => previous + 1);
-    fireToast('Alternating rows — reveal replayed; scroll to watch it run.');
-  };
-
-  const changeCodeTab = (tab: CodeTab) => {
-    setCodeTab(tab);
-    setIsCopied(false);
-  };
-
-  const copySnippet = () => {
-    const text = snippetToText(codeTab === 'ts' ? TS_SNIPPET : CURL_SNIPPET);
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.clipboard !== undefined
-    ) {
-      void navigator.clipboard.writeText(text).catch(() => undefined);
-    }
-    setIsCopied(true);
-    fireToast(
-      `Feature spotlight — ${codeTab === 'ts' ? 'TypeScript' : 'cURL'} snippet copied.`,
-    );
-  };
-
-  // ============= SECTIONS =============
-
-  const sectionMeta = (id: Exclude<SectionId, 'all'>): SectionMeta =>
-    SECTIONS.find(section => section.id === id) as SectionMeta;
-
-  // ---- variant 1: 3-column icon grid, expandable cards ----
-  const iconGridSection = (
-    <VStack gap={4}>
-      <SectionHeader
-        section={sectionMeta('grid')}
-        actions={
-          <HStack gap={2} wrap="wrap">
-            <Button
-              label="Expand all"
-              variant="secondary"
-              size="sm"
-              isDisabled={allOpen}
-              onClick={() => setAllFeatures(true)}
-            />
-            <Button
-              label="Collapse all"
-              variant="secondary"
-              size="sm"
-              isDisabled={openCount === 0}
-              onClick={() => setAllFeatures(false)}
-            />
-          </HStack>
-        }
-      />
-      <div
-        style={{
-          ...styles.featureGrid,
-          ...(isStacked && !isPhone ? styles.featureGridTwoCol : null),
-          ...(isPhone ? styles.featureGridOneCol : null),
-        }}>
-        {GRID_FEATURES.map(feature => {
-          const isOpen = openFeatures[feature.id] === true;
-          return (
-            <button
-              key={feature.id}
-              type="button"
-              aria-expanded={isOpen}
-              onClick={() => toggleFeature(feature.id)}
-              style={{
-                ...styles.featureCard,
-                ...(isOpen ? styles.featureCardOpen : null),
-              }}>
-              <HStack gap={3} vAlign="center">
-                <FeatureIcon
-                  icon={feature.icon}
-                  background={feature.iconBg}
-                  color={feature.iconColor}
-                />
-                <Text weight="semibold">{feature.title}</Text>
-                <span
-                  aria-hidden
-                  style={{
-                    ...styles.featureChevron,
-                    ...(isOpen ? styles.featureChevronOpen : null),
-                  }}>
-                  <Icon icon={ChevronDownIcon} size="sm" color="inherit" />
-                </span>
-              </HStack>
-              <Text type="supporting" color="secondary">
-                {feature.blurb}
-              </Text>
-              {isOpen && (
-                <>
-                  <Divider />
-                  <Text size="sm" color="secondary">
-                    {feature.detail}
-                  </Text>
-                </>
-              )}
-            </button>
-          );
-        })}
-      </div>
-    </VStack>
-  );
-
-  // ---- variant 2: alternating rows with scroll reveal ----
-  const alternatingSection = (
-    <VStack gap={5}>
-      <SectionHeader
-        section={sectionMeta('rows')}
-        actions={
-          <Button
-            label="Replay reveal"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-            onClick={replayReveal}
-          />
-        }
-      />
-      {ALT_ROWS.map((row, index) => (
-        <AlternatingRow
-          key={`${row.id}-${revealToken}`}
-          row={row}
-          isReversed={index % 2 === 1}
-          isStacked={isStacked}
-          reduceMotion={reduceMotion}
-          onCta={fireToast}
-        />
-      ))}
-    </VStack>
-  );
-
-  // ---- variant 3: centered 2x2 grid + screenshot panel ----
-  const centeredSection = (
-    <VStack gap={4}>
-      <SectionHeader section={sectionMeta('centered')} />
-      <Card padding={isPhone ? 4 : 6}>
-        <VStack gap={5}>
-          <div style={styles.centeredHeader}>
-            <Token label="Platform" size="sm" color="green" />
-            <h3
-              style={{
-                ...styles.headline,
-                ...(isPhone ? styles.headlineCompact : null),
-              }}>
-              The boring parts, already handled
-            </h3>
-            <Text type="supporting" color="secondary">
-              Relay ships the platform features your team would otherwise
-              spend a quarter building — and keeps the receipts.
-            </Text>
-          </div>
-          <div
-            style={{
-              ...styles.centeredGrid,
-              ...(isPhone ? styles.centeredGridOneCol : null),
-            }}>
-            {CENTERED_FEATURES.map(feature => (
-              <div key={feature.id} style={styles.centeredItem}>
-                <FeatureIcon
-                  icon={feature.icon}
-                  background={feature.iconBg}
-                  color={feature.iconColor}
-                />
-                <VStack gap={1}>
-                  <Text weight="semibold">{feature.title}</Text>
-                  <Text type="supporting" color="secondary">
-                    {feature.body}
-                  </Text>
-                </VStack>
-              </div>
-            ))}
-          </div>
-          <VStack gap={3}>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <SegmentedControl
-                label="Screenshot panel view"
-                value={screenshotTab}
-                onChange={value => setScreenshotTab(value as ScreenshotTab)}
-                size="sm">
-                <SegmentedControlItem label="Overview" value="overview" />
-                <SegmentedControlItem label="Audit trail" value="audit" />
-              </SegmentedControl>
-              <StackItem size="fill">
-                <span />
-              </StackItem>
-              <Button
-                label="Watch the tour"
-                variant="ghost"
-                size="sm"
-                icon={<Icon icon={PlayIcon} size="sm" color="inherit" />}
-                onClick={() =>
-                  fireToast('Centered grid — Watch the tour clicked.')
-                }
-              />
-            </HStack>
-            <ScreenshotPanel tab={screenshotTab} />
-          </VStack>
-        </VStack>
-      </Card>
-    </VStack>
-  );
-
-  // ---- variant 4: dark spotlight with offset code card ----
-  const spotlightSection = (
-    <VStack gap={4}>
-      <SectionHeader section={sectionMeta('spotlight')} />
-      <div
-        style={{
-          ...styles.spotlight,
-          ...(isPhone ? styles.spotlightCompact : null),
-          // Leave headroom for the offset card rising out of the panel.
-          ...(isStacked ? null : {marginTop: 40}),
-        }}>
-        <div aria-hidden style={styles.spotlightRing} />
-        <div
-          style={{
-            ...styles.spotlightRow,
-            ...(isStacked ? styles.spotlightRowStacked : null),
-          }}>
-          <div style={styles.spotlightCopy}>
-            <span style={styles.chip}>
-              <Icon icon={TerminalIcon} size="xsm" color="inherit" />
-              Feature spotlight — Relay API
-            </span>
-            <h3
-              style={{
-                ...styles.headline,
-                ...(isPhone ? styles.headlineCompact : null),
-              }}>
-              Your schema, typed end to end
-            </h3>
-            <p style={styles.darkSubcopy}>
-              Publish a schema once and Relay generates the clients, the
-              docs, and the audit hooks. Subscribe to changes over one
-              socket and write back with server-side merge.
-            </p>
-            <VStack gap={1}>
-              {SPOTLIGHT_BULLETS.map(bullet => (
-                <span key={bullet} style={styles.spotlightBullet}>
-                  <Icon icon={ShieldCheckIcon} size="xsm" color="inherit" />
-                  {bullet}
-                </span>
-              ))}
-            </VStack>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Button
-                label="Read the API docs"
-                variant="primary"
-                icon={<Icon icon={BookOpenIcon} size="sm" color="inherit" />}
-                onClick={() =>
-                  fireToast('Feature spotlight — Read the API docs clicked.')
-                }
-              />
-              <Button
-                label="Get an API key"
-                variant="secondary"
-                onClick={() =>
-                  fireToast('Feature spotlight — Get an API key clicked.')
-                }
-              />
-            </HStack>
-          </div>
-          <div
-            style={{
-              ...styles.spotlightCodeWrap,
-              ...(isStacked ? null : styles.spotlightCodeOffset),
-            }}>
-            <CodeCard
-              tab={codeTab}
-              isCopied={isCopied}
-              onTabChange={changeCodeTab}
-              onCopy={copySnippet}
-            />
-          </div>
-        </div>
-      </div>
-    </VStack>
-  );
-
-  const isolationNote = activeSection !== 'all' && (
-    <div style={styles.isolationNote}>
-      <Icon icon={ZapIcon} size="sm" color="secondary" />
-      <Text type="supporting" color="secondary">
-        Isolated for copy-ready viewing — the other three variants are
-        hidden. Switch back to All in the header to stack every section.
-      </Text>
-    </div>
-  );
-
-  // ============= FRAME =============
-
+export default function MarketingFeatureSections() {
+  const [isStarted, setStarted] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+  const start = () => endRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
   return (
-    <>
+    <div style={theme} {...stylex.props(s.root)}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider role="banner">
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Heading level={1}>Feature section showcase</Heading>
-                    <Badge variant="info" label="4 variants" />
-                  </HStack>
-                  <Text type="supporting" color="secondary">
-                    Four feature-section treatments for Relay — stack them
-                    all or isolate one for copy-ready viewing.
-                  </Text>
-                </VStack>
-              </StackItem>
-              <SegmentedControl
-                label="Feature section variant"
-                value={activeSection}
-                onChange={value => setActiveSection(value as SectionId)}
-                size="sm">
-                <SegmentedControlItem label="All" value="all" />
-                {SECTIONS.map(section => (
-                  <SegmentedControlItem
-                    key={section.id}
-                    label={section.label}
-                    value={section.id}
-                  />
-                ))}
-              </SegmentedControl>
-            </HStack>
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <LimelightMark />
+                Limelight
+              </div>
+              <Button variant="primary" label="Start free" onClick={start} />
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent
-            padding={0}
-            role="main"
-            label="Feature section showcase">
-            <div
-              style={{
-                ...styles.column,
-                ...(isPhone ? styles.columnCompact : null),
-              }}>
-              {isolationNote}
+          <LayoutContent padding={0}>
+            <main>
+              <House onStart={start} />
 
-              {showSection('grid') && iconGridSection}
-              {showSection('grid') && activeSection === 'all' && <Divider />}
+              <section {...stylex.props(s.wrap, s.section)}>
+                <h2 {...stylex.props(s.h2)}>Try it on this stage</h2>
+                <Features />
+              </section>
 
-              {showSection('rows') && alternatingSection}
-              {showSection('rows') && activeSection === 'all' && <Divider />}
+              <section {...stylex.props(s.wrap, s.section)}>
+                <h2 {...stylex.props(s.h2)}>The plan and the stage are one file</h2>
+                <p {...stylex.props(s.sub)}>Switch a lamp on the drawing and it comes on in the room. When you move one, the drawing for the crew is already right.</p>
+                <Plan />
+              </section>
 
-              {showSection('centered') && centeredSection}
-              {showSection('centered') && activeSection === 'all' && (
-                <Divider />
-              )}
+              <section {...stylex.props(s.wrap, s.section)}>
+                <h2 {...stylex.props(s.h2)}>Pay for the run, not the rig</h2>
+                <ul {...stylex.props(s.prices)}>
+                  {PLANS.map(plan => (
+                    <li key={plan.name} {...stylex.props(s.price)}>
+                      <span {...stylex.props(s.priceName)}>{plan.name}</span>
+                      <span>{plan.price}</span>
+                      <span {...stylex.props(s.priceNote)}>{plan.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
 
-              {showSection('spotlight') && spotlightSection}
-            </div>
+              <div ref={endRef}>
+                <Closing isStarted={isStarted} onStart={() => setStarted(true)} />
+              </div>
+              <footer {...stylex.props(s.wrap)}>
+                <div {...stylex.props(s.footer)}>
+                  <span>Limelight works with any DMX or sACN rig.</span>
+                  <span>Made backstage in Leeds</span>
+                </div>
+              </footer>
+            </main>
           </LayoutContent>
         }
       />
-
-      {/* Interaction receipt toast: keyed so repeat clicks re-announce. */}
-      {toast !== null && (
-        <div style={styles.toastWrap}>
-          <Toast
-            key={toast.key}
-            type="info"
-            isAutoHide={false}
-            autoHideDuration={6000}
-            onDismiss={() => setToast(null)}
-            body={<Text weight="semibold">{toast.message}</Text>}
-          />
-        </div>
-      )}
-    </>
+    </div>
   );
 }

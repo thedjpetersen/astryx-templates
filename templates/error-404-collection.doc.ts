@@ -4,23 +4,14 @@ const template = {
   type: 'page',
   name: '404 & Error Page Collection',
   description:
-    'Variant-switched collection of four error screens shown one at a time in a framed browser viewport: a minimal centered 404 with oversized gradient type and a back-home CTA, a playful screen with a CSS-drawn lost-robot mascot and a live site search that filters 12 fixture routes and toasts on navigate, a helpful-links screen listing popular destinations with icons, and a 500/maintenance screen with an incident-status chip, retry-with-spinner ending in an inline "still down" Banner, and a validated status-updates subscribe form — all driven by a SegmentedControl variant switcher plus a 404/500 code toggle.',
+    'Five full-screen error pages for a small ferry line ("Skerry"), one at a time behind a SegmentedControl: 404, 403, 500, 503, and offline. Every page is the same drawn sea with the code floating in it, a life ring for each zero, and its own sky and weather. Each one has a way out that works: a site search with a near-match suggestion, a crew code that is checked, a retry that succeeds on the second press, a text-me form during planned work, and saved pages with a lighthouse that brings the signal back. When it works the code sinks and the ferry sails across. Choose it when an error page should help people recover and carry some of the brand; for an empty list or a failed panel inside an app, use an EmptyState instead.',
   category: 'Marketing - 404 & Error Page Collection',
   componentsUsed: [
-    'Badge',
-    'Banner',
     'Button',
-    'Card',
-    'Divider',
-    'FieldStatus',
+    'Icon',
     'Layout',
-    'Link',
     'SegmentedControl',
-    'Spinner',
-    'StatusDot',
     'TextInput',
-    'Toast',
-    'Token',
   ],
 } satisfies AstryxPageTemplate;
 

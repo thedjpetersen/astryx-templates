@@ -6,23 +6,16 @@ const template = {
   type: 'page',
   name: 'Blog & Content Sections',
   description:
-    'Marketing section library with five live variants on one page: a 3-up post-card grid whose category chips filter live (plus read times and save toggles), a featured-post split where clicking any of four stacked rows promotes it to the lead card, a minimal chronological list with dates in a left gutter and a newest/oldest switch, a centered prose article with styled headings, pull-quote, figure placeholder, inline code, and a validating newsletter signup, and a two-column article whose in-page table of contents smooth-scrolls and scroll-spies the active heading. Choose over infinite-scroll-feed for a blog landing built from distinct section archetypes rather than a single stream.',
+    'Magazine front page about train travel ("The Long Way"). Three lead stories sit in the windows of a carriage, each showing a drawn view from its own train that slides past in layers. Below: an index of all eight stories, sorted by reading time, with section filters, search, bookmarks, and an empty state; a night panorama with a pull quote; and a letter sign-up printed as a train ticket. Stories open in a reading Drawer whose contents list is a rail line: headings are stops, and a train moves along it as you scroll. Choose it for a blog or editorial landing page with its own reader; choose infinite-scroll-feed for a single stream of posts.',
   category: 'Marketing - Blog & Content Sections',
   componentsUsed: [
-    'Avatar',
-    'Badge',
     'Button',
-    'Card',
-    'Divider',
+    'Drawer',
+    'Icon',
     'IconButton',
     'Layout',
-    'List',
     'SegmentedControl',
-    'Selector',
     'TextInput',
-    'Toast',
-    'ToggleButton',
-    'Token',
   ],
 } satisfies AstryxPageTemplate;
 

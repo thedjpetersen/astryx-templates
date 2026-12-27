@@ -3,1570 +3,759 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (Relay brand bento cells — a
- *   sub-50ms webhook performance hero with a p50/p75/p90/p99 latency bar
- *   list, a SOC 2 security callout with capability Tokens, three
- *   five-logo integration sets built from CSS monogram tiles, a CSS-drawn
- *   phone preview, a customer testimonial, a 12-bar throughput schematic,
- *   a six-line deploy terminal transcript, and paired quarter/all-time
- *   big-number stats — no network assets, no clocks, no randomness)
- * @output Marketing bento-grid showcase in three labeled variants stacked
- *   down one page column: (1) a light 3-column asymmetric grid with a 2x2
- *   performance hero, a tall phone-preview cell, security and integrations
- *   cells, and a full-width testimonial; (2) a dark 5-cell variant whose
- *   cells inset schematic UI mocks — a mini throughput bar chart, a deploy
- *   terminal with a working Replay that re-types the transcript, and a
- *   dark mobile frame — plus zero-trust copy and a scale stat; (3) a
- *   compact 4-cell variant with big-number stats in two cells behind a
- *   This quarter / All time period toggle, an edge-network copy cell, and
- *   a CTA cell. Hovering or keyboard-focusing a cell lifts it and reveals
- *   its Learn more affordance (always visible on phones); clicking the
- *   integrations cell cycles through three logo sets; a density toggle
- *   flips the first variant between roomy and compact gaps; and a sticky
- *   jump rail scroll-spies the three variants via IntersectionObserver.
- *   Every Learn more and CTA fires a corner Toast naming its cell so the
- *   wiring is provable.
- * @position Page template; emitted by `astryx template marketing-bento-grid`
+ * Bento Grid Showcase — the feature mosaic for Loopyard, a music studio that
+ * runs in the browser. Every tile is a working part of the product, and all of
+ * them play the same loop.
  *
- * Frame: Layout height="fill". LayoutHeader carries the showcase title
- * plus a live "Viewing: <variant>" readout that mirrors the scroll-spy.
- * LayoutContent (padding 0) scrolls the document: a sticky jump rail pins
- * to the top of the scroll region, and below it a centered 1040px column
- * stacks the three labeled variant sections. The Toast sits fixed
- * bottom-right above everything.
+ * Frame: LayoutHeader (mark, play, tempo) | LayoutContent, one scrolling page:
+ * headline, then a 12-column mosaic of eight tiles.
  *
- * Interaction contract:
- * - The jump rail's three 40px pills scroll smoothly to their variant
- *   sections (scrollMarginTop keeps headings clear of the rail) and an
- *   IntersectionObserver band around the viewport center highlights the
- *   pill for whichever variant is in view.
- * - Hover OR focus-within lifts a cell (translateY + shadow) and fades in
- *   its Learn more button; the button is always in the tab order, so
- *   keyboard users reveal it by tabbing to it — never hover-only. At
- *   <=640px the affordance is simply always visible. Learn more fires a
- *   Toast naming the cell.
- * - The integrations cell is a real <button>: click / Enter / Space cycle
- *   Set 1 → 2 → 3 → 1, the monogram tiles swap, and a "Set n of 3"
- *   caption plus a Toast confirm each cycle.
- * - The density ToggleButton switches variant 1 between roomy (20px gaps,
- *   spacious cell padding) and compact (10px gaps, tighter padding).
- * - The dark terminal's Replay button re-types the fixed transcript one
- *   line per tick from a deterministic fixture — only cadence is runtime.
- * - Variant 3's This quarter / All time buttons swap both big-number
- *   stats between fixed fixture pairs; the CTA cell's button toasts.
+ * One pattern feeds every tile. Tap a beat and the record, the length, and the
+ * saved file change with it; change the kit and the beat renames its rows; let
+ * Mo in and he starts adding beats to your grid. Sound starts on Play only.
  *
  * Responsive contract:
- * - >1024px: variant 1 is a 3-column asymmetric grid (hero 2x2, phone
- *   preview 1x2, security 1, integrations 2, testimonial full-width);
- *   variant 2 is a 6-track grid (two 3-track cells over three 2-track
- *   cells); variant 3 is 2x2.
- * - 761–1024px: same shapes — cells are fluid (minmax(0,1fr) tracks) and
- *   simply narrow; the phone mock and terminal shrink with their cells.
- * - <=760px: variants 1 and 2 collapse to a single column in source
- *   order (hero, phone, security, integrations, testimonial / chart,
- *   terminal, frame, zero-trust, scale).
- * - <=640px: variant 3 drops to one column, the jump rail scrolls
- *   horizontally inside the sticky bar instead of wrapping, headline
- *   sizes step down, and every Learn more affordance renders visible so
- *   no interaction depends on hover. All chrome rows are wrap="wrap" and
- *   the page holds at 375px with no overflow-x.
- * - Tap targets: jump pills are explicit 40px-tall buttons, the
- *   integrations cell is one large button, and Learn more buttons are
- *   full Buttons with labels; Toast dismissal is a labeled control.
+ * - >=1000px: 12 columns, beat grid at 8 wide and 2 tall.
+ * - 641-999px: 6 columns, tiles pair up.
+ * - <=640px: one column; each row of the beat splits into two lines of eight so
+ *   every pad stays big enough to tap.
  *
- * Container policy (marketing-showcase archetype): frame-first page
- * chrome; each bento cell is a painted panel (border + radius + gradient
- * washes) rather than a Card so hover lift and grid placement stay in one
- * styles object. Dark-variant surfaces lock literal fixture gradients via
- * colorScheme:'dark' so they read identically in light and dark app
- * themes. All art is layered CSS — monogram tiles, bar charts, phone
- * frames, and the terminal are divs and spans, never images.
+ * Container policy: tiles only. Color belongs to the tile, not to a badge.
+ * Orange, lime, sky, and violet stay the same in light and dark.
  *
- * Color policy: three families of surfaces are deliberately scheme-locked
- * and keep literal colors — (1) the dark variant-2 panel, its cells, the
- * terminal, chips, and the dark phone mock (colorScheme:'dark' on
- * cellDark/darkPanel, inherited by their insets) so the painted dark
- * fixture reads identically in both app themes; (2) the brand-gradient
- * phone-mock header (colorScheme:'dark', white label on a saturated
- * purple→sky wash); (3) the integration monogram tiles, whose fixture
- * brand colors and white monograms are brand-locked. Everything else —
- * brand accent discs, hero washes, latency/status fills, the lift
- * shadow — uses Astryx tokens or explicit light-dark() pairs that keep
- * the light appearance exact and supply brighter dark equivalents.
+ * Fixture policy: fixed kits, patterns, and chords. The noise used for drums
+ * comes from a seeded generator. No clocks, randomness, or network files.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type FocusEvent,
-  type ReactNode,
-} from 'react';
+import {useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Toast} from '@astryxdesign/core/Toast';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowRightIcon,
-  BlocksIcon,
-  GaugeIcon,
-  GlobeIcon,
-  LockIcon,
-  PlayIcon,
-  QuoteIcon,
-  ShieldCheckIcon,
-  SmartphoneIcon,
-  SparklesIcon,
-  TerminalIcon,
-  TrendingUpIcon,
-  ZapIcon,
-} from 'lucide-react';
-import type {ComponentType, SVGProps} from 'react';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {PauseIcon, PlayIcon} from 'lucide-react';
 
-// ============= PAINT CONSTANTS =============
-// Painted dark surfaces use literal fixture colors locked with
-// colorScheme:'dark' so the cells read identically in both app themes.
+// ============= FIXTURES =============
 
-const DARK_TEXT = '#FFFFFF';
-const DARK_TEXT_SOFT = 'rgba(226, 232, 240, 0.82)';
-const DARK_TEXT_FAINT = 'rgba(226, 232, 240, 0.6)';
-const DARK_CELL_BG = 'rgba(255, 255, 255, 0.05)';
-const DARK_CELL_BORDER = 'rgba(255, 255, 255, 0.14)';
-const CHIP_BG = 'rgba(255, 255, 255, 0.12)';
-const CHIP_BORDER = 'rgba(255, 255, 255, 0.22)';
-const TERMINAL_GREEN = '#6EE7B7';
-const TERMINAL_DIM = 'rgba(148, 163, 184, 0.9)';
+const STEPS = 16;
+const TRACKS = 4;
+const COLORS = ['#FF7436', '#C9F266', '#7CC4FF', '#A78BFF'];
 
-// Brand accents that sit on token (scheme-flipping) surfaces use explicit
-// light-dark() pairs: light values unchanged, dark values brightened so
-// hue and contrast intent survive the flip.
-const BRAND_PURPLE = 'light-dark(#7C3AED, #A78BFA)';
-const BRAND_PURPLE_TINT =
-  'light-dark(rgba(124, 58, 237, 0.12), rgba(167, 139, 250, 0.16))';
-const BRAND_SKY = 'light-dark(#0EA5E9, #38BDF8)';
-const BRAND_SKY_TINT =
-  'light-dark(rgba(14, 165, 233, 0.12), rgba(56, 189, 248, 0.16))';
-const BRAND_GREEN = 'light-dark(#16A34A, #4ADE80)';
-const BRAND_GREEN_TINT =
-  'light-dark(rgba(22, 163, 74, 0.12), rgba(74, 222, 128, 0.16))';
-const BRAND_ORANGE = 'light-dark(#EA580C, #FB923C)';
-const BRAND_ORANGE_TINT =
-  'light-dark(rgba(249, 115, 22, 0.12), rgba(251, 146, 60, 0.16))';
+const pattern = (rows: string[]) => rows.map(row => row.split('').map(char => char === 'x'));
+const START = pattern(['x...x...x..xx...', '....x.......x..x', 'x.x.x.x.x.xxx.x.', 'x..x..x...x.x...']);
+
+interface Kit {
+  id: string;
+  name: string;
+  rows: [string, string, string, string];
+  pitch: number;
+  ring: number;
+}
+const KITS: Kit[] = [
+  {id: 'kitchen', name: 'Kitchen', rows: ['Saucepan', 'Sieve', 'Teaspoon', 'Fridge'], pitch: 1.4, ring: 1.5},
+  {id: 'bus', name: 'Night bus', rows: ['Doors', 'Brakes', 'Coins', 'Engine'], pitch: 0.7, ring: 1.2},
+  {id: 'desk', name: 'Desk drawer', rows: ['Drawer', 'Stapler', 'Pen click', 'Fan'], pitch: 1.1, ring: 0.6},
+  {id: 'drums', name: 'Real drums', rows: ['Kick', 'Snare', 'Hi-hat', 'Bass'], pitch: 1, ring: 1},
+];
+
+/** Each chord is drawn as the figure its two lowest notes make together. */
+const CHORDS = [
+  {id: 'am', name: 'Am', notes: [110, 130.81, 164.81], a: 5, b: 6},
+  {id: 'f', name: 'F', notes: [87.31, 110, 130.81], a: 4, b: 5},
+  {id: 'c', name: 'C', notes: [130.81, 164.81, 196], a: 2, b: 3},
+  {id: 'g', name: 'G', notes: [98, 123.47, 146.83], a: 3, b: 4},
+];
+
+/** What Mo adds, in order, once you let him in. */
+const MO_ADDS: [number, number][] = [[1, 10], [3, 7], [0, 14], [2, 5], [1, 7], [3, 13]];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Document column: 1040px cap with page gutters.
-  column: {
-    width: '100%',
-    maxWidth: 1040,
-    marginInline: 'auto',
-    padding: 'var(--spacing-6)',
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-8)',
-  },
-  columnCompact: {
-    padding: 'var(--spacing-4)',
-    gap: 'var(--spacing-6)',
-  },
-  // ---- sticky jump rail ----
-  railWrap: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 30,
-    backgroundColor: 'var(--color-background-body)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  rail: {
-    maxWidth: 1040,
-    marginInline: 'auto',
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'center',
-    padding: 'var(--spacing-2) var(--spacing-6)',
-    boxSizing: 'border-box',
-    overflowX: 'auto',
-  },
-  railCompact: {
-    padding: 'var(--spacing-2) var(--spacing-4)',
-  },
-  // 40px tap-target pill; the active pill picks up the accent ring.
-  railPill: {
-    height: 40,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 8,
-    padding: '0 16px',
-    borderRadius: 999,
-    border: '1.5px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 13,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    flexShrink: 0,
-  },
-  railPillActive: {
-    borderColor: 'var(--color-accent)',
-    color: 'var(--color-accent)',
-  },
-  // ---- variant sections ----
-  section: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-    // Keep jumped-to headings clear of the sticky rail.
-    scrollMarginTop: 72,
-  },
-  // ---- generic bento cell ----
-  cell: {
-    position: 'relative',
-    borderRadius: 16,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    minWidth: 0,
-    transition: 'transform 160ms ease, box-shadow 160ms ease',
-  },
-  cellLifted: {
-    transform: 'translateY(-3px)',
-    boxShadow:
-      'var(--shadow-high, 0 12px 28px ' +
-      'light-dark(rgba(15, 23, 42, 0.16), rgba(0, 0, 0, 0.55)))',
-  },
-  cellDark: {
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    border: `1px solid ${DARK_CELL_BORDER}`,
-    backgroundColor: DARK_CELL_BG,
-  },
-  learnMore: {
-    marginTop: 'auto',
-    transition: 'opacity 160ms ease',
-    alignSelf: 'flex-start',
-  },
-  iconDisc: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  // ---- variant 1: light asymmetric grid ----
-  gridA: {
+const theme = {
+  '--color-background-body': 'light-dark(#ECECEF, #0B0B0E)',
+  '--color-background-surface': 'light-dark(#ECECEF, #0B0B0E)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A1A20)',
+  '--color-background-muted': 'light-dark(#ECECEF, #2A2A32)',
+  '--color-accent': 'light-dark(#17161C, #FFFFFF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #17161C)',
+  '--color-text-primary': 'light-dark(#17161C, #F4F4F6)',
+  '--color-text-secondary': 'light-dark(#5C5B66, #A5A4AF)',
+  '--ly-night': 'light-dark(#17161C, #1A1A20)',
+} as CSSProperties;
+
+/** Buttons on a colored tile read in ink on both schemes. */
+const onColor = {color: '#17161C', colorScheme: 'light', '--color-accent': '#17161C', '--color-on-accent': '#FFFFFF', '--color-text-primary': '#17161C'} as CSSProperties;
+const onNight = {colorScheme: 'dark', '--color-accent': '#FFFFFF', '--color-on-accent': '#17161C', '--color-text-primary': '#FFFFFF', '--color-text-secondary': '#A5A4AF'} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 999px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 16, lineHeight: '24px'},
+  header: {display: 'flex', alignItems: 'center', gap: 14, width: '100%', maxWidth: 1312, marginInline: 'auto'},
+  brand: {display: 'flex', alignItems: 'center', gap: 9, fontSize: 20, fontWeight: 750, letterSpacing: '-0.035em', marginInlineEnd: 'auto'},
+  bpm: {fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  wrap: {boxSizing: 'border-box', width: '100%', maxWidth: 1376, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 12}, paddingBlockEnd: {default: 48, [PHONE]: 24}},
+
+  top: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 380px', [STACK]: 'minmax(0, 1fr)'}, alignItems: 'end', columnGap: 48, rowGap: 16, paddingBlockStart: {default: 28, [PHONE]: 16}, paddingBlockEnd: {default: 28, [PHONE]: 24}, paddingInline: {default: 0, [PHONE]: 4}},
+  h1: {margin: 0, color: 'inherit', fontSize: {default: 64, [STACK]: 54, [PHONE]: 42}, lineHeight: {default: '64px', [STACK]: '55px', [PHONE]: '43px'}, fontWeight: 780, letterSpacing: '-0.05em', textWrap: 'balance'},
+  lede: {margin: 0, fontSize: {default: 18, [PHONE]: 17}, lineHeight: '26px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+
+  // ---- mosaic ----
+  grid: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gridAutoRows: 'minmax(120px, auto)',
+    gridTemplateColumns: {default: 'repeat(12, minmax(0, 1fr))', [STACK]: 'repeat(6, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'},
+    gridAutoRows: {default: 'minmax(238px, auto)', [STACK]: 'auto'},
+    gap: {default: 14, [PHONE]: 10},
   },
-  gridStacked: {
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  heroWash: {
-    position: 'absolute',
-    inset: 0,
-    borderRadius: 16,
-    backgroundImage: [
-      'radial-gradient(70% 60% at 100% 0%, ' +
-        'light-dark(rgba(124, 58, 237, 0.10), rgba(167, 139, 250, 0.12)), ' +
-        'transparent 60%)',
-      'radial-gradient(60% 55% at 0% 100%, ' +
-        'light-dark(rgba(14, 165, 233, 0.08), rgba(56, 189, 248, 0.10)), ' +
-        'transparent 55%)',
-    ].join(', '),
-    pointerEvents: 'none',
-  },
-  heroHeadline: {
-    fontSize: 30,
-    fontWeight: 700,
-    lineHeight: 1.15,
-    letterSpacing: '-0.02em',
-    margin: 0,
-  },
-  heroHeadlineCompact: {
-    fontSize: 23,
-  },
-  latencyRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-  },
-  latencyLabel: {
-    width: 34,
-    flexShrink: 0,
-    fontSize: 12,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  latencyTrack: {
-    flex: 1,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-    minWidth: 0,
-  },
-  latencyFill: {
-    height: '100%',
-    borderRadius: 5,
-    backgroundImage: `linear-gradient(90deg, ${BRAND_PURPLE}, ${BRAND_SKY})`,
-  },
-  latencyValue: {
-    width: 48,
-    flexShrink: 0,
-    textAlign: 'right',
-    fontSize: 12,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-  },
-  // Integrations cell renders as one large button so cycling works by
-  // tap, Enter, and Space with a single native control.
-  integrationsButton: {
-    font: 'inherit',
-    textAlign: 'left',
-    color: 'inherit',
+  tile: {position: 'relative', overflow: 'hidden', display: 'flex', flexDirection: 'column', minWidth: 0, boxSizing: 'border-box', padding: {default: 24, [PHONE]: 18}, borderRadius: {default: 28, [PHONE]: 24}, backgroundColor: 'var(--color-background-card)'},
+  night: {backgroundColor: 'var(--ly-night)', color: '#FFFFFF'},
+  beat: {gridColumn: {default: 'span 8', [STACK]: '1 / -1'}, gridRow: {default: 'span 2', [STACK]: 'auto'}},
+  third: {gridColumn: {default: 'span 4', [STACK]: 'span 3', [PHONE]: 'auto'}, minHeight: {default: 0, [STACK]: 238}},
+  echo: {gridColumn: {default: 'span 5', [STACK]: '1 / -1'}, gridRow: {default: 'span 2', [STACK]: 'auto'}, minHeight: {default: 0, [STACK]: 420}},
+  kit: {gridColumn: {default: 'span 4', [STACK]: '1 / -1'}, gridRow: {default: 'span 2', [STACK]: 'auto'}},
+  small: {gridColumn: {default: 'span 3', [STACK]: 'span 3', [PHONE]: 'auto'}, minHeight: {default: 0, [STACK]: 238}},
+  record: {gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, alignItems: 'center', gap: 24, minHeight: 440, paddingBlock: 0, paddingInlineStart: {default: 48, [PHONE]: 18}},
+
+  h2: {margin: 0, color: 'inherit', fontSize: 23, lineHeight: '27px', fontWeight: 720, letterSpacing: '-0.028em', textWrap: 'balance'},
+  h2Big: {margin: 0, color: 'inherit', fontSize: {default: 56, [STACK]: 44, [PHONE]: 40}, lineHeight: {default: '56px', [STACK]: '45px', [PHONE]: '41px'}, fontWeight: 780, letterSpacing: '-0.048em', textWrap: 'balance'},
+  note: {margin: 0, color: 'inherit', marginBlockStart: 4, fontSize: 16, lineHeight: '23px', opacity: 0.78, textWrap: 'pretty'},
+  row: {display: 'flex', alignItems: 'center', gap: 12},
+  spread: {display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12},
+  push: {marginBlockStart: 'auto'},
+  tall: {height: 44, paddingInline: 18, fontSize: 16},
+
+  // ---- beat ----
+  tracks: {display: 'grid', gap: {default: 10, [PHONE]: 14}, flexGrow: 1, marginBlockStart: 22},
+  track: {display: 'grid', gridTemplateColumns: {default: '92px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, alignItems: 'stretch', columnGap: 12, rowGap: 6},
+  trackName: {alignSelf: 'center', fontWeight: 600},
+  pads: {display: 'grid', gridTemplateColumns: {default: 'repeat(16, minmax(0, 1fr))', [PHONE]: 'repeat(8, minmax(0, 1fr))'}, gap: {default: 6, [PHONE]: 5}},
+  pad: {
+    minHeight: {default: 64, [PHONE]: 36},
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: {default: 12, [PHONE]: 9},
     cursor: 'pointer',
+    backgroundColor: {default: 'rgba(255,255,255,0.09)', ':hover': 'rgba(255,255,255,0.18)'},
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: '#FFFFFF',
+    outlineOffset: 2,
+    transitionProperty: 'transform',
+    transitionDuration: {default: '110ms', [REDUCED]: '0ms'},
   },
-  logoRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  // Scheme-locked (see Color policy): fixture brand tile colors and white
-  // monograms stay literal in both app themes.
-  logoTile: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    colorScheme: 'dark',
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: 700,
-    letterSpacing: '0.01em',
+  padBeat: {backgroundColor: {default: 'rgba(255,255,255,0.15)', ':hover': 'rgba(255,255,255,0.22)'}},
+  padOn: (color: string) => ({backgroundColor: {default: color, ':hover': color}}),
+  padNow: {boxShadow: 'inset 0 0 0 2px rgba(255,255,255,0.7)'},
+  padHit: {transform: 'scale(1.08)', backgroundColor: {default: '#FFFFFF', ':hover': '#FFFFFF'}},
+
+  // ---- tempo ----
+  tempo: {flexDirection: 'row', justifyContent: 'space-between', gap: 8},
+  tempoText: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  tempoBig: {marginBlockStart: 'auto', marginInlineStart: -7, fontSize: 92, lineHeight: '76px', fontWeight: 800, letterSpacing: '-0.065em', fontVariantNumeric: 'tabular-nums'},
+  dial: {
+    alignSelf: 'center',
     flexShrink: 0,
-  },
-  // ---- CSS phone frames (light preview + dark schematic) ----
-  phoneFrame: {
-    width: '100%',
-    maxWidth: 168,
-    marginInline: 'auto',
-    borderRadius: 24,
-    border: '1.5px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 8,
-    boxSizing: 'border-box',
-  },
-  phoneNotch: {
-    width: 56,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-border)',
-    marginInline: 'auto',
-    marginBottom: 8,
-  },
-  phoneScreen: {
-    borderRadius: 16,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    overflow: 'hidden',
-  },
-  // Scheme-locked (see Color policy): brand gradient art with a literal
-  // white label; identical in both app themes.
-  phoneHeader: {
-    height: 44,
-    colorScheme: 'dark',
-    backgroundImage: 'linear-gradient(120deg, #7C3AED, #0EA5E9)',
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 10,
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: 700,
-  },
-  phoneBody: {
-    padding: 10,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 8,
-  },
-  phoneRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-  },
-  phoneDot: {
-    width: 18,
-    height: 18,
+    width: 176,
+    height: 176,
     borderRadius: '50%',
-    flexShrink: 0,
+    cursor: 'grab',
+    touchAction: 'none',
+    outlineWidth: {default: 0, ':focus-visible': 3},
+    outlineStyle: 'solid',
+    outlineColor: '#17161C',
+    outlineOffset: 2,
   },
-  phoneBar: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'var(--color-background-muted)',
-    border: '1px solid var(--color-border)',
-    flex: 1,
-    minWidth: 0,
-  },
-  // Scheme-locked (see Color policy): the dark phone mock renders only
-  // inside a colorScheme:'dark' cell, so its literals never flip.
-  phoneFrameDark: {
-    colorScheme: 'dark',
-    border: `1.5px solid ${DARK_CELL_BORDER}`,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-  },
-  phoneScreenDark: {
-    border: `1px solid ${DARK_CELL_BORDER}`,
-    backgroundColor: '#0B1220',
-  },
-  phoneBarDark: {
-    backgroundColor: 'rgba(255, 255, 255, 0.10)',
-    border: `1px solid ${DARK_CELL_BORDER}`,
-  },
-  // ---- variant 2: dark panel + schematic grids ----
-  darkPanel: {
-    position: 'relative',
-    overflow: 'hidden',
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    borderRadius: 20,
-    backgroundImage: [
-      'radial-gradient(70% 70% at 92% 0%, rgba(124, 58, 237, 0.30), transparent 55%)',
-      'radial-gradient(60% 70% at 0% 100%, rgba(14, 165, 233, 0.18), transparent 52%)',
-      'linear-gradient(180deg, #0B1220 0%, #111827 100%)',
-    ].join(', '),
-    padding: 'var(--spacing-6)',
-  },
-  darkPanelCompact: {
-    padding: 'var(--spacing-4)',
-  },
-  gridB: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
-    gap: 14,
-  },
-  chartBars: {
+
+  // ---- chords ----
+  chords: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, marginBlockStart: 'auto'},
+  chord: {
     display: 'flex',
-    alignItems: 'flex-end',
-    gap: 6,
-    height: 96,
-  },
-  // Scheme-locked (see Color policy): brand gradient bars on the
-  // colorScheme:'dark' panel.
-  chartBar: {
-    flex: 1,
-    minWidth: 0,
-    borderRadius: 4,
-    backgroundImage: 'linear-gradient(180deg, #38BDF8, #6366F1)',
-  },
-  // Scheme-locked (see Color policy): terminal-dark inset on the
-  // colorScheme:'dark' panel.
-  terminal: {
-    borderRadius: 10,
-    border: `1px solid ${DARK_CELL_BORDER}`,
-    backgroundColor: 'rgba(2, 6, 23, 0.7)',
-    padding: '12px 14px',
-    fontFamily:
-      'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-    fontSize: 12,
-    lineHeight: 1.7,
-    minHeight: 128,
-    overflowX: 'auto',
-  },
-  terminalLine: {
-    margin: 0,
-    whiteSpace: 'pre',
-    color: DARK_TEXT_SOFT,
-  },
-  bigStatValue: {
-    fontSize: 40,
-    fontWeight: 700,
-    lineHeight: 1.05,
-    letterSpacing: '-0.02em',
-    fontVariantNumeric: 'tabular-nums',
-    margin: 0,
-  },
-  bigStatValueCompact: {
-    fontSize: 32,
-  },
-  darkChip: {
-    display: 'inline-flex',
+    flexDirection: 'column',
     alignItems: 'center',
-    gap: 6,
-    padding: '4px 12px',
-    borderRadius: 999,
-    backgroundColor: CHIP_BG,
-    border: `1px solid ${CHIP_BORDER}`,
-    fontSize: 12,
-    fontWeight: 600,
-    lineHeight: '18px',
-    whiteSpace: 'nowrap',
-    alignSelf: 'flex-start',
+    gap: 4,
+    paddingBlock: 12,
+    paddingInline: 4,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: {default: 'rgba(23,22,28,0.1)', ':hover': 'rgba(23,22,28,0.16)'},
+    color: '#17161C',
+    font: 'inherit',
+    fontWeight: 700,
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: '#17161C',
+    outlineOffset: 2,
   },
-  // ---- variant 3: compact stats grid ----
-  gridC: {
+  chordOn: {backgroundColor: {default: '#17161C', ':hover': '#17161C'}, color: '#7CC4FF'},
+  chordSvg: {display: 'block', width: '100%', maxWidth: 64, aspectRatio: '1'},
+
+  // ---- echo ----
+  field: {position: 'absolute', inset: 0, cursor: 'crosshair', touchAction: 'none', outlineWidth: {default: 0, ':focus-visible': 3}, outlineStyle: 'solid', outlineColor: '#17161C', outlineOffset: -6, borderRadius: 'inherit'},
+  fieldSvg: {display: 'block', width: '100%', height: '100%'},
+  above: {position: 'relative', pointerEvents: 'none'},
+
+  // ---- kits ----
+  kits: {margin: 0, marginBlockStart: 14, marginInline: -12, padding: 0, listStyle: 'none', display: 'grid', flexGrow: 1, gap: 4},
+  kitRow: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gap: 14,
+    gridTemplateColumns: '64px minmax(0, 1fr)',
+    columnGap: 14,
+    alignItems: 'center',
+    width: '100%',
+    height: '100%',
+    minHeight: 76,
+    padding: 10,
+    borderWidth: 0,
+    borderRadius: 18,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
   },
-  gridCStacked: {
-    gridTemplateColumns: 'minmax(0, 1fr)',
-  },
-  // ---- toast ----
-  toastWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 352,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 60,
-  },
-};
+  kitOn: {backgroundColor: {default: 'var(--color-background-body)', ':hover': 'var(--color-background-body)'}},
+  kitName: {display: 'block', fontWeight: 650},
+  kitRows: {display: 'block', fontSize: 14, lineHeight: '19px', color: 'var(--color-text-secondary)'},
 
-// ============= DATA =============
-// Deterministic fixtures for the Relay brand: fixed copy, fixed series,
-// fixed logo sets. No Date.now, no randomness, no network assets.
+  bars: {display: 'flex', alignItems: 'center', gap: 3, height: 64, marginBlock: 12},
+  bar: (height: string) => ({flexGrow: 1, height, minHeight: 4, borderRadius: 3, backgroundColor: 'currentColor'}),
+  length: {fontSize: 34, lineHeight: '36px', fontWeight: 760, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums'},
+  mo: {position: 'absolute', insetInlineEnd: 18, insetBlockEnd: 18, transitionProperty: 'transform', transitionDuration: {default: '500ms', [REDUCED]: '0ms'}, transform: 'translate(6px, 8px)'},
+  moIn: {transform: 'none'},
 
-type VariantId = 'asymmetric' | 'dark' | 'stats';
+  // ---- record ----
+  recordText: {paddingBlock: {default: 48, [PHONE]: 24}},
+  recordArt: {position: 'relative', alignSelf: 'stretch', minHeight: {default: 440, [PHONE]: 330}},
+  recordSvg: {position: 'absolute', insetBlockStart: {default: '50%', [PHONE]: 0}, insetInlineStart: '50%', width: {default: 600, [STACK]: 500, [PHONE]: 440}, height: {default: 600, [STACK]: 500, [PHONE]: 440}, marginInlineStart: {default: -280, [STACK]: -150, [PHONE]: -220}, marginBlockStart: {default: -300, [STACK]: -250, [PHONE]: 0}},
+  spin: (turn: string) => ({transform: `rotate(${turn})`, transformOrigin: '0 0', transitionProperty: 'transform', transitionTimingFunction: 'linear', transitionDuration: {default: '130ms', [REDUCED]: '0ms'}}),
+});
 
-interface VariantMeta {
-  id: VariantId;
-  /** Jump-rail pill label. */
-  label: string;
-  /** Section kicker Token. */
-  kicker: string;
-  title: string;
-  description: string;
+// ============= SOUND =============
+
+interface Sound {
+  play: (track: number, kit: Kit, note: number, at: number) => void;
+  chord: (notes: number[]) => void;
+  shape: (bright: number, echo: number) => void;
 }
 
-const VARIANTS: readonly VariantMeta[] = [
-  {
-    id: 'asymmetric',
-    label: 'Asymmetric hero',
-    kicker: 'Variant 1',
-    title: '3-column asymmetric grid',
-    description:
-      'A 2x2 performance hero anchors the grid; a tall phone preview, ' +
-      'security and integrations cells, and a full-width testimonial fill ' +
-      'the rest. Use the density toggle to compare gap treatments.',
-  },
-  {
-    id: 'dark',
-    label: 'Dark schematic',
-    kicker: 'Variant 2',
-    title: 'Dark 5-cell with UI mocks',
-    description:
-      'Five cells on one painted dark panel, each inset with a schematic ' +
-      'product mock — a throughput chart, a deploy terminal you can ' +
-      'replay, and a dark mobile frame.',
-  },
-  {
-    id: 'stats',
-    label: 'Compact stats',
-    kicker: 'Variant 3',
-    title: 'Compact 4-cell with big numbers',
-    description:
-      'Two big-number stat cells behind a period toggle, one network ' +
-      'copy cell, and one CTA cell — the tightest bento shape that still ' +
-      'reads as a section.',
-  },
-];
+/** A tiny synth: one voice for each row, then a filter and an echo for all. */
+function makeSound(): Sound {
+  const context = new AudioContext();
+  const out = context.createGain();
+  out.gain.value = 0.5;
+  const filter = context.createBiquadFilter();
+  filter.type = 'lowpass';
+  const delay = context.createDelay(1);
+  delay.delayTime.value = 0.24;
+  const feedback = context.createGain();
+  out.connect(filter);
+  filter.connect(context.destination);
+  filter.connect(delay);
+  delay.connect(feedback);
+  feedback.connect(delay);
+  feedback.connect(context.destination);
 
-// Hero latency fixture: percentile bars scale against the p99 value.
-const LATENCY_ROWS: readonly {percentile: string; ms: number}[] = [
-  {percentile: 'p50', ms: 12},
-  {percentile: 'p75', ms: 21},
-  {percentile: 'p90', ms: 34},
-  {percentile: 'p99', ms: 48},
-];
-const LATENCY_MAX_MS = 48;
-
-const SECURITY_TOKENS: readonly string[] = ['SSO', 'Encrypted', 'Audit logs'];
-
-// Three integration logo sets — CSS monogram tiles, cycled by clicking
-// the integrations cell. Fixed brand-agnostic fixtures; tile backgrounds
-// are brand-locked literals (see Color policy) rendered on the
-// colorScheme:'dark' logoTile style.
-interface LogoFixture {
-  name: string;
-  monogram: string;
-  background: string;
-}
-
-const LOGO_SETS: readonly {label: string; logos: readonly LogoFixture[]}[] = [
-  {
-    label: 'Data & warehouses',
-    logos: [
-      {name: 'Snowfort', monogram: 'Sf', background: '#0EA5E9'},
-      {name: 'BigQuarry', monogram: 'Bq', background: '#4285F4'},
-      {name: 'Redshirt', monogram: 'Rs', background: '#DC2626'},
-      {name: 'Lakehaus', monogram: 'Lh', background: '#0D9488'},
-      {name: 'DuckPond', monogram: 'Dp', background: '#F59E0B'},
-    ],
-  },
-  {
-    label: 'Messaging & queues',
-    logos: [
-      {name: 'Kafkaesque', monogram: 'Kf', background: '#111827'},
-      {name: 'RabbitRun', monogram: 'Rr', background: '#F97316'},
-      {name: 'PubSubHub', monogram: 'Ps', background: '#7C3AED'},
-      {name: 'QueueCraft', monogram: 'Qc', background: '#16A34A'},
-      {name: 'StreamLine', monogram: 'Sl', background: '#DB2777'},
-    ],
-  },
-  {
-    label: 'Ops & alerting',
-    logos: [
-      {name: 'PagerParty', monogram: 'Pp', background: '#059669'},
-      {name: 'Slacker', monogram: 'Sk', background: '#4A154B'},
-      {name: 'OpsGeneral', monogram: 'Og', background: '#2563EB'},
-      {name: 'Grafite', monogram: 'Gr', background: '#EA580C'},
-      {name: 'Sentrix', monogram: 'Sx', background: '#8B5CF6'},
-    ],
-  },
-];
-
-// Light phone preview: delivery-feed rows (dot color + bar width). The
-// preview screen flips with the app theme, so dots carry light-dark()
-// pairs (light values unchanged, brightened dark equivalents).
-const PHONE_DOT_OK = 'light-dark(#34D399, #6EE7B7)';
-const PHONE_DOT_WARN = 'light-dark(#FBBF24, #FCD34D)';
-const PHONE_ROWS: readonly {dot: string; width: string}[] = [
-  {dot: PHONE_DOT_OK, width: '84%'},
-  {dot: PHONE_DOT_OK, width: '68%'},
-  {dot: PHONE_DOT_WARN, width: '76%'},
-  {dot: PHONE_DOT_OK, width: '58%'},
-  {dot: PHONE_DOT_OK, width: '72%'},
-];
-
-const TESTIMONIAL = {
-  quote:
-    'We replaced a week of glue code with Relay in one afternoon. ' +
-    'Webhooks stopped being the scary part of our stack.',
-  name: 'Dana Okafor',
-  role: 'Platform lead, Fieldnote',
-};
-
-// Dark variant: 12-bar throughput schematic, heights in percent.
-const THROUGHPUT_BARS: readonly number[] = [
-  34, 48, 42, 56, 50, 64, 58, 72, 66, 78, 74, 86,
-];
-
-// Deploy terminal transcript — Replay re-types these lines in order.
-const TERMINAL_LINES: readonly {text: string; tone: 'cmd' | 'ok' | 'dim'}[] = [
-  {text: '$ relay deploy --prod', tone: 'cmd'},
-  {text: 'Bundling 3 handlers…', tone: 'dim'},
-  {text: '✓ Edge bundle 148 kB', tone: 'ok'},
-  {text: '✓ Routes verified (12)', tone: 'ok'},
-  {text: '✓ Live at relay.dev/hooks', tone: 'ok'},
-  {text: 'Done in 1.9s', tone: 'dim'},
-];
-
-// Compact variant: big-number pairs keyed by the period toggle.
-type StatPeriod = 'quarter' | 'alltime';
-
-const BIG_STATS: readonly {
-  id: string;
-  label: string;
-  values: Record<StatPeriod, string>;
-  caption: Record<StatPeriod, string>;
-}[] = [
-  {
-    id: 'uptime',
-    label: 'Delivery uptime',
-    values: {quarter: '99.99%', alltime: '99.97%'},
-    caption: {
-      quarter: 'Q2 2026, all regions',
-      alltime: 'Since launch, all regions',
-    },
-  },
-  {
-    id: 'events',
-    label: 'Events delivered',
-    values: {quarter: '1.2B', alltime: '9.8B'},
-    caption: {
-      quarter: 'Q2 2026 volume',
-      alltime: 'Lifetime volume',
-    },
-  },
-];
-
-// ============= SMALL PIECES =============
-
-/** Section header: kicker Token + title + supporting copy, with an
- * optional trailing control slot (variant 1 mounts the density toggle). */
-function SectionHeader({
-  kicker,
-  title,
-  description,
-  trailing,
-}: {
-  kicker: string;
-  title: string;
-  description: string;
-  trailing?: ReactNode;
-}) {
-  return (
-    <HStack gap={3} vAlign="start" wrap="wrap">
-      <StackItem size="fill">
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={2}>{title}</Heading>
-            <Token label={kicker} size="sm" color="purple" />
-          </HStack>
-          <Text type="supporting" color="secondary">
-            {description}
-          </Text>
-        </VStack>
-      </StackItem>
-      {trailing}
-    </HStack>
-  );
-}
-
-/**
- * Generic bento cell: hover or focus-within lifts the panel and fades in
- * the Learn more affordance. The Learn more button is always rendered and
- * always tabbable — keyboard focus reveals it, and on phones it is simply
- * always visible, so nothing here is hover-only.
- */
-function BentoCell({
-  tone,
-  padding,
-  placement,
-  learnMoreTopic,
-  onLearnMore,
-  alwaysShowLearnMore,
-  children,
-}: {
-  tone: 'light' | 'dark';
-  padding: number;
-  placement?: CSSProperties;
-  learnMoreTopic?: string;
-  onLearnMore?: (topic: string) => void;
-  alwaysShowLearnMore?: boolean;
-  children: ReactNode;
-}) {
-  const [isLifted, setIsLifted] = useState(false);
-
-  const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      setIsLifted(false);
-    }
+  const noise = context.createBuffer(1, context.sampleRate, context.sampleRate);
+  const data = noise.getChannelData(0);
+  let seed = 7;
+  for (let i = 0; i < data.length; i++) {
+    seed = (seed * 16807) % 2147483647;
+    data[i] = (seed / 2147483647) * 2 - 1;
+  }
+  const fade = (level: number, length: number, at: number) => {
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(level, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+    gain.connect(out);
+    return gain;
   };
+  const tone = (type: OscillatorType, from: number, to: number, level: number, length: number, at: number) => {
+    const osc = context.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, at);
+    osc.frequency.exponentialRampToValueAtTime(to, at + length * 0.6);
+    osc.connect(fade(level, length, at));
+    osc.start(at);
+    osc.stop(at + length);
+  };
+  const hiss = (cutoff: number, level: number, length: number, at: number) => {
+    const source = context.createBufferSource();
+    source.buffer = noise;
+    const high = context.createBiquadFilter();
+    high.type = 'highpass';
+    high.frequency.value = cutoff;
+    source.connect(high);
+    high.connect(fade(level, length, at));
+    source.start(at);
+    source.stop(at + length);
+  };
+  return {
+    play: (track, kit, note, offset) => {
+      const at = context.currentTime + offset;
+      if (track === 0) tone('sine', 150 * kit.pitch, 48 * kit.pitch, 1, 0.28 * kit.ring, at);
+      if (track === 1) {
+        hiss(1400 * kit.pitch, 0.5, 0.16 * kit.ring, at);
+        tone('triangle', 210 * kit.pitch, 150 * kit.pitch, 0.4, 0.12, at);
+      }
+      if (track === 2) hiss(6500 * kit.pitch, 0.25, 0.05 * kit.ring, at);
+      if (track === 3) tone('sawtooth', note / 2, note / 2, 0.3, 0.24 * kit.ring, at);
+    },
+    chord: notes => notes.forEach((note, i) => tone('triangle', note * 2, note * 2, 0.22, 1.2, context.currentTime + i * 0.03)),
+    shape: (bright, echo) => {
+      filter.frequency.value = 250 * 2 ** (bright * 6);
+      feedback.gain.value = echo * 0.7;
+    },
+  };
+}
 
-  const showLearnMore =
-    learnMoreTopic !== undefined && (isLifted || alwaysShowLearnMore === true);
+// ============= TILES =============
 
+function Tile({title, note, children, xstyle, style}: {title: string; note?: string; children: ReactNode; xstyle?: stylex.StyleXStyles; style?: CSSProperties}) {
   return (
-    <div
-      style={{
-        ...styles.cell,
-        ...(tone === 'dark' ? styles.cellDark : null),
-        ...(isLifted ? styles.cellLifted : null),
-        padding,
-        ...placement,
-      }}
-      onMouseEnter={() => setIsLifted(true)}
-      onMouseLeave={() => setIsLifted(false)}
-      onFocus={() => setIsLifted(true)}
-      onBlur={handleBlur}>
+    <section style={style} {...stylex.props(s.tile, xstyle)}>
+      <h2 {...stylex.props(s.h2)}>{title}</h2>
+      {note && <p {...stylex.props(s.note)}>{note}</p>}
       {children}
-      {learnMoreTopic !== undefined && onLearnMore !== undefined && (
-        <div
-          style={{
-            ...styles.learnMore,
-            opacity: showLearnMore ? 1 : 0,
-          }}>
-          <Button
-            label="Learn more"
-            variant={tone === 'dark' ? 'secondary' : 'ghost'}
-            size="sm"
-            icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-            onClick={() => onLearnMore(learnMoreTopic)}
-          />
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
 
-/** Icon disc used by callout cells; tint via light-dark() brand pairs. */
-function IconDisc({
-  icon,
-  background,
-  color,
-}: {
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  background: string;
-  color: string;
-}) {
+function LoopyardMark() {
   return (
-    <div style={{...styles.iconDisc, backgroundColor: background, color}}>
-      <Icon icon={icon} size="sm" color="inherit" />
-    </div>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden>
+      <circle cx="14" cy="14" r="13" fill="currentColor" />
+      <path d="M14 5A9 9 0 0 1 23 14" fill="none" stroke="#FF7436" strokeWidth="4" strokeLinecap="round" />
+      <path d="M9.500 14A4.500 4.500 0 0 0 14 18.500" fill="none" stroke="#C9F266" strokeWidth="4" strokeLinecap="round" />
+    </svg>
   );
 }
 
-/** Chip pill for painted dark surfaces. */
-function DarkChip({
-  icon,
-  label,
-}: {
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  label: string;
-}) {
-  return (
-    <span style={styles.darkChip}>
-      <Icon icon={icon} size="xsm" color="inherit" />
-      {label}
-    </span>
-  );
-}
+const TEMPO_MIN = 60;
+const TEMPO_MAX = 180;
 
-/** CSS-drawn phone frame; tone switches the light preview vs the dark
- * schematic treatment. Decorative — the cell copy carries the info. */
-function PhoneMock({tone, title}: {tone: 'light' | 'dark'; title: string}) {
-  const isDark = tone === 'dark';
+function TempoTile({tempo, onChange}: {tempo: number; onChange: (value: number) => void}) {
+  const last = useRef<number | null>(null);
+  const angle = -135 + ((tempo - TEMPO_MIN) / (TEMPO_MAX - TEMPO_MIN)) * 270;
+  const clamp = (value: number) => Math.min(TEMPO_MAX, Math.max(TEMPO_MIN, Math.round(value)));
+  const angleAt = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return (Math.atan2(event.clientY - box.top - box.height / 2, event.clientX - box.left - box.width / 2) * 180) / Math.PI;
+  };
+  const exact = useRef(tempo);
   return (
-    <div
-      role="img"
-      aria-label={`Stylized phone mock: ${title}`}
-      style={{
-        ...styles.phoneFrame,
-        ...(isDark ? styles.phoneFrameDark : null),
-      }}>
-      <div aria-hidden style={styles.phoneNotch} />
-      <div
-        aria-hidden
-        style={{
-          ...styles.phoneScreen,
-          ...(isDark ? styles.phoneScreenDark : null),
-        }}>
-        <div style={styles.phoneHeader}>{title}</div>
-        <div style={styles.phoneBody}>
-          {PHONE_ROWS.map((row, index) => (
-            <div key={index} style={styles.phoneRow}>
-              <span
-                style={{...styles.phoneDot, backgroundColor: row.dot}}
-              />
-              <span
-                style={{
-                  ...styles.phoneBar,
-                  ...(isDark ? styles.phoneBarDark : null),
-                  maxWidth: row.width,
-                }}
-              />
-            </div>
-          ))}
+    <section style={{...onColor, backgroundColor: '#FF7436'}} {...stylex.props(s.tile, s.third, s.tempo)}>
+      <div {...stylex.props(s.tempoText)}>
+        <h2 {...stylex.props(s.h2)}>Turn it up</h2>
+        <p {...stylex.props(s.note)}>Drag the dial</p>
+        <div aria-hidden {...stylex.props(s.tempoBig)}>
+          {tempo}
         </div>
       </div>
-    </div>
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label="Tempo"
+        aria-valuemin={TEMPO_MIN}
+        aria-valuemax={TEMPO_MAX}
+        aria-valuenow={tempo}
+        aria-valuetext={`${tempo} beats a minute`}
+        onKeyDown={(event: KeyboardEvent) => {
+          const move = {ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10}[event.key];
+          if (!move) return;
+          event.preventDefault();
+          onChange(clamp(tempo + move));
+        }}
+        onPointerDown={event => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          last.current = angleAt(event);
+          exact.current = tempo;
+        }}
+        onPointerMove={event => {
+          if (last.current === null) return;
+          const now = angleAt(event);
+          const turn = ((now - last.current + 540) % 360) - 180;
+          last.current = now;
+          exact.current = Math.min(TEMPO_MAX, Math.max(TEMPO_MIN, exact.current + turn * 0.444));
+          onChange(clamp(exact.current));
+        }}
+        onPointerUp={() => {
+          last.current = null;
+        }}
+        {...stylex.props(s.dial)}>
+        <svg viewBox="-88 -88 176 176" width="100%" height="100%" aria-hidden>
+          {Array.from({length: 31}, (_, i) => {
+            const a = -135 + i * 9;
+            const isLit = a <= angle + 0.5;
+            return <line key={i} y1={-84} y2={i % 5 === 0 ? -70 : -75} stroke="#17161C" strokeOpacity={isLit ? 1 : 0.28} strokeWidth={3} strokeLinecap="round" transform={`rotate(${a})`} />;
+          })}
+          <circle r={58} fill="#17161C" />
+          <g transform={`rotate(${angle})`}>
+            <rect x={-4} y={-50} width={8} height={24} rx={4} fill="#FF7436" />
+          </g>
+        </svg>
+      </div>
+    </section>
+  );
+}
+
+function figure(a: number, b: number): string {
+  let d = '';
+  for (let i = 0; i <= 160; i++) {
+    const t = (i / 160) * Math.PI * 2;
+    d += `${i === 0 ? 'M' : 'L'}${(Math.sin(a * t + 0.7) * 27).toFixed(1)} ${(Math.sin(b * t) * 27).toFixed(1)}`;
+  }
+  return `${d}Z`;
+}
+
+function EchoTile({bright, echo, isPlaying, step, onChange}: {bright: number; echo: number; isPlaying: boolean; step: number; onChange: (bright: number, echo: number) => void}) {
+  const move = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    onChange(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)), Math.min(1, Math.max(0, 1 - (event.clientY - box.top) / box.height)));
+  };
+  const lines = 15;
+  const w = 540;
+  const h = 490;
+  return (
+    <section style={{...onColor, backgroundColor: '#C9F266'}} {...stylex.props(s.tile, s.echo)}>
+      <div
+        role="application"
+        tabIndex={0}
+        aria-label={`Tone and echo. Tone ${Math.round(bright * 100)}%, echo ${Math.round(echo * 100)}%. Use the arrow keys.`}
+        onKeyDown={(event: KeyboardEvent) => {
+          const by: Record<string, [number, number]> = {ArrowRight: [0.05, 0], ArrowLeft: [-0.05, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05]};
+          const delta = by[event.key];
+          if (!delta) return;
+          event.preventDefault();
+          onChange(Math.min(1, Math.max(0, bright + delta[0])), Math.min(1, Math.max(0, echo + delta[1])));
+        }}
+        onPointerDown={event => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          move(event);
+        }}
+        onPointerMove={event => {
+          if (event.buttons > 0) move(event);
+        }}
+        {...stylex.props(s.field)}>
+        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden {...stylex.props(s.fieldSvg)}>
+          {Array.from({length: lines}, (_, i) => {
+            const base = 150 + i * 23;
+            const near = 1 - Math.min(1, Math.abs(i / (lines - 1) - (1 - echo)) * 1.7);
+            const tall = 5 + near * 46;
+            const waves = 2 + bright * 9;
+            let d = '';
+            for (let x = 0; x <= w; x += 6) {
+              const swell = Math.exp(-(((x / w - bright) * 3.1) ** 2));
+              const y = base - Math.sin((x / w) * waves * Math.PI * 2 + i * 0.5 + (isPlaying ? step * 0.39 : 0)) * tall * swell;
+              d += `${x === 0 ? 'M' : 'L'}${x} ${y.toFixed(1)}`;
+            }
+            return <path key={i} d={d} fill="none" stroke="#17161C" strokeWidth={2.500} vectorEffect="non-scaling-stroke" />;
+          })}
+        </svg>
+        <div aria-hidden style={{position: 'absolute', left: `calc(${bright * 100}% - 20px)`, top: `calc(${(1 - echo) * 100}% - 20px)`, width: 40, height: 40, borderRadius: '50%', background: '#17161C', boxShadow: '0 0 0 6px #C9F266'}} />
+      </div>
+      <div {...stylex.props(s.above)}>
+        <h2 {...stylex.props(s.h2)}>Bend the sound</h2>
+        <p {...stylex.props(s.note)}>Drag right for brighter, up for more echo</p>
+      </div>
+    </section>
+  );
+}
+
+function KitArt({kit, isOn}: {kit: Kit; isOn: boolean}) {
+  return (
+    <svg viewBox="0 0 64 56" width="64" height="56" aria-hidden>
+      <rect width="64" height="56" rx="12" fill={isOn ? '#17161C' : 'var(--color-background-muted)'} />
+      {kit.id === 'kitchen' && (
+        <g fill="#FF7436">
+          <path d="M12 24H42V36Q42 44 34 44H20Q12 44 12 36Z" />
+          <rect x="42" y="25" width="14" height="5" rx="2.500" />
+          <rect x="10" y="18" width="34" height="4" rx="2" />
+          <circle cx="27" cy="15" r="3" />
+        </g>
+      )}
+      {kit.id === 'bus' && (
+        <g>
+          <path d="M9 14H50Q56 14 56 22V40H9Z" fill="#7CC4FF" />
+          <path d="M14 19H24V28H14ZM28 19H38V28H28ZM42 19H50L52 28H42Z" fill="#17161C" />
+          <circle cx="20" cy="41" r="5" fill="#17161C" stroke="#7CC4FF" strokeWidth="2.500" />
+          <circle cx="45" cy="41" r="5" fill="#17161C" stroke="#7CC4FF" strokeWidth="2.500" />
+        </g>
+      )}
+      {kit.id === 'desk' && (
+        <g>
+          <path d="M11 13H53V44H11Z" fill="#A78BFF" />
+          <path d="M11 28.500H53" stroke="#17161C" strokeWidth="2.500" />
+          <path d="M26 21H38M26 36H38" stroke="#17161C" strokeWidth="4" strokeLinecap="round" />
+        </g>
+      )}
+      {kit.id === 'drums' && (
+        <g>
+          <path d="M14 20V38Q14 45 32 45Q50 45 50 38V20Z" fill="#C9F266" />
+          <ellipse cx="32" cy="20" rx="18" ry="7" fill="#FFFFFF" stroke="#17161C" strokeWidth="2" />
+          <path d="M16 6L30 18M50 7L36 18" stroke={isOn ? '#FFFFFF' : 'var(--color-text-secondary)'} strokeWidth="3" strokeLinecap="round" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/** The loop pressed onto a record: four rings, sixteen cuts in each. */
+function RecordArt({grid, step, isPlaying}: {grid: boolean[][]; step: number; isPlaying: boolean}) {
+  const turn = `${-(step % STEPS) * (360 / STEPS) - Math.floor(step / STEPS) * 360}deg`;
+  const arc = (r: number, i: number) => {
+    const from = ((i - 0.40) / STEPS) * Math.PI * 2 - Math.PI / 2;
+    const to = ((i + 0.40) / STEPS) * Math.PI * 2 - Math.PI / 2;
+    return `M${(Math.cos(from) * r).toFixed(2)} ${(Math.sin(from) * r).toFixed(2)}A${r} ${r} 0 0 1 ${(Math.cos(to) * r).toFixed(2)} ${(Math.sin(to) * r).toFixed(2)}`;
+  };
+  return (
+    <svg viewBox="-300 -300 600 600" role="img" aria-label="Your loop drawn as a record" {...stylex.props(s.recordSvg)}>
+      <circle r={292} fill="#000000" />
+      <g {...stylex.props(s.spin(turn))}>
+        {grid.map((row, track) =>
+          row.map((isOn, i) => {
+            const r = 262 - track * 46;
+            const isHit = isPlaying && isOn && step % STEPS === i;
+            return <path key={`${track}-${i}`} d={arc(r, i)} fill="none" stroke={isHit ? '#FFFFFF' : isOn ? COLORS[track] : '#FFFFFF'} strokeOpacity={isOn ? 1 : 0.1} strokeWidth={isOn ? 30 : 4} strokeLinecap={isOn ? 'butt' : 'round'} />;
+          }),
+        )}
+        <circle r={88} fill="#FF7436" />
+        <path d="M-52 -14H52M-38 12H38" stroke="#17161C" strokeWidth={9} strokeLinecap="round" />
+      </g>
+      <circle r={11} fill="var(--ly-night)" />
+    </svg>
   );
 }
 
 // ============= PAGE =============
 
-export default function MarketingBentoGridTemplate() {
-  // ---- jump rail scroll-spy ----
-  const [activeVariant, setActiveVariant] = useState<VariantId>('asymmetric');
-  const sectionRefs = useRef<Record<VariantId, HTMLElement | null>>({
-    asymmetric: null,
-    dark: null,
-    stats: null,
-  });
+export default function MarketingBentoGrid() {
+  const [grid, setGrid] = useState(START);
+  const [step, setStep] = useState(0);
+  const [isPlaying, setPlaying] = useState(false);
+  const [tempo, setTempo] = useState(112);
+  const [chord, setChord] = useState(CHORDS[0].id);
+  const [kitId, setKitId] = useState(KITS[0].id);
+  const [shape, setShape] = useState({bright: 0.62, echo: 0.34});
+  const [moAdded, setMoAdded] = useState<number | null>(null);
+  const [bars, setBars] = useState('4');
+  const [saved, setSaved] = useState(0);
+  const sound = useRef<Sound | null>(null);
 
-  // ---- variant 1 controls ----
-  const [isCompactDensity, setIsCompactDensity] = useState(false);
-  const [logoSetIndex, setLogoSetIndex] = useState(0);
+  const kit = KITS.find(item => item.id === kitId) ?? KITS[0];
+  const chordNow = CHORDS.find(item => item.id === chord) ?? CHORDS[0];
+  const seconds = (Number(bars) * 4 * 60) / tempo;
+  const now = step % STEPS;
 
-  // ---- variant 2: terminal replay (fixed transcript, tick cadence) ----
-  const [terminalCount, setTerminalCount] = useState(TERMINAL_LINES.length);
-
-  // ---- variant 3: big-number period ----
-  const [statPeriod, setStatPeriod] = useState<StatPeriod>('quarter');
-
-  // ---- toast: replaced (keyed) so back-to-back clicks re-announce ----
-  const [toast, setToast] = useState<{key: number; message: string} | null>(
-    null,
-  );
-
-  // Responsive contract: <=760px stacks variants 1 and 2 to one column;
-  // <=640px stacks variant 3, steps headlines down, and keeps every
-  // Learn more affordance visible so nothing depends on hover.
-  const isStacked = useMediaQuery('(max-width: 760px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-
-  // Scroll-spy: a band around the viewport center marks the variant in
-  // view. root:null still respects the scrolling LayoutContent clip.
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      entries => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const id = entry.target.getAttribute('data-variant-id');
-            if (id !== null) {
-              setActiveVariant(id as VariantId);
-            }
-          }
-        }
-      },
-      {rootMargin: '-40% 0px -50% 0px', threshold: 0},
-    );
-    for (const element of Object.values(sectionRefs.current)) {
-      if (element !== null) {
-        observer.observe(element);
-      }
+  const wake = useCallback(() => {
+    if (!sound.current && typeof AudioContext !== 'undefined') {
+      sound.current = makeSound();
+      sound.current.shape(shape.bright, shape.echo);
     }
-    return () => observer.disconnect();
-  }, []);
+    return sound.current;
+  }, [shape]);
 
-  // Terminal replay: reveal one fixed line per tick until the transcript
-  // is complete. Deterministic content — only cadence is runtime.
+  // One timer drives sound and pictures, so they cannot drift apart.
   useEffect(() => {
-    if (terminalCount >= TERMINAL_LINES.length) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setTerminalCount(previous =>
-        Math.min(previous + 1, TERMINAL_LINES.length),
-      );
-    }, 420);
-    return () => window.clearInterval(timer);
-  }, [terminalCount >= TERMINAL_LINES.length]);
+    if (!isPlaying) return;
+    const timer = setInterval(() => setStep(value => value + 1), 60000 / tempo / 4);
+    return () => clearInterval(timer);
+  }, [isPlaying, tempo]);
 
-  // ---- derived ----
-  const activeMeta =
-    VARIANTS.find(variant => variant.id === activeVariant) ?? VARIANTS[0];
-  const logoSet = LOGO_SETS[logoSetIndex];
-  const cellPadA = isCompactDensity ? 14 : 22;
-  const gapA = isCompactDensity ? 10 : 20;
-  const cellPadDark = isPhone ? 14 : 18;
-
-  // ---- interactions ----
-  const fireToast = (message: string) => {
-    setToast(previous => ({key: (previous?.key ?? 0) + 1, message}));
-  };
-
-  const jumpToVariant = (id: VariantId) => {
-    setActiveVariant(id);
-    sectionRefs.current[id]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
+  useEffect(() => {
+    if (!isPlaying) return;
+    grid.forEach((row, track) => {
+      if (row[now]) sound.current?.play(track, kit, chordNow.notes[0], 0);
     });
+    // Only a new step makes a sound; edits are heard the next time around.
+  }, [step, isPlaying]);
+
+  // Mo adds one beat at the top of every half bar until he runs out of ideas.
+  useEffect(() => {
+    if (moAdded === null || !isPlaying || now % 8 !== 0 || moAdded >= MO_ADDS.length) return;
+    const [track, at] = MO_ADDS[moAdded];
+    setGrid(value => value.map((row, i) => (i === track ? row.map((isOn, j) => isOn || j === at) : row)));
+    setMoAdded(moAdded + 1);
+  }, [step, isPlaying]);
+
+  const togglePlay = () => {
+    wake();
+    setPlaying(!isPlaying);
   };
-
-  const cycleLogoSet = () => {
-    const nextIndex = (logoSetIndex + 1) % LOGO_SETS.length;
-    setLogoSetIndex(nextIndex);
-    fireToast(
-      `Integrations cell — showing ${LOGO_SETS[nextIndex].label} ` +
-        `(set ${nextIndex + 1} of ${LOGO_SETS.length}).`,
-    );
+  const tap = (track: number, at: number) => {
+    if (!grid[track][at] && !isPlaying) wake()?.play(track, kit, chordNow.notes[0], 0);
+    setGrid(value => value.map((row, i) => (i === track ? row.map((isOn, j) => (j === at ? !isOn : isOn)) : row)));
   };
-
-  const handleLearnMore = (topic: string) => {
-    fireToast(`Bento cell — Learn more: ${topic}.`);
-  };
-
-  const replayTerminal = () => {
-    setTerminalCount(1);
-  };
-
-  // ============= VARIANT 1: LIGHT ASYMMETRIC =============
-
-  const heroCell = (
-    <BentoCell
-      tone="light"
-      padding={cellPadA}
-      placement={
-        isStacked ? undefined : {gridColumn: '1 / 3', gridRow: '1 / 3'}
-      }
-      learnMoreTopic="Sub-50ms webhook delivery"
-      onLearnMore={handleLearnMore}
-      alwaysShowLearnMore={isPhone}>
-      <div aria-hidden style={styles.heroWash} />
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <IconDisc
-          icon={ZapIcon}
-          background={BRAND_PURPLE_TINT}
-          color={BRAND_PURPLE}
-        />
-        <Token label="Performance" size="sm" color="purple" />
-      </HStack>
-      <h3
-        style={{
-          ...styles.heroHeadline,
-          ...(isPhone ? styles.heroHeadlineCompact : null),
-        }}>
-        Webhooks land in under 50 ms
-      </h3>
-      <Text type="supporting" color="secondary">
-        Relay fans out every event from the edge region closest to the
-        receiver — retries, signatures, and ordering included.
-      </Text>
-      <VStack gap={2}>
-        {LATENCY_ROWS.map(row => (
-          <div key={row.percentile} style={styles.latencyRow}>
-            <span style={styles.latencyLabel}>{row.percentile}</span>
-            <div style={styles.latencyTrack}>
-              <div
-                style={{
-                  ...styles.latencyFill,
-                  width: `${(row.ms / LATENCY_MAX_MS) * 100}%`,
-                }}
-              />
-            </div>
-            <span style={styles.latencyValue}>{row.ms} ms</span>
-          </div>
-        ))}
-      </VStack>
-    </BentoCell>
-  );
-
-  const phonePreviewCell = (
-    <BentoCell
-      tone="light"
-      padding={cellPadA}
-      placement={isStacked ? undefined : {gridColumn: '3', gridRow: '1 / 3'}}
-      learnMoreTopic="Mobile delivery feed"
-      onLearnMore={handleLearnMore}
-      alwaysShowLearnMore={isPhone}>
-      <HStack gap={2} vAlign="center">
-        <IconDisc
-          icon={SmartphoneIcon}
-          background={BRAND_SKY_TINT}
-          color={BRAND_SKY}
-        />
-        <Text weight="semibold">On-call, on your phone</Text>
-      </HStack>
-      <Text type="supporting" color="secondary">
-        Watch deliveries stream in and replay failures from anywhere.
-      </Text>
-      <PhoneMock tone="light" title="Relay · Live feed" />
-    </BentoCell>
-  );
-
-  const securityCell = (
-    <BentoCell
-      tone="light"
-      padding={cellPadA}
-      placement={isStacked ? undefined : {gridColumn: '1', gridRow: '3'}}
-      learnMoreTopic="SOC 2 security posture"
-      onLearnMore={handleLearnMore}
-      alwaysShowLearnMore={isPhone}>
-      <HStack gap={2} vAlign="center">
-        <IconDisc
-          icon={ShieldCheckIcon}
-          background={BRAND_GREEN_TINT}
-          color={BRAND_GREEN}
-        />
-        <Text weight="semibold">SOC 2 Type II</Text>
-      </HStack>
-      <Text type="supporting" color="secondary">
-        Every payload signed and encrypted at rest; every replay audited.
-      </Text>
-      <HStack gap={1} vAlign="center" wrap="wrap">
-        {SECURITY_TOKENS.map(token => (
-          <Token key={token} label={token} size="sm" color="green" />
-        ))}
-      </HStack>
-    </BentoCell>
-  );
-
-  // Integrations cell: the whole cell is one native button so the
-  // logo-set cycling works by tap, Enter, and Space.
-  const integrationsCell = (
-    <button
-      type="button"
-      onClick={cycleLogoSet}
-      aria-label={`Integrations — showing ${logoSet.label}, set ${
-        logoSetIndex + 1
-      } of ${LOGO_SETS.length}. Activate to cycle.`}
-      style={{
-        ...styles.cell,
-        ...styles.integrationsButton,
-        padding: cellPadA,
-        ...(isStacked ? null : {gridColumn: '2 / 4', gridRow: '3'}),
-      }}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <IconDisc
-          icon={BlocksIcon}
-          background={BRAND_ORANGE_TINT}
-          color={BRAND_ORANGE}
-        />
-        <StackItem size="fill">
-          <Text weight="semibold">Drops into your stack</Text>
-        </StackItem>
-        <Token
-          label={`Set ${logoSetIndex + 1} of ${LOGO_SETS.length}`}
-          size="sm"
-          color="orange"
-        />
-      </HStack>
-      <div style={styles.logoRow}>
-        {logoSet.logos.map(logo => (
-          <span
-            key={logo.name}
-            title={logo.name}
-            style={{...styles.logoTile, backgroundColor: logo.background}}>
-            {logo.monogram}
-          </span>
-        ))}
-      </div>
-      <Text type="supporting" color="secondary">
-        {logoSet.label} — tap the cell to cycle the sets.
-      </Text>
-    </button>
-  );
-
-  const testimonialCell = (
-    <BentoCell
-      tone="light"
-      padding={cellPadA}
-      placement={isStacked ? undefined : {gridColumn: '1 / 4', gridRow: '4'}}
-      learnMoreTopic="Customer stories"
-      onLearnMore={handleLearnMore}
-      alwaysShowLearnMore={isPhone}>
-      <HStack gap={3} vAlign="start" wrap="wrap">
-        <IconDisc
-          icon={QuoteIcon}
-          background={BRAND_PURPLE_TINT}
-          color={BRAND_PURPLE}
-        />
-        <StackItem size="fill">
-          <VStack gap={2}>
-            <Text type="body">“{TESTIMONIAL.quote}”</Text>
-            <HStack gap={2} vAlign="center">
-              <Avatar name={TESTIMONIAL.name} size="sm" />
-              <Text type="supporting" color="secondary">
-                {TESTIMONIAL.name} · {TESTIMONIAL.role}
-              </Text>
-            </HStack>
-          </VStack>
-        </StackItem>
-      </HStack>
-    </BentoCell>
-  );
-
-  // ============= VARIANT 2: DARK SCHEMATIC =============
-
-  const chartCell = (
-    <BentoCell
-      tone="dark"
-      padding={cellPadDark}
-      placement={isStacked ? undefined : {gridColumn: '1 / 4'}}
-      learnMoreTopic="Throughput autoscaling"
-      onLearnMore={handleLearnMore}
-      alwaysShowLearnMore={isPhone}>
-      <DarkChip icon={TrendingUpIcon} label="Throughput" />
-      <div
-        style={styles.chartBars}
-        role="img"
-        aria-label="Stylized bar chart: events per minute trending up">
-        {THROUGHPUT_BARS.map((height, index) => (
-          <div
-            key={index}
-            aria-hidden
-            style={{...styles.chartBar, height: `${height}%`}}
-          />
-        ))}
-      </div>
-      <Text
-        type="supporting"
-        color="inherit"
-        style={{color: DARK_TEXT_FAINT}}>
-        Events per minute — Relay scales fan-out before you notice.
-      </Text>
-    </BentoCell>
-  );
-
-  const terminalCell = (
-    <BentoCell tone="dark" padding={cellPadDark}
-      placement={isStacked ? undefined : {gridColumn: '4 / 7'}}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <DarkChip icon={TerminalIcon} label="Deploy in one command" />
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <Button
-          label="Replay"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={PlayIcon} size="sm" color="inherit" />}
-          isDisabled={terminalCount < TERMINAL_LINES.length}
-          onClick={replayTerminal}
-        />
-      </HStack>
-      <div style={styles.terminal} aria-live="off">
-        {TERMINAL_LINES.slice(0, terminalCount).map((line, index) => (
-          <p
-            key={index}
-            style={{
-              ...styles.terminalLine,
-              color:
-                line.tone === 'ok'
-                  ? TERMINAL_GREEN
-                  : line.tone === 'dim'
-                    ? TERMINAL_DIM
-                    : DARK_TEXT,
-            }}>
-            {line.text}
-          </p>
-        ))}
-      </div>
-    </BentoCell>
-  );
-
-  const darkPhoneCell = (
-    <BentoCell tone="dark" padding={cellPadDark}
-      placement={isStacked ? undefined : {gridColumn: '1 / 3'}}>
-      <DarkChip icon={SmartphoneIcon} label="Mobile console" />
-      <PhoneMock tone="dark" title="Relay · Deliveries" />
-    </BentoCell>
-  );
-
-  const zeroTrustCell = (
-    <BentoCell
-      tone="dark"
-      padding={cellPadDark}
-      placement={isStacked ? undefined : {gridColumn: '3 / 5'}}
-      learnMoreTopic="Zero-trust delivery"
-      onLearnMore={handleLearnMore}
-      alwaysShowLearnMore={isPhone}>
-      <DarkChip icon={LockIcon} label="Zero-trust delivery" />
-      <Text color="inherit" weight="semibold">
-        Signed, scoped, and revocable
-      </Text>
-      <Text
-        type="supporting"
-        color="inherit"
-        style={{color: DARK_TEXT_FAINT}}>
-        Per-endpoint HMAC keys rotate on your schedule; one click revokes
-        a compromised consumer without touching the rest.
-      </Text>
-    </BentoCell>
-  );
-
-  const scaleCell = (
-    <BentoCell
-      tone="dark"
-      padding={cellPadDark}
-      placement={isStacked ? undefined : {gridColumn: '5 / 7'}}
-      learnMoreTopic="Scale benchmarks"
-      onLearnMore={handleLearnMore}
-      alwaysShowLearnMore={isPhone}>
-      <DarkChip icon={GaugeIcon} label="Built for scale" />
-      <p
-        style={{
-          ...styles.bigStatValue,
-          ...(isPhone ? styles.bigStatValueCompact : null),
-        }}>
-        4.2M
-      </p>
-      <Text
-        type="supporting"
-        color="inherit"
-        style={{color: DARK_TEXT_FAINT}}>
-        deliveries a day across 34 edge regions
-      </Text>
-    </BentoCell>
-  );
-
-  // ============= VARIANT 3: COMPACT STATS =============
-
-  const periodToggle = (
-    <HStack gap={1} vAlign="center">
-      <Button
-        label="This quarter"
-        size="sm"
-        variant={statPeriod === 'quarter' ? 'primary' : 'secondary'}
-        onClick={() => setStatPeriod('quarter')}
-      />
-      <Button
-        label="All time"
-        size="sm"
-        variant={statPeriod === 'alltime' ? 'primary' : 'secondary'}
-        onClick={() => setStatPeriod('alltime')}
-      />
-    </HStack>
-  );
-
-  const bigStatCells = BIG_STATS.map(stat => (
-    <BentoCell key={stat.id} tone="light" padding={isPhone ? 16 : 22}>
-      <Text type="supporting" color="secondary">
-        {stat.label}
-      </Text>
-      <p
-        style={{
-          ...styles.bigStatValue,
-          ...(isPhone ? styles.bigStatValueCompact : null),
-        }}>
-        {stat.values[statPeriod]}
-      </p>
-      <Text type="supporting" color="secondary">
-        {stat.caption[statPeriod]}
-      </Text>
-    </BentoCell>
-  ));
-
-  const edgeCopyCell = (
-    <BentoCell
-      tone="light"
-      padding={isPhone ? 16 : 22}
-      learnMoreTopic="Global edge network"
-      onLearnMore={handleLearnMore}
-      alwaysShowLearnMore={isPhone}>
-      <HStack gap={2} vAlign="center">
-        <IconDisc
-          icon={GlobeIcon}
-          background={BRAND_SKY_TINT}
-          color={BRAND_SKY}
-        />
-        <Text weight="semibold">34 edge regions</Text>
-      </HStack>
-      <Text type="supporting" color="secondary">
-        Deliveries originate close to the receiver, so cross-ocean hops
-        never sit between an event and your endpoint.
-      </Text>
-    </BentoCell>
-  );
-
-  const ctaCell = (
-    <BentoCell tone="light" padding={isPhone ? 16 : 22}>
-      <HStack gap={2} vAlign="center">
-        <IconDisc
-          icon={SparklesIcon}
-          background={BRAND_PURPLE_TINT}
-          color={BRAND_PURPLE}
-        />
-        <Text weight="semibold">Start building free</Text>
-      </HStack>
-      <Text type="supporting" color="secondary">
-        100k deliveries a month on the free tier — no card required.
-      </Text>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Button
-          label="Create account"
-          variant="primary"
-          icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-          onClick={() =>
-            fireToast('Compact stats CTA — Create account clicked.')
-          }
-        />
-        <Button
-          label="Read the docs"
-          variant="ghost"
-          onClick={() =>
-            fireToast('Compact stats CTA — Read the docs clicked.')
-          }
-        />
-      </HStack>
-    </BentoCell>
-  );
-
-  // ============= FRAME =============
+  const playButton = (size: 'md' | 'lg') => <Button size={size} variant="primary" icon={<Icon icon={isPlaying ? PauseIcon : PlayIcon} size="sm" color="inherit" />} label={isPlaying ? 'Pause' : 'Play'} onClick={togglePlay} />;
+  const isMoIn = moAdded !== null;
 
   return (
-    <>
+    <div style={theme} {...stylex.props(s.root)}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider role="banner">
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Heading level={2}>Bento Grid Showcase</Heading>
-                  <Text type="supporting" color="secondary">
-                    Relay — three bento section variants
-                  </Text>
-                </VStack>
-              </StackItem>
-              {!isPhone && (
-                <Token
-                  label={`Viewing: ${activeMeta.label}`}
-                  size="sm"
-                  color="blue"
-                />
-              )}
-            </HStack>
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <LoopyardMark />
+                Loopyard
+              </div>
+              <span {...stylex.props(s.bpm)}>{tempo} BPM</span>
+              {playButton('md')}
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0} role="main" label="Bento grid showcase">
-            <VStack gap={0}>
-              {/* Sticky jump rail: 40px pills, scroll-spied. */}
-              <div style={styles.railWrap}>
-                <nav
-                  aria-label="Jump to variant"
-                  style={{
-                    ...styles.rail,
-                    ...(isPhone ? styles.railCompact : null),
-                  }}>
-                  {VARIANTS.map(variant => (
-                    <button
-                      key={variant.id}
-                      type="button"
-                      aria-current={
-                        activeVariant === variant.id ? 'true' : undefined
-                      }
-                      style={{
-                        ...styles.railPill,
-                        ...(activeVariant === variant.id
-                          ? styles.railPillActive
-                          : null),
-                      }}
-                      onClick={() => jumpToVariant(variant.id)}>
-                      {variant.label}
-                    </button>
-                  ))}
-                </nav>
+          <LayoutContent padding={0}>
+            <main {...stylex.props(s.wrap)}>
+              <div {...stylex.props(s.top)}>
+                <h1 {...stylex.props(s.h1)}>Make a loop before the kettle boils</h1>
+                <p {...stylex.props(s.lede)}>Loopyard is a music studio in a browser tab. Everything on this page works, so press Play and change something.</p>
               </div>
 
-              <div
-                style={{
-                  ...styles.column,
-                  ...(isPhone ? styles.columnCompact : null),
-                }}>
-                {/* ---- variant 1: light asymmetric grid ---- */}
-                <section
-                  data-variant-id="asymmetric"
-                  ref={element => {
-                    sectionRefs.current.asymmetric = element;
-                  }}
-                  style={styles.section}
-                  aria-label={VARIANTS[0].title}>
-                  <SectionHeader
-                    kicker={VARIANTS[0].kicker}
-                    title={VARIANTS[0].title}
-                    description={VARIANTS[0].description}
-                    trailing={
-                      <ToggleButton
-                        label="Compact gaps"
-                        icon={<Icon icon={GaugeIcon} size="sm" />}
-                        isPressed={isCompactDensity}
-                        onPressedChange={setIsCompactDensity}
-                        tooltip="Switch between roomy and compact gaps"
-                      />
-                    }
-                  />
-                  <div
-                    style={{
-                      ...(isStacked ? styles.gridStacked : styles.gridA),
-                      gap: gapA,
-                    }}>
-                    {heroCell}
-                    {phonePreviewCell}
-                    {securityCell}
-                    {integrationsCell}
-                    {testimonialCell}
-                  </div>
-                </section>
-
-                {/* ---- variant 2: dark 5-cell schematic panel ---- */}
-                <section
-                  data-variant-id="dark"
-                  ref={element => {
-                    sectionRefs.current.dark = element;
-                  }}
-                  style={styles.section}
-                  aria-label={VARIANTS[1].title}>
-                  <SectionHeader
-                    kicker={VARIANTS[1].kicker}
-                    title={VARIANTS[1].title}
-                    description={VARIANTS[1].description}
-                  />
-                  <div
-                    style={{
-                      ...styles.darkPanel,
-                      ...(isPhone ? styles.darkPanelCompact : null),
-                    }}>
-                    <div
-                      style={
-                        isStacked
-                          ? {...styles.gridStacked, gap: 14}
-                          : styles.gridB
-                      }>
-                      {chartCell}
-                      {terminalCell}
-                      {darkPhoneCell}
-                      {zeroTrustCell}
-                      {scaleCell}
+              <div {...stylex.props(s.grid)}>
+                <section style={onNight} {...stylex.props(s.tile, s.beat, s.night)}>
+                  <div {...stylex.props(s.spread)}>
+                    <h2 {...stylex.props(s.h2)}>Tap a beat</h2>
+                    <div {...stylex.props(s.row)}>
+                      <Button variant="ghost" label="Clear" onClick={() => setGrid(value => value.map(row => row.map(() => false)))} />
+                      {playButton('md')}
                     </div>
                   </div>
+                  <div {...stylex.props(s.tracks)}>
+                    {grid.map((row, track) => (
+                      <div key={track} role="group" aria-label={kit.rows[track]} {...stylex.props(s.track)}>
+                        <span {...stylex.props(s.trackName)}>{kit.rows[track]}</span>
+                        <div {...stylex.props(s.pads)}>
+                          {row.map((isOn, at) => {
+                            const isNow = isPlaying && now === at;
+                            const color = COLORS[track];
+                            return <button key={at} type="button" aria-pressed={isOn} aria-label={`${kit.rows[track]}, step ${at + 1}`} onClick={() => tap(track, at)} {...stylex.props(s.pad, at % 4 === 0 && s.padBeat, isOn && s.padOn(color), isNow && s.padNow, isNow && isOn && s.padHit)} />;
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </section>
 
-                {/* ---- variant 3: compact 4-cell stats grid ---- */}
-                <section
-                  data-variant-id="stats"
-                  ref={element => {
-                    sectionRefs.current.stats = element;
+                <TempoTile tempo={tempo} onChange={setTempo} />
+
+                <Tile title="Pick a chord" xstyle={s.third} style={{...onColor, backgroundColor: '#7CC4FF'}}>
+                  <div {...stylex.props(s.chords)}>
+                    {CHORDS.map(item => {
+                      const isOn = item.id === chord;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={isOn}
+                          onClick={() => {
+                            setChord(item.id);
+                            wake()?.chord(item.notes);
+                          }}
+                          {...stylex.props(s.chord, isOn && s.chordOn)}>
+                          <svg viewBox="-32 -32 64 64" aria-hidden {...stylex.props(s.chordSvg)}>
+                            <path d={figure(item.a, item.b)} fill="none" stroke="currentColor" strokeWidth={2.200} strokeLinejoin="round" />
+                          </svg>
+                          {item.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Tile>
+
+                <EchoTile
+                  bright={shape.bright}
+                  echo={shape.echo}
+                  isPlaying={isPlaying}
+                  step={step}
+                  onChange={(bright, echo) => {
+                    setShape({bright, echo});
+                    sound.current?.shape(bright, echo);
                   }}
-                  style={styles.section}
-                  aria-label={VARIANTS[2].title}>
-                  <SectionHeader
-                    kicker={VARIANTS[2].kicker}
-                    title={VARIANTS[2].title}
-                    description={VARIANTS[2].description}
-                    trailing={periodToggle}
-                  />
-                  <div
-                    style={{
-                      ...styles.gridC,
-                      ...(isPhone ? styles.gridCStacked : null),
-                    }}>
-                    {bigStatCells}
-                    {edgeCopyCell}
-                    {ctaCell}
+                />
+
+                <Tile title="Use what’s lying around" xstyle={s.kit}>
+                  <ul {...stylex.props(s.kits)}>
+                    {KITS.map(item => {
+                      const isOn = item.id === kitId;
+                      return (
+                        <li key={item.id}>
+                          <button type="button" aria-pressed={isOn} onClick={() => setKitId(item.id)} {...stylex.props(s.kitRow, isOn && s.kitOn)}>
+                            <KitArt kit={item} isOn={isOn} />
+                            <span>
+                              <span {...stylex.props(s.kitName)}>{item.name}</span>
+                              <span {...stylex.props(s.kitRows)}>{item.rows.join(', ')}</span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </Tile>
+
+                <Tile
+                  title={isMoIn ? 'Mo is in' : 'Mo wants to join'}
+                  note={isMoIn ? (moAdded >= MO_ADDS.length ? 'He added six beats and went to bed.' : isPlaying ? `He has added ${moAdded} so far.` : 'Press Play and he starts adding beats.') : 'Send a link and play together. He edits your grid live.'}
+                  xstyle={s.small}
+                  style={{...onColor, backgroundColor: '#A78BFF'}}>
+                  <svg width="104" height="92" viewBox="0 0 104 92" aria-hidden {...stylex.props(s.mo, isMoIn && s.moIn)}>
+                    <path d="M8 6L46 22L29 29L22 46Z" fill="#17161C" stroke="#17161C" strokeWidth="6" strokeLinejoin="round" />
+                    <rect x="34" y="46" width="66" height="40" rx="20" fill="#17161C" />
+                    <text x="67" y="73" textAnchor="middle" fontSize="20" fontWeight="700" fill="#A78BFF">
+                      Mo
+                    </text>
+                  </svg>
+                  <div {...stylex.props(s.push)}>
+                    <Button size="lg" variant={isMoIn ? 'secondary' : 'primary'} label={isMoIn ? 'Show him out' : 'Let him in'} onClick={() => setMoAdded(isMoIn ? null : 0)} />
+                  </div>
+                </Tile>
+
+                <section {...stylex.props(s.tile, s.small)}>
+                  <h2 {...stylex.props(s.h2)}>Take it with you</h2>
+                  <div aria-hidden {...stylex.props(s.bars)}>
+                    {Array.from({length: STEPS}, (_, i) => {
+                      const weight = grid[0][i] ? 46 : 0;
+                      const height = `${Math.min(100, 8 + weight + (grid[1][i] ? 30 : 0) + (grid[2][i] ? 12 : 0) + (grid[3][i] ? 18 : 0))}%`;
+                      return <span key={i} {...stylex.props(s.bar(height))} />;
+                    })}
+                  </div>
+                  <div style={{gap: 8, alignItems: 'center'}} {...stylex.props(s.spread, s.push)}>
+                    <span {...stylex.props(s.length)}>{seconds.toFixed(1)} s</span>
+                    <SegmentedControl label="Bars" value={bars} onChange={setBars}>
+                      <SegmentedControlItem value="2" label="2" />
+                      <SegmentedControlItem value="4" label="4" />
+                      <SegmentedControlItem value="8" label="8" />
+                    </SegmentedControl>
+                  </div>
+                </section>
+
+                <section style={onNight} {...stylex.props(s.tile, s.night, s.record)}>
+                  <div {...stylex.props(s.recordText)}>
+                    <h2 {...stylex.props(s.h2Big)}>You already made one</h2>
+                    <p style={{maxWidth: 380, marginTop: 14, marginBottom: 24}} {...stylex.props(s.note)}>
+                      That is your loop pressed onto a record. Save it, and it will be waiting in your yard when you sign up.
+                    </p>
+                    <div style={{flexWrap: 'wrap'}} {...stylex.props(s.row)}>
+                      <Button size="lg" variant="primary" label="Save this loop" onClick={() => setSaved(saved + 1)} xstyle={s.tall} />
+                      <span role="status">{saved === 0 ? '' : saved === 1 ? 'Saved as Loop 1' : `Saved as Loop ${saved}`}</span>
+                    </div>
+                  </div>
+                  <div {...stylex.props(s.recordArt)}>
+                    <RecordArt grid={grid} step={step} isPlaying={isPlaying} />
                   </div>
                 </section>
               </div>
-            </VStack>
+            </main>
           </LayoutContent>
         }
       />
-
-      {/* Interaction receipt toast: keyed so repeat clicks re-announce. */}
-      {toast !== null && (
-        <div style={styles.toastWrap}>
-          <Toast
-            key={toast.key}
-            type="info"
-            isAutoHide={false}
-            autoHideDuration={6000}
-            onDismiss={() => setToast(null)}
-            body={<Text weight="semibold">{toast.message}</Text>}
-          />
-        </div>
-      )}
-    </>
+    </div>
   );
 }

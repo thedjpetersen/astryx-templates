@@ -3,2508 +3,735 @@
 'use client';
 
 /**
- * @file waitlist-coming-soon.tsx
- * @input Deterministic fixtures only (the fictional "Foldline" spatial-notes
- *   pre-launch product: brand copy, a fixed waitlist position of 1,247 with a
- *   FLD-9QK2 referral code and a 50-spots-per-referral boost, three teaser
- *   feature blurbs of which two ship frosted behind "Revealing soon" veils,
- *   three dated launch milestones (Design done / Private beta current /
- *   Public launch upcoming), four social/follow rows, and minimal footer
- *   links). No Date.now, no randomness, no network assets.
- * @output Single-purpose pre-launch waitlist page, art-directed as a staged
- *   atmosphere piece: a sticky navbar that rides transparent over the hero
- *   and gains a tinted hairline surface (and loses a little height) after
- *   24px of scroll; a hero theater — aurora blobs + grain behind an
- *   oversized drifting gradient wordmark, flanked by three bobbing satellite
- *   mini-cards (waitlist metric chip, invite toast, and a mini spatial-notes
- *   canvas that deliberately bleeds across the section boundary into the
- *   next band) that parallax toward the pointer at wide widths — over a
- *   validating email capture. Valid submit flips the capture to a glass
- *   position card — "You're #1,247 in line" counts up — with a personal
- *   referral link + Copy button (copied feedback) and a working "Skip ahead"
- *   demo stepper: each +1 referral animates the position down 50 spots and
- *   refills a progress bar toward the next 100-place bracket, rolling the
- *   bracket over honestly. Below: an asymmetric 7/5 teaser band (one large
- *   revealed feature card with a composed canvas mock, two frosted cards
- *   stacked beside it), a pinned scroll-story roadmap (a fixed 580px sticky
- *   stage inside a fixed 1400px container — px, never vh, because the inline
- *   demo resolves vh against the window, not the stage; scroll progress
- *   advances three clickable phases, fills
- *   the step rail, and draws an SVG fold path), a scheme-locked dark follow
- *   band with glass social cards and a pointer-tracked spotlight, and a
- *   minimal footer. The archetype is still restraint — the same five bands,
- *   just staged.
- * @position Page template; emitted by `astryx template waitlist-coming-soon`
+ * Waitlist, coming soon — the page Stoop shows before it opens. Stoop lets
+ * neighbors lend each other things, one street at a time.
  *
- * Frame: Layout height="fill", content-only — the page owns its own chrome,
- * so there is no LayoutHeader. LayoutContent (padding 0) hosts one scroll
- * container div; the navbar inside it is position:sticky top:0. A centered
- * 1060px column carries every band's content; the teaser, roadmap, and
- * follow bands paint full-bleed tints/darks behind it. Sections use real ids
- * (join / preview / roadmap / follow) and anchors smooth-scroll the
- * container with a sticky-nav allowance.
+ * Frame: LayoutHeader (mark, time to opening) | LayoutContent, one scrolling
+ * page: the line itself with the sign-up in it, the shelf of things to
+ * borrow, the streets, questions, footer.
  *
- * Interaction contract:
- * - Nav anchors and the footer's Roadmap link smooth-scroll to their
- *   sections; the nav CTA scrolls to the hero and focuses the email input.
- *   The compact menu closes on Escape (refocusing its trigger), outside
- *   pointerdown, or any selection.
- * - The email form validates on submit (empty + format errors inline) and
- *   success swaps it for the position card; "Use a different email" resets.
- * - The Copy button attempts a guarded clipboard write and always shows a
- *   1.8s "Copied" confirmation; the +1 referral stepper is capped at 20
- *   demo referrals and disables with an honest hint.
- * - Roadmap phases are clickable buttons (they scroll the pinned container
- *   to that phase's scroll window); under reduced motion or compact widths
- *   the roadmap renders as a static meter instead.
- * - Frosted teaser cards are intentionally static (aria-hidden content with
- *   a visible "Revealing soon" chip); social and legal links are no-ops
- *   because they would leave the page.
+ * The line is the interface. It draws one person for each neighbor waiting, on
+ * a path that winds up to the front door. Joining puts you at the end; each
+ * neighbor you bring moves you five places, and you see yourself pass people.
  *
- * Motion policy (all transform/opacity/stroke-dashoffset only):
- * - Ambient: the wordmark's gradient drift (16s), two aurora blobs drifting
- *   on 38s/46s alternate keyframes, satellite bobs on independent 7-9.5s
- *   keyframes with negative delays, and the current-milestone pulse — every
- *   loop is disabled under prefers-reduced-motion.
- * - Pointer: satellites parallax ±9px toward the pointer over the hero
- *   (spring-ish transition; wide widths only, off under reduced motion);
- *   the dark band tracks a radial spotlight via --mx/--my custom props.
- * - Scroll: the navbar condenses after 24px; the roadmap's sticky stage
- *   maps container scroll progress to a phase index, rail fill, and an SVG
- *   fold path's stroke-dashoffset. Under reduced motion the roadmap is a
- *   static sequence and reveals render visible.
- * - Reveals: IntersectionObserver, fire once, 16px rise + .985 scale on a
- *   600ms decelerate bezier, children staggered ~80ms.
- * - The position number animates with requestAnimationFrame (~900ms
- *   ease-out cubic) and snaps to its target under reduced motion. Primary
- *   CTAs get a hover sheen sweep + 1px lift + .98 pressed scale (sheen and
- *   lifts removed under reduced motion).
+ * Responsive contract:
+ * - >=1000px: words at the top left, the line winds around them.
+ * - <1000px: words first, then the line in a scene of its own.
+ * - <=640px: the shelf is two across and the street rows drop their bar labels.
  *
- * Color policy: token-pure except (1) the ONE quarantined brand accent
- * literal (see WCS_ACCENT with its contrast math; every tinted wash, glow,
- * aurora stop, and glass stroke below is a color-mix() derivation of that
- * single literal with scheme tokens, never a second accent literal),
- * (2) sanctioned hue-gradient ART on the wordmark and the three teaser art
- * tiles, whose stops are light-dark() pairs so the art keeps contrast in
- * both schemes, and (3) neutral black-based shadow tiers (rgba(0,0,0,…))
- * per the shared depth system. The follow band is scheme-locked by setting
- * colorScheme:'dark' so every light-dark() token inside resolves dark in
- * both app themes. NEVER var(--color-text) — it does not exist.
+ * Container policy: no cards. The scene, the shelf, and the rows carry the page.
  *
- * Responsive contract (measured with a local ResizeObserver, not viewport
- * media queries — the inline demo stage is ~1045px wide):
- * - >920px: asymmetric 7/5 teaser split, pinned scroll roadmap, hero
- *   satellites + parallax on, social cards 4-up, nav links inline.
- * - <=920px: satellites hide, the teaser band stacks to one column, the
- *   roadmap becomes a static vertical rail, socials drop to 2-up.
- * - <=760px: nav links + CTA collapse behind a 40px menu button dropdown.
- * - <=560px: the email/referral rows stack their buttons full-width, the
- *   wordmark type ramp bottoms out, socials go 1-up, and section paddings
- *   tighten. The wordmark font-size is derived from measured width, so the
- *   page holds at 390px in the phone artboard with no overflow-x.
+ * Fixture policy: fixed neighbors, streets, and prices. The clock counts down
+ * from a fixed 12 days 4:17:33. No dates are read and nothing is random.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
+import {Collapsible, CollapsibleGroup} from '@astryxdesign/core/Collapsible';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {
-  ArrowUpIcon,
-  AtSignIcon,
-  BoxesIcon,
-  CheckIcon,
-  CopyIcon,
-  GlobeIcon,
-  LayersIcon,
-  LinkIcon,
-  LockIcon,
-  MailIcon,
-  MenuIcon,
-  RadioIcon,
-  RssIcon,
-  SparklesIcon,
-  UserPlusIcon,
-  WaypointsIcon,
-  XIcon,
-} from 'lucide-react';
-import type {ComponentType, SVGProps} from 'react';
+import {CheckIcon, LinkIcon} from 'lucide-react';
 
-type Glyph = ComponentType<SVGProps<SVGSVGElement>>;
+// ============= FIXTURES =============
 
-// ============= PAINT CONSTANTS =============
+type ThingId = 'ladder' | 'drill' | 'guitar' | 'suitcase' | 'umbrella' | 'mixer' | 'skis' | 'can';
 
-/**
- * Quarantined brand accent — the ONE allowed accent literal on this page.
- * Contrast math: #6D28D9 on the light body (near-white) is ~7.1:1 and
- * #C4B5FD on the dark body (near #131316) is ~10.2:1 — both clear WCAG AA
- * for text and UI affordances. Every accent-tinted wash, aurora stop, glow,
- * and glass stroke below is a color-mix() derivation of this same pair,
- * never a second literal.
- */
-const WCS_ACCENT = 'light-dark(#6D28D9, #C4B5FD)';
-const WCS_ACCENT_WASH = `color-mix(in srgb, ${WCS_ACCENT} 10%, transparent)`;
-const WCS_ACCENT_WASH_SOFT = `color-mix(in srgb, ${WCS_ACCENT} 5%, transparent)`;
-const WCS_ACCENT_BORDER = `color-mix(in srgb, ${WCS_ACCENT} 35%, transparent)`;
-const WCS_ACCENT_GLOW = `color-mix(in srgb, ${WCS_ACCENT} 22%, transparent)`;
+const THINGS: {id: ThingId; name: string; price: number}[] = [
+  {id: 'ladder', name: 'Ladder', price: 140},
+  {id: 'drill', name: 'Drill', price: 95},
+  {id: 'guitar', name: 'Guitar', price: 220},
+  {id: 'suitcase', name: 'Suitcase', price: 160},
+  {id: 'umbrella', name: 'Beach umbrella', price: 45},
+  {id: 'mixer', name: 'Stand mixer', price: 380},
+  {id: 'skis', name: 'Skis', price: 410},
+  {id: 'can', name: 'Watering can', price: 25},
+];
 
-/**
- * Sanctioned hue-gradient ART (wordmark + teaser tiles). Each stop is a
- * light-dark() pair: deeper stops on the light scheme, brighter stops on
- * dark, so the clipped wordmark text stays readable in both.
- */
-const WORDMARK_GRADIENT =
-  'linear-gradient(100deg, ' +
-  'light-dark(#6D28D9, #A78BFA) 0%, ' +
-  'light-dark(#BE185D, #F472B6) 48%, ' +
-  'light-dark(#B45309, #FBBF24) 100%)';
+const NAMES = ['Priya', 'Tom', 'Odette', 'Marcus', 'Yuki', 'Hassan', 'Bea', 'Joan', 'Femi', 'Lars', 'Ines', 'Dov', 'Carla', 'Wen', 'Rosa', 'Petra', 'Sam', 'Nia', 'Otto', 'Mei', 'Karim', 'Una', 'Joel', 'Ada', 'Ravi', 'Elsa', 'Ben', 'Lupe', 'Ivo', 'Tess', 'Omar', 'Ruth', 'Kofi', 'Anya', 'Hugo', 'Lena', 'Zane', 'Mina', 'Cole', 'Dara', 'Finn', 'Gia', 'Noor', 'Paul', 'Suki', 'Theo', 'Vera'];
+const THING_ORDER: ThingId[] = ['ladder', 'can', 'guitar', 'drill', 'suitcase', 'mixer', 'umbrella', 'ladder', 'skis', 'drill', 'can', 'guitar', 'suitcase'];
 
-/**
- * Depth system — shared neutral shadow tiers (black-based per the depth
- * contract; these are shadows, not palette colors).
- */
-const SHADOW_RAISED =
-  '0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px -12px rgba(0, 0, 0, 0.18)';
-const SHADOW_FLOATING =
-  '0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px -12px rgba(0, 0, 0, 0.18), ' +
-  '0 24px 48px -24px rgba(0, 0, 0, 0.3)';
-/** Glass hairline: 1px inset stroke mixed from accent + border tokens. */
-const GLASS_INSET = `inset 0 0 0 1px color-mix(in srgb, ${WCS_ACCENT} 16%, var(--color-border))`;
+interface Neighbor {
+  name: string;
+  thing: ThingId;
+}
+const LINE: Neighbor[] = NAMES.map((name, i) => ({name, thing: THING_ORDER[(i * 5) % THING_ORDER.length]}));
 
-/** Grain texture: inline SVG feTurbulence data-URI, tiled at low opacity. */
-const GRAIN_URI =
-  'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' ' +
-  "width='140' height='140'%3E%3Cfilter id='g'%3E%3CfeTurbulence " +
-  "type='fractalNoise' baseFrequency='0.85' numOctaves='2' " +
-  "stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' " +
-  'filter=\'url(%23g)\'/%3E%3C/svg%3E")';
+const FIRST_IN = 20;
+const PLACES_PER_NEIGHBOR = 5;
+const LINE_CAPACITY = 56;
+const START_SECONDS = 12 * 86400 + 4 * 3600 + 17 * 60 + 33;
 
-/** Sticky-nav height allowance for smooth-scroll targets. */
-const NAV_ALLOWANCE = 68;
+const NEEDED = 60;
+const STREETS = [
+  {name: 'Alder Street', count: LINE.length, isYours: true},
+  {name: 'Mill Lane', count: 60, isYours: false},
+  {name: 'Canal Row', count: 44, isYours: false},
+  {name: 'Prospect Hill', count: 31, isYours: false},
+  {name: 'Foundry Yard', count: 12, isYours: false},
+];
 
-/**
- * Pinned roadmap sizing — fixed px, NEVER vh/dvh: the inline demo renders
- * this page in the top browser window, so vh resolves against the WINDOW,
- * not the ~920px stage, which would inflate the pin container into
- * thousands of px of near-empty scroll on this deliberately short page.
- * The sticky stage is 580px tall and the container 1400px, so the pinned
- * story travels 820px (PIN_TRAVEL) while the stage stays put.
- */
-const PIN_STAGE_HEIGHT = 580;
-const PIN_CONTAINER_HEIGHT = 1400;
-const PIN_TRAVEL = PIN_CONTAINER_HEIGHT - PIN_STAGE_HEIGHT;
-
-// Scoped CSS: ambient loops (wordmark drift, aurora, satellite bobs,
-// milestone pulse), reveal choreography, card lifts, and CTA sheens — all
-// gated by prefers-reduced-motion (reveals render visible, loops static).
-const SCOPE = 'wcs-root';
-const TEMPLATE_CSS = `
-@keyframes wcs-drift {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 100% 50%; }
-}
-.${SCOPE} .wcs-wordmark {
-  background-size: 220% 220%;
-  animation: wcs-drift 16s ease-in-out infinite alternate;
-}
-@keyframes wcs-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.72); }
-}
-.${SCOPE} .wcs-pulse {
-  animation: wcs-pulse 1.8s ease-in-out infinite;
-}
-@keyframes wcs-aurora-a {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(70px, -50px, 0) scale(1.15); }
-}
-@keyframes wcs-aurora-b {
-  0% { transform: translate3d(0, 0, 0) scale(1.05); }
-  100% { transform: translate3d(-60px, 44px, 0) scale(0.92); }
-}
-.${SCOPE} .wcs-aurora-a {
-  animation: wcs-aurora-a 38s ease-in-out infinite alternate;
-}
-.${SCOPE} .wcs-aurora-b {
-  animation: wcs-aurora-b 46s ease-in-out infinite alternate;
-}
-@keyframes wcs-bob {
-  0%, 100% { transform: translateY(-6px); }
-  50% { transform: translateY(6px); }
-}
-.${SCOPE} .wcs-bob {
-  animation: wcs-bob 8s ease-in-out infinite;
-}
-.${SCOPE} .wcs-reveal {
-  opacity: 0;
-  transform: translateY(16px) scale(0.985);
-  transition:
-    opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.${SCOPE} .wcs-reveal[data-shown='true'] {
-  opacity: 1;
-  transform: none;
-}
-.${SCOPE} .wcs-lift {
-  transition:
-    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.${SCOPE} .wcs-lift:hover {
-  transform: translateY(-3px);
-  box-shadow:
-    0 0 0 1px ${WCS_ACCENT_BORDER},
-    0 1px 2px rgba(0, 0, 0, 0.06),
-    0 24px 48px -24px rgba(0, 0, 0, 0.3);
-}
-.${SCOPE} .wcs-cta {
-  position: relative;
-  display: inline-flex;
-  transition: transform 0.22s ease;
-}
-.${SCOPE} .wcs-cta:hover { transform: translateY(-1px); }
-.${SCOPE} .wcs-cta:active { transform: translateY(0) scale(0.98); }
-.${SCOPE} .wcs-sheen {
-  position: absolute;
-  inset: 0;
-  border-radius: 8px;
-  overflow: hidden;
-  pointer-events: none;
-}
-.${SCOPE} .wcs-sheen::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  transform: translateX(-130%);
-  background: linear-gradient(
-    105deg,
-    transparent 38%,
-    color-mix(in srgb, var(--color-on-accent) 32%, transparent) 50%,
-    transparent 62%
-  );
-  transition: transform 0.7s ease;
-}
-.${SCOPE} .wcs-cta:hover .wcs-sheen::after { transform: translateX(130%); }
-@keyframes wcs-stage-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
-}
-.${SCOPE} .wcs-stage-in {
-  animation: wcs-stage-in 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-}
-@media (prefers-reduced-motion: reduce) {
-  .${SCOPE} .wcs-wordmark,
-  .${SCOPE} .wcs-pulse,
-  .${SCOPE} .wcs-aurora-a,
-  .${SCOPE} .wcs-aurora-b,
-  .${SCOPE} .wcs-bob,
-  .${SCOPE} .wcs-stage-in {
-    animation: none;
-  }
-  .${SCOPE} .wcs-reveal {
-    opacity: 1;
-    transform: none;
-    transition: none;
-  }
-  .${SCOPE} .wcs-cta,
-  .${SCOPE} .wcs-lift {
-    transition: none;
-  }
-  .${SCOPE} .wcs-cta:hover,
-  .${SCOPE} .wcs-cta:active,
-  .${SCOPE} .wcs-lift:hover {
-    transform: none;
-  }
-  .${SCOPE} .wcs-sheen::after { display: none; }
-}
-`;
+const QUESTIONS = [
+  {id: 'cost', q: 'What does it cost?', a: 'Nothing to borrow or lend. If you want us to cover breakages, that is $3 a month for the whole household.'},
+  {id: 'break', q: 'What if someone breaks my drill?', a: 'Tell us within a week and we send you the price of a new one. You do not have to have that conversation on the doorstep.'},
+  {id: 'street', q: 'Why one street at a time?', a: 'Because lending only works when the ladder is a two-minute walk away. We open a street once sixty people on it have signed up.'},
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  page: {
-    position: 'relative',
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-primary)',
-  },
-  column: {
+const theme = {
+  '--color-background-body': 'light-dark(#FBC4DA, #21102A)',
+  '--color-background-surface': 'light-dark(#FBC4DA, #21102A)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #341C40)',
+  '--color-accent': 'light-dark(#2F2BC9, #FFD34A)',
+  '--color-text-accent': 'light-dark(#2F2BC9, #FFD34A)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2A1230)',
+  '--color-text-primary': 'light-dark(#2A1230, #FCEAF3)',
+  '--color-text-secondary': 'light-dark(#6A3A5B, #D0AFC6)',
+  '--color-border': 'light-dark(rgba(42, 18, 48, 0.2), rgba(252, 234, 243, 0.18))',
+  '--color-border-emphasized': 'light-dark(rgba(42, 18, 48, 0.5), rgba(252, 234, 243, 0.42))',
+  '--st-ground': 'light-dark(#F49CC1, #351A41)',
+  '--st-house': 'light-dark(#2F2BC9, #3F3BDB)',
+  '--st-house-deep': 'light-dark(#211E98, #2D2AAE)',
+  '--st-ink': 'light-dark(#2A1230, #8069A0)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 999px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const breathe = stylex.keyframes({
+  '0%': {transform: 'translateY(0)'},
+  '50%': {transform: 'translateY(-1.8px)'},
+  '100%': {transform: 'translateY(0)'},
+});
+const wave = stylex.keyframes({
+  '0%': {transform: 'rotate(-8deg)'},
+  '50%': {transform: 'rotate(18deg)'},
+  '100%': {transform: 'rotate(-8deg)'},
+});
+
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 16, lineHeight: '24px'},
+  wrap: {boxSizing: 'border-box', width: '100%', maxWidth: 1312, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}},
+  header: {display: 'flex', alignItems: 'center', gap: 16, width: '100%', maxWidth: 1248, marginInline: 'auto'},
+  brand: {display: 'flex', alignItems: 'center', gap: 9, fontSize: 21, fontWeight: 800, letterSpacing: '-0.04em', marginInlineEnd: 'auto'},
+  clock: {fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  clockLead: {fontWeight: 450, color: 'var(--color-text-secondary)'},
+
+  // ---- scene ----
+  hero: {position: 'relative', overflow: 'hidden', height: {default: 'max(700px, calc(100dvh - 60px))', [STACK]: 'auto'}, maxHeight: {default: 940, [STACK]: 'none'}},
+  scene: {position: {default: 'absolute', [STACK]: 'relative'}, inset: 0, height: {default: 'auto', [STACK]: 620, [PHONE]: 430}, marginBlockStart: {default: 0, [PHONE]: 14}},
+  svg: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%'},
+  words: {position: 'relative', zIndex: 1, pointerEvents: 'none', paddingBlockStart: {default: 44, [PHONE]: 20}},
+  column: {maxWidth: 480, pointerEvents: 'auto'},
+  h1: {margin: 0, color: 'inherit', fontSize: {default: 72, [PHONE]: 45}, lineHeight: {default: '70px', [PHONE]: '45px'}, fontWeight: 800, letterSpacing: '-0.052em', textWrap: 'balance'},
+  lede: {margin: 0, marginBlockStart: {default: 18, [PHONE]: 12}, marginBlockEnd: {default: 22, [PHONE]: 16}, maxWidth: 430, fontSize: {default: 18, [PHONE]: 16}, lineHeight: {default: '27px', [PHONE]: '24px'}, color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  form: {display: 'flex', alignItems: 'flex-start', gap: 8, maxWidth: 430},
+  grow: {flexGrow: 1, minWidth: 0},
+  tall: {height: 44, paddingInline: 18, fontSize: 16, flexShrink: 0},
+  under: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBlockStart: 10, minHeight: 32},
+
+  spot: {transitionProperty: 'transform', transitionDuration: {default: '1000ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.45, 0, 0.2, 1)'},
+  person: {cursor: 'pointer'},
+  breathe: (delay: string) => ({animationName: {default: breathe, [REDUCED]: 'none'}, animationDuration: '3.4s', animationDelay: delay, animationTimingFunction: 'ease-in-out', animationIterationCount: 'infinite'}),
+  wave: {animationName: {default: wave, [REDUCED]: 'none'}, animationDuration: '1.1s', animationTimingFunction: 'ease-in-out', animationIterationCount: 'infinite', transformOrigin: '-10px -70px'},
+  sceneText: {fill: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontWeight: 700, textAnchor: 'middle'},
+  doorNumber: {fill: '#2A1230', fontFamily: 'var(--font-family-heading)', fontWeight: 800, textAnchor: 'middle', fontVariantNumeric: 'tabular-nums'},
+
+  // ---- lower page ----
+  section: {paddingBlockStart: {default: 104, [PHONE]: 64}},
+  h2: {margin: 0, color: 'inherit', fontSize: {default: 48, [PHONE]: 33}, lineHeight: {default: '50px', [PHONE]: '35px'}, fontWeight: 800, letterSpacing: '-0.042em', textWrap: 'balance', maxWidth: 640},
+  sub: {margin: 0, marginBlockStart: 12, fontSize: 17, lineHeight: '26px', color: 'var(--color-text-secondary)', maxWidth: 540, textWrap: 'pretty'},
+
+  shelf: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [PHONE]: 'repeat(2, minmax(0, 1fr))'}, columnGap: 0, rowGap: {default: 28, [PHONE]: 20}, marginBlockStart: 36},
+  thing: {
+    display: 'block',
+    alignSelf: 'start',
     width: '100%',
-    maxWidth: 1060,
-    marginInline: 'auto',
-    paddingInline: 'var(--spacing-6)',
-    boxSizing: 'border-box',
-  },
-  columnCompact: {
-    paddingInline: 'var(--spacing-4)',
-  },
-  // ---- sticky navbar (transparent at top → tinted surface after 24px) ----
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 30,
-    backgroundColor: 'transparent',
-    borderBottom: '1px solid transparent',
-    transition:
-      'background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease',
-  },
-  navBarScrolled: {
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-body) 88%, transparent)',
-    borderBottom: '1px solid var(--color-border)',
-    boxShadow: SHADOW_RAISED,
-  },
-  navInner: {
-    position: 'relative',
-    width: '100%',
-    maxWidth: 1060,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 12,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    transition: 'padding 0.3s ease',
-  },
-  navInnerScrolled: {
-    paddingBlock: 6,
-  },
-  logoTile: {
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 9,
-    // Brand mark rides the sanctioned wordmark art gradient.
-    backgroundImage: WORDMARK_GRADIENT,
-    color: 'var(--color-background-body)',
-    boxShadow: SHADOW_RAISED,
-  },
-  navLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 40,
-    paddingInline: 12,
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 14,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  iconButton: {
-    width: 40,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
     padding: 0,
-    flexShrink: 0,
-    color: 'var(--color-text-primary)',
-  },
-  mobileMenu: {
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    right: 'var(--spacing-4)',
-    left: 'var(--spacing-4)',
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: SHADOW_FLOATING,
-    padding: 'var(--spacing-3)',
-    zIndex: 40,
-  },
-  mobileMenuLink: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    paddingInline: 8,
-    borderRadius: 8,
-    border: 'none',
+    borderWidth: 0,
     backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
     cursor: 'pointer',
-    fontSize: 15,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    textAlign: 'left',
+    borderRadius: 4,
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: -2,
   },
-  // ---- eyebrow chips (11px tracked uppercase) ----
-  eyebrow: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 8,
-    padding: '5px 12px',
-    borderRadius: 999,
-    border: `1px solid ${WCS_ACCENT_BORDER}`,
-    backgroundColor: WCS_ACCENT_WASH_SOFT,
-    color: WCS_ACCENT,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.09em',
-    textTransform: 'uppercase',
-    whiteSpace: 'nowrap',
-  },
-  eyebrowDot: {
-    width: 6,
-    height: 6,
-    borderRadius: '50%',
-    backgroundColor: WCS_ACCENT,
-    flexShrink: 0,
-  },
-  sectionHeading: {
-    margin: 0,
-    fontSize: 38,
-    lineHeight: 1.1,
-    fontWeight: 700,
-    letterSpacing: '-0.02em',
-    color: 'var(--color-text-primary)',
-  },
-  sectionHeadingCompact: {
-    fontSize: 30,
-  },
-  // ---- hero theater ----
-  heroBand: {
-    position: 'relative',
-  },
-  auroraClip: {
-    position: 'absolute',
-    inset: 0,
-    overflow: 'hidden',
-    pointerEvents: 'none',
-  },
-  auroraBlob: {
-    position: 'absolute',
-    borderRadius: '50%',
-    filter: 'blur(90px)',
-    // Aurora stops are accent color-mixed with scheme hue tokens.
-    opacity: 0.5,
-  },
-  grainLayer: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage: GRAIN_URI,
-    backgroundRepeat: 'repeat',
-    opacity: 0.04,
-    pointerEvents: 'none',
-  },
-  hero: {
-    position: 'relative',
+  thingArt: {
     display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    textAlign: 'center',
-    gap: 'var(--spacing-4)',
-    paddingBlock: '96px 116px',
-  },
-  heroCompact: {
-    paddingBlock: '52px 60px',
-  },
-  wordmarkStage: {
-    // Counter-parallax: drifts gently opposite the satellites.
-    transform:
-      'translate(calc(var(--px, 0) * -4px), calc(var(--py, 0) * -3px))',
-    transition: 'transform 0.6s cubic-bezier(0.22, 1, 0.36, 1)',
-  },
-  wordmark: {
-    margin: 0,
-    fontWeight: 800,
-    letterSpacing: '-0.035em',
-    lineHeight: 1.0,
-    backgroundImage: WORDMARK_GRADIENT,
-    WebkitBackgroundClip: 'text',
-    backgroundClip: 'text',
-    color: 'transparent',
-    WebkitTextFillColor: 'transparent',
-    maxWidth: '100%',
-    overflowWrap: 'anywhere',
-  },
-  teaserLine: {
-    fontSize: 19,
-    lineHeight: 1.55,
-    color: 'var(--color-text-secondary)',
-    maxWidth: '56ch',
-    margin: 0,
-  },
-  teaserLineCompact: {
-    fontSize: 16,
-  },
-  // ---- hero satellites (wide widths only) ----
-  satelliteLayer: {
-    position: 'absolute',
-    inset: 0,
-    pointerEvents: 'none',
-    transform: 'translate(calc(var(--px, 0) * 9px), calc(var(--py, 0) * 7px))',
-    transition: 'transform 0.5s cubic-bezier(0.22, 1, 0.36, 1)',
-  },
-  satellite: {
-    position: 'absolute',
-    borderRadius: 14,
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 92%, transparent)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_FLOATING}`,
-    padding: '10px 14px',
-    textAlign: 'left',
-  },
-  satAvatar: {
-    width: 22,
-    height: 22,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     justifyContent: 'center',
-    fontSize: 10,
-    fontWeight: 700,
-    color: 'var(--color-text-primary)',
-    boxShadow: 'inset 0 0 0 1px var(--color-border)',
-    flexShrink: 0,
+    height: {default: 216, [PHONE]: 148},
+    borderBlockEndWidth: 10,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--st-ground)',
   },
-  satTitle: {
-    fontSize: 13,
-    fontWeight: 700,
-    lineHeight: 1.2,
-    color: 'var(--color-text-primary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  satCaption: {
-    fontSize: 11,
-    lineHeight: 1.3,
-    color: 'var(--color-text-secondary)',
-  },
-  satAccent: {
-    fontSize: 12,
-    fontWeight: 700,
-    color: WCS_ACCENT,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  successDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-success)',
-    flexShrink: 0,
-  },
-  // ---- mini spatial-notes canvas mock (satellite + revealed card) ----
-  miniCanvas: {
-    position: 'relative',
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    backgroundImage:
-      'radial-gradient(var(--color-border) 1px, transparent 1px)',
-    backgroundSize: '18px 18px',
-    overflow: 'hidden',
-  },
-  miniNote: {
-    position: 'absolute',
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_RAISED,
-    padding: 8,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 5,
-  },
-  miniNoteBar: {
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  miniNoteBarAccent: {
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: WCS_ACCENT_WASH,
-    boxShadow: `inset 0 0 0 1px ${WCS_ACCENT_BORDER}`,
-  },
-  foldChip: {
-    position: 'absolute',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 5,
-    padding: '3px 8px',
-    borderRadius: 999,
-    backgroundColor: WCS_ACCENT,
-    color: 'var(--color-background-body)',
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-    textTransform: 'uppercase',
-    boxShadow: SHADOW_RAISED,
-  },
-  // ---- email capture / position card ----
-  emailRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    width: '100%',
-    maxWidth: 460,
-  },
-  emailRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-  },
-  emailInput: {
-    flex: '1 1 0',
-    minWidth: 0,
-  },
-  emailError: {
-    fontSize: 13,
-    margin: 0,
-    color: 'var(--color-error)',
-  },
-  positionCard: {
-    position: 'relative',
-    width: '100%',
-    maxWidth: 520,
-    boxSizing: 'border-box',
-    borderRadius: 16,
-    backgroundColor: `color-mix(in srgb, ${WCS_ACCENT} 5%, var(--color-background-card))`,
-    boxShadow: `${GLASS_INSET}, ${SHADOW_FLOATING}`,
-    padding: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-    textAlign: 'left',
-  },
-  positionNumber: {
-    fontSize: 44,
-    fontWeight: 800,
-    lineHeight: 1.05,
-    letterSpacing: '-0.02em',
-    fontVariantNumeric: 'tabular-nums',
-    color: WCS_ACCENT,
-  },
-  positionNumberCompact: {
-    fontSize: 34,
-  },
-  referralField: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minWidth: 0,
-    flex: '1 1 0',
-    height: 40,
-    paddingInline: 12,
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    fontFamily: 'var(--font-family-mono, ui-monospace, monospace)',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    overflow: 'hidden',
-    whiteSpace: 'nowrap',
-    boxSizing: 'border-box',
-  },
-  skipAheadBox: {
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  // ---- bands + section rhythm ----
-  bandTinted: {
-    position: 'relative',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBlock: '1px solid var(--color-border)',
-  },
-  section: {
-    paddingBlock: 112,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-6)',
-  },
-  sectionMid: {
-    paddingBlock: 88,
-  },
-  sectionCompact: {
-    paddingBlock: 64,
-    gap: 'var(--spacing-5)',
-  },
-  // ---- teaser band (asymmetric 7/5 split) ----
-  teaserSplit: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 7fr) minmax(0, 5fr)',
-    gap: 'var(--spacing-5)',
-    alignItems: 'stretch',
-  },
-  teaserSplitStacked: {
-    gridTemplateColumns: 'minmax(0, 1fr)',
-  },
-  teaserCard: {
-    position: 'relative',
-    overflow: 'hidden',
-    borderRadius: 16,
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_RAISED}`,
-    padding: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    minHeight: 180,
-    boxSizing: 'border-box',
-  },
-  teaserArt: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: 'var(--color-background-body)',
-    flexShrink: 0,
-    boxShadow: SHADOW_RAISED,
-  },
-  frostedContent: {
-    filter: 'blur(6px)',
-    opacity: 0.6,
-    pointerEvents: 'none',
-    userSelect: 'none',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  frostedOverlay: {
-    position: 'absolute',
-    inset: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  frostedChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '6px 14px',
-    borderRadius: 999,
-    border: `1px solid ${WCS_ACCENT_BORDER}`,
-    backgroundColor: 'var(--color-background-body)',
-    color: WCS_ACCENT,
-    fontSize: 13,
-    fontWeight: 700,
-    whiteSpace: 'nowrap',
-    boxShadow: SHADOW_RAISED,
-  },
-  // ---- roadmap scroll story ----
-  pinStage: {
-    position: 'sticky',
-    top: 0,
-    boxSizing: 'border-box',
-    display: 'flex',
-    alignItems: 'center',
-    overflow: 'hidden',
-  },
-  dotGrid: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage:
-      'radial-gradient(var(--color-border) 1px, transparent 1px)',
-    backgroundSize: '26px 26px',
-    opacity: 0.55,
-    maskImage:
-      'radial-gradient(75% 70% at 50% 45%, black 0%, transparent 100%)',
-    WebkitMaskImage:
-      'radial-gradient(75% 70% at 50% 45%, black 0%, transparent 100%)',
-    pointerEvents: 'none',
-  },
-  storyGrid: {
-    position: 'relative',
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 5fr) minmax(0, 7fr)',
-    gap: 'var(--spacing-6)',
-    alignItems: 'center',
-    width: '100%',
-  },
-  phaseButton: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    width: '100%',
-    padding: '10px 12px',
-    borderRadius: 12,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    textAlign: 'left',
-    color: 'var(--color-text-primary)',
-    transition: 'background-color 0.25s ease, opacity 0.25s ease',
-  },
-  phaseNumeral: {
-    fontSize: 40,
-    fontWeight: 800,
-    lineHeight: 1,
-    letterSpacing: '-0.02em',
-    fontVariantNumeric: 'tabular-nums',
-    color: `color-mix(in srgb, ${WCS_ACCENT} 24%, transparent)`,
-    width: 56,
-    flexShrink: 0,
-  },
-  phaseRail: {
-    position: 'relative',
-    width: 3,
-    borderRadius: 2,
-    backgroundColor: 'var(--color-border)',
-    alignSelf: 'stretch',
-    marginLeft: 12,
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  phaseRailFill: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: WCS_ACCENT,
-    borderRadius: 2,
-  },
-  stageCard: {
-    position: 'relative',
-    borderRadius: 18,
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 88%, transparent)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_FLOATING}`,
-    padding: 'var(--spacing-6)',
-    overflow: 'hidden',
-    minHeight: 320,
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  stageWatermark: {
-    position: 'absolute',
-    top: -18,
-    right: 8,
-    fontSize: 148,
-    fontWeight: 800,
-    lineHeight: 1,
-    letterSpacing: '-0.04em',
-    color: `color-mix(in srgb, ${WCS_ACCENT} 8%, transparent)`,
-    pointerEvents: 'none',
-    userSelect: 'none',
-  },
-  // ---- static roadmap meters (compact / reduced motion) ----
-  meterRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 0,
-  },
-  meterCell: {
-    flex: '1 1 0',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  meterTrack: {
-    display: 'flex',
-    alignItems: 'center',
-    width: '100%',
-  },
-  meterNode: {
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    boxSizing: 'border-box',
-  },
-  meterNodeDone: {
-    backgroundColor: WCS_ACCENT,
-    color: 'var(--color-background-body)',
-  },
-  meterNodeCurrent: {
-    border: `2px solid ${WCS_ACCENT}`,
-    backgroundColor: WCS_ACCENT_WASH,
-  },
-  meterNodeUpcoming: {
-    border: '2px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  meterDot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    backgroundColor: WCS_ACCENT,
-  },
-  meterConnector: {
-    flex: '1 1 0',
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'var(--color-border)',
-    overflow: 'hidden',
-  },
-  meterConnectorFill: {
+  thingSvg: {
+    width: 'auto',
     height: '100%',
-    backgroundColor: WCS_ACCENT,
+    overflow: 'visible',
+    transformOrigin: '50% 100%',
+    transform: {default: 'none', [':hover']: 'scale(1.05)'},
+    transitionProperty: 'transform',
+    transitionDuration: {default: '220ms', [REDUCED]: '0ms'},
   },
-  meterCellVertical: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    alignItems: 'stretch',
-  },
-  meterRailVertical: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 4,
-  },
-  meterConnectorVertical: {
-    width: 3,
-    flex: '1 1 12px',
-    minHeight: 24,
-    borderRadius: 2,
-    backgroundColor: 'var(--color-border)',
-  },
-  // ---- follow band (scheme-locked dark glass) ----
-  darkBand: {
-    position: 'relative',
-    colorScheme: 'dark',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-primary)',
-    borderBlock: '1px solid var(--color-border)',
-    overflow: 'hidden',
-  },
-  darkGlow: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage:
-      `radial-gradient(46% 60% at 12% 0%, ${WCS_ACCENT_GLOW}, transparent 70%), ` +
-      `radial-gradient(40% 55% at 88% 100%, color-mix(in srgb, ${WCS_ACCENT} 14%, var(--color-icon-pink)) 0%, transparent 62%)`,
-    opacity: 0.55,
-    pointerEvents: 'none',
-  },
-  spotlight: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage: `radial-gradient(300px circle at var(--mx, 50%) var(--my, 30%), color-mix(in srgb, ${WCS_ACCENT} 13%, transparent), transparent 70%)`,
-    pointerEvents: 'none',
-  },
-  socialGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  socialGridMid: {
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-  },
-  socialGridPhone: {
-    gridTemplateColumns: 'minmax(0, 1fr)',
-  },
-  socialCard: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 64,
-    paddingInline: 14,
-    borderRadius: 14,
-    border: 'none',
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-card) 72%, transparent)',
-    boxShadow: `${GLASS_INSET}, ${SHADOW_RAISED}`,
-    cursor: 'pointer',
-    color: 'var(--color-text-primary)',
-    textAlign: 'left',
-  },
-  socialGlyph: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    backgroundColor: WCS_ACCENT_WASH,
-    color: WCS_ACCENT,
-  },
-  // ---- footer ----
-  footer: {
-    borderTop: '1px solid var(--color-border)',
-    paddingBlock: 'var(--spacing-6)',
-  },
-  footerLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    minHeight: 32,
-    padding: 0,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-  },
-  monoNote: {
-    fontFamily: 'var(--font-family-mono, ui-monospace, monospace)',
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-  },
-};
+  thingRow: {display: 'flex', alignItems: 'center', gap: 8, paddingBlock: 12, paddingInline: {default: 16, [PHONE]: 8}, minHeight: 24},
+  thingName: {fontWeight: 650, flexGrow: 1, minWidth: 0},
+  thingNote: {color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  wideOnly: {display: {default: 'inline', [STACK]: 'none'}},
+  tally: {display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 14, marginBlockStart: 28},
+  tallyBig: {fontSize: {default: 72, [PHONE]: 52}, lineHeight: 1, fontWeight: 800, letterSpacing: '-0.05em', fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-accent)'},
 
-// ============= DATA =============
-// Deterministic fixtures for the fictional Foldline pre-launch page.
+  streets: {margin: 0, marginBlockStart: 32, padding: 0, listStyle: 'none'},
+  street: {display: 'grid', gridTemplateColumns: {default: '220px minmax(0, 1fr) 150px', [PHONE]: 'minmax(0, 1fr) auto'}, columnGap: 24, rowGap: 10, alignItems: 'center', paddingBlock: 18, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  streetName: {fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em'},
+  dots: {display: 'block', width: '100%', height: 'auto', gridColumn: {default: 'auto', [PHONE]: '1 / -1'}, gridRow: {default: 'auto', [PHONE]: 2}},
+  streetNote: {textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
 
-const BRAND = {
-  name: 'Foldline',
-  descriptor: 'Spatial notes',
-  teaser:
-    'Notes that live in space, not in a list. Lay your thinking out on an ' +
-    'infinite canvas that folds back into clean, linear documents.',
-  finePrint: '2,318 people in line · two emails total, ever · no spam',
-  launchTag: 'Private beta rolling out now',
-};
+  faq: {display: 'grid', gridTemplateColumns: {default: '400px minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 80, rowGap: 24},
+  question: {display: 'block', paddingBlock: 6, fontSize: 17, fontWeight: 650, textAlign: 'start'},
+  answer: {margin: 0, paddingBlockEnd: 12, maxWidth: 600, fontSize: 16, lineHeight: '25px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  footer: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, marginBlockStart: {default: 104, [PHONE]: 64}, paddingBlock: 28, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', color: 'var(--color-text-secondary)'},
+  foot: {color: {default: 'inherit', ':hover': 'var(--color-text-primary)'}, textDecorationLine: 'underline', textUnderlineOffset: 3},
+});
 
-type SectionId = 'join' | 'preview' | 'roadmap' | 'follow';
+// ============= DRAWING =============
 
-const NAV_ANCHORS: readonly {id: SectionId; label: string}[] = [
-  {id: 'preview', label: 'Preview'},
-  {id: 'roadmap', label: 'Roadmap'},
-  {id: 'follow', label: 'Follow'},
-];
+/** Lifts in dark mode so trousers and shoes stay visible. */
+const INK = 'var(--st-ink)';
+const COATS = ['#E4472F', '#2F2BC9', '#F6B51E', '#17805F', '#FFFFFF', '#7B4FD0', INK];
+const LEGS = [INK, '#4A5AA8', '#6B3F2A', INK, '#35506B'];
+const SKIN = ['#F2C6A0', '#8D5A3B', '#D79A6B', '#5E3A28', '#F6D5B8', '#B87749'];
+const HAIR = [INK, '#5A2E1B', '#D98A2B', '#8C8794', '#1B1420', '#A33B21'];
 
-const WAITLIST = {
-  startPosition: 1247,
-  referralBoost: 50,
-  referralLink: 'foldline.app/r/FLD-9QK2',
-  maxDemoReferrals: 20,
-};
-
-interface Teaser {
-  id: string;
-  title: string;
-  blurb: string;
-  icon: Glyph;
-  /** Sanctioned hue-gradient art tile; light-dark stops for both schemes. */
-  gradient: string;
-  isRevealed: boolean;
-}
-
-const TEASERS: readonly Teaser[] = [
-  {
-    id: 'canvas',
-    title: 'Infinite canvas, real structure',
-    blurb:
-      'Drop notes anywhere. Foldline tracks the spatial relationships and ' +
-      'folds any region back into an ordered outline when you need one.',
-    icon: LayersIcon,
-    gradient:
-      'linear-gradient(135deg, light-dark(#6D28D9, #A78BFA), light-dark(#4338CA, #818CF8))',
-    isRevealed: true,
-  },
-  {
-    id: 'threads',
-    title: 'Threads between thoughts',
-    blurb:
-      'Link two notes and Foldline keeps the thread alive across every ' +
-      'fold, export, and rearrangement — citations included.',
-    icon: WaypointsIcon,
-    gradient:
-      'linear-gradient(135deg, light-dark(#BE185D, #F472B6), light-dark(#9D174D, #FB7185))',
-    isRevealed: false,
-  },
-  {
-    id: 'rooms',
-    title: 'Rooms for teams',
-    blurb:
-      'Share a region of your canvas as a room. Guests see only the fold ' +
-      'you opened, never the mess behind it.',
-    icon: BoxesIcon,
-    gradient:
-      'linear-gradient(135deg, light-dark(#B45309, #FBBF24), light-dark(#92400E, #F59E0B))',
-    isRevealed: false,
-  },
-];
-
-interface Milestone {
-  id: string;
-  label: string;
-  date: string;
-  note: string;
-  state: 'done' | 'current' | 'upcoming';
-}
-
-const MILESTONES: readonly Milestone[] = [
-  {
-    id: 'design',
-    label: 'Design',
-    date: 'Shipped Feb 2026',
-    note: 'Canvas engine, fold model, and the whole visual language.',
-    state: 'done',
-  },
-  {
-    id: 'beta',
-    label: 'Private beta',
-    date: 'Rolling out · Jun 2026',
-    note: 'First 400 seats are in. Waitlist invites go out weekly.',
-    state: 'current',
-  },
-  {
-    id: 'launch',
-    label: 'Public launch',
-    date: 'Targeting Oct 9, 2026',
-    note: 'Free tier plus paid rooms. Waitlist members get 3 months free.',
-    state: 'upcoming',
-  },
-];
-
-const SOCIALS: readonly {
-  id: string;
-  label: string;
-  handle: string;
-  icon: Glyph;
-}[] = [
-  {id: 'social', label: 'Social', handle: '@foldline', icon: AtSignIcon},
-  {id: 'buildlog', label: 'Build log', handle: 'Every Friday', icon: RssIcon},
-  {id: 'radio', label: 'Beta radio', handle: 'Monthly demo call', icon: RadioIcon},
-  {id: 'site', label: 'Manifesto', handle: 'foldline.app/why', icon: GlobeIcon},
-];
-
-const FOOTER_LINKS: readonly string[] = ['Privacy', 'Terms', 'Press'];
-
-/** Fold path drawn by scroll progress on the roadmap stage (pathLength=1). */
-const FOLD_PATH = 'M8 150 L82 52 L152 138 L226 36 L306 112';
-
-// ============= HELPERS =============
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function validateEmail(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return 'Enter your email to hold a spot.';
-  }
-  if (!EMAIL_RE.test(trimmed)) {
-    return "That doesn't look like an email address.";
-  }
-  return null;
-}
-
-/** Guarded clipboard write: fine to no-op in sandboxed frames. */
-function copyToClipboard(text: string): void {
-  if (typeof navigator !== 'undefined' && navigator.clipboard != null) {
-    void navigator.clipboard.writeText(text).catch(() => undefined);
+/** Every thing stands on 0,0 and is about 100 tall. */
+function Thing({id}: {id: ThingId}) {
+  switch (id) {
+    case 'ladder':
+      return (
+        <g fill="none" stroke="#F6B51E" strokeLinecap="round">
+          <path d="M-17 0L-11 -104M17 0L11 -104" strokeWidth={7} />
+          <path d="M-15 -18H15M-14 -38H14M-13 -58H13M-12 -78H12" strokeWidth={5} stroke="#C98A0C" />
+        </g>
+      );
+    case 'drill':
+      return (
+        <g>
+          <path d="M-8 -46H14L18 -14H-4Z" fill="#17805F" />
+          <rect x={-14} y={-15} width={40} height={15} rx={4} fill={INK} />
+          <path d="M-30 -76Q-30 -84 -22 -84H22Q30 -84 30 -76V-54Q30 -46 22 -46H-30Z" fill="#17805F" />
+          <path d="M-30 -74H-44L-48 -68V-62L-44 -56H-30Z" fill={INK} />
+          <path d="M-48 -65H-72" stroke="#8C8794" strokeWidth={6} />
+          <rect x={6} y={-74} width={16} height={18} rx={3} fill="#0E5A43" />
+        </g>
+      );
+    case 'guitar':
+      return (
+        <g>
+          <path d="M0 -60V-118" stroke="#5A2E1B" strokeWidth={8} />
+          <path d="M-7 -118H7L9 -134H-9Z" fill={INK} />
+          <path d="M0 0Q-30 0 -28 -24Q-27 -36 -18 -42Q-24 -66 0 -66Q24 -66 18 -42Q27 -36 28 -24Q30 0 0 0Z" fill="#D9682B" />
+          <circle cy={-40} r={8.500} fill={INK} />
+          <rect x={-11} y={-18} width={22} height={5} rx={2} fill={INK} />
+        </g>
+      );
+    case 'suitcase':
+      return (
+        <g>
+          <path d="M-13 -78V-98H13V-78" fill="none" stroke={INK} strokeWidth={6} strokeLinejoin="round" />
+          <rect x={-31} y={-78} width={62} height={74} rx={8} fill="#E4472F" />
+          <path d="M-15 -70V-12M0 -70V-12M15 -70V-12" stroke="#B12F1B" strokeWidth={4} strokeLinecap="round" />
+          <circle cx={-20} cy={-3} r={5} fill={INK} />
+          <circle cx={20} cy={-3} r={5} fill={INK} />
+        </g>
+      );
+    case 'umbrella':
+      return (
+        <g>
+          <path d="M0 0V-100" stroke="#8C8794" strokeWidth={6} strokeLinecap="round" />
+          <path d="M-60 -62Q-52 -112 0 -114Q52 -112 60 -62Z" fill="#FFFFFF" />
+          <path d="M-60 -62Q-52 -112 0 -114Q-28 -100 -31 -62ZM0 -114Q28 -100 31 -62H60Q52 -112 0 -114Z" fill="#E4472F" />
+          <path d="M-31 -62Q-28 -100 0 -114Q-4 -100 -2 -62Z" fill="#F6B51E" />
+        </g>
+      );
+    case 'mixer':
+      return (
+        <g>
+          <path d="M-42 0Q-42 -12 -30 -12H14V-62H38V-6Q38 0 32 0Z" fill="#7B4FD0" />
+          <path d="M-44 -78Q-44 -92 -28 -92H26Q42 -92 42 -76Q42 -60 26 -60H-34Q-44 -62 -44 -78Z" fill="#7B4FD0" />
+          <path d="M-20 -60V-44" stroke="#8C8794" strokeWidth={7} />
+          <path d="M-42 -46H4Q4 -14 -10 -14H-28Q-42 -14 -42 -46Z" fill="#E7E3EE" />
+          <circle cx={26} cy={-76} r={6} fill="#FFFFFF" />
+        </g>
+      );
+    case 'skis':
+      return (
+        <g fill="none" strokeLinecap="round">
+          <path d="M-9 0L-9 -112Q-9 -126 -19 -128" stroke="#2F2BC9" strokeWidth={9} />
+          <path d="M9 0L9 -112Q9 -126 19 -128" stroke="#4A78F0" strokeWidth={9} />
+          <path d="M-9 -44V-62M9 -44V-62" stroke={INK} strokeWidth={13} strokeLinecap="butt" />
+        </g>
+      );
+    case 'can':
+      return (
+        <g>
+          <path d="M22 -58Q54 -56 48 -26Q44 -10 22 -10" fill="none" stroke="#0E5A43" strokeWidth={7} />
+          <path d="M-22 -22L-52 -58" stroke="#2BA37D" strokeWidth={10} />
+          <path d="M-62 -54L-46 -70L-42 -62L-56 -48Z" fill="#0E5A43" />
+          <path d="M-26 -62H26L30 0H-30Z" fill="#2BA37D" />
+          <path d="M-14 -62Q0 -88 14 -62" fill="none" stroke="#0E5A43" strokeWidth={6} />
+        </g>
+      );
   }
 }
 
-function prefersReducedMotion(): boolean {
+function Hair({kind, color}: {kind: number; color: string}) {
+  switch (kind) {
+    case 0:
+      return <path d="M-10.500 -90Q-11 -101.500 0 -101.500Q11 -101.500 10.500 -90Q4 -96 -10.500 -90Z" fill={color} />;
+    case 1:
+      return <path d="M-11 -78Q-13 -102 0 -102Q13 -102 11 -78H7Q9 -92 4 -95Q-6 -95 -7 -78Z" fill={color} />;
+    case 2:
+      return (
+        <g fill={color}>
+          <circle cy={-104} r={5} />
+          <path d="M-10.500 -90Q-10 -101 0 -101Q10 -101 10.500 -90Q0 -97 -10.500 -90Z" />
+        </g>
+      );
+    case 3:
+      return (
+        <g>
+          <path d="M-11 -93Q-11 -106 0 -106Q11 -106 11 -93Z" fill="#E4472F" />
+          <rect x={-12} y={-96} width={24} height={5} rx={2.500} fill="#FFFFFF" />
+        </g>
+      );
+    default:
+      return <circle cy={-95} r={11.500} fill={color} />;
+  }
+}
+
+function Person({seed, thing, isYou}: {seed: number; thing?: ThingId; isYou?: boolean}) {
+  const coat = isYou ? '#FFD34A' : COATS[(seed * 3) % COATS.length];
+  const skin = SKIN[(seed * 5 + 1) % SKIN.length];
+  const hair = HAIR[(seed * 7) % HAIR.length];
+  const kind = isYou ? 2 : (seed * 3) % 5;
+  const isTall = seed % 4 === 1;
   return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  );
-}
-
-/** Reactive reduced-motion preference (gates parallax + the pinned story). */
-function useReducedMotion(): boolean {
-  const [isReduced, setIsReduced] = useState(false);
-  useEffect(() => {
-    if (
-      typeof window === 'undefined' ||
-      typeof window.matchMedia !== 'function'
-    ) {
-      return undefined;
-    }
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = () => setIsReduced(query.matches);
-    onChange();
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return isReduced;
-}
-
-/**
- * Measured page size (ResizeObserver) — see Responsive contract. Width
- * drives the breakpoint tiers; height only gates whether the pinned
- * roadmap runs (the stage itself is a fixed px height).
- */
-function useElementSize(ref: RefObject<HTMLDivElement | null>): {
-  width: number;
-  height: number;
-} {
-  const [size, setSize] = useState({width: 0, height: 0});
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setSize({width: rect.width, height: rect.height});
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return size;
-}
-
-/**
- * Fires once when the node scrolls into view; falls back to "visible" when
- * IntersectionObserver is unavailable so nothing stays hidden statically.
- */
-function useInView(): [RefObject<HTMLDivElement | null>, boolean] {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [inView, setInView] = useState(false);
-  useEffect(() => {
-    const node = ref.current;
-    if (node == null) {
-      return undefined;
-    }
-    if (typeof IntersectionObserver === 'undefined') {
-      setInView(true);
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          setInView(true);
-          observer.disconnect();
-        }
-      },
-      {threshold: 0.25},
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, inView];
-}
-
-/**
- * Eases the displayed number from its previous value to `target` with
- * requestAnimationFrame while `isActive`; the first activation counts up
- * from 0. Reduced motion (and rAF-less environments) snap to the target.
- */
-function useAnimatedNumber(
-  target: number,
-  isActive: boolean,
-  durationMs = 900,
-): number {
-  const [value, setValue] = useState(0);
-  const fromRef = useRef(0);
-  useEffect(() => {
-    if (!isActive) {
-      fromRef.current = 0;
-      setValue(0);
-      return undefined;
-    }
-    if (prefersReducedMotion() || typeof requestAnimationFrame === 'undefined') {
-      fromRef.current = target;
-      setValue(target);
-      return undefined;
-    }
-    const from = fromRef.current;
-    let frame = 0;
-    let startedAt: number | null = null;
-    const tick = (now: number) => {
-      if (startedAt === null) {
-        startedAt = now;
-      }
-      const progress = Math.min(1, (now - startedAt) / durationMs);
-      // ease-out cubic: fast start, gentle landing on the fixture value.
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const next = from + (target - from) * eased;
-      fromRef.current = next;
-      setValue(next);
-      if (progress < 1) {
-        frame = requestAnimationFrame(tick);
-      } else {
-        fromRef.current = target;
-      }
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target, isActive, durationMs]);
-  return Math.round(value);
-}
-
-// ============= SMALL PIECES =============
-
-/** Foldline logomark: gradient fold tile + wordmark text. */
-function BrandMark() {
-  return (
-    <HStack gap={2} vAlign="center">
-      <div style={styles.logoTile} aria-hidden="true">
-        <Icon icon={LayersIcon} size="sm" color="inherit" />
-      </div>
-      <Text type="label">{BRAND.name}</Text>
-    </HStack>
-  );
-}
-
-/** 11px tracked-uppercase eyebrow chip; optional pulsing status dot. */
-function Eyebrow({label, hasDot = false}: {label: string; hasDot?: boolean}) {
-  return (
-    <span style={styles.eyebrow}>
-      {hasDot && (
-        <span className="wcs-pulse" style={styles.eyebrowDot} aria-hidden="true" />
+    <g transform={isTall ? 'scale(1.09)' : seed % 5 === 3 ? 'scale(0.92)' : undefined}>
+      {kind === 4 && <Hair kind={kind} color={hair} />}
+      <path d="M-8 -40H-0.500L-1 -2H-10ZM1 -40H9L11 -2H2Z" fill={LEGS[(seed * 2) % LEGS.length]} />
+      <path d="M-13 -3H-1V1H-13ZM1 -3H14V1H1Z" fill={INK} />
+      {isYou && (
+        <g {...stylex.props(s.wave)}>
+          <path d="M-10 -70L-24 -96" stroke={coat} strokeWidth={7} strokeLinecap="round" />
+          <circle cx={-26} cy={-100} r={4.500} fill={skin} />
+        </g>
       )}
-      {label}
-    </span>
+      <path d="M-13 -70Q-13 -79 -5 -79H5Q13 -79 13 -70L15 -34H-15Z" fill={coat} />
+      <circle cy={-89} r={10} fill={skin} />
+      {kind !== 4 && <Hair kind={kind} color={hair} />}
+      {thing && (
+        <g transform={`translate(24 ${thing === 'ladder' || thing === 'skis' || thing === 'umbrella' ? 0 : thing === 'suitcase' ? 0 : -44}) scale(${thing === 'umbrella' ? 0.95 : thing === 'suitcase' ? 0.5 : thing === 'ladder' || thing === 'skis' ? 0.98 : 0.42})`}>
+          <Thing id={thing} />
+        </g>
+      )}
+      <path d="M9 -70Q13 -56 23 -50" fill="none" stroke={isYou ? '#E0A800' : coat === '#FFFFFF' ? '#D9D2DE' : coat} strokeWidth={6.500} strokeLinecap="round" />
+      <path d="M9 -70Q13 -56 23 -50" fill="none" stroke={INK} strokeOpacity={0.14} strokeWidth={6.500} strokeLinecap="round" />
+      <circle cx={24} cy={-49} r={3.800} fill={skin} />
+    </g>
   );
 }
 
-/** 40px icon-only button (Astryx Button caps at 36px). */
-function IconButton40({
-  label,
-  icon,
-  onClick,
-  ariaExpanded,
-  buttonRef,
-}: {
-  label: string;
-  icon: Glyph;
-  onClick: () => void;
-  ariaExpanded?: boolean;
-  buttonRef?: RefObject<HTMLButtonElement | null>;
-}) {
-  return (
-    <button
-      ref={buttonRef}
-      type="button"
-      aria-label={label}
-      aria-expanded={ariaExpanded}
-      onClick={onClick}
-      style={styles.iconButton}>
-      <Icon icon={icon} size="sm" color="inherit" />
-    </button>
-  );
-}
-
-/** Sheen-sweep wrapper for primary CTAs (lift + pressed scale via CSS). */
-function CtaSheen({children}: {children: React.ReactNode}) {
-  return (
-    <span className="wcs-cta">
-      {children}
-      <span className="wcs-sheen" aria-hidden="true" />
-    </span>
-  );
+interface Spot {
+  x: number;
+  y: number;
+  k: number;
 }
 
 /**
- * Rise+fade+settle scroll reveal; fires once, renders visible on reduced
- * motion. Stagger siblings with 80ms delay steps.
+ * The line is three straight runs joined by turns. Far runs are smaller. A
+ * place in the line is a share of the path measured in people, not pixels, so
+ * everyone keeps the same amount of elbow room at every distance.
  */
-function Reveal({
-  children,
-  delayMs = 0,
-}: {
-  children: React.ReactNode;
-  delayMs?: number;
-}) {
-  const [ref, inView] = useInView();
+function layLine(runs: {y: number; from: number; to: number; k: number}[]): (place: number) => Spot {
+  const points: Spot[] = [];
+  runs.forEach((run, i) => {
+    for (let step = 0; step <= 40; step++) {
+      const t = step / 40;
+      points.push({x: run.from + (run.to - run.from) * t, y: run.y, k: run.k});
+    }
+    const next = runs[i + 1];
+    if (!next) return;
+    const side = run.to > run.from ? 1 : -1;
+    for (let step = 1; step < 24; step++) {
+      const a = (step / 24) * Math.PI;
+      const t = (1 - Math.cos(a)) / 2;
+      points.push({x: run.to + (next.from - run.to) * t + side * Math.sin(a) * (next.y - run.y) * 0.36, y: run.y + (next.y - run.y) * t, k: run.k + (next.k - run.k) * t});
+    }
+  });
+  const room = [0];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    room.push(room[i - 1] + Math.hypot(b.x - a.x, b.y - a.y) / ((a.k + b.k) / 2));
+  }
+  const total = room[room.length - 1];
+  return place => {
+    const want = (Math.min(place, LINE_CAPACITY) / LINE_CAPACITY) * total;
+    let i = 1;
+    while (i < room.length - 1 && room[i] < want) i++;
+    const t = (want - room[i - 1]) / Math.max(0.0001, room[i] - room[i - 1]);
+    const a = points[i - 1];
+    const b = points[i];
+    return {x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, k: a.k + (b.k - a.k) * t};
+  };
+}
+
+function House({x, y, k, days}: {x: number; y: number; k: number; days: number}) {
   return (
-    <div
-      ref={ref}
-      className="wcs-reveal"
-      data-shown={inView}
-      style={{transitionDelay: `${delayMs}ms`}}>
-      {children}
-    </div>
+    <g transform={`translate(${x} ${y}) scale(${k})`}>
+      <path d="M-128 0V-352L0 -424L128 -352V0Z" fill="var(--st-house)" />
+      <path d="M-146 -340L0 -424L146 -340" fill="none" stroke="var(--st-house-deep)" strokeWidth={18} strokeLinejoin="round" strokeLinecap="round" />
+      {[-62, 62].map(wx => (
+        <g key={wx}>
+          <rect x={wx - 30} y={-306} width={60} height={78} rx={4} fill="#FFD34A" />
+          <path d={`M${wx} -306V-228M${wx - 30} -268H${wx + 30}`} stroke="var(--st-house-deep)" strokeWidth={6} />
+        </g>
+      ))}
+      <path d="M-46 -34V-150A46 46 0 0 1 46 -150V-34Z" fill="var(--st-house-deep)" />
+      <path d="M-36 -34V-150A36 36 0 0 1 36 -150V-34Z" fill="#FFD34A" />
+      <text y={-116} fontSize={44} {...stylex.props(s.doorNumber)}>
+        {days}
+      </text>
+      <circle cx={24} cy={-86} r={5} fill="#2A1230" />
+      <path d="M-58 -34H58V-22H-58Z" fill="#FFFFFF" />
+      <path d="M-70 -22H70V-10H-70Z" fill="#E9E2F4" />
+      <path d="M-84 -10H84V4H-84Z" fill="#CFC4E4" />
+    </g>
   );
 }
 
-/**
- * Mini spatial-notes canvas mock — composed from real layout (dot-grid
- * board, two note cards with text bars, a connecting thread, a fold chip),
- * not a gray rectangle. Used in the hero satellite and the revealed teaser.
- */
-function MiniCanvas({height = 130}: {height?: number}) {
+interface SceneProps {
+  days: number;
+  place: number | null;
+  invited: string[];
+}
+
+function LineScene({days, place, invited}: SceneProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const isWide = useMediaQuery('(min-width: 1000px)');
+  // Zero until measured, so the line never walks in from a guessed size.
+  const [size, setSize] = useState({w: 0, h: 0});
+  const [asked, setAsked] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    setSize({w: node.clientWidth, h: node.clientHeight});
+    const watch = new ResizeObserver(([entry]) => setSize({w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height)}));
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, []);
+  const {w, h} = size;
+  const isPhone = w <= 640;
+  const edge = Math.max(32, (w - 1248) / 2);
+
+  const front = h - (isPhone ? 16 : 34);
+  const doorX = isWide ? w - edge - 150 : w - (isPhone ? 66 : 130);
+  const doorK = isPhone ? 0.34 : isWide ? Math.min(1, (h * 0.49 - 36) / 432) : 0.66;
+  const doorY = isWide ? h * 0.49 : isPhone ? 150 : 300;
+  const turn = isWide ? Math.max(560, w * 0.44) : isPhone ? 74 : 110;
+  const runs = [
+    {y: doorY + (isPhone ? 14 : 30), from: doorX - (isPhone ? 36 : 110) * (isWide ? 1 : 0.9), to: turn + (isWide ? 90 : 10), k: isPhone ? 0.45 : isWide ? 0.82 : 0.7},
+    {y: doorY + (front - doorY) * 0.47, from: turn, to: isWide ? w - edge - 120 : w - (isPhone ? 98 : 170), k: isPhone ? 0.66 : 1.12},
+    {y: front, from: isWide ? w - edge - 140 : w - (isPhone ? 100 : 180), to: isPhone ? 16 : edge + 30, k: isPhone ? 0.94 : 1.58},
+  ];
+  const at = layLine(runs);
+  const you = place === null ? null : at(place);
+  const spotOf = (i: number) => at(i + 1 + (place !== null && i + 1 >= place ? 1 : 0));
+  const crowd: Neighbor[] = [...LINE, ...invited.map((name, i) => ({name, thing: THING_ORDER[i % THING_ORDER.length]}))];
+  const askedSpot = asked === null ? null : spotOf(asked);
+  const horizon = doorY - (isPhone ? 4 : 6);
+  if (w === 0) return <div ref={ref} {...stylex.props(s.scene)} />;
+
   return (
-    <div style={{...styles.miniCanvas, height}} aria-hidden="true">
-      <svg
-        viewBox="0 0 240 130"
-        preserveAspectRatio="none"
-        style={{position: 'absolute', inset: 0, width: '100%', height: '100%'}}>
-        <path
-          d="M74 44 C 110 20, 138 92, 172 70"
-          fill="none"
-          stroke={WCS_ACCENT}
-          strokeWidth={1.6}
-          strokeDasharray="4 4"
-          opacity={0.8}
-        />
-        <circle cx={74} cy={44} r={3} fill={WCS_ACCENT} />
-        <circle cx={172} cy={70} r={3} fill={WCS_ACCENT} />
+    <div ref={ref} {...stylex.props(s.scene)}>
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`${crowd.length + (place === null ? 0 : 1)} people in line outside a blue house${place === null ? '' : `. You are number ${place}`}`} {...stylex.props(s.svg)}>
+        <path d={isWide ? `M${turn - 330} ${h}Q${turn - 140} ${horizon + 40} ${turn + 60} ${horizon}H${w}V${h}ZM0 ${h}V${h * 0.8}Q${turn * 0.5} ${h * 0.72} ${turn} ${h * 0.68}V${h}Z` : `M0 ${horizon}H${w}V${h}H0Z`} fill="var(--st-ground)" />
+        <House x={doorX} y={doorY} k={doorK} days={days} />
+        {crowd.map((neighbor, i) => {
+          const spot = spotOf(i);
+          const delay = `${-((i * 7) % 34) / 10}s`;
+          const face = spot.y > runs[1].y + 40 || spot.y < runs[1].y - 40 ? 1 : -1;
+          return (
+            <g key={neighbor.name + i} style={{transform: `translate(${spot.x}px, ${spot.y}px) scale(${spot.k})`}} onPointerEnter={() => setAsked(i)} onPointerLeave={() => setAsked(null)} onClick={() => setAsked(i)} {...stylex.props(s.spot, s.person)}>
+              <g {...stylex.props(s.breathe(delay))}>
+                <g transform={`scale(${face} 1)`}>
+                  <Person seed={i} thing={neighbor.thing} />
+                </g>
+              </g>
+            </g>
+          );
+        })}
+        {you && (
+          <g style={{transform: `translate(${you.x}px, ${you.y + 5}px) scale(${you.k * 1.06})`}} {...stylex.props(s.spot)}>
+            <Person seed={2} isYou />
+            <path d="M-19 -152H19Q26 -152 26 -145V-131Q26 -124 19 -124H6L0 -115L-6 -124H-19Q-26 -124 -26 -131V-145Q-26 -152 -19 -152Z" fill="#FFFFFF" />
+            <text y={-132} fontSize={17} fill="#2A1230" style={{fill: '#2A1230'}} {...stylex.props(s.sceneText)}>
+              You
+            </text>
+          </g>
+        )}
+        {askedSpot && asked !== null && (
+          <g transform={`translate(${Math.min(w - 130, Math.max(130, askedSpot.x))} ${askedSpot.y - askedSpot.k * 118 - 14})`} pointerEvents="none">
+            <rect x={-124} y={-30} width={248} height={34} rx={17} fill="#2A1230" />
+            <text y={-8} fontSize={15} style={{fill: '#FFFFFF'}} {...stylex.props(s.sceneText)}>
+              {crowd[asked].name} has a {(THINGS.find(thing => thing.id === crowd[asked].thing)?.name ?? '').toLowerCase()} to lend
+            </text>
+          </g>
+        )}
       </svg>
-      <div style={{...styles.miniNote, left: '8%', top: 16, width: '30%'}}>
-        <div style={{...styles.miniNoteBarAccent, width: '72%'}} />
-        <div style={{...styles.miniNoteBar, width: '100%'}} />
-        <div style={{...styles.miniNoteBar, width: '58%'}} />
-      </div>
-      <div style={{...styles.miniNote, right: '10%', top: 48, width: '34%'}}>
-        <div style={{...styles.miniNoteBar, width: '84%'}} />
-        <div style={{...styles.miniNoteBar, width: '64%'}} />
-      </div>
-      <span style={{...styles.foldChip, left: '8%', bottom: 10}}>
-        <Icon icon={LayersIcon} size="xsm" color="inherit" />
-        Fold to outline
-      </span>
     </div>
   );
 }
 
-/** One teaser card; frosted variant hides its copy behind a veil chip. */
-function TeaserCard({
-  teaser,
-  isFeature = false,
-}: {
-  teaser: Teaser;
-  isFeature?: boolean;
-}) {
-  const body = (
-    <>
-      <div
-        style={{...styles.teaserArt, backgroundImage: teaser.gradient}}
-        aria-hidden="true">
-        <Icon icon={teaser.icon} size="sm" color="inherit" />
+function StoopMark() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden>
+      <path d="M7 16V8A6 6 0 0 1 19 8V16Z" fill="var(--color-accent)" />
+      <path d="M4 16H22V19H4ZM1 21H25V25H1Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+// ============= PIECES =============
+
+const isEmail = (value: string) => /^\S+@\S+\.\S+$/.test(value.trim());
+
+function EmailForm({label, action, placeholder, onSend}: {label: string; action: string; placeholder: string; onSend: (email: string) => void}) {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  return (
+    <form
+      noValidate
+      onSubmit={event => {
+        event.preventDefault();
+        if (!isEmail(email)) {
+          setError(email.trim() === '' ? 'Enter an email address' : 'That address is missing something');
+          return;
+        }
+        onSend(email.trim());
+        setEmail('');
+      }}
+      {...stylex.props(s.form)}>
+      <div {...stylex.props(s.grow)}>
+        <TextInput
+          type="email"
+          label={label}
+          isLabelHidden
+          placeholder={placeholder}
+          value={email}
+          onChange={value => {
+            setEmail(value);
+            setError('');
+          }}
+          status={error ? {type: 'error', message: error} : undefined}
+          controlStyle={{height: 44, fontSize: 16, backgroundColor: 'var(--color-background-popover)'}}
+          width="100%"
+        />
       </div>
-      <VStack gap={1}>
-        <Text type="label">{teaser.title}</Text>
-        <Text type="supporting" color="secondary">
-          {teaser.blurb}
-        </Text>
-      </VStack>
+      <Button type="submit" variant="primary" label={action} xstyle={s.tall} />
+    </form>
+  );
+}
+
+function useCountdown(): {days: number; clock: string} {
+  const [left, setLeft] = useState(START_SECONDS);
+  useEffect(() => {
+    const timer = setInterval(() => setLeft(value => Math.max(0, value - 1)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const two = (value: number) => String(value).padStart(2, '0');
+  const days = Math.floor(left / 86400);
+  return {days, clock: `${days} days ${Math.floor(left / 3600) % 24}:${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`};
+}
+
+function Hero({days, invited, isIn, onJoin, onInvite}: {days: number; invited: string[]; isIn: boolean; onJoin: () => void; onInvite: (name: string) => void}) {
+  const [isCopied, setCopied] = useState(false);
+  const place = isIn ? Math.max(1, LINE.length + 1 - invited.length * PLACES_PER_NEIGHBOR) : null;
+  const isEarly = place !== null && place <= FIRST_IN;
+  let title: ReactNode = 'Your street is lining up';
+  let note = `Stoop is how neighbors lend each other ladders, drills, and guitars. ${LINE.length} people on Alder Street are waiting for it to open.`;
+  if (place !== null) {
+    title = `You’re number ${place} in line`;
+    note = isEarly
+      ? 'That puts you in the first 20, so you can start borrowing the morning we open.'
+      : `The first ${FIRST_IN} get in on opening day. Every neighbor you bring moves you up five places.`;
+  }
+  return (
+    <section {...stylex.props(s.hero)}>
+      <div {...stylex.props(s.words, s.wrap)}>
+        <div {...stylex.props(s.column)}>
+          <h1 aria-live="polite" {...stylex.props(s.h1)}>
+            {title}
+          </h1>
+          <p {...stylex.props(s.lede)}>{note}</p>
+          {isIn ? (
+            <>
+              <EmailForm label="Neighbor's email" action="Invite" placeholder="A neighbor’s email" onSend={email => onInvite(email.split('@')[0])} />
+              <div {...stylex.props(s.under)}>
+                <Button
+                  variant="ghost"
+                  icon={<Icon icon={isCopied ? CheckIcon : LinkIcon} size="sm" color="inherit" />}
+                  label={isCopied ? 'Link copied' : 'Copy your link'}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText('stoop.example/alder-street/you').catch(() => undefined);
+                    setCopied(true);
+                  }}
+                />
+                {invited.length > 0 && <span role="status">{invited.length === 1 ? `${invited[0]} is behind you` : `${invited.length} neighbors came with you`}</span>}
+              </div>
+            </>
+          ) : (
+            <EmailForm label="Your email" action="Join the line" placeholder="you@example.com" onSend={onJoin} />
+          )}
+        </div>
+      </div>
+      <LineScene days={days} place={place} invited={invited} />
+    </section>
+  );
+}
+
+function Shelf() {
+  const [picked, setPicked] = useState<ThingId[]>(['ladder', 'mixer']);
+  const saved = THINGS.filter(thing => picked.includes(thing.id)).reduce((sum, thing) => sum + thing.price, 0);
+  return (
+    <>
+      <div {...stylex.props(s.shelf)}>
+        {THINGS.map(thing => {
+          const isPicked = picked.includes(thing.id);
+          const count = LINE.filter(neighbor => neighbor.thing === thing.id).length;
+          return (
+            <button key={thing.id} type="button" aria-pressed={isPicked} onClick={() => setPicked(isPicked ? picked.filter(id => id !== thing.id) : [...picked, thing.id])} {...stylex.props(s.thing)}>
+              <span {...stylex.props(s.thingArt)}>
+                <svg viewBox="-75 -146 150 146" aria-hidden {...stylex.props(s.thingSvg)}>
+                  <Thing id={thing.id} />
+                </svg>
+              </span>
+              <span {...stylex.props(s.thingRow)}>
+                <span {...stylex.props(s.thingName)}>{thing.name}</span>
+                {isPicked ? <Icon icon={CheckIcon} size="md" color="accent" /> : <span {...stylex.props(s.thingNote)}>{count}<span {...stylex.props(s.wideOnly)}> nearby</span></span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <div aria-live="polite" {...stylex.props(s.tally)}>
+        <span {...stylex.props(s.tallyBig)}>${saved}</span>
+        <span>{picked.length === 0 ? 'Pick something you would borrow' : 'you would not have to spend'}</span>
+      </div>
     </>
   );
-  if (teaser.isRevealed) {
-    return (
-      <div
-        className="wcs-lift"
-        style={{...styles.teaserCard, ...(isFeature ? {height: '100%'} : null)}}>
-        {body}
-        {isFeature && (
-          <div style={{marginTop: 'auto'}}>
-            <MiniCanvas height={150} />
-          </div>
-        )}
-      </div>
-    );
-  }
-  return (
-    <div style={styles.teaserCard} aria-label="Feature revealing soon">
-      <div style={styles.frostedContent} aria-hidden="true">
-        {body}
-      </div>
-      <div style={styles.frostedOverlay}>
-        <span style={styles.frostedChip}>
-          <Icon icon={LockIcon} size="xsm" color="inherit" />
-          Revealing soon
-        </span>
-      </div>
-    </div>
-  );
 }
 
-/** One milestone node glyph: done check / current pulse / upcoming ring. */
-function MilestoneNode({state}: {state: Milestone['state']}) {
-  if (state === 'done') {
-    return (
-      <div style={{...styles.meterNode, ...styles.meterNodeDone}}>
-        <Icon icon={CheckIcon} size="xsm" color="inherit" />
-      </div>
-    );
-  }
-  if (state === 'current') {
-    return (
-      <div style={{...styles.meterNode, ...styles.meterNodeCurrent}}>
-        <span className="wcs-pulse" style={styles.meterDot} />
-      </div>
-    );
-  }
-  return <div style={{...styles.meterNode, ...styles.meterNodeUpcoming}} />;
-}
-
-function MilestoneCopy({milestone}: {milestone: Milestone}) {
+function StreetDots({count}: {count: number}) {
   return (
-    <VStack gap={0}>
-      <Text type="label">{milestone.label}</Text>
-      <Text type="supporting" color="secondary">
-        {milestone.date}
-      </Text>
-      <Text type="supporting" color="secondary">
-        {milestone.note}
-      </Text>
-    </VStack>
+    <svg viewBox="0 0 600 26" preserveAspectRatio="xMinYMid meet" aria-hidden {...stylex.props(s.dots)}>
+      {Array.from({length: NEEDED}, (_, i) => (
+        <g key={i} transform={`translate(${i * 10 + 4} 0)`} fill={i < count ? 'var(--color-accent)' : 'var(--color-border)'}>
+          <circle cy={5} r={3.200} />
+          <path d="M-3.600 24V13Q-3.600 9.500 0 9.500Q3.600 9.500 3.600 13V24Z" />
+        </g>
+      ))}
+    </svg>
   );
 }
 
 // ============= PAGE =============
 
-export default function WaitlistComingSoonTemplate() {
-  // ---- measured responsive breakpoints (see Responsive contract) ----
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const {width: pageWidth, height: measuredHeight} = useElementSize(wrapRef);
-  const isMid = pageWidth > 0 && pageWidth <= 920;
-  const isNavCompact = pageWidth > 0 && pageWidth <= 760;
-  const isPhone = pageWidth > 0 && pageWidth <= 560;
-  const isMotionReduced = useReducedMotion();
-
-  // Wordmark type ramp derives from measured width so 390px holds.
-  const wordmarkSize =
-    pageWidth > 0
-      ? Math.round(Math.min(126, Math.max(54, pageWidth * 0.108)))
-      : 104;
-
-  // ---- nav / smooth scroll ----
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isNavScrolled, setIsNavScrolled] = useState(false);
-  const navRef = useRef<HTMLElement | null>(null);
-  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const pageRef = useRef<HTMLDivElement | null>(null);
-  const sectionRefs = useRef<Partial<Record<SectionId, HTMLElement | null>>>(
-    {},
-  );
-  const emailInputRef = useRef<HTMLInputElement | null>(null);
-
-  // ---- hero parallax (satellites toward pointer, wordmark counter) ----
-  const heroParallaxRef = useRef<HTMLDivElement | null>(null);
-  const showSatellites = !isMid;
-  const isParallaxOn = showSatellites && !isMotionReduced;
-
-  const onHeroPointerMove = (event: React.PointerEvent<HTMLElement>) => {
-    const stage = heroParallaxRef.current;
-    if (!isParallaxOn || stage == null) {
-      return;
-    }
-    const rect = event.currentTarget.getBoundingClientRect();
-    const nx = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
-    const ny = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
-    stage.style.setProperty('--px', nx.toFixed(3));
-    stage.style.setProperty('--py', ny.toFixed(3));
-  };
-
-  const onHeroPointerLeave = () => {
-    const stage = heroParallaxRef.current;
-    if (stage == null) {
-      return;
-    }
-    stage.style.setProperty('--px', '0');
-    stage.style.setProperty('--py', '0');
-  };
-
-  // ---- pinned roadmap scroll story ----
-  const pinRef = useRef<HTMLElement | null>(null);
-  const [storyProgress, setStoryProgress] = useState(0);
-  const isPinned = !isMid && !isMotionReduced && measuredHeight > 320;
-  const activePhase = Math.min(2, Math.floor(storyProgress * 3));
-
-  // One rAF-throttled scroll listener drives the condensing navbar and the
-  // roadmap story progress (both transform/opacity consumers).
-  useEffect(() => {
-    const page = pageRef.current;
-    if (page == null) {
-      return undefined;
-    }
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      setIsNavScrolled(page.scrollTop > 24);
-      const pin = pinRef.current;
-      if (pin != null && isPinned) {
-        const raw = (page.scrollTop - pin.offsetTop) / PIN_TRAVEL;
-        setStoryProgress(Math.min(1, Math.max(0, raw)));
-      }
-    };
-    const onScroll = () => {
-      if (frame === 0 && typeof requestAnimationFrame === 'function') {
-        frame = requestAnimationFrame(update);
-      }
-    };
-    page.addEventListener('scroll', onScroll, {passive: true});
-    update();
-    return () => {
-      page.removeEventListener('scroll', onScroll);
-      if (frame !== 0) {
-        cancelAnimationFrame(frame);
-      }
-    };
-  }, [isPinned]);
-
-  // ---- email capture → position card ----
-  const [email, setEmail] = useState('');
-  const [emailError, setEmailError] = useState<string | null>(null);
-  const [joinedEmail, setJoinedEmail] = useState<string | null>(null);
-
-  // ---- referral demo stepper ----
-  const [referrals, setReferrals] = useState(0);
-  const position = Math.max(
-    1,
-    WAITLIST.startPosition - referrals * WAITLIST.referralBoost,
-  );
-  const displayedPosition = useAnimatedNumber(position, joinedEmail !== null);
-  const isDemoCapped = referrals >= WAITLIST.maxDemoReferrals;
-
-  // Bracket math for the "next 100" progress bar: from #1,247 the next
-  // 100-place bracket is #1,200 (47 spots away → 53% filled). Crossing a
-  // bracket rolls the target over honestly (e.g. #1,197 → chasing #1,100).
-  const bracketTarget = Math.max(0, Math.floor((position - 1) / 100) * 100);
-  const spotsToBracket = position - bracketTarget;
-  const bracketProgress = 100 - spotsToBracket;
-
-  // ---- copy feedback ----
-  const [isCopied, setIsCopied] = useState(false);
-  useEffect(() => {
-    if (!isCopied) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setIsCopied(false), 1800);
-    return () => clearTimeout(timer);
-  }, [isCopied]);
-
-  // Compact menu dismisses on Escape (refocusing the trigger) and on any
-  // pointerdown outside the sticky navbar; listeners only run while open.
-  useEffect(() => {
-    if (!isMenuOpen) {
-      return undefined;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsMenuOpen(false);
-        menuTriggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const nav = navRef.current;
-      if (
-        nav !== null &&
-        event.target instanceof Node &&
-        !nav.contains(event.target)
-      ) {
-        setIsMenuOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [isMenuOpen]);
-
-  // ---- interactions ----
-  const jumpToSection = (id: SectionId) => {
-    setIsMenuOpen(false);
-    const container = pageRef.current;
-    const section = sectionRefs.current[id];
-    if (container == null || section == null) {
-      return;
-    }
-    container.scrollTo({
-      top: id === 'join' ? 0 : section.offsetTop - NAV_ALLOWANCE,
-      behavior: 'smooth',
-    });
-  };
-
-  const jumpToJoin = () => {
-    jumpToSection('join');
-    emailInputRef.current?.focus();
-  };
-
-  /** Roadmap phases are buttons: scroll the pinned container to a phase. */
-  const jumpToPhase = (index: number) => {
-    const page = pageRef.current;
-    const pin = pinRef.current;
-    if (page == null || pin == null || !isPinned) {
-      return;
-    }
-    const target = pin.offsetTop + ((index + 0.5) / 3) * PIN_TRAVEL;
-    page.scrollTo({top: target, behavior: 'smooth'});
-  };
-
-  const submitEmail = () => {
-    const error = validateEmail(email);
-    if (error !== null) {
-      setEmailError(error);
-      return;
-    }
-    setJoinedEmail(email.trim());
-    setEmail('');
-    setEmailError(null);
-  };
-
-  const resetJoin = () => {
-    setJoinedEmail(null);
-    setReferrals(0);
-  };
-
-  /** Pointer-tracked spotlight on the dark band (static center otherwise). */
-  const onDarkPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (isMotionReduced) {
-      return;
-    }
-    const band = event.currentTarget;
-    const rect = band.getBoundingClientRect();
-    band.style.setProperty('--mx', `${Math.round(event.clientX - rect.left)}px`);
-    band.style.setProperty('--my', `${Math.round(event.clientY - rect.top)}px`);
-  };
-
-  const registerSection = (id: SectionId) => (node: HTMLElement | null) => {
-    sectionRefs.current[id] = node;
-  };
-
-  const columnStyle = {
-    ...styles.column,
-    ...(isPhone ? styles.columnCompact : null),
-  };
-  const sectionStyle = {
-    ...styles.section,
-    ...(isMid ? styles.sectionMid : null),
-    ...(isPhone ? styles.sectionCompact : null),
-  };
-  const headingStyle = {
-    ...styles.sectionHeading,
-    ...(isPhone ? styles.sectionHeadingCompact : null),
-  };
-
-  // ============= NAVBAR =============
-
-  const navbar = (
-    <nav
-      ref={navRef}
-      style={{
-        ...styles.navBar,
-        ...(isNavScrolled ? styles.navBarScrolled : null),
-      }}
-      aria-label="Foldline">
-      <div
-        style={{
-          ...styles.navInner,
-          ...(isNavScrolled ? styles.navInnerScrolled : null),
-        }}>
-        <BrandMark />
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        {!isNavCompact && (
-          <HStack gap={1} vAlign="center">
-            {NAV_ANCHORS.map(anchor => (
-              <button
-                key={anchor.id}
-                type="button"
-                style={styles.navLink}
-                onClick={() => jumpToSection(anchor.id)}>
-                {anchor.label}
-              </button>
-            ))}
-            <CtaSheen>
-              <Button
-                label="Join the waitlist"
-                variant="primary"
-                size="md"
-                onClick={jumpToJoin}
-              />
-            </CtaSheen>
-          </HStack>
-        )}
-        {isNavCompact && (
-          <IconButton40
-            label={isMenuOpen ? 'Close menu' : 'Open menu'}
-            icon={isMenuOpen ? XIcon : MenuIcon}
-            ariaExpanded={isMenuOpen}
-            buttonRef={menuTriggerRef}
-            onClick={() => setIsMenuOpen(open => !open)}
-          />
-        )}
-        {isNavCompact && isMenuOpen && (
-          <div style={styles.mobileMenu} role="menu" aria-label="Site menu">
-            <VStack gap={1}>
-              {NAV_ANCHORS.map(anchor => (
-                <button
-                  key={anchor.id}
-                  type="button"
-                  role="menuitem"
-                  style={styles.mobileMenuLink}
-                  onClick={() => jumpToSection(anchor.id)}>
-                  {anchor.label}
-                </button>
-              ))}
-              <Button
-                label="Join the waitlist"
-                variant="primary"
-                size="md"
-                onClick={jumpToJoin}
-              />
-            </VStack>
-          </div>
-        )}
-      </div>
-    </nav>
-  );
-
-  // ============= HERO =============
-
-  const emailCapture = (
-    <VStack gap={2} hAlign="center" style={{width: '100%'}}>
-      <div
-        style={{
-          ...styles.emailRow,
-          ...(isPhone ? styles.emailRowStacked : null),
-        }}>
-        <div style={styles.emailInput}>
-          <TextInput
-            ref={emailInputRef}
-            type="email"
-            label="Email address"
-            isLabelHidden
-            placeholder="you@example.com"
-            value={email}
-            status={emailError !== null ? {type: 'error'} : undefined}
-            onChange={value => {
-              setEmail(value);
-              setEmailError(null);
-            }}
-            onKeyDown={event => {
-              if (event.key === 'Enter') {
-                submitEmail();
-              }
-            }}
-          />
-        </div>
-        <CtaSheen>
-          <Button
-            label="Join the waitlist"
-            variant="primary"
-            icon={<Icon icon={SparklesIcon} size="sm" color="inherit" />}
-            onClick={submitEmail}
-          />
-        </CtaSheen>
-      </div>
-      {emailError !== null && (
-        <p style={styles.emailError} role="alert">
-          {emailError}
-        </p>
-      )}
-      <Text type="supporting" color="secondary">
-        {BRAND.finePrint}
-      </Text>
-    </VStack>
-  );
-
-  const positionCard = (
-    // No aria-live here: the rAF count-up would announce every frame.
-    <div style={styles.positionCard}>
-      <VStack gap={1}>
-        <Text type="supporting" color="secondary">
-          {`You're in, ${joinedEmail ?? ''} — current spot`}
-        </Text>
-        <span
-          style={{
-            ...styles.positionNumber,
-            ...(isPhone ? styles.positionNumberCompact : null),
-          }}>
-          #{displayedPosition.toLocaleString('en-US')} in line
-        </span>
-      </VStack>
-
-      {/* Personal referral link + guarded copy with confirmation. */}
-      <div
-        style={{
-          ...styles.emailRow,
-          maxWidth: 'none',
-          ...(isPhone ? styles.emailRowStacked : null),
-        }}>
-        <div style={styles.referralField}>
-          <Icon icon={LinkIcon} size="xsm" color="inherit" />
-          <span style={{overflow: 'hidden', textOverflow: 'ellipsis'}}>
-            {WAITLIST.referralLink}
-          </span>
-        </div>
-        <Button
-          label={isCopied ? 'Copied' : 'Copy link'}
-          variant="secondary"
-          icon={
-            <Icon
-              icon={isCopied ? CheckIcon : CopyIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          onClick={() => {
-            copyToClipboard(`https://${WAITLIST.referralLink}`);
-            setIsCopied(true);
-          }}
-        />
-      </div>
-
-      {/* Skip-ahead explainer + interactive demo stepper. */}
-      <div style={styles.skipAheadBox}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ArrowUpIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Text size="sm" weight="semibold">
-              Skip ahead — every referral moves you up{' '}
-              {WAITLIST.referralBoost} spots
-            </Text>
-          </StackItem>
-        </HStack>
-        <ProgressBar
-          value={bracketProgress}
-          max={100}
-          label={`Progress toward #${bracketTarget.toLocaleString('en-US')}`}
-          hasValueLabel
-          formatValueLabel={() =>
-            `${spotsToBracket} spot${spotsToBracket === 1 ? '' : 's'} to go`
-          }
-          variant="accent"
-        />
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Button
-            label="+1 referral (demo)"
-            variant="secondary"
-            size="md"
-            isDisabled={isDemoCapped}
-            icon={<Icon icon={UserPlusIcon} size="sm" color="inherit" />}
-            onClick={() =>
-              setReferrals(count =>
-                Math.min(WAITLIST.maxDemoReferrals, count + 1),
-              )
-            }
-          />
-          <Text type="supporting" color="secondary">
-            {isDemoCapped
-              ? 'Demo capped — invite real friends to go further.'
-              : `${referrals} simulated referral${referrals === 1 ? '' : 's'}`}
-          </Text>
-        </HStack>
-      </div>
-
-      <button type="button" style={styles.footerLink} onClick={resetJoin}>
-        Use a different email
-      </button>
-    </div>
-  );
-
-  // Floating satellite mini-cards: independent bob loops (negative delays),
-  // shared pointer parallax. The canvas satellite deliberately hangs past
-  // the hero's bottom edge into the tinted preview band (boundary cross).
-  const satellites = (
-    <div
-      ref={heroParallaxRef}
-      style={styles.satelliteLayer}
-      aria-hidden="true">
-      <div style={{...styles.satellite, left: '2%', top: '20%'}}>
-        <div className="wcs-bob" style={{animationDelay: '-2s'}}>
-          <HStack gap={2} vAlign="center">
-            <HStack gap={0} vAlign="center">
-              {[
-                {initials: 'AK', tone: 'var(--color-background-purple)'},
-                {initials: 'RM', tone: 'var(--color-background-pink)'},
-                {initials: 'JT', tone: 'var(--color-background-cyan)'},
-              ].map((member, index) => (
-                <span
-                  key={member.initials}
-                  style={{
-                    ...styles.satAvatar,
-                    backgroundColor: member.tone,
-                    marginLeft: index === 0 ? 0 : -7,
-                  }}>
-                  {member.initials}
-                </span>
-              ))}
-            </HStack>
-            <VStack gap={0}>
-              <span style={styles.satTitle}>2,318 in line</span>
-              <span style={styles.satCaption}>invites go out weekly</span>
-            </VStack>
-          </HStack>
-        </div>
-      </div>
-      <div style={{...styles.satellite, right: '1%', top: '38%'}}>
-        <div
-          className="wcs-bob"
-          style={{animationDelay: '-5s', animationDuration: '9.5s'}}>
-          <HStack gap={2} vAlign="center">
-            <span style={styles.successDot} />
-            <VStack gap={0}>
-              <span style={styles.satTitle}>Rae accepted your invite</span>
-              <span style={styles.satAccent}>+50 spots</span>
-            </VStack>
-          </HStack>
-        </div>
-      </div>
-      <div
-        style={{
-          ...styles.satellite,
-          right: '6%',
-          bottom: -56,
-          width: 236,
-          padding: 10,
-          zIndex: 5,
-        }}>
-        <div
-          className="wcs-bob"
-          style={{animationDelay: '-3.5s', animationDuration: '7s'}}>
-          <MiniCanvas height={104} />
-        </div>
-      </div>
-    </div>
-  );
-
-  const hero = (
-    <div
-      style={styles.heroBand}
-      onPointerMove={isParallaxOn ? onHeroPointerMove : undefined}
-      onPointerLeave={isParallaxOn ? onHeroPointerLeave : undefined}>
-      {/* Aurora field + grain live in their own clipped layer so the
-          boundary-crossing satellite can still overhang the band edge. */}
-      <div style={styles.auroraClip} aria-hidden="true">
-        <div
-          className="wcs-aurora-a"
-          style={{
-            ...styles.auroraBlob,
-            width: 520,
-            height: 520,
-            left: '-8%',
-            top: '-22%',
-            background: `radial-gradient(closest-side, color-mix(in srgb, ${WCS_ACCENT} 58%, var(--color-icon-cyan)) 0%, transparent 70%)`,
-          }}
-        />
-        <div
-          className="wcs-aurora-b"
-          style={{
-            ...styles.auroraBlob,
-            width: 460,
-            height: 460,
-            right: '-10%',
-            top: '-6%',
-            background: `radial-gradient(closest-side, color-mix(in srgb, ${WCS_ACCENT} 55%, var(--color-icon-pink)) 0%, transparent 70%)`,
-            opacity: 0.42,
-          }}
-        />
-        <div
-          className="wcs-aurora-a"
-          style={{
-            ...styles.auroraBlob,
-            width: 380,
-            height: 380,
-            left: '32%',
-            bottom: '-32%',
-            background: `radial-gradient(closest-side, color-mix(in srgb, ${WCS_ACCENT} 40%, var(--color-success)) 0%, transparent 70%)`,
-            opacity: 0.35,
-            animationDelay: '-14s',
-          }}
-        />
-        <div style={styles.grainLayer} />
-      </div>
-      <div style={{...columnStyle, position: 'relative', zIndex: 1}}>
-        <section
-          id="join"
-          ref={registerSection('join')}
-          aria-label="Join the Foldline waitlist"
-          style={{...styles.hero, ...(isPhone ? styles.heroCompact : null)}}>
-          {showSatellites && satellites}
-          <Eyebrow label={BRAND.launchTag} hasDot />
-          <div style={isParallaxOn ? styles.wordmarkStage : undefined}>
-            <h1
-              className="wcs-wordmark"
-              style={{...styles.wordmark, fontSize: wordmarkSize}}>
-              {BRAND.name}
-            </h1>
-          </div>
-          <Text type="label" color="secondary">
-            {BRAND.descriptor}
-          </Text>
-          <p
-            style={{
-              ...styles.teaserLine,
-              ...(isPhone ? styles.teaserLineCompact : null),
-            }}>
-            {BRAND.teaser}
-          </p>
-          {joinedEmail === null ? emailCapture : positionCard}
-        </section>
-      </div>
-    </div>
-  );
-
-  // ============= PREVIEW BAND (asymmetric 7/5 split) =============
-
-  const preview = (
-    <div style={styles.bandTinted}>
-      <div style={columnStyle}>
-        <section
-          id="preview"
-          ref={registerSection('preview')}
-          aria-label="What's inside"
-          style={sectionStyle}>
-          <Reveal>
-            <VStack gap={3} hAlign="start">
-              <Eyebrow label="What's inside" />
-              <h2 style={headingStyle}>Three reasons to be early</h2>
-              <Text type="supporting" color="secondary">
-                One is public. The other two unlock as invites roll out.
-              </Text>
-            </VStack>
-          </Reveal>
-          <Reveal delayMs={80}>
-            <div
-              style={{
-                ...styles.teaserSplit,
-                ...(isMid ? styles.teaserSplitStacked : null),
-              }}>
-              <TeaserCard teaser={TEASERS[0]} isFeature={!isMid} />
-              <VStack gap={4}>
-                <TeaserCard teaser={TEASERS[1]} />
-                <TeaserCard teaser={TEASERS[2]} />
-              </VStack>
-            </div>
-          </Reveal>
-        </section>
-      </div>
-    </div>
-  );
-
-  // ============= ROADMAP (pinned scroll story / static fallbacks) ==========
-
-  const meterHorizontal = (
-    <div style={styles.meterRow}>
-      {MILESTONES.map((milestone, index) => (
-        <div key={milestone.id} style={styles.meterCell}>
-          <div style={styles.meterTrack}>
-            <MilestoneNode state={milestone.state} />
-            {index < MILESTONES.length - 1 && (
-              <div style={styles.meterConnector} aria-hidden="true">
-                <div
-                  style={{
-                    ...styles.meterConnectorFill,
-                    // Segment fill mirrors milestone state: done→current is
-                    // fully painted, current→upcoming is the beta's ~40%.
-                    width: milestone.state === 'done' ? '100%' : '40%',
-                  }}
-                />
-              </div>
-            )}
-          </div>
-          <div style={{paddingRight: 'var(--spacing-3)'}}>
-            <MilestoneCopy milestone={milestone} />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-
-  const meterVertical = (
-    <VStack gap={0}>
-      {MILESTONES.map((milestone, index) => (
-        <div key={milestone.id} style={styles.meterCellVertical}>
-          <div style={styles.meterRailVertical}>
-            <MilestoneNode state={milestone.state} />
-            {index < MILESTONES.length - 1 && (
-              <div
-                style={{
-                  ...styles.meterConnectorVertical,
-                  ...(milestone.state === 'done'
-                    ? {backgroundColor: WCS_ACCENT}
-                    : null),
-                }}
-                aria-hidden="true"
-              />
-            )}
-          </div>
-          <div style={{paddingBottom: 'var(--spacing-4)', minWidth: 0}}>
-            <MilestoneCopy milestone={milestone} />
-          </div>
-        </div>
-      ))}
-    </VStack>
-  );
-
-  const roadmapHeader = (
-    <VStack gap={3} hAlign="start">
-      <Eyebrow label="Roadmap" />
-      <h2 style={headingStyle}>Where the build stands</h2>
-    </VStack>
-  );
-
-  // Static roadmap: compact widths and reduced motion get the plain meter.
-  const roadmapStatic = (
-    <div style={columnStyle}>
-      <section
-        id="roadmap"
-        ref={registerSection('roadmap')}
-        aria-label="Launch roadmap"
-        style={sectionStyle}>
-        <Reveal>{roadmapHeader}</Reveal>
-        <Reveal delayMs={80}>{isMid ? meterVertical : meterHorizontal}</Reveal>
-      </section>
-    </div>
-  );
-
-  // Pinned scroll story: a fixed 580px sticky stage inside a fixed 1400px
-  // container (px, never vh — see PIN_STAGE_HEIGHT). Scroll progress
-  // advances the active phase, fills the step rail, and draws the fold
-  // path; phases are also clickable buttons.
-  const activeMilestone = MILESTONES[activePhase];
-  const roadmapPinned = (
-    <section
-      id="roadmap"
-      ref={node => {
-        pinRef.current = node;
-        sectionRefs.current.roadmap = node;
-      }}
-      aria-label="Launch roadmap"
-      style={{height: PIN_CONTAINER_HEIGHT}}>
-      <div style={{...styles.pinStage, height: PIN_STAGE_HEIGHT}}>
-        <div style={styles.dotGrid} aria-hidden="true" />
-        <div style={{...columnStyle, position: 'relative'}}>
-          <div style={styles.storyGrid}>
-            <VStack gap={5} hAlign="start">
-              {roadmapHeader}
-              <div style={{display: 'flex', width: '100%'}}>
-                <div style={styles.phaseRail} aria-hidden="true">
-                  <div
-                    style={{
-                      ...styles.phaseRailFill,
-                      height: `${Math.round(storyProgress * 100)}%`,
-                    }}
-                  />
-                </div>
-                <VStack gap={1} style={{flex: '1 1 0', minWidth: 0}}>
-                  {MILESTONES.map((milestone, index) => (
-                    <button
-                      key={milestone.id}
-                      type="button"
-                      aria-current={index === activePhase ? 'step' : undefined}
-                      style={{
-                        ...styles.phaseButton,
-                        ...(index === activePhase
-                          ? {backgroundColor: WCS_ACCENT_WASH_SOFT}
-                          : {opacity: 0.55}),
-                      }}
-                      onClick={() => jumpToPhase(index)}>
-                      <span style={styles.phaseNumeral}>
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
-                      <VStack gap={0}>
-                        <Text type="label">{milestone.label}</Text>
-                        <Text type="supporting" color="secondary">
-                          {milestone.date}
-                        </Text>
-                      </VStack>
-                    </button>
-                  ))}
-                </VStack>
-              </div>
-              <Text type="supporting" color="secondary">
-                Scroll — or click a phase.
-              </Text>
-            </VStack>
-            <div
-              key={activePhase}
-              className="wcs-stage-in"
-              style={styles.stageCard}>
-              <span style={styles.stageWatermark} aria-hidden="true">
-                {String(activePhase + 1).padStart(2, '0')}
-              </span>
-              <HStack gap={3} vAlign="center">
-                <MilestoneNode state={activeMilestone.state} />
-                <VStack gap={0}>
-                  <Text type="label">{activeMilestone.label}</Text>
-                  <Text type="supporting" color="secondary">
-                    {activeMilestone.date}
-                  </Text>
-                </VStack>
-              </HStack>
-              <Text color="secondary">{activeMilestone.note}</Text>
-              <div style={{marginTop: 'auto'}} aria-hidden="true">
-                <svg
-                  viewBox="0 0 320 170"
-                  style={{width: '100%', height: 'auto', display: 'block'}}>
-                  <path
-                    d={FOLD_PATH}
-                    fill="none"
-                    stroke="var(--color-border)"
-                    strokeWidth={2.5}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                  <path
-                    d={FOLD_PATH}
-                    fill="none"
-                    stroke={WCS_ACCENT}
-                    strokeWidth={2.5}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    pathLength={1}
-                    strokeDasharray="1 1"
-                    strokeDashoffset={1 - storyProgress}
-                    style={{transition: 'stroke-dashoffset 0.15s linear'}}
-                  />
-                  {[
-                    {x: 8, y: 150},
-                    {x: 152, y: 138},
-                    {x: 306, y: 112},
-                  ].map((node, index) => (
-                    <circle
-                      key={`${node.x}-${node.y}`}
-                      cx={node.x}
-                      cy={node.y}
-                      r={5}
-                      fill={
-                        index <= activePhase
-                          ? WCS_ACCENT
-                          : 'var(--color-background-body)'
-                      }
-                      stroke={
-                        index <= activePhase
-                          ? WCS_ACCENT
-                          : 'var(--color-border)'
-                      }
-                      strokeWidth={2}
-                    />
-                  ))}
-                </svg>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-
-  const roadmap = isPinned ? roadmapPinned : roadmapStatic;
-
-  // ============= FOLLOW BAND (scheme-locked dark glass) =============
-
-  const follow = (
-    <div style={styles.darkBand} onPointerMove={onDarkPointerMove}>
-      <div style={styles.darkGlow} aria-hidden="true" />
-      <div style={{...styles.grainLayer, opacity: 0.05}} aria-hidden="true" />
-      <div style={styles.spotlight} aria-hidden="true" />
-      <div style={{...columnStyle, position: 'relative'}}>
-        <section
-          id="follow"
-          ref={registerSection('follow')}
-          aria-label="Follow the build"
-          style={sectionStyle}>
-          <Reveal>
-            <VStack gap={3} hAlign="start">
-              <Eyebrow label="Follow along" />
-              <h2 style={headingStyle}>Watch it come together</h2>
-              <Text type="supporting" color="secondary">
-                A build note every Friday and a live demo call each month.
-              </Text>
-            </VStack>
-          </Reveal>
-          <Reveal delayMs={80}>
-            <div
-              style={{
-                ...styles.socialGrid,
-                ...(isMid ? styles.socialGridMid : null),
-                ...(isPhone ? styles.socialGridPhone : null),
-              }}>
-              {SOCIALS.map(social => (
-                // Would leave the page — no-op by convention.
-                <button
-                  key={social.id}
-                  type="button"
-                  className="wcs-lift"
-                  style={styles.socialCard}
-                  onClick={() => {}}>
-                  <span style={styles.socialGlyph} aria-hidden="true">
-                    <Icon icon={social.icon} size="sm" color="inherit" />
-                  </span>
-                  <VStack gap={0}>
-                    <Text size="sm" weight="semibold">
-                      {social.label}
-                    </Text>
-                    <Text type="supporting" color="secondary">
-                      {social.handle}
-                    </Text>
-                  </VStack>
-                </button>
-              ))}
-            </div>
-          </Reveal>
-        </section>
-      </div>
-    </div>
-  );
-
-  // ============= FOOTER =============
-
-  const footer = (
-    <div style={columnStyle}>
-      <footer style={styles.footer} aria-label="Footer">
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <BrandMark />
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary">
-              © 2026 Foldline Systems
-            </Text>
-          </StackItem>
-          <span style={styles.monoNote}>
-            <Icon icon={MailIcon} size="xsm" color="inherit" />{' '}
-            hello@foldline.app
-          </span>
-          {FOOTER_LINKS.map(label => (
-            // Would leave the page — no-op by convention.
-            <button
-              key={label}
-              type="button"
-              style={styles.footerLink}
-              onClick={() => {}}>
-              {label}
-            </button>
-          ))}
-        </HStack>
-      </footer>
-    </div>
-  );
-
-  // ============= FRAME =============
+export default function WaitlistComingSoon() {
+  const {days, clock} = useCountdown();
+  const [isIn, setIn] = useState(false);
+  const [invited, setInvited] = useState<string[]>([]);
+  const topRef = useRef<HTMLDivElement>(null);
+  const extra = (isIn ? 1 : 0) + invited.length;
 
   return (
-    <Layout
-      height="fill"
-      content={
-        <LayoutContent padding={0} role="main" label="Foldline coming soon">
-          <div ref={wrapRef} className={SCOPE} style={{height: '100%'}}>
-            <style>{TEMPLATE_CSS}</style>
-            <div ref={pageRef} style={styles.page}>
-              {navbar}
-              {hero}
-              {preview}
-              {roadmap}
-              {follow}
-              {footer}
+    <div style={theme} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <StoopMark />
+                Stoop
+              </div>
+              <div {...stylex.props(s.clock)}>
+                <span {...stylex.props(s.clockLead)}>Opens in </span>
+                {clock}
+              </div>
             </div>
-          </div>
-        </LayoutContent>
-      }
-    />
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <main>
+              <div ref={topRef as RefObject<HTMLDivElement | null>}>
+                <Hero days={days} invited={invited} isIn={isIn} onJoin={() => setIn(true)} onInvite={name => setInvited(now => (now.length < 8 ? [...now, name] : now))} />
+              </div>
+
+              <section {...stylex.props(s.wrap, s.section)}>
+                <h2 {...stylex.props(s.h2)}>It’s already in someone’s closet</h2>
+                <p {...stylex.props(s.sub)}>These are things your neighbors have offered to lend. Pick what you would borrow this year.</p>
+                <Shelf />
+              </section>
+
+              <section {...stylex.props(s.wrap, s.section)}>
+                <h2 {...stylex.props(s.h2)}>A street opens at sixty people</h2>
+                <ul {...stylex.props(s.streets)}>
+                  {STREETS.map(street => {
+                    const count = Math.min(NEEDED, street.count + (street.isYours ? extra : 0));
+                    const isOpen = count >= NEEDED;
+                    return (
+                      <li key={street.name} {...stylex.props(s.street)}>
+                        <span {...stylex.props(s.streetName)}>{street.name}</span>
+                        <StreetDots count={count} />
+                        <span {...stylex.props(s.streetNote)}>{isOpen ? 'Open now' : `${NEEDED - count} to go`}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+
+              <section {...stylex.props(s.wrap, s.section, s.faq)}>
+                <h2 {...stylex.props(s.h2)}>Before you lend</h2>
+                <CollapsibleGroup type="single" defaultValue="cost" hasDividers density="spacious">
+                  {QUESTIONS.map(({id, q, a}) => (
+                    <Collapsible key={id} value={id} trigger={<span {...stylex.props(s.question)}>{q}</span>}>
+                      <p {...stylex.props(s.answer)}>{a}</p>
+                    </Collapsible>
+                  ))}
+                </CollapsibleGroup>
+              </section>
+
+              <footer {...stylex.props(s.wrap)}>
+                <div {...stylex.props(s.footer)}>
+                  <span>Stoop, 14 Alder Street</span>
+                  <Button variant="ghost" label={isIn ? 'See your place' : 'Join the line'} onClick={() => topRef.current?.scrollIntoView({behavior: 'smooth'})} />
+                </div>
+              </footer>
+            </main>
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }

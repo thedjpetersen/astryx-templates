@@ -4,14 +4,13 @@ const template = {
   type: 'page',
   name: 'Waitlist Coming Soon',
   description:
-    'Atmosphere-first pre-launch waitlist page for a fictional spatial-notes product: a condensing sticky navbar over a hero theater — aurora blobs and grain behind an oversized drifting gradient wordmark, with bobbing satellite mini-cards that parallax toward the pointer — and a validating email capture that flips to a glass count-up "You\'re #1,247 in line" position card with a copyable referral link and a working skip-ahead demo stepper (each referral animates the position down 50 spots and refills a next-100-bracket ProgressBar). Below: an asymmetric teaser split (one revealed feature card with a composed canvas mock, two frosted "Revealing soon"), a pinned scroll-story roadmap whose progress advances three clickable phases and draws an SVG fold path (static meter under reduced motion/compact widths), a scheme-locked dark follow band with glass social cards and a pointer spotlight, and a minimal footer. Choose it over saas-landing-page when the product has not shipped yet and the entire page exists to collect one email.',
+    'Pre-launch page for a neighborhood lending app ("Stoop") where the waitlist is the picture: 47 illustrated neighbors stand in a line that winds up to a blue front door with the days left on it. Joining with a valid email puts you at the end with a "You" flag; each neighbor you invite moves you up five places and you see yourself pass people. Hovering anyone says what they have to lend. Below it: a shelf of things to borrow that adds up what you would save, a count of how many more people each street needs before it opens, questions, and a live countdown in the header. Choose it over saas-landing-page when the product has not opened yet and the page exists to collect one email.',
   category: 'Marketing - Waitlist Coming Soon',
   componentsUsed: [
     'Button',
+    'Collapsible',
     'Icon',
     'Layout',
-    'ProgressBar',
-    'Text',
     'TextInput',
   ],
 } satisfies AstryxPageTemplate;

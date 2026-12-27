@@ -4,23 +4,15 @@ const template = {
   type: 'page',
   name: 'FAQ & Contact Sections',
   description:
-    'Marketing showcase of three FAQ section variants and three contact section variants over one fixture set (12 questions, 3 offices): a controlled single-column accordion with an expand-all/collapse-all Button, a two-column Q&A Grid live-filtered by a Billing/Product/Security SegmentedControl, an offset layout pairing a support-CTA Card with a one-open-at-a-time accordion, a split contact form beside selectable office Cards synced to a schematic CSS map, a centered simple form with a required topic Selector, and a support-channels Grid (chat, email, docs, status) with response-time Badge chips — both forms validate required fields on submit and swap to inline success panels with reset.',
+    'Help and contact page for a home internet company ("Copperline") built around a telephone switchboard. Words in your message pick one of six desks, and that desk’s cord lifts off the shelf and plugs in; pressing a socket chooses a desk by hand. The connected desk decides who the message goes to, how long the reply takes, and which questions are listed. Below it: searchable questions in a Collapsible group with "That fixed it" and "Still need help" (which carries the question back into the form), and three shops kept in step with a drawn street map. The form checks its fields and swaps to a sent state. Choose it when support should route people to a person rather than only list answers.',
   category: 'Marketing - FAQ & Contact Sections',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Card',
     'Collapsible',
-    'Divider',
-    'FormLayout',
-    'Grid',
     'Icon',
     'Layout',
-    'SegmentedControl',
-    'Selector',
     'TextArea',
     'TextInput',
-    'Toast',
   ],
 } satisfies AstryxPageTemplate;
 

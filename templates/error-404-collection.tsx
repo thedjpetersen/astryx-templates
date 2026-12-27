@@ -3,1280 +3,793 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only: a fictional marketing site
- *   ("Northlight", northlight.dev) with a 12-route fixture sitemap used by
- *   the playful variant's live search, six popular-destination links for
- *   the helpful-links variant, per-variant copy tables keyed by the 404/500
- *   code toggle, and a frozen incident record ("Elevated error rates",
- *   last update 14:32 UTC). No clocks, no randomness, no network assets —
- *   the robot mascot is drawn entirely with CSS.
- * @output A variant-switched collection of four error screens rendered one
- *   at a time inside a framed browser viewport (traffic-light dots + mono
- *   address pill): (1) minimal centered 404 with oversized gradient type
- *   and a back-home CTA, (2) a playful screen with a CSS-drawn lost-robot
- *   mascot and a working site-search box that filters the fixture sitemap
- *   as you type and fires a navigation toast on Enter or suggestion click,
- *   (3) a helpful-links screen listing popular destinations with icons,
- *   and (4) a 500/maintenance screen with an incident-status chip, a retry
- *   button that spins briefly then lands on an inline "still down" Banner,
- *   and a validated status-updates email subscribe form.
- * @position Page template; emitted by `astryx template error-404-collection`.
+ * 404 & Error Page Collection — five error pages for Skerry, a small ferry
+ * line. One sea, five kinds of trouble: a missing page, a closed one, a
+ * breakdown, planned work, and no connection.
  *
- * Color policy: the only raw color literals are deliberately scheme-locked
- * surfaces that must render identically in light and dark mode — (1) the
- * Northlight brand gradient (header brand mark + gradient-clipped error
- * code), which is brand art; (2) the CSS-drawn lost-robot mascot, a fixed
- * illustration whose slate/amber palette (and the eye/mouth/badge marks
- * sitting on those surfaces) depicts an artifact, not themed UI; and
- * (3) the browser frame's traffic-light dots, which depict window chrome.
- * Each locked style carries colorScheme: 'light'. Every other color is an
- * Astryx var(--color-*) token and adapts via the theme's light-dark() system.
+ * Frame: LayoutHeader (mark, error switcher) | LayoutContent, one full-height
+ * scene. The words and the way out sit in the sky; the error code floats in
+ * the water below them. The zero in every code is a life ring.
  *
- * Frame: Layout height="fill". LayoutHeader carries the Northlight brand
- * mark, a StatusDot mirroring the active screen's severity, and the two
- * controls — a four-item SegmentedControl variant switcher and a 404/500
- * code SegmentedControl. LayoutContent centers the framed viewport (max
- * 880px) above a caption row describing the active variant. LayoutFooter
- * keeps a fixture-data disclosure line.
+ * Every page has a way out that works: search, a crew code, a retry, a text
+ * when service is back, or saved pages. When it works the code sinks and the
+ * ferry sails across.
  *
  * Responsive contract:
- * - >640px: brand + both SegmentedControls share one header row; the
- *   framed viewport keeps 56px of horizontal breathing room and the error
- *   screens center inside a 460px-tall stage.
- * - <=640px: the header stacks — brand row first, then the variant
- *   switcher and code toggle on their own full-width rows with >=44px tap
- *   targets. The viewport frame goes edge-to-edge, stage padding tightens,
- *   the oversized error code steps down from 96px to 64px, the popular
- *   links list drops its two-column grid for a single column, and the
- *   subscribe form stacks its input above its button. Search suggestions
- *   are full-width rows with >=44px hit areas; nothing is hover-only.
- * - The viewport stage scrolls vertically inside LayoutContent if a
- *   variant outgrows it; overflowX is never introduced.
+ * - >=1100px: words at the left, the code at the right, ferry below the words.
+ * - <1100px: words on top, the code centered under them.
+ * - <=640px: the switcher takes its own row.
  *
- * Container policy (error-page-collection archetype): exactly one primary
- * container — the browser-frame Card — so each error screen reads as a
- * real destination page, not a dashboard widget. Inside the frame, only
- * the helpful-links variant uses secondary bordered rows (link tiles);
- * every other variant is open, centered composition. Chrome (switchers,
- * captions, footer) stays outside the frame.
+ * Container policy: no cards. Only lists that open over the scene get a
+ * surface of their own.
  *
- * Fixture policy: fixed strings only. The retry interaction uses a single
- * bounded setTimeout to reveal a pre-written failure state — no clocks are
- * read, and every attempt deterministically ends in the same inline alert.
+ * Fixture policy: fixed pages, sailings, and codes. Timers run only after a
+ * press. No clocks, randomness, or network art.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {FieldStatus} from '@astryxdesign/core/FieldStatus';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Link} from '@astryxdesign/core/Link';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Spinner} from '@astryxdesign/core/Spinner';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
-import {useToast} from '@astryxdesign/core/Toast';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ActivityIcon,
-  ArrowLeftIcon,
-  BookOpenIcon,
-  BriefcaseIcon,
-  CompassIcon,
-  CreditCardIcon,
-  HistoryIcon,
-  LifeBuoyIcon,
-  MailIcon,
-  MapIcon,
-  NewspaperIcon,
-  PlugIcon,
-  RefreshCwIcon,
-  RocketIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-  UserIcon,
-  WrenchIcon,
-} from 'lucide-react';
+import {ArrowRightIcon, SearchIcon} from 'lucide-react';
+
+// ============= FIXTURES =============
+
+type Trouble = '404' | '403' | '500' | '503' | 'offline';
+
+interface SitePage {
+  path: string;
+  title: string;
+  words: string;
+  lines: [string, string][];
+}
+
+const PAGES: SitePage[] = [
+  {path: '/islands/hest', title: 'Hest', words: 'island hesk beach seals visit', lines: [['Crossing', '35 minutes'], ['Next boat', '14:10'], ['Last boat back', '19:45']]},
+  {path: '/timetable', title: 'Timetable', words: 'times schedule sailings when today', lines: [['Hest', '14:10'], ['Vannoy', '14:40'], ['Little Orrin', '15:25']]},
+  {path: '/tickets', title: 'Tickets and fares', words: 'price cost buy book pass', lines: [['Adult', '£8.40'], ['Child', '£4.20'], ['Bicycle', 'Free']]},
+  {path: '/islands/vannoy', title: 'Vannoy', words: 'island lighthouse hostel visit', lines: [['Crossing', '65 minutes'], ['Next boat', '14:40'], ['Last boat back', '18:30']]},
+  {path: '/cars', title: 'Bring a car', words: 'vehicle van motorbike drive deck', lines: [['Car and driver', '£31.00'], ['Motorbike', '£14.50'], ['Check in', '30 minutes early']]},
+  {path: '/islands/little-orrin', title: 'Little Orrin', words: 'island puffins cliffs visit', lines: [['Crossing', '50 minutes'], ['Next boat', '15:25'], ['Last boat back', '17:50']]},
+  {path: '/dogs', title: 'Dogs on board', words: 'pets animals cat', lines: [['Dogs', 'Free, on a lead'], ['Where', 'Any deck'], ['Water bowls', 'By the bar']]},
+  {path: '/lost-property', title: 'Lost property', words: 'found missing left behind coat phone', lines: [['Office', 'Pier Road'], ['Open', '08:00 to 18:00'], ['We keep things', '90 days']]},
+];
+
+const WANTED = '/islands/hesk';
+const CREW_CODE = '4417';
+
+const WORKS: [string, string, 'done' | 'now' | 'next'][] = [
+  ['Hull cleaned', '2:10', 'done'],
+  ['New booking system going in', 'Since 3:30', 'now'],
+  ['Back in the water', '6:00', 'next'],
+];
+
+const SAVED = [PAGES[1], PAGES[2], PAGES[4]];
+
+const TROUBLES: {id: Trouble; label: string}[] = [
+  {id: '404', label: '404'},
+  {id: '403', label: '403'},
+  {id: '500', label: '500'},
+  {id: '503', label: '503'},
+  {id: 'offline', label: 'Offline'},
+];
+
+/** Each kind of trouble has its own weather. Offline is always night. */
+const WEATHER: Record<Trouble, CSSProperties> = {
+  '404': {'--sk-sky': 'light-dark(#D9E6DF, #0C1A1C)', '--sk-back': 'light-dark(#5E9C96, #1B4C4C)', '--sk-sea': 'light-dark(#0F4F55, #0A3136)', '--sk-code': 'light-dark(#143B40, #D9E6DF)', '--sk-haze': 'light-dark(#C3D6CE, #132729)'} as CSSProperties,
+  '403': {'--sk-sky': 'light-dark(#F9CDBE, #23100F)', '--sk-back': 'light-dark(#B45A62, #5A2532)', '--sk-sea': 'light-dark(#6B2340, #45162B)', '--sk-code': 'light-dark(#54172F, #F9CDBE)', '--sk-haze': 'light-dark(#F2B7A4, #331817)'} as CSSProperties,
+  '500': {'--sk-sky': 'light-dark(#F8C64B, #1D1708)', '--sk-back': 'light-dark(#6C7F8E, #324252)', '--sk-sea': 'light-dark(#22344A, #17263A)', '--sk-code': 'light-dark(#1B2A3D, #F8C64B)', '--sk-haze': 'light-dark(#EDB52F, #2C230C)'} as CSSProperties,
+  '503': {'--sk-sky': 'light-dark(#C4D9F7, #0B1526)', '--sk-back': 'light-dark(#5B8BD9, #1F437D)', '--sk-sea': 'light-dark(#1C4796, #15356F)', '--sk-code': 'light-dark(#153873, #C4D9F7)', '--sk-haze': 'light-dark(#ADC8F0, #132340)'} as CSSProperties,
+  offline: {'--sk-sky': '#141B36', '--sk-back': '#26356A', '--sk-sea': '#0A1026', '--sk-code': '#E8EBFA', '--sk-haze': '#1C2547', colorScheme: 'dark'} as CSSProperties,
+};
+
+const RED = '#E2452D';
+const WHITE = '#FFFFFF';
 
 // ============= STYLES =============
-// Plain inline styles using Astryx design-token CSS variables. The only
-// custom palettes are the brand gradient, the browser-frame traffic dots,
-// and the robot mascot, which must look the same in both themes (they
-// depict fixed artifacts, not themed UI) — each is scheme-locked with
-// colorScheme: 'light'. See the "Color policy" note in the header.
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
+const theme = {
+  '--color-background-body': 'var(--sk-sky)',
+  '--color-background-surface': 'var(--sk-sky)',
+  '--color-background-popover': 'light-dark(#FFFFFF, color-mix(in srgb, var(--sk-sky) 88%, white))',
+  '--color-accent': 'light-dark(#14282B, #F3F6F4)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #14282B)',
+  '--color-text-primary': 'light-dark(#14282B, #F3F6F4)',
+  '--color-text-secondary': 'light-dark(rgba(20, 40, 43, 0.8), rgba(243, 246, 244, 0.76))',
+  '--color-border-emphasized': 'light-dark(rgba(20, 40, 43, 0.5), rgba(243, 246, 244, 0.42))',
+} as CSSProperties;
 
-const styles: Record<string, CSSProperties> = {
-  // --- page chrome ---
-  // Scheme-locked Northlight brand gradient (see Color policy).
-  brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 55%, #d946ef)',
-    flexShrink: 0,
-    colorScheme: 'light',
-  },
-  // SegmentedControls get a guaranteed touch height on compact screens.
-  segmentedTapTarget: {minHeight: 44},
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-  // --- browser frame ---
-  frameCard: {
+const bob = stylex.keyframes({
+  '0%': {transform: 'translateY(0) rotate(-2.4deg)'},
+  '50%': {transform: 'translateY(9px) rotate(1.8deg)'},
+  '100%': {transform: 'translateY(0) rotate(-2.4deg)'},
+});
+const sway = stylex.keyframes({
+  '0%': {transform: 'translateX(0)'},
+  '100%': {transform: 'translateX(-240px)'},
+});
+const puff = stylex.keyframes({
+  '0%': {transform: 'translate(0, 0) scale(0.3)', opacity: 0},
+  '15%': {opacity: 0.9},
+  '100%': {transform: 'translate(96px, -112px) scale(1.9)', opacity: 0},
+});
+const sweep = stylex.keyframes({
+  '0%': {transform: 'rotate(-9deg)'},
+  '50%': {transform: 'rotate(12deg)'},
+  '100%': {transform: 'rotate(-9deg)'},
+});
+
+const s = stylex.create({
+  root: {
+    height: '100dvh',
     width: '100%',
-    maxWidth: 880,
     overflow: 'hidden',
+    backgroundColor: 'var(--sk-sky)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 16,
+    lineHeight: '24px',
+    transitionProperty: 'background-color',
+    transitionDuration: {default: '500ms', [REDUCED]: '0ms'},
   },
-  frameBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-3)',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  frameDots: {display: 'flex', gap: 6, flexShrink: 0},
-  // Scheme-locked traffic-light dots — fixed window-chrome hexes, same in
-  // both themes like real macOS traffic lights (Color policy).
-  frameDot: {width: 10, height: 10, borderRadius: '50%', colorScheme: 'light'},
-  addressPill: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingBlock: 4,
-    paddingInline: 10,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
-  },
-  addressText: {
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // The stage each error screen renders on. minHeight keeps the four
-  // variants from reflowing the page as you switch between them.
-  stage: {
-    minHeight: 460,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    paddingBlock: 'var(--spacing-8)',
-    paddingInline: 'var(--spacing-6)',
-  },
-  stageCompact: {
-    minHeight: 420,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    paddingBlock: 'var(--spacing-6)',
-    paddingInline: 'var(--spacing-3)',
-  },
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, width: '100%', maxWidth: 1248, marginInline: 'auto'},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 20, fontWeight: 750, letterSpacing: '-0.03em', marginInlineEnd: 'auto'},
+  switcher: {width: {default: 'auto', [PHONE]: '100%'}},
 
-  // --- minimal variant ---
-  // Scheme-locked brand gradient clipped to the oversized error code; the
-  // vivid mid-tone ramp reads on both light and dark stages (Color policy).
-  bigCode: {
-    fontSize: 96,
-    lineHeight: 1,
-    fontWeight: 800,
-    letterSpacing: '-0.04em',
-    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 55%, #d946ef)',
-    WebkitBackgroundClip: 'text',
-    backgroundClip: 'text',
-    color: 'transparent',
-    colorScheme: 'light',
-  },
-  bigCodeCompact: {
-    fontSize: 64,
-    lineHeight: 1,
-    fontWeight: 800,
-    letterSpacing: '-0.04em',
-    background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 55%, #d946ef)',
-    WebkitBackgroundClip: 'text',
-    backgroundClip: 'text',
-    color: 'transparent',
-    colorScheme: 'light',
-  },
-  centeredCopy: {maxWidth: 440, textAlign: 'center'},
+  stage: {position: 'relative', minHeight: {default: 660, [PHONE]: 700}, height: '100%', overflow: 'hidden'},
+  svg: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%'},
+  water: {fill: 'var(--sk-sea)', transitionProperty: 'fill', transitionDuration: '500ms'},
+  waterBack: {fill: 'var(--sk-back)', transitionProperty: 'fill', transitionDuration: '500ms'},
+  swayA: {animationName: {default: sway, [REDUCED]: 'none'}, animationDuration: '11s', animationTimingFunction: 'linear', animationIterationCount: 'infinite'},
+  swayB: {animationName: {default: sway, [REDUCED]: 'none'}, animationDuration: '19s', animationTimingFunction: 'linear', animationIterationCount: 'infinite', animationDirection: 'reverse'},
+  digit: {fill: 'var(--sk-code)', fontFamily: 'var(--font-family-heading)', fontWeight: 800, textAnchor: 'middle'},
+  bob: (delay: string) => ({
+    animationName: {default: bob, [REDUCED]: 'none'},
+    animationDuration: '6.5s',
+    animationDelay: delay,
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+    transformBox: 'fill-box',
+    transformOrigin: '50% 80%',
+  }),
+  slide: {transitionProperty: 'transform', transitionTimingFunction: 'cubic-bezier(0.5, 0, 0.2, 1)', transitionDuration: {default: '2400ms', [REDUCED]: '0ms'}},
+  sink: {transitionProperty: 'transform', transitionTimingFunction: 'cubic-bezier(0.6, 0, 0.8, 0.4)', transitionDuration: {default: '1300ms', [REDUCED]: '0ms'}},
+  puff: (delay: string) => ({
+    fill: 'var(--sk-code)',
+    opacity: 0,
+    animationName: {default: puff, [REDUCED]: 'none'},
+    animationDuration: '4.8s',
+    animationDelay: delay,
+    animationTimingFunction: 'ease-out',
+    animationIterationCount: 'infinite',
+    transformBox: 'fill-box',
+    transformOrigin: 'center',
+  }),
+  beam: {animationName: {default: sweep, [REDUCED]: 'none'}, animationDuration: '7s', animationTimingFunction: 'ease-in-out', animationIterationCount: 'infinite', transitionProperty: 'opacity', transitionDuration: '600ms'},
 
-  // --- robot mascot (pure CSS) ---
-  // Scheme-locked illustration: the wrapper pins colorScheme for the whole
-  // mascot; every literal below (slate surfaces, amber antenna + glow, and
-  // the eye/mouth/badge marks on those surfaces) stays fixed in both themes
-  // so the artifact never re-themes (Color policy).
-  robotWrap: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    transform: 'rotate(-4deg)',
-    colorScheme: 'light',
-  },
-  robotAntennaStem: {
-    width: 3,
-    height: 16,
-    backgroundColor: '#94a3b8',
-    borderRadius: 2,
-  },
-  robotAntennaTip: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    backgroundColor: '#f59e0b',
-    boxShadow: '0 0 0 3px rgba(245, 158, 11, 0.25)',
-    marginBottom: -2,
-  },
-  robotHead: {
-    width: 92,
-    height: 68,
-    borderRadius: 18,
-    background: 'linear-gradient(160deg, #cbd5e1 0%, #94a3b8 100%)',
-    border: '2px solid #64748b',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  robotEyes: {display: 'flex', gap: 18},
-  robotEye: {
-    width: 12,
-    height: 12,
-    borderRadius: '50%',
-    backgroundColor: '#0f172a',
-  },
-  // The 500 state shows one shorted-out "x" eye.
-  robotEyeCross: {
-    width: 14,
-    height: 14,
-    color: '#0f172a',
-    fontFamily: MONO_FONT,
-    fontSize: 14,
-    fontWeight: 700,
-    lineHeight: '14px',
-    textAlign: 'center',
-  },
-  robotMouth: {
-    width: 26,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#475569',
-  },
-  robotBody: {
-    width: 64,
-    height: 30,
-    marginTop: 4,
-    borderRadius: '10px 10px 14px 14px',
-    background: 'linear-gradient(160deg, #94a3b8 0%, #64748b 100%)',
-    border: '2px solid #475569',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  robotBadge: {
-    fontFamily: MONO_FONT,
-    fontSize: 9,
-    letterSpacing: '0.08em',
-    color: '#e2e8f0',
-  },
-  robotShadow: {
-    width: 72,
-    height: 8,
-    marginTop: 8,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  speechBubble: {
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    border: '1px dashed var(--color-border)',
-    borderRadius: 12,
-    paddingBlock: 4,
-    paddingInline: 10,
-  },
-
-  // --- playful search ---
-  searchBlock: {width: '100%', maxWidth: 460},
-  suggestionList: {
+  words: {
+    position: 'relative',
+    zIndex: 1,
+    boxSizing: 'border-box',
     width: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    overflow: 'hidden',
+    maxWidth: 1312,
+    marginInline: 'auto',
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlockStart: {default: 56, [PHONE]: 20},
   },
-  suggestionButton: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    paddingBlock: 'var(--spacing-1)',
-    paddingInline: 'var(--spacing-3)',
-    border: 'none',
-    borderBottom: '1px solid var(--color-border)',
-    background: 'transparent',
-    font: 'inherit',
-    color: 'inherit',
-    textAlign: 'left',
-    cursor: 'pointer',
-  },
-  suggestionButtonLast: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    paddingBlock: 'var(--spacing-1)',
-    paddingInline: 'var(--spacing-3)',
-    border: 'none',
-    background: 'transparent',
-    font: 'inherit',
-    color: 'inherit',
-    textAlign: 'left',
-    cursor: 'pointer',
-  },
-  suggestionPath: {
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
+  column: {maxWidth: 416},
+  h1: {margin: 0, color: 'inherit', fontSize: {default: 56, [PHONE]: 38}, lineHeight: {default: '58px', [PHONE]: '40px'}, fontWeight: 750, letterSpacing: '-0.042em', textWrap: 'balance'},
+  lede: {margin: 0, marginBlockStart: {default: 16, [PHONE]: 10}, marginBlockEnd: {default: 24, [PHONE]: 16}, fontSize: {default: 18, [PHONE]: 16}, lineHeight: {default: '27px', [PHONE]: '23px'}, color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  path: {fontWeight: 650, color: 'var(--color-text-primary)', overflowWrap: 'anywhere'},
+  row: {display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8},
+  grow: {flexGrow: 1, flexBasis: 200, minWidth: 0},
+  tall: {height: 44, paddingInline: 18, fontSize: 16, flexShrink: 0},
+  note: {margin: 0, marginBlockStart: 12, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
 
-  // --- helpful links ---
-  linkGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gap: 'var(--spacing-3)',
-    width: '100%',
-    maxWidth: 620,
-  },
-  linkGridCompact: {
-    display: 'grid',
-    gridTemplateColumns: '1fr',
-    gap: 'var(--spacing-3)',
-    width: '100%',
-  },
-  linkTile: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-3)',
-    minHeight: 44,
-    padding: 'var(--spacing-3)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    background: 'transparent',
-    font: 'inherit',
-    color: 'inherit',
-    textAlign: 'left',
-    cursor: 'pointer',
-  },
-  linkTileIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'var(--color-accent-muted)',
-  },
-
-  // --- 500 / maintenance ---
-  statusBlock: {width: '100%', maxWidth: 480},
-  subscribeRow: {display: 'flex', gap: 'var(--spacing-2)'},
-  subscribeRowCompact: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-
-  // Visually hidden live region announcing search-result counts.
-  visuallyHidden: {
+  finder: {position: 'relative'},
+  results: {
     position: 'absolute',
-    width: 1,
-    height: 1,
-    padding: 0,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-    border: 0,
+    zIndex: 2,
+    insetInline: 0,
+    insetBlockStart: 52,
+    margin: 0,
+    padding: 6,
+    listStyle: 'none',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-high)',
   },
-};
-
-// ============= DATA =============
-// Deterministic fixtures: a fictional marketing site, its sitemap, and one
-// frozen incident. No value is ever derived from a clock or RNG.
-
-const SITE = {
-  name: 'Northlight',
-  host: 'northlight.dev',
-} as const;
-
-type ErrorCode = '404' | '500';
-
-type VariantId = 'minimal' | 'playful' | 'links' | 'status';
-
-const VARIANT_ORDER: VariantId[] = ['minimal', 'playful', 'links', 'status'];
-
-interface VariantMeta {
-  label: string;
-  caption: string;
-  /** Requested path shown in the frame's address pill, per code. */
-  path: Record<ErrorCode, string>;
-  /** Whether the 404/500 code toggle changes this variant's copy. */
-  usesCodeToggle: boolean;
-}
-
-const VARIANTS: Record<VariantId, VariantMeta> = {
-  minimal: {
-    label: 'Minimal',
-    caption:
-      'Centered oversized code with one primary action — the quietest possible dead end.',
-    path: {'404': '/launch-blog-psot', '500': '/dashboard'},
-    usesCodeToggle: true,
+  result: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    width: '100%',
+    minHeight: 44,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
   },
-  playful: {
-    label: 'Lost robot',
-    caption:
-      'CSS-drawn mascot plus a live site search — type to filter 12 fixture routes, Enter to navigate.',
-    path: {'404': '/docs/quickstartt', '500': '/docs/quickstart'},
-    usesCodeToggle: true,
-  },
-  links: {
-    label: 'Helpful links',
-    caption:
-      'Popular destinations with icons so a dead end becomes a jumping-off point.',
-    path: {'404': '/careeers', '500': '/careers'},
-    usesCodeToggle: true,
-  },
-  status: {
-    label: 'Incident',
-    caption:
-      'Maintenance screen with an incident chip, retry-with-spinner, and a status-updates subscribe form.',
-    path: {'404': '/account/billing', '500': '/account/billing'},
-    usesCodeToggle: false, // always shows the 5xx incident state
-  },
-};
+  resultTitle: {fontWeight: 600, flexGrow: 1},
+  resultPath: {fontSize: 14, color: 'var(--color-text-secondary)', display: {default: 'inline', [PHONE]: 'none'}},
+  none: {padding: 12, color: 'var(--color-text-secondary)'},
 
-// Per-code copy for the variants that honor the code toggle.
-const MINIMAL_COPY: Record<
-  ErrorCode,
-  {title: string; body: string}
-> = {
-  '404': {
-    title: 'Page not found',
-    body: 'The page you are looking for was moved, renamed, or never existed. Check the address or head back home.',
-  },
-  '500': {
-    title: 'Something went wrong',
-    body: 'Our servers hit an unexpected error while rendering this page. It is on us, not you — trying again usually works.',
-  },
-};
+  facts: {margin: 0, marginBlockStart: 4, marginBlockEnd: 24, padding: 0, listStyle: 'none'},
+  fact: {display: 'flex', justifyContent: 'space-between', gap: 16, paddingBlock: 9, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border-emphasized)', fontVariantNumeric: 'tabular-nums'},
+  factValue: {fontWeight: 650, textAlign: 'end'},
+  works: {margin: 0, marginBlockEnd: {default: 24, [PHONE]: 16}, padding: 0, listStyle: 'none', display: 'grid', gap: {default: 10, [PHONE]: 6}},
+  work: {display: 'grid', gridTemplateColumns: '18px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center'},
+  workLine: {fontSize: 15, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  strong: {fontWeight: 650},
 
-const PLAYFUL_COPY: Record<
-  ErrorCode,
-  {title: string; speech: string; hint: string}
-> = {
-  '404': {
-    title: 'B-4-0-4 searched everywhere. No page.',
-    speech: 'beep… route not found',
-    hint: 'Try searching for what you came for instead:',
-  },
-  '500': {
-    title: 'B-4-0-4 tripped over a server error.',
-    speech: 'bzzt… internal fault',
-    hint: 'While we reboot him, search for another page:',
-  },
-};
+  phoneLine: {position: 'absolute', zIndex: 1, insetInline: 0, insetBlockEnd: {default: 28, [PHONE]: 20}, color: 'rgba(255,255,255,0.86)', fontSize: 15, lineHeight: '22px'},
+  phoneIn: {boxSizing: 'border-box', width: '100%', maxWidth: 1312, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}},
+});
 
-const LINKS_COPY: Record<ErrorCode, {title: string; body: string}> = {
-  '404': {
-    title: 'That page is off the map',
-    body: 'We could not find that address, but these are the places people usually want:',
-  },
-  '500': {
-    title: 'We are having trouble serving that page',
-    body: 'The rest of the site is healthy — these destinations are all up:',
-  },
-};
-
-// Frozen incident record for the 500/maintenance variant.
-const INCIDENT = {
-  chip: 'Investigating',
-  summary: 'Elevated error rates on web rendering',
-  detail:
-    'Our engineers are rolling back a bad deploy. Most pages are unaffected; this one is temporarily unavailable.',
-  lastUpdate: 'Last update 14:32 UTC',
-  id: 'INC-2214',
-} as const;
-
-// The 12-route fixture sitemap the playful search filters over.
-interface SiteRoute {
-  path: string;
-  title: string;
-  icon: typeof BookOpenIcon;
-}
-
-const ROUTES: SiteRoute[] = [
-  {path: '/docs', title: 'Documentation home', icon: BookOpenIcon},
-  {path: '/docs/quickstart', title: 'Quickstart guide', icon: RocketIcon},
-  {path: '/docs/api', title: 'API reference', icon: WrenchIcon},
-  {path: '/pricing', title: 'Pricing & plans', icon: CreditCardIcon},
-  {path: '/blog', title: 'Blog', icon: NewspaperIcon},
-  {path: '/changelog', title: 'Changelog', icon: HistoryIcon},
-  {path: '/careers', title: 'Careers', icon: BriefcaseIcon},
-  {path: '/support', title: 'Support center', icon: LifeBuoyIcon},
-  {path: '/status', title: 'System status', icon: ActivityIcon},
-  {path: '/integrations', title: 'Integrations directory', icon: PlugIcon},
-  {path: '/security', title: 'Security & compliance', icon: ShieldCheckIcon},
-  {path: '/account/billing', title: 'Billing settings', icon: UserIcon},
-];
-
-const MAX_SUGGESTIONS = 5;
-
-// Six popular destinations for the helpful-links variant, with blurbs.
-interface PopularLink {
-  path: string;
-  title: string;
-  blurb: string;
-  icon: typeof BookOpenIcon;
-}
-
-const POPULAR_LINKS: PopularLink[] = [
-  {
-    path: '/docs',
-    title: 'Documentation',
-    blurb: 'Guides, concepts, and the full API reference.',
-    icon: BookOpenIcon,
-  },
-  {
-    path: '/pricing',
-    title: 'Pricing',
-    blurb: 'Plans for solo builders through enterprise.',
-    icon: CreditCardIcon,
-  },
-  {
-    path: '/blog',
-    title: 'Blog',
-    blurb: 'Product announcements and engineering deep dives.',
-    icon: NewspaperIcon,
-  },
-  {
-    path: '/changelog',
-    title: 'Changelog',
-    blurb: 'Everything we shipped, week by week.',
-    icon: HistoryIcon,
-  },
-  {
-    path: '/support',
-    title: 'Support center',
-    blurb: 'Troubleshooting articles and how to reach a human.',
-    icon: LifeBuoyIcon,
-  },
-  {
-    path: '/status',
-    title: 'System status',
-    blurb: 'Live uptime for the API, dashboard, and webhooks.',
-    icon: ActivityIcon,
-  },
-];
-
-// ============= HELPERS =============
-
-/** Case-insensitive substring match over path + title. */
-function matchRoutes(query: string): SiteRoute[] {
-  const needle = query.trim().toLowerCase();
-  if (needle.length === 0) {
-    return [];
-  }
-  return ROUTES.filter(
-    route =>
-      route.path.toLowerCase().includes(needle) ||
-      route.title.toLowerCase().includes(needle),
-  ).slice(0, MAX_SUGGESTIONS);
-}
-
-/** Deliberately simple fixture validation — not RFC 5322. */
-function isPlausibleEmail(value: string): boolean {
-  const trimmed = value.trim();
-  const at = trimmed.indexOf('@');
-  return at > 0 && trimmed.indexOf('.', at) > at + 1;
-}
-
-// ============= BROWSER FRAME =============
+// ============= DRAWING =============
 
 /**
- * The framed viewport every variant renders inside: traffic-light dots and
- * a mono address pill showing the (fixture) requested URL. Fixed hex dot
- * colors — this depicts window chrome, not themed UI.
+ * Zero until measured. The ferry slides whenever its place changes, so drawing
+ * it at a guessed size first would sail it across the page on load.
  */
-function BrowserFrame({
-  path,
-  children,
-  isCompact,
-}: {
-  path: string;
-  children: ReactNode;
-  isCompact: boolean;
-}) {
+function useSize(ref: RefObject<HTMLElement | null>): {w: number; h: number} {
+  const [size, setSize] = useState({w: 0, h: 0});
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    setSize({w: node.clientWidth, h: node.clientHeight});
+    const watch = new ResizeObserver(([entry]) => setSize({w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height)}));
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [ref]);
+  return size;
+}
+
+/** A swell that repeats every 240px, with one spare length to slide along. */
+function swell(width: number, y: number, bottom: number, height: number): string {
+  let d = `M-10 ${y}`;
+  for (let x = -10; x < width + 260; x += 120) {
+    const lift = Math.round((x + 10) / 120) % 2 === 0 ? -height : height;
+    d += `q60 ${lift} 120 0`;
+  }
+  return `${d}V${bottom}H-10Z`;
+}
+
+function SkerryMark() {
   return (
-    <Card padding={0} style={styles.frameCard}>
-      <div style={styles.frameBar}>
-        <div style={styles.frameDots} aria-hidden>
-          <span style={{...styles.frameDot, backgroundColor: '#f87171'}} />
-          <span style={{...styles.frameDot, backgroundColor: '#fbbf24'}} />
-          <span style={{...styles.frameDot, backgroundColor: '#34d399'}} />
-        </div>
-        <div style={styles.addressPill}>
-          <Icon icon={CompassIcon} size="xsm" color="secondary" />
-          <span style={styles.addressText}>
-            https://{SITE.host}
-            {path}
-          </span>
-        </div>
-      </div>
-      <div style={isCompact ? styles.stageCompact : styles.stage}>
-        {children}
-      </div>
-    </Card>
+    <svg width="30" height="26" viewBox="0 0 30 26" aria-hidden>
+      <path d="M2 13H28L24 20H6.500Z" fill={RED} />
+      <path d="M9 13V7H19V13Z" fill="currentColor" />
+      <path d="M14 7V2H18V7Z" fill="currentColor" />
+      <path d="M1 23.500q3.500-2.600 7 0t7 0 7 0 7 0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
   );
 }
 
-// ============= VARIANT: MINIMAL =============
-
-function MinimalScreen({
-  code,
-  isCompact,
-  onNavigate,
-}: {
-  code: ErrorCode;
-  isCompact: boolean;
-  onNavigate: (path: string, label: string) => void;
-}) {
-  const copy = MINIMAL_COPY[code];
+function Ferry({isSmoking}: {isSmoking: boolean}) {
   return (
-    <VStack gap={4} hAlign="center">
-      <span
-        style={isCompact ? styles.bigCodeCompact : styles.bigCode}
-        aria-hidden>
-        {code}
-      </span>
-      <VStack gap={2} hAlign="center" style={styles.centeredCopy}>
-        <Heading level={2}>{copy.title}</Heading>
-        <Text type="body" color="secondary">
-          {copy.body}
-        </Text>
-      </VStack>
-      <HStack gap={2} vAlign="center">
-        <Button
-          label="Back to home"
-          variant="primary"
-          icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" />}
-          onClick={() => onNavigate('/', 'home')}
-        />
-        <Button
-          label="Contact support"
-          variant="secondary"
-          onClick={() => onNavigate('/support', 'the support center')}
-        />
-      </HStack>
-      <Text type="supporting" color="secondary">
-        Error code: {code === '404' ? 'NOT_FOUND' : 'INTERNAL_ERROR'} · ref
-        nl_f8d2c
-      </Text>
-    </VStack>
+    <g>
+      {isSmoking &&
+        ['0s', '-1.2s', '-2.4s', '-3.6s'].map(delay => <circle key={delay} cx={-34} cy={-140} r={22} {...stylex.props(s.puff(delay))} />)}
+      <path d="M-46 -132H-14L-20 -98H-46Z" fill={RED} />
+      <path d="M-46 -132H-14L-15.500 -123H-46Z" fill="#14282B" />
+      <rect x={-104} y={-74} width={214} height={36} rx={5} fill={WHITE} />
+      <rect x={-72} y={-104} width={142} height={34} rx={5} fill={WHITE} />
+      <path d="M44 -126H74Q80 -126 82 -120L87 -102H44Z" fill={WHITE} />
+      <path d="M52 -120H71L76 -108H52Z" fill="#14282B" />
+      {[-60, -36, -12, 12, 36].map(x => (
+        <rect key={x} x={x} y={-94} width={15} height={13} rx={3} fill="#14282B" />
+      ))}
+      {[-90, -66, -42, -18, 6, 30, 54, 78].map(x => (
+        <circle key={x} cx={x + 6} cy={-56} r={5.500} fill="#14282B" />
+      ))}
+      <path d="M-150 -44H178Q160 -8 138 30H-122Q-144 14 -150 -44Z" fill={RED} />
+      <path d="M-149 -32H172L166 -20H-146Z" fill={WHITE} />
+      <path d="M-128 -44V-66M-128 -66L-150 -60L-128 -54" fill={WHITE} stroke="var(--color-text-primary)" strokeWidth={2} />
+    </g>
   );
 }
 
-// ============= VARIANT: LOST ROBOT + SEARCH =============
-
-/** The lost-robot mascot, drawn entirely with CSS. */
-function RobotMascot({code}: {code: ErrorCode}) {
+function LifeRing({r}: {r: number}) {
+  const band = r * 0.44;
+  const mid = r - band / 2;
+  const quarter = (2 * Math.PI * mid) / 4;
   return (
-    <div style={styles.robotWrap} aria-hidden>
-      <div style={styles.robotAntennaTip} />
-      <div style={styles.robotAntennaStem} />
-      <div style={styles.robotHead}>
-        <div style={styles.robotEyes}>
-          <div style={styles.robotEye} />
-          {code === '500' ? (
-            // One eye shorts out on server errors.
-            <div style={styles.robotEyeCross}>x</div>
-          ) : (
-            <div style={styles.robotEye} />
-          )}
-        </div>
-        <div style={styles.robotMouth} />
-      </div>
-      <div style={styles.robotBody}>
-        <span style={styles.robotBadge}>B-{code.split('').join('-')}</span>
-      </div>
-      <div style={styles.robotShadow} />
+    <g>
+      <circle r={mid} fill="none" stroke={WHITE} strokeWidth={band} />
+      <circle r={mid} fill="none" stroke={RED} strokeWidth={band} strokeDasharray={`${quarter * 0.5} ${quarter * 0.5}`} strokeDashoffset={quarter * 0.25} />
+      <circle r={r + 3} fill="none" stroke="var(--sk-code)" strokeWidth={Math.max(2.5, r * 0.028)} />
+      {[45, 135, 225, 315].map(a => (
+        <rect key={a} x={-r * 0.06} y={-r - 6} width={r * 0.12} height={band + 9} rx={3} fill="var(--sk-code)" transform={`rotate(${a})`} />
+      ))}
+    </g>
+  );
+}
+
+function Gull({x, y, size}: {x: number; y: number; size: number}) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${size})`}>
+      <path d="M-4 0V-12M6 0V-12" stroke="#E08A1E" strokeWidth={3} />
+      <path d="M-44 -20Q-20 -48 14 -44Q20 -64 36 -62Q50 -58 48 -44Q44 -14 6 -10Q-20 -8 -44 -20Z" fill={WHITE} />
+      <path d="M-52 -18Q-26 -42 10 -34Q0 -14 -52 -18Z" fill="#8296A0" />
+      <path d="M48 -52L64 -47L48 -43Z" fill="#E08A1E" />
+      <circle cx={38} cy={-51} r={2.800} fill="#14282B" />
+    </g>
+  );
+}
+
+function Lighthouse({x, water, size, isLit}: {x: number; water: number; size: number; isLit: boolean}) {
+  return (
+    <g transform={`translate(${x} ${water}) scale(${size})`}>
+      <g transform="translate(0 -402)">
+        <g style={{opacity: isLit ? 1 : 0}} {...stylex.props(s.beam)}>
+          <radialGradient id="sk-beam" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="390">
+            <stop offset="0" stopColor="#FFE28A" stopOpacity="0.75" />
+            <stop offset="1" stopColor="#FFE28A" stopOpacity="0" />
+          </radialGradient>
+          <path d="M0 0L-1300 -230V210Z" fill="url(#sk-beam)" />
+          <path d="M0 0L1300 -170V190Z" fill="url(#sk-beam)" />
+        </g>
+      </g>
+      <path d="M-46 0L-32 -366H32L46 0Z" fill={WHITE} />
+      <path d="M-42.500 -92L-38.500 -184H38.500L42.500 -92Z" fill={RED} />
+      <path d="M-35.500 -276L-32 -366H32L35.500 -276Z" fill={RED} />
+      <path d="M0 -366H32L46 0H0Z" fill="#0A1026" fillOpacity={0.16} />
+      <path d="M-11 -34V-58A11 11 0 0 1 11 -58V-34Z" fill="#0A1026" transform="translate(0 24)" />
+      <rect x={-7} y={-240} width={14} height={22} rx={7} fill="#0A1026" />
+      <rect x={-46} y={-376} width={92} height={11} rx={3} fill="#E8EBFA" />
+      <rect x={-24} y={-424} width={48} height={48} fill={isLit ? '#FFE28A' : '#2B3769'} />
+      <path d="M-24 -424V-376M-8 -424V-376M8 -424V-376M24 -424V-376" stroke="#E8EBFA" strokeWidth={3} />
+      <path d="M-32 -422Q0 -474 32 -422Z" fill={RED} />
+      <path d="M-190 40Q-150 -26 -96 -18Q-60 -48 0 -30Q66 -52 104 -14Q150 -18 196 40Z" fill="#33407A" />
+    </g>
+  );
+}
+
+function Scene({trouble, isSolved, w, h}: {trouble: Trouble; isSolved: boolean; w: number; h: number}) {
+  const isWide = w >= 1100;
+  const isPhone = w <= 640;
+  const water = Math.round(h * (isPhone ? 0.77 : 0.8));
+  const size = isWide ? Math.min(w * 0.31, h * 0.6, 600) : Math.min(w * 0.49, h * 0.42);
+  const mid = isWide ? w * 0.5 + Math.min(w, 1312) * 0.165 : w / 2;
+  const gap = size * 0.66;
+  const base = water + size * 0.09;
+  const isOffline = trouble === 'offline';
+  const isDocked = trouble === '503' && !isSolved;
+  const boat = isPhone ? 0.52 : isWide ? 0.92 : 0.7;
+  const home = isWide ? w / 2 - Math.min(w, 1312) / 2 + 180 : isPhone ? 92 : w * 0.2;
+  const goal = isWide ? (isOffline ? mid - 260 : mid) : w * (isOffline ? 0.3 : 0.56);
+  const boatX = isSolved ? goal : home;
+  const boatY = isDocked ? water - 74 * boat : water - 14 * boat;
+  const tilt = trouble === '500' && !isSolved ? 5 : 0;
+  // On narrow screens the ferry would sit on top of the code, so it waits off stage.
+  const boatIn = isWide || isSolved ? boatX : -240;
+  const lampX = isWide ? mid + 90 : w * 0.66;
+  const lampSize = isPhone ? 0.74 : isWide ? Math.min(1.3, h / 680) : 1.05;
+  // Stars stay clear of the words.
+  const starLeft = isWide ? w * 0.4 : 0;
+  const starTop = isWide ? 0 : 290;
+  const digits = isOffline ? [] : trouble.split('');
+
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={isOffline ? 'A lighthouse at night' : `The number ${trouble} floating in the sea`} {...stylex.props(s.svg)}>
+      {isOffline ? (
+        <g fill={WHITE}>
+          {Array.from({length: 46}, (_, i) => (
+            <circle key={i} cx={starLeft + ((i * 397) % 1000) * ((w - starLeft) / 1000)} cy={starTop + ((i * 211) % 620) * ((water - starTop) / 700)} r={i % 7 === 0 ? 2.2 : 1.2} fillOpacity={i % 3 === 0 ? 0.8 : 0.4} />
+          ))}
+        </g>
+      ) : (
+        <circle cx={isWide ? mid : w / 2} cy={water} r={Math.min(w * 0.48, h * 0.66)} fill="var(--sk-haze)" />
+      )}
+      <g {...stylex.props(s.swayB)}>
+        <path d={swell(w, water - 14, h + 20, 22)} {...stylex.props(s.waterBack)} />
+      </g>
+
+      {isOffline && <Lighthouse x={lampX} water={water} size={lampSize} isLit={isSolved} />}
+
+      {isDocked && isWide && (
+        <g stroke="var(--sk-code)" strokeWidth={7} fill="none">
+          <path d={`M${home - 188} ${water + 70}V${water - 222}H${home + 196}V${water + 70}`} strokeLinejoin="round" />
+          <path d={`M${home - 188} ${water - 178}L${home - 140} ${water - 222}M${home + 196} ${water - 178}L${home + 148} ${water - 222}`} />
+          <path d={`M${home - 86} ${water - 222}V${water - 112}M${home + 96} ${water - 222}V${water - 112}`} strokeWidth={3} />
+        </g>
+      )}
+
+      <g style={{transform: `translateY(${isSolved ? size * 1.4 : 0}px)`}} {...stylex.props(s.sink)}>
+        {digits.map((digit, i) => {
+          const x = mid + (i - 1) * gap;
+          const delay = `${-i * 2.1}s`;
+          return (
+            <g key={`${trouble}-${i}`} {...stylex.props(s.bob(delay))}>
+              {digit === '0' ? (
+                <g transform={`translate(${x} ${base - size * 0.35})`}>
+                  <LifeRing r={size * 0.322} />
+                </g>
+              ) : (
+                <text x={x} y={base} fontSize={size} {...stylex.props(s.digit)}>
+                  {digit}
+                </text>
+              )}
+              {i === 0 && trouble === '404' && <Gull x={x + size * 0.09} y={base - size * 0.7} size={size / 480} />}
+            </g>
+          );
+        })}
+      </g>
+
+      <g style={{transform: `translate(${boatIn}px, ${boatY}px)`}} {...stylex.props(s.slide)}>
+        <g transform={`rotate(${tilt}) scale(${boat})`}>
+          <Ferry isSmoking={trouble === '500' && !isSolved} />
+        </g>
+      </g>
+
+      <g {...stylex.props(s.swayA)}>
+        <path d={swell(w, water + 4, h + 20, 26)} fillOpacity={0.93} {...stylex.props(s.water)} />
+      </g>
+
+      {trouble === '403' && !isSolved && (
+        <g>
+          <path d={Array.from({length: Math.ceil(w / 92) + 1}, (_, i) => `${i === 0 ? 'M' : 'L'}${i * 92 - 20} ${water + 20 + (i % 2) * 7}`).join('')} fill="none" stroke={WHITE} strokeOpacity={0.6} strokeWidth={3} />
+          {Array.from({length: Math.ceil(w / 92) + 1}, (_, i) => (
+            <g key={i} transform={`translate(${i * 92 - 20} ${water + 20 + (i % 2) * 7})`}>
+              <circle r={isPhone ? 13 : 19} fill={i % 2 ? WHITE : '#FF7A4F'} />
+              <rect x={isPhone ? -13 : -19} y={-4} width={isPhone ? 26 : 38} height={8} fill="#54172F" fillOpacity={0.8} />
+            </g>
+          ))}
+        </g>
+      )}
+    </svg>
+  );
+}
+
+// ============= WAYS OUT =============
+
+function Facts({page}: {page: SitePage}) {
+  return (
+    <ul {...stylex.props(s.facts)}>
+      {page.lines.map(([name, value]) => (
+        <li key={name} {...stylex.props(s.fact)}>
+          <span>{name}</span>
+          <span {...stylex.props(s.factValue)}>{value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Words({title, children}: {title: string; children: ReactNode}) {
+  return (
+    <div {...stylex.props(s.column)}>
+      <h1 {...stylex.props(s.h1)}>{title}</h1>
+      {children}
     </div>
   );
 }
 
-function PlayfulScreen({
-  code,
-  query,
-  onQueryChange,
-  onNavigate,
-}: {
-  code: ErrorCode;
-  query: string;
-  onQueryChange: (value: string) => void;
-  onNavigate: (path: string, label: string) => void;
-}) {
-  const copy = PLAYFUL_COPY[code];
-  const suggestions = useMemo(() => matchRoutes(query), [query]);
-  const hasQuery = query.trim().length > 0;
+interface WayOut {
+  isSolved: boolean;
+  onSolve: () => void;
+  onReset: () => void;
+}
 
-  const submitSearch = () => {
-    if (suggestions.length > 0) {
-      onNavigate(suggestions[0].path, suggestions[0].title);
-    }
+function Missing({isSolved, onSolve, onReset}: WayOut) {
+  const [query, setQuery] = useState('');
+  const [arrived, setArrived] = useState<SitePage | null>(null);
+  const text = query.trim().toLowerCase();
+  const matches = text === '' ? [] : PAGES.filter(page => `${page.title} ${page.path} ${page.words}`.toLowerCase().includes(text)).slice(0, 4);
+  const go = (page: SitePage) => {
+    setArrived(page);
+    onSolve();
   };
-
+  if (isSolved && arrived) {
+    return (
+      <Words title={arrived.title}>
+        <p {...stylex.props(s.lede)}>Found it. Here is what most people come to this page for.</p>
+        <Facts page={arrived} />
+        <Button
+          size="lg"
+          xstyle={s.tall}
+          label="Get lost again"
+          onClick={() => {
+            setQuery('');
+            setArrived(null);
+            onReset();
+          }}
+        />
+      </Words>
+    );
+  }
   return (
-    <VStack gap={4} hAlign="center">
-      <RobotMascot code={code} />
-      <span style={styles.speechBubble}>“{copy.speech}”</span>
-      <VStack gap={2} hAlign="center" style={styles.centeredCopy}>
-        <Heading level={2}>{copy.title}</Heading>
-        <Text type="body" color="secondary">
-          {copy.hint}
-        </Text>
-      </VStack>
+    <Words title="This page drifted off">
+      <p {...stylex.props(s.lede)}>
+        There is nothing at <span {...stylex.props(s.path)}>{WANTED}</span>. It may have moved, or the link has a typo.
+      </p>
+      <div {...stylex.props(s.finder)}>
+        <TextInput
+          label="Search Skerry"
+          isLabelHidden
+          placeholder="Try tickets, dogs, or an island"
+          startIcon={SearchIcon}
+          hasClear
+          value={query}
+          onChange={setQuery}
+          onEnter={() => matches[0] && go(matches[0])}
+          controlStyle={{height: 44, fontSize: 16, backgroundColor: 'var(--color-background-popover)'}}
+          width="100%"
+        />
+        {text !== '' && (
+          <ul aria-label="Pages found" {...stylex.props(s.results)}>
+            {matches.map(page => (
+              <li key={page.path}>
+                <button type="button" onClick={() => go(page)} {...stylex.props(s.result)}>
+                  <span {...stylex.props(s.resultTitle)}>{page.title}</span>
+                  <span {...stylex.props(s.resultPath)}>{page.path}</span>
+                  <Icon icon={ArrowRightIcon} size="sm" color="secondary" />
+                </button>
+              </li>
+            ))}
+            {matches.length === 0 && <li {...stylex.props(s.none)}>No page mentions “{query.trim()}”.</li>}
+          </ul>
+        )}
+      </div>
+      <div style={{marginTop: 12}} {...stylex.props(s.row)}>
+        <Button size="lg" label="Did you mean Hest?" onClick={() => go(PAGES[0])} xstyle={s.tall} />
+      </div>
+    </Words>
+  );
+}
 
-      <VStack gap={2} style={styles.searchBlock}>
-        {/* Wrapping the input in a form makes Enter fire navigation to the
-            top suggestion — the standard search-box affordance. */}
-        <form
-          onSubmit={event => {
-            event.preventDefault();
-            submitSearch();
-          }}>
+function Closed({isSolved, onSolve, onReset}: WayOut) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  if (isSolved) {
+    return (
+      <Words title="The boom is up">
+        <p {...stylex.props(s.lede)}>Welcome back. You can see the crew pages on this device until midnight.</p>
+        <Button size="lg" xstyle={s.tall} label="Sign out" onClick={() => {
+          setCode('');
+          onReset();
+        }} />
+      </Words>
+    );
+  }
+  return (
+    <Words title="This harbor is for crew">
+      <p {...stylex.props(s.lede)}>The page is here, but you need a crew code to open it. Yours is on the back of your badge.</p>
+      <form
+        noValidate
+        onSubmit={event => {
+          event.preventDefault();
+          if (code.trim() === CREW_CODE) onSolve();
+          else setError(code.trim() === '' ? 'Enter your crew code' : 'That code does not open this page');
+        }}
+        {...stylex.props(s.row)}>
+        <div {...stylex.props(s.grow)}>
           <TextInput
-            label={`Search ${SITE.host}`}
+            label="Crew code"
             isLabelHidden
-            value={query}
-            onChange={onQueryChange}
-            placeholder={`Search ${SITE.host}…`}
-            startIcon={<Icon icon={SearchIcon} size="sm" />}
-            hasClear
-            size="lg"
+            placeholder="Crew code"
+            value={code}
+            onChange={value => {
+              setCode(value);
+              setError('');
+            }}
+            status={error ? {type: 'error', message: error} : undefined}
+            controlStyle={{height: 44, fontSize: 16, backgroundColor: 'var(--color-background-popover)'}}
             width="100%"
           />
-        </form>
-
-        {hasQuery && suggestions.length === 0 && (
-          <Text type="supporting" color="secondary">
-            No pages match “{query.trim()}”. B-4-0-4 double-checked.
-          </Text>
-        )}
-
-        {suggestions.length > 0 && (
-          <div style={styles.suggestionList} role="list">
-            {suggestions.map((route, index) => (
-              <button
-                key={route.path}
-                type="button"
-                role="listitem"
-                style={
-                  index === suggestions.length - 1
-                    ? styles.suggestionButtonLast
-                    : styles.suggestionButton
-                }
-                onClick={() => onNavigate(route.path, route.title)}>
-                <Icon icon={route.icon} size="sm" color="secondary" />
-                <StackItem size="fill">
-                  <Text type="body" maxLines={1}>
-                    {route.title}
-                  </Text>
-                </StackItem>
-                <span style={styles.suggestionPath}>{route.path}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Screen-reader announcement of the live result count. */}
-        <div style={styles.visuallyHidden} aria-live="polite">
-          {hasQuery
-            ? `${suggestions.length} page suggestion${
-                suggestions.length === 1 ? '' : 's'
-              }`
-            : ''}
         </div>
-      </VStack>
-
-      <Link onClick={() => onNavigate('/', 'home')} type="supporting">
-        Or just take me home
-      </Link>
-    </VStack>
+        <Button type="submit" variant="primary" label="Open" xstyle={s.tall} />
+      </form>
+      <p {...stylex.props(s.note)}>The demo code is {CREW_CODE}.</p>
+    </Words>
   );
 }
 
-// ============= VARIANT: HELPFUL LINKS =============
-
-function HelpfulLinksScreen({
-  code,
-  isCompact,
-  onNavigate,
-}: {
-  code: ErrorCode;
-  isCompact: boolean;
-  onNavigate: (path: string, label: string) => void;
-}) {
-  const copy = LINKS_COPY[code];
+function Broken({isSolved, onSolve, onReset}: WayOut) {
+  const [tries, setTries] = useState(0);
+  const [isBusy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!isBusy) return;
+    const timer = setTimeout(() => {
+      setBusy(false);
+      setTries(tries + 1);
+      if (tries >= 1) onSolve();
+    }, 1400);
+    return () => clearTimeout(timer);
+  }, [isBusy, tries, onSolve]);
+  if (isSolved) {
+    return (
+      <Words title="Under way again">
+        <p {...stylex.props(s.lede)}>The page loaded on the second try. Nothing you typed was lost.</p>
+        <Button size="lg" xstyle={s.tall} label="Break it again" onClick={() => {
+          setTries(0);
+          onReset();
+        }} />
+      </Words>
+    );
+  }
   return (
-    <VStack gap={5} hAlign="center">
-      <VStack gap={2} hAlign="center" style={styles.centeredCopy}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={MapIcon} size="lg" color="secondary" />
-          <Token label={code} color={code === '404' ? 'blue' : 'red'} />
-        </HStack>
-        <Heading level={2}>{copy.title}</Heading>
-        <Text type="body" color="secondary">
-          {copy.body}
-        </Text>
-      </VStack>
+    <Words title="Our engine cut out">
+      <p {...stylex.props(s.lede)}>Something broke on our side while loading this page. The boats are fine, and so is your booking.</p>
+      <div {...stylex.props(s.row)}>
+        <Button size="lg" variant="primary" label="Try again" isLoading={isBusy} onClick={() => setBusy(true)} xstyle={s.tall} />
+      </div>
+      <p role="status" {...stylex.props(s.note)}>
+        {isBusy ? 'Turning it over…' : tries > 0 ? 'Still nothing. One more try often does it.' : 'If you call us, mention report K-2207.'}
+      </p>
+    </Words>
+  );
+}
 
-      <div style={isCompact ? styles.linkGridCompact : styles.linkGrid}>
-        {POPULAR_LINKS.map(link => (
-          <button
-            key={link.path}
-            type="button"
-            style={styles.linkTile}
-            onClick={() => onNavigate(link.path, link.title)}>
-            <div style={styles.linkTileIcon}>
-              <Icon icon={link.icon} size="sm" color="accent" />
-            </div>
-            <VStack gap={0}>
-              <Text weight="medium">{link.title}</Text>
-              <Text type="supporting" color="secondary" maxLines={2}>
-                {link.blurb}
-              </Text>
-            </VStack>
-          </button>
+function Working({isSolved, onSolve, onReset}: WayOut) {
+  const [number, setNumber] = useState('');
+  const [error, setError] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  if (isSolved) {
+    return (
+      <Words title="Back in the water">
+        <p {...stylex.props(s.lede)}>Bookings are open. We sent a text to {sentTo}.</p>
+        <Button size="lg" xstyle={s.tall} label="Back to the dock" onClick={() => {
+          setSentTo('');
+          setNumber('');
+          onReset();
+        }} />
+      </Words>
+    );
+  }
+  return (
+    <Words title="In dock until 6:00">
+      <p {...stylex.props(s.lede)}>We are fitting a new booking system tonight. Boats still leave on time.</p>
+      <ul {...stylex.props(s.works)}>
+        {WORKS.map(([name, when, state]) => (
+          <li key={name} {...stylex.props(s.work)}>
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden>
+              <circle cx="9" cy="9" r="7" fill={state === 'done' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" />
+              {state === 'now' && <path d="M9 9V2A7 7 0 0 1 9 16Z" fill="currentColor" />}
+            </svg>
+            <span {...stylex.props(state === 'now' && s.strong)}>{name}</span>
+            <span {...stylex.props(s.workLine)}>{when}</span>
+          </li>
+        ))}
+      </ul>
+      {sentTo ? (
+        <div role="status" {...stylex.props(s.row)}>
+          <span {...stylex.props(s.grow)}>We will text {sentTo} at 6:00.</span>
+          <Button size="lg" variant="primary" label="Skip to 6:00" onClick={onSolve} />
+        </div>
+      ) : (
+        <form
+          noValidate
+          onSubmit={event => {
+            event.preventDefault();
+            if (number.replace(/\D/g, '').length < 7) setError(number.trim() === '' ? 'Enter a mobile number' : 'That number looks short');
+            else setSentTo(number.trim());
+          }}
+          {...stylex.props(s.row)}>
+          <div {...stylex.props(s.grow)}>
+            <TextInput
+              label="Mobile number"
+              isLabelHidden
+              placeholder="Mobile number"
+              autoComplete="tel"
+              value={number}
+              onChange={value => {
+                setNumber(value);
+                setError('');
+              }}
+              status={error ? {type: 'error', message: error} : undefined}
+              controlStyle={{height: 44, fontSize: 16, backgroundColor: 'var(--color-background-popover)'}}
+              width="100%"
+            />
+          </div>
+          <Button type="submit" variant="primary" label="Text me" xstyle={s.tall} />
+        </form>
+      )}
+    </Words>
+  );
+}
+
+function Offline({isSolved, onSolve, onReset}: WayOut) {
+  const [open, setOpen] = useState<SitePage | null>(null);
+  if (isSolved) {
+    return (
+      <Words title="There you are">
+        <p {...stylex.props(s.lede)}>You are connected again and this page is up to date.</p>
+        <Button size="lg" xstyle={s.tall} label="Drop the signal" onClick={onReset} />
+      </Words>
+    );
+  }
+  if (open) {
+    return (
+      <Words title={open.title}>
+        <p {...stylex.props(s.lede)}>Saved on this phone at 11:20. Times may have changed since.</p>
+        <Facts page={open} />
+        <Button size="lg" xstyle={s.tall} label="Back" onClick={() => setOpen(null)} />
+      </Words>
+    );
+  }
+  return (
+    <Words title="You are out of range">
+      <p {...stylex.props(s.lede)}>There is no signal past the headland. These pages are saved on your phone.</p>
+      <div {...stylex.props(s.row)}>
+        {SAVED.map(page => (
+          <Button key={page.path} size="lg" label={page.title} onClick={() => setOpen(page)} />
         ))}
       </div>
-
-      <Link onClick={() => onNavigate('/', 'home')} type="supporting">
-        Back to {SITE.host}
-      </Link>
-    </VStack>
+      <div style={{marginTop: 16}}>
+        <Button size="lg" variant="primary" label="Look for a signal" onClick={onSolve} xstyle={s.tall} />
+      </div>
+    </Words>
   );
 }
 
-// ============= VARIANT: 500 / MAINTENANCE =============
-
-type RetryPhase = 'idle' | 'checking' | 'failed';
-
-function StatusScreen({
-  retryPhase,
-  retryAttempts,
-  onRetry,
-  onDismissRetry,
-  email,
-  onEmailChange,
-  emailError,
-  isSubscribed,
-  onSubscribe,
-  isCompact,
-}: {
-  retryPhase: RetryPhase;
-  retryAttempts: number;
-  onRetry: () => void;
-  onDismissRetry: () => void;
-  email: string;
-  onEmailChange: (value: string) => void;
-  emailError: string | null;
-  isSubscribed: boolean;
-  onSubscribe: () => void;
-  isCompact: boolean;
-}) {
-  return (
-    <VStack gap={5} hAlign="center">
-      <VStack gap={3} hAlign="center" style={styles.centeredCopy}>
-        {/* Incident-status chip: severity token + frozen summary. */}
-        <HStack gap={2} vAlign="center">
-          <Token label={INCIDENT.chip} color="orange" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {INCIDENT.id} · {INCIDENT.lastUpdate}
-          </Text>
-        </HStack>
-        <Heading level={2}>We’ll be right back</Heading>
-        <Text type="body" color="secondary">
-          {INCIDENT.summary}. {INCIDENT.detail}
-        </Text>
-      </VStack>
-
-      <VStack gap={3} style={styles.statusBlock}>
-        {retryPhase === 'checking' ? (
-          <HStack gap={2} vAlign="center" hAlign="center">
-            <Spinner size="sm" aria-label="Retrying" />
-            <Text type="supporting" color="secondary">
-              Checking if the page is back…
-            </Text>
-          </HStack>
-        ) : (
-          <HStack gap={2} vAlign="center" hAlign="center">
-            <Button
-              label={retryAttempts > 0 ? 'Retry again' : 'Retry now'}
-              variant="primary"
-              icon={<Icon icon={RefreshCwIcon} size="sm" color="inherit" />}
-              onClick={onRetry}
-            />
-            <Button
-              label="View status page"
-              variant="secondary"
-              icon={<Icon icon={ActivityIcon} size="sm" color="inherit" />}
-              onClick={onDismissRetry}
-            />
-          </HStack>
-        )}
-
-        {retryPhase === 'failed' && (
-          <VStack gap={1}>
-            {/* Deterministic outcome: every fixture retry lands here. */}
-            <Banner
-              status="error"
-              title="Still down"
-              description={`Attempt ${retryAttempts} reached the origin, but the incident is still active. We’ll keep retrying on our side too.`}
-            />
-            <Link onClick={onDismissRetry} type="supporting">
-              Dismiss
-            </Link>
-          </VStack>
-        )}
-
-        <Divider />
-
-        {/* Status-updates subscribe form with fixture validation. */}
-        {isSubscribed ? (
-          <HStack gap={2} vAlign="center" hAlign="center">
-            <Icon icon="success" size="sm" color="success" />
-            <Text type="supporting">
-              Subscribed — we’ll email you when {INCIDENT.id} resolves.
-            </Text>
-          </HStack>
-        ) : (
-          <form
-            onSubmit={event => {
-              event.preventDefault();
-              onSubscribe();
-            }}>
-            <VStack gap={1}>
-              <Text type="label">Get an email when this is fixed</Text>
-              <div
-                style={
-                  isCompact ? styles.subscribeRowCompact : styles.subscribeRow
-                }>
-                <StackItem size="fill">
-                  <TextInput
-                    label="Email for status updates"
-                    isLabelHidden
-                    value={email}
-                    onChange={onEmailChange}
-                    placeholder="you@example.com"
-                    startIcon={<Icon icon={MailIcon} size="sm" />}
-                    width="100%"
-                  />
-                </StackItem>
-                <Button label="Notify me" variant="secondary" type="submit" />
-              </div>
-              {emailError != null && (
-                <FieldStatus
-                  variant="detached"
-                  type="error"
-                  message={emailError}
-                />
-              )}
-            </VStack>
-          </form>
-        )}
-      </VStack>
-    </VStack>
-  );
-}
+const WAYS_OUT: Record<Trouble, (props: WayOut) => ReactNode> = {'404': Missing, '403': Closed, '500': Broken, '503': Working, offline: Offline};
 
 // ============= PAGE =============
 
-export default function Error404CollectionTemplate() {
-  // Which of the four error screens fills the framed viewport.
-  const [variant, setVariant] = useState<VariantId>('minimal');
-  // The 404/500 code toggle; the incident variant always shows 5xx copy.
-  const [code, setCode] = useState<ErrorCode>('404');
-
-  // Playful variant's live search box.
-  const [query, setQuery] = useState('');
-
-  // Incident variant: retry lifecycle + subscribe form.
-  const [retryPhase, setRetryPhase] = useState<RetryPhase>('idle');
-  const [retryAttempts, setRetryAttempts] = useState(0);
-  const [email, setEmail] = useState('');
-  const [emailError, setEmailError] = useState<string | null>(null);
-  const [isSubscribed, setIsSubscribed] = useState(false);
-
-  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (retryTimer.current != null) {
-        clearTimeout(retryTimer.current);
-      }
-    },
-    [],
-  );
-
-  const toast = useToast();
-  const isCompact = useMediaQuery('(max-width: 640px)');
-
-  const meta = VARIANTS[variant];
-  // The incident screen is inherently a 5xx state; the toggle applies
-  // everywhere else.
-  const effectiveCode: ErrorCode = meta.usesCodeToggle ? code : '500';
-  const framePath = meta.path[effectiveCode];
-
-  /** Fixture navigation: every link/CTA lands in a toast, never a real URL. */
-  const navigate = (path: string, label: string) => {
-    toast({
-      body: `Navigating to ${label} (${SITE.host}${path}) — demo only, no real navigation.`,
-    });
-  };
-
-  const startRetry = () => {
-    if (retryTimer.current != null) {
-      clearTimeout(retryTimer.current);
-    }
-    setRetryAttempts(previous => previous + 1);
-    setRetryPhase('checking');
-    // Bounded fixture delay: the spinner always resolves to "still down".
-    retryTimer.current = setTimeout(() => {
-      setRetryPhase('failed');
-      retryTimer.current = null;
-    }, 1100);
-  };
-
-  const dismissRetry = () => {
-    if (retryTimer.current != null) {
-      clearTimeout(retryTimer.current);
-      retryTimer.current = null;
-    }
-    setRetryPhase('idle');
-  };
-
-  const subscribe = () => {
-    if (!isPlausibleEmail(email)) {
-      setEmailError('Enter a valid email address, like you@example.com.');
-      return;
-    }
-    setEmailError(null);
-    setIsSubscribed(true);
-    toast({
-      body: `Subscribed ${email.trim()} to updates for ${INCIDENT.id} (fixture — nothing was sent).`,
-    });
-  };
-
-  const headerDot =
-    variant === 'status' || effectiveCode === '500'
-      ? ({variant: 'error', label: 'Serving a 5xx screen'} as const)
-      : ({variant: 'warning', label: 'Serving a 404 screen'} as const);
-
-  const variantSwitcher = (
-    <SegmentedControl
-      label="Error screen variant"
-      value={variant}
-      onChange={value => setVariant(value as VariantId)}
-      size="sm"
-      style={isCompact ? styles.segmentedTapTarget : undefined}>
-      {VARIANT_ORDER.map(id => (
-        <SegmentedControlItem key={id} label={VARIANTS[id].label} value={id} />
-      ))}
-    </SegmentedControl>
-  );
-
-  const codeToggle = (
-    <SegmentedControl
-      label="Fixture error code"
-      value={code}
-      onChange={value => setCode(value as ErrorCode)}
-      size="sm"
-      style={isCompact ? styles.segmentedTapTarget : undefined}>
-      <SegmentedControlItem label="404" value="404" />
-      <SegmentedControlItem label="500" value="500" />
-    </SegmentedControl>
-  );
-
-  let screen: ReactNode;
-  switch (variant) {
-    case 'minimal':
-      screen = (
-        <MinimalScreen
-          code={effectiveCode}
-          isCompact={isCompact}
-          onNavigate={navigate}
-        />
-      );
-      break;
-    case 'playful':
-      screen = (
-        <PlayfulScreen
-          code={effectiveCode}
-          query={query}
-          onQueryChange={setQuery}
-          onNavigate={navigate}
-        />
-      );
-      break;
-    case 'links':
-      screen = (
-        <HelpfulLinksScreen
-          code={effectiveCode}
-          isCompact={isCompact}
-          onNavigate={navigate}
-        />
-      );
-      break;
-    case 'status':
-      screen = (
-        <StatusScreen
-          retryPhase={retryPhase}
-          retryAttempts={retryAttempts}
-          onRetry={startRetry}
-          onDismissRetry={dismissRetry}
-          email={email}
-          onEmailChange={value => {
-            setEmail(value);
-            if (emailError != null) {
-              setEmailError(null);
-            }
-          }}
-          emailError={emailError}
-          isSubscribed={isSubscribed}
-          onSubscribe={subscribe}
-          isCompact={isCompact}
-        />
-      );
-      break;
-  }
+export default function Error404Collection() {
+  const [trouble, setTrouble] = useState<Trouble>('404');
+  const [isSolved, setSolved] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const {w, h} = useSize(stageRef);
+  const Way = WAYS_OUT[trouble];
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          {isCompact ? (
-            // <=640px: brand row, then each switcher on its own full-width
-            // row so every segment keeps a >=44px tap target.
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <div style={styles.brandMark} aria-hidden />
-                <StackItem size="fill">
-                  <Heading level={1}>404 &amp; error pages</Heading>
-                </StackItem>
-                <StatusDot variant={headerDot.variant} label={headerDot.label} />
-              </HStack>
-              {variantSwitcher}
-              {codeToggle}
-            </VStack>
-          ) : (
-            <HStack gap={3} vAlign="center">
-              <div style={styles.brandMark} aria-hidden />
-              <StackItem size="fill">
-                <HStack gap={2} vAlign="center">
-                  <Heading level={1}>404 &amp; error pages</Heading>
-                  <Badge label={`${VARIANT_ORDER.length} variants`} />
-                </HStack>
-              </StackItem>
-              <StatusDot variant={headerDot.variant} label={headerDot.label} />
-              {variantSwitcher}
-              {codeToggle}
-            </HStack>
-          )}
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent padding={4} label="Error screen preview">
-          <VStack gap={3} hAlign="center">
-            {/* Caption row: what this variant demonstrates + how the code
-                toggle applies to it. */}
-            <HStack gap={2} vAlign="center" style={styles.frameCard}>
-              <StackItem size="fill">
-                <Text type="supporting" color="secondary" maxLines={2}>
-                  {meta.caption}
-                </Text>
-              </StackItem>
-              {meta.usesCodeToggle ? (
-                <Token
-                  label={`showing ${effectiveCode}`}
-                  color={effectiveCode === '404' ? 'blue' : 'red'}
-                  size="sm"
-                />
-              ) : (
-                <Token label="always 5xx" color="orange" size="sm" />
-              )}
-            </HStack>
-
-            <BrowserFrame path={framePath} isCompact={isCompact}>
-              {screen}
-            </BrowserFrame>
-          </VStack>
-        </LayoutContent>
-      }
-      footer={
-        <LayoutFooter hasDivider>
-          <HStack gap={3} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary" maxLines={1}>
-                All copy is fixture data · {ROUTES.length} routes indexed for
-                search · navigation lands in a toast
-              </Text>
-            </StackItem>
-            {!isCompact && (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {SITE.host} · {INCIDENT.id}
-              </Text>
-            )}
-          </HStack>
-        </LayoutFooter>
-      }
-    />
+    <div style={{...WEATHER[trouble], ...theme}} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <SkerryMark />
+                Skerry
+              </div>
+              <div {...stylex.props(s.switcher)}>
+                <SegmentedControl
+                  label="Error page"
+                  value={trouble}
+                  onChange={value => {
+                    setTrouble(value as Trouble);
+                    setSolved(false);
+                  }}>
+                  {TROUBLES.map(item => (
+                    <SegmentedControlItem key={item.id} value={item.id} label={item.label} />
+                  ))}
+                </SegmentedControl>
+              </div>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <main ref={stageRef as RefObject<HTMLElement | null>} {...stylex.props(s.stage)}>
+              {w > 0 && <Scene trouble={trouble} isSolved={isSolved} w={w} h={h} />}
+              <div {...stylex.props(s.words)}>
+                <Way key={trouble} isSolved={isSolved} onSolve={() => setSolved(true)} onReset={() => setSolved(false)} />
+              </div>
+              <div {...stylex.props(s.phoneLine)}>
+                <div {...stylex.props(s.phoneIn)}>Call the harbor office on 01856 555 0142</div>
+              </div>
+            </main>
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }

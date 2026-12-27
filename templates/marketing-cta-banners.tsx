@@ -3,1365 +3,705 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (three announcement banners — a slim
- *   "Astral 3.0 ships today" top bar, a gradient launch-offer promo whose
- *   countdown starts from a fixed 3d 07:42:18 budget against the literal
- *   deadline line "Ends Wednesday, July 8 at 9:00 AM PT", and a floating
- *   privacy banner with three consent toggles seeded essential/analytics on
- *   and marketing off — plus four CTA section variants with fixture
- *   headlines, four feature bullets, the promo code LAUNCH20, and a
- *   fine-print terms line)
- * @output Two-part marketing showcase: the top region demos the banners —
- *   the slim top bar full-bleed above the page column with a changelog link
- *   and a 40px dismiss, the gradient promo panel with a live d/h/m/s
- *   countdown, claim button, and code Token, and the privacy banner floating
- *   fixed at the bottom with Accept all / Manage buttons where Manage
- *   expands an inline consent panel of Switches with a Save choices action —
- *   and the lower region stacks four CTA sections: a centered dark panel
- *   with dual buttons, a split CTA pairing a bullet list with a CSS-drawn
- *   screenshot mock, a gradient brand panel whose email capture validates
- *   and flips to a confirmed state, and a boxed trial CTA with fine print.
- *   Banner dismissals actually remove the banner; a demo toolbar in the
- *   header shows a dismissed-count Badge and per-banner restore Buttons,
- *   and every CTA button fires a corner Toast naming its variant so the
- *   wiring is provable
- * @position Page template; emitted by `astryx template marketing-cta-banners`
+ * CTA & Banner Showcase — five ways Polder asks you to order flower bulbs.
+ * Polder posts bulbs in autumn and they come up in spring.
  *
- * Frame: Layout height="fill". LayoutHeader is the demo toolbar — showcase
- * title on the left, a dismissed-count Badge plus three restore Buttons
- * (one per banner, disabled while its banner is visible) on the right.
- * LayoutContent (padding 0) scrolls the document: the slim top bar renders
- * full-bleed at the very top, then a centered 960px column carries the
- * banner section (promo panel or its dashed restored-from-toolbar
- * placeholder, plus a note card for the floating privacy banner) and the
- * four stacked CTA sections. The privacy banner floats fixed
- * bottom-center (maxWidth 680) and the Toast sits fixed bottom-right above
- * it.
+ * Frame: LayoutHeader (mark, flower colors, preview width) | LayoutContent:
+ * one large stage holding the banner at full size, then a strip of the other
+ * banners drawn live at a fifth of the size.
  *
- * Interaction contract:
- * - Each banner's dismiss control actually removes it from the page; the
- *   header toolbar's matching restore Button re-enables and puts it back.
- *   Dismissed slots in the column render dashed placeholders that point at
- *   the toolbar.
- * - The promo countdown starts from the fixed 3d 07:42:18 fixture budget
- *   and decrements once per second while the banner is visible — the start
- *   is deterministic; only the tick cadence is runtime. At zero the chips
- *   swap for an "Offer ended" state and the claim button disables.
- * - Manage preferences expands an inline consent panel: Essential is
- *   locked on, Analytics/Marketing are working Switches, and Save choices
- *   dismisses the banner with a Toast summarizing what was enabled. Accept
- *   all flips every toggle on and dismisses.
- * - The email-capture CTA validates on submit (empty and format errors
- *   render inline) and success swaps the form for a confirmed state that
- *   echoes the address, with a "Use a different email" reset.
- * - Every CTA and banner button fires the corner Toast naming its variant
- *   ("Centered dark panel — Get started clicked", etc.); no dead buttons.
+ * The banners: a field that opens as you type your email, a planter you fill
+ * with a slider, a van that leaves on time, a slim bar over a page, and a gift
+ * with a name on it. Flower color is one shared setting, so all five and
+ * their thumbnails change together.
  *
  * Responsive contract:
- * - >760px: the split CTA sits text-left / screenshot-mock-right, the
- *   boxed trial CTA keeps copy left and buttons right, and countdown chips
- *   sit in one row.
- * - <=760px: the split CTA stacks (mock below the bullets) and the boxed
- *   trial CTA stacks its button row under the copy.
- * - <=640px: the toolbar restore Buttons drop their labels to icons, the
- *   top bar wraps its link under the message, CTA headline sizes step
- *   down, the email form stacks the button under the input, and the
- *   privacy banner's action row wraps. All action rows are wrap="wrap" and
- *   the countdown chips wrap, so the page holds at 375px with no
- *   overflow-x.
- * - Tap targets: banner dismiss controls are explicit 40px buttons,
- *   Switches and Buttons carry visible labels, and nothing is hover-only —
- *   Tooltips only annotate controls that also have aria-labels.
+ * - >=900px: stage is 600px tall; the strip shows five across.
+ * - <900px: the strip scrolls sideways; the preview width control goes away
+ *   because the page is already narrow.
+ * - Each banner is laid out from the width of its own stage, so the Phone
+ *   preview shows what a phone would show.
  *
- * Container policy (marketing-showcase archetype): the page chrome is
- * frame-first; each banner and CTA variant is its own painted panel or
- * bordered Card inside the document column, with literal fixture gradients
- * locked via colorScheme so they read identically in light and dark app
- * themes. No clocks beyond the fixed-budget countdown tick, no randomness,
- * no network assets or real screenshots — the product shot is a CSS-drawn
- * browser mock.
+ * Container policy: banners are full-bleed color, never cards.
  *
- * Color policy: the slim top bar, gradient promo banner, centered dark
- * panel, and gradient email-capture panel are deliberately scheme-locked
- * brand surfaces — literal dark/gradient paint plus literal on-dark text
- * (the PAINT CONSTANTS block), each locked with colorScheme:'dark' so the
- * marketing art renders identically in light and dark app themes. Every
- * other surface (privacy banner, Cards, screenshot mock, placeholders)
- * rides the Astryx tokens or explicit light-dark() pairs.
+ * Fixture policy: fixed prices, dates, and names. The clock runs down from a
+ * fixed 1 day 6:12:40. No dates are read and nothing is random.
  */
 
-import {useEffect, useState, type CSSProperties} from 'react';
+import {memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Switch} from '@astryxdesign/core/Switch';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Toast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowRightIcon,
-  CheckIcon,
-  CookieIcon,
-  MailCheckIcon,
-  MegaphoneIcon,
-  PlayIcon,
-  RotateCcwIcon,
-  SendIcon,
-  ShieldCheckIcon,
-  SparklesIcon,
-  TimerIcon,
-  XIcon,
-  ZapIcon,
-} from 'lucide-react';
-import type {ComponentType, SVGProps} from 'react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Slider} from '@astryxdesign/core/Slider';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {CheckIcon, XIcon} from 'lucide-react';
 
-// ============= PAINT CONSTANTS =============
-// Painted marketing surfaces use literal fixture colors locked with
-// colorScheme:'dark' so the panels read identically in both app themes.
+// ============= FIXTURES =============
 
-const DARK_TEXT = '#FFFFFF';
-const DARK_TEXT_SOFT = 'rgba(226, 232, 240, 0.82)';
-const DARK_TEXT_FAINT = 'rgba(226, 232, 240, 0.64)';
-const CHIP_BG = 'rgba(255, 255, 255, 0.14)';
-const CHIP_BORDER = 'rgba(255, 255, 255, 0.24)';
-const ERROR_ON_DARK = '#FECACA';
+type MixId = 'mixed' | 'red' | 'sunset' | 'dusk';
+interface Petal {
+  outer: string;
+  inner: string;
+}
+const RED: Petal = {outer: '#E3342F', inner: '#B81F22'};
+const YELLOW: Petal = {outer: '#FFC727', inner: '#EFA50C'};
+const PINK: Petal = {outer: '#FF8DB4', inner: '#F0608F'};
+const WHITE: Petal = {outer: '#FFFFFF', inner: '#E6E9DE'};
+const PURPLE: Petal = {outer: '#7A3FC0', inner: '#5A2799'};
+const ORANGE: Petal = {outer: '#FF7A2F', inner: '#E2570F'};
+
+const MIXES: {id: MixId; name: string; petals: Petal[]}[] = [
+  {id: 'mixed', name: 'Mixed', petals: [RED, YELLOW, PINK, PURPLE, WHITE, ORANGE]},
+  {id: 'red', name: 'All red', petals: [RED]},
+  {id: 'sunset', name: 'Sunset', petals: [ORANGE, YELLOW, PINK]},
+  {id: 'dusk', name: 'Dusk', petals: [PURPLE, WHITE, PINK]},
+];
+
+type BannerId = 'field' | 'planter' | 'van' | 'bar' | 'gift';
+const BANNERS: {id: BannerId; name: string; use: string}[] = [
+  {id: 'field', name: 'The field', use: 'Top of the home page. Asks for an email.'},
+  {id: 'planter', name: 'The planter', use: 'Beside a product. Lets people set the amount before they buy.'},
+  {id: 'van', name: 'Last van', use: 'The final days of a season. Shows how long is left.'},
+  {id: 'bar', name: 'The bar', use: 'Above any page, for one piece of news. Opens for detail and can be closed.'},
+  {id: 'gift', name: 'The gift', use: 'End of a page. The headline is made from the name you type.'},
+];
+
+const SHIP_DATES = [
+  {place: 'Northern states', day: 'Monday, October 5'},
+  {place: 'Middle states', day: 'Monday, October 19'},
+  {place: 'Southern states', day: 'Monday, November 9'},
+];
+
+const VAN_SECONDS = 86400 + 6 * 3600 + 12 * 60 + 40;
+const priceFor = (bulbs: number) => Math.round(bulbs * (bulbs >= 60 ? 0.6 : bulbs >= 30 ? 0.7 : 0.8));
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Document column: 960px cap, page gutters; the top bar and privacy
-  // banner live outside it (full bleed and fixed respectively).
-  column: {
-    width: '100%',
-    maxWidth: 960,
-    marginInline: 'auto',
-    padding: 'var(--spacing-6)',
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-6)',
-    // Keep the last CTA clear of the floating privacy banner.
-    paddingBottom: 140,
-  },
-  columnCompact: {
-    padding: 'var(--spacing-4)',
-    paddingBottom: 168,
-  },
-  // ---- slim top announcement bar ----
-  topBar: {
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    backgroundColor: '#111827',
-    backgroundImage:
-      'linear-gradient(90deg, rgba(99, 102, 241, 0.35), rgba(17, 24, 39, 0) 55%)',
-    padding: 'var(--spacing-2) var(--spacing-4)',
-  },
-  // ---- gradient promo banner ----
-  promo: {
-    position: 'relative',
-    overflow: 'hidden',
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    borderRadius: 16,
-    backgroundImage: [
-      'radial-gradient(80% 90% at 92% 0%, rgba(253, 186, 116, 0.34), transparent 55%)',
-      'radial-gradient(70% 90% at 0% 100%, rgba(45, 212, 191, 0.22), transparent 52%)',
-      'linear-gradient(120deg, #4C1D95 0%, #7C3AED 55%, #DB2777 100%)',
-    ].join(', '),
-    padding: 'var(--spacing-6)',
-  },
-  promoCompact: {
-    padding: 'var(--spacing-4)',
-  },
-  promoRing: {
-    position: 'absolute',
-    right: -70,
-    bottom: -120,
-    width: 260,
-    height: 260,
-    borderRadius: '50%',
-    border: '1.5px solid rgba(255, 255, 255, 0.16)',
-    pointerEvents: 'none',
-  },
-  promoChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '4px 12px',
-    borderRadius: 999,
-    backgroundColor: CHIP_BG,
-    border: `1px solid ${CHIP_BORDER}`,
-    fontSize: 13,
-    fontWeight: 600,
-    lineHeight: '20px',
-    whiteSpace: 'nowrap',
-    // Hug the label even as a stretched flex-column child.
-    width: 'fit-content',
-  },
-  countdownRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-2)',
-  },
-  countdownUnit: {
-    minWidth: 64,
-    padding: '8px 10px',
-    borderRadius: 10,
-    backgroundColor: 'rgba(17, 24, 39, 0.35)',
-    border: `1px solid ${CHIP_BORDER}`,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 2,
-  },
-  countdownValue: {
-    fontSize: 24,
-    fontWeight: 700,
-    lineHeight: 1.1,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  countdownLabel: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    color: DARK_TEXT_FAINT,
-  },
-  // ---- dismissed-banner placeholder ----
-  placeholder: {
-    border: '1.5px dashed var(--color-border)',
-    borderRadius: 12,
-    padding: 'var(--spacing-4)',
+const INK = '#12301F';
+
+const theme = {
+  '--color-background-body': 'light-dark(#FFFFFF, #0D1410)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #0D1410)',
+  '--color-accent': 'light-dark(#12301F, #FFFFFF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #12301F)',
+  '--color-text-primary': 'light-dark(#12301F, #EEF3EC)',
+  '--color-text-secondary': 'light-dark(#56685C, #A2B2A7)',
+  '--po-sky': 'light-dark(#C9E9FA, #10233B)',
+  '--po-hill': 'light-dark(#9CCB8E, #1C3D2C)',
+  '--po-soil': 'light-dark(#2F6B3C, #1B4A2B)',
+  '--po-mill': 'light-dark(#4F6E8C, #6C8AA8)',
+  '--po-desk': 'light-dark(#E8ECE6, #1A231D)',
+} as CSSProperties;
+
+/** Banners with a fixed background read the same on both schemes. */
+const onLight = {colorScheme: 'light', '--color-text-primary': INK, '--color-text-secondary': '#3C5446', '--color-accent': INK, '--color-on-accent': '#FFFFFF'} as CSSProperties;
+const onDark = {colorScheme: 'dark', '--color-text-primary': '#FFF3E4', '--color-text-secondary': '#D8BFD9', '--color-accent': '#FFC727', '--color-on-accent': '#2A0B2E'} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 899px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const turn = stylex.keyframes({'0%': {transform: 'rotate(0deg)'}, '100%': {transform: 'rotate(360deg)'}});
+const roll = stylex.keyframes({'0%': {transform: 'translateX(0)'}, '100%': {transform: 'translateX(232px)'}});
+
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 16, lineHeight: '24px'},
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16, width: '100%', maxWidth: 1376, marginInline: 'auto'},
+  brand: {display: 'flex', alignItems: 'center', gap: 8, fontSize: 21, fontWeight: 780, letterSpacing: '-0.04em', marginInlineEnd: 'auto'},
+  mixes: {display: 'flex', alignItems: 'center', gap: 4},
+  mix: {
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    color: 'var(--color-text-secondary)',
-  },
-  // ---- floating privacy banner ----
-  privacyWrap: {
-    position: 'fixed',
-    left: 'var(--spacing-4)',
-    right: 'var(--spacing-4)',
-    bottom: 'var(--spacing-4)',
-    display: 'flex',
     justifyContent: 'center',
-    pointerEvents: 'none',
-    // Above all page content (toast stays higher at 60); isolate so the
-    // banner paints atomically and page text can never interleave with it.
-    zIndex: 50,
-    isolation: 'isolate',
+    width: 36,
+    height: 36,
+    padding: 0,
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    borderRadius: '50%',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: 2,
   },
-  privacy: {
-    pointerEvents: 'auto',
-    width: '100%',
-    maxWidth: 680,
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    // Opaque floating surface (not the page-body token, which matches the
-    // document background in dark mode and reads see-through).
-    backgroundColor: 'var(--color-background-popover)',
-    boxShadow: 'var(--shadow-high)',
-    padding: 'var(--spacing-4)',
-  },
-  // ---- 40px dismiss buttons (Button caps at 36px) ----
-  dismissButton: {
+  mixOn: {borderColor: 'var(--color-accent)'},
+
+  // ---- stage ----
+  desk: {backgroundColor: 'var(--po-desk)'},
+  stage: {position: 'relative', overflow: 'hidden', width: '100%', height: {default: 600, [STACK]: 620}, marginInline: 'auto'},
+  stagePhone: {width: 390, height: 640},
+  banner: {position: 'absolute', inset: 0, overflow: 'hidden', color: 'var(--color-text-primary)'},
+  svg: {position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%'},
+  inner: {position: 'relative', boxSizing: 'border-box', width: '100%', maxWidth: 1376, height: '100%', marginInline: 'auto', paddingInline: 32, paddingBlockStart: 48, pointerEvents: 'none'},
+  innerNarrow: {paddingInline: 16, paddingBlockStart: 28},
+  live: {pointerEvents: 'auto'},
+  title: {margin: 0, color: 'inherit', fontSize: 68, lineHeight: '66px', fontWeight: 800, letterSpacing: '-0.052em', textWrap: 'balance', maxWidth: 640},
+  titleNarrow: {fontSize: 42, lineHeight: '42px'},
+  text: {margin: 0, marginBlockStart: 16, marginBlockEnd: 20, maxWidth: 420, color: 'var(--color-text-secondary)', fontSize: 18, lineHeight: '26px', textWrap: 'pretty'},
+  textNarrow: {fontSize: 16, lineHeight: '23px', marginBlockStart: 10, marginBlockEnd: 14},
+  form: {display: 'flex', alignItems: 'flex-start', gap: 8, maxWidth: 420},
+  grow: {flexGrow: 1, minWidth: 0},
+  tall: {height: 44, paddingInline: 18, fontSize: 16, flexShrink: 0},
+  said: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, fontWeight: 650},
+  mill: {animationName: {default: turn, [REDUCED]: 'none'}, animationDuration: '16s', animationTimingFunction: 'linear', animationIterationCount: 'infinite', transformOrigin: '0 0'},
+  cup: {transitionProperty: 'transform', transitionDuration: {default: '420ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 1.5, 0.6, 1)'},
+
+  // ---- planter ----
+  amount: {display: 'flex', alignItems: 'baseline', gap: 10, marginBlockEnd: 6},
+  amountBig: {fontSize: 34, lineHeight: '38px', fontWeight: 780, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums'},
+
+  // ---- van ----
+  clock: {display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 24, fontWeight: 800, letterSpacing: '-0.06em', fontSize: 136, lineHeight: '120px', fontVariantNumeric: 'tabular-nums', color: '#FFC727'},
+  clockNarrow: {fontSize: 80, lineHeight: '74px', gap: 0, flexDirection: 'column'},
+  roll: {animationName: {default: roll, [REDUCED]: 'none'}, animationDuration: '7s', animationTimingFunction: 'linear', animationIterationCount: 'infinite'},
+  parcelText: {fill: '#3B1240', fontFamily: 'var(--font-family-body)', fontWeight: 750, fontSize: 19, textAnchor: 'middle'},
+
+  // ---- bar ----
+  bar: {position: 'relative', zIndex: 1, backgroundColor: '#FF7A2F', color: INK},
+  barRow: {display: 'flex', alignItems: 'center', gap: 12, boxSizing: 'border-box', width: '100%', maxWidth: 1376, minHeight: 56, marginInline: 'auto', paddingInline: 32, paddingBlock: 8},
+  barNarrow: {paddingInline: 16, gap: 4},
+  keep: {flexShrink: 0},
+  barText: {flexGrow: 1, minWidth: 0, fontWeight: 650, textWrap: 'pretty'},
+  dates: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 24, boxSizing: 'border-box', maxWidth: 1376, marginInline: 'auto', paddingInline: 32, paddingBlockStart: 12, paddingBlockEnd: 24, margin: 0},
+  datesNarrow: {gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, paddingInline: 16},
+  date: {margin: 0, fontSize: 22, lineHeight: '28px', fontWeight: 750, letterSpacing: '-0.025em'},
+  back: {position: 'relative', zIndex: 1, display: 'flex', justifyContent: 'center', paddingBlockStart: 12},
+
+  // ---- gift ----
+  swatches: {display: 'flex', gap: 8, marginBlockEnd: 16},
+  swatch: (color: string) => ({
     width: 40,
     height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
     padding: 0,
-    flexShrink: 0,
-    color: 'inherit',
-  },
-  dismissButtonDark: {
-    color: DARK_TEXT_SOFT,
-  },
-  dismissButtonLight: {
-    color: 'var(--color-text-secondary)',
-  },
-  // ---- centered dark CTA panel ----
-  darkPanel: {
-    position: 'relative',
-    overflow: 'hidden',
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    borderRadius: 16,
-    backgroundImage: [
-      'radial-gradient(70% 80% at 50% 0%, rgba(99, 102, 241, 0.35), transparent 60%)',
-      'linear-gradient(180deg, #0B1220 0%, #111827 100%)',
-    ].join(', '),
-    padding: 'var(--spacing-8) var(--spacing-6)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    textAlign: 'center',
-    gap: 'var(--spacing-4)',
-  },
-  darkPanelCompact: {
-    padding: 'var(--spacing-6) var(--spacing-4)',
-  },
-  ctaHeadline: {
-    fontSize: 32,
-    fontWeight: 700,
-    lineHeight: 1.2,
-    letterSpacing: '-0.02em',
-    margin: 0,
-  },
-  ctaHeadlineCompact: {
-    fontSize: 24,
-  },
-  ctaSubcopy: {
-    fontSize: 16,
-    lineHeight: 1.5,
-    color: DARK_TEXT_SOFT,
-    maxWidth: 560,
-    margin: 0,
-  },
-  // ---- split CTA ----
-  splitRow: {
-    display: 'flex',
-    gap: 'var(--spacing-6)',
-    alignItems: 'center',
-  },
-  splitRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-4)',
-  },
-  splitText: {
-    flex: '1 1 0',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  splitMock: {
-    flex: '1 1 0',
-    minWidth: 0,
-  },
-  bulletDisc: {
-    width: 24,
-    height: 24,
+    borderWidth: 3,
+    borderStyle: 'solid',
+    borderColor: '#D5C6FF',
     borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    backgroundColor: 'color-mix(in oklab, var(--color-success) 14%, transparent)',
-    color: 'var(--color-success)',
+    backgroundColor: color,
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: INK,
+  }),
+  swatchOn: {boxShadow: `0 0 0 3px ${INK}`},
+  tagText: {fill: INK, fontFamily: 'var(--font-family-heading)', fontWeight: 780, letterSpacing: '-0.03em', textAnchor: 'middle'},
+
+  // ---- strip ----
+  about: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, boxSizing: 'border-box', maxWidth: 1376, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingBlockStart: 20},
+  aboutName: {margin: 0, color: 'inherit', fontSize: 20, lineHeight: '26px', fontWeight: 740, letterSpacing: '-0.025em'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  strip: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(5, minmax(0, 1fr))', [STACK]: 'repeat(5, 200px)'},
+    gap: 14,
+    boxSizing: 'border-box',
+    maxWidth: 1376,
+    marginInline: 'auto',
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingBlock: 14,
+    overflowX: {default: 'visible', [STACK]: 'auto'},
+    scrollbarWidth: 'none',
   },
-  // ---- CSS-drawn screenshot mock (no imagery) ----
-  mockWindow: {
+  thumb: {position: 'relative', height: 124, overflow: 'hidden', borderRadius: 12},
+  pick: {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    padding: 0,
+    borderWidth: 0,
     borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    overflow: 'hidden',
-    boxShadow: 'var(--shadow-med)',
-    backgroundColor: 'var(--color-background-body)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 3},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: -3,
   },
-  mockChrome: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '8px 12px',
-    backgroundColor: 'var(--color-background-muted)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  mockDot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-  },
-  mockUrl: {
-    flex: 1,
-    marginLeft: 8,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 10,
-    fontSize: 10,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  mockBody: {
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  mockHero: {
-    height: 64,
-    borderRadius: 8,
-    backgroundImage:
-      'linear-gradient(120deg, ' +
-      'light-dark(rgba(124, 58, 237, 0.30), rgba(139, 92, 246, 0.38)), ' +
-      'light-dark(rgba(219, 39, 119, 0.24), rgba(236, 72, 153, 0.32)))',
-    border: '1px solid var(--color-border)',
-  },
-  mockBar: {
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: 'var(--color-background-muted)',
-    border: '1px solid var(--color-border)',
-  },
-  mockCards: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-  },
-  mockCard: {
-    flex: 1,
-    height: 56,
-    borderRadius: 8,
-    backgroundColor: 'var(--color-background-muted)',
-    border: '1px solid var(--color-border)',
-  },
-  // ---- gradient email-capture panel ----
-  gradientPanel: {
-    position: 'relative',
-    overflow: 'hidden',
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    borderRadius: 16,
-    backgroundImage: [
-      'radial-gradient(75% 85% at 100% 0%, rgba(253, 224, 71, 0.20), transparent 55%)',
-      'linear-gradient(120deg, #0F766E 0%, #0E7490 48%, #4338CA 100%)',
-    ].join(', '),
-    padding: 'var(--spacing-6)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  gradientPanelCompact: {
-    padding: 'var(--spacing-4)',
-  },
-  emailRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    maxWidth: 480,
-  },
-  emailRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    maxWidth: 'none',
-  },
-  emailInput: {
-    flex: '1 1 0',
-    minWidth: 0,
-  },
-  emailError: {
-    color: ERROR_ON_DARK,
-    fontSize: 13,
-    margin: 0,
-  },
-  successDisc: {
-    width: 44,
-    height: 44,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    backgroundColor: CHIP_BG,
-    border: `1px solid ${CHIP_BORDER}`,
-  },
-  // ---- toast ----
-  toastWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 352,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 60,
-  },
-};
+  thumbOn: {boxShadow: '0 0 0 2px var(--color-background-body), 0 0 0 5px var(--color-accent)'},
+  mini: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, width: 1240, height: 600, transform: 'scale(0.2067)', transformOrigin: '0 0', pointerEvents: 'none'},
+});
 
-// ============= DATA =============
-// Deterministic fixtures: fixed copy, a fixed countdown budget, and seeded
-// consent toggles. No Date.now, no randomness, no network assets.
+// ============= FLOWERS =============
 
-type BannerId = 'topbar' | 'promo' | 'privacy';
-
-interface BannerMeta {
-  id: BannerId;
-  /** Toolbar restore label. */
-  label: string;
-  /** Variant name used in toast messages. */
-  variant: string;
-}
-
-const BANNERS: readonly BannerMeta[] = [
-  {id: 'topbar', label: 'Top bar', variant: 'Slim top bar'},
-  {id: 'promo', label: 'Promo', variant: 'Gradient promo banner'},
-  {id: 'privacy', label: 'Privacy', variant: 'Privacy banner'},
-];
-
-const TOP_BAR = {
-  message: 'Astral 3.0 ships today — new automations, SSO, and a faster editor.',
-  linkLabel: 'Read the changelog',
-};
-
-// Fixed countdown budget: 3d 07:42:18 against the literal deadline line.
-// Only the once-per-second tick is runtime; the start never varies.
-const OFFER = {
-  kicker: 'Summer launch offer',
-  headline: '20% off Astral Pro annual',
-  deadlineLine: 'Ends Wednesday, July 8 at 9:00 AM PT',
-  code: 'LAUNCH20',
-  remainingSeconds: 3 * 86400 + 7 * 3600 + 42 * 60 + 18,
-};
-
-interface ConsentOption {
-  id: 'essential' | 'analytics' | 'marketing';
-  label: string;
-  description: string;
-  isLocked: boolean;
-}
-
-const CONSENT_OPTIONS: readonly ConsentOption[] = [
-  {
-    id: 'essential',
-    label: 'Essential',
-    description: 'Sign-in, security, and preferences. Always on.',
-    isLocked: true,
-  },
-  {
-    id: 'analytics',
-    label: 'Analytics',
-    description: 'Anonymous usage metrics that help us fix rough edges.',
-    isLocked: false,
-  },
-  {
-    id: 'marketing',
-    label: 'Marketing',
-    description: 'Personalized offers and launch announcements.',
-    isLocked: false,
-  },
-];
-
-const SPLIT_BULLETS: readonly string[] = [
-  'Launch checklists with owner and due-date tracking',
-  'Segmented announcements with per-audience preview',
-  'Attribution that survives redirects and dark social',
-  'A/B copy tests with automatic significance calls',
-];
-
-const FINE_PRINT =
-  'No credit card required. Trials convert to the Free plan after 30 days ' +
-  'unless upgraded. By starting a trial you agree to the Astral Terms of ' +
-  'Service and Data Processing Addendum.';
-
-// ============= HELPERS =============
-
-function pad2(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-interface CountdownParts {
-  days: string;
-  hours: string;
-  minutes: string;
-  seconds: string;
-}
-
-function splitCountdown(totalSeconds: number): CountdownParts {
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return {
-    days: String(days),
-    hours: pad2(hours),
-    minutes: pad2(minutes),
-    seconds: pad2(seconds),
-  };
-}
-
-// ============= SMALL PIECES =============
-
-/** Section header: archetype Token kicker + title + supporting copy. */
-function SectionHeader({
-  kicker,
-  title,
-  description,
-}: {
-  kicker: string;
-  title: string;
-  description: string;
-}) {
+/** A tulip standing on 0,0, about 100 tall. `open` runs from a bud to full. */
+const Tulip = memo(function Tulip({petal, open, lean = 0}: {petal: Petal; open: number; lean?: number}) {
+  const isBud = open <= 0;
+  const spread = open * 17;
   return (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Heading level={2}>{title}</Heading>
-        <Token label={kicker} size="sm" color="purple" />
-      </HStack>
-      <Text type="supporting" color="secondary">
-        {description}
-      </Text>
-    </VStack>
+    <g transform={lean ? `rotate(${lean})` : undefined}>
+      <path d="M0 2Q3 -30 0 -60" fill="none" stroke="#2E8B47" strokeWidth={5} strokeLinecap="round" />
+      <path d="M0 0Q-26 -14 -24 -50Q-6 -34 0 0Q4 -26 24 -40Q24 -10 0 0Z" fill="#3FA35A" />
+      <g transform="translate(0 -58)">
+        <g style={{transform: `scale(${isBud ? 0.55 : 1})`}} {...stylex.props(s.cup)}>
+          <path d="M-9 -4Q-13 -34 0 -46Q13 -34 9 -4Z" fill={isBud ? '#7DB85C' : petal.inner} />
+          <g style={{transform: `rotate(${-spread}deg)`}} {...stylex.props(s.cup)}>
+            <path d="M0 6Q-22 2 -19 -20Q-18 -36 -11 -44Q3 -28 3 -4Z" fill={isBud ? '#5E9C45' : petal.outer} />
+          </g>
+          <g style={{transform: `rotate(${spread}deg)`}} {...stylex.props(s.cup)}>
+            <path d="M0 6Q22 2 19 -20Q18 -36 11 -44Q-3 -28 -3 -4Z" fill={isBud ? '#6BAA50' : petal.outer} />
+          </g>
+          {!isBud && <path d="M0 7Q-13 2 -11 -14Q-9 -26 0 -34Q9 -26 11 -14Q13 2 0 7Z" fill={petal.inner} />}
+        </g>
+      </g>
+    </g>
+  );
+});
+
+/** Rows of tulips that meet at one point on the horizon. */
+function Field({w, h, petals, open, isNarrow}: {w: number; h: number; petals: Petal[]; open: number; isNarrow: boolean}) {
+  const horizon = h * (isNarrow ? 0.52 : 0.5);
+  const middle = w * (isNarrow ? 0.7 : 0.66);
+  const rows = isNarrow ? 10 : 22;
+  const span = w * (isNarrow ? 2.7 : 2.35);
+  const left = w / 2 - span / 2;
+  const each = span / rows;
+  const ranks = isNarrow ? [0.26, 0.36, 0.48, 0.62, 0.78, 0.97] : [0.2, 0.27, 0.35, 0.44, 0.54, 0.66, 0.8, 0.97];
+  const depth = h - horizon + 10;
+  const xAt = (x: number, d: number) => middle + (x - middle) * d;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} aria-hidden {...stylex.props(s.svg)}>
+      <path d={`M0 ${horizon + 4}V${horizon - 16}Q${w * 0.2} ${horizon - 34} ${w * 0.45} ${horizon - 14}T${w} ${horizon - 22}V${horizon + 4}Z`} fill="var(--po-hill)" />
+      <g transform={`translate(${w * (isNarrow ? 0.86 : 0.84)} ${horizon - 12}) scale(${isNarrow ? 0.44 : 1})`} fill="var(--po-mill)">
+        <path d="M-22 0L-13 -92H13L22 0Z" />
+        <path d="M-15 -90Q0 -116 15 -90Z" />
+        <g transform="translate(0 -92)">
+          <g {...stylex.props(s.mill)}>
+            {[0, 90, 180, 270].map(a => (
+              <path key={a} d="M-2 0V-74H16V-14H2V0Z" stroke="var(--po-sky)" strokeWidth={1.500} transform={`rotate(${a + 38})`} />
+            ))}
+          </g>
+        </g>
+      </g>
+      <rect y={horizon} width={w} height={h - horizon} fill="var(--po-soil)" />
+      {Array.from({length: rows}, (_, i) => {
+        const a = left + each * (i + 0.14);
+        const b = left + each * (i + 0.86);
+        const far = 0.03;
+        const near = ranks[0] + 0.02;
+        return <path key={i} d={`M${xAt(a, far)} ${horizon + depth * far * 0.5}H${xAt(b, far)}L${xAt(b, near)} ${horizon + depth * near}H${xAt(a, near)}Z`} fill={petals[i % petals.length].outer} />;
+      })}
+      {ranks.map((d, rank) =>
+        Array.from({length: rows}, (_, i) =>
+          [0.28, 0.72].map((side, k) => {
+            const x = xAt(left + each * (i + side), d) + ((rank * 7 + i * 3) % 5) * d * 2 - 4 * d;
+            const size = d * (isNarrow ? 0.96 : 1.12);
+            if (x < -60 || x > w + 60) return null;
+            // The far rows are already out; the near ones open as you type.
+            const bloom = d < 0.5 ? 0.8 : Math.max(0, Math.min(1, open * 2.4 - (d - 0.5) * 2.4 - ((i + k) % 3) * 0.12));
+            return (
+              <g key={`${rank}-${i}-${k}`} transform={`translate(${x.toFixed(1)} ${(horizon + depth * d + (k ? 4 * d : 0)).toFixed(1)}) scale(${size.toFixed(3)})`}>
+                <Tulip petal={petals[i % petals.length]} open={bloom} lean={((i * 5 + rank * 3 + k) % 7) - 3} />
+              </g>
+            );
+          }),
+        ),
+      )}
+    </svg>
   );
 }
 
-/** 40px dismiss button; tone picks the glyph color for dark/light panels. */
-function DismissButton({
-  label,
-  tone,
-  onClick,
-}: {
-  label: string;
-  tone: 'dark' | 'light';
-  onClick: () => void;
-}) {
+function PolderMark() {
   return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        aria-label={label}
-        onClick={onClick}
-        style={{
-          ...styles.dismissButton,
-          ...(tone === 'dark'
-            ? styles.dismissButtonDark
-            : styles.dismissButtonLight),
-        }}>
-        <Icon icon={XIcon} size="sm" color="inherit" />
-      </button>
-    </Tooltip>
+    <svg width="26" height="28" viewBox="-13 -28 26 28" aria-hidden>
+      <path d="M0 0V-12" stroke="#2E8B47" strokeWidth="3" strokeLinecap="round" />
+      <path d="M-10 -26L-4 -20L0 -27L4 -20L10 -26Q13 -9 0 -8Q-13 -9 -10 -26Z" fill="#E3342F" />
+    </svg>
   );
 }
 
-/** One countdown chip: big tabular value over an uppercase unit label. */
-function CountdownUnit({value, unit}: {value: string; unit: string}) {
-  return (
-    <div style={styles.countdownUnit}>
-      <span style={styles.countdownValue}>{value}</span>
-      <span style={styles.countdownLabel}>{unit}</span>
-    </div>
-  );
+// ============= BANNERS =============
+
+interface BannerProps {
+  w: number;
+  h: number;
+  petals: Petal[];
+  isNarrow: boolean;
 }
 
-/** Promo-style chip: icon + label pill painted on a gradient surface. */
-function PanelChip({
-  icon,
-  label,
-}: {
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  label: string;
-}) {
+function FieldBanner({w, h, petals, isNarrow}: BannerProps) {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [isSent, setSent] = useState(false);
+  const isValid = /^\S+@\S+\.\S+$/.test(email.trim());
+  const open = isSent || isValid ? 1 : Math.min(0.8, 0.3 + email.length * 0.035);
   return (
-    <span style={styles.promoChip}>
-      <Icon icon={icon} size="xsm" color="inherit" />
-      {label}
-    </span>
-  );
-}
-
-/** Dashed slot placeholder shown where a dismissed banner used to sit. */
-function DismissedPlaceholder({message}: {message: string}) {
-  return (
-    <div style={styles.placeholder}>
-      <Icon icon={RotateCcwIcon} size="sm" color="secondary" />
-      <Text type="supporting" color="secondary">
-        {message}
-      </Text>
-    </div>
-  );
-}
-
-/** CSS-drawn browser screenshot mock — chrome dots, url pill, skeleton
- * hero and cards. Decorative; the bullets carry the information. */
-function ScreenshotMock() {
-  return (
-    <div
-      style={styles.mockWindow}
-      role="img"
-      aria-label="Stylized screenshot of the Astral launch dashboard">
-      <div aria-hidden style={styles.mockChrome}>
-        <span
-          style={{
-            ...styles.mockDot,
-            backgroundColor: 'light-dark(#F87171, #E05C5C)',
-          }}
-        />
-        <span
-          style={{
-            ...styles.mockDot,
-            backgroundColor: 'light-dark(#FBBF24, #D9A521)',
-          }}
-        />
-        <span
-          style={{
-            ...styles.mockDot,
-            backgroundColor: 'light-dark(#34D399, #2CB586)',
-          }}
-        />
-        <span style={styles.mockUrl}>astral.app/launches/summer-3-0</span>
-      </div>
-      <div aria-hidden style={styles.mockBody}>
-        <div style={styles.mockHero} />
-        <div style={{...styles.mockBar, width: '62%'}} />
-        <div style={{...styles.mockBar, width: '84%'}} />
-        <div style={styles.mockCards}>
-          <div style={styles.mockCard} />
-          <div style={styles.mockCard} />
-          <div style={styles.mockCard} />
+    <div style={{backgroundColor: 'var(--po-sky)'}} {...stylex.props(s.banner)}>
+      <Field w={w} h={h} petals={petals} open={open} isNarrow={isNarrow} />
+      <div {...stylex.props(s.inner, isNarrow && s.innerNarrow)}>
+        <h2 {...stylex.props(s.title, isNarrow && s.titleNarrow)}>Order in October, forget until April</h2>
+        <p {...stylex.props(s.text, isNarrow && s.textNarrow)}>We post the bulbs. You put them in the ground, and spring does the rest.</p>
+        <div {...stylex.props(s.live)}>
+          {isSent ? (
+            <div role="status" {...stylex.props(s.said)}>
+              <Icon icon={CheckIcon} size="md" color="inherit" />
+              We’ll write to {email.trim()} in October
+              <Button variant="ghost" label="Undo" onClick={() => setSent(false)} />
+            </div>
+          ) : (
+            <form
+              noValidate
+              onSubmit={event => {
+                event.preventDefault();
+                if (isValid) setSent(true);
+                else setError(email.trim() === '' ? 'Enter an email address' : 'That address is missing something');
+              }}
+              {...stylex.props(s.form)}>
+              <div {...stylex.props(s.grow)}>
+                <TextInput
+                  type="email"
+                  label="Email"
+                  isLabelHidden
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={value => {
+                    setEmail(value);
+                    setError('');
+                  }}
+                  status={error ? {type: 'error', message: error} : undefined}
+                  controlStyle={{height: 44, fontSize: 16, backgroundColor: 'var(--color-background-body)'}}
+                  width="100%"
+                />
+              </div>
+              <Button type="submit" variant="primary" label="Remind me" xstyle={s.tall} />
+            </form>
+          )}
         </div>
-        <div style={{...styles.mockBar, width: '48%'}} />
       </div>
     </div>
   );
 }
+
+function PlanterBanner({w, h, petals, isNarrow}: BannerProps) {
+  const [bulbs, setBulbs] = useState(40);
+  const [isOrdered, setOrdered] = useState(false);
+  const boxW = isNarrow ? w - 32 : Math.min(w * 0.5, 660);
+  const boxX = isNarrow ? 16 : w - Math.max(32, (w - 1312) / 2) - boxW;
+  const top = h - (isNarrow ? 72 : 118);
+  const ranks = 3;
+  const perRank = Math.ceil(bulbs / ranks);
+  const size = isNarrow ? 0.92 : 1.7;
+  return (
+    <div style={{...onLight, backgroundColor: '#FFD65C'}} {...stylex.props(s.banner)}>
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`A planter with ${bulbs} tulips`} {...stylex.props(s.svg)}>
+        <rect y={h - 26} width={w} height={26} fill="#F2B92C" />
+        {Array.from({length: bulbs}, (_, i) => {
+          const rank = i % ranks;
+          const slot = Math.floor(i / ranks);
+          const room = boxW - 60;
+          const x = boxX + 30 + (room / perRank) * (slot + 0.5 + (rank - 1) * 0.24);
+          const tall = size * (1.24 - rank * 0.13 + ((i * 7) % 5) * 0.022);
+          return {x, tall, rank, i};
+        })
+          .sort((a, b) => a.rank - b.rank)
+          .map(({x, tall, i}) => (
+            <g key={i} transform={`translate(${x.toFixed(1)} ${top + 14}) scale(${tall.toFixed(3)})`}>
+              <Tulip petal={petals[(Math.floor(i / ranks) + (i % ranks) * 2) % petals.length]} open={0.35 + ((i * 3) % 5) * 0.1} lean={((i * 5) % 9) - 4} />
+            </g>
+          ))}
+        <path d={`M${boxX - 8} ${top}H${boxX + boxW + 8}V${top + 20}H${boxX + boxW - 4}L${boxX + boxW - 20} ${h - 12}H${boxX + 20}L${boxX + 4} ${top + 20}H${boxX - 8}Z`} fill="#C5532B" />
+        <path d={`M${boxX + 4} ${top + 20}H${boxX + boxW - 4}L${boxX + boxW - 6} ${top + 30}H${boxX + 6}Z`} fill="#93391A" />
+      </svg>
+      <div {...stylex.props(s.inner, isNarrow && s.innerNarrow)}>
+        <h2 style={{maxWidth: 520}} {...stylex.props(s.title, isNarrow && s.titleNarrow)}>
+          Fill the box by the door
+        </h2>
+        <p {...stylex.props(s.text, isNarrow && s.textNarrow)}>Slide until it looks right. Bulbs cost less each when you plant more.</p>
+        <div style={{maxWidth: 380}} {...stylex.props(s.live)}>
+          <div aria-live="polite" {...stylex.props(s.amount)}>
+            <span {...stylex.props(s.amountBig)}>{bulbs} bulbs</span>
+            <span>{(priceFor(bulbs) / bulbs).toLocaleString('en-US', {style: 'currency', currency: 'USD'})} each</span>
+          </div>
+          <Slider
+            label="Bulbs"
+            isLabelHidden
+            valueDisplay="none"
+            min={9}
+            max={90}
+            step={1}
+            value={bulbs}
+            onChange={(value: number) => {
+              setBulbs(value);
+              setOrdered(false);
+            }}
+            formatValue={value => `${value} bulbs`}
+          />
+          <div style={{marginTop: 16}}>
+            <Button size="lg" variant="primary" icon={isOrdered ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : undefined} label={isOrdered ? 'In your basket' : `Order for $${priceFor(bulbs)}`} onClick={() => setOrdered(!isOrdered)} xstyle={s.tall} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function VanBanner({w, h, petals, isNarrow}: BannerProps) {
+  const [left, setLeft] = useState(VAN_SECONDS);
+  const [isOn, setOn] = useState(false);
+  useEffect(() => {
+    const timer = setInterval(() => setLeft(value => Math.max(0, value - 1)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const two = (value: number) => String(value).padStart(2, '0');
+  const belt = h - (isNarrow ? 40 : 52);
+  const k = isNarrow ? 0.74 : 0.82;
+  const count = Math.ceil(w / (232 * k)) + 2;
+  return (
+    <div style={{...onDark, backgroundColor: '#3B1240'}} {...stylex.props(s.banner)}>
+      <svg viewBox={`0 0 ${w} ${h}`} aria-hidden {...stylex.props(s.svg)}>
+        <g transform={`translate(0 ${belt}) scale(${k})`}>
+          <g {...stylex.props(s.roll)}>
+            {Array.from({length: count}, (_, i) => {
+              const x = (i - 1) * 232 + 26;
+              const tall = [96, 128, 84, 112][i % 4];
+              const isYours = isOn && i === Math.floor(count / 2) - 1;
+              return (
+                <g key={i} transform={`translate(${x} 0)`}>
+                  {[26, 62, 100, 138].map((fx, j) => (
+                    <g key={fx} transform={`translate(${fx} ${-tall + 8}) scale(${0.7 + ((i + j) % 3) * 0.12})`}>
+                      <Tulip petal={petals[(i + j) % petals.length]} open={0.4} lean={(j - 1.5) * 5} />
+                    </g>
+                  ))}
+                  <rect y={-tall} width={164} height={tall} rx={5} fill={isYours ? '#FFC727' : '#D79B62'} />
+                  <rect y={-tall} width={164} height={16} fill={isYours ? '#EFA50C' : '#BC8049'} />
+                  <rect x={36} y={-tall / 2 - 8} width={92} height={32} rx={4} fill="#FFF3E4" />
+                  <text x={82} y={-tall / 2 + 15} {...stylex.props(s.parcelText)}>
+                    {isYours ? 'You' : ['Ohio', 'Maine', 'Utah', 'Iowa'][i % 4]}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        </g>
+        <rect y={belt} width={w} height={14} fill="#FFF3E4" />
+        <rect y={belt + 14} width={w} height={h} fill="#240A28" />
+        {Array.from({length: Math.ceil(w / 60)}, (_, i) => (
+          <circle key={i} cx={i * 60 + 30} cy={belt + 27} r={8} fill="#6B3271" />
+        ))}
+      </svg>
+      <div {...stylex.props(s.inner, isNarrow && s.innerNarrow)}>
+        <h2 style={isNarrow ? undefined : {fontSize: 44, lineHeight: '48px'}} {...stylex.props(s.title, isNarrow && s.titleNarrow)}>
+          The last van leaves Friday at noon
+        </h2>
+        <div role="timer" aria-label="Time left" style={{marginTop: isNarrow ? 16 : 24, marginBottom: isNarrow ? 16 : 24}} {...stylex.props(s.clock, isNarrow && s.clockNarrow)}>
+          <span>{Math.floor(left / 86400)} day</span>
+          <span>
+            {Math.floor(left / 3600) % 24}:{two(Math.floor(left / 60) % 60)}:{two(left % 60)}
+          </span>
+        </div>
+        <div style={{display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16}} {...stylex.props(s.live)}>
+          <Button size="lg" variant="primary" label={isOn ? 'Take mine off' : 'Get a box on it'} onClick={() => setOn(!isOn)} xstyle={s.tall} />
+          <span role="status">{isOn ? 'Yours is the yellow one.' : isNarrow ? '50 bulbs for $35' : '50 mixed bulbs for $35, then nothing until next year'}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BarBanner({w, h, petals, isNarrow}: BannerProps) {
+  const [isShown, setShown] = useState(true);
+  const [isOpen, setOpen] = useState(false);
+  const floor = h - 24;
+  // Short enough to stay under the words when the bar is open.
+  const size = isNarrow ? 1.7 : 1.5;
+  const gap = isNarrow ? 66 : 62;
+  return (
+    <div style={{backgroundColor: 'var(--po-desk)'}} {...stylex.props(s.banner)}>
+      <svg viewBox={`0 0 ${w} ${h}`} aria-hidden {...stylex.props(s.svg)}>
+        {Array.from({length: Math.ceil(w / gap) + 1}, (_, i) => (
+          <g key={i} transform={`translate(${i * gap + 10} ${floor}) scale(${size * (0.86 + ((i * 5) % 4) * 0.08)})`}>
+            <Tulip petal={petals[i % petals.length]} open={0.3 + (i % 3) * 0.2} lean={((i * 5) % 7) - 3} />
+          </g>
+        ))}
+        <rect y={floor - 4} width={w} height={40} fill="var(--po-soil)" />
+      </svg>
+      {isShown ? (
+        <div style={onLight} {...stylex.props(s.bar)}>
+          <div {...stylex.props(s.barRow, isNarrow && s.barNarrow)}>
+            <span {...stylex.props(s.barText)}>{isNarrow ? 'Frost is early, so we ship sooner' : 'Frost is coming early this year, so we’re shipping two weeks sooner.'}</span>
+            <Button variant="secondary" label={isOpen ? 'Hide dates' : 'See dates'} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} xstyle={s.keep} />
+            <IconButton variant="ghost" label="Close" icon={<Icon icon={XIcon} size="md" color="inherit" />} onClick={() => setShown(false)} />
+          </div>
+          {isOpen && (
+            <dl {...stylex.props(s.dates, isNarrow && s.datesNarrow)}>
+              {SHIP_DATES.map(item => (
+                <div key={item.place}>
+                  <dt>{item.place}</dt>
+                  <dd {...stylex.props(s.date)}>{item.day}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      ) : (
+        <div {...stylex.props(s.back)}>
+          <Button label="Bring the bar back" onClick={() => setShown(true)} />
+        </div>
+      )}
+      {!(isOpen && isShown && isNarrow) && (
+        <div {...stylex.props(s.inner, isNarrow && s.innerNarrow)}>
+          <h2 {...stylex.props(s.title, isNarrow && s.titleNarrow)}>What’s good to plant this week</h2>
+          <p {...stylex.props(s.text, isNarrow && s.textNarrow)}>Tulips, crocuses, and anything else that likes a cold winter.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GiftBanner({w, h, petals, isNarrow}: BannerProps) {
+  const [name, setName] = useState('Nana');
+  const [picked, setPicked] = useState(0);
+  const [isSent, setSent] = useState(false);
+  const choices = petals.length > 1 ? petals.slice(0, 5) : [RED, YELLOW, PINK, PURPLE];
+  const petal = choices[Math.min(picked, choices.length - 1)];
+  const who = name.trim() || 'someone';
+  const size = isNarrow ? 3.1 : 6.1;
+  const x = isNarrow ? w * 0.6 : w * 0.72;
+  const tag = isNarrow ? 0.62 : 1;
+  return (
+    <div style={{...onLight, backgroundColor: '#D5C6FF'}} {...stylex.props(s.banner)}>
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={`A tulip with a tag for ${who}`} {...stylex.props(s.svg)}>
+        <circle cx={x} cy={h * (isNarrow ? 0.86 : 0.58)} r={isNarrow ? 190 : 330} fill="#C3AFFA" />
+        <g transform={`translate(${x} ${h + (isNarrow ? 24 : 72)}) scale(${size})`}>
+          <Tulip petal={petal} open={isSent ? 1 : 0.42} lean={4} />
+        </g>
+        <g transform={`translate(${x - (isNarrow ? 4 : 0)} ${h - (isNarrow ? 88 : 150)}) scale(${tag}) rotate(-9)`}>
+          <path d="M0 0Q-40 6 -66 40" fill="none" stroke={INK} strokeWidth={4} />
+          <path d="M-300 26L-88 26L-56 58L-88 90L-300 90Q-308 90 -308 82V34Q-308 26 -300 26Z" fill="#FFFFFF" transform="translate(-6 -10)" />
+          <circle cx={-84} cy={48} r={7} fill="#C3AFFA" />
+          <text x={-204} y={60} fontSize={Math.min(36, 300 / Math.max(6, who.length))} {...stylex.props(s.tagText)}>
+            {who}
+          </text>
+        </g>
+      </svg>
+      <div {...stylex.props(s.inner, isNarrow && s.innerNarrow)}>
+        <h2 aria-live="polite" style={{maxWidth: 560, overflowWrap: 'anywhere'}} {...stylex.props(s.title, isNarrow && s.titleNarrow)}>
+          {isSent ? `${who} will know in April` : `Plant something for ${who}`}
+        </h2>
+        <p {...stylex.props(s.text, isNarrow && s.textNarrow)}>{isSent ? 'We send a card now and the bulbs in October.' : 'Twenty bulbs in a box with a handwritten tag, for $24.'}</p>
+        <div {...stylex.props(s.live)}>
+          <div role="group" aria-label="Color" {...stylex.props(s.swatches)}>
+            {choices.map((choice, i) => {
+              const color = choice.outer;
+              return <button key={color} type="button" aria-pressed={petal === choice} aria-label={`Color ${i + 1}`} onClick={() => setPicked(i)} {...stylex.props(s.swatch(color), petal === choice && s.swatchOn)} />;
+            })}
+          </div>
+          <div {...stylex.props(s.form)}>
+            <div {...stylex.props(s.grow)}>
+              <TextInput
+                label="Who is it for?"
+                isLabelHidden
+                placeholder="Who is it for?"
+                value={name}
+                onChange={value => {
+                  setName(value.slice(0, 16));
+                  setSent(false);
+                }}
+                controlStyle={{height: 44, fontSize: 16, backgroundColor: '#FFFFFF'}}
+                width="100%"
+              />
+            </div>
+            <Button variant="primary" label={isSent ? 'Change it' : 'Send it'} isDisabled={name.trim() === ''} onClick={() => setSent(!isSent)} xstyle={s.tall} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const VIEWS: Record<BannerId, (props: BannerProps) => ReactNode> = {field: FieldBanner, planter: PlanterBanner, van: VanBanner, bar: BarBanner, gift: GiftBanner};
 
 // ============= PAGE =============
 
-export default function MarketingCtaBannersTemplate() {
-  // ---- banner visibility ----
-  const [visibleBanners, setVisibleBanners] = useState<
-    Record<BannerId, boolean>
-  >({topbar: true, promo: true, privacy: true});
-
-  // ---- promo countdown: fixed budget, one-second cadence ----
-  const [remainingSeconds, setRemainingSeconds] = useState(
-    OFFER.remainingSeconds,
-  );
-
-  // ---- privacy consent ----
-  const [isManageOpen, setIsManageOpen] = useState(false);
-  const [consent, setConsent] = useState<Record<string, boolean>>({
-    essential: true,
-    analytics: true,
-    marketing: false,
-  });
-
-  // ---- email capture ----
-  const [email, setEmail] = useState('');
-  const [emailError, setEmailError] = useState<string | null>(null);
-  const [isSubscribed, setIsSubscribed] = useState(false);
-  const [subscribedEmail, setSubscribedEmail] = useState('');
-
-  // ---- toast: replaced (keyed) so back-to-back clicks re-announce ----
-  const [toast, setToast] = useState<{key: number; message: string} | null>(
-    null,
-  );
-
-  // Responsive contract: <=760px stacks split/boxed rows; <=640px drops
-  // toolbar labels, steps headlines down, and stacks the email form.
-  const isStacked = useMediaQuery('(max-width: 760px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-
-  // Countdown: decrement the fixed budget once per second while the promo
-  // banner is visible. Deterministic start — only cadence is runtime.
-  useEffect(() => {
-    if (!visibleBanners.promo || remainingSeconds === 0) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setRemainingSeconds(previous => (previous > 0 ? previous - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [visibleBanners.promo, remainingSeconds === 0]);
-
-  // ---- derived ----
-  const countdown = splitCountdown(remainingSeconds);
-  const isOfferEnded = remainingSeconds === 0;
-  const dismissedCount = BANNERS.filter(
-    banner => !visibleBanners[banner.id],
-  ).length;
-
-  // ---- interactions ----
-  const fireToast = (message: string) => {
-    setToast(previous => ({key: (previous?.key ?? 0) + 1, message}));
-  };
-
-  const dismissBanner = (id: BannerId) => {
-    const meta = BANNERS.find(banner => banner.id === id);
-    setVisibleBanners(previous => ({...previous, [id]: false}));
-    if (meta) {
-      fireToast(`${meta.variant} dismissed — restore it from the toolbar.`);
-    }
-  };
-
-  const restoreBanner = (id: BannerId) => {
-    const meta = BANNERS.find(banner => banner.id === id);
-    setVisibleBanners(previous => ({...previous, [id]: true}));
-    if (id === 'privacy') {
-      setIsManageOpen(false);
-    }
-    if (meta) {
-      fireToast(`${meta.variant} restored.`);
-    }
-  };
-
-  const acceptAllConsent = () => {
-    setConsent({essential: true, analytics: true, marketing: true});
-    setVisibleBanners(previous => ({...previous, privacy: false}));
-    setIsManageOpen(false);
-    fireToast('Privacy banner — Accept all: every category enabled.');
-  };
-
-  const saveConsentChoices = () => {
-    const enabled = CONSENT_OPTIONS.filter(
-      option => consent[option.id],
-    ).map(option => option.label);
-    setVisibleBanners(previous => ({...previous, privacy: false}));
-    setIsManageOpen(false);
-    fireToast(`Privacy banner — saved choices: ${enabled.join(', ')}.`);
-  };
-
-  const toggleConsent = (id: string, value: boolean) => {
-    setConsent(previous => ({...previous, [id]: value}));
-  };
-
-  const submitEmail = () => {
-    const trimmed = email.trim();
-    if (trimmed.length === 0) {
-      setEmailError('Enter your email to get launch updates.');
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      setEmailError("That doesn't look like an email address.");
-      return;
-    }
-    setEmailError(null);
-    setIsSubscribed(true);
-    setSubscribedEmail(trimmed);
-    fireToast(`Gradient email capture — subscribed ${trimmed}.`);
-  };
-
-  const resetEmail = () => {
-    setIsSubscribed(false);
-    setSubscribedEmail('');
-    setEmail('');
-    setEmailError(null);
-  };
-
-  // ============= BANNERS =============
-
-  // ---- slim top bar (full bleed above the column) ----
-  const topBarBanner = (
-    <div style={styles.topBar} role="region" aria-label="Announcement">
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Icon icon={MegaphoneIcon} size="sm" color="inherit" />
-        <StackItem size="fill">
-          <Text size="sm" color="inherit">
-            {TOP_BAR.message}
-          </Text>
-        </StackItem>
-        <Button
-          label={TOP_BAR.linkLabel}
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-          onClick={() =>
-            fireToast('Slim top bar — Read the changelog clicked.')
-          }
-        />
-        <DismissButton
-          label="Dismiss announcement"
-          tone="dark"
-          onClick={() => dismissBanner('topbar')}
-        />
-      </HStack>
-    </div>
-  );
-
-  // ---- gradient promo banner with live countdown ----
-  const promoBanner = (
-    <div
-      style={{...styles.promo, ...(isPhone ? styles.promoCompact : null)}}
-      role="region"
-      aria-label="Launch offer">
-      <div aria-hidden style={styles.promoRing} />
-      <HStack gap={3} vAlign="start">
-        <StackItem size="fill">
-          <VStack gap={3}>
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <PanelChip icon={SparklesIcon} label={OFFER.kicker} />
-              <PanelChip icon={TimerIcon} label={OFFER.deadlineLine} />
-            </HStack>
-            <h3
-              style={{
-                ...styles.ctaHeadline,
-                ...(isPhone ? styles.ctaHeadlineCompact : null),
-              }}>
-              {OFFER.headline}
-            </h3>
-            {isOfferEnded ? (
-              <Text color="inherit">
-                This offer has ended — watch the top bar for the next drop.
-              </Text>
-            ) : (
-              <div style={styles.countdownRow} aria-live="off">
-                <CountdownUnit value={countdown.days} unit="Days" />
-                <CountdownUnit value={countdown.hours} unit="Hours" />
-                <CountdownUnit value={countdown.minutes} unit="Min" />
-                <CountdownUnit value={countdown.seconds} unit="Sec" />
-              </div>
-            )}
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <Button
-                label="Claim offer"
-                variant="primary"
-                icon={<Icon icon={ZapIcon} size="sm" color="inherit" />}
-                isDisabled={isOfferEnded}
-                onClick={() =>
-                  fireToast(
-                    `Gradient promo banner — Claim offer clicked (code ${OFFER.code}).`,
-                  )
-                }
-              />
-              <Token label={`Code ${OFFER.code}`} size="sm" color="orange" />
-            </HStack>
-          </VStack>
-        </StackItem>
-        <DismissButton
-          label="Dismiss launch offer"
-          tone="dark"
-          onClick={() => dismissBanner('promo')}
-        />
-      </HStack>
-    </div>
-  );
-
-  // ---- floating privacy banner ----
-  const privacyBanner = (
-    <div style={styles.privacyWrap}>
-      <div
-        style={styles.privacy}
-        role="region"
-        aria-label="Privacy preferences">
-        <VStack gap={3}>
-          <HStack gap={3} vAlign="start">
-            <Icon icon={CookieIcon} size="md" color="secondary" />
-            <StackItem size="fill">
-              <VStack gap={1}>
-                <Text weight="semibold">We value your privacy</Text>
-                <Text type="supporting" color="secondary">
-                  Astral uses cookies for sign-in and, with your OK,
-                  analytics and marketing. Choose per category or accept
-                  everything.
-                </Text>
-              </VStack>
-            </StackItem>
-            <DismissButton
-              label="Dismiss privacy banner"
-              tone="light"
-              onClick={() => dismissBanner('privacy')}
-            />
-          </HStack>
-
-          {isManageOpen && (
-            <VStack gap={2}>
-              <Divider />
-              {CONSENT_OPTIONS.map(option => (
-                <HStack key={option.id} gap={3} vAlign="center">
-                  <StackItem size="fill">
-                    <VStack gap={0}>
-                      <HStack gap={2} vAlign="center">
-                        <Text size="sm" weight="semibold">
-                          {option.label}
-                        </Text>
-                        {option.isLocked && (
-                          <Token label="Always on" size="sm" color="gray" />
-                        )}
-                      </HStack>
-                      <Text type="supporting" color="secondary">
-                        {option.description}
-                      </Text>
-                    </VStack>
-                  </StackItem>
-                  <Switch
-                    label={`Allow ${option.label.toLowerCase()} cookies`}
-                    isLabelHidden
-                    value={consent[option.id]}
-                    isDisabled={option.isLocked}
-                    onChange={value => toggleConsent(option.id, value)}
-                  />
-                </HStack>
-              ))}
-              <Divider />
-            </VStack>
-          )}
-
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Button
-              label="Accept all"
-              variant="primary"
-              icon={<Icon icon={ShieldCheckIcon} size="sm" color="inherit" />}
-              onClick={acceptAllConsent}
-            />
-            {isManageOpen ? (
-              <Button
-                label="Save choices"
-                variant="secondary"
-                onClick={saveConsentChoices}
-              />
-            ) : (
-              <Button
-                label="Manage preferences"
-                variant="secondary"
-                onClick={() => setIsManageOpen(true)}
-              />
-            )}
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                You can change this anytime in Settings.
-              </Text>
-            </StackItem>
-          </HStack>
-        </VStack>
-      </div>
-    </div>
-  );
-
-  // ============= CTA SECTIONS =============
-
-  // ---- variant 1: centered dark panel with dual buttons ----
-  const centeredDarkCta = (
-    <div
-      style={{
-        ...styles.darkPanel,
-        ...(isPhone ? styles.darkPanelCompact : null),
-      }}>
-      <PanelChip icon={ZapIcon} label="Centered dark panel" />
-      <h3
-        style={{
-          ...styles.ctaHeadline,
-          ...(isPhone ? styles.ctaHeadlineCompact : null),
-        }}>
-        Ship your next launch on Astral
-      </h3>
-      <p style={styles.ctaSubcopy}>
-        One workspace for the checklist, the announcement, and the numbers
-        the morning after. Teams at 4,200 companies run launch day here.
-      </p>
-      <HStack gap={2} vAlign="center" wrap="wrap" hAlign="center">
-        <Button
-          label="Get started"
-          variant="primary"
-          icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-          onClick={() =>
-            fireToast('Centered dark panel — Get started clicked.')
-          }
-        />
-        <Button
-          label="Talk to sales"
-          variant="secondary"
-          onClick={() =>
-            fireToast('Centered dark panel — Talk to sales clicked.')
-          }
-        />
-      </HStack>
-      <Text type="supporting" color="inherit" style={{color: DARK_TEXT_FAINT}}>
-        Free for teams up to 5 · no credit card
-      </Text>
-    </div>
-  );
-
-  // ---- variant 2: split CTA with bullets and screenshot mock ----
-  const splitCta = (
-    <Card padding={isPhone ? 4 : 6}>
-      <div
-        style={{
-          ...styles.splitRow,
-          ...(isStacked ? styles.splitRowStacked : null),
-        }}>
-        <div style={styles.splitText}>
-          {/* HStack keeps the Token hugging its label (column stretches). */}
-          <HStack>
-            <Token label="Split with screenshot" size="sm" color="blue" />
-          </HStack>
-          <Heading level={3}>Everything your launch team needs</Heading>
-          <VStack gap={2}>
-            {SPLIT_BULLETS.map(bullet => (
-              <HStack key={bullet} gap={2} vAlign="start">
-                <div style={styles.bulletDisc}>
-                  <Icon icon={CheckIcon} size="xsm" color="inherit" />
-                </div>
-                <Text type="body">{bullet}</Text>
-              </HStack>
-            ))}
-          </VStack>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Button
-              label="Start free trial"
-              variant="primary"
-              onClick={() =>
-                fireToast('Split CTA — Start free trial clicked.')
-              }
-            />
-            <Button
-              label="Watch demo"
-              variant="ghost"
-              icon={<Icon icon={PlayIcon} size="sm" color="inherit" />}
-              onClick={() => fireToast('Split CTA — Watch demo clicked.')}
-            />
-          </HStack>
-        </div>
-        <div style={styles.splitMock}>
-          <ScreenshotMock />
-        </div>
-      </div>
-    </Card>
-  );
-
-  // ---- variant 3: gradient brand panel with email capture ----
-  const emailCta = (
-    <div
-      style={{
-        ...styles.gradientPanel,
-        ...(isPhone ? styles.gradientPanelCompact : null),
-      }}>
-      <PanelChip icon={MegaphoneIcon} label="Gradient email capture" />
-      <h3
-        style={{
-          ...styles.ctaHeadline,
-          ...(isPhone ? styles.ctaHeadlineCompact : null),
-        }}>
-        Be first in line for Astral 3.1
-      </h3>
-      <p style={styles.ctaSubcopy}>
-        Monthly launch notes, zero fluff. Unsubscribe with one click — we
-        read the replies.
-      </p>
-      {isSubscribed ? (
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <div style={styles.successDisc}>
-            <Icon icon={MailCheckIcon} size="md" color="inherit" />
-          </div>
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Text weight="semibold" color="inherit">
-                You're on the list
-              </Text>
-              <Text
-                type="supporting"
-                color="inherit"
-                style={{color: DARK_TEXT_SOFT}}>
-                Launch notes will land at {subscribedEmail}.
-              </Text>
-            </VStack>
-          </StackItem>
-          <Button
-            label="Use a different email"
-            variant="ghost"
-            size="sm"
-            onClick={resetEmail}
-          />
-        </HStack>
-      ) : (
-        <VStack gap={1}>
-          <div
-            style={{
-              ...styles.emailRow,
-              ...(isPhone ? styles.emailRowStacked : null),
-            }}>
-            <div style={styles.emailInput}>
-              <TextInput
-                label="Email address"
-                isLabelHidden
-                placeholder="you@company.com"
-                value={email}
-                onChange={value => {
-                  setEmail(value);
-                  if (emailError !== null) {
-                    setEmailError(null);
-                  }
-                }}
-              />
-            </div>
-            <Button
-              label="Notify me"
-              variant="primary"
-              icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-              onClick={submitEmail}
-            />
-          </div>
-          {emailError !== null && (
-            <p style={styles.emailError} role="alert">
-              {emailError}
-            </p>
-          )}
-        </VStack>
-      )}
-    </div>
-  );
-
-  // ---- variant 4: boxed trial CTA with fine print ----
-  const boxedTrialCta = (
-    <Card padding={isPhone ? 4 : 6}>
-      <VStack gap={4}>
-        <div
-          style={{
-            ...styles.splitRow,
-            ...(isStacked ? styles.splitRowStacked : null),
-          }}>
-          <div style={styles.splitText}>
-            {/* HStack keeps the Token hugging its label (column stretches). */}
-            <HStack>
-              <Token label="Boxed trial" size="sm" color="green" />
-            </HStack>
-            <Heading level={3}>Start your 30-day Pro trial</Heading>
-            <Text type="supporting" color="secondary">
-              Full Pro features for a month — unlimited launches, SSO, and
-              priority support. Keep your data either way.
-            </Text>
-          </div>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Button
-              label="Start trial"
-              variant="primary"
-              onClick={() =>
-                fireToast('Boxed trial CTA — Start trial clicked.')
-              }
-            />
-            <Button
-              label="View pricing"
-              variant="secondary"
-              onClick={() =>
-                fireToast('Boxed trial CTA — View pricing clicked.')
-              }
-            />
-          </HStack>
-        </div>
-        <Divider />
-        <Text type="supporting" color="secondary" size="xsm">
-          {FINE_PRINT}
-        </Text>
-      </VStack>
-    </Card>
-  );
-
-  // ============= FRAME =============
+export default function MarketingCtaBanners() {
+  const isStacked = useMediaQuery('(max-width: 899px)');
+  const [id, setId] = useState<BannerId>('field');
+  const [mixId, setMixId] = useState<MixId>('mixed');
+  const [device, setDevice] = useState('desktop');
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({w: 1440, h: 600});
+  useLayoutEffect(() => {
+    const node = stageRef.current;
+    if (!node) return;
+    setSize({w: node.clientWidth, h: node.clientHeight});
+    const watch = new ResizeObserver(([entry]) => setSize({w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height)}));
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, []);
+  const banner = BANNERS.find(item => item.id === id) ?? BANNERS[0];
+  const petals = (MIXES.find(item => item.id === mixId) ?? MIXES[0]).petals;
+  const View = VIEWS[id];
+  const isPhonePreview = device === 'phone' && !isStacked;
 
   return (
-    <>
+    <div style={theme} {...stylex.props(s.root)}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider role="banner">
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Heading level={2}>CTA & Banner Showcase</Heading>
-                  <Text type="supporting" color="secondary">
-                    Demo toolbar — restore dismissed banners
-                  </Text>
-                </VStack>
-              </StackItem>
-              <Badge
-                label={`${dismissedCount} dismissed`}
-                variant={dismissedCount > 0 ? 'info' : undefined}
-              />
-              {BANNERS.map(banner => (
-                <Button
-                  key={banner.id}
-                  label={isPhone ? banner.label : `Restore ${banner.label.toLowerCase()}`}
-                  variant="secondary"
-                  size="sm"
-                  icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-                  isDisabled={visibleBanners[banner.id]}
-                  tooltip={
-                    visibleBanners[banner.id]
-                      ? `${banner.variant} is visible`
-                      : `Bring back the ${banner.variant.toLowerCase()}`
-                  }
-                  onClick={() => restoreBanner(banner.id)}
-                />
-              ))}
-            </HStack>
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <PolderMark />
+                Polder
+              </div>
+              <div role="group" aria-label="Flower colors" {...stylex.props(s.mixes)}>
+                {MIXES.map(mix => (
+                  <button key={mix.id} type="button" title={mix.name} aria-label={mix.name} aria-pressed={mix.id === mixId} onClick={() => setMixId(mix.id)} {...stylex.props(s.mix, mix.id === mixId && s.mixOn)}>
+                    <svg width="24" height="24" viewBox="-12 -12 24 24" aria-hidden>
+                      {[0, 1, 2, 3, 4, 5].map(i => (
+                        <path key={i} d="M0 0Q-6 -8 0 -11Q6 -8 0 0Z" fill={mix.petals[i % mix.petals.length].outer} stroke="rgba(18,48,31,0.35)" strokeWidth={0.600} transform={`rotate(${i * 60})`} />
+                      ))}
+                    </svg>
+                  </button>
+                ))}
+              </div>
+              {!isStacked && (
+                <SegmentedControl label="Preview width" value={device} onChange={setDevice}>
+                  <SegmentedControlItem value="desktop" label="Desktop" />
+                  <SegmentedControlItem value="phone" label="Phone" />
+                </SegmentedControl>
+              )}
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent padding={0} role="main" label="CTA and banner showcase">
-            <VStack gap={0}>
-              {/* Slim top bar renders full-bleed above the column. */}
-              {visibleBanners.topbar && topBarBanner}
-
-              <div
-                style={{
-                  ...styles.column,
-                  ...(isPhone ? styles.columnCompact : null),
-                }}>
-                {/* ---- banners region ---- */}
-                <SectionHeader
-                  kicker="Marketing / Banners"
-                  title="Announcement banners"
-                  description="Slim top bar, gradient promo with a live countdown, and the floating privacy banner pinned to the bottom of the viewport. Dismissals are real — bring banners back from the toolbar."
-                />
-
-                {!visibleBanners.topbar && (
-                  <DismissedPlaceholder message="Slim top bar dismissed — restore it from the demo toolbar." />
-                )}
-
-                {visibleBanners.promo ? (
-                  promoBanner
-                ) : (
-                  <DismissedPlaceholder message="Gradient promo banner dismissed — restore it from the demo toolbar." />
-                )}
-
-                {!visibleBanners.privacy && (
-                  <DismissedPlaceholder message="Privacy banner dismissed — restore it from the demo toolbar." />
-                )}
-
-                <Divider />
-
-                {/* ---- CTA sections region ---- */}
-                <SectionHeader
-                  kicker="Marketing / CTA Sections"
-                  title="CTA sections"
-                  description="Four section variants stacked in page order: centered dark panel, split with screenshot mock, gradient email capture, and a boxed trial with fine print. Every button fires a toast naming its variant."
-                />
-
-                {centeredDarkCta}
-                {splitCta}
-                {emailCta}
-                {boxedTrialCta}
+          <LayoutContent padding={0}>
+            <main>
+              <h1 style={{position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)'}}>Polder banners</h1>
+              <div {...stylex.props(s.desk)}>
+                <div ref={stageRef} {...stylex.props(s.stage, isPhonePreview && s.stagePhone)}>
+                  <View key={id} w={size.w} h={size.h} petals={petals} isNarrow={size.w < 700} />
+                </div>
               </div>
-            </VStack>
+              <div aria-live="polite" {...stylex.props(s.about)}>
+                <h2 {...stylex.props(s.aboutName)}>{banner.name}</h2>
+                <span {...stylex.props(s.quiet)}>{banner.use}</span>
+              </div>
+              <div role="group" aria-label="Banners" {...stylex.props(s.strip)}>
+                {BANNERS.map(item => {
+                  const Mini = VIEWS[item.id];
+                  const isOn = item.id === id;
+                  return (
+                    <div key={item.id} {...stylex.props(s.thumb, isOn && s.thumbOn)}>
+                      <div inert aria-hidden {...stylex.props(s.mini)}>
+                        <Mini w={1240} h={600} petals={petals} isNarrow={false} />
+                      </div>
+                      <button type="button" aria-label={item.name} aria-pressed={isOn} onClick={() => setId(item.id)} {...stylex.props(s.pick)} />
+                    </div>
+                  );
+                })}
+              </div>
+            </main>
           </LayoutContent>
         }
       />
-
-      {/* Floating privacy banner: fixed bottom-center. */}
-      {visibleBanners.privacy && privacyBanner}
-
-      {/* Interaction receipt toast: keyed so repeat clicks re-announce. */}
-      {toast !== null && (
-        <div style={styles.toastWrap}>
-          <Toast
-            key={toast.key}
-            type="info"
-            isAutoHide={false}
-            autoHideDuration={6000}
-            onDismiss={() => setToast(null)}
-            body={<Text weight="semibold">{toast.message}</Text>}
-          />
-        </div>
-      )}
-    </>
+    </div>
   );
 }

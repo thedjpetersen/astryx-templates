@@ -3,1478 +3,1007 @@
 'use client';
 
 /**
- * @file Blog & Content Sections — a marketing section library showing
- *   three blog-listing variants and two long-form content variants on
- *   one scrolling page, every variant live and interactive.
+ * Blog & Content Sections — the front page of The Long Way, a magazine about
+ * going places by train.
  *
- * @input Deterministic fixtures only: 9 invented engineering-blog posts
- *   (fixed titles, authors, categories, ISO dates, read times, gradient
- *   cover accents) and one full article body assembled from a fixed
- *   block list (headings, paragraphs with inline code segments, a
- *   pull-quote, a figure placeholder). No Date.now(), Math.random(),
- *   network assets, or real images — covers and figures are styled
- *   gradient placeholders.
- * @output A section-library page under a sticky LayoutHeader with a
- *   variant jump Selector. Upper region, three blog-section variants:
- *   (1) a 3-up post-card grid with live category-chip filtering,
- *   read-time metadata, and save toggles; (2) a featured-post split —
- *   large lead card beside a stacked list of four where clicking any
- *   list row promotes it to the lead; (3) a minimal chronological list
- *   with dates in a left gutter and a newest/oldest order switch.
- *   Lower region, two content-section variants: (4) a centered prose
- *   article with styled headings, a pull-quote, a figure placeholder,
- *   inline code, a copy-link action, and a validating newsletter
- *   signup; (5) a two-column article with an in-page table of contents
- *   beside its own scroll region — TOC links smooth-scroll and the
- *   active heading is scroll-spied as the article moves.
- * @position Page template; emitted by
- *   `astryx template marketing-blog-content-sections`. Choose over
- *   infinite-scroll-feed when the surface is a marketing/blog landing
- *   built from distinct section archetypes rather than a single stream;
- *   choose over read-later-library when posts are published content to
- *   browse, not a personal triage queue.
+ * Frame: LayoutHeader (name, sections, letter) | LayoutContent, one scrolling
+ * page: the carriage with three stories in its windows, the index of every
+ * story, a night panorama with a pull quote, the letter sign-up, footer.
+ * Stories open in a reading Drawer.
  *
- * Frame: Layout height="fill"; LayoutHeader pinned (title + variant
- *   jump Selector + subscribe shortcut); LayoutContent owns the page
- *   scroll. Inside, one centered 1120px column stacks the five variant
- *   demos, each introduced by a numbered section heading. The TOC
- *   variant embeds its own bounded 520px scroll region so scroll-spy
- *   and smooth-scroll are self-contained — the page itself never needs
- *   position:sticky.
+ * Every story is illustrated by the view from its own train. The views are
+ * drawn from a few repeating layers that slide at different speeds. In the
+ * reader the contents list is a line: headings are stops, and the train moves
+ * along it as you read.
  *
  * Responsive contract:
- * - Page column: max-width 1120px, centered; the prose article narrows
- *   further to a 680px measure.
- * - >880px  — card grid auto-fills 250px-min columns (3-up at full
- *   width); featured split is lead (1.4fr) beside the stacked list;
- *   TOC variant is a 220px rail beside the article scroll region.
- * - <=880px — featured split stacks lead above the list; the TOC rail
- *   is replaced by a horizontally scrollable chip row above the
- *   article region (deliberate overflowX; same smooth-scroll + spy);
- *   the header drops the variant count caption.
- * - <=640px — the grid collapses to one column via auto-fill; the
- *   chrono date gutter narrows from 96px to 72px; header controls wrap
- *   under the title; the subscribe shortcut collapses to icon-only;
- *   save toggles, chips, and TOC chips grow to ~40px tap targets.
- * - No hover-only interactions anywhere: chips, rows, TOC links, and
- *   toggles are all click/tap; titles clamp (2 lines) and chip rows
- *   wrap instead of overflowing.
+ * - >=960px: one wide window beside two smaller ones.
+ * - <960px: windows stack; the index drops the writer.
+ * - <=640px: the index drops the section and small windows; the reader fills
+ *   the screen.
  *
- * Container policy (marketing/blog archetype): Cards for post tiles
- * and the newsletter panel, List/ListItem rows for the featured stack
- * and TOC rail, plain measured columns for prose. Category chips are
- * ToggleButtons; metadata uses Text + Token; the only Badges are
- * category and "New" markers.
+ * Container policy: windows and rows. The only boxed thing is the ticket.
  *
- * Color policy: the category cover gradients (CATEGORY_GRADIENT) and the
- * figure placeholder are deliberately scheme-locked — they stand in for
- * cover images, and art must render the same pixels in both themes, so
- * they keep raw literal gradient stops and pin colorScheme on their
- * surfaces. The white cover glyph and the figure icon ink sit on those
- * locked surfaces and stay literal so they remain readable. Everything
- * else is token-pure (var(--color-*)).
+ * Fixture policy: eight fixed stories with full text and drawn views. No
+ * clocks, randomness, or network images.
  */
 
-import {useMemo, useRef, useState, type CSSProperties, type UIEvent} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type RefObject} from 'react';
 
-import {
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  HStack,
-  VStack,
-  StackItem,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {useToast} from '@astryxdesign/core/Toast';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token, type TokenColor} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ArrowRightIcon, BookmarkIcon, SearchIcon, XIcon} from 'lucide-react';
 
-import {
-  BookmarkIcon,
-  ChartNoAxesCombinedIcon,
-  ClockIcon,
-  ImageIcon,
-  LinkIcon,
-  MailIcon,
-  NewspaperIcon,
-  QuoteIcon,
-  RssIcon,
-} from 'lucide-react';
+// ============= FIXTURES =============
 
-// ---------------------------------------------------------------------------
-// STYLES — plain CSS properties on semantic tokens; literal hex only in
-// the deterministic gradient placeholders.
-// ---------------------------------------------------------------------------
+type ViewId = 'fjord' | 'prairie' | 'night' | 'vines' | 'city' | 'snow' | 'desert' | 'coast';
+type Section = 'Journeys' | 'Food' | 'People' | 'How to';
 
-const styles: Record<string, CSSProperties> = {
-  // One centered column owns page width; sections stack inside it.
-  pageColumn: {
-    width: '100%',
-    maxWidth: 1120,
-    margin: '0 auto',
-    boxSizing: 'border-box',
-  },
-  // 3-up card grid: auto-fill collapses to 1 column near 375px wide.
-  cardGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  chipRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-1)',
-  },
-  // Gradient cover placeholder — never a network image. Scheme-locked
-  // stand-in for cover art: same pixels in both themes (see header
-  // "Color policy"), hence the pinned colorScheme.
-  cover: {
-    height: 120,
-    borderRadius: 'var(--radius-inner)',
-    colorScheme: 'dark',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  leadCover: {
-    height: 220,
-    borderRadius: 'var(--radius-inner)',
-    colorScheme: 'dark',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coverGlyph: {
-    fontFamily: 'var(--font-family-heading)',
-    fontWeight: 700,
-    // Literal white on the scheme-locked gradient (see "Color policy").
-    color: 'rgba(255, 255, 255, 0.9)',
-    letterSpacing: 1,
-  },
-  // Featured split: lead card 1.4fr beside the stacked list.
-  featuredSplit: {
-    display: 'grid',
-    gridTemplateColumns: '1.4fr 1fr',
-    gap: 'var(--spacing-3)',
-    alignItems: 'start',
-  },
-  featuredSplitStacked: {
-    display: 'grid',
-    gridTemplateColumns: '1fr',
-    gap: 'var(--spacing-3)',
-  },
-  // Chronological list: fixed date gutter left of each row.
-  chronoRow: {
-    display: 'flex',
-    gap: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-3)',
-  },
-  chronoGutter: {
-    width: 96,
-    flexShrink: 0,
-    textAlign: 'right',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  chronoGutterNarrow: {
-    width: 72,
-    flexShrink: 0,
-    textAlign: 'right',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Long-form prose: a 680px reading measure inside the page column.
-  proseColumn: {
-    width: '100%',
-    maxWidth: 680,
-    margin: '0 auto',
-    boxSizing: 'border-box',
-  },
-  paragraph: {
-    margin: 0,
-    fontSize: 16,
-    lineHeight: 1.7,
-    color: 'var(--color-text-primary)',
-  },
-  inlineCode: {
-    fontFamily: 'var(--font-family-code)',
-    fontSize: '0.875em',
-    background: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-element)',
-    padding: '1px 5px',
-    whiteSpace: 'nowrap',
-  },
-  pullQuote: {
-    borderLeft: '3px solid var(--color-accent)',
-    paddingLeft: 'var(--spacing-4)',
-    marginBlock: 'var(--spacing-2)',
-  },
-  pullQuoteText: {
-    margin: 0,
-    fontFamily: 'var(--font-family-heading)',
-    fontStyle: 'italic',
-    fontSize: 21,
-    lineHeight: 1.5,
-    color: 'var(--color-text-primary)',
-  },
-  // Scheme-locked like the covers (see "Color policy"): the gradient and
-  // its icon ink render the same pixels in both themes, so the ink is a
-  // literal pinned to the light-theme text value rather than a token.
-  figureBox: {
-    height: 220,
-    borderRadius: 'var(--radius-container)',
-    colorScheme: 'light',
-    color: '#15110C',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  // TOC variant: rail beside a bounded scroll region. The rail does not
-  // scroll, so it reads as sticky while only the article moves.
-  tocLayout: {
-    display: 'grid',
-    gridTemplateColumns: '220px 1fr',
-    gap: 'var(--spacing-4)',
-    alignItems: 'start',
-  },
-  tocRail: {
-    paddingTop: 'var(--spacing-1)',
-  },
-  // position:relative makes the scroll region the offsetParent so
-  // heading offsetTop values are container-relative for the spy math.
-  articleScroll: {
-    position: 'relative',
-    height: 520,
-    overflowY: 'auto',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-5)',
-    boxSizing: 'border-box',
-    background: 'var(--color-background-card)',
-  },
-  // <=880px TOC fallback: horizontal chip row, deliberate overflowX.
-  tocChipRow: {
-    display: 'flex',
-    gap: 'var(--spacing-1)',
-    overflowX: 'auto',
-    paddingBottom: 'var(--spacing-1)',
-  },
-  errorText: {
-    margin: 0,
-    fontSize: 13,
-    color: 'var(--color-text-red)',
-  },
-  // <=640px: grow sm controls to ~40px thumb targets.
-  tapTarget: {minHeight: 40},
-  iconTapTarget: {width: 40, height: 40},
-  tabularMeta: {fontVariantNumeric: 'tabular-nums'},
-};
-
-// ---------------------------------------------------------------------------
-// DATA — 9 invented engineering-blog posts + one full article body.
-// ---------------------------------------------------------------------------
-
-type Category =
-  | 'Infrastructure'
-  | 'Frontend'
-  | 'Reliability'
-  | 'Data'
-  | 'Security';
-
-const CATEGORIES: Category[] = [
-  'Infrastructure',
-  'Frontend',
-  'Reliability',
-  'Data',
-  'Security',
-];
-
-const CATEGORY_TOKEN: Record<Category, TokenColor> = {
-  Infrastructure: 'purple',
-  Frontend: 'pink',
-  Reliability: 'green',
-  Data: 'orange',
-  Security: 'blue',
-};
-
-/**
- * Deterministic gradient per category; covers are never real images.
- * Scheme-locked brand art (see header "Color policy"): literal hex stops
- * on purpose — the surfaces that paint these pin colorScheme.
- */
-const CATEGORY_GRADIENT: Record<Category, string> = {
-  Infrastructure: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
-  Frontend: 'linear-gradient(135deg, #ec4899 0%, #f97316 100%)',
-  Reliability: 'linear-gradient(135deg, #10b981 0%, #14b8a6 100%)',
-  Data: 'linear-gradient(135deg, #f59e0b 0%, #ef4444 100%)',
-  Security: 'linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%)',
-};
-
-interface BlogPost {
+interface Stop {
+  title: string;
+  text: string[];
+}
+interface Story {
   id: string;
   title: string;
-  excerpt: string;
-  author: string;
-  role: string;
-  category: Category;
-  /** ISO date for sorting; dateLabel is the display string. */
-  publishedAt: string;
-  dateLabel: string;
-  readMinutes: number;
-  isNew?: boolean;
+  lede: string;
+  section: Section;
+  writer: string;
+  minutes: number;
+  view: ViewId;
+  stops: Stop[];
 }
 
-const POSTS: BlogPost[] = [
+const STORIES: Story[] = [
   {
-    id: 'post-01',
-    title: 'Zero-downtime schema migrations at 40k writes per second',
-    excerpt:
-      'Our orders table takes 40,000 writes a second and used to take ' +
-      'the site down every time we touched it. Here is the ' +
-      'expand–contract pipeline that ended migration maintenance ' +
-      'windows for good.',
-    author: 'Priya Raman',
-    role: 'Staff Engineer',
-    category: 'Infrastructure',
-    publishedAt: '2026-06-30',
-    dateLabel: 'Jun 30, 2026',
-    readMinutes: 11,
-    isNew: true,
-  },
-  {
-    id: 'post-02',
-    title: 'The case for boring CSS: how we deleted 60% of our styles',
-    excerpt:
-      'Every clever selector is a future incident. We replaced three ' +
-      'competing styling systems with one set of dull, predictable ' +
-      'utilities — and shipped faster the very next sprint.',
-    author: 'Marco Silva',
-    role: 'Frontend Engineer',
-    category: 'Frontend',
-    publishedAt: '2026-06-27',
-    dateLabel: 'Jun 27, 2026',
-    readMinutes: 7,
-    isNew: true,
-  },
-  {
-    id: 'post-03',
-    title: 'Load shedding that customers never notice',
-    excerpt:
-      'Dropping traffic is easy; dropping the right traffic is the ' +
-      'whole game. How we rank requests by revenue impact and shed ' +
-      'the bottom tier before the queues ever feel it.',
-    author: 'Amara Diallo',
-    role: 'Site Reliability Engineer',
-    category: 'Reliability',
-    publishedAt: '2026-06-24',
-    dateLabel: 'Jun 24, 2026',
-    readMinutes: 9,
-  },
-  {
-    id: 'post-04',
-    title: 'One trillion events later: lessons from our streaming rewrite',
-    excerpt:
-      'We rewrote the event pipeline while it was serving a trillion ' +
-      'events a month. The migration plan fit on one page; the lessons ' +
-      'did not.',
-    author: 'Wei Zhang',
-    role: 'Data Platform Lead',
-    category: 'Data',
-    publishedAt: '2026-06-20',
-    dateLabel: 'Jun 20, 2026',
-    readMinutes: 12,
-  },
-  {
-    id: 'post-05',
-    title: 'Rotating every credential in production over one weekend',
-    excerpt:
-      'A leaked laptop forced our hand: 4,100 secrets across 300 ' +
-      'services, rotated in 52 hours. The tooling we built in a panic ' +
-      'is now the calm, quarterly routine.',
-    author: 'Lena Fischer',
-    role: 'Security Engineer',
-    category: 'Security',
-    publishedAt: '2026-06-17',
-    dateLabel: 'Jun 17, 2026',
-    readMinutes: 8,
-  },
-  {
-    id: 'post-06',
-    title: 'Design tokens as a compile target',
-    excerpt:
-      'Stop hand-syncing colors between Figma, iOS, Android, and the ' +
-      'web. We treat tokens as source code with a compiler — and every ' +
-      'platform is just another build artifact.',
-    author: 'Noor Haddad',
-    role: 'Design Systems Engineer',
-    category: 'Frontend',
-    publishedAt: '2026-06-12',
-    dateLabel: 'Jun 12, 2026',
-    readMinutes: 6,
-  },
-  {
-    id: 'post-07',
-    title: 'Our bare-metal Kubernetes bill, itemized',
-    excerpt:
-      'Everyone asks whether leaving the cloud saved us money. Here is ' +
-      'the actual ledger: hardware, colo, people, and the surprises ' +
-      'nobody blogs about.',
-    author: 'Tom Okonkwo',
-    role: 'Platform Engineer',
-    category: 'Infrastructure',
-    publishedAt: '2026-06-08',
-    dateLabel: 'Jun 8, 2026',
-    readMinutes: 10,
-  },
-  {
-    id: 'post-08',
-    title: 'Postmortem culture without the blame theater',
-    excerpt:
-      'A postmortem that names a person has already failed. The five ' +
-      'questions we ask instead, and the incident metrics that moved ' +
-      'once people stopped flinching.',
-    author: 'Sofia Marchetti',
-    role: 'Engineering Manager',
-    category: 'Reliability',
-    publishedAt: '2026-06-03',
-    dateLabel: 'Jun 3, 2026',
-    readMinutes: 5,
-  },
-  {
-    id: 'post-09',
-    title: 'Query planner archaeology: a 40x speedup from one hint',
-    excerpt:
-      'The dashboard query was slow for three years and everyone had a ' +
-      'theory. The real culprit was a statistics target set in 2019 — ' +
-      'a dig through the planner that ends with one line of SQL.',
-    author: 'Priya Raman',
-    role: 'Staff Engineer',
-    category: 'Data',
-    publishedAt: '2026-05-29',
-    dateLabel: 'May 29, 2026',
-    readMinutes: 8,
-  },
-];
-
-/** Featured-split fixture: the lead swaps with any clicked list row. */
-const FEATURED_IDS = ['post-01', 'post-03', 'post-04', 'post-05', 'post-06'];
-
-// ---------------------------------------------------------------------------
-// ARTICLE BODY — one full long-form article (post-01), block-structured
-// so both content-section variants render the same fixture.
-// ---------------------------------------------------------------------------
-
-interface TextSegment {
-  text: string;
-  isCode?: boolean;
-}
-
-type ArticleBlock =
-  | {kind: 'heading'; id: string; text: string}
-  | {kind: 'paragraph'; segments: TextSegment[]}
-  | {kind: 'quote'; text: string; attribution: string}
-  | {kind: 'figure'; caption: string};
-
-const ARTICLE_BLOCKS: ArticleBlock[] = [
-  {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'Every engineer on the orders team knew the ritual: schedule a ' +
-          'maintenance window, warm up the read replicas, hold your ' +
-          'breath, and run the migration at 3 a.m. hoping the ',
-      },
-      {text: 'ALTER TABLE', isCode: true},
-      {
-        text:
-          ' finished before the morning traffic ramp. Twice last year it ' +
-          'did not, and both times the site paid for it. This post is the ' +
-          'story of the pipeline that replaced that ritual — and the ' +
-          'numbers from six months of running it in production.',
-      },
-    ],
-  },
-  {kind: 'heading', id: 'why-migrations-paged-us', text: 'Why migrations kept paging us'},
-  {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'The orders table absorbs about 40,000 writes per second at ' +
-          'peak. At that rate, any operation that takes a table-level ' +
-          'lock — even briefly — turns into a queue of stalled ' +
-          'transactions that backs up through the connection pool and ' +
-          'into the checkout path. Our worst incident began with a ' +
-          'nine-second lock and ended with eleven minutes of degraded ' +
-          'checkouts.',
-      },
+    id: 'north',
+    title: 'Ten hours north, and nobody looked at a phone',
+    lede: 'The day train to Bodø crosses the Arctic Circle in the early evening. The driver slows down so you can see it.',
+    section: 'Journeys',
+    writer: 'Ingrid Solheim',
+    minutes: 9,
+    view: 'fjord',
+    stops: [
+      {title: 'Leaving', text: ['The seven o’clock train out of Trondheim is never full. A man in the next row had brought his own butter. He put it on the windowsill, where it stayed exactly as cold as he wanted until lunch.', 'For the first hour the line keeps to the water, close enough that you lean away from it on the bends.']},
+      {title: 'The slow part', text: ['After Mosjøen the valley narrows and the phone signal goes. A few people held theirs up to the glass, then put them away. Somebody began a card game, and by the next stop there were six of them playing it.', 'I had packed two books. I read one page, four times, and gave up on it for the window.']},
+      {title: 'The circle', text: ['There is a cairn on each side of the track where the circle runs. The driver came on and said, in three languages, that we would be going at walking pace for a minute, and that there was no need to rush to one side because there was one on both.', 'Everyone rushed to one side.']},
     ],
   },
   {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'The uncomfortable part was that none of the individual ' +
-          'migrations were reckless. Each one had been reviewed, tested ' +
-          'against a staging snapshot, and sized as "safe." The failure ' +
-          'mode was systemic: staging never reproduced production write ' +
-          'pressure, so lock contention simply did not exist until the ' +
-          'one moment it mattered.',
-      },
+    id: 'dining',
+    title: 'Soup at eighty miles an hour',
+    lede: 'A cook, a coal stove, and a kitchen that never stops moving.',
+    section: 'Food',
+    writer: 'Bálint Rácz',
+    minutes: 6,
+    view: 'vines',
+    stops: [
+      {title: 'The galley', text: ['Zsuzsa’s kitchen is two steps long. She fills pots to a line she has scratched inside each one, because a full pot on the curve before Győr is a pot on the floor.']},
+      {title: 'The rule about soup', text: ['Soup is served in the straight sections only. She knows them by heart, and so do the regulars, who order it late and wait.', 'In eleven years she has spilled it on two people. One of them was the line’s director, and she says that one was the track’s fault.']},
+      {title: 'The last table', text: ['When the train empties she sits down at table four, on the side with the vineyards, and eats what is left. It is always the soup.']},
     ],
   },
   {
-    kind: 'quote',
-    text:
-      'A migration plan that depends on low traffic is not a plan; it ' +
-      'is a bet that your busiest customers will sleep in.',
-    attribution: 'Internal migration review, January 2026',
-  },
-  {kind: 'heading', id: 'expand-contract-loop', text: 'Designing the expand–contract loop'},
-  {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'We rebuilt the process around a strict expand–contract loop. ' +
-          'Every schema change is decomposed into additive steps that ' +
-          'old and new code can both live with: add the new column ' +
-          'nullable, deploy code that writes both shapes behind a ',
-      },
-      {text: 'dual_write', isCode: true},
-      {
-        text:
-          ' flag, backfill in throttled batches, verify, then contract ' +
-          'by dropping the old shape weeks later. No single step is ' +
-          'allowed to require a lock the planner cannot satisfy ' +
-          'instantly.',
-      },
+    id: 'porter',
+    title: 'What the night porter knows',
+    lede: 'Who sleeps, who paces, and who gets off at a stop they did not buy a ticket for.',
+    section: 'People',
+    writer: 'Amara Diallo',
+    minutes: 11,
+    view: 'night',
+    stops: [
+      {title: 'After ten', text: ['Emile walks the length of the train every ninety minutes. He can tell from the corridor who is asleep. “You can hear someone trying to sleep,” he says. “It is louder.”']},
+      {title: 'Two in the morning', text: ['The quietest hour belongs to people who have decided something. They stand by the door with their bags an hour too soon. He brings them tea and does not ask.', 'Once, a woman handed him her ticket to Nice and got off in Dijon. She wrote to him a year later. He keeps the letter in his jacket.']},
+      {title: 'Coffee', text: ['By six there is a line for the washroom, and everyone pretends they slept. Emile knocks twice on each door. He has never once had to knock three times.']},
     ],
   },
   {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'The discipline lives in tooling, not memory. A linter rejects ' +
-          'any migration file containing a blocking operation — ',
-      },
-      {text: 'ADD COLUMN ... DEFAULT', isCode: true},
-      {
-        text: ' on our Postgres version, ',
-      },
-      {text: 'CREATE INDEX', isCode: true},
-      {
-        text:
-          ' without ',
-      },
-      {text: 'CONCURRENTLY', isCode: true},
-      {
-        text:
-          ', type narrowing, and eleven other patterns. Engineers can ' +
-          'override the linter, but the override pings the whole team in ' +
-          'review, which turns out to be all the friction anyone needs.',
-      },
-    ],
-  },
-  {kind: 'heading', id: 'ghost-tables-dual-writes', text: 'Ghost tables and dual writes'},
-  {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'For changes that cannot be expressed additively — splitting a ' +
-          'column, changing a primary key — we build a ghost table: a ' +
-          'full copy with the target schema, kept in sync by triggers ' +
-          'while a backfill walks the keyspace in 5,000-row chunks. The ' +
-          'chunk size is adaptive; if replica lag crosses 500 ms, the ' +
-          'backfill halves its batch and waits.',
-      },
-    ],
-  },
-  {kind: 'figure', caption: 'Figure 1 — Write flow during a ghost-table migration: application writes fan out to the primary table and the ghost via trigger, while the backfill walks older rows in throttled chunks.'},
-  {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'Dual writes are verified continuously, not sampled. A ' +
-          'comparator process streams both tables and reconciles rows ' +
-          'behind the write frontier; any divergence increments ',
-      },
-      {text: 'migration_drift_total', isCode: true},
-      {
-        text:
-          ' and pages the owning team at ten rows. In six months the ' +
-          'alert has fired twice — both times catching an application ' +
-          'code path that skipped the write flag, before cutover instead ' +
-          'of after.',
-      },
-    ],
-  },
-  {kind: 'heading', id: 'measuring-the-cutover', text: 'Measuring the cutover'},
-  {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'Cutover is the only step with real risk left, so it is the ' +
-          'only step with ceremony. We rename tables inside a single ' +
-          'transaction that first takes a lock with a 250 ms timeout; if ' +
-          'the lock is not granted, the transaction aborts and retries ' +
-          'with jitter. Across 41 production cutovers, the p99 stall ' +
-          'observed by application queries was 180 ms — below our ' +
-          'alerting floor, and invisible in checkout latency.',
-      },
+    id: 'prairie',
+    title: 'Wheat, wheat, wheat, grain elevator',
+    lede: 'Two days across the flat middle, and why you should stay awake for it.',
+    section: 'Journeys',
+    writer: 'Cole Whitford',
+    minutes: 8,
+    view: 'prairie',
+    stops: [
+      {title: 'Day one', text: ['People tell you to sleep through this part. By noon I had counted fourteen grain elevators and could tell them apart, the way you can with cousins.']},
+      {title: 'The weather', text: ['You see rain here an hour before it arrives. It stands on the horizon like a wall somebody is building, and then you are inside it, and then it is behind you.']},
+      {title: 'Day two', text: ['On the second morning a hill appeared. The whole carriage stood up.']},
     ],
   },
   {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'Since the pipeline shipped we have run 217 schema changes on ' +
-          'hot tables with zero maintenance windows and zero ' +
-          'migration-caused incidents. Median end-to-end time for a ' +
-          'simple additive change dropped from nine days (waiting for a ' +
-          'window) to four hours.',
-      },
+    id: 'sleep',
+    title: 'How to sleep sitting up',
+    lede: 'Pick the right seat, lose the neck pillow, and take your shoes off early.',
+    section: 'How to',
+    writer: 'Mina Okafor',
+    minutes: 4,
+    view: 'city',
+    stops: [
+      {title: 'Choose the seat', text: ['Middle of the carriage, away from the doors and the wheels. Take the window on the side that will be dark at sunrise.']},
+      {title: 'Build the corner', text: ['A coat folded into the gap between seat and window beats any pillow you can buy at a station. Lean on it with your shoulder, not your head.']},
+      {title: 'Give up properly', text: ['If you are awake after forty minutes, get up and walk to the far end. Come back and start again. Lying still and hoping has never worked for anyone.']},
     ],
   },
-  {kind: 'heading', id: 'what-wed-do-differently', text: 'What we would do differently'},
   {
-    kind: 'paragraph',
-    segments: [
-      {
-        text:
-          'Two regrets. First, we should have built the drift comparator ' +
-          'before the first ghost-table migration, not after the second ' +
-          'near miss. Second, throttling by replica lag alone was too ' +
-          'coarse — backfills now also respect a token bucket fed by ' +
-          'live p95 write latency, which is the signal that actually ' +
-          'tracks customer pain. The linter, the loop, and the boring ' +
-          'ceremony, though, we would keep exactly as they are.',
-      },
+    id: 'nine',
+    title: 'The station with nine passengers',
+    lede: 'It has a clock, a stove, and a stationmaster who knows all their birthdays.',
+    section: 'People',
+    writer: 'Hana Mori',
+    minutes: 7,
+    view: 'snow',
+    stops: [
+      {title: 'The 7:04', text: ['Nine people take the 7:04, and Mr. Endo lights the stove at six so the room is warm for them. If only eight arrive he looks up the road before he lets the train go.']},
+      {title: 'The numbers', text: ['The railway worked out what it costs to keep the station open and sent him the figure. He framed it and hung it by the clock, where the nine of them can read it.']},
+      {title: 'Snow', text: ['In February the line closed for two days. On the third morning all nine were on the platform with shovels.']},
+    ],
+  },
+  {
+    id: 'desert',
+    title: 'The line that melts at noon',
+    lede: 'In August the rails get too hot to use, so the timetable takes a siesta.',
+    section: 'Journeys',
+    writer: 'Yusuf Karaca',
+    minutes: 6,
+    view: 'desert',
+    stops: [
+      {title: 'Before dawn', text: ['We left at four with the windows open. The stationmaster had painted the rails white, which keeps them a few degrees cooler and makes them look like chalk marks on the sand.']},
+      {title: 'Noon', text: ['At eleven we stopped in the shade of a water tower and did not move for five hours. A family unrolled a carpet between the tracks. I have never been so well fed by a delay.']},
+      {title: 'Evening', text: ['The rails ticked as they cooled. When the ticking stopped, the driver stood up, folded his chair, and we went on.']},
+    ],
+  },
+  {
+    id: 'pack',
+    title: 'Pack for the platform, not the trip',
+    lede: 'One bag you can lift over your head, and five things that earn their place in it.',
+    section: 'How to',
+    writer: 'Mina Okafor',
+    minutes: 5,
+    view: 'coast',
+    stops: [
+      {title: 'The test', text: ['Pack, then carry the bag up two flights of stairs without stopping. Whatever you were cursing on the second flight stays at home.']},
+      {title: 'The five', text: ['A knife that is legal where you are going. A cloth. A long cable. A mug with a lid. A paper map, because it is the only thing on the list that will start a conversation.']},
+      {title: 'The empty third', text: ['Leave a third of the bag empty. You will buy cheese.']},
     ],
   },
 ];
 
-const ARTICLE_POST = POSTS[0];
+const FRONT = [STORIES[0], STORIES[1], STORIES[3]];
+const NIGHT = STORIES[2];
+const SECTIONS: ('All' | Section)[] = ['All', 'Journeys', 'Food', 'People', 'How to'];
 
-/** TOC entries derive from the heading blocks — single source of truth. */
-const TOC_ENTRIES = ARTICLE_BLOCKS.filter(
-  (block): block is Extract<ArticleBlock, {kind: 'heading'}> =>
-    block.kind === 'heading',
-);
+// ============= STYLES =============
 
-// ---------------------------------------------------------------------------
-// SMALL PIECES
-// ---------------------------------------------------------------------------
+const BLUE = 'var(--lw-blue)';
+const GOLD = '#E9B44C';
 
-/** Gradient cover placeholder with the category initial as its glyph. */
-function CoverArt({
-  category,
-  isLead,
-}: {
-  category: Category;
-  isLead?: boolean;
-}) {
+const theme = {
+  '--color-background-body': 'light-dark(#F8F9F7, #0E1013)',
+  '--color-background-surface': 'light-dark(#F8F9F7, #0E1013)',
+  '--color-accent': 'light-dark(#16315F, #E9B44C)',
+  '--color-text-accent': 'light-dark(#16315F, #E9B44C)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #1D1608)',
+  '--color-text-primary': 'light-dark(#14181F, #EFF0EE)',
+  '--color-text-secondary': 'light-dark(#5B626D, #A2A8B1)',
+  '--lw-blue': 'light-dark(#16315F, #14294D)',
+  '--lw-rim': 'light-dark(#0D2145, #0A1833)',
+  '--lw-ticket': 'light-dark(#F2C98A, #E2B26B)',
+} as CSSProperties;
+const onBlue = {colorScheme: 'dark', '--color-text-primary': '#FFFFFF', '--color-accent': '#FFFFFF', '--color-on-accent': '#16315F'} as CSSProperties;
+const onTicket = {colorScheme: 'light', '--color-text-primary': '#2B1D0A', '--color-text-secondary': '#5E4522', '--color-accent': '#2B1D0A', '--color-on-accent': '#FFFFFF', '--color-background-popover': '#FFFFFF'} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 959px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const travel = stylex.keyframes({
+  '0%': {transform: 'translateX(0)'},
+  '100%': {transform: 'translateX(-800px)'},
+});
+
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 16, lineHeight: '24px'},
+  wrap: {boxSizing: 'border-box', width: '100%', maxWidth: 1312, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}},
+  header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1248, marginInline: 'auto'},
+  brand: {fontSize: 22, fontWeight: 800, letterSpacing: '-0.045em', marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
+  links: {display: {default: 'flex', [STACK]: 'none'}, gap: 2, marginInlineEnd: 8},
+
+  // ---- carriage ----
+  carriage: {backgroundColor: BLUE, color: '#FFFFFF', paddingBlockStart: {default: 32, [PHONE]: 16}, paddingBlockEnd: {default: 40, [PHONE]: 32}, borderBlockEndWidth: 6, borderBlockEndStyle: 'solid', borderBlockEndColor: GOLD},
+  windows: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.72fr) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, gridTemplateRows: {default: 'auto auto', [STACK]: 'none'}, columnGap: 32, rowGap: {default: 24, [PHONE]: 32}},
+  lead: {gridRow: {default: '1 / 3', [STACK]: 'auto'}},
+  story: {position: 'relative'},
+  // The button covers its whole story, so the window is part of the target.
+  open: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    font: 'inherit',
+    letterSpacing: 'inherit',
+    textAlign: 'start',
+    textWrap: 'inherit',
+    cursor: 'pointer',
+    borderRadius: 6,
+    outlineWidth: {default: 0, ':focus-visible': 3},
+    outlineStyle: 'solid',
+    outlineColor: GOLD,
+    outlineOffset: 4,
+    '::after': {content: '""', position: 'absolute', inset: 0, borderRadius: 34},
+  },
+  leadTitle: {margin: 0, color: 'inherit', marginBlockStart: 26, fontSize: {default: 46, [STACK]: 40, [PHONE]: 31}, lineHeight: {default: '48px', [STACK]: '42px', [PHONE]: '34px'}, fontWeight: 780, letterSpacing: '-0.042em', textWrap: 'balance'},
+  sideTitle: {margin: 0, color: 'inherit', marginBlockStart: 17, fontSize: 22, lineHeight: '26px', fontWeight: 720, letterSpacing: '-0.025em', textWrap: 'balance'},
+  standfirst: {margin: 0, marginBlockStart: 8, maxWidth: 620, fontSize: 17, lineHeight: '25px', color: 'rgba(255,255,255,0.8)', textWrap: 'pretty'},
+
+  pane: {position: 'relative', overflow: 'hidden', width: '100%', borderRadius: 34, backgroundColor: '#0A1833', boxShadow: '0 0 0 7px var(--lw-rim), 0 0 0 9px rgba(255,255,255,0.18)'},
+  paneSmall: {borderRadius: 12, boxShadow: '0 0 0 3px var(--lw-rim)'},
+  paneTall: {height: {default: 412, [PHONE]: 232}},
+  paneSide: {height: {default: 236, [STACK]: 280, [PHONE]: 180}},
+  paneReader: {height: {default: 260, [PHONE]: 190}},
+  view: {display: 'block', width: '100%', height: '100%'},
+  hopper: {position: 'absolute', insetInline: 0, insetBlockStart: '20%', height: 5, backgroundColor: 'var(--lw-rim)'},
+  layer: (time: string) => ({animationName: {default: travel, [REDUCED]: 'none'}, animationDuration: time, animationTimingFunction: 'linear', animationIterationCount: 'infinite'}),
+
+  // ---- panorama ----
+  panorama: {position: 'relative', overflow: 'hidden', height: {default: 520, [PHONE]: 460}, marginBlockStart: {default: 96, [PHONE]: 64}, color: '#FFFFFF', backgroundColor: '#0B1430'},
+  panoramaView: {position: 'absolute', inset: 0},
+  sky: {position: 'absolute', insetInline: 0, insetBlockStart: 0, width: '100%', height: 290, pointerEvents: 'none'},
+  skyWide: {display: {default: 'inline', [STACK]: 'none'}},
+  quoteIn: {position: 'relative', paddingBlockStart: {default: 64, [PHONE]: 40}},
+  quote: {margin: 0, maxWidth: 760, fontSize: {default: 54, [PHONE]: 34}, lineHeight: {default: '57px', [PHONE]: '37px'}, fontWeight: 760, letterSpacing: '-0.042em', textWrap: 'balance'},
+  quoteBy: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16, marginBlockStart: 22, color: 'rgba(255,255,255,0.84)'},
+
+  // ---- index ----
+  section: {paddingBlockStart: {default: 88, [PHONE]: 60}},
+  h2: {margin: 0, color: 'inherit', fontSize: {default: 48, [PHONE]: 34}, lineHeight: {default: '50px', [PHONE]: '37px'}, fontWeight: 780, letterSpacing: '-0.042em', textWrap: 'balance'},
+  tools: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBlockStart: 24, marginBlockEnd: 12},
+  scroller: {boxSizing: 'border-box', maxWidth: {default: '100%', [PHONE]: 'none'}, width: {default: 'auto', [PHONE]: 'calc(100% + 32px)'}, marginInline: {default: 0, [PHONE]: -16}, paddingInline: {default: 0, [PHONE]: 16}, overflowX: 'auto', scrollbarWidth: 'none'},
+  sections: {width: 'max-content', maxWidth: 'none'},
+  search: {width: {default: 260, [PHONE]: '100%'}, marginInlineStart: {default: 'auto', [PHONE]: 0}},
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  item: {display: 'flex', alignItems: 'center', gap: 4, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {default: '112px minmax(0, 1fr) 90px 140px 64px', [STACK]: '112px minmax(0, 1fr) 90px 56px', [PHONE]: 'minmax(0, 1fr) auto'},
+    columnGap: {default: 24, [PHONE]: 12},
+    alignItems: 'center',
+    flexGrow: 1,
+    minWidth: 0,
+    paddingBlock: 13,
+    paddingInline: 4,
+    borderWidth: 0,
+    borderRadius: 14,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+  },
+  thumb: {display: {default: 'block', [PHONE]: 'none'}, height: 64},
+  rowTitle: {display: 'block', fontSize: {default: 20, [PHONE]: 18}, lineHeight: {default: '25px', [PHONE]: '23px'}, fontWeight: 680, letterSpacing: '-0.022em', textWrap: 'pretty'},
+  rowLede: {display: {default: 'block', [PHONE]: 'none'}, color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  hidePhone: {display: {default: 'inline', [PHONE]: 'none'}},
+  hideStack: {display: {default: 'inline', [STACK]: 'none'}},
+  num: {textAlign: 'end', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  none: {paddingBlock: 40, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16},
+
+  // ---- ticket ----
+  letter: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1.15fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 72, rowGap: 28, alignItems: 'center'},
+  sub: {margin: 0, marginBlockStart: 14, maxWidth: 440, fontSize: 18, lineHeight: '27px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  ticket: {position: 'relative', display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 128px', [PHONE]: 'minmax(0, 1fr)'}, backgroundColor: 'var(--lw-ticket)', color: '#2B1D0A', borderRadius: 18},
+  ticketMain: {padding: {default: 32, [PHONE]: 22}, minWidth: 0},
+  ticketTitle: {fontSize: 28, lineHeight: '32px', fontWeight: 780, letterSpacing: '-0.035em'},
+  ticketRow: {display: 'flex', gap: 32, marginBlock: 18},
+  ticketLabel: {display: 'block', fontSize: 14, lineHeight: '18px', color: '#5E4522'},
+  ticketValue: {fontWeight: 680},
+  form: {display: 'flex', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8},
+  grow: {flexGrow: 1, flexBasis: 180, minWidth: 0},
+  tall: {height: 44, paddingInline: 18, fontSize: 16, flexShrink: 0},
+  stub: {position: 'relative', display: {default: 'flex', [PHONE]: 'none'}, alignItems: 'center', justifyContent: 'center', borderInlineStartWidth: 3, borderInlineStartStyle: 'dotted', borderInlineStartColor: 'rgba(43,29,10,0.45)'},
+  punch: {width: 44, height: 44, borderRadius: '50%', borderWidth: 3, borderStyle: 'dashed', borderColor: 'rgba(43,29,10,0.4)', boxSizing: 'border-box'},
+  punched: {borderStyle: 'none', backgroundColor: 'var(--color-background-body)'},
+  serial: {position: 'absolute', insetBlockEnd: 18, fontSize: 14, fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
+
+  footer: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 12, marginBlockStart: {default: 104, [PHONE]: 64}, paddingBlock: 28, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', color: 'var(--color-text-secondary)'},
+
+  // ---- reader ----
+  reader: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)'},
+  readerBar: {display: 'flex', alignItems: 'center', gap: 4, paddingBlock: 10, paddingInline: {default: 24, [PHONE]: 12}},
+  line: {position: 'relative', flexGrow: 1, height: 44, minWidth: 0, marginInlineEnd: {default: 28, [PHONE]: 16}},
+  rail: {position: 'absolute', insetInline: 0, insetBlockStart: 13, height: 3, borderRadius: 2, backgroundColor: 'var(--color-border-emphasized)'},
+  railDone: {position: 'absolute', insetInlineStart: 0, insetBlockStart: 13, height: 3, borderRadius: 2, backgroundColor: 'var(--color-accent)'},
+  stop: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 2,
+    paddingBlockStart: 8,
+    paddingInline: 0,
+    paddingBlockEnd: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: {default: 'var(--color-text-secondary)', ':hover': 'var(--color-text-primary)'},
+    font: 'inherit',
+    fontSize: 14,
+    lineHeight: '18px',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    borderRadius: 4,
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+  },
+  stopOn: {color: 'var(--color-text-primary)', fontWeight: 650},
+  stopName: {display: {default: 'inline', [PHONE]: 'none'}},
+  dot: {width: 13, height: 13, boxSizing: 'border-box', borderRadius: '50%', borderWidth: 3, borderStyle: 'solid', borderColor: 'var(--color-accent)', backgroundColor: 'var(--color-background-body)'},
+  train: {position: 'absolute', insetBlockStart: 1, width: 34, height: 18, marginInlineStart: -10, pointerEvents: 'none'},
+  readerScroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', paddingInline: {default: 40, [PHONE]: 16}, paddingBlockStart: 12, paddingBlockEnd: 48},
+  readerTitle: {margin: 0, marginBlockStart: 28, color: 'inherit', fontSize: {default: 46, [PHONE]: 34}, lineHeight: {default: '48px', [PHONE]: '37px'}, fontWeight: 780, letterSpacing: '-0.042em', textWrap: 'balance'},
+  readerLede: {margin: 0, marginBlockStart: 14, fontSize: 21, lineHeight: '30px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  readerBy: {marginBlockStart: 14, fontWeight: 600},
+  readerH3: {margin: 0, marginBlockStart: 40, marginBlockEnd: 10, color: 'inherit', fontSize: 25, lineHeight: '30px', fontWeight: 740, letterSpacing: '-0.028em', scrollMarginTop: 16},
+  readerP: {margin: 0, marginBlockEnd: 18, color: 'inherit', fontSize: 19, lineHeight: '31px', textWrap: 'pretty'},
+  next: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginBlockStart: 40, paddingBlockStart: 20, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  nextTitle: {fontSize: 19, lineHeight: '24px', fontWeight: 680, letterSpacing: '-0.02em'},
+});
+
+// ============= VIEWS =============
+
+/** Everything repeats every 800 units so a layer can slide one length and loop. */
+const SPAN = 800;
+const COPIES = [0, 1, 2];
+
+function ridge(points: number[], base: number, smooth: boolean): string {
+  const step = SPAN / points.length;
+  let d = `M0 ${points[0]}`;
+  for (let i = 1; i <= points.length * COPIES.length; i++) {
+    const y = points[i % points.length];
+    const x = i * step;
+    if (smooth) {
+      const before = points[(i - 1) % points.length];
+      d += `C${x - step / 2} ${before} ${x - step / 2} ${y} ${x} ${y}`;
+    } else d += `L${x} ${y}`;
+  }
+  return `${d}V${base}H0Z`;
+}
+
+function Repeat({time, children}: {time: string; children: (key: number) => React.ReactNode}) {
   return (
-    <div
-      style={{
-        ...(isLead ? styles.leadCover : styles.cover),
-        background: CATEGORY_GRADIENT[category],
-      }}
-      aria-hidden="true">
-      <span style={{...styles.coverGlyph, fontSize: isLead ? 56 : 36}}>
-        {category.slice(0, 2).toUpperCase()}
-      </span>
-    </div>
+    <g {...stylex.props(s.layer(time))}>
+      {COPIES.map(i => (
+        <g key={i} transform={`translate(${i * SPAN} 0)`}>
+          {children(i)}
+        </g>
+      ))}
+    </g>
   );
 }
 
-function PostMetaLine({post}: {post: BlogPost}) {
-  return (
-    <div style={styles.tabularMeta}>
-      <HStack gap={1} vAlign="center">
-        <Icon icon={ClockIcon} size="sm" color="secondary" />
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {post.readMinutes} min read · {post.dateLabel}
-        </Text>
-      </HStack>
-    </div>
-  );
+function Pine({x, y, size, fill}: {x: number; y: number; size: number; fill: string}) {
+  return <path transform={`translate(${x} ${y}) scale(${size})`} d="M0 -60L16 -34H9L22 -12H12L26 8H-26L-12 -12H-22L-9 -34H-16Z" fill={fill} />;
 }
 
-/** Grid tile: cover, category token, clamped copy, byline, save toggle. */
-function PostGridCard({
-  post,
-  isSaved,
-  isPhone,
-  onToggleSaved,
-}: {
-  post: BlogPost;
-  isSaved: boolean;
-  isPhone: boolean;
-  onToggleSaved: (postId: string, isPressed: boolean) => void;
-}) {
-  return (
-    <Card padding={3}>
-      <VStack gap={2}>
-        <CoverArt category={post.category} />
-        <HStack gap={2} vAlign="center">
-          <Token
-            label={post.category}
-            color={CATEGORY_TOKEN[post.category]}
-            size="sm"
-          />
-          {post.isNew ? <Badge label="New" variant="info" /> : null}
-          <StackItem size="fill" />
-          <ToggleButton
-            label={isSaved ? `Remove ${post.title} from saved` : `Save ${post.title}`}
-            size="sm"
-            isIconOnly
-            style={isPhone ? styles.iconTapTarget : undefined}
-            icon={<Icon icon={BookmarkIcon} size="sm" />}
-            isPressed={isSaved}
-            onPressedChange={pressed => onToggleSaved(post.id, pressed)}
-          />
-        </HStack>
-        <Text type="body" weight="semibold" maxLines={2}>
-          {post.title}
-        </Text>
-        <Text type="supporting" color="secondary" maxLines={3}>
-          {post.excerpt}
-        </Text>
-        <HStack gap={2} vAlign="center">
-          <Avatar name={post.author} size="md" />
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {post.author}
-            </Text>
-          </StackItem>
-          <PostMetaLine post={post} />
-        </HStack>
-      </VStack>
-    </Card>
-  );
-}
-
-/** Numbered section intro shared by all five variant demos. */
-function SectionIntro({
-  index,
-  title,
-  description,
-}: {
-  index: number;
-  title: string;
-  description: string;
-}) {
-  return (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center">
-        <Badge label={`Variant ${index}`} />
-        <Heading level={2}>{title}</Heading>
-      </HStack>
-      <Text type="supporting" color="secondary">
-        {description}
-      </Text>
-    </VStack>
-  );
-}
+const PINES = [20, 66, 104, 168, 214, 250, 322, 388, 430, 492, 548, 596, 668, 706, 764];
 
 /**
- * Shared long-form renderer for both content-section variants. When
- * registerHeading is provided (the TOC variant), heading wrappers are
- * registered so scroll-spy and smooth-scroll can find them.
+ * The sky behind the pull quote. Placed by share of the width, so the moon and
+ * stars never land on the words: a thin band above them at every size, and the
+ * whole right side once there is room beside them.
  */
-function ArticleBody({
-  registerHeading,
-}: {
-  registerHeading?: (id: string, element: HTMLDivElement | null) => void;
-}) {
+function NightSky() {
   return (
-    <VStack gap={4}>
-      {ARTICLE_BLOCKS.map((block, index) => {
-        switch (block.kind) {
-          case 'heading':
-            return (
-              <div
-                key={block.id}
-                ref={
-                  registerHeading === undefined
-                    ? undefined
-                    : element => registerHeading(block.id, element)
-                }>
-                <Heading level={3}>{block.text}</Heading>
-              </div>
-            );
-          case 'paragraph':
-            return (
-              <p key={index} style={styles.paragraph}>
-                {block.segments.map((segment, segmentIndex) =>
-                  segment.isCode ? (
-                    <code key={segmentIndex} style={styles.inlineCode}>
-                      {segment.text}
-                    </code>
-                  ) : (
-                    <span key={segmentIndex}>{segment.text}</span>
-                  ),
-                )}
-              </p>
-            );
-          case 'quote':
-            return (
-              <figure key={index} style={{...styles.pullQuote, marginInline: 0}}>
-                <HStack gap={2} vAlign="start">
-                  <Icon icon={QuoteIcon} size="md" color="secondary" />
-                  <VStack gap={1}>
-                    <blockquote style={{...styles.pullQuoteText, marginInline: 0}}>
-                      {block.text}
-                    </blockquote>
-                    <figcaption>
-                      <Text type="supporting" color="secondary">
-                        — {block.attribution}
-                      </Text>
-                    </figcaption>
-                  </VStack>
-                </HStack>
-              </figure>
-            );
-          case 'figure':
-            return (
-              <VStack key={index} gap={1}>
-                <div
-                  style={{
-                    ...styles.figureBox,
-                    background: CATEGORY_GRADIENT[ARTICLE_POST.category],
-                  }}
-                  aria-hidden="true">
-                  <Icon icon={ChartNoAxesCombinedIcon} size="lg" color="inherit" />
-                </div>
-                <Text type="supporting" color="secondary">
-                  {block.caption}
-                </Text>
-              </VStack>
-            );
-        }
-      })}
-    </VStack>
+    <svg aria-hidden {...stylex.props(s.sky)}>
+      {Array.from({length: 26}, (_, i) => (
+        <circle key={i} cx={`${(i * 37 + 3) % 100}%`} cy={8 + ((i * 11) % 23)} r={i % 6 === 0 ? 2 : 1.300} fill="#FFFFFF" fillOpacity={i % 3 ? 0.4 : 0.85} />
+      ))}
+      <g {...stylex.props(s.skyWide)}>
+        {Array.from({length: 26}, (_, i) => (
+          <circle key={i} cx={`${68 + ((i * 17) % 32)}%`} cy={40 + ((i * 61) % 236)} r={i % 6 === 0 ? 2.600 : 1.500} fill="#FFFFFF" fillOpacity={i % 3 ? 0.4 : 0.85} />
+        ))}
+        <svg x="84%" y="118" overflow="visible">
+          <path d="M-2 -52A52 52 0 1 1 -50 18A46 46 0 1 0 -2 -52Z" fill="#FCEFC6" />
+        </svg>
+      </g>
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-const JUMP_OPTIONS = [
-  {value: 'grid', label: '1 · Post-card grid'},
-  {value: 'featured', label: '2 · Featured split'},
-  {value: 'chrono', label: '3 · Chronological list'},
-  {value: 'prose', label: '4 · Centered article'},
-  {value: 'toc', label: '5 · Article with TOC'},
-];
-
-export default function MarketingBlogContentSectionsTemplate() {
-  const toast = useToast();
-
-  // ---- variant 1: category-chip filter + save toggles ----
-  const [activeCategory, setActiveCategory] = useState<Category | 'All'>('All');
-  const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(
-    () => new Set(['post-04']),
-  );
-
-  // ---- variant 2: which featured post leads the split ----
-  const [leadId, setLeadId] = useState(FEATURED_IDS[0]);
-
-  // ---- variant 3: chronological order ----
-  const [chronoOrder, setChronoOrder] = useState('newest');
-
-  // ---- variant 4: newsletter form ----
-  const [emailDraft, setEmailDraft] = useState('');
-  const [emailError, setEmailError] = useState<string | null>(null);
-  const [isSubscribed, setIsSubscribed] = useState(false);
-
-  // ---- variant 5: scroll-spied TOC ----
-  const [activeHeadingId, setActiveHeadingId] = useState(TOC_ENTRIES[0].id);
-  const articleScrollRef = useRef<HTMLDivElement | null>(null);
-  const headingRefs = useRef<Record<string, HTMLDivElement | null>>({});
-
-  // ---- header jump nav ----
-  const [jumpValue, setJumpValue] = useState('grid');
-  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const newsletterRef = useRef<HTMLDivElement | null>(null);
-
-  // Responsive contract (see file header).
-  const isNarrow = useMediaQuery('(max-width: 880px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-
-  // ---- derived ----
-
-  const gridPosts = useMemo(
-    () =>
-      activeCategory === 'All'
-        ? POSTS
-        : POSTS.filter(post => post.category === activeCategory),
-    [activeCategory],
-  );
-
-  const leadPost = POSTS.find(post => post.id === leadId) ?? POSTS[0];
-  const featuredListPosts = FEATURED_IDS.filter(id => id !== leadId).map(
-    id => POSTS.find(post => post.id === id) ?? POSTS[0],
-  );
-
-  const chronoPosts = useMemo(() => {
-    const sorted = [...POSTS].sort((a, b) =>
-      a.publishedAt < b.publishedAt ? 1 : -1,
-    );
-    return chronoOrder === 'newest' ? sorted : sorted.reverse();
-  }, [chronoOrder]);
-
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const post of POSTS) {
-      counts[post.category] = (counts[post.category] ?? 0) + 1;
-    }
-    return counts;
-  }, []);
-
-  // ---- actions ----
-
-  const toggleSaved = (postId: string, isPressed: boolean) => {
-    setSavedIds(prev => {
-      const next = new Set(prev);
-      if (isPressed) {
-        next.add(postId);
-      } else {
-        next.delete(postId);
-      }
-      return next;
-    });
-  };
-
-  const jumpToSection = (value: string) => {
-    setJumpValue(value);
-    sectionRefs.current[value]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  };
-
-  const copyArticleLink = () => {
-    toast({body: 'Article link copied to clipboard'});
-  };
-
-  const copyFeedLink = () => {
-    toast({body: 'RSS feed URL copied to clipboard'});
-  };
-
-  const submitNewsletter = () => {
-    const email = emailDraft.trim();
-    if (email === '') {
-      setEmailError('Enter your email address to subscribe.');
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setEmailError(`"${email}" doesn't look like an email address.`);
-      return;
-    }
-    setEmailError(null);
-    setIsSubscribed(true);
-    toast({body: `Subscribed ${email} to the engineering digest`});
-  };
-
-  /** Smooth-scroll the bounded article region to a heading. */
-  const scrollToHeading = (headingId: string) => {
-    const container = articleScrollRef.current;
-    const heading = headingRefs.current[headingId];
-    if (container === null || heading === null || heading === undefined) {
-      return;
-    }
-    setActiveHeadingId(headingId);
-    container.scrollTo({top: heading.offsetTop - 12, behavior: 'smooth'});
-  };
-
-  /** Scroll-spy: last heading above the fold line wins; bottom pins last. */
-  const onArticleScroll = (event: UIEvent<HTMLDivElement>) => {
-    const container = event.currentTarget;
-    const atBottom =
-      container.scrollTop + container.clientHeight >=
-      container.scrollHeight - 4;
-    if (atBottom) {
-      setActiveHeadingId(TOC_ENTRIES[TOC_ENTRIES.length - 1].id);
-      return;
-    }
-    let active = TOC_ENTRIES[0].id;
-    for (const entry of TOC_ENTRIES) {
-      const heading = headingRefs.current[entry.id];
-      if (heading != null && heading.offsetTop <= container.scrollTop + 96) {
-        active = entry.id;
-      }
-    }
-    setActiveHeadingId(active);
-  };
-
-  // ---- variant 1: post-card grid ----
-
-  const chipStyle = isPhone ? styles.tapTarget : undefined;
-  const cardGridSection = (
-    <VStack gap={3}>
-      <SectionIntro
-        index={1}
-        title="Post-card grid"
-        description="Three-up cards with category chips, read time, and save toggles — the chips filter the grid live."
-      />
-      <div style={styles.chipRow} role="group" aria-label="Filter posts by category">
-        <ToggleButton
-          label={`All (${POSTS.length})`}
-          size="sm"
-          style={chipStyle}
-          isPressed={activeCategory === 'All'}
-          onPressedChange={() => setActiveCategory('All')}
-        />
-        {CATEGORIES.map(category => (
-          <ToggleButton
-            key={category}
-            label={`${category} (${categoryCounts[category] ?? 0})`}
-            size="sm"
-            style={chipStyle}
-            isPressed={activeCategory === category}
-            onPressedChange={pressed =>
-              setActiveCategory(pressed ? category : 'All')
+function View({id, hasSky = true}: {id: ViewId; hasSky?: boolean}) {
+  let art: React.ReactNode;
+  switch (id) {
+    case 'fjord':
+      art = (
+        <>
+          <rect width="800" height="450" fill="#F7B98C" />
+          <circle cx="560" cy="180" r="54" fill="#FFF0D6" />
+          <g {...stylex.props(s.layer('150s'))}>
+            <path d={ridge([150, 96, 172, 60, 190, 120, 84, 200], 450, false)} fill="#D98482" />
+          </g>
+          <g {...stylex.props(s.layer('90s'))}>
+            <path d={ridge([250, 150, 262, 196, 110, 240, 170, 268, 140, 236], 450, false)} fill="#8A4F72" />
+            <path d="M320 110L298 146L314 140L322 156L338 138L352 152ZM1120 110L1098 146L1114 140L1122 156L1138 138L1152 152ZM1920 110L1898 146L1914 140L1922 156L1938 138L1952 152Z" fill="#FFE9DC" />
+          </g>
+          <rect y="286" width="800" height="164" fill="#3F3F74" />
+          <path d="M470 300H650M500 316H620M526 332H600M440 348H640M536 366H590" stroke="#F7B98C" strokeWidth="5" strokeLinecap="round" />
+          <Repeat time="16s">
+            {() => (
+              <>
+                <path d="M0 402Q110 370 230 398T470 392T800 402V450H0Z" fill="#1E1D45" />
+                {[40, 90, 330, 372, 420, 700].map((x, i) => (
+                  <Pine key={x} x={x} y={400} size={i % 2 ? 0.9 : 1.25} fill="#1E1D45" />
+                ))}
+                <path d="M560 398V372H600V398ZM554 374L580 354L606 374Z" fill="#E5533D" />
+              </>
+            )}
+          </Repeat>
+        </>
+      );
+      break;
+    case 'vines':
+      art = (
+        <>
+          <rect width="800" height="450" fill="#BFE3E0" />
+          <circle cx="180" cy="120" r="44" fill="#FFF6DA" />
+          <g {...stylex.props(s.layer('120s'))}>
+            <path d={ridge([220, 170, 210, 150, 226, 180], 450, true)} fill="#8CBFA0" />
+          </g>
+          <g {...stylex.props(s.layer('54s'))}>
+            <path d={ridge([270, 230, 290, 246, 280], 450, true)} fill="#5E9A5C" />
+          </g>
+          <Repeat time="54s">
+            {() => (
+              <>
+                <path d="M596 250V212H640V250ZM590 214L618 192L646 214ZM640 250V196H654V250ZM638 198L647 178L656 198Z" fill="#FFF6DA" />
+                <path d="M590 214L618 192L646 214ZM638 198L647 178L656 198Z" fill="#D9633F" />
+              </>
+            )}
+          </Repeat>
+          <rect y="300" width="800" height="150" fill="#3C7541" />
+          <Repeat time="18s">
+            {() =>
+              Array.from({length: 20}, (_, i) => (
+                <g key={i} transform={`translate(${i * 40} 0)`}>
+                  <path d="M20 450V320" stroke="#5C3B22" strokeWidth="5" />
+                  <path d="M0 336Q20 312 40 336V366Q20 384 0 366Z" fill="#A5C84B" />
+                  {i % 2 === 0 && <path d="M12 366Q20 396 28 366Z" fill="#5B2A6B" />}
+                </g>
+              ))
             }
-          />
-        ))}
-      </div>
-      <div style={styles.cardGrid}>
-        {gridPosts.map(post => (
-          <PostGridCard
-            key={post.id}
-            post={post}
-            isSaved={savedIds.has(post.id)}
-            isPhone={isPhone}
-            onToggleSaved={toggleSaved}
-          />
-        ))}
-      </div>
-      <Text type="supporting" color="secondary">
-        Showing {gridPosts.length} of {POSTS.length} posts
-        {activeCategory === 'All' ? '' : ` in ${activeCategory}`}
-      </Text>
-    </VStack>
-  );
-
-  // ---- variant 2: featured split ----
-
-  const featuredSection = (
-    <VStack gap={3}>
-      <SectionIntro
-        index={2}
-        title="Featured-post split"
-        description="A large lead card beside a stacked list of four — click any list row to promote it to the lead."
-      />
-      <div style={isNarrow ? styles.featuredSplitStacked : styles.featuredSplit}>
-        <Card padding={4}>
-          <VStack gap={3}>
-            <CoverArt category={leadPost.category} isLead />
-            <HStack gap={2} vAlign="center">
-              <Token
-                label={leadPost.category}
-                color={CATEGORY_TOKEN[leadPost.category]}
-                size="sm"
-              />
-              <Badge label="Featured" variant="info" />
-            </HStack>
-            <Heading level={3}>{leadPost.title}</Heading>
-            <Text type="body" color="secondary" maxLines={4}>
-              {leadPost.excerpt}
-            </Text>
-            <HStack gap={2} vAlign="center">
-              <Avatar name={leadPost.author} size="md" />
-              <StackItem size="fill">
-                <VStack gap={0.5}>
-                  <Text type="label">{leadPost.author}</Text>
-                  <Text type="supporting" color="secondary" maxLines={1}>
-                    {leadPost.role}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <PostMetaLine post={leadPost} />
-            </HStack>
-          </VStack>
-        </Card>
-        <Card padding={2}>
-          <List density="compact" hasDividers>
-            {featuredListPosts.map(post => (
-              <ListItem
-                key={post.id}
-                onClick={() => setLeadId(post.id)}
-                label={
-                  <Text type="body" weight="semibold" maxLines={2}>
-                    {post.title}
-                  </Text>
-                }
-                description={
-                  <VStack gap={1}>
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {post.author} · {post.readMinutes} min read
-                    </Text>
-                    <div style={styles.chipRow}>
-                      <Token
-                        label={post.category}
-                        color={CATEGORY_TOKEN[post.category]}
-                        size="sm"
-                      />
-                    </div>
-                  </VStack>
-                }
-              />
+          </Repeat>
+        </>
+      );
+      break;
+    case 'prairie':
+      art = (
+        <>
+          <rect width="800" height="450" fill="#7FC4E8" />
+          <g {...stylex.props(s.layer('110s'))}>
+            {COPIES.map(i => (
+              <g key={i} transform={`translate(${i * SPAN} 0)`} fill="#FFFFFF">
+                <path d="M60 150H250Q258 122 226 122Q214 86 172 100Q142 76 120 112Q66 104 60 150Z" />
+                <path d="M470 96H610Q612 74 588 76Q572 48 542 62Q512 50 506 78Q470 74 470 96Z" />
+              </g>
             ))}
-          </List>
-        </Card>
-      </div>
-    </VStack>
-  );
-
-  // ---- variant 3: chronological list ----
-
-  const gutterStyle = isPhone ? styles.chronoGutterNarrow : styles.chronoGutter;
-  const chronoSection = (
-    <VStack gap={3}>
-      <SectionIntro
-        index={3}
-        title="Minimal chronological list"
-        description="A quiet archive view: dates sit in a left gutter beside undecorated titles, in either direction."
-      />
-      <HStack gap={3} vAlign="center">
-        <StackItem size="fill">
-          <Text type="label" color="secondary">
-            {POSTS.length} posts · May – June 2026
-          </Text>
-        </StackItem>
-        <SegmentedControl
-          label="Order posts"
-          value={chronoOrder}
-          onChange={setChronoOrder}
-          size="sm">
-          <SegmentedControlItem label="Newest first" value="newest" />
-          <SegmentedControlItem label="Oldest first" value="oldest" />
-        </SegmentedControl>
-      </HStack>
-      <div>
-        <Divider />
-        {chronoPosts.map(post => (
-          <div key={post.id}>
-            <div style={styles.chronoRow}>
-              <div style={gutterStyle}>
-                <Text type="supporting" color="secondary">
-                  {post.dateLabel}
-                </Text>
-              </div>
-              <StackItem size="fill">
-                <VStack gap={1}>
-                  <Text type="body" weight="semibold" maxLines={2}>
-                    {post.title}
-                  </Text>
-                  <Text type="supporting" color="secondary" maxLines={1}>
-                    {post.author} · {post.category} · {post.readMinutes} min
-                    read
-                  </Text>
-                </VStack>
-              </StackItem>
-            </div>
-            <Divider />
-          </div>
-        ))}
-      </div>
-    </VStack>
-  );
-
-  // ---- variant 4: centered prose article + newsletter ----
-
-  const proseSection = (
-    <VStack gap={3}>
-      <SectionIntro
-        index={4}
-        title="Centered prose article"
-        description="A single 680px reading measure with styled headings, a pull-quote, a figure placeholder, and inline code."
-      />
-      <Card padding={isPhone ? 3 : 5}>
-        <div style={styles.proseColumn}>
-          <VStack gap={4}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <Token
-                  label={ARTICLE_POST.category}
-                  color={CATEGORY_TOKEN[ARTICLE_POST.category]}
-                  size="sm"
-                />
-                <StackItem size="fill" />
-                <IconButton
-                  label="Copy article link"
-                  tooltip="Copy link"
-                  size="sm"
-                  variant="ghost"
-                  style={isPhone ? styles.iconTapTarget : undefined}
-                  icon={<Icon icon={LinkIcon} size="sm" />}
-                  onClick={copyArticleLink}
-                />
-              </HStack>
-              <Heading level={2}>{ARTICLE_POST.title}</Heading>
-              <HStack gap={2} vAlign="center">
-                <Avatar name={ARTICLE_POST.author} size="md" />
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {ARTICLE_POST.author}, {ARTICLE_POST.role} ·{' '}
-                  {ARTICLE_POST.dateLabel} · {ARTICLE_POST.readMinutes} min
-                  read
-                </Text>
-              </HStack>
-            </VStack>
-            <Divider />
-            <ArticleBody />
-            <Divider />
-            <div ref={newsletterRef}>
-              <Card padding={4}>
-                {isSubscribed ? (
-                  <VStack gap={2}>
-                    <HStack gap={2} vAlign="center">
-                      <Icon icon={MailIcon} size="md" color="secondary" />
-                      <Heading level={3}>You're on the list</Heading>
-                      <Badge label="Subscribed" variant="success" />
-                    </HStack>
-                    <Text type="supporting" color="secondary">
-                      The next engineering digest lands on the first Tuesday
-                      of the month. Unsubscribe with one click, any time.
-                    </Text>
-                  </VStack>
-                ) : (
-                  <VStack gap={2}>
-                    <HStack gap={2} vAlign="center">
-                      <Icon icon={MailIcon} size="md" color="secondary" />
-                      <Heading level={3}>Get the monthly digest</Heading>
-                    </HStack>
-                    <Text type="supporting" color="secondary">
-                      One email a month with our best engineering writing.
-                      No product pitches, no tracking pixels.
-                    </Text>
-                    <HStack gap={2} vAlign="center" wrap={isPhone ? 'wrap' : undefined}>
-                      <StackItem size="fill">
-                        <TextInput
-                          label="Email address"
-                          isLabelHidden
-                          size="sm"
-                          placeholder="you@example.com"
-                          startIcon={MailIcon}
-                          value={emailDraft}
-                          onChange={value => {
-                            setEmailDraft(value);
-                            setEmailError(null);
-                          }}
-                        />
-                      </StackItem>
-                      <Button
-                        label="Subscribe"
-                        size="sm"
-                        style={isPhone ? styles.tapTarget : undefined}
-                        onClick={submitNewsletter}
-                      />
-                    </HStack>
-                    {emailError !== null && (
-                      <p style={styles.errorText} role="alert">
-                        {emailError}
-                      </p>
-                    )}
-                  </VStack>
-                )}
-              </Card>
-            </div>
-          </VStack>
-        </div>
-      </Card>
-    </VStack>
-  );
-
-  // ---- variant 5: two-column article with scroll-spied TOC ----
-
-  const tocRail = (
-    <div style={styles.tocRail}>
-      <VStack gap={2}>
-        <Text type="label" color="secondary">
-          On this page
-        </Text>
-        <List density="compact" hasDividers={false}>
-          {TOC_ENTRIES.map(entry => (
-            <ListItem
-              key={entry.id}
-              label={entry.text}
-              isSelected={activeHeadingId === entry.id}
-              onClick={() => scrollToHeading(entry.id)}
-            />
+          </g>
+          <rect y="280" width="800" height="170" fill="#F2BE3E" />
+          <Repeat time="60s">
+            {() => (
+              <>
+                <path d="M520 284V176H546V160H584V176H610V284Z" fill="#C93F2B" />
+                <path d="M546 160L565 144L584 160Z" fill="#8F2818" />
+                <rect x="554" y="196" width="22" height="30" fill="#FFFFFF" />
+                <path d="M120 284V262H164V284ZM114 264L142 246L170 264Z" fill="#FFFFFF" />
+              </>
+            )}
+          </Repeat>
+          <path d="M0 312H800M0 338H800M0 372H800" stroke="#D99A1C" strokeWidth="7" />
+          <Repeat time="9s">
+            {() => (
+              <>
+                <path d="M200 450V150M160 176H240M170 200H230" stroke="#3B2A18" strokeWidth="9" strokeLinecap="round" />
+                <path d="M600 450V150M560 176H640M570 200H630" stroke="#3B2A18" strokeWidth="9" strokeLinecap="round" />
+                <path d="M-200 176Q0 232 200 176Q400 232 600 176Q800 232 1000 176" fill="none" stroke="#3B2A18" strokeWidth="3" />
+              </>
+            )}
+          </Repeat>
+        </>
+      );
+      break;
+    case 'night':
+      art = (
+        <>
+          <rect width="800" height="450" fill="#0B1430" />
+          {hasSky && (
+            <>
+              {Array.from({length: 60}, (_, i) => (
+                <circle key={i} cx={(i * 197) % 800} cy={(i * 83) % 260} r={i % 6 === 0 ? 1.8 : 1} fill="#FFFFFF" fillOpacity={i % 3 ? 0.4 : 0.85} />
+              ))}
+              <circle cx="640" cy="110" r="40" fill="#FCEFC6" />
+              <circle cx="624" cy="100" r="36" fill="#0B1430" />
+            </>
+          )}
+          <g {...stylex.props(s.layer('130s'))}>
+            <path d={ridge([290, 250, 300, 262, 308, 270], 450, true)} fill="#18254D" />
+          </g>
+          <Repeat time="64s">
+            {() => (
+              <>
+                <path d="M0 342Q200 310 400 338T800 342V450H0Z" fill="#101B3D" />
+                {[90, 118, 150, 470, 496, 540, 566].map((x, i) => (
+                  <g key={x}>
+                    <path d={`M${x} 332V314L${x + 11} 304L${x + 22} 314V332Z`} fill="#0B1430" />
+                    <rect x={x + 7} y={318} width={7} height={8} fill={i % 3 === 1 ? '#0B1430' : '#FFC95C'} />
+                  </g>
+                ))}
+              </>
+            )}
+          </Repeat>
+          <Repeat time="12s">
+            {() => (
+              <>
+                <rect y="400" width="800" height="50" fill="#060B1D" />
+                {PINES.map((x, i) => (
+                  <Pine key={x} x={x} y={410} size={0.8 + (i % 4) * 0.22} fill="#060B1D" />
+                ))}
+              </>
+            )}
+          </Repeat>
+        </>
+      );
+      break;
+    case 'city':
+      art = (
+        <>
+          <rect width="800" height="450" fill="#5A3A8C" />
+          <rect y="200" width="800" height="250" fill="#E0607E" />
+          <rect y="120" width="800" height="90" fill="#9B4A8C" />
+          <Repeat time="80s">
+            {() => <path d="M0 450V230H60V190H120V240H170V160H226V210H300V250H350V130H372V110H390V130H412V240H470V200H540V170H600V250H660V210H730V180H800V450Z" fill="#4A2B70" />}
+          </Repeat>
+          <Repeat time="26s">
+            {() => (
+              <>
+                <path d="M0 450V300H90V260H180V330H250V280H360V340H440V250H520V310H630V270H720V320H800V450Z" fill="#1D1236" />
+                {Array.from({length: 40}, (_, i) => {
+                  const x = 12 + (i % 20) * 39;
+                  const y = 350 + Math.floor(i / 20) * 34;
+                  return (i * 7) % 5 < 3 ? <rect key={i} x={x} y={y} width="15" height="18" fill={i % 4 ? '#FFC95C' : '#FFFFFF'} /> : null;
+                })}
+              </>
+            )}
+          </Repeat>
+        </>
+      );
+      break;
+    case 'snow':
+      art = (
+        <>
+          <rect width="800" height="450" fill="#C9D8E8" />
+          <g {...stylex.props(s.layer('130s'))}>
+            <path d={ridge([200, 120, 210, 150, 90, 190], 450, false)} fill="#A3B9D1" />
+          </g>
+          <g {...stylex.props(s.layer('60s'))}>
+            <path d={ridge([270, 240, 284, 250, 276], 450, true)} fill="#FFFFFF" />
+          </g>
+          <Repeat time="60s">{() => PINES.map((x, i) => <Pine key={x} x={x} y={286} size={0.5 + (i % 3) * 0.14} fill="#3F6374" />)}</Repeat>
+          <Repeat time="18s">
+            {() => (
+              <>
+                <path d="M0 372Q200 346 420 368T800 372V450H0Z" fill="#EDF3F9" />
+                <path d="M330 372V316H470V372ZM312 320L400 280L488 320Z" fill="#B5432E" />
+                <path d="M312 320L400 280L488 320L480 326L400 292L320 326Z" fill="#FFFFFF" />
+                <rect x="350" y="332" width="24" height="24" fill="#FFD36B" />
+                <rect x="426" y="332" width="24" height="24" fill="#FFD36B" />
+                <Pine x={130} y={384} size={1.5} fill="#1F4152" />
+                <Pine x={640} y={388} size={1.8} fill="#1F4152" />
+              </>
+            )}
+          </Repeat>
+          {Array.from({length: 44}, (_, i) => (
+            <circle key={i} cx={(i * 173) % 800} cy={(i * 97) % 450} r={2 + (i % 3)} fill="#FFFFFF" />
           ))}
-        </List>
-      </VStack>
-    </div>
+        </>
+      );
+      break;
+    case 'desert':
+      art = (
+        <>
+          <rect width="800" height="450" fill="#FFD9A0" />
+          <circle cx="410" cy="130" r="62" fill="#FFFFFF" />
+          <Repeat time="110s">{() => <path d="M0 450V250H90L104 190H230L246 250H380L392 212H470L482 250H590L606 170H700L720 250H800V450Z" fill="#E88A55" />}</Repeat>
+          <g {...stylex.props(s.layer('44s'))}>
+            <path d={ridge([310, 278, 322, 290], 450, true)} fill="#CF5F38" />
+          </g>
+          <Repeat time="15s">
+            {() => (
+              <>
+                <path d="M0 392Q220 360 430 386T800 392V450H0Z" fill="#8E3524" />
+                <path d="M180 392V312M180 356H156V326M180 344H206V318" fill="none" stroke="#2F5D4A" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M600 392V330M600 366H620V344" fill="none" stroke="#2F5D4A" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
+              </>
+            )}
+          </Repeat>
+        </>
+      );
+      break;
+    case 'coast':
+      art = (
+        <>
+          <rect width="800" height="450" fill="#F9E3C8" />
+          <rect y="210" width="800" height="240" fill="#2A9BA8" />
+          <path d="M0 236H800M0 270H800" stroke="#6CC5C9" strokeWidth="4" strokeDasharray="60 34" />
+          <Repeat time="70s">
+            {() => (
+              <>
+                <path d="M200 212L236 212L228 224H208ZM218 208V168L244 206Z" fill="#FFFFFF" />
+                <path d="M520 212L556 212L548 224H528ZM538 208V172L516 206Z" fill="#E5533D" />
+              </>
+            )}
+          </Repeat>
+          <Repeat time="22s">
+            {() => (
+              <>
+                <path d="M0 330Q120 300 260 340T520 330T800 330V450H0Z" fill="#F3C77B" />
+                {[60, 170, 300, 420, 560, 690].map((x, i) => (
+                  <g key={x}>
+                    <path d={`M${x} 390V340`} stroke="#5C3B22" strokeWidth="5" />
+                    <path d={`M${x - 34} 346Q${x} 296 ${x + 34} 346Z`} fill={i % 2 ? '#FFFFFF' : '#E5533D'} />
+                  </g>
+                ))}
+              </>
+            )}
+          </Repeat>
+        </>
+      );
+      break;
+  }
+  return (
+    <svg viewBox="0 0 800 450" preserveAspectRatio="xMidYMid slice" aria-hidden {...stylex.props(s.view)}>
+      {art}
+    </svg>
   );
+}
 
-  const tocChips = (
-    <div style={styles.tocChipRow} role="group" aria-label="On this page">
-      {TOC_ENTRIES.map(entry => (
-        <Button
-          key={entry.id}
-          label={entry.text}
-          size="sm"
-          style={styles.tapTarget}
-          variant={activeHeadingId === entry.id ? 'secondary' : 'ghost'}
-          onClick={() => scrollToHeading(entry.id)}
-        />
-      ))}
-    </div>
+// ============= PIECES =============
+
+function WindowStory({story, isLead, onOpen}: {story: Story; isLead?: boolean; onOpen: (story: Story) => void}) {
+  const button = (
+    <button type="button" onClick={() => onOpen(story)} {...stylex.props(s.open)}>
+      {story.title}
+    </button>
   );
-
-  const tocSection = (
-    <VStack gap={3}>
-      <SectionIntro
-        index={5}
-        title="Article with table of contents"
-        description="The same article beside an in-page TOC: links smooth-scroll the reading pane, and the active heading follows your scroll."
-      />
-      <div style={isNarrow ? undefined : styles.tocLayout}>
-        {isNarrow ? tocChips : tocRail}
-        <div
-          ref={articleScrollRef}
-          style={styles.articleScroll}
-          onScroll={onArticleScroll}
-          tabIndex={0}
-          aria-label={`${ARTICLE_POST.title} — scrollable article`}>
-          <VStack gap={4}>
-            <VStack gap={1}>
-              <Heading level={3}>{ARTICLE_POST.title}</Heading>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {ARTICLE_POST.author} · {ARTICLE_POST.dateLabel} ·{' '}
-                {ARTICLE_POST.readMinutes} min read
-              </Text>
-            </VStack>
-            <Divider />
-            <ArticleBody
-              registerHeading={(id, element) => {
-                headingRefs.current[id] = element;
-              }}
-            />
-            <Divider />
-            <Text type="supporting" color="secondary" justify="center">
-              End of article · Engineering at Fieldstone
-            </Text>
-          </VStack>
-        </div>
+  return (
+    <article {...stylex.props(s.story, isLead && s.lead)}>
+      <div {...stylex.props(s.pane, isLead ? s.paneTall : s.paneSide)}>
+        <View id={story.view} />
+        <span {...stylex.props(s.hopper)} />
       </div>
-    </VStack>
+      {isLead ? (
+        <h1 {...stylex.props(s.leadTitle)}>{button}</h1>
+      ) : (
+        <h2 {...stylex.props(s.sideTitle)}>{button}</h2>
+      )}
+      {isLead && <p {...stylex.props(s.standfirst)}>{story.lede}</p>}
+    </article>
   );
+}
 
-  // ---- frame ----
+function Reader({story, isSaved, onSave, onClose, onOpen}: {story: Story; isSaved: boolean; onSave: () => void; onClose: () => void; onOpen: (story: Story) => void}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [read, setRead] = useState(0);
+  const [marks, setMarks] = useState<number[]>([]);
+  const next = STORIES[(STORIES.findIndex(item => item.id === story.id) + 1) % STORIES.length];
+
+  const measure = () => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const room = Math.max(1, node.scrollHeight - node.clientHeight);
+    const heads = Array.from(node.querySelectorAll<HTMLElement>('h3'));
+    setMarks(heads.map(head => Math.min(1, (head.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop - 24) / room)));
+    setRead(Math.min(1, node.scrollTop / room));
+  };
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    node.scrollTop = 0;
+    // The drawer has no size until it opens, so measure when it gets one.
+    const watch = new ResizeObserver(measure);
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [story.id]);
+
+  // Stops sit at even spacing; the train is placed between the two it is
+  // reading from, so it reaches a stop exactly when its heading reaches the top.
+  const count = story.stops.length;
+  const spots = story.stops.map((_, i) => i / count);
+  let at = 0;
+  if (marks.length === count) {
+    const from = marks.map(mark => Math.max(0, mark));
+    let i = 0;
+    while (i < count - 1 && read >= from[i + 1]) i++;
+    const end = i < count - 1 ? from[i + 1] : 1;
+    const share = end > from[i] ? Math.min(1, Math.max(0, (read - from[i]) / (end - from[i]))) : 0;
+    at = read >= 0.995 ? 1 : (i + share) / count;
+  }
+  const here = Math.min(count - 1, Math.floor(at * count + 0.001));
+  const go = (i: number) => scrollRef.current?.querySelectorAll('h3')[i]?.scrollIntoView({behavior: 'smooth', block: 'start'});
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Icon icon={NewspaperIcon} size="md" color="secondary" />
-                <Heading level={1}>Blog &amp; content sections</Heading>
-                {isNarrow ? null : (
-                  <Text type="supporting" color="secondary">
-                    5 live variants
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            <Selector
-              label="Jump to variant"
-              isLabelHidden
-              size="sm"
-              options={JUMP_OPTIONS}
-              value={jumpValue}
-              onChange={jumpToSection}
-            />
-            <IconButton
-              label="Copy RSS feed URL"
-              tooltip="Copy RSS feed"
-              size="sm"
-              variant="ghost"
-              style={isPhone ? styles.iconTapTarget : undefined}
-              icon={<Icon icon={RssIcon} size="sm" />}
-              onClick={copyFeedLink}
-            />
-            <Button
-              label="Subscribe"
-              size="sm"
-              icon={<Icon icon={MailIcon} size="sm" />}
-              isIconOnly={isPhone}
-              onClick={() => {
-                setJumpValue('prose');
-                newsletterRef.current?.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'center',
-                });
-              }}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent>
-          <div style={styles.pageColumn}>
-            <VStack gap={8}>
-              <div ref={element => {
-                sectionRefs.current.grid = element;
-              }}>
-                {cardGridSection}
-              </div>
-              <div ref={element => {
-                sectionRefs.current.featured = element;
-              }}>
-                {featuredSection}
-              </div>
-              <div ref={element => {
-                sectionRefs.current.chrono = element;
-              }}>
-                {chronoSection}
-              </div>
-              <div ref={element => {
-                sectionRefs.current.prose = element;
-              }}>
-                {proseSection}
-              </div>
-              <div ref={element => {
-                sectionRefs.current.toc = element;
-              }}>
-                {tocSection}
-              </div>
-              <Text type="supporting" color="secondary" justify="center">
-                Engineering at Fieldstone · 9 posts · Updated Jun 30, 2026
-              </Text>
-            </VStack>
+    <div {...stylex.props(s.reader)}>
+      <div {...stylex.props(s.readerBar)}>
+        <nav aria-label="In this story" {...stylex.props(s.line)}>
+          <span {...stylex.props(s.rail)} />
+          <span style={{width: `${at * 100}%`}} {...stylex.props(s.railDone)} />
+          {story.stops.map((stop, i) => (
+            <button key={stop.title} type="button" aria-current={i === here ? 'location' : undefined} onClick={() => go(i)} style={{left: `${spots[i] * 100}%`}} {...stylex.props(s.stop, i === here && s.stopOn)}>
+              <span {...stylex.props(s.dot)} />
+              <span {...stylex.props(i !== here && s.stopName)}>{stop.title}</span>
+            </button>
+          ))}
+          <svg viewBox="0 0 34 18" aria-hidden style={{left: `${at * 100}%`}} {...stylex.props(s.train)}>
+            <path d="M3 2H22Q32 2 33 13Q33 15 31 15H3Q1 15 1 13V4Q1 2 3 2Z" fill="var(--color-accent)" />
+            <path d="M5 5H11V9H5ZM14 5H20V9H14ZM23 5Q28 5 29.500 9H23Z" fill="var(--color-on-accent)" />
+          </svg>
+        </nav>
+        <IconButton variant="ghost" label={isSaved ? 'Remove from saved' : 'Save story'} aria-pressed={isSaved} icon={<Icon icon={BookmarkIcon} size="md" color={isSaved ? 'accent' : 'inherit'} fill={isSaved ? 'currentColor' : 'none'} />} onClick={onSave} />
+        <IconButton variant="ghost" label="Close story" icon={<Icon icon={XIcon} size="md" color="inherit" />} onClick={onClose} />
+      </div>
+      <div ref={scrollRef} onScroll={measure} tabIndex={0} role="region" aria-label="Story" {...stylex.props(s.readerScroll)}>
+        <div {...stylex.props(s.pane, s.paneReader)}>
+          <View id={story.view} />
+          <span {...stylex.props(s.hopper)} />
+        </div>
+        <h2 {...stylex.props(s.readerTitle)}>{story.title}</h2>
+        <p {...stylex.props(s.readerLede)}>{story.lede}</p>
+        <div {...stylex.props(s.readerBy)}>By {story.writer}</div>
+        {story.stops.map(stop => (
+          <section key={stop.title}>
+            <h3 {...stylex.props(s.readerH3)}>{stop.title}</h3>
+            {stop.text.map(paragraph => (
+              <p key={paragraph} {...stylex.props(s.readerP)}>
+                {paragraph}
+              </p>
+            ))}
+          </section>
+        ))}
+        <div {...stylex.props(s.next)}>
+          <span {...stylex.props(s.nextTitle)}>{next.title}</span>
+          <Button size="lg" label="Read next" endContent={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />} onClick={() => onOpen(next)} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Ticket() {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [sentTo, setSentTo] = useState('');
+  return (
+    <div style={onTicket} {...stylex.props(s.ticket)}>
+      <div {...stylex.props(s.ticketMain)}>
+        <div {...stylex.props(s.ticketTitle)}>One letter, every other Sunday</div>
+        <div {...stylex.props(s.ticketRow)}>
+          <span>
+            <span {...stylex.props(s.ticketLabel)}>From</span>
+            <span {...stylex.props(s.ticketValue)}>The Long Way</span>
+          </span>
+          <span>
+            <span {...stylex.props(s.ticketLabel)}>To</span>
+            <span style={{overflowWrap: 'anywhere'}} {...stylex.props(s.ticketValue)}>
+              {sentTo || 'Your inbox'}
+            </span>
+          </span>
+          <span>
+            <span {...stylex.props(s.ticketLabel)}>Fare</span>
+            <span {...stylex.props(s.ticketValue)}>Free</span>
+          </span>
+        </div>
+        {sentTo ? (
+          <div role="status" {...stylex.props(s.form)}>
+            <span style={{alignSelf: 'center'}} {...stylex.props(s.grow)}>Stamped. The next one leaves Sunday.</span>
+            <Button size="lg" label="Change address" onClick={() => setSentTo('')} xstyle={s.tall} />
           </div>
-        </LayoutContent>
-      }
-    />
+        ) : (
+          <form
+            noValidate
+            onSubmit={event => {
+              event.preventDefault();
+              if (/^\S+@\S+\.\S+$/.test(email.trim())) setSentTo(email.trim());
+              else setError(email.trim() === '' ? 'Enter an email address' : 'That address is missing something');
+            }}
+            {...stylex.props(s.form)}>
+            <div {...stylex.props(s.grow)}>
+              <TextInput
+                type="email"
+                label="Email"
+                isLabelHidden
+                placeholder="you@example.com"
+                value={email}
+                onChange={value => {
+                  setEmail(value);
+                  setError('');
+                }}
+                status={error ? {type: 'error', message: error} : undefined}
+                controlStyle={{height: 44, fontSize: 16, backgroundColor: '#FFFFFF'}}
+                width="100%"
+              />
+            </div>
+            <Button type="submit" variant="primary" label="Send me the letter" xstyle={s.tall} />
+          </form>
+        )}
+      </div>
+      <div aria-hidden {...stylex.props(s.stub)}>
+        <span {...stylex.props(s.punch, sentTo !== '' && s.punched)} />
+        <span {...stylex.props(s.serial)}>No. 0417</span>
+      </div>
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+export default function MarketingBlogContentSections() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [open, setOpen] = useState<Story | null>(null);
+  const [shown, setShown] = useState<Story>(STORIES[0]);
+  const [section, setSection] = useState<'All' | 'Saved' | Section>('All');
+  const [query, setQuery] = useState('');
+  const [saved, setSaved] = useState<string[]>(['sleep']);
+  const indexRef = useRef<HTMLElement>(null);
+  const letterRef = useRef<HTMLElement>(null);
+  const go = (ref: RefObject<HTMLElement | null>) => ref.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  const read = (story: Story) => {
+    setShown(story);
+    setOpen(story);
+  };
+  const toggle = (id: string) => setSaved(now => (now.includes(id) ? now.filter(item => item !== id) : [...now, id]));
+  const text = query.trim().toLowerCase();
+  const rows = STORIES.filter(story => {
+    if (section === 'Saved' ? !saved.includes(story.id) : section !== 'All' && story.section !== section) return false;
+    return `${story.title} ${story.lede} ${story.writer}`.toLowerCase().includes(text);
+  });
+
+  return (
+    <div style={theme} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>The Long Way</div>
+              <nav aria-label="Sections" {...stylex.props(s.links)}>
+                {SECTIONS.slice(1).map(name => (
+                  <Button
+                    key={name}
+                    variant="ghost"
+                    label={name}
+                    onClick={() => {
+                      setSection(name);
+                      go(indexRef);
+                    }}
+                  />
+                ))}
+              </nav>
+              <Button variant="primary" label="Get the letter" onClick={() => go(letterRef)} />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <main>
+              <section aria-label="This week" style={onBlue} {...stylex.props(s.carriage)}>
+                <div {...stylex.props(s.wrap, s.windows)}>
+                  {FRONT.map((story, i) => (
+                    <WindowStory key={story.id} story={story} isLead={i === 0} onOpen={read} />
+                  ))}
+                </div>
+              </section>
+
+              <section ref={indexRef} {...stylex.props(s.wrap, s.section)}>
+                <h2 {...stylex.props(s.h2)}>Every story, by how long it takes</h2>
+                <div {...stylex.props(s.tools)}>
+                  <div {...stylex.props(s.scroller)}>
+                    <SegmentedControl label="Section" value={section} onChange={value => setSection(value as 'All' | 'Saved' | Section)} xstyle={s.sections}>
+                      {SECTIONS.map(name => (
+                        <SegmentedControlItem key={name} value={name} label={name} />
+                      ))}
+                      <SegmentedControlItem value="Saved" label={`Saved ${saved.length}`} />
+                    </SegmentedControl>
+                  </div>
+                  <div {...stylex.props(s.search)}>
+                    <TextInput label="Search stories" isLabelHidden placeholder="Search" startIcon={SearchIcon} hasClear value={query} onChange={setQuery} width="100%" />
+                  </div>
+                </div>
+                <ul {...stylex.props(s.list)}>
+                  {[...rows]
+                    .sort((a, b) => a.minutes - b.minutes)
+                    .map(story => {
+                      const isSaved = saved.includes(story.id);
+                      return (
+                        <li key={story.id} {...stylex.props(s.item)}>
+                          <button type="button" onClick={() => read(story)} {...stylex.props(s.row)}>
+                            <span {...stylex.props(s.thumb)}>
+                              <span style={{display: 'block', height: '100%'}} {...stylex.props(s.pane, s.paneSmall)}>
+                                <View id={story.view} />
+                              </span>
+                            </span>
+                            <span>
+                              <span {...stylex.props(s.rowTitle)}>{story.title}</span>
+                              <span {...stylex.props(s.rowLede)}>{story.lede}</span>
+                            </span>
+                            <span {...stylex.props(s.quiet, s.hidePhone)}>{story.section}</span>
+                            <span {...stylex.props(s.quiet, s.hideStack)}>{story.writer}</span>
+                            <span {...stylex.props(s.num)}>{story.minutes} min</span>
+                          </button>
+                          <IconButton variant="ghost" label={isSaved ? `Remove ${story.title} from saved` : `Save ${story.title}`} aria-pressed={isSaved} icon={<Icon icon={BookmarkIcon} size="md" color={isSaved ? 'accent' : 'secondary'} fill={isSaved ? 'currentColor' : 'none'} />} onClick={() => toggle(story.id)} />
+                        </li>
+                      );
+                    })}
+                </ul>
+                {rows.length === 0 && (
+                  <div role="status" {...stylex.props(s.none)}>
+                    <span>{text ? `No story mentions “${query.trim()}”.` : 'You have not saved any stories yet.'}</span>
+                    <Button
+                      label="Show every story"
+                      onClick={() => {
+                        setQuery('');
+                        setSection('All');
+                      }}
+                    />
+                  </div>
+                )}
+              </section>
+
+              <section aria-label="From the night train" style={onBlue} {...stylex.props(s.panorama)}>
+                <div {...stylex.props(s.panoramaView)}>
+                  <View id="night" hasSky={false} />
+                  <NightSky />
+                </div>
+                <div {...stylex.props(s.wrap, s.quoteIn)}>
+                  <blockquote {...stylex.props(s.quote)}>“You can hear someone trying to sleep. It is louder.”</blockquote>
+                  <div {...stylex.props(s.quoteBy)}>
+                    <Button size="lg" variant="primary" label="Read the night porter" onClick={() => read(NIGHT)} xstyle={s.tall} />
+                    <span>Emile, on nights since 1998</span>
+                  </div>
+                </div>
+              </section>
+
+              <section ref={letterRef} {...stylex.props(s.wrap, s.section, s.letter)}>
+                <div>
+                  <h2 {...stylex.props(s.h2)}>Something to read between stations</h2>
+                  <p {...stylex.props(s.sub)}>One long story, one short route worth taking, and one thing to eat on the way.</p>
+                </div>
+                <Ticket />
+              </section>
+
+              <footer {...stylex.props(s.wrap)}>
+                <div {...stylex.props(s.footer)}>
+                  <span>The Long Way is printed four times a year in Trondheim.</span>
+                  <span>Write to us at hello@longway.example</span>
+                </div>
+              </footer>
+            </main>
+            <Drawer isOpen={open !== null} onOpenChange={isOpen => !isOpen && setOpen(null)} label={shown.title} width={isPhone ? '100%' : 720} padding={0} experimental={{isFullWidthOnMobile: true}} style={theme}>
+              <Reader story={shown} isSaved={saved.includes(shown.id)} onSave={() => toggle(shown.id)} onClose={() => setOpen(null)} onOpen={read} />
+            </Drawer>
+          </LayoutContent>
+        }
+      />
+    </div>
   );
 }
