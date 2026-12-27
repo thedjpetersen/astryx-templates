@@ -3,1236 +3,971 @@
 'use client';
 
 /**
- * @file Shared Team Inbox — Front-style multi-agent support mailbox for a
- *   shared address (help@brightpath.io).
+ * Shared Team Inbox — a support team working one mailbox together ("Harbor").
  *
- * @input Deterministic fixtures only: six queue conversations with fixed SLA
- *   countdown labels ('38m left' red, '1h 12m left' amber, '3h 40m left'
- *   green), fixed assignees drawn from four agents (Alex Chen — the signed-in
- *   agent — Maya Chen, Sam Okafor, Priya Raman), per-conversation threads
- *   with fixed ISO timestamps (the selected CSV-export thread spans
- *   Jun 30 4:12 PM → Jul 2 8:47 AM), tags, followers, and activity entries.
- *   Messages appended in-session use one fixed session timestamp — no
- *   Date.now(), Math.random(), or network assets.
- * @output A shared team mailbox: left 300px queue of conversations, each row
- *   carrying a channel icon, an SLA countdown Badge, and an assignee Avatar
- *   or 'Unassigned' Token, filtered by a Mine/Unassigned/All
- *   SegmentedControl plus a search TextInput; center conversation pane with
- *   a sticky subject header (status Badge + SLA chip), a scrolling stream —
- *   opened pinned to the newest message — mixing customer emails, agent
- *   replies, and amber-tinted internal-note Cards, a dismissable collision
- *   Banner ('Maya Chen is replying…' with a
- *   pulsing StatusDot) above the composer, and a composer whose TabList
- *   toggles Reply vs Internal note (amber tint, @-mention hint, send label
- *   swap); right 300px collaboration rail with assignee Selector, status
- *   SegmentedControl (Open/Pending/Closed), followers AvatarGroup, tag
- *   Tokens, a MetadataList of conversation facts, and an activity timeline.
- *   Every control is live: queue selection drives the center pane and rail,
- *   sending a note appends an amber card, reassignment updates the queue
- *   row's Avatar, and status changes update the header Badge.
- * @position Emitted by `astryx template shared-team-inbox`.
- *
- * Frame (desktop, left to right):
- *   queue 300px | conversation pane (fill) | collaboration rail 300px
- *
- * Container policy: dense rows and panels for the queue and rail; the only
- * Cards are the amber internal-note cards in the message stream — the tint
- * is the "team-only" signal, so notes must read as a different surface than
- * customer-visible mail.
- *
- * Distinct from inbox: one queue shared by a team (assignment, presence
- * collision, internal notes, SLA timers), not one person's folders. Distinct
- * from table-split-pane: the collaboration primitives are the point, not a
- * generic ticket split. Distinct from messaging-shell: asynchronous customer
- * mail with SLAs and internal notes, not live channel chat — no Chat
- * components anywhere.
+ * Frame: queue (LayoutPanel start, 324px) | conversation (LayoutContent) |
+ * case panel (LayoutPanel end, 292px).
  *
  * Responsive contract:
- * - >1100px  — full three-region frame (queue | conversation | rail).
- * - <=1100px — the rail collapses behind an info IconButton in the page
- *   header; toggling it restores the 300px end panel.
- * - <=800px  — the queue collapses to back-navigation: the conversation
- *   pane fills the width and a back IconButton in its sticky header swaps
- *   the content region to the queue list; tapping a row returns. The info
- *   IconButton swaps the content region to the rail instead of docking a
- *   side panel, so whichever surface is showing always fills the width.
- *   The page header sheds the on-shift AvatarGroup and truncates the
- *   mailbox Heading to one line; the conversation header drops its status
- *   and SLA Badges to a second row so the subject keeps the full width;
- *   the back, rail-toggle, and send controls grow to ~40px touch targets.
- * - The queue, message stream, and rail scroll independently; the page
- *   header, conversation header, collision Banner, and composer stay pinned.
+ * - >=1200px: all three regions are docked.
+ * - 800-1199px: the case panel moves into a Drawer behind the details button.
+ * - <800px: one region at a time. The queue fills the screen; opening a
+ *   conversation replaces it and the back button returns.
+ * - The queue, the conversation and the case panel scroll on their own. The
+ *   conversation header, the collision strip and the composer stay put.
+ *
+ * Container policy: rows and hairlines. Only what the customer cannot see
+ * (internal notes) and what the team wrote get a tinted surface.
+ *
+ * Fixture policy: the clock is fixed at Thu, Jul 2 2026, 9:30 AM and every
+ * reply deadline is a fixed number of minutes from it.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  Stack,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
+import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {
-  MetadataList,
-  MetadataListItem,
-} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {Layout, LayoutContent, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Tab, TabList} from '@astryxdesign/core/TabList';
-import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-
+import {useToast} from '@astryxdesign/core/Toast';
 import {
   ArrowLeftIcon,
   AtSignIcon,
-  ClockIcon,
-  HistoryIcon,
-  InfoIcon,
-  LifeBuoyIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  InboxIcon,
+  LockIcon,
   MailIcon,
   MessageCircleIcon,
+  MessageSquareTextIcon,
+  PanelRightOpenIcon,
+  PlusIcon,
   ReplyIcon,
+  RotateCcwIcon,
   SearchIcon,
-  SendIcon,
-  StickyNoteIcon,
-  TagIcon,
-  UsersIcon,
+  UserPlusIcon,
+  XIcon,
 } from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES — plain CSS properties with semantic tokens only.
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  queueColumn: {
-    height: '100%',
-    minHeight: 0,
-  },
-  queueControls: {
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  queueScroll: {
-    minHeight: 0,
-    overflowY: 'auto',
-    paddingInline: 'var(--spacing-2)',
-    paddingBottom: 'var(--spacing-3)',
-  },
-  queueEmpty: {
-    paddingInline: 'var(--spacing-3)',
-    paddingTop: 'var(--spacing-4)',
-  },
-  // Tabular numerals so stacked SLA countdowns digit-align down the queue.
-  slaChip: {
-    flexShrink: 0,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  conversationColumn: {
-    height: '100%',
-    minHeight: 0,
-  },
-  conversationHeader: {
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-3)',
-  },
-  // height 0 + flexGrow keeps long threads from pushing the pinned composer
-  // below the fold (they scroll inside this box); the viewport-tracking
-  // minHeight floor keeps the frame tall when the container is auto-sized
-  // (520px ≈ page header + conversation header + banner + composer chrome).
-  messageScroll: {
-    height: 0,
-    minHeight: 'max(320px, calc(100dvh - 520px))',
-    flexGrow: 1,
-    overflowY: 'auto',
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-4)',
-  },
-  messageStream: {
-    maxWidth: 720,
-  },
-  // Amber "team eyes only" surface — deliberately different from the
-  // customer-visible message rows around it.
-  noteCard: {
-    backgroundColor: 'var(--color-background-yellow)',
-    borderColor: 'var(--color-border-yellow)',
-  },
-  composer: {
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-3)',
-  },
-  composerNoteTint: {
-    backgroundColor: 'var(--color-background-yellow)',
-  },
-  railColumn: {
-    height: '100%',
-    minHeight: 0,
-  },
-  railScroll: {
-    minHeight: 0,
-    overflowY: 'auto',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-3)',
-  },
-  timelineRow: {
-    alignItems: 'baseline',
-  },
-  // Centers the small pulsing dot on the Banner title's first text line —
-  // without this the dot hugs the icon slot's top edge.
-  bannerDot: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 20,
-  },
-  // The mailbox-title cell gives way first so header actions never clip.
-  headerTitle: {
-    minWidth: 0,
-  },
-  // <=800px: the status/SLA badges drop under the subject so it keeps the
-  // full width instead of wrapping one word per line beside them.
-  mobileBadgeRow: {
-    paddingTop: 'var(--spacing-2)',
-  },
-  // ~40px touch targets in single-pane mode (size="sm" renders 28px).
-  buttonTapTarget: {height: 40},
-  iconTapTarget: {width: 40, height: 40},
+type AgentId = 'alex' | 'maya' | 'sam' | 'priya';
+type Tone = 'blue' | 'pink' | 'orange' | 'purple' | 'teal' | 'green' | 'cyan' | 'yellow';
+const AGENTS: Record<AgentId, {name: string; tone: Tone}> = {
+  alex: {name: 'Alex Chen', tone: 'blue'},
+  maya: {name: 'Maya Torres', tone: 'pink'},
+  sam: {name: 'Sam Okafor', tone: 'orange'},
+  priya: {name: 'Priya Raman', tone: 'purple'},
 };
+const AGENT_IDS = Object.keys(AGENTS) as AgentId[];
+const ME: AgentId = 'alex';
+const agentName = (id: AgentId) => (id === ME ? 'You' : AGENTS[id].name);
+const firstName = (name: string) => name.split(' ')[0];
 
-// ---------------------------------------------------------------------------
-// DATA — deterministic fixtures. The signed-in agent is Alex Chen; the team
-// staffs the shared help@brightpath.io mailbox with a 4h first-reply SLA.
-// All in-session writes stamp SESSION_TIME so renders never depend on clocks.
-// ---------------------------------------------------------------------------
+type Status = 'open' | 'waiting' | 'closed';
 
-const MAILBOX = 'help@brightpath.io';
-const SESSION_TIME = '2026-07-02T09:30:00';
-const CURRENT_AGENT_ID = 'alex';
-
-interface Agent {
-  id: string;
-  name: string;
-}
-
-const AGENTS: Agent[] = [
-  {id: 'alex', name: 'Alex Chen'},
-  {id: 'maya', name: 'Maya Chen'},
-  {id: 'sam', name: 'Sam Okafor'},
-  {id: 'priya', name: 'Priya Raman'},
-];
-
-const agentName = (id: string | null): string | null =>
-  AGENTS.find(agent => agent.id === id)?.name ?? null;
-
-type Channel = 'email' | 'chat';
-type SlaLevel = 'green' | 'amber' | 'red';
-type ConversationStatus = 'open' | 'pending' | 'closed';
-
-const CHANNEL_ICON: Record<Channel, typeof MailIcon> = {
-  email: MailIcon,
-  chat: MessageCircleIcon,
-};
-
-const SLA_BADGE: Record<SlaLevel, 'success' | 'warning' | 'error'> = {
-  green: 'success',
-  amber: 'warning',
-  red: 'error',
-};
-
-const STATUS_BADGE: Record<
-  ConversationStatus,
-  {label: string; variant: 'info' | 'warning' | 'neutral'}
-> = {
-  open: {label: 'Open', variant: 'info'},
-  pending: {label: 'Pending', variant: 'warning'},
-  closed: {label: 'Closed', variant: 'neutral'},
-};
+type Entry =
+  | {id: string; kind: 'customer'; when: string; text: string[]}
+  | {id: string; kind: 'agent'; by: AgentId; when: string; text: string[]}
+  | {id: string; kind: 'note'; by: AgentId; when: string; text: string[]}
+  | {id: string; kind: 'event'; by: AgentId | null; when: string; text: string};
 
 interface Conversation {
   id: string;
   subject: string;
   customer: string;
+  company: string;
   email: string;
-  channel: Channel;
-  /** Fixed countdown label — no live clock in fixtures. */
-  sla: string;
-  slaLevel: SlaLevel;
-  assigneeId: string | null;
-  status: ConversationStatus;
-  lastActivity: string;
-  snippet: string;
-  tags: Array<{label: string; color: 'red' | 'blue' | 'purple' | 'gray'}>;
-  followerIds: string[];
-  slaTarget: string;
+  tone: Tone;
+  channel: 'email' | 'chat';
+  /** Minutes until a reply is due; negative once overdue; null when replied. */
+  due: number | null;
+  /** The promise the deadline was set from, in minutes. */
+  target: number;
+  assignee: AgentId | null;
+  status: Status;
+  last: string;
+  tags: string[];
+  followers: AgentId[];
+  facts: [string, string][];
+  thread: Entry[];
 }
 
 const CONVERSATIONS: Conversation[] = [
   {
-    id: 'conv-refund',
-    subject: 'Refund not received — order #48122',
-    customer: 'Riley Moss',
-    email: 'riley.moss@northpine.co',
+    id: 'export',
+    subject: 'CSV export stops at 10,000 rows',
+    customer: 'Nadia Brandt',
+    company: 'Fernhill Analytics',
+    email: 'nadia@fernhill.example',
+    tone: 'teal',
     channel: 'email',
-    sla: '38m left',
-    slaLevel: 'red',
-    assigneeId: null,
+    due: 52,
+    target: 240,
+    assignee: 'alex',
     status: 'open',
-    lastActivity: '2026-07-02T08:52:00',
-    snippet:
-      'It has been nine business days since the return was scanned and the refund still shows as processing.',
-    tags: [{label: 'billing', color: 'purple'}],
-    followerIds: ['sam'],
-    slaTarget: 'First reply 1h',
-  },
-  {
-    id: 'conv-api',
-    subject: 'API key rotation question',
-    customer: 'Tom Barrett',
-    email: 'tom@crestlinehq.com',
-    channel: 'email',
-    sla: '3h 40m left',
-    slaLevel: 'green',
-    assigneeId: 'maya',
-    status: 'open',
-    lastActivity: '2026-07-02T07:41:00',
-    snippet:
-      'If we rotate credentials from the dashboard, how long do the old ones keep working before they are revoked?',
-    tags: [{label: 'api', color: 'blue'}],
-    followerIds: [],
-    slaTarget: 'First reply 4h',
-  },
-  {
-    id: 'conv-csv',
-    subject: 'Broken CSV export',
-    customer: 'Ana Lucia Reyes',
-    email: 'ana.reyes@meridianlabs.io',
-    channel: 'email',
-    sla: '1h 12m left',
-    slaLevel: 'amber',
-    assigneeId: 'alex',
-    status: 'open',
-    lastActivity: '2026-07-02T08:47:00',
-    snippet:
-      'Checking in — finance closes the quarter Friday and we still cannot pull the June ledger.',
-    tags: [
-      {label: 'bug', color: 'red'},
-      {label: 'csv-export', color: 'blue'},
+    last: '8:47 AM',
+    tags: ['Exports', 'Bug'],
+    followers: ['alex', 'priya'],
+    facts: [['Plan', 'Business, 48 seats'], ['Customer since', 'March 2024'], ['Conversations', '6 in the last year'], ['Local time', '6:30 PM in Berlin']],
+    thread: [
+      {id: 'e1', kind: 'customer', when: 'Tue 4:12 PM', text: ['Hi, our monthly export stops at exactly 10,000 rows. The dashboard says there are 23,418. I tried twice, in Chrome and in Safari, with the same result.', 'We send this file to our auditors, so it has to be complete.']},
+      {id: 'e2', kind: 'event', by: 'maya', when: 'Tue 4:20 PM', text: 'assigned this to Alex'},
+      {id: 'e3', kind: 'agent', by: 'alex', when: 'Tue 4:41 PM', text: ['Hi Nadia, thank you for checking two browsers. I can see both exports in our logs and they stop at the same row, so this is on our side.', 'I am raising it with our data team now. When do your auditors need the file?']},
+      {id: 'e4', kind: 'note', by: 'priya', when: 'Wed 11:08 AM', text: ['The new export service caps files at 10,000 rows by mistake. The fix ships Friday. Until then we can run the full export by hand, and it takes about 5 minutes. @Alex send me the workspace ID.']},
+      {id: 'e5', kind: 'customer', when: 'Today 8:47 AM', text: ['The auditors need it by the end of today, Berlin time. Is there any way to get the full file before then?']},
     ],
-    followerIds: ['maya', 'sam'],
-    slaTarget: 'First reply 4h',
   },
   {
-    id: 'conv-invoice',
-    subject: 'Duplicate line item on June invoice',
-    customer: 'Jordan Blake',
-    email: 'jordan@fernvale.studio',
-    channel: 'chat',
-    sla: '2h 05m left',
-    slaLevel: 'green',
-    assigneeId: 'sam',
-    status: 'pending',
-    lastActivity: '2026-07-01T15:26:00',
-    snippet:
-      'The June invoice lists the Growth plan twice — one line should be the prorated May credit.',
-    tags: [{label: 'billing', color: 'purple'}],
-    followerIds: [],
-    slaTarget: 'First reply 4h',
-  },
-  {
-    id: 'conv-seats',
-    subject: 'Cannot invite teammate — seat limit reached?',
-    customer: 'Nina Kowalski',
-    email: 'nina.kowalski@atlasrow.com',
+    id: 'refund',
+    subject: 'Refund for order 48122 has not arrived',
+    customer: 'Riley Moss',
+    company: 'Northpine',
+    email: 'riley.moss@northpine.example',
+    tone: 'yellow',
     channel: 'email',
-    sla: '52m left',
-    slaLevel: 'amber',
-    assigneeId: null,
+    due: 18,
+    target: 60,
+    assignee: null,
     status: 'open',
-    lastActivity: '2026-07-02T08:12:00',
-    snippet:
-      'The invite button is greyed out even though our plan page says we have 3 of 10 seats in use.',
-    tags: [{label: 'account', color: 'gray'}],
-    followerIds: ['priya'],
-    slaTarget: 'First reply 2h',
+    last: '8:52 AM',
+    tags: ['Billing'],
+    followers: ['sam'],
+    facts: [['Plan', 'Starter, 3 seats'], ['Order', '48122, $240.00'], ['Refund started', 'June 19'], ['Conversations', '2 in the last year']],
+    thread: [
+      {id: 'r1', kind: 'customer', when: 'Today 8:52 AM', text: ['It has been nine business days since you confirmed the refund for order 48122 and nothing has reached my card.', 'Could you check whether it was sent, and to which card?']},
+    ],
   },
   {
-    id: 'conv-darkmode',
-    subject: 'Feature request: dark mode for reports',
-    customer: 'Devon Price',
-    email: 'devon@oakline.app',
+    id: 'sso',
+    subject: 'Locked out after the SSO change',
+    customer: 'Omar Vance',
+    company: 'Kestrel Credit Union',
+    email: 'omar.vance@kestrel.example',
+    tone: 'orange',
     channel: 'chat',
-    sla: '7h 10m left',
-    slaLevel: 'green',
-    assigneeId: 'priya',
+    due: -12,
+    target: 60,
+    assignee: 'sam',
     status: 'open',
-    lastActivity: '2026-07-01T11:03:00',
-    snippet:
-      'Our analysts live in the reports view after hours — any chance dark mode is on the roadmap?',
-    tags: [{label: 'feature-request', color: 'gray'}],
-    followerIds: [],
-    slaTarget: 'First reply 8h',
+    last: '8:18 AM',
+    tags: ['Sign-in', 'Urgent'],
+    followers: ['sam', 'maya'],
+    facts: [['Plan', 'Enterprise, 310 seats'], ['Customer since', 'August 2022'], ['Account manager', 'Lena Fischer'], ['Local time', '11:30 AM in Chicago']],
+    thread: [
+      {id: 's1', kind: 'customer', when: 'Today 8:18 AM', text: ['We moved to a new identity provider last night and now nobody on the branch team can sign in. That is 40 people.']},
+      {id: 's2', kind: 'event', by: 'sam', when: 'Today 8:24 AM', text: 'picked this up'},
+      {id: 's3', kind: 'note', by: 'sam', when: 'Today 9:02 AM', text: ['Their new certificate was uploaded without the end line. I am asking identity whether we can fix it for them.']},
+    ],
+  },
+  {
+    id: 'vat',
+    subject: 'VAT number is missing from invoices',
+    customer: 'Lucía Ferrer',
+    company: 'Taller Norte',
+    email: 'lucia@tallernorte.example',
+    tone: 'green',
+    channel: 'email',
+    due: 104,
+    target: 240,
+    assignee: null,
+    status: 'open',
+    last: '7:14 AM',
+    tags: ['Billing'],
+    followers: [],
+    facts: [['Plan', 'Business, 12 seats'], ['Customer since', 'January 2026'], ['Conversations', 'First one']],
+    thread: [
+      {id: 'v1', kind: 'customer', when: 'Today 7:14 AM', text: ['Our VAT number is in the billing settings but does not appear on the May and June invoices. Our accountant cannot accept them without it.', 'Can you reissue both?']},
+    ],
+  },
+  {
+    id: 'workspace',
+    subject: 'Adding a second workspace for our agency',
+    customer: 'Grace Lin',
+    company: 'Studio Lin',
+    email: 'grace@studiolin.example',
+    tone: 'pink',
+    channel: 'email',
+    due: 171,
+    target: 240,
+    assignee: 'alex',
+    status: 'open',
+    last: '8:21 AM',
+    tags: ['Plans'],
+    followers: ['alex'],
+    facts: [['Plan', 'Business, 9 seats'], ['Customer since', 'October 2025'], ['Conversations', '3 in the last year']],
+    thread: [
+      {id: 'w1', kind: 'customer', when: 'Today 8:21 AM', text: ['We would like to keep client work apart from our own. Can one account hold two workspaces, and do we pay for each person twice?']},
+    ],
+  },
+  {
+    id: 'keys',
+    subject: 'How long do old API keys keep working?',
+    customer: 'Tom Barrett',
+    company: 'Crestline',
+    email: 'tom@crestline.example',
+    tone: 'cyan',
+    channel: 'email',
+    due: 211,
+    target: 240,
+    assignee: 'maya',
+    status: 'open',
+    last: '9:01 AM',
+    tags: ['API'],
+    followers: ['maya'],
+    facts: [['Plan', 'Enterprise, 85 seats'], ['Customer since', 'May 2023'], ['Conversations', '11 in the last year']],
+    thread: [
+      {id: 'k1', kind: 'customer', when: 'Today 9:01 AM', text: ['If we rotate our keys from the dashboard, how long do the old ones keep working? We need to update four services and cannot do them at the same moment.']},
+    ],
+  },
+  {
+    id: 'webhooks',
+    subject: 'Webhook retries arrive out of order',
+    customer: 'Ibrahim Sall',
+    company: 'Portside Freight',
+    email: 'ibrahim@portside.example',
+    tone: 'purple',
+    channel: 'chat',
+    due: null,
+    target: 60,
+    assignee: 'priya',
+    status: 'waiting',
+    last: '9:12 AM',
+    tags: ['API'],
+    followers: ['priya'],
+    facts: [['Plan', 'Business, 22 seats'], ['Customer since', 'June 2025'], ['Conversations', '4 in the last year']],
+    thread: [
+      {id: 'h1', kind: 'customer', when: 'Today 8:40 AM', text: ['Retries for the same order sometimes arrive before the first attempt. Is there a way to tell them apart?']},
+      {id: 'h2', kind: 'agent', by: 'priya', when: 'Today 9:12 AM', text: ['Yes. Each delivery carries an attempt number in its header, and the event ID stays the same. Could you send me one event ID so I can check the order on our side?']},
+    ],
+  },
+  {
+    id: 'themes',
+    subject: 'Dark mode for shared dashboards',
+    customer: 'Ana Petrov',
+    company: 'Lumen Dental',
+    email: 'ana@lumendental.example',
+    tone: 'blue',
+    channel: 'email',
+    due: null,
+    target: 240,
+    assignee: 'priya',
+    status: 'closed',
+    last: 'Yesterday',
+    tags: ['Dashboards'],
+    followers: [],
+    facts: [['Plan', 'Starter, 5 seats'], ['Customer since', 'April 2026']],
+    thread: [
+      {id: 't1', kind: 'customer', when: 'Wed 2:02 PM', text: ['Do shared dashboards follow the viewer’s theme? Ours always open in light mode.']},
+      {id: 't2', kind: 'agent', by: 'priya', when: 'Wed 2:30 PM', text: ['They do now. The owner can choose “Match viewer” in the share menu.']},
+      {id: 't3', kind: 'event', by: 'priya', when: 'Wed 2:31 PM', text: 'closed this'},
+    ],
   },
 ];
 
-type MessageKind = 'customer' | 'agent' | 'note';
-
-interface ThreadMessage {
-  id: string;
-  kind: MessageKind;
-  author: string;
-  time: string;
-  body: string[];
-}
-
-const INITIAL_THREADS: Record<string, ThreadMessage[]> = {
-  'conv-refund': [
-    {
-      id: 'refund-1',
-      kind: 'customer',
-      author: 'Riley Moss',
-      time: '2026-07-02T08:52:00',
-      body: [
-        'Hi — it has now been nine business days since your warehouse scanned the return for order #48122, and the refund still shows as "processing" in my account.',
-        'The return confirmation email said 5–7 business days. Can someone tell me where this is stuck? I would rather not dispute the charge with my bank.',
-      ],
-    },
-  ],
-  'conv-api': [
-    {
-      id: 'api-1',
-      kind: 'customer',
-      author: 'Tom Barrett',
-      time: '2026-07-02T07:41:00',
-      body: [
-        'Quick question before our quarterly credential rotation: if we rotate from the dashboard, how long do the old credentials keep working before they are fully revoked?',
-        'Our deploy pipeline takes about 20 minutes to roll, so we need a small overlap window.',
-      ],
-    },
-    {
-      id: 'api-2',
-      kind: 'note',
-      author: 'Maya Chen',
-      time: '2026-07-02T08:05:00',
-      body: [
-        'Docs say 60-minute overlap but the setting is configurable per workspace — checking what this account is set to before replying.',
-      ],
-    },
-  ],
-  'conv-csv': [
-    {
-      id: 'csv-1',
-      kind: 'customer',
-      author: 'Ana Lucia Reyes',
-      time: '2026-06-30T16:12:00',
-      body: [
-        'Hi team — the CSV export on the June ledger report has been failing since this morning. The download starts, then the file arrives as 0 bytes.',
-        'We tried three browsers and two accounts. PDF export works fine, so it looks specific to CSV. Finance closes the quarter on Friday, so this is fairly urgent for us.',
-      ],
-    },
-    {
-      id: 'csv-2',
-      kind: 'agent',
-      author: 'Alex Chen',
-      time: '2026-07-01T09:05:00',
-      body: [
-        'Hi Ana — thanks for the detailed report, and sorry for the trouble. We reproduced the empty-file behavior on our side and have escalated it to engineering as a priority issue.',
-        'In the meantime, the ledger data is also available via the scheduled report email — I have triggered one to your address so finance is not blocked while we work on the fix.',
-      ],
-    },
-    {
-      id: 'csv-3',
-      kind: 'note',
-      author: 'Maya Chen',
-      time: '2026-07-01T09:20:00',
-      body: [
-        "Eng confirmed the exporter regression, fix ships Thursday — don't promise a date to the customer until it is actually deployed.",
-      ],
-    },
-    {
-      id: 'csv-4',
-      kind: 'customer',
-      author: 'Ana Lucia Reyes',
-      time: '2026-07-02T08:47:00',
-      body: [
-        'Checking in — the scheduled report email came through, thank you. Finance still needs the raw CSV for reconciliation though. Any estimate on the fix? Quarter close is Friday.',
-      ],
-    },
-  ],
-  'conv-invoice': [
-    {
-      id: 'invoice-1',
-      kind: 'customer',
-      author: 'Jordan Blake',
-      time: '2026-07-01T14:58:00',
-      body: [
-        'The June invoice lists the Growth plan twice. I think one of the lines should be the prorated May credit, but as written we are being charged double.',
-      ],
-    },
-    {
-      id: 'invoice-2',
-      kind: 'agent',
-      author: 'Sam Okafor',
-      time: '2026-07-01T15:26:00',
-      body: [
-        'Good catch, Jordan — that second line should indeed be a credit, not a charge. I have asked billing to reissue the invoice; you will get a corrected copy within one business day, and nothing will be collected until then.',
-      ],
-    },
-  ],
-  'conv-seats': [
-    {
-      id: 'seats-1',
-      kind: 'customer',
-      author: 'Nina Kowalski',
-      time: '2026-07-02T08:12:00',
-      body: [
-        'Trying to invite a new analyst but the invite button is greyed out. The plan page says 3 of 10 seats are in use, so we should have room — is something cached wrong on our workspace?',
-      ],
-    },
-  ],
-  'conv-darkmode': [
-    {
-      id: 'dark-1',
-      kind: 'customer',
-      author: 'Devon Price',
-      time: '2026-07-01T11:03:00',
-      body: [
-        'Not a bug, just a plea: our analysts live in the reports view after hours and the white background is brutal. Any chance dark mode for reports is on the roadmap?',
-      ],
-    },
-    {
-      id: 'dark-2',
-      kind: 'agent',
-      author: 'Priya Raman',
-      time: '2026-07-01T11:40:00',
-      body: [
-        'Hi Devon — you are not alone, this is one of our most-requested items. I have added your vote to the tracker; no committed date yet, but I will follow up here the moment it lands on a release plan.',
-      ],
-    },
-  ],
+/** Teammates who are in a conversation right now. */
+const PRESENCE: Record<string, {agent: AgentId; draft?: string}> = {
+  export: {agent: 'maya', draft: 'Hi Nadia, we can run the full export for you by hand today. Could you'},
+  sso: {agent: 'sam', draft: 'Hi Omar, we found the problem with'},
+  vat: {agent: 'priya'},
 };
 
-interface ActivityEntry {
-  id: string;
-  text: string;
-  time: string;
-}
-
-const INITIAL_ACTIVITY: Record<string, ActivityEntry[]> = {
-  'conv-refund': [
-    {id: 'a-refund-1', text: 'SLA target set to 1h', time: '2026-07-02T08:52:00'},
-  ],
-  'conv-api': [
-    {id: 'a-api-1', text: 'SLA target set to 4h', time: '2026-07-02T07:41:00'},
-    {id: 'a-api-2', text: 'Maya assigned herself', time: '2026-07-02T07:55:00'},
-    {id: 'a-api-3', text: 'Maya added an internal note', time: '2026-07-02T08:05:00'},
-  ],
-  'conv-csv': [
-    {id: 'a-csv-1', text: 'SLA target set to 4h', time: '2026-06-30T16:12:00'},
-    {id: 'a-csv-2', text: 'Maya added an internal note', time: '2026-07-01T09:20:00'},
-    {id: 'a-csv-3', text: 'Maya assigned to Alex', time: '2026-07-02T09:14:00'},
-  ],
-  'conv-invoice': [
-    {id: 'a-invoice-1', text: 'SLA target set to 4h', time: '2026-07-01T14:58:00'},
-    {id: 'a-invoice-2', text: 'Sam assigned himself', time: '2026-07-01T15:10:00'},
-    {id: 'a-invoice-3', text: 'Sam marked as Pending', time: '2026-07-01T15:27:00'},
-  ],
-  'conv-seats': [
-    {id: 'a-seats-1', text: 'SLA target set to 2h', time: '2026-07-02T08:12:00'},
-  ],
-  'conv-darkmode': [
-    {id: 'a-dark-1', text: 'SLA target set to 8h', time: '2026-07-01T11:03:00'},
-    {id: 'a-dark-2', text: 'Priya assigned herself', time: '2026-07-01T11:22:00'},
-  ],
-};
-
-/** Fixed presence fixture: who is mid-reply on which conversation. */
-const TYPING_PRESENCE: Record<string, string> = {
-  'conv-csv': 'Maya Chen',
-};
-
-const ASSIGNEE_OPTIONS = [
-  {value: 'unassigned', label: 'Unassigned'},
-  ...AGENTS.map(agent => ({value: agent.id, label: agent.name})),
+const SAVED_REPLIES = [
+  {name: 'Looking into it', text: 'Thank you for the details. I am looking into this now and will write again within the hour, even if I do not have the full answer yet.'},
+  {name: 'Manual export', text: 'We can run the full export for you by hand today. Could you confirm the workspace name and the month you need? You will get a download link that stays active for 7 days.'},
+  {name: 'Refund timing', text: 'The refund left our account on the date below. Banks usually post it within 5 to 10 business days.'},
 ];
+const ALL_TAGS = ['API', 'Billing', 'Bug', 'Dashboards', 'Exports', 'Plans', 'Sign-in', 'Urgent'];
+const NOW = 'Today 9:30 AM';
 
-type QueueFilter = 'mine' | 'unassigned' | 'all';
-type ComposerMode = 'reply' | 'note';
+type Urgency = 'late' | 'soon' | 'watch' | 'fine';
+const urgencyOf = (due: number): Urgency => (due <= 0 ? 'late' : due <= 30 ? 'soon' : due <= 90 ? 'watch' : 'fine');
+function shortDuration(minutes: number): string {
+  const m = Math.abs(minutes);
+  return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
+}
+/** Clock time a given number of minutes after 9:30 AM. */
+function clockAfter(minutes: number): string {
+  const total = 9 * 60 + 30 + minutes;
+  const h = Math.floor(total / 60);
+  return `${h % 12 || 12}:${String(total % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
 
-// ---------------------------------------------------------------------------
-// MESSAGE BLOCKS — customer/agent rows vs amber internal-note Cards.
-// ---------------------------------------------------------------------------
+// ============= STYLES =============
 
-function MessageBlock({message}: {message: ThreadMessage}) {
-  if (message.kind === 'note') {
+const ONE_PANE = '@media (max-width: 799px)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+
+/**
+ * Harbor's petrol blue and its note amber, scoped to this page. Both schemes
+ * live here as custom properties because the StyleX build step does not keep
+ * light-dark() inside rules.
+ */
+const theme = {
+  '--color-accent': 'light-dark(#0B6078, #7CCDE4)',
+  '--color-text-accent': 'light-dark(#0B6078, #7CCDE4)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06252F)',
+  '--color-accent-muted': 'light-dark(rgba(11, 96, 120, 0.09), rgba(124, 205, 228, 0.15))',
+  '--harbor-side': 'light-dark(#F4F8F9, #17191B)',
+  '--harbor-ours': 'light-dark(#EDF5F7, #20292D)',
+  '--harbor-note': 'light-dark(#FFF6DC, #2F2917)',
+  '--harbor-note-edge': 'light-dark(#EBD79B, #57491F)',
+  '--harbor-note-ink': 'light-dark(#7A4E00, #F0CE6B)',
+  '--harbor-late': 'light-dark(#C8142F, #FF7E8B)',
+  '--harbor-watch': 'light-dark(#B36B00, #F2C04A)',
+  '--harbor-fine': 'light-dark(#1B7F4B, #62CF93)',
+} as CSSProperties;
+const URGENCY_COLOR: Record<Urgency, string> = {late: 'var(--harbor-late)', soon: 'var(--harbor-late)', watch: 'var(--harbor-watch)', fine: 'var(--harbor-fine)'};
+
+const pulse = stylex.keyframes({'0%': {transform: 'scale(1)', opacity: 0.7}, '100%': {transform: 'scale(2.4)', opacity: 0}});
+const blink = stylex.keyframes({'0%': {opacity: 0.25}, '40%': {opacity: 1}, '100%': {opacity: 0.25}});
+
+const s = stylex.create({
+  root: {height: '100dvh', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', lineHeight: '20px'},
+  grow: {flexGrow: 1, minWidth: 0},
+  truncate: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  secondary: {color: 'var(--color-text-secondary)'},
+  small: {fontSize: '0.75rem', lineHeight: '16px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  tap: {appearance: 'none', borderWidth: 0, padding: 0, margin: 0, backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', textAlign: 'start', cursor: 'pointer', outline: FOCUS, outlineOffset: -2},
+  column: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+
+  // ---- queue ----
+  queue: {backgroundColor: 'var(--harbor-side)'},
+  queueHead: {display: 'flex', alignItems: 'center', gap: 10, height: 60, flexShrink: 0, paddingInline: 16},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  queueTools: {display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0, paddingInline: 12, paddingBottom: 10},
+  queueList: {flexGrow: 1, minHeight: 0, overflowY: 'auto', paddingInline: 8, paddingBottom: 12},
+  row: {position: 'relative', display: 'block', width: '100%', boxSizing: 'border-box', paddingBlock: 10, paddingInline: 10, marginBottom: 2, borderRadius: 'var(--radius-element)', backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+  rowOn: {backgroundColor: {default: 'var(--color-background-surface)', ':hover': 'var(--color-background-surface)'}, boxShadow: '0 0 0 1px var(--color-border), 0 1px 3px var(--color-shadow)'},
+  rowLine: {display: 'flex', alignItems: 'center', gap: 8},
+  rowSubject: {marginTop: 1, fontWeight: 600},
+  rowFoot: {display: 'flex', alignItems: 'center', gap: 6, height: 22, marginTop: 5, fontSize: '0.75rem'},
+  sla: {display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.75rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  inked: (color: string) => ({color}),
+  ring: {width: 14, height: 14, flexShrink: 0, transform: 'rotate(-90deg)'},
+  unassigned: {display: 'inline-flex', alignItems: 'center', height: 20, paddingInline: 8, borderRadius: 'var(--radius-full)', boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)', color: 'var(--color-text-secondary)', fontSize: '0.6875rem', fontWeight: 500},
+  closedToggle: {display: 'flex', alignItems: 'center', gap: 6, width: '100%', height: 32, marginTop: 6, paddingInline: 10, borderRadius: 'var(--radius-inner)', color: 'var(--color-text-secondary)', fontSize: '0.75rem', fontWeight: 600, backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+  chevron: {display: 'inline-flex', transitionProperty: 'transform', transitionDuration: {default: '150ms', [CALM]: '0ms'}},
+  chevronShut: {transform: 'rotate(-90deg)'},
+
+  // ---- team load ----
+  load: {flexShrink: 0, padding: 12, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  loadGrid: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4},
+  loadCell: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, paddingBlock: 8, borderRadius: 'var(--radius-inner)', backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+  loadCellOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  pips: {display: 'flex', gap: 3, height: 5},
+  pip: {width: 9, height: 5, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--color-border-emphasized)'},
+  pipOn: {backgroundColor: 'var(--color-accent)'},
+
+  // ---- presence ----
+  presence: {position: 'relative', display: 'inline-flex', flexShrink: 0},
+  presenceDot: {position: 'absolute', insetInlineEnd: -2, bottom: -2, width: 8, height: 8, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--harbor-fine)', boxShadow: '0 0 0 2px var(--color-background-surface)'},
+  presenceWave: {position: 'absolute', inset: 0, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--harbor-fine)', animationName: {default: pulse, [CALM]: 'none'}, animationDuration: '1.8s', animationIterationCount: 'infinite', animationTimingFunction: 'ease-out', opacity: {default: 1, [CALM]: 0}},
+  here: {display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--color-text-secondary)', fontWeight: 500},
+  hereDot: {width: 6, height: 6, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--harbor-fine)'},
+
+  // ---- conversation ----
+  head: {display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, minHeight: 60, boxSizing: 'border-box', paddingBlock: 10, paddingInlineStart: {default: 24, [ONE_PANE]: 6}, paddingInlineEnd: {default: 16, [ONE_PANE]: 8}, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  dueBar: {display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0, height: 36, paddingInline: {default: 24, [ONE_PANE]: 16}, fontSize: '0.8125rem', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  dueTrack: {position: 'relative', flexGrow: 1, maxWidth: 220, height: 5, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--color-border-emphasized)', overflow: 'hidden'},
+  dueText: {fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums'},
+  dueFill: (percent: number, color: string) => ({display: 'block', width: `${percent}%`, height: '100%', borderRadius: 'var(--radius-full)', backgroundColor: color}),
+  stream: {flexGrow: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain'},
+  streamInner: {display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', gap: 18, minHeight: '100%', maxWidth: 900, boxSizing: 'border-box', paddingInline: {default: 24, [ONE_PANE]: 14}, paddingBlock: 20},
+  entry: {display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', columnGap: 12},
+  byline: {display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 3},
+  bubble: {paddingBlock: 12, paddingInline: 14, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--harbor-ours)'},
+  note: {paddingBlock: 12, paddingInline: 14, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--harbor-note)', boxShadow: 'inset 0 0 0 1px var(--harbor-note-edge)'},
+  private: {display: 'inline-flex', alignItems: 'center', gap: 4, marginInlineStart: 'auto', color: 'var(--harbor-note-ink)', fontSize: '0.75rem', fontWeight: 500},
+  para: {margin: 0, fontSize: {default: '0.9375rem', [ONE_PANE]: '1rem'}, lineHeight: '23px', textWrap: 'pretty', whiteSpace: 'pre-line'},
+  paraGap: {marginTop: 10},
+  mention: {color: 'var(--harbor-note-ink)', fontWeight: 600},
+  event: {display: 'flex', alignItems: 'center', gap: 8, paddingInlineStart: 7, fontSize: '0.8125rem', color: 'var(--color-text-secondary)'},
+  eventDot: {width: 18, height: 18, display: 'grid', placeItems: 'center', marginInlineEnd: 11},
+
+  // ---- collision strip ----
+  strip: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginInline: {default: 24, [ONE_PANE]: 10}, paddingBlock: 9, paddingInlineStart: 12, paddingInlineEnd: 8, borderStartStartRadius: 'var(--radius-element)', borderStartEndRadius: 'var(--radius-element)', backgroundColor: 'var(--harbor-side)', boxShadow: 'inset 0 0 0 1px var(--color-border)'},
+  stripText: {flexGrow: 1, flexBasis: 200, minWidth: 0},
+  dots: {display: 'inline-flex', gap: 3, marginInlineStart: 5},
+  dot: {width: 4, height: 4, borderRadius: 'var(--radius-full)', backgroundColor: 'currentColor', animationName: {default: blink, [CALM]: 'none'}, animationDuration: '1.2s', animationIterationCount: 'infinite'},
+  delay: (ms: number) => ({animationDelay: `${ms}ms`}),
+
+  // ---- composer ----
+  composer: {position: 'relative', flexShrink: 0, marginInline: {default: 24, [ONE_PANE]: 10}, marginBottom: {default: 20, [ONE_PANE]: 10}, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: '0 0 0 1px var(--color-border-emphasized)', ':focus-within': '0 0 0 1.5px var(--color-accent)'}},
+  composerJoined: {borderStartStartRadius: 0, borderStartEndRadius: 0},
+  composerNote: {backgroundColor: 'var(--harbor-note)', boxShadow: {default: '0 0 0 1px var(--harbor-note-edge)', ':focus-within': '0 0 0 1.5px var(--harbor-note-ink)'}},
+  modes: {display: 'flex', alignItems: 'center', gap: 4, paddingInline: 8, paddingTop: 8},
+  modeTab: {display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, paddingInline: 10, borderRadius: 'var(--radius-full)', color: 'var(--color-text-secondary)', fontSize: '0.8125rem', fontWeight: 600, backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+  modeReplyOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}, color: 'var(--color-accent)'},
+  modeNoteOn: {backgroundColor: {default: 'var(--harbor-note-edge)', ':hover': 'var(--harbor-note-edge)'}, color: 'var(--harbor-note-ink)'},
+  to: {marginInlineStart: 'auto', paddingInlineEnd: 8},
+  field: {display: 'block', width: '100%', boxSizing: 'border-box', minHeight: 64, maxHeight: 200, paddingBlock: 10, paddingInline: 16, borderWidth: 0, outline: 'none', resize: 'none', backgroundColor: 'transparent', color: 'var(--color-text-primary)', fontFamily: 'inherit', fontSize: {default: '0.9375rem', [ONE_PANE]: '1rem'}, lineHeight: '23px', '::placeholder': {color: 'var(--color-text-secondary)'}},
+  composerFoot: {display: 'flex', alignItems: 'center', gap: 4, paddingInline: 8, paddingBottom: 8},
+  mentions: {position: 'absolute', insetInlineStart: 12, bottom: 'calc(100% + 6px)', zIndex: 2, width: 220, padding: 6, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--color-background-popover)', boxShadow: '0 0 0 1px var(--color-border), var(--shadow-high)'},
+  mentionRow: {display: 'flex', alignItems: 'center', gap: 10, width: '100%', height: 36, paddingInline: 8, borderRadius: 'var(--radius-inner)', backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)', ':focus-visible': 'var(--color-overlay-hover)'}},
+
+  // ---- case panel ----
+  panel: {display: 'flex', flexDirection: 'column', gap: 22, padding: 20, boxSizing: 'border-box', minHeight: '100%', overflowY: 'auto', backgroundColor: 'var(--harbor-side)'},
+  panelInDrawer: {padding: 0, paddingTop: 4, backgroundColor: 'transparent'},
+  person: {display: 'flex', alignItems: 'center', gap: 12},
+  controls: {display: 'flex', flexDirection: 'column', gap: 14},
+  sectionHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 28, marginBottom: 6, fontWeight: 600},
+  fact: {display: 'grid', gridTemplateColumns: '112px minmax(0, 1fr)', columnGap: 8, paddingBlock: 4, fontSize: '0.8125rem'},
+  tags: {display: 'flex', flexWrap: 'wrap', gap: 6},
+  tag: {display: 'inline-flex', alignItems: 'center', height: 26, paddingInlineStart: 10, paddingInlineEnd: 4, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--color-accent-muted)', color: 'var(--color-accent)', fontSize: '0.75rem', fontWeight: 500},
+  tagX: {display: 'grid', placeItems: 'center', width: 18, height: 18, marginInlineStart: 3, borderRadius: 'var(--radius-full)', opacity: {default: 0.65, ':hover': 1}, backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-pressed)'}},
+  followers: {display: 'flex', flexWrap: 'wrap', gap: 6},
+  timeline: {listStyle: 'none', margin: 0, padding: 0},
+  timelineRow: {position: 'relative', paddingInlineStart: 18, paddingBottom: 12, fontSize: '0.8125rem', lineHeight: '18px', '::before': {content: '""', position: 'absolute', insetInlineStart: 2, top: 6, width: 7, height: 7, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--color-border-emphasized)'}, '::after': {content: '""', position: 'absolute', insetInlineStart: 5, top: 17, bottom: -2, width: 1, backgroundColor: 'var(--color-border)'}},
+  timelineLast: {'::after': {display: 'none'}},
+});
+
+// ============= PIECES =============
+
+function Tap({xstyle, ...props}: React.ButtonHTMLAttributes<HTMLButtonElement> & {xstyle?: stylex.StyleXStyles}) {
+  return <button type="button" {...props} {...stylex.props(s.tap, xstyle)} />;
+}
+
+function Face({name, tone, size = 32}: {name: string; tone: Tone; size?: 16 | 20 | 24 | 32 | 40}) {
+  return <Avatar name={name} size={size} alt="" style={{'--color-neutral': `var(--color-background-${tone})`, '--color-text-secondary': `var(--color-text-${tone})`} as CSSProperties} />;
+}
+const AgentFace = ({id, size}: {id: AgentId; size?: 16 | 20 | 24 | 32 | 40}) => <Face {...AGENTS[id]} size={size} />;
+
+function HarborMark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" style={{fill: 'var(--color-accent)'}} />
+      <path d="M14 5.5 21 16H7z" style={{fill: 'var(--color-on-accent)'}} />
+      <path d="M5.5 20.5c2.1 0 2.1 1.6 4.250 1.6s2.1-1.6 4.250-1.6 2.1 1.6 4.250 1.6 2.1-1.6 4.250-1.6" fill="none" strokeWidth="2" strokeLinecap="round" style={{stroke: 'var(--color-on-accent)'}} opacity="0.7" />
+    </svg>
+  );
+}
+
+/** Time left against the promise: the ring drains, then turns solid when late. */
+function SlaClock({due, target}: {due: number | null; target: number}) {
+  if (due === null) {
     return (
-      <Card padding={3} style={styles.noteCard}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={StickyNoteIcon} size="sm" color="secondary" />
-            <StackItem size="fill">
-              <Text type="supporting" weight="semibold">
-                Internal note · {message.author}
-              </Text>
-            </StackItem>
-            <Timestamp
-              value={message.time}
-              format="date_time"
-              type="supporting"
-              color="secondary"
-            />
-          </HStack>
-          {message.body.map((paragraph, index) => (
-            <Text key={index} type="body">
-              {paragraph}
-            </Text>
-          ))}
-          <Text type="supporting" color="secondary">
-            Only visible to the help@ team.
-          </Text>
-        </VStack>
-      </Card>
+      <span {...stylex.props(s.sla, s.secondary)}>
+        <Icon icon={CheckIcon} size="xsm" color="inherit" />
+        Replied
+      </span>
     );
   }
+  const urgency = urgencyOf(due);
+  const color = URGENCY_COLOR[urgency];
+  const share = due <= 0 ? 1 : Math.min(1, due / target);
+  const length = 2 * Math.PI * 5;
   return (
-    <HStack gap={3} vAlign="start">
-      <Avatar name={message.author} size="md" />
-      <StackItem size="fill">
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center">
-            <Text type="body" weight="semibold">
-              {message.author}
-            </Text>
-            {message.kind === 'agent' && (
-              <Badge label="Team" variant="info" />
-            )}
-            <StackItem size="fill">
-              <span />
-            </StackItem>
-            <Timestamp
-              value={message.time}
-              format="date_time"
-              type="supporting"
-              color="secondary"
-            />
-          </HStack>
-          {message.body.map((paragraph, index) => (
-            <Text key={index} type="body">
-              {paragraph}
-            </Text>
-          ))}
-        </VStack>
-      </StackItem>
-    </HStack>
+    <span {...stylex.props(s.sla, s.inked(color))}>
+      <svg viewBox="0 0 14 14" aria-hidden="true" {...stylex.props(s.ring)}>
+        <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="2.5" opacity="0.25" />
+        <circle cx="7" cy="7" r="5" fill={due <= 0 ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.5" strokeDasharray={`${length * share} ${length}`} />
+      </svg>
+      {due <= 0 ? `${shortDuration(due)} late` : `${shortDuration(due)} left`}
+    </span>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function SharedTeamInboxTemplate() {
-  const [selectedId, setSelectedId] = useState('conv-csv');
-  const [queueFilter, setQueueFilter] = useState<QueueFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [composerMode, setComposerMode] = useState<ComposerMode>('reply');
-  const [draft, setDraft] = useState('');
-  // Live collaboration state, seeded from fixtures.
-  const [assigneeById, setAssigneeById] = useState<Record<string, string | null>>(
-    () => Object.fromEntries(CONVERSATIONS.map(c => [c.id, c.assigneeId])),
+function PresenceFace({agent, size, isLive}: {agent: AgentId; size: 20 | 24 | 32; isLive: boolean}) {
+  return (
+    <span {...stylex.props(s.presence)}>
+      <AgentFace id={agent} size={size} />
+      <span {...stylex.props(s.presenceDot)}>{isLive && <span {...stylex.props(s.presenceWave)} />}</span>
+    </span>
   );
-  const [statusById, setStatusById] = useState<Record<string, ConversationStatus>>(
-    () => Object.fromEntries(CONVERSATIONS.map(c => [c.id, c.status])),
+}
+
+function QueueRow({c, isOn, onOpen}: {c: Conversation; isOn: boolean; onOpen: () => void}) {
+  const visitor = c.status === 'closed' ? undefined : PRESENCE[c.id];
+  return (
+    <Tap xstyle={[s.row, isOn && s.rowOn]} aria-current={isOn ? 'true' : undefined} onClick={onOpen}>
+      <div {...stylex.props(s.rowLine)}>
+        <Icon icon={c.channel === 'chat' ? MessageCircleIcon : MailIcon} size="xsm" color="secondary" label={c.channel === 'chat' ? 'Chat' : 'Email'} />
+        <span {...stylex.props(s.grow, s.truncate, s.secondary)}>{c.customer}, {c.company}</span>
+        <span {...stylex.props(s.small)}>{c.last}</span>
+      </div>
+      <div {...stylex.props(s.rowSubject, s.truncate)}>{c.subject}</div>
+      <div {...stylex.props(s.rowFoot)}>
+        <SlaClock due={c.due} target={c.target} />
+        <span {...stylex.props(s.grow)} />
+        {visitor && visitor.agent !== c.assignee && (
+          <span {...stylex.props(s.here)}>
+            <span {...stylex.props(s.hereDot)} />
+            {firstName(AGENTS[visitor.agent].name)} is here
+          </span>
+        )}
+        {c.assignee ? <AgentFace id={c.assignee} size={20} /> : <span {...stylex.props(s.unassigned)}>Unassigned</span>}
+      </div>
+    </Tap>
   );
-  const [threadById, setThreadById] =
-    useState<Record<string, ThreadMessage[]>>(INITIAL_THREADS);
-  const [activityById, setActivityById] =
-    useState<Record<string, ActivityEntry[]>>(INITIAL_ACTIVITY);
-  const [dismissedCollisionIds, setDismissedCollisionIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set());
-  // Responsive contract (see file header).
-  const isRailCollapsed = useMediaQuery('(max-width: 1100px)');
-  const [isRailOpen, setIsRailOpen] = useState(false);
-  const isSinglePane = useMediaQuery('(max-width: 800px)');
-  const [isQueueShownOnMobile, setIsQueueShownOnMobile] = useState(false);
-  const streamRef = useRef<HTMLElement | null>(null);
+}
 
-  const selected =
-    CONVERSATIONS.find(conversation => conversation.id === selectedId) ??
-    CONVERSATIONS[0];
-  const selectedThread = threadById[selected.id];
-  const selectedActivity = activityById[selected.id];
-  const selectedAssigneeId = assigneeById[selected.id];
-  const selectedStatus = statusById[selected.id];
-  const typingAgent = TYPING_PRESENCE[selected.id];
-  const showCollision =
-    typingAgent !== undefined && !dismissedCollisionIds.has(selected.id);
+function withMentions(text: string): ReactNode {
+  return text.split(/(@[A-Z][a-z]+)/).map((part, i) => (part.startsWith('@') ? <span key={i} {...stylex.props(s.mention)}>{part}</span> : part));
+}
 
-  // A shared inbox opens on the newest mail: pin the stream to its end when
-  // switching conversations and after appending a reply or note.
+function EntryView({entry, conversation}: {entry: Entry; conversation: Conversation}) {
+  if (entry.kind === 'event') {
+    return (
+      <div {...stylex.props(s.event)}>
+        <span {...stylex.props(s.eventDot)}>{entry.by ? <AgentFace id={entry.by} size={16} /> : <Icon icon={RotateCcwIcon} size="xsm" color="inherit" />}</span>
+        <span>{entry.by ? agentName(entry.by) : 'Harbor'} {entry.text}</span>
+        <span {...stylex.props(s.small)}>{entry.when}</span>
+      </div>
+    );
+  }
+  const paragraphs = entry.text.map((line, i) => <p key={i} {...stylex.props(s.para, i > 0 && s.paraGap)}>{entry.kind === 'note' ? withMentions(line) : line}</p>);
+  const isCustomer = entry.kind === 'customer';
+  return (
+    <article {...stylex.props(s.entry)}>
+      {isCustomer ? <Face name={conversation.customer} tone={conversation.tone} /> : <AgentFace id={entry.by} />}
+      <div {...stylex.props(isCustomer ? undefined : entry.kind === 'note' ? s.note : s.bubble)}>
+        <div {...stylex.props(s.byline)}>
+          <span style={{fontWeight: 600}}>{isCustomer ? conversation.customer : agentName(entry.by)}</span>
+          <span {...stylex.props(s.small)}>{entry.when}</span>
+          {entry.kind === 'note' && (
+            <span {...stylex.props(s.private)}>
+              <Icon icon={LockIcon} size="xsm" color="inherit" />
+              Team only
+            </span>
+          )}
+        </div>
+        {paragraphs}
+      </div>
+    </article>
+  );
+}
+
+function TeamLoad({conversations, focus, onFocus}: {conversations: Conversation[]; focus: AgentId | null; onFocus: (id: AgentId | null) => void}) {
+  return (
+    <div {...stylex.props(s.load)}>
+      <div {...stylex.props(s.loadGrid)} role="group" aria-label="Open conversations by teammate">
+        {AGENT_IDS.map(id => {
+          const count = conversations.filter(c => c.assignee === id && c.status !== 'closed').length;
+          return (
+            <Tap key={id} xstyle={[s.loadCell, focus === id && s.loadCellOn]} aria-pressed={focus === id} title={`${AGENTS[id].name}: ${count} open`} onClick={() => onFocus(focus === id ? null : id)}>
+              <AgentFace id={id} size={24} />
+              <span {...stylex.props(s.small)}>{firstName(agentName(id))}, {count}</span>
+              <span {...stylex.props(s.pips)}>
+                {[0, 1, 2, 3].map(i => <span key={i} {...stylex.props(s.pip, i < count && s.pipOn)} />)}
+              </span>
+            </Tap>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+type View = 'all' | 'mine' | 'unassigned';
+type ComposeMode = 'reply' | 'note';
+
+export default function SharedTeamInbox() {
+  const isPanelHidden = useMediaQuery('(max-width: 1199px)');
+  const isOnePane = useMediaQuery('(max-width: 799px)');
+  const showToast = useToast();
+
+  const [conversations, setConversations] = useState(CONVERSATIONS);
+  const [view, setView] = useState<View>('all');
+  const [query, setQuery] = useState('');
+  const [teammate, setTeammate] = useState<AgentId | null>(null);
+  const [isClosedOpen, setIsClosedOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState('export');
+  const [isReading, setIsReading] = useState(true);
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const [handled, setHandled] = useState<string[]>([]);
+
+  const [mode, setMode] = useState<ComposeMode>('reply');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [ask, setAsk] = useState<null | {close: boolean}>(null);
+
+  const stream = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+
+  const c = conversations.find(x => x.id === selectedId)!;
+  const draftKey = `${c.id}:${mode}`;
+  const text = drafts[draftKey] ?? '';
+  const setText = (value: string) => setDrafts(all => ({...all, [draftKey]: value}));
+  const visitor = c.status !== 'closed' && !handled.includes(c.id) ? PRESENCE[c.id] : undefined;
+  const rival = visitor?.draft ? visitor : undefined;
+
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return conversations
+      .filter(x => (view === 'mine' ? x.assignee === ME : view === 'unassigned' ? x.assignee === null : true))
+      .filter(x => !teammate || x.assignee === teammate)
+      .filter(x => !q || `${x.subject} ${x.customer} ${x.company} ${x.tags.join(' ')}`.toLowerCase().includes(q))
+      .sort((a, b) => (a.due ?? 1e6) - (b.due ?? 1e6));
+  }, [conversations, view, teammate, query]);
+  const active = matches.filter(x => x.status !== 'closed');
+  const closed = matches.filter(x => x.status === 'closed');
+  const open = conversations.filter(x => x.status !== 'closed');
+
   useEffect(() => {
-    const streamEl = streamRef.current;
-    if (streamEl) {
-      streamEl.scrollTop = streamEl.scrollHeight;
-    }
-  }, [selectedId, selectedThread.length]);
+    const box = stream.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [selectedId, c.thread.length, isReading]);
+  useEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(200, el.scrollHeight)}px`;
+  }, [text, draftKey, isReading]);
 
-  const openCount = useMemo(
-    () =>
-      CONVERSATIONS.filter(conversation => statusById[conversation.id] === 'open')
-        .length,
-    [statusById],
-  );
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const visibleConversations = useMemo(() => {
-    return CONVERSATIONS.filter(conversation => {
-      const assignee = assigneeById[conversation.id];
-      if (queueFilter === 'mine' && assignee !== CURRENT_AGENT_ID) {
-        return false;
-      }
-      if (queueFilter === 'unassigned' && assignee !== null) {
-        return false;
-      }
-      if (normalizedQuery === '') {
-        return true;
-      }
-      return (
-        conversation.subject.toLowerCase().includes(normalizedQuery) ||
-        conversation.customer.toLowerCase().includes(normalizedQuery)
-      );
-    });
-  }, [queueFilter, normalizedQuery, assigneeById]);
-
-  const appendActivity = (conversationId: string, text: string) => {
-    setActivityById(prev => ({
-      ...prev,
-      [conversationId]: [
-        ...prev[conversationId],
-        {
-          id: `a-live-${conversationId}-${prev[conversationId].length}`,
-          text,
-          time: SESSION_TIME,
-        },
-      ],
-    }));
+  const update = (id: string, change: Partial<Conversation>, event?: string) =>
+    setConversations(list =>
+      list.map(x =>
+        x.id === id
+          ? {...x, ...change, thread: event ? [...(change.thread ?? x.thread), {id: `${id}-${x.thread.length + 1}-${event}`, kind: 'event', by: ME, when: NOW, text: event}] : change.thread ?? x.thread}
+          : x,
+      ),
+    );
+  const assign = (who: AgentId | null) => {
+    if (who === c.assignee) return;
+    update(c.id, {assignee: who}, who === null ? 'removed the assignee' : who === ME ? 'took this conversation' : `assigned this to ${firstName(AGENTS[who].name)}`);
   };
-
   const openConversation = (id: string) => {
     setSelectedId(id);
-    setDraft('');
-    setComposerMode('reply');
-    setIsQueueShownOnMobile(false);
+    setIsReading(true);
+    setMode('reply');
+  };
+  const setStatus = (status: Status) => {
+    if (status === c.status) return;
+    update(c.id, {status, due: status === 'open' ? c.due : null}, status === 'closed' ? 'closed this' : status === 'open' ? 'reopened this' : 'is waiting for the customer');
+  };
+  const offerUndo = (body: string, before: Conversation[], restore?: () => void) => {
+    const dismiss = showToast({
+      body,
+      autoHideDuration: 8000,
+      uniqueID: 'harbor',
+      endContent: <Button label="Undo" size="sm" onClick={() => { setConversations(before); restore?.(); dismiss(); }} />,
+    });
   };
 
-  const changeAssignee = (value: string) => {
-    const nextId = value === 'unassigned' ? null : value;
-    setAssigneeById(prev => ({...prev, [selected.id]: nextId}));
-    appendActivity(
-      selected.id,
-      nextId === null
-        ? 'Alex removed the assignee'
-        : `Alex assigned to ${agentName(nextId)}`,
-    );
-  };
-
-  const changeStatus = (value: string) => {
-    const nextStatus = value as ConversationStatus;
-    setStatusById(prev => ({...prev, [selected.id]: nextStatus}));
-    appendActivity(
-      selected.id,
-      `Alex marked as ${STATUS_BADGE[nextStatus].label}`,
-    );
-  };
-
-  const sendDraft = () => {
-    const body = draft.trim();
-    if (body === '') {
+  const submit = (close: boolean, isConfirmed = false) => {
+    const body = text.trim();
+    if (!body) return;
+    const paragraphs = body.split(/\n{2,}/);
+    if (mode === 'note') {
+      const named = AGENT_IDS.filter(id => body.includes(`@${firstName(AGENTS[id].name)}`));
+      update(c.id, {
+        thread: [...c.thread, {id: `${c.id}-note-${c.thread.length}`, kind: 'note', by: ME, when: NOW, text: paragraphs}],
+        followers: [...new Set([...c.followers, ...named])],
+      });
+      setText('');
       return;
     }
-    setThreadById(prev => ({
-      ...prev,
-      [selected.id]: [
-        ...prev[selected.id],
-        {
-          id: `live-${selected.id}-${prev[selected.id].length}`,
-          kind: composerMode === 'reply' ? 'agent' : 'note',
-          author: 'Alex Chen',
-          time: SESSION_TIME,
-          body: body.split('\n\n'),
-        },
-      ],
-    }));
-    appendActivity(
-      selected.id,
-      composerMode === 'reply'
-        ? `Alex replied to ${selected.customer}`
-        : 'Alex added an internal note',
+    if (rival && !isConfirmed) return setAsk({close});
+    const before = conversations;
+    update(
+      c.id,
+      {
+        thread: [...c.thread, {id: `${c.id}-reply-${c.thread.length}`, kind: 'agent', by: ME, when: NOW, text: paragraphs}],
+        due: null,
+        status: close ? 'closed' : 'waiting',
+        assignee: c.assignee ?? ME,
+        last: '9:30 AM',
+      },
+      close ? 'closed this' : undefined,
     );
-    setDraft('');
+    setHandled(list => [...list, c.id]);
+    setText('');
+    offerUndo(close ? `Sent to ${c.customer} and closed` : `Sent to ${c.customer}`, before, () => {
+      setHandled(list => list.filter(id => id !== c.id));
+      setText(body);
+    });
+  };
+  const leaveToRival = () => {
+    if (!rival) return;
+    const before = conversations;
+    update(c.id, {assignee: rival.agent}, `left this to ${firstName(AGENTS[rival.agent].name)}`);
+    setHandled(list => [...list, c.id]);
+    const next = active.find(x => x.id !== c.id && x.assignee !== rival.agent);
+    offerUndo(`${firstName(AGENTS[rival.agent].name)} has this one now`, before, () => {
+      setHandled(list => list.filter(id => id !== c.id));
+      openConversation(c.id);
+    });
+    if (next && !isOnePane) openConversation(next.id);
+  };
+  const mentionQuery = mode === 'note' ? /@([A-Za-z]*)$/.exec(text)?.[1] : undefined;
+  const mentionList = mentionQuery === undefined ? [] : AGENT_IDS.filter(id => id !== ME && AGENTS[id].name.toLowerCase().startsWith(mentionQuery.toLowerCase()) && AGENTS[id].name.split(' ')[0].toLowerCase() !== mentionQuery.toLowerCase());
+  const mention = (id: AgentId) => {
+    setText(text.replace(/@[A-Za-z]*$/, `@${firstName(AGENTS[id].name)} `));
+    field.current?.focus();
   };
 
-  // ---- queue pane ----
-  const queuePane = (
-    <Stack direction="vertical" style={styles.queueColumn}>
-      <VStack gap={2} style={styles.queueControls}>
-        <SegmentedControl
-          label="Queue filter"
-          value={queueFilter}
-          onChange={value => setQueueFilter(value as QueueFilter)}
-          size="sm"
-          layout="fill">
-          <SegmentedControlItem value="mine" label="Mine" />
-          <SegmentedControlItem value="unassigned" label="Unassigned" />
-          <SegmentedControlItem value="all" label="All" />
+  const queue = (
+    <div {...stylex.props(s.column, s.queue)}>
+      <header {...stylex.props(s.queueHead)}>
+        <HarborMark />
+        <div {...stylex.props(s.grow)}>
+          <Heading level={1} style={{fontSize: '1rem', lineHeight: '20px'}}>Harbor</Heading>
+          <div {...stylex.props(s.small, s.truncate)}>help@brightpath.example</div>
+        </div>
+      </header>
+      <div {...stylex.props(s.queueTools)}>
+        <TextInput label="Search conversations" isLabelHidden startIcon={SearchIcon} placeholder="Search" value={query} onChange={setQuery} hasClear />
+        <SegmentedControl label="Queue" size="sm" value={view} onChange={value => { setView(value as View); setTeammate(null); }}>
+          <SegmentedControlItem value="all" label={`All ${open.length}`} />
+          <SegmentedControlItem value="mine" label={`Mine ${open.filter(x => x.assignee === ME).length}`} />
+          <SegmentedControlItem value="unassigned" label={`Unassigned ${open.filter(x => x.assignee === null).length}`} />
         </SegmentedControl>
-        <TextInput
-          label="Search conversations"
-          isLabelHidden
-          size="sm"
-          placeholder="Search subject or customer…"
-          startIcon={SearchIcon}
-          value={searchQuery}
-          onChange={setSearchQuery}
+      </div>
+      <nav aria-label="Conversations, most urgent first" {...stylex.props(s.queueList)}>
+        {active.map(x => <QueueRow key={x.id} c={x} isOn={!isOnePane && x.id === selectedId} onOpen={() => openConversation(x.id)} />)}
+        {active.length === 0 && (
+          <EmptyState
+            isCompact
+            style={{paddingBlock: 40}}
+            icon={<Icon icon={InboxIcon} size="lg" color="secondary" />}
+            title={query ? `Nothing matches “${query.trim()}”` : teammate ? `${firstName(agentName(teammate))} has nothing open` : view === 'unassigned' ? 'Everything has an owner' : 'Nothing is waiting'}
+            description={query ? 'Try a name, a company or a tag.' : 'New conversations appear here.'}
+            actions={query || teammate ? <Button size="sm" label="Clear filters" onClick={() => { setQuery(''); setTeammate(null); }} /> : undefined}
+          />
+        )}
+        {closed.length > 0 && (
+          <>
+            <Tap xstyle={s.closedToggle} aria-expanded={isClosedOpen} onClick={() => setIsClosedOpen(!isClosedOpen)}>
+              <span {...stylex.props(s.chevron, !isClosedOpen && s.chevronShut)}><Icon icon={ChevronDownIcon} size="xsm" color="inherit" /></span>
+              Closed {closed.length}
+            </Tap>
+            {isClosedOpen && closed.map(x => <QueueRow key={x.id} c={x} isOn={!isOnePane && x.id === selectedId} onOpen={() => openConversation(x.id)} />)}
+          </>
+        )}
+      </nav>
+      <TeamLoad conversations={conversations} focus={teammate} onFocus={id => { setTeammate(id); setView('all'); }} />
+    </div>
+  );
+
+  const history = c.thread.filter((e): e is Extract<Entry, {kind: 'event'}> => e.kind === 'event').reverse();
+  const panel = (isInDrawer: boolean) => (
+    <div {...stylex.props(s.panel, isInDrawer && s.panelInDrawer)}>
+      <div {...stylex.props(s.person)}>
+        <Face name={c.customer} tone={c.tone} size={40} />
+        <div {...stylex.props(s.grow)}>
+          <div {...stylex.props(s.truncate)} style={{fontWeight: 600}}>{c.customer}</div>
+          <div {...stylex.props(s.small, s.truncate)}>{c.email}</div>
+        </div>
+      </div>
+      <div {...stylex.props(s.controls)}>
+        <Selector
+          label="Assignee"
+          value={c.assignee ?? 'none'}
+          onChange={value => assign(value === 'none' ? null : (value as AgentId))}
+          options={[...AGENT_IDS.map(id => ({value: id, label: id === ME ? `${AGENTS[id].name} (you)` : AGENTS[id].name})), {value: 'none', label: 'Unassigned'}]}
         />
-      </VStack>
-      <Divider />
-      <StackItem size="fill" style={styles.queueScroll}>
-        {visibleConversations.length === 0 ? (
-          <div style={styles.queueEmpty}>
-            <Text type="supporting" color="secondary">
-              {normalizedQuery === ''
-                ? 'Nothing in this view — switch the filter to see the rest of the queue.'
-                : `No conversations match "${searchQuery.trim()}".`}
-            </Text>
+        <SegmentedControl label="Status" size="sm" layout="fill" value={c.status} onChange={value => setStatus(value as Status)}>
+          <SegmentedControlItem value="open" label="Open" />
+          <SegmentedControlItem value="waiting" label="Waiting" />
+          <SegmentedControlItem value="closed" label="Closed" />
+        </SegmentedControl>
+      </div>
+      <section aria-label="Customer">
+        <div {...stylex.props(s.sectionHead)}>{c.company}</div>
+        {c.facts.map(([name, value]) => (
+          <div key={name} {...stylex.props(s.fact)}>
+            <span {...stylex.props(s.secondary)}>{name}</span>
+            <span>{value}</span>
           </div>
-        ) : (
-          <List density="compact" hasDividers>
-            {visibleConversations.map(conversation => {
-              const assignee = agentName(assigneeById[conversation.id]);
-              return (
-                <ListItem
-                  key={conversation.id}
-                  isSelected={conversation.id === selectedId}
-                  onClick={() => openConversation(conversation.id)}
-                  startContent={
-                    <Icon
-                      icon={CHANNEL_ICON[conversation.channel]}
-                      size="sm"
-                      color="secondary"
-                    />
-                  }
-                  label={
-                    <HStack gap={2} vAlign="center">
-                      <StackItem size="fill">
-                        <Text type="body" weight="semibold" maxLines={1}>
-                          {conversation.customer}
-                        </Text>
-                      </StackItem>
-                      <div style={styles.slaChip}>
-                        <Badge
-                          label={conversation.sla}
-                          variant={SLA_BADGE[conversation.slaLevel]}
-                        />
-                      </div>
-                    </HStack>
-                  }
-                  description={
-                    <VStack gap={1}>
-                      <Text type="supporting" color="primary" maxLines={1}>
-                        {conversation.subject}
-                      </Text>
-                      <HStack gap={2} vAlign="center">
-                        {assignee === null ? (
-                          <Token label="Unassigned" size="sm" color="gray" />
-                        ) : (
-                          <HStack gap={1} vAlign="center">
-                            <Avatar name={assignee} size={16} />
-                            <Text type="supporting" color="secondary">
-                              {assignee}
-                            </Text>
-                          </HStack>
-                        )}
-                        <StackItem size="fill">
-                          <span />
-                        </StackItem>
-                        <Timestamp
-                          value={conversation.lastActivity}
-                          format="time"
-                          hasTooltip={false}
-                          type="supporting"
-                          color="secondary"
-                        />
-                      </HStack>
-                    </VStack>
-                  }
-                />
-              );
-            })}
-          </List>
-        )}
-      </StackItem>
-    </Stack>
-  );
-
-  // ---- conversation pane ----
-  const conversationBadges = (
-    <>
-      <Badge
-        label={STATUS_BADGE[selectedStatus].label}
-        variant={STATUS_BADGE[selectedStatus].variant}
-      />
-      <Tooltip content={`${selected.slaTarget} — countdown to breach`}>
-        <Badge
-          label={`SLA · ${selected.sla}`}
-          variant={SLA_BADGE[selected.slaLevel]}
-          icon={<Icon icon={ClockIcon} size="sm" />}
-        />
-      </Tooltip>
-    </>
-  );
-  const conversationPane = (
-    <Stack direction="vertical" style={styles.conversationColumn}>
-      <div style={styles.conversationHeader}>
-        <HStack gap={3} vAlign="center">
-          {isSinglePane && (
-            <IconButton
-              label="Back to queue"
-              tooltip="Back to queue"
-              size="sm"
-              variant="ghost"
-              icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-              style={styles.iconTapTarget}
-              onClick={() => setIsQueueShownOnMobile(true)}
-            />
-          )}
-          <StackItem size="fill">
-            <VStack gap={0}>
-              <Heading level={2}>{selected.subject}</Heading>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {selected.customer} &lt;{selected.email}&gt; · via{' '}
-                {selected.channel}
-              </Text>
-            </VStack>
-          </StackItem>
-          {!isSinglePane && conversationBadges}
-        </HStack>
-        {isSinglePane && (
-          <HStack gap={3} vAlign="center" style={styles.mobileBadgeRow}>
-            {conversationBadges}
-          </HStack>
-        )}
-      </div>
-      <Divider />
-      <StackItem ref={streamRef} size="fill" style={styles.messageScroll}>
-        <VStack gap={4} style={styles.messageStream}>
-          {selectedThread.map(message => (
-            <MessageBlock key={message.id} message={message} />
-          ))}
-        </VStack>
-      </StackItem>
-      {showCollision && (
-        <Banner
-          status="info"
-          container="section"
-          icon={
-            <span style={styles.bannerDot}>
-              <StatusDot variant="accent" isPulsing label="Typing" />
+        ))}
+      </section>
+      <section aria-label="Tags">
+        <div {...stylex.props(s.sectionHead)}>
+          Tags
+          <DropdownMenu
+            button={{label: 'Add a tag', isIconOnly: true, size: 'sm', variant: 'ghost', icon: <Icon icon={PlusIcon} size="sm" />}}
+            hasChevron={false}
+            alignment="end"
+            items={ALL_TAGS.filter(t => !c.tags.includes(t)).map(t => ({label: t, onClick: () => update(c.id, {tags: [...c.tags, t]})}))}
+          />
+        </div>
+        <div {...stylex.props(s.tags)}>
+          {c.tags.map(t => (
+            <span key={t} {...stylex.props(s.tag)}>
+              {t}
+              <Tap xstyle={s.tagX} aria-label={`Remove ${t}`} onClick={() => update(c.id, {tags: c.tags.filter(x => x !== t)})}>
+                <Icon icon={XIcon} size="xsm" color="inherit" />
+              </Tap>
             </span>
-          }
-          title={`${typingAgent} is replying…`}
-          description="Hold your draft or coordinate in an internal note to avoid a double reply."
-          isDismissable
-          onDismiss={() =>
-            setDismissedCollisionIds(prev => new Set(prev).add(selected.id))
-          }
-        />
+          ))}
+          {c.tags.length === 0 && <span {...stylex.props(s.small)}>No tags yet</span>}
+        </div>
+      </section>
+      <section aria-label="Followers">
+        <div {...stylex.props(s.sectionHead)}>
+          Followers
+          <Button size="sm" variant="ghost" label={c.followers.includes(ME) ? 'Unfollow' : 'Follow'} onClick={() => update(c.id, {followers: c.followers.includes(ME) ? c.followers.filter(x => x !== ME) : [...c.followers, ME]})} />
+        </div>
+        <div {...stylex.props(s.followers)}>
+          {c.followers.map(id => <span key={id} title={agentName(id)}><AgentFace id={id} size={24} /></span>)}
+          {c.followers.length === 0 && <span {...stylex.props(s.small)}>Nobody follows this yet</span>}
+        </div>
+      </section>
+      {history.length > 0 && (
+        <section aria-label="Activity">
+          <div {...stylex.props(s.sectionHead)}>Activity</div>
+          <ol {...stylex.props(s.timeline)}>
+            {history.map((e, i) => (
+              <li key={e.id} {...stylex.props(s.timelineRow, i === history.length - 1 && s.timelineLast)}>
+                {e.by ? agentName(e.by) : 'Harbor'} {e.text}
+                <div {...stylex.props(s.small)}>{e.when}</div>
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
-      <Divider />
-      <div
-        style={{
-          ...styles.composer,
-          ...(composerMode === 'note' ? styles.composerNoteTint : undefined),
-        }}>
-        <VStack gap={2}>
-          <TabList
-            value={composerMode}
-            onChange={value => setComposerMode(value as ComposerMode)}
-            size="sm">
-            <Tab
-              value="reply"
-              label="Reply"
-              icon={<Icon icon={ReplyIcon} size="sm" />}
-            />
-            <Tab
-              value="note"
-              label="Internal note"
-              icon={<Icon icon={StickyNoteIcon} size="sm" />}
-            />
-          </TabList>
-          <TextArea
-            label={composerMode === 'reply' ? 'Reply' : 'Internal note'}
-            isLabelHidden
-            rows={3}
-            value={draft}
-            onChange={setDraft}
-            placeholder={
-              composerMode === 'reply'
-                ? `Reply to ${selected.customer}…`
-                : 'Add a note for the team — @mention a teammate to loop them in…'
-            }
-          />
-          <HStack gap={2} vAlign="center">
-            <Icon
-              icon={composerMode === 'reply' ? MailIcon : AtSignIcon}
-              size="sm"
-              color="secondary"
-            />
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                {composerMode === 'reply'
-                  ? `Sends from ${MAILBOX} to ${selected.customer}.`
-                  : 'Notes stay internal — the customer never sees them.'}
-              </Text>
-            </StackItem>
-            <Button
-              label={composerMode === 'reply' ? 'Send reply' : 'Add note'}
-              size="sm"
-              variant="primary"
-              icon={
-                <Icon
-                  icon={composerMode === 'reply' ? SendIcon : StickyNoteIcon}
-                  size="sm"
-                  color="inherit"
-                />
-              }
-              style={isSinglePane ? styles.buttonTapTarget : undefined}
-              isDisabled={draft.trim() === ''}
-              onClick={sendDraft}
-            />
-          </HStack>
-        </VStack>
-      </div>
-    </Stack>
+    </div>
   );
 
-  // ---- collaboration rail ----
-  const collaborationRail = (
-    <Stack direction="vertical" style={styles.railColumn}>
-      <StackItem size="fill" style={styles.railScroll}>
-        <VStack gap={4}>
-          <Selector
-            label="Assignee"
-            options={ASSIGNEE_OPTIONS}
-            value={selectedAssigneeId ?? 'unassigned'}
-            onChange={changeAssignee}
-            size="sm"
-            width="100%"
-          />
-          <SegmentedControl
-            label="Status"
-            value={selectedStatus}
-            onChange={changeStatus}
-            size="sm"
-            layout="fill">
-            <SegmentedControlItem value="open" label="Open" />
-            <SegmentedControlItem value="pending" label="Pending" />
-            <SegmentedControlItem value="closed" label="Closed" />
-          </SegmentedControl>
-          <Divider />
-          <VStack gap={2}>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={UsersIcon} size="sm" color="secondary" />
-              <Text type="supporting" weight="semibold">
-                Followers
-              </Text>
-            </HStack>
-            {selected.followerIds.length === 0 ? (
-              <Text type="supporting" color="secondary">
-                No teammates following yet.
-              </Text>
-            ) : (
-              <HStack gap={2} vAlign="center">
-                <AvatarGroup size={24} aria-label="Followers">
-                  {selected.followerIds.map(id => (
-                    <Avatar key={id} name={agentName(id) ?? id} />
-                  ))}
-                </AvatarGroup>
-                <Text type="supporting" color="secondary">
-                  {selected.followerIds
-                    .map(id => (agentName(id) ?? id).split(' ')[0])
-                    .join(', ')}
-                </Text>
-              </HStack>
-            )}
-          </VStack>
-          <VStack gap={2}>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={TagIcon} size="sm" color="secondary" />
-              <Text type="supporting" weight="semibold">
-                Tags
-              </Text>
-            </HStack>
-            <HStack gap={1} style={{flexWrap: 'wrap'}}>
-              {selected.tags.map(tag => (
-                <Token
-                  key={tag.label}
-                  label={tag.label}
-                  size="sm"
-                  color={tag.color}
-                />
-              ))}
-            </HStack>
-          </VStack>
-          <Divider />
-          <MetadataList columns="single">
-            <MetadataListItem label="Requester">
-              <Text type="supporting">{selected.customer}</Text>
-            </MetadataListItem>
-            <MetadataListItem label="Channel">
-              <Text type="supporting">
-                {selected.channel === 'email' ? 'Email' : 'Chat'}
-              </Text>
-            </MetadataListItem>
-            <MetadataListItem label="SLA target">
-              <Text type="supporting">{selected.slaTarget}</Text>
-            </MetadataListItem>
-            <MetadataListItem label="Last activity">
-              <Timestamp
-                value={selected.lastActivity}
-                format="date_time"
-                type="supporting"
-              />
-            </MetadataListItem>
-          </MetadataList>
-          <Divider />
-          <VStack gap={2}>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={HistoryIcon} size="sm" color="secondary" />
-              <Text type="supporting" weight="semibold">
-                Activity
-              </Text>
-            </HStack>
-            <VStack gap={2}>
-              {selectedActivity.map(entry => (
-                <HStack key={entry.id} gap={2} style={styles.timelineRow}>
-                  <StatusDot variant="neutral" label="Activity" />
-                  <StackItem size="fill">
-                    <Text type="supporting" color="secondary">
-                      {entry.text} ·{' '}
-                      <Timestamp
-                        value={entry.time}
-                        format="time"
-                        hasTooltip={false}
-                        type="supporting"
-                        color="secondary"
-                      />
-                    </Text>
-                  </StackItem>
-                </HStack>
-              ))}
-            </VStack>
-          </VStack>
-        </VStack>
-      </StackItem>
-    </Stack>
+  const urgency = c.due === null ? null : urgencyOf(c.due);
+  const conversation = (
+    <div {...stylex.props(s.column)}>
+      <header {...stylex.props(s.head)}>
+        {isOnePane && <IconButton label="Back to queue" size="lg" variant="ghost" icon={<Icon icon={ArrowLeftIcon} />} onClick={() => setIsReading(false)} />}
+        <div {...stylex.props(s.grow)}>
+          <Heading level={isOnePane ? 1 : 2} maxLines={isOnePane ? 2 : 1} style={{fontSize: '1.0625rem', lineHeight: '22px'}}>{c.subject}</Heading>
+          <div {...stylex.props(s.small, s.truncate)}>{c.customer}, {c.company}</div>
+        </div>
+        {visitor && !isOnePane && <span title={`${AGENTS[visitor.agent].name} is viewing this`} style={{marginInlineEnd: 6}}><PresenceFace agent={visitor.agent} size={24} isLive={false} /></span>}
+        {c.assignee === null && <Button label="Take it" variant="primary" icon={<Icon icon={UserPlusIcon} size="sm" color="inherit" />} onClick={() => assign(ME)} />}
+        {!isOnePane && (c.status === 'closed' ? <Button label="Reopen" onClick={() => setStatus('open')} /> : <Button label="Close" onClick={() => { const before = conversations; setStatus('closed'); offerUndo('Conversation closed', before); }} />)}
+        {isPanelHidden && <IconButton label="Conversation details" size={isOnePane ? 'lg' : 'md'} variant="ghost" icon={<Icon icon={PanelRightOpenIcon} size="sm" />} onClick={() => setIsPanelOpen(true)} />}
+      </header>
+      {c.due !== null && urgency && (
+        <div {...stylex.props(s.dueBar)}>
+          <span {...stylex.props(s.dueText, s.inked(URGENCY_COLOR[urgency]))}>
+            {c.due <= 0 ? `Reply is ${shortDuration(c.due)} late` : `Reply due in ${shortDuration(c.due)}`}
+          </span>
+          <span role="meter" aria-label="Reply time used" aria-valuemin={0} aria-valuemax={c.target} aria-valuenow={Math.min(c.target, c.target - c.due)} {...stylex.props(s.dueTrack)}>
+            <span {...stylex.props(s.dueFill(Math.min(100, Math.round(((c.target - c.due) / c.target) * 100)), URGENCY_COLOR[urgency]))} />
+          </span>
+          <span {...stylex.props(s.small, s.truncate)}>{c.due <= 0 ? 'was' : 'by'} {clockAfter(c.due)}</span>
+        </div>
+      )}
+      <div ref={stream} {...stylex.props(s.stream)}>
+        <div {...stylex.props(s.streamInner)}>
+          {c.thread.map(entry => <EntryView key={entry.id} entry={entry} conversation={c} />)}
+        </div>
+      </div>
+      {rival && (
+        <div role="status" {...stylex.props(s.strip)}>
+          <PresenceFace agent={rival.agent} size={24} isLive />
+          <div {...stylex.props(s.stripText)}>
+            <div style={{fontWeight: 600, fontSize: '0.8125rem', lineHeight: '18px'}}>
+              {firstName(AGENTS[rival.agent].name)} is writing a reply
+              <span aria-hidden="true" {...stylex.props(s.dots)}>
+                {[0, 160, 320].map(ms => <span key={ms} {...stylex.props(s.dot, s.delay(ms))} />)}
+              </span>
+            </div>
+            <div {...stylex.props(s.small, s.truncate)}>{rival.draft}</div>
+          </div>
+          <Button size="sm" variant="ghost" label={`Leave it to ${firstName(AGENTS[rival.agent].name)}`} onClick={leaveToRival} />
+          <Button size="sm" label="Take over" onClick={() => { setHandled(list => [...list, c.id]); update(c.id, {assignee: ME}, `took over from ${firstName(AGENTS[rival.agent].name)}`); field.current?.focus(); }} />
+        </div>
+      )}
+      <form
+        aria-label={mode === 'reply' ? 'Reply' : 'Internal note'}
+        onSubmit={event => {
+          event.preventDefault();
+          submit(false);
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            submit(false);
+          }
+        }}
+        {...stylex.props(s.composer, rival && s.composerJoined, mode === 'note' && s.composerNote)}>
+        {mentionList.length > 0 && (
+          <div role="group" aria-label="Mention a teammate" {...stylex.props(s.mentions)}>
+            {mentionList.map(id => (
+              <Tap key={id} xstyle={s.mentionRow} onClick={() => mention(id)}>
+                <AgentFace id={id} size={24} />
+                {AGENTS[id].name}
+              </Tap>
+            ))}
+          </div>
+        )}
+        <div {...stylex.props(s.modes)}>
+          <Tap xstyle={[s.modeTab, mode === 'reply' && s.modeReplyOn]} aria-pressed={mode === 'reply'} onClick={() => setMode('reply')}>
+            <Icon icon={ReplyIcon} size="xsm" color="inherit" />
+            Reply
+          </Tap>
+          <Tap xstyle={[s.modeTab, mode === 'note' && s.modeNoteOn]} aria-pressed={mode === 'note'} onClick={() => setMode('note')}>
+            <Icon icon={LockIcon} size="xsm" color="inherit" />
+            Note
+          </Tap>
+          <span {...stylex.props(s.small, s.truncate, s.to)}>{mode === 'reply' ? `To ${isOnePane ? c.customer : c.email}` : 'Only your team sees this'}</span>
+        </div>
+        <textarea
+          ref={field}
+          rows={2}
+          aria-label={mode === 'reply' ? `Reply to ${c.customer}` : 'Note for your team'}
+          placeholder={mode === 'reply' ? `Write to ${firstName(c.customer)}` : 'Write a note. Type @ to mention someone.'}
+          value={text}
+          onChange={event => setText(event.target.value)}
+          {...stylex.props(s.field)}
+        />
+        <div {...stylex.props(s.composerFoot)}>
+          {mode === 'reply' ? (
+            <DropdownMenu
+              button={{label: 'Saved replies', isIconOnly: isOnePane, size: 'sm', variant: 'ghost', icon: <Icon icon={MessageSquareTextIcon} size="sm" />}}
+              hasChevron={!isOnePane}
+              placement="above"
+              items={SAVED_REPLIES.map(r => ({label: r.name, onClick: () => { setText(text ? `${text}\n\n${r.text}` : `Hi ${firstName(c.customer)},\n\n${r.text}\n\nAlex`); field.current?.focus(); }}))}
+            />
+          ) : (
+            <Button size="sm" variant="ghost" label="Mention" icon={<Icon icon={AtSignIcon} size="sm" />} onClick={() => { setText(`${text}${text && !text.endsWith(' ') ? ' ' : ''}@`); field.current?.focus(); }} />
+          )}
+          <span {...stylex.props(s.grow)} />
+          {mode === 'reply' && <Button size="sm" variant="ghost" label="Send and close" isDisabled={!text.trim()} onClick={() => submit(true)} />}
+          <Button size="sm" type="submit" variant="primary" label={mode === 'reply' ? 'Send' : 'Add note'} isDisabled={!text.trim()} tooltip="⌘ Enter" />
+        </div>
+      </form>
+    </div>
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center">
-            <Icon icon={LifeBuoyIcon} size="md" color="secondary" />
-            <StackItem size="fill" style={styles.headerTitle}>
-              <HStack gap={2} vAlign="center">
-                <Heading level={1} maxLines={1}>
-                  {MAILBOX}
-                </Heading>
-                <Badge label={`${openCount} open`} variant="info" />
-              </HStack>
-            </StackItem>
-            {/* <=800px: the on-shift roster cedes its width to the title. */}
-            {!isSinglePane && (
-              <Tooltip content="On shift: Alex, Maya, Sam, Priya">
-                <AvatarGroup size={24} aria-label="Agents on shift">
-                  {AGENTS.map(agent => (
-                    <Avatar key={agent.id} name={agent.name} />
-                  ))}
-                </AvatarGroup>
-              </Tooltip>
-            )}
-            {isRailCollapsed && (
-              <IconButton
-                label={isRailOpen ? 'Hide details' : 'Show details'}
-                tooltip={isRailOpen ? 'Hide details' : 'Show details'}
-                size="sm"
-                variant={isRailOpen ? 'secondary' : 'ghost'}
-                icon={<Icon icon={InfoIcon} size="sm" />}
-                style={isSinglePane ? styles.iconTapTarget : undefined}
-                onClick={() => setIsRailOpen(prev => !prev)}
-              />
-            )}
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        isSinglePane ? undefined : (
-          <LayoutPanel width={300} padding={0} hasDivider label="Queue">
-            {queuePane}
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0}>
-          {/* <=800px the rail swaps into the content region (a docked 300px
-              panel would leave the conversation a sliver at phone width). */}
-          {isSinglePane && isRailOpen
-            ? collaborationRail
-            : isSinglePane && isQueueShownOnMobile
-              ? queuePane
-              : conversationPane}
-        </LayoutContent>
-      }
-      end={
-        !isRailCollapsed || (isRailOpen && !isSinglePane) ? (
-          <LayoutPanel
-            width={300}
-            padding={0}
-            hasDivider
-            label="Conversation details">
-            {collaborationRail}
-          </LayoutPanel>
-        ) : undefined
-      }
-    />
+    <div {...stylex.props(s.root)} style={theme}>
+      <Layout
+        height="fill"
+        padding={0}
+        start={isOnePane ? undefined : <LayoutPanel width={324} padding={0} hasDivider isScrollable={false} label="Queue">{queue}</LayoutPanel>}
+        content={<LayoutContent padding={0} style={{backgroundColor: 'var(--color-background-surface)'}}>{isOnePane && !isReading ? queue : conversation}</LayoutContent>}
+        end={isPanelHidden ? undefined : <LayoutPanel width={292} padding={0} hasDivider label="Conversation details">{panel(false)}</LayoutPanel>}
+      />
+      <Drawer isOpen={isPanelHidden && isPanelOpen} onOpenChange={setIsPanelOpen} side="end" width={320} label="Conversation details" padding={5}>
+        <DrawerHeader style={{margin: '-20px -20px 0'}} title="Details" onOpenChange={setIsPanelOpen} />
+        {panel(true)}
+      </Drawer>
+      <AlertDialog
+        isOpen={ask !== null}
+        onOpenChange={() => setAsk(null)}
+        title={rival ? `${firstName(AGENTS[rival.agent].name)} is also replying` : 'Send this reply?'}
+        description={`${c.customer} could receive two answers. Send yours anyway?`}
+        cancelLabel="Keep editing"
+        actionLabel="Send anyway"
+        actionVariant="primary"
+        onAction={() => {
+          const close = ask?.close ?? false;
+          setAsk(null);
+          submit(close, true);
+        }}
+      />
+    </div>
   );
 }
