@@ -3,1512 +3,1132 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one Kestrel Labs document — 'Atlas Q3
- *   Launch Plan' — with 14 saved versions across 5 day groups between
- *   2026-08-28 and 2026-09-18: 5 named/starred versions and 9 autosaves,
- *   each carrying fixed time labels, 1-2 authors from the Kestrel roster
- *   (Priya Raman, Marcus Webb, Sofia Ortiz, Jonah Fields, Dana Whitfield),
- *   +/- word deltas, and a content snapshot authored as text/added/removed
- *   segment runs; autosaves inside a burst share the burst's landing
- *   snapshot)
- * @output Document VERSION HISTORY surface: a header (doc icon + title
- *   Heading + 'Version history' note + live version-count Badge + Back to
- *   document Button), a right 320px version rail listing versions grouped by
- *   day — named versions starred, surplus autosaves collapsed behind a
- *   per-day 'Show N more autosaves' toggle, every row carrying an author
- *   facepile (AvatarGroup) and a change-size sparkbar on one shared
- *   px-per-word scale — and a main canvas rendering the selected version as
- *   a STATIC light-locked paper preview with added (green wash) and removed
- *   (red strike) highlight spans, framed by a toolbar (version name +
- *   inline-rename pencil -> TextInput, Show-changes Switch, +412/-168 words
- *   diff-stats strip) and a floating sticky 'Restore this version' bar on
- *   any non-current selection. Selecting a rail row swaps the canvas, stats,
- *   and restore bar; toggling Show changes settles the paper to clean prose;
- *   renaming an autosave promotes it to a starred named version; Restore
- *   prepends a new current version ('Restored: ...') at the fixed literal
- *   time Sep 18, 4:12 PM and selects it
- * @position Page template; emitted by `astryx template doc-version-history`
+ * The history of one document, with a real diff.
  *
- * Frame: root div 100dvh wrapping Layout height="fill". LayoutHeader carries
- * the doc identity row; LayoutContent (padding 0) is a muted backdrop
- * centering a 760px-max paper column with the sticky restore bar floating at
- * the scroller's bottom edge; LayoutPanel end 320 hosts the scrolling
- * version rail. The paper is a NON-EDITABLE preview by design — the real
- * word-processor canvas lives in astryx-editor; all interactivity here is
- * the surrounding version surface. Choose over doc-suggestion-review when
- * the job is browsing and restoring SAVED SNAPSHOTS of a document, not
- * accepting/rejecting live tracked-change suggestions.
+ * Frame: Layout height="fill". A header with the document and Restore. Below
+ * it: the version on the page, under a toolbar that says whose it is and what
+ * it is compared with | 344px timeline.
+ *
+ * Every version is stored as text and every change is computed: the word diff
+ * on the page, the counts in the timeline, the sections a version touched and
+ * the length chart all come from the same function. Nothing is hand-marked.
+ *
+ * Interaction contract:
+ *   timeline    picks a version; the length chart does the same
+ *   compare     with the version before it, or with today to see what a
+ *               restore would do
+ *   view        inline, side by side, or clean
+ *   up / down   steps through the changes, and the ticks on the right edge
+ *               show where they are
+ *   paragraph   when compared with today, one paragraph can come back alone
+ *   restore     never overwrites: it adds a version on top, and can be undone
+ *   name        naming a version keeps it in the short list
  *
  * Responsive contract:
- * - >960px: header | paper canvas (fill, backdrop scrolls vertically) |
- *   version rail 320 (fixed, scrolls vertically). Only the backdrop and
- *   rail scroll internally.
- * - <=960px: the rail leaves the right edge and stacks below the paper as a
- *   full-width section; the column flows at natural height and LayoutContent
- *   scrolls the page as one surface. The restore bar stays sticky to the
- *   scrollport bottom while the backdrop is in view.
- * - <=640px: the header drops the 'Version history · Kestrel Labs Docs'
- *   note; the canvas toolbar wraps; rail rows keep their facepile but drop
- *   the sparkbar so time + name never truncate; restore Buttons grow to md.
- * - Header and toolbar rows are wrap="wrap"; the paper column is width:100%
- *   with maxWidth 760 over a padded backdrop, so nothing overflows at 375px.
+ *   >=1080px  page | timeline
+ *   <1080px   page only; the timeline opens in a sheet from the toolbar,
+ *             side by side gives way to inline, Restore docks to the bottom
  *
- * Container policy (version-browser archetype): frame-first rows and
- * panels; rail rows are dense list rows (button resets), not Cards. The
- * only Card on the page is the floating restore bar — a genuine floating
- * composer per the mail-compose policy.
- *
- * Color policy: the paper canvas is scheme-locked light
- * (colorScheme:'light') so it reads as printed paper in both schemes;
- * PAPER_* literals and the added/removed span washes/inks stay raw hex on
- * that locked surface — tokens would flip them in dark mode and break the
- * paper metaphor. On app chrome (diff-stats chips, sparkbars, star glyphs)
- * the added/removed/star accents are light-dark() pairs whose dark side
- * shifts to the lighter 400-weight hue. Everything else is token-pure.
+ * Container policy: the timeline is rows on a rail, the page has no card.
+ * Fixture policy: fixed text and dates, "today" is Thursday 2 July 2026.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
 import {
-  HStack,
   Layout,
   LayoutContent,
   LayoutHeader,
   LayoutPanel,
-  StackItem,
-  VStack,
 } from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '@astryxdesign/core/SegmentedControl';
 import {Switch} from '@astryxdesign/core/Switch';
+import {Heading} from '@astryxdesign/core/Text';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {
-  ArrowLeftIcon,
-  CheckIcon,
+  ArrowDownIcon,
+  ArrowUpIcon,
   ChevronDownIcon,
-  ChevronUpIcon,
-  ClockIcon,
-  FileClockIcon,
+  HistoryIcon,
   PencilIcon,
-  RotateCcwIcon,
-  StarIcon,
-  XIcon,
+  Undo2Icon,
 } from 'lucide-react';
 
-// ============= PAPER PAINT CONSTANTS =============
-// Scheme-locked surface (see "Color policy" above): the preview is "paper" —
-// literal light colors locked with colorScheme:'light'. Do not tokenize.
-
-const PAPER_BG = '#FFFFFF';
-const PAPER_TEXT = '#1F2A37';
-const PAPER_MUTED = '#6B7280';
-const PAPER_RULE = '#E5E7EB';
-
-// Diff inks. *_PAPER values paint only on the locked paper (literal); the
-// *_CHROME values also color app chrome, so they are light-dark() pairs.
-const ADD_BG_PAPER = '#DCF3E2';
-const ADD_INK_PAPER = '#0A5C28';
-const DEL_BG_PAPER = '#FBE7E7';
-const DEL_INK_PAPER = '#9B1C1C';
-const ADD_CHROME = 'var(--color-data-categorical-green,  light-dark(#0B991F, #34C759))';
-const DEL_CHROME = 'light-dark(#C81E1E, #F87171)';
-const ADD_WASH_CHROME = 'light-dark(rgba(11,153,31,0.12), rgba(52,199,89,0.18))';
-const DEL_WASH_CHROME = 'light-dark(rgba(200,30,30,0.10), rgba(248,113,113,0.16))';
-const STAR_CHROME = 'light-dark(#B45309, #E0A64B)';
-
-// Change-size sparkbar: ONE shared px-per-word scale for every row (64px
-// track, saturating at 800 words added+removed; nonzero sides paint >=2px).
-const SPARK_TRACK_PX = 64;
-const SPARK_SATURATE_WORDS = 800;
-
-// ============= STYLES =============
-
-const styles: Record<string, CSSProperties> = {
-  root: {height: '100dvh', width: '100%'},
-  fill: {height: '100%', minHeight: 0},
-  // Muted backdrop; the paper column centers and the backdrop scrolls.
-  backdrop: {
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-6) var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  backdropStacked: {
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  paperColumn: {
-    width: '100%',
-    maxWidth: 760,
-    marginInline: 'auto',
-  },
-  // The document surface: white paper, light-locked so diff inks hold.
-  paper: {
-    backgroundColor: PAPER_BG,
-    color: PAPER_TEXT,
-    colorScheme: 'light',
-    borderRadius: 'var(--radius-container)',
-    boxShadow: 'var(--shadow-high)',
-    padding: 'clamp(24px, 6vw, 56px)',
-  },
-  docTitle: {
-    fontSize: 28,
-    fontWeight: 700,
-    lineHeight: 1.25,
-    letterSpacing: '-0.015em',
-    margin: 0,
-  },
-  docByline: {
-    fontSize: 14,
-    color: PAPER_MUTED,
-    marginTop: 6,
-  },
-  docRule: {
-    border: 'none',
-    borderTop: `1px solid ${PAPER_RULE}`,
-    margin: '20px 0 24px',
-  },
-  sectionHeading: {
-    fontSize: 17,
-    fontWeight: 700,
-    lineHeight: 1.4,
-    margin: '26px 0 10px',
-  },
-  paragraph: {
-    fontSize: 16,
-    lineHeight: 1.8,
-    margin: '0 0 16px',
-    overflowWrap: 'break-word',
-  },
-  addedSpan: {
-    backgroundColor: ADD_BG_PAPER,
-    color: ADD_INK_PAPER,
-    borderRadius: 3,
-    paddingInline: 1,
-    textDecoration: 'underline',
-    textDecorationThickness: 2,
-    textUnderlineOffset: 3,
-    textDecorationColor: ADD_INK_PAPER,
-    fontStyle: 'normal',
-  },
-  removedSpan: {
-    backgroundColor: DEL_BG_PAPER,
-    color: DEL_INK_PAPER,
-    borderRadius: 3,
-    paddingInline: 1,
-    textDecoration: 'line-through',
-    textDecorationThickness: 2,
-    textDecorationColor: DEL_INK_PAPER,
-  },
-  // Canvas toolbar row above the paper (version identity + compare + stats).
-  toolbar: {
-    width: '100%',
-    maxWidth: 760,
-    marginInline: 'auto',
-    marginBottom: 'var(--spacing-4)',
-  },
-  statChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    borderRadius: 'var(--radius-container)',
-    padding: '2px 8px',
-    fontSize: 13,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  statAdd: {backgroundColor: ADD_WASH_CHROME, color: ADD_CHROME},
-  statDel: {backgroundColor: DEL_WASH_CHROME, color: DEL_CHROME},
-  // Floating restore bar: sticky to the backdrop scrollport's bottom edge.
-  restoreDock: {
-    position: 'sticky',
-    insetBlockEnd: 'var(--spacing-4)',
-    marginTop: 'var(--spacing-5)',
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  restoreCard: {
-    pointerEvents: 'auto',
-    boxShadow: 'var(--shadow-high)',
-    maxWidth: 640,
-  },
-  // Version rail: fixed 320px, only the group list scrolls.
-  railScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  railStacked: {
-    padding: 'var(--spacing-3)',
-  },
-  dayHeading: {
-    padding: 'var(--spacing-2) var(--spacing-2) 0',
-  },
-  // Dense list rows (button resets), not Cards — see Container policy.
-  versionRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    padding: 'var(--spacing-2)',
-    border: 'none',
-    background: 'transparent',
-    font: 'inherit',
-    color: 'inherit',
-    textAlign: 'start',
-    cursor: 'pointer',
-    borderRadius: 'var(--radius-container)',
-  },
-  versionRowActive: {
-    backgroundColor: 'var(--color-background-muted)',
-    // Inset so the selection ring never bleeds onto neighboring rows.
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-  },
-  rowGlyph: {
-    flexShrink: 0,
-    display: 'inline-flex',
-    width: 20,
-    justifyContent: 'center',
-    // Rows are two lines tall; keep the glyph on the title line's center.
-    paddingTop: 2,
-  },
-  rowTime: {
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  sparkTrack: {
-    width: SPARK_TRACK_PX,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-    display: 'flex',
-    flexShrink: 0,
-  },
-  sparkAdd: {height: '100%', backgroundColor: ADD_CHROME},
-  sparkDel: {height: '100%', backgroundColor: DEL_CHROME},
-  renameInputWrap: {minWidth: 220, flex: '1 1 220px', maxWidth: 380},
-};
-
 // ============= PEOPLE =============
-// Kestrel Labs roster — names, roles, and initials are shared across the
-// whole Office Suite; never rename or re-role between templates.
 
-type PersonId = 'priya' | 'marcus' | 'sofia' | 'jonah' | 'dana';
+type Tone = 'purple' | 'teal' | 'pink' | 'orange';
 
-interface Person {
-  id: PersonId;
-  name: string;
-  role: string;
-}
+const PEOPLE = {
+  priya: {name: 'Priya Raman', tone: 'purple'},
+  marcus: {name: 'Marcus Webb', tone: 'teal'},
+  sofia: {name: 'Sofia Ortiz', tone: 'pink'},
+  jonah: {name: 'Jonah Fields', tone: 'orange'},
+} satisfies Record<string, {name: string; tone: Tone}>;
 
-const PEOPLE: Person[] = [
-  {id: 'priya', name: 'Priya Raman', role: 'Program lead'},
-  {id: 'marcus', name: 'Marcus Webb', role: 'Engineering lead'},
-  {id: 'sofia', name: 'Sofia Ortiz', role: 'Support lead'},
-  {id: 'jonah', name: 'Jonah Fields', role: 'Support operations'},
-  {id: 'dana', name: 'Dana Whitfield', role: 'Launch producer'},
-];
+type PersonId = keyof typeof PEOPLE;
 
-const PERSON_BY_ID = Object.fromEntries(
-  PEOPLE.map(person => [person.id, person]),
-) as Record<PersonId, Person>;
+// ============= VERSIONS =============
 
-const CURRENT_USER = PERSON_BY_ID.dana;
-
-const DOC_TITLE = 'Atlas Q3 Launch Plan';
-const DOC_BYLINE = 'Kestrel Labs · Atlas Q3 program · Owned by Priya Raman';
-// Fixed literal stamp applied when Restore mints a new current version.
-const RESTORE_DAY_KEY = '2026-09-18';
-const RESTORE_DAY_LABEL = 'Thursday, September 18';
-const RESTORE_TIME_LABEL = '4:12 PM';
-
-// ============= DOCUMENT SNAPSHOTS =============
-// Each named version (and the autosave burst that led to it) points at one
-// content snapshot. A snapshot's added/removed segments describe the edits
-// that version introduced relative to the PREVIOUS named version; the
-// preview shows the document's opening sections, while the +/- word deltas
-// in the fixtures cover the full document (the stats strip says so).
-
-type Seg =
-  | {t: 'text'; text: string}
-  | {t: 'add'; text: string}
-  | {t: 'del'; text: string};
+type Kind = 'title' | 'h' | 'p' | 'li';
 
 interface Block {
   id: string;
-  kind: 'heading' | 'para';
-  segments: Seg[];
+  kind: Kind;
+  text: string;
 }
-
-interface Snapshot {
-  id: string;
-  blocks: Block[];
-}
-
-// Compact fixture builders — they keep each snapshot readable as a diff script.
-const tx = (text: string): Seg => ({t: 'text', text});
-const ad = (text: string): Seg => ({t: 'add', text});
-const de = (text: string): Seg => ({t: 'del', text});
-const h = (id: string, text: string): Block => ({
-  id,
-  kind: 'heading',
-  segments: [tx(text)],
-});
-const p = (id: string, ...segments: Seg[]): Block => ({
-  id,
-  kind: 'para',
-  segments,
-});
-
-// --- Aug 28 · "Outline + goals" (baseline: nothing earlier to compare) ---
-const SNAP_OUTLINE: Snapshot = {
-  id: 'snap-outline',
-  blocks: [
-    h('out-ov-h', 'Overview'),
-    p(
-      'out-ov',
-      tx(
-        'Atlas ships to every Kestrel Labs workspace this quarter. This document is the plan of record for the launch: goals, milestones, scope, support readiness, and communications.',
-      ),
-    ),
-    h('out-go-h', 'Goals'),
-    p(
-      'out-go',
-      tx(
-        'Adoption, reliability, and a support load we can absorb. Numbers to be agreed with Marcus.',
-      ),
-    ),
-    h('out-mi-h', 'Milestones'),
-    p(
-      'out-mi',
-      tx('Working backwards from a late-September GA. Dates to be confirmed.'),
-    ),
-    h('out-sc-h', 'Launch scope'),
-    p(
-      'out-sc',
-      tx(
-        'Core workspace, the importer, and the templates gallery. Cut list to be confirmed.',
-      ),
-    ),
-    h('out-su-h', 'Support readiness'),
-    p(
-      'out-su',
-      tx('Help center refresh plus launch-week staffing. Sofia to draft.'),
-    ),
-    h('out-co-h', 'Communications'),
-    p('out-co', tx('Announcement post, customer email, in-app tour.')),
-  ],
-};
-
-// --- Sep 4 · "First full draft" (diff vs the outline) ---
-const SNAP_DRAFT: Snapshot = {
-  id: 'snap-draft',
-  blocks: [
-    h('dra-ov-h', 'Overview'),
-    p(
-      'dra-ov',
-      tx(
-        'Atlas ships to every Kestrel Labs workspace this quarter. This document is the plan of record for the launch: goals, milestones, scope, support readiness, and communications.',
-      ),
-      ad(
-        ' Owners are named per milestone and the plan is reviewed every Monday in the Atlas standup.',
-      ),
-    ),
-    h('dra-go-h', 'Goals'),
-    p(
-      'dra-go',
-      de(
-        'Adoption, reliability, and a support load we can absorb. Numbers to be agreed with Marcus.',
-      ),
-      tx(' '),
-      ad(
-        'We are targeting 2,400 active workspaces in the first 30 days, a p95 import under five minutes, and a support contact rate below 4%.',
-      ),
-    ),
-    h('dra-mi-h', 'Milestones'),
-    p(
-      'dra-mi',
-      de(
-        'Working backwards from a late-September GA. Dates to be confirmed.',
-      ),
-      tx(' '),
-      ad(
-        'Feature freeze lands August 21, the release candidate cuts September 8, and GA opens September 28 behind a staged rollout: 5% of workspaces on day one, 50% within the first week, then full availability. Importer v2 (dry-run mode plus row-level error reports) rides the same train.',
-      ),
-    ),
-    h('dra-sc-h', 'Launch scope'),
-    p(
-      'dra-sc',
-      tx('Core workspace, the importer, and the templates gallery.'),
-      de(' Cut list to be confirmed.'),
-      ad(
-        ' Shared views join the launch build; everything ships behind the atlas-ga flag.',
-      ),
-    ),
-    h('dra-su-h', 'Support readiness'),
-    p(
-      'dra-su',
-      de('Help center refresh plus launch-week staffing. Sofia to draft.'),
-      tx(' '),
-      ad(
-        'The help center refresh covers the launch surfaces and support adds two agents per shift during launch week. Escalation runbook to be rehearsed before GA.',
-      ),
-    ),
-    h('dra-co-h', 'Communications'),
-    p(
-      'dra-co',
-      tx('Announcement post, customer email, in-app tour.'),
-      ad(
-        ' All three are drafted two weeks ahead; social follows one day after launch to keep first-day channel load on email.',
-      ),
-    ),
-  ],
-};
-
-// --- Sep 11 · "Scope cut: importer v2" (diff vs the first full draft) ---
-const SNAP_SCOPECUT: Snapshot = {
-  id: 'snap-scopecut',
-  blocks: [
-    h('cut-ov-h', 'Overview'),
-    p(
-      'cut-ov',
-      tx(
-        'Atlas ships to every Kestrel Labs workspace this quarter. This document is the plan of record for the launch: goals, milestones, scope, support readiness, and communications. Owners are named per milestone and the plan is reviewed every Monday in the Atlas standup.',
-      ),
-    ),
-    h('cut-go-h', 'Goals'),
-    p(
-      'cut-go',
-      tx(
-        'We are targeting 2,400 active workspaces in the first 30 days, a p95 import under five minutes, and a support contact rate below 4%.',
-      ),
-    ),
-    h('cut-mi-h', 'Milestones'),
-    p(
-      'cut-mi',
-      tx(
-        'Feature freeze lands August 21, the release candidate cuts September 8, and GA opens September 28 behind a staged rollout: 5% of workspaces on day one, 50% within the first week, then full availability.',
-      ),
-      de(
-        ' Importer v2 (dry-run mode plus row-level error reports) rides the same train.',
-      ),
-      ad(
-        ' Importer v2 moves to an October follow-up with its own flag and milestone review.',
-      ),
-    ),
-    h('cut-sc-h', 'Launch scope'),
-    p(
-      'cut-sc',
-      tx(
-        'Core workspace, the importer, and the templates gallery. Shared views join the launch build; everything ships behind the atlas-ga flag.',
-      ),
-      ad(
-        ' Importer v2 dry-run mode is out of the launch build (see Milestones).',
-      ),
-    ),
-    h('cut-su-h', 'Support readiness'),
-    p(
-      'cut-su',
-      tx(
-        'The help center refresh covers the launch surfaces and support adds two agents per shift during launch week. Escalation runbook to be rehearsed before GA.',
-      ),
-    ),
-    h('cut-co-h', 'Communications'),
-    p(
-      'cut-co',
-      tx(
-        'Announcement post, customer email, in-app tour. All three are drafted two weeks ahead; social follows one day after launch to keep first-day channel load on email.',
-      ),
-    ),
-  ],
-};
-
-// --- Sep 16 · "Support plan rewrite" (diff vs the scope cut; the +412/-168
-// headline version and the initial selection) ---
-const SNAP_SUPPORT: Snapshot = {
-  id: 'snap-support',
-  blocks: [
-    h('sup-ov-h', 'Overview'),
-    p(
-      'sup-ov',
-      tx(
-        'Atlas ships to every Kestrel Labs workspace this quarter. This document is the plan of record for the launch: goals, milestones, scope, support readiness, and communications. Owners are named per milestone and the plan is reviewed every Monday in the Atlas standup.',
-      ),
-    ),
-    h('sup-go-h', 'Goals'),
-    p(
-      'sup-go',
-      tx(
-        'We are targeting 2,400 active workspaces in the first 30 days, a p95 import under five minutes, and a support contact rate below 4%.',
-      ),
-    ),
-    h('sup-mi-h', 'Milestones'),
-    p(
-      'sup-mi',
-      tx(
-        'Feature freeze lands August 21, the release candidate cuts September 8, and GA opens September 28 behind a staged rollout: 5% of workspaces on day one, 50% within the first week, then full availability. Importer v2 moves to an October follow-up with its own flag and milestone review.',
-      ),
-    ),
-    h('sup-sc-h', 'Launch scope'),
-    p(
-      'sup-sc',
-      tx(
-        'Core workspace, the importer, and the templates gallery. Shared views join the launch build; everything ships behind the atlas-ga flag. Importer v2 dry-run mode is out of the launch build (see Milestones).',
-      ),
-    ),
-    h('sup-su-h', 'Support readiness'),
-    p(
-      'sup-su',
-      de(
-        'The help center refresh covers the launch surfaces and support adds two agents per shift during launch week. Escalation runbook to be rehearsed before GA.',
-      ),
-      tx(' '),
-      ad(
-        'Support readiness is now a runbook, not a paragraph. The help center refresh covers all fourteen launch surfaces, the escalation path gets a full rehearsal with the weekend rotation on September 12, and launch-week staffing is confirmed at three additional agents per shift, with Jonah Fields owning the schedule. Contact-rate dashboards page the on-call lead the moment the daily rate crosses 4%.',
-      ),
-    ),
-    h('sup-co-h', 'Communications'),
-    p(
-      'sup-co',
-      tx(
-        'Announcement post, customer email, in-app tour. All three are drafted two weeks ahead; social follows one day after launch to keep first-day channel load on email.',
-      ),
-      ad(
-        ' The customer email now links the refreshed help center rather than the legacy FAQ.',
-      ),
-    ),
-  ],
-};
-
-// --- Sep 18 · "Launch review edits" (diff vs the support rewrite; current) ---
-const SNAP_CURRENT: Snapshot = {
-  id: 'snap-current',
-  blocks: [
-    h('cur-ov-h', 'Overview'),
-    p(
-      'cur-ov',
-      tx(
-        'Atlas ships to every Kestrel Labs workspace this quarter. This document is the plan of record for the launch: goals, milestones, scope, support readiness, and communications. Owners are named per milestone and the plan is reviewed every Monday in the Atlas standup.',
-      ),
-      ad(
-        ' The go/no-go review is September 22, chaired by Priya Raman.',
-      ),
-    ),
-    h('cur-go-h', 'Goals'),
-    p(
-      'cur-go',
-      tx('We are targeting '),
-      de('2,400 active workspaces'),
-      ad('2,600 active workspaces'),
-      tx(
-        ' in the first 30 days, a p95 import under five minutes, and a support contact rate below 4%.',
-      ),
-    ),
-    h('cur-mi-h', 'Milestones'),
-    p(
-      'cur-mi',
-      tx(
-        'Feature freeze lands August 21, the release candidate cuts September 8, and GA opens September 28 behind a staged rollout: 5% of workspaces on day one, 50% within the first week, then full availability. Importer v2 moves to an October follow-up with its own flag and milestone review.',
-      ),
-      ad(' Dana Whitfield tracks stage exits in the launch channel.'),
-    ),
-    h('cur-sc-h', 'Launch scope'),
-    p(
-      'cur-sc',
-      tx(
-        'Core workspace, the importer, and the templates gallery. Shared views join the launch build; everything ships behind the atlas-ga flag. Importer v2 dry-run mode is out of the launch build (see Milestones).',
-      ),
-    ),
-    h('cur-su-h', 'Support readiness'),
-    p(
-      'cur-su',
-      tx(
-        'Support readiness is now a runbook, not a paragraph. The help center refresh covers all fourteen launch surfaces, the escalation path gets a full rehearsal with the weekend rotation on September 12, and launch-week staffing is confirmed at three additional agents per shift, with Jonah Fields owning the schedule. Contact-rate dashboards page the on-call lead the moment the daily rate crosses 4%.',
-      ),
-    ),
-    h('cur-co-h', 'Communications'),
-    p(
-      'cur-co',
-      tx(
-        'Announcement post, customer email, in-app tour. All three are drafted two weeks ahead; social follows one day after launch to keep first-day channel load on email. The customer email now links the refreshed help center rather than the legacy FAQ.',
-      ),
-    ),
-  ],
-};
-
-const SNAPSHOT_BY_ID = Object.fromEntries(
-  [SNAP_OUTLINE, SNAP_DRAFT, SNAP_SCOPECUT, SNAP_SUPPORT, SNAP_CURRENT].map(
-    snapshot => [snapshot.id, snapshot],
-  ),
-) as Record<string, Snapshot>;
-
-// ============= VERSION FIXTURES =============
-// 14 versions, newest first. Named versions are starred; autosaves inside a
-// burst share the burst's landing snapshot (their +/- deltas are the running
-// totals at that save). Word deltas cover the FULL document; the canvas
-// previews the opening sections, so the stats strip says so.
 
 interface Version {
   id: string;
-  dayKey: string; // groups the rail by day
-  dayLabel: string;
-  timeLabel: string; // fixed literal, never derived from a clock
-  name: string | null; // null = autosave; renaming promotes to named
-  authorIds: PersonId[];
-  wordsAdded: number | null; // null = restored (no delta to report)
-  wordsRemoved: number | null;
-  snapshotId: string;
-  restoredFromLabel?: string; // set on versions minted by Restore
+  day: string;
+  time: string;
+  who: PersonId[];
+  name?: string;
+  isRestored?: boolean;
+  blocks: Block[];
 }
 
-const INITIAL_VERSIONS: Version[] = [
+/** What one save changed. Applied in order to build the full text of each version. */
+interface Save {
+  day: string;
+  time: string;
+  who: PersonId[];
+  name?: string;
+  set?: Record<string, string>;
+  add?: Array<[after: string, block: Block]>;
+  drop?: string[];
+}
+
+const FIRST: Block[] = [
+  {id: 't', kind: 'title', text: 'Launching Atlas this summer'},
+  {id: 'intro', kind: 'p', text: 'Atlas lets field crews open and edit survey maps where there is no signal. This plan covers the rollout.'},
+  {id: 'h-ship', kind: 'h', text: 'What we are shipping'},
+  {id: 'ship1', kind: 'p', text: 'Offline maps is the headline. We believe this will be a game changer for crews.'},
+  {id: 'h-roll', kind: 'h', text: 'Rollout'},
+  {id: 'roll1', kind: 'li', text: 'July: a pilot in Oslo.'},
+  {id: 'roll3', kind: 'li', text: 'August: everyone.'},
+];
+
+const SAVES: Save[] = [
+  {day: 'Wednesday 24 June', time: '09:10', who: ['priya'], name: 'Outline'},
   {
-    id: 'v-current',
-    dayKey: '2026-09-18',
-    dayLabel: 'Thursday, September 18',
-    timeLabel: '11:24 AM',
-    name: 'Launch review edits',
-    authorIds: ['priya', 'marcus'],
-    wordsAdded: 64,
-    wordsRemoved: 31,
-    snapshotId: 'snap-current',
+    day: 'Wednesday 24 June',
+    time: '11:35',
+    who: ['priya'],
+    set: {
+      ship1:
+        'Offline maps is the headline. A crew downloads a work area once and keeps working underground or off grid. We believe this will be a game changer for crews.',
+    },
+    add: [['ship1', {id: 'ship2', kind: 'p', text: 'The contractor portal is out of scope.'}]],
   },
   {
-    id: 'a-0918-3',
-    dayKey: '2026-09-18',
-    dayLabel: 'Thursday, September 18',
-    timeLabel: '10:52 AM',
-    name: null,
-    authorIds: ['priya'],
-    wordsAdded: 41,
-    wordsRemoved: 18,
-    snapshotId: 'snap-current',
+    day: 'Wednesday 24 June',
+    time: '16:20',
+    who: ['marcus'],
+    set: {
+      ship1:
+        'Offline maps is the headline. A crew downloads a work area once, keeps working underground or off grid, and Atlas merges the edits when the tablet reconnects. We believe this will be a game changer for crews.',
+    },
   },
   {
-    id: 'a-0918-2',
-    dayKey: '2026-09-18',
-    dayLabel: 'Thursday, September 18',
-    timeLabel: '10:31 AM',
-    name: null,
-    authorIds: ['priya', 'marcus'],
-    wordsAdded: 22,
-    wordsRemoved: 12,
-    snapshotId: 'snap-current',
+    day: 'Friday 26 June',
+    time: '10:02',
+    who: ['sofia'],
+    set: {
+      roll1: 'July: a pilot with 40 crews in Oslo and Bergen.',
+      ship2: 'Two things are out of scope: importing drone imagery and the contractor portal.',
+    },
   },
   {
-    id: 'a-0918-1',
-    dayKey: '2026-09-18',
-    dayLabel: 'Thursday, September 18',
-    timeLabel: '10:07 AM',
-    name: null,
-    authorIds: ['marcus'],
-    wordsAdded: 9,
-    wordsRemoved: 4,
-    snapshotId: 'snap-current',
+    day: 'Friday 26 June',
+    time: '14:48',
+    who: ['jonah'],
+    add: [
+      ['roll3', {id: 'h-risk', kind: 'h', text: 'Risks'}],
+      ['h-risk', {id: 'risk1', kind: 'p', text: 'The largest risk is storage on older tablets, because a full work area takes 1.8 GB.'}],
+    ],
   },
   {
-    id: 'v-support',
-    dayKey: '2026-09-16',
-    dayLabel: 'Tuesday, September 16',
-    timeLabel: '2:42 PM',
-    name: 'Support plan rewrite',
-    authorIds: ['sofia', 'jonah'],
-    wordsAdded: 412,
-    wordsRemoved: 168,
-    snapshotId: 'snap-support',
+    day: 'Friday 26 June',
+    time: '17:30',
+    who: ['priya'],
+    name: 'Sent to the leads',
+    set: {
+      t: 'Launching Atlas to every field crew this summer',
+      intro:
+        'Atlas lets field crews open, edit and share survey maps where there is no signal. This plan covers the rollout and what could go wrong.',
+    },
   },
   {
-    id: 'a-0916-3',
-    dayKey: '2026-09-16',
-    dayLabel: 'Tuesday, September 16',
-    timeLabel: '2:18 PM',
-    name: null,
-    authorIds: ['sofia'],
-    wordsAdded: 148,
-    wordsRemoved: 61,
-    snapshotId: 'snap-support',
+    day: 'Tuesday 30 June',
+    time: '09:15',
+    who: ['marcus'],
+    set: {roll3: 'September: everyone.'},
+    add: [['roll1', {id: 'roll2', kind: 'li', text: 'August: 600 Nordic crews.'}]],
   },
   {
-    id: 'a-0916-2',
-    dayKey: '2026-09-16',
-    dayLabel: 'Tuesday, September 16',
-    timeLabel: '1:55 PM',
-    name: null,
-    authorIds: ['sofia', 'jonah'],
-    wordsAdded: 102,
-    wordsRemoved: 38,
-    snapshotId: 'snap-support',
+    day: 'Tuesday 30 June',
+    time: '11:40',
+    who: ['marcus', 'jonah'],
+    set: {
+      risk1:
+        'The largest risk is storage on older tablets, because a full work area takes 1.8 GB. We will ask crews to delete photos first.',
+    },
   },
   {
-    id: 'a-0916-1',
-    dayKey: '2026-09-16',
-    dayLabel: 'Tuesday, September 16',
-    timeLabel: '1:40 PM',
-    name: null,
-    authorIds: ['jonah'],
-    wordsAdded: 57,
-    wordsRemoved: 24,
-    snapshotId: 'snap-support',
+    day: 'Tuesday 30 June',
+    time: '16:42',
+    who: ['priya', 'jonah'],
+    name: 'After the risk review',
+    set: {
+      t: 'Launching Atlas to every field crew by September',
+      intro:
+        'Atlas lets field crews open, edit and share survey maps where there is no signal. This plan covers the three rollout stages, what has to be true before each one, and who can stop the launch.',
+      ship1:
+        'Offline maps is the headline. A crew downloads a work area once, keeps working underground or off grid, and Atlas merges the edits when the tablet reconnects. In the spring pilot, crews lost no edits across 412 offline shifts.',
+      roll1: '13 July: 40 crews in Oslo and Bergen, until a week passes with no lost edits.',
+      roll2: '10 August: 600 Nordic crews, until maps sync in under 20 seconds.',
+      roll3: '8 September: everyone, all 4,100 crews.',
+      risk1:
+        'The largest risk is storage on older tablets. A full work area takes 1.8 GB, and one in nine tablets in the fleet has less than 4 GB free.',
+    },
+    add: [
+      ['risk1', {id: 'risk2', kind: 'p', text: 'If two crews edit the same boundary while offline, the later edit wins.'}],
+      ['risk2', {id: 'h-stop', kind: 'h', text: 'Who can stop the launch'}],
+      [
+        'h-stop',
+        {
+          id: 'stop1',
+          kind: 'p',
+          text: 'Any of the three leads can pause a stage without a meeting. The pause takes effect within ten minutes and is posted to the launch channel.',
+        },
+      ],
+    ],
   },
   {
-    id: 'v-scopecut',
-    dayKey: '2026-09-11',
-    dayLabel: 'Thursday, September 11',
-    timeLabel: '4:15 PM',
-    name: 'Scope cut: importer v2',
-    authorIds: ['marcus', 'dana'],
-    wordsAdded: 96,
-    wordsRemoved: 540,
-    snapshotId: 'snap-scopecut',
+    day: 'Wednesday 1 July',
+    time: '10:20',
+    who: ['sofia'],
+    set: {
+      risk2:
+        'If two crews edit the same boundary while offline, the later edit wins. The earlier one stays in the map history for 90 days.',
+    },
   },
   {
-    id: 'a-0911-2',
-    dayKey: '2026-09-11',
-    dayLabel: 'Thursday, September 11',
-    timeLabel: '3:58 PM',
-    name: null,
-    authorIds: ['marcus'],
-    wordsAdded: 31,
-    wordsRemoved: 212,
-    snapshotId: 'snap-scopecut',
+    day: 'Wednesday 1 July',
+    time: '15:05',
+    who: ['priya'],
+    set: {
+      ship2:
+        'Two things are out of scope: importing drone imagery and the contractor portal. Both return in the plan for the fourth quarter.',
+    },
+    add: [
+      [
+        'stop1',
+        {
+          id: 'stop2',
+          kind: 'p',
+          text: 'We pause at once if a crew loses an edit, if sync fails for more than 1% of tablets in an hour, or if a safety report names Atlas.',
+        },
+      ],
+    ],
   },
   {
-    id: 'a-0911-1',
-    dayKey: '2026-09-11',
-    dayLabel: 'Thursday, September 11',
-    timeLabel: '3:31 PM',
-    name: null,
-    authorIds: ['dana'],
-    wordsAdded: 12,
-    wordsRemoved: 87,
-    snapshotId: 'snap-scopecut',
-  },
-  {
-    id: 'v-draft',
-    dayKey: '2026-09-04',
-    dayLabel: 'Friday, September 4',
-    timeLabel: '9:20 AM',
-    name: 'First full draft',
-    authorIds: ['priya', 'sofia'],
-    wordsAdded: 1612,
-    wordsRemoved: 98,
-    snapshotId: 'snap-draft',
-  },
-  {
-    id: 'a-0904-1',
-    dayKey: '2026-09-04',
-    dayLabel: 'Friday, September 4',
-    timeLabel: '8:47 AM',
-    name: null,
-    authorIds: ['priya'],
-    wordsAdded: 410,
-    wordsRemoved: 22,
-    snapshotId: 'snap-draft',
-  },
-  {
-    id: 'v-outline',
-    dayKey: '2026-08-28',
-    dayLabel: 'Friday, August 28',
-    timeLabel: '3:05 PM',
-    name: 'Outline + goals',
-    authorIds: ['priya'],
-    wordsAdded: 236,
-    wordsRemoved: 0,
-    snapshotId: 'snap-outline',
+    day: 'Today',
+    time: '12:20',
+    who: ['priya', 'marcus'],
+    set: {
+      ship1:
+        'Offline maps is the headline. A crew downloads a work area once, keeps working underground or off grid, and Atlas merges the edits when the tablet reconnects.',
+      risk1:
+        'The largest risk is storage on older tablets. A full work area takes 1.8 GB, and one in nine tablets has less than 4 GB free, so those crews get a 600 MB download without contour lines.',
+    },
   },
 ];
 
-const INITIAL_SELECTED_ID = 'v-support';
-
-// ============= DERIVATION HELPERS =============
-// Small helpers over fixture arrays — no parsers, no geometry.
-
-interface DayGroup {
-  dayKey: string;
-  dayLabel: string;
-  versions: Version[];
+function insertAfter(blocks: Block[], after: string, block: Block) {
+  const at = blocks.findIndex(entry => entry.id === after);
+  return [...blocks.slice(0, at + 1), block, ...blocks.slice(at + 1)];
 }
 
-/** Rail groups in list order (versions are already newest-first). */
-function groupByDay(versions: Version[]): DayGroup[] {
-  const groups: DayGroup[] = [];
-  for (const version of versions) {
-    const last = groups[groups.length - 1];
-    if (last !== undefined && last.dayKey === version.dayKey) {
-      last.versions.push(version);
-    } else {
-      groups.push({
-        dayKey: version.dayKey,
-        dayLabel: version.dayLabel,
-        versions: [version],
-      });
+function buildVersions(): Version[] {
+  const out: Version[] = [];
+  let blocks = FIRST;
+  SAVES.forEach((save, i) => {
+    blocks = blocks
+      .filter(block => !save.drop?.includes(block.id))
+      .map(block => (save.set?.[block.id] ? {...block, text: save.set[block.id]} : block));
+    for (const [after, block] of save.add ?? []) blocks = insertAfter(blocks, after, block);
+    out.push({id: `v${i + 1}`, day: save.day, time: save.time, who: save.who, name: save.name, blocks});
+  });
+  return out.reverse();
+}
+
+/** Newest first. */
+const VERSIONS = buildVersions();
+const YOU: PersonId = 'priya';
+
+// ============= THE DIFF =============
+
+type Op = 'same' | 'ins' | 'del';
+interface Piece {
+  op: Op;
+  text: string;
+  /** Shared words as they stood before, when only the spacing differs. */
+  was?: string;
+}
+interface DiffBlock {
+  id: string;
+  kind: Kind;
+  pieces: Piece[];
+  isChanged: boolean;
+}
+
+const countWords = (text: string) => (text.match(/[^\s.,:;]\S*/g) ?? []).length;
+/** Words and punctuation apart, so a new comma does not mark its word. */
+const TOKEN = /(?:\d[\d.,]*\d|[^\s.,:;]+|[.,:;])\s*/g;
+const totalWords = (blocks: Block[]) => blocks.reduce((sum, block) => sum + countWords(block.text), 0);
+
+/** Word diff by longest common subsequence. */
+function diffWords(before: string, after: string): Piece[] {
+  const a = before.match(TOKEN) ?? [];
+  const b = after.match(TOKEN) ?? [];
+  const key = (word: string) => word.trim();
+  const table = Array.from({length: a.length + 1}, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      table[i][j] = key(a[i]) === key(b[j]) ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
     }
   }
-  return groups;
-}
-
-/** Sparkbar side widths from ONE shared px-per-word scale (see constants). */
-function sparkWidths(added: number, removed: number): [number, number] {
-  const total = added + removed;
-  const scale =
-    SPARK_TRACK_PX / Math.max(total, SPARK_SATURATE_WORDS);
-  const side = (words: number): number =>
-    words === 0 ? 0 : Math.max(2, Math.round(words * scale));
-  return [side(added), side(removed)];
-}
-
-function formatWords(count: number): string {
-  return count.toLocaleString('en-US');
-}
-
-/** Rail row title: version name, or the autosave label. */
-function versionTitle(version: Version): string {
-  return version.name ?? 'Autosave';
-}
-
-/** Toolbar identity line, also used by the restore bar and restore naming. */
-function versionStampLabel(version: Version): string {
-  const shortDay = version.dayLabel.split(', ')[1] ?? version.dayLabel;
-  return `${shortDay}, ${version.timeLabel}`;
-}
-
-// ============= RAIL: SPARKBAR =============
-
-/**
- * Change-size sparkbar: green (added) and red (removed) segments on the
- * shared px-per-word scale. Restored versions carry no delta and no bar.
- */
-function Sparkbar({version}: {version: Version}) {
-  if (version.wordsAdded === null || version.wordsRemoved === null) {
-    return null;
+  const steps: Piece[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && key(a[i]) === key(b[j])) {
+      steps.push({op: 'same', text: b[j], was: a[i]});
+      i++;
+      j++;
+    } else if (j >= b.length || (i < a.length && table[i + 1][j] >= table[i][j + 1])) {
+      steps.push({op: 'del', text: a[i++]});
+    } else {
+      steps.push({op: 'ins', text: b[j++]});
+    }
   }
-  const [addPx, delPx] = sparkWidths(version.wordsAdded, version.wordsRemoved);
-  return (
-    <Tooltip
-      content={`+${formatWords(version.wordsAdded)} / −${formatWords(
-        version.wordsRemoved,
-      )} words`}>
-      <span
-        role="img"
-        aria-label={`${formatWords(version.wordsAdded)} words added, ${formatWords(
-          version.wordsRemoved,
-        )} words removed`}
-        style={styles.sparkTrack}>
-        <span aria-hidden style={{...styles.sparkAdd, width: addPx}} />
-        <span aria-hidden style={{...styles.sparkDel, width: delPx}} />
-      </span>
-    </Tooltip>
-  );
+  return gather(steps);
 }
 
-// ============= RAIL: VERSION ROW =============
-
 /**
- * One dense rail row: star/clock glyph, name + time, author facepile, and
- * the sparkbar. Named versions read bold with a starred glyph.
+ * Joins neighbours. A lone shared word inside a rewritten phrase is folded into
+ * the change, so a new sentence reads as one instead of as confetti.
  */
-function VersionRow({
-  version,
-  isSelected,
-  isCurrent,
-  showSparkbar,
-  onSelect,
-}: {
-  version: Version;
-  isSelected: boolean;
-  isCurrent: boolean;
-  showSparkbar: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const isNamed = version.name !== null;
-  const glyphIcon = version.restoredFromLabel !== undefined
-    ? RotateCcwIcon
-    : isNamed
-      ? StarIcon
-      : ClockIcon;
-  return (
-    <button
-      type="button"
-      aria-pressed={isSelected}
-      aria-label={`${versionTitle(version)}, ${versionStampLabel(version)}${
-        isCurrent ? ', current version' : ''
-      }`}
-      onClick={() => onSelect(version.id)}
-      style={{
-        ...styles.versionRow,
-        ...(isSelected ? styles.versionRowActive : null),
-      }}>
-      <span
-        aria-hidden
-        style={{
-          ...styles.rowGlyph,
-          color: isNamed ? STAR_CHROME : 'var(--color-text-secondary)',
-        }}>
-        <Icon icon={glyphIcon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={1}>
-          {/* Line 1: title (full row width, so names rarely truncate). */}
-          <HStack gap={2} vAlign="center">
-            <Text
-              type="body"
-              weight={isNamed ? 'bold' : 'normal'}
-              maxLines={1}>
-              {versionTitle(version)}
-            </Text>
-            {isCurrent ? <Badge label="Current" variant="success" /> : null}
-          </HStack>
-          {/* Line 2: time + facepile + shared-scale sparkbar. */}
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary" style={styles.rowTime}>
-                {version.timeLabel}
-              </Text>
-            </StackItem>
-            <AvatarGroup
-              size="sm"
-              aria-label={`Edited by ${version.authorIds
-                .map(id => PERSON_BY_ID[id].name)
-                .join(' and ')}`}>
-              {version.authorIds.map(id => (
-                <Avatar key={id} name={PERSON_BY_ID[id].name} />
-              ))}
-            </AvatarGroup>
-            {showSparkbar ? <Sparkbar version={version} /> : null}
-          </HStack>
-        </VStack>
-      </StackItem>
-    </button>
-  );
-}
-
-// ============= RAIL: DAY GROUP =============
-
-/**
- * One day section: heading, named versions + the newest autosave always
- * visible, surplus autosaves collapsed behind "Show N more autosaves".
- */
-function DayGroupSection({
-  group,
-  selectedId,
-  currentId,
-  isExpanded,
-  showSparkbars,
-  onSelect,
-  onToggleExpanded,
-}: {
-  group: DayGroup;
-  selectedId: string;
-  currentId: string;
-  isExpanded: boolean;
-  showSparkbars: boolean;
-  onSelect: (id: string) => void;
-  onToggleExpanded: (dayKey: string) => void;
-}) {
-  // Named rows always show; autosaves show only the newest unless expanded —
-  // except a selected autosave, which never hides under its own selection.
-  const autosaveIds = group.versions
-    .filter(version => version.name === null)
-    .map(version => version.id);
-  const firstAutosaveId = autosaveIds[0];
-  const hiddenCount = Math.max(0, autosaveIds.length - 1);
-  const visibleVersions = group.versions.filter(
-    version =>
-      version.name !== null ||
-      isExpanded ||
-      version.id === firstAutosaveId ||
-      version.id === selectedId,
-  );
-  return (
-    <VStack gap={1}>
-      <div style={styles.dayHeading}>
-        <Text type="supporting" color="secondary" weight="bold">
-          {group.dayLabel}
-        </Text>
-      </div>
-      {visibleVersions.map(version => (
-        <VersionRow
-          key={version.id}
-          version={version}
-          isSelected={version.id === selectedId}
-          isCurrent={version.id === currentId}
-          showSparkbar={showSparkbars}
-          onSelect={onSelect}
-        />
-      ))}
-      {hiddenCount > 0 ? (
-        <Button
-          label={
-            isExpanded
-              ? 'Show fewer autosaves'
-              : `Show ${hiddenCount} more ${
-                  hiddenCount === 1 ? 'autosave' : 'autosaves'
-                }`
-          }
-          variant="ghost"
-          size="sm"
-          icon={
-            <Icon
-              icon={isExpanded ? ChevronUpIcon : ChevronDownIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          onClick={() => onToggleExpanded(group.dayKey)}
-        />
-      ) : null}
-    </VStack>
-  );
-}
-
-// ============= CANVAS: STATIC DOC PREVIEW =============
-
-/**
- * One preview block. With changes shown, added segments wear the green wash
- * and removed segments the red strike; with changes hidden the text settles
- * clean. Intentionally NON-editable (astryx-editor owns editing).
- */
-function BlockView({block, showChanges}: {block: Block; showChanges: boolean}) {
-  const children: ReactNode[] = [];
-  block.segments.forEach((segment, index) => {
-    const key = `${block.id}-seg-${index}`;
-    if (segment.t === 'text') {
-      children.push(<span key={key}>{segment.text}</span>);
-    } else if (segment.t === 'add') {
-      children.push(
-        showChanges ? (
-          <ins key={key} style={styles.addedSpan}>
-            {segment.text}
-          </ins>
-        ) : (
-          <span key={key}>{segment.text}</span>
-        ),
-      );
-    } else if (showChanges) {
-      children.push(
-        <del key={key} style={styles.removedSpan}>
-          {segment.text}
-        </del>,
-      );
+function gather(steps: Piece[]): Piece[] {
+  const out: Piece[] = [];
+  let del = '';
+  let ins = '';
+  const flush = () => {
+    if (del) out.push({op: 'del', text: del});
+    if (ins) out.push({op: 'ins', text: ins});
+    del = '';
+    ins = '';
+  };
+  steps.forEach((step, at) => {
+    if (step.op === 'del') del += step.text;
+    else if (step.op === 'ins') ins += step.text;
+    else {
+      let ahead = '';
+      for (let k = at + 1; k < steps.length && steps[k].op !== 'same'; k++) ahead += steps[k].text;
+      if ((del || ins) && ahead && countWords(del + ins + ahead) >= 6) {
+        del += step.was ?? step.text;
+        ins += step.text;
+        return;
+      }
+      flush();
+      const last = out[out.length - 1];
+      if (last?.op === 'same') {
+        last.text += step.text;
+        last.was = (last.was ?? '') + (step.was ?? step.text);
+      } else out.push({op: 'same', text: step.text, was: step.was});
     }
   });
-  return block.kind === 'heading' ? (
-    <h3 style={styles.sectionHeading}>{children}</h3>
-  ) : (
-    <p style={styles.paragraph}>{children}</p>
-  );
+  flush();
+  return out;
 }
 
-/** True when a snapshot carries any added/removed span to highlight. */
-function snapshotHasDiff(snapshot: Snapshot): boolean {
-  return snapshot.blocks.some(block =>
-    block.segments.some(segment => segment.t !== 'text'),
-  );
+/** Lines blocks up by id, keeping removed ones where they used to be. */
+function diffDocs(before: Block[], after: Block[]): DiffBlock[] {
+  const order = after.map(block => block.id);
+  before.forEach((block, i) => {
+    if (order.includes(block.id)) return;
+    const prev = before.slice(0, i).reverse().find(entry => order.includes(entry.id));
+    order.splice(prev ? order.indexOf(prev.id) + 1 : 0, 0, block.id);
+  });
+  return order.map(id => {
+    const was = before.find(block => block.id === id);
+    const is = after.find(block => block.id === id);
+    const pieces = diffWords(was?.text ?? '', is?.text ?? '');
+    return {id, kind: (is ?? was)!.kind, pieces, isChanged: pieces.some(piece => piece.op !== 'same')};
+  });
 }
 
-// ============= TOOLBAR: DIFF-STATS STRIP =============
+function tally(diff: DiffBlock[]) {
+  const sum = (op: Op) =>
+    diff.reduce((n, block) => n + block.pieces.filter(p => p.op === op).reduce((m, p) => m + countWords(p.text), 0), 0);
+  return {added: sum('ins'), removed: sum('del')};
+}
 
-/**
- * The +/- word chips for the selected version; deltas cover the FULL
- * document. Restored versions report their provenance instead of a delta.
- */
-function DiffStatsStrip({version}: {version: Version}) {
-  if (version.wordsAdded === null || version.wordsRemoved === null) {
-    return (
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Icon icon={RotateCcwIcon} size="sm" color="secondary" />
-        <Text type="supporting" color="secondary">
-          Restored from {version.restoredFromLabel} — matches it exactly
-        </Text>
-      </HStack>
-    );
+/** "Risks and Rollout", read off the headings above the changed blocks. */
+function touched(diff: DiffBlock[]) {
+  const names: string[] = [];
+  let heading = 'Summary';
+  for (const block of diff) {
+    if (block.kind === 'title') heading = 'Title';
+    if (block.kind === 'h') heading = block.pieces.map(piece => piece.text).join('');
+    const label = block.id === 'intro' ? 'Summary' : heading;
+    if (block.isChanged && !names.includes(label)) names.push(label);
   }
+  if (names.length === 0) return 'No changes';
+  const both = names.join(' and ');
+  return names.length <= 2 && both.length <= 30 ? both : `${names[0]} and ${names.length - 1} more`;
+}
+
+// ============= STYLES =============
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const PALETTE = {
+  '--color-accent': 'light-dark(#0B6A78, #7FD4E1)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #05262C)',
+  '--color-text-accent': 'light-dark(#0B6A78, #7FD4E1)',
+  '--color-icon-accent': 'light-dark(#0B6A78, #7FD4E1)',
+  '--vh-soft': 'light-dark(rgba(11, 106, 120, 0.09), rgba(127, 212, 225, 0.13))',
+  '--vh-area': 'light-dark(#CFE5E8, #1E3D43)',
+  '--vh-rail': 'light-dark(#C3CDD6, #45494F)',
+  '--vh-ins': 'light-dark(#0A5F34, #8FE3B1)',
+  '--vh-ins-bg': 'light-dark(#D8F3E1, #17392A)',
+  '--vh-ins-tick': 'light-dark(#2FA468, #4DBB82)',
+  '--vh-del': 'light-dark(#A3243B, #FFA9B5)',
+  '--vh-del-bg': 'light-dark(#FCE2E6, #46212A)',
+  '--vh-del-tick': 'light-dark(#D9566B, #D9566B)',
+} as CSSProperties;
+
+const STACKED = '@media (max-width: 1079px)';
+const PHONE = '@media (max-width: 639px)';
+const HOVER = '@media (hover: hover)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const SERIF = 'Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif';
+
+const s = stylex.create({
+  page: {
+    position: 'relative',
+    height: '100dvh',
+    overflow: 'hidden',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+  },
+  header: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 'var(--spacing-4)'},
+  title: {display: 'grid', gridTemplateColumns: '30px minmax(0, 1fr)', alignItems: 'center', columnGap: 'var(--spacing-3)'},
+  sub: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  headerEnd: {display: 'flex', gap: 8},
+  // ---- main ----
+  main: {position: 'relative', display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)', height: '100%', backgroundColor: 'var(--color-background-surface)'},
+  bar: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) auto auto', [STACKED]: 'minmax(0, 1fr) auto'},
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minHeight: 60,
+    boxSizing: 'border-box',
+    paddingBlock: 10,
+    paddingInline: {default: 24, [PHONE]: 16},
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  which: {display: 'flex', alignItems: 'center', gap: 10, minWidth: 0},
+  whichText: {minWidth: 0},
+  whichName: {display: 'flex', alignItems: 'center', gap: 2, fontWeight: 600, fontSize: 15, lineHeight: '22px', minWidth: 0},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  whichPick: {
+    display: 'grid',
+    gridTemplateColumns: 'auto minmax(0, 1fr) 20px',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    minHeight: 44,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+  },
+  nameField: {width: 260, maxWidth: '100%'},
+  legend: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingBlockEnd: 28,
+    fontSize: 14,
+    color: 'var(--color-text-secondary)',
+  },
+  count: {paddingInline: 8, borderRadius: 6, lineHeight: '24px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  countIns: {backgroundColor: 'var(--vh-ins-bg)', color: 'var(--vh-ins)'},
+  countDel: {backgroundColor: 'var(--vh-del-bg)', color: 'var(--vh-del)'},
+  steps: {display: 'inline-flex', alignItems: 'center', marginInlineStart: 'auto', fontVariantNumeric: 'tabular-nums'},
+  // ---- the text ----
+  view: {position: 'relative', minHeight: 0},
+  scroller: {height: '100%', overflowY: 'auto', scrollbarWidth: 'none'},
+  text: {
+    maxWidth: 664,
+    marginInline: 'auto',
+    paddingInline: {default: 40, [PHONE]: 20},
+    paddingBlockStart: {default: 32, [PHONE]: 20},
+    paddingBlockEnd: {default: 120, [STACKED]: 140},
+  },
+  textWide: {maxWidth: 1040},
+  row: {position: 'relative'},
+  rowWithAction: {paddingInlineEnd: {default: 0, [STACKED]: 32}},
+  pair: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', columnGap: 56},
+  pairHead: {paddingBlockEnd: 10, marginBlockEnd: 20, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)', fontWeight: 600},
+  tTitle: {color: 'inherit', margin: 0, marginBlockEnd: 20, fontFamily: SERIF, fontSize: {default: 34, [PHONE]: 29}, lineHeight: {default: '42px', [PHONE]: '36px'}, fontWeight: 700, letterSpacing: '-0.014em'},
+  tTitleSmall: {fontSize: 26, lineHeight: '33px'},
+  tH: {color: 'inherit', margin: 0, marginBlockStart: 28, marginBlockEnd: 6, fontFamily: SERIF, fontSize: 21, lineHeight: '28px', fontWeight: 700},
+  tP: {color: 'inherit', margin: 0, marginBlockEnd: 14, fontFamily: SERIF, fontSize: 17, lineHeight: '29px', textWrap: 'pretty'},
+  tLi: {position: 'relative', color: 'inherit', margin: 0, marginBlockEnd: 6, paddingInlineStart: 22, fontFamily: SERIF, fontSize: 17, lineHeight: '29px'},
+  tSmall: {fontSize: 15.5, lineHeight: '26px'},
+  bullet: {position: 'absolute', insetInlineStart: 5, top: 12, width: 6, height: 6, borderRadius: 3, backgroundColor: 'var(--color-text-secondary)'},
+  ins: {backgroundColor: 'var(--vh-ins-bg)', color: 'var(--vh-ins)', textDecorationLine: 'none', borderRadius: 3, paddingBlock: 2, boxDecorationBreak: 'clone'},
+  del: {backgroundColor: 'var(--vh-del-bg)', color: 'var(--vh-del)', textDecorationLine: 'line-through', textDecorationThickness: 1.5, borderRadius: 3, paddingBlock: 2, boxDecorationBreak: 'clone'},
+  focus: {outline: '2px solid var(--color-accent)', outlineOffset: 2},
+  bring: {position: 'absolute', insetInlineStart: {default: -40, [STACKED]: 'auto'}, insetInlineEnd: {default: 'auto', [STACKED]: -8}, top: 0},
+  // ---- change ticks ----
+  ticks: {position: 'absolute', insetInlineEnd: 0, insetBlock: 0, width: 14, borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border)'},
+  thumb: {position: 'absolute', insetInline: 0, backgroundColor: 'var(--color-overlay-pressed)'},
+  tick: {position: 'absolute', minHeight: 3, borderRadius: 2, borderWidth: 0, padding: 0, cursor: 'pointer'},
+  tickIns: {insetInlineStart: 7, insetInlineEnd: 2, backgroundColor: 'var(--vh-ins-tick)'},
+  tickDel: {insetInlineStart: 2, insetInlineEnd: 7, backgroundColor: 'var(--vh-del-tick)'},
+  // ---- timeline ----
+  rail: {display: 'grid', gap: 20},
+  chart: {position: 'relative', display: 'block', width: '100%', height: 104, overflow: 'visible'},
+  chartHead: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBlockEnd: 4},
+  strong: {fontWeight: 600},
+  chartHit: {cursor: 'pointer'},
+  day: {margin: 0, paddingBlockStart: 6, paddingBlockEnd: 4, paddingInlineStart: 34, fontSize: 13, fontWeight: 600, color: 'var(--color-text-secondary)'},
+  entry: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: '34px minmax(0, 1fr) auto',
+    width: '100%',
+    paddingBlock: 9,
+    paddingInlineStart: 0,
+    paddingInlineEnd: 10,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: -2,
+  },
+  entryOn: {backgroundColor: 'var(--vh-soft)'},
+  line: {position: 'absolute', insetInlineStart: 16, top: 0, bottom: 0, width: 2, backgroundColor: 'var(--vh-rail)'},
+  lineFirst: {top: 18},
+  lineLast: {bottom: 'auto', height: 18},
+  node: {position: 'relative', justifySelf: 'center', marginBlockStart: 5, width: 10, height: 10, boxSizing: 'border-box', borderRadius: 5, backgroundColor: 'var(--color-background-body)', borderWidth: 2, borderStyle: 'solid', borderColor: 'var(--vh-rail)'},
+  nodeNamed: {width: 14, height: 14, borderRadius: 7, marginBlockStart: 3, backgroundColor: 'var(--color-accent)', borderColor: 'var(--color-accent)'},
+  nodeOn: {borderColor: 'var(--color-accent)', boxShadow: '0 0 0 4px var(--vh-soft)'},
+  nodeBack: {display: 'grid', placeItems: 'center', width: 20, height: 20, borderRadius: 10, marginBlockStart: 0, color: 'var(--color-on-accent)', backgroundColor: 'var(--color-accent)', borderWidth: 0},
+  entryMeta: {display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  delta: {display: 'grid', justifyItems: 'end', alignContent: 'start', gap: 5, paddingBlockStart: 1, fontSize: 13, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  deltaIns: {color: 'var(--vh-ins)'},
+  deltaDel: {color: 'var(--vh-del)', marginInlineStart: 6},
+  meter: {display: 'flex', justifyContent: 'flex-end', gap: 1, height: 4, width: 64},
+  meterIns: {borderRadius: 2, backgroundColor: 'var(--vh-ins-tick)'},
+  meterDel: {borderRadius: 2, backgroundColor: 'var(--vh-del-tick)'},
+  faces: {display: 'inline-flex'},
+  face: {display: 'grid', placeItems: 'center', borderRadius: '50%', fontWeight: 600, letterSpacing: '-0.01em', boxShadow: '0 0 0 1.5px var(--color-background-body)'},
+  faceNext: {marginInlineStart: -3},
+  // ---- floating ----
+  snack: {
+    position: 'absolute',
+    zIndex: 10,
+    insetInlineStart: {default: 'calc(50% - 172px)', [STACKED]: '50%'},
+    bottom: {default: 24, [STACKED]: 92},
+    transform: 'translateX(-50%)',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    height: 44,
+    paddingInlineStart: 18,
+    paddingInlineEnd: 6,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--color-background-inverted)',
+    color: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-high)',
+    whiteSpace: 'nowrap',
+  },
+  snackUndo: {height: 32, paddingInline: 14, borderWidth: 0, borderRadius: 'var(--radius-full)', backgroundColor: 'rgba(128, 128, 128, 0.35)', color: 'inherit', fontFamily: 'inherit', fontSize: 14, fontWeight: 600, cursor: 'pointer', outline: RING},
+  dock: {
+    position: 'absolute',
+    insetInline: 0,
+    bottom: 0,
+    display: 'grid',
+    padding: 12,
+    paddingBlockEnd: 'max(12px, env(safe-area-inset-bottom))',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  sheet: {paddingBlockEnd: 24},
+});
+
+// ============= SMALL PIECES =============
+
+function Faces({who, size = 20}: {who: PersonId[]; size?: number}) {
   return (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <span style={{...styles.statChip, ...styles.statAdd}}>
-        +{formatWords(version.wordsAdded)} words
-      </span>
-      <span style={{...styles.statChip, ...styles.statDel}}>
-        −{formatWords(version.wordsRemoved)} words
-      </span>
-      <Text type="supporting" color="secondary">
-        across the full document
-      </Text>
-    </HStack>
+    <span {...stylex.props(s.faces)}>
+      {who.map((id, i) => {
+        const {name, tone} = PEOPLE[id];
+        const [first, last] = name.split(' ');
+        return (
+          <span
+            key={id}
+            role="img"
+            aria-label={name}
+            {...stylex.props(s.face, i > 0 && s.faceNext)}
+            style={{
+              width: size,
+              height: size,
+              fontSize: Math.round(size * 0.4),
+              background: `linear-gradient(var(--color-background-${tone}), var(--color-background-${tone})), var(--color-background-surface)`,
+              color: `var(--color-text-${tone})`,
+            }}>
+            {first[0] + last[0]}
+          </span>
+        );
+      })}
+    </span>
   );
 }
 
-// ============= TOOLBAR: VERSION NAME + INLINE RENAME =============
+function DocMark() {
+  return (
+    <svg viewBox="0 0 30 32" width="28" height="30" aria-hidden>
+      <path d="M9 4h10l6 6v14a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z" fill="var(--color-accent)" opacity="0.35" transform="translate(4 -3)" />
+      <path d="M4 5h12l7 7v15a3.5 3.5 0 0 1-3.5 3.5H4A3.5 3.5 0 0 1 .5 27V8.500A3.5 3.5 0 0 1 4 5z" fill="var(--color-accent)" />
+      <path d="M11.7 13v6l4 2.6" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5.2 15.2a7.2 7.2 0 1 1-.6 4.4" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
 
-/**
- * Version identity with the inline-edit affordance: a pencil IconButton
- * swaps the name for a TextInput; naming an autosave stars it.
- */
-function VersionNameControl({
-  version,
-  draft,
-  onStartRename,
-  onDraftChange,
-  onSaveRename,
-  onCancelRename,
-}: {
+const joinNames = (who: PersonId[]) => who.map(id => PEOPLE[id].name).join(' and ');
+const stamp = (version: Version) => (version.day === 'Today' ? `Today, ${version.time}` : `${version.day.replace(/^\w+ /, '')}, ${version.time}`);
+
+/** Length of the document at each version. Clicking a point selects it. */
+function LengthChart({versions, selected, onPick}: {versions: Version[]; selected: string; onPick: (id: string) => void}) {
+  const oldestFirst = [...versions].reverse();
+  const lengths = oldestFirst.map(version => totalWords(version.blocks));
+  const max = Math.max(...lengths) * 1.08;
+  const x = (i: number) => 6 + (i / Math.max(1, lengths.length - 1)) * 304;
+  const y = (n: number) => 96 - (n / max) * 88;
+  const line = lengths.map((n, i) => (i === 0 ? `M${x(0)} ${y(n)}` : `H${x(i).toFixed(1)}V${y(n).toFixed(1)}`)).join('');
+  const at = oldestFirst.findIndex(version => version.id === selected);
+  return (
+    <div>
+      <div {...stylex.props(s.chartHead)}>
+        <span {...stylex.props(s.strong)}>Length</span>
+        <span {...stylex.props(s.sub)}>{lengths[at]} words here</span>
+      </div>
+      <svg viewBox="0 0 316 104" role="img" aria-label={`The document grew from ${lengths[0]} to ${lengths[lengths.length - 1]} words`} {...stylex.props(s.chart)}>
+        <path d={`${line}V96H${x(0)}Z`} fill="var(--vh-area)" />
+        <path d={line} fill="none" stroke="var(--color-accent)" strokeWidth="2" strokeLinejoin="round" />
+        <path d="M0 96H316" stroke="var(--vh-rail)" strokeWidth="1" />
+        <path d={`M${x(at)} 0V96`} stroke="var(--color-text-primary)" strokeWidth="1.5" />
+        {oldestFirst.map((version, i) =>
+          version.name || version.id === selected ? (
+            <circle key={version.id} cx={x(i)} cy={y(lengths[i])} r={version.id === selected ? 6 : 4} fill="var(--color-accent)" stroke="var(--color-background-body)" strokeWidth="2" />
+          ) : null,
+        )}
+        {oldestFirst.map((version, i) => (
+          <rect key={version.id} x={x(i) - 14} y="0" width="28" height="104" fill="transparent" onClick={() => onPick(version.id)} {...stylex.props(s.chartHit)}>
+            <title>{`${stamp(version)}, ${lengths[i]} words`}</title>
+          </rect>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+interface Row {
   version: Version;
-  draft: string | null;
-  onStartRename: () => void;
-  onDraftChange: (value: string) => void;
-  onSaveRename: () => void;
-  onCancelRename: () => void;
-}) {
-  if (draft !== null) {
-    return (
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <div style={styles.renameInputWrap}>
-          <TextInput
-            label="Version name"
-            isLabelHidden
-            size="sm"
-            value={draft}
-            placeholder="Name this version"
-            onChange={onDraftChange}
-          />
-        </div>
-        <IconButton
-          label="Save name"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={CheckIcon} size="sm" color="inherit" />}
-          isDisabled={draft.trim().length === 0}
-          onClick={onSaveRename}
-        />
-        <IconButton
-          label="Cancel rename"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-          onClick={onCancelRename}
-        />
-      </HStack>
-    );
-  }
-  const isNamed = version.name !== null;
+  added: number;
+  removed: number;
+  sections: string;
+}
+
+function Timeline({rows, selected, onPick}: {rows: Row[]; selected: string; onPick: (id: string) => void}) {
+  const top = Math.max(...rows.map(row => row.added + row.removed), 1);
   return (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      {isNamed ? (
-        <span aria-hidden style={{color: STAR_CHROME, display: 'inline-flex'}}>
-          <Icon icon={StarIcon} size="sm" color="inherit" />
-        </span>
-      ) : null}
-      <Heading level={2}>{versionTitle(version)}</Heading>
-      <Text type="supporting" color="secondary" style={styles.rowTime}>
-        {versionStampLabel(version)} · {version.authorIds
-          .map(id => PERSON_BY_ID[id].name)
-          .join(', ')}
-      </Text>
-      <Tooltip
-        content={
-          isNamed ? 'Rename version' : 'Name this autosave to star it'
-        }>
-        <IconButton
-          label={isNamed ? 'Rename version' : 'Name this autosave'}
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={PencilIcon} size="sm" color="inherit" />}
-          onClick={onStartRename}
-        />
-      </Tooltip>
-    </HStack>
+    <div>
+      {rows.map((row, i) => {
+        const {version} = row;
+        const isOn = version.id === selected;
+        const startsDay = i === 0 || rows[i - 1].version.day !== version.day;
+        const share = (n: number) => `${Math.max(n > 0 ? 4 : 0, Math.round((n / top) * 100))}%`;
+        return (
+          <div key={version.id}>
+            {startsDay && (
+              <div style={{position: 'relative'}}>
+                {i > 0 && <span aria-hidden {...stylex.props(s.line)} />}
+                <h3 {...stylex.props(s.day)}>{version.day}</h3>
+              </div>
+            )}
+            <button type="button" aria-current={isOn ? 'true' : undefined} onClick={() => onPick(version.id)} {...stylex.props(s.entry, isOn && s.entryOn)}>
+              <span aria-hidden {...stylex.props(s.line, i === 0 && s.lineFirst, i === rows.length - 1 && s.lineLast)} />
+              <span
+                aria-hidden
+                {...stylex.props(s.node, Boolean(version.name) && s.nodeNamed, isOn && s.nodeOn, version.isRestored && s.nodeBack)}>
+                {version.isRestored && <Icon icon={Undo2Icon} size="xsm" color="inherit" />}
+              </span>
+              <span style={{minWidth: 0}}>
+                <span {...stylex.props(s.clip, Boolean(version.name) && s.strong)} style={{display: 'block'}}>
+                  {version.name ?? row.sections}
+                </span>
+                <span {...stylex.props(s.entryMeta)}>
+                  <Faces who={version.who} size={18} />
+                  {version.time}
+                  {i === 0 && ', current'}
+                </span>
+              </span>
+              <span {...stylex.props(s.delta)}>
+                <span>
+                  {row.added > 0 && <span {...stylex.props(s.deltaIns)}>+{row.added}</span>}
+                  {row.removed > 0 && <span {...stylex.props(s.deltaDel)}>−{row.removed}</span>}
+                </span>
+                <span aria-hidden {...stylex.props(s.meter)}>
+                  <span {...stylex.props(s.meterIns)} style={{width: share(row.added)}} />
+                  <span {...stylex.props(s.meterDel)} style={{width: share(row.removed)}} />
+                </span>
+              </span>
+            </button>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function DocVersionHistoryTemplate() {
-  // The newest version (index 0) is always the current one; Restore
-  // prepends. Renames rewrite in place.
-  const [versions, setVersions] = useState<Version[]>(INITIAL_VERSIONS);
-  const [selectedId, setSelectedId] = useState(INITIAL_SELECTED_ID);
-  const [showChanges, setShowChanges] = useState(true);
-  const [expandedDays, setExpandedDays] = useState<Set<string>>(
-    () => new Set(),
+type Against = 'before' | 'current';
+type View = 'inline' | 'pair' | 'clean';
+
+interface Tick {
+  top: number;
+  height: number;
+  op: Op;
+}
+
+export default function DocVersionHistory() {
+  const isWide = useMediaQuery('(min-width: 1080px)');
+
+  const [versions, setVersions] = useState(VERSIONS);
+  const [selectedId, setSelectedId] = useState('v9');
+  const [against, setAgainst] = useState<Against>('before');
+  const [view, setView] = useState<View>('inline');
+  const [isNamedOnly, setIsNamedOnly] = useState(false);
+  const [change, setChange] = useState(-1);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const [snack, setSnack] = useState<{text: string; before: Version[]; selected: string} | null>(null);
+  const [ticks, setTicks] = useState<Tick[]>([]);
+  const [thumb, setThumb] = useState({top: 0, height: 100});
+  const nextId = useRef(1);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+
+  const at = versions.findIndex(version => version.id === selectedId);
+  const selected = versions[at];
+  const current = versions[0];
+  const isCurrent = at === 0;
+  const base = against === 'current' && !isCurrent ? current : versions[at + 1];
+  const mode: View = !isWide && view === 'pair' ? 'inline' : view;
+
+  const rows = useMemo<Row[]>(
+    () =>
+      versions.map((version, i) => {
+        const diff = diffDocs(versions[i + 1]?.blocks ?? [], version.blocks);
+        return {version, ...tally(diff), sections: i === versions.length - 1 ? 'Created' : touched(diff)};
+      }),
+    [versions],
   );
-  // null = not renaming; '' is a legal in-progress draft.
-  const [renameDraft, setRenameDraft] = useState<string | null>(null);
-
-  // Responsive contract: <=960px the rail stacks below the paper; <=640px
-  // chrome condenses and rail rows drop the sparkbar.
-  const isRailStacked = useMediaQuery('(max-width: 960px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const restoreButtonSize: 'sm' | 'md' = isPhone ? 'md' : 'sm';
-
-  // ---- derived state ----
-  const currentVersion = versions[0];
-  const selectedVersion =
-    versions.find(version => version.id === selectedId) ?? currentVersion;
-  const isViewingCurrent = selectedVersion.id === currentVersion.id;
-  const snapshot = SNAPSHOT_BY_ID[selectedVersion.snapshotId];
-  const hasDiff = snapshotHasDiff(snapshot);
-  const dayGroups = groupByDay(versions);
-  const namedCount = versions.filter(version => version.name !== null).length;
-
-  // ---- interactions ----
-  const selectVersion = (id: string) => {
-    setSelectedId(id);
-    setRenameDraft(null); // renaming always targets the selected version
-  };
-
-  const toggleExpanded = (dayKey: string) => {
-    setExpandedDays(prev => {
-      const next = new Set(prev);
-      if (next.has(dayKey)) {
-        next.delete(dayKey);
-      } else {
-        next.add(dayKey);
-      }
-      return next;
+  const diff = useMemo(() => diffDocs(base?.blocks ?? [], selected.blocks), [base, selected]);
+  const {added, removed} = tally(diff);
+  // A replaced phrase is one change even though it is a removal and an addition.
+  const changeCount = diff.reduce((sum, block) => {
+    let n = 0;
+    block.pieces.forEach((piece, i) => {
+      if (piece.op !== 'same' && (i === 0 || block.pieces[i - 1].op === 'same')) n++;
     });
-  };
+    return sum + n;
+  }, 0);
+  const shownRows = isNamedOnly ? rows.filter((row, i) => row.version.name || i === 0 || row.version.id === selectedId) : rows;
+  const canBringBack = against === 'current' && !isCurrent && mode === 'inline';
 
-  const startRename = () => {
-    setRenameDraft(selectedVersion.name ?? '');
-  };
-
-  /** Saving a non-empty name renames — and stars a bare autosave. */
-  const saveRename = () => {
-    const name = (renameDraft ?? '').trim();
-    if (name.length === 0) {
-      return;
-    }
-    setVersions(prev =>
-      prev.map(version =>
-        version.id === selectedVersion.id ? {...version, name} : version,
-      ),
-    );
-    setRenameDraft(null);
-  };
-
-  /**
-   * Restore mints a NEW current version at the fixed literal stamp (no
-   * clocks) pointing at the restored snapshot, authored by the current
-   * user, and selects it — the restore bar disappears because the
-   * selection is now current. The old current version stays in history.
-   */
-  const restoreSelected = () => {
-    const restored: Version = {
-      id: `v-restored-${versions.length}`,
-      dayKey: RESTORE_DAY_KEY,
-      dayLabel: RESTORE_DAY_LABEL,
-      timeLabel: RESTORE_TIME_LABEL,
-      name: `Restored: ${versionTitle(selectedVersion)}`,
-      authorIds: [CURRENT_USER.id],
-      wordsAdded: null,
-      wordsRemoved: null,
-      snapshotId: selectedVersion.snapshotId,
-      restoredFromLabel: versionStampLabel(selectedVersion),
+  // ---- where the changes are ----
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+    const read = () => {
+      const full = scroller.scrollHeight;
+      const base_ = scroller.getBoundingClientRect().top - scroller.scrollTop;
+      setTicks(
+        Array.from(scroller.querySelectorAll<HTMLElement>('[data-op]')).map(el => {
+          const box = el.getBoundingClientRect();
+          return {top: ((box.top - base_) / full) * 100, height: (box.height / full) * 100, op: el.dataset.op as Op};
+        }),
+      );
+      setThumb({top: (scroller.scrollTop / full) * 100, height: (scroller.clientHeight / full) * 100});
     };
-    setVersions(prev => [restored, ...prev]);
-    setSelectedId(restored.id);
-    setRenameDraft(null);
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [diff, mode]);
+
+  useEffect(() => {
+    if (change < 0) return;
+    const el = scrollerRef.current?.querySelector<HTMLElement>(`[data-change="${change}"]`);
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el?.scrollIntoView({block: 'center', behavior: calm ? 'auto' : 'smooth'});
+  }, [change]);
+
+  // ---- actions ----
+  const pick = (id: string) => {
+    setSelectedId(id);
+    setChange(-1);
+    setRenaming(null);
+    setIsSheetOpen(false);
+    scrollerRef.current?.scrollTo({top: 0});
+  };
+  const step = (by: number) => {
+    if (changeCount) setChange((Math.max(change, by > 0 ? -1 : 0) + by + changeCount) % changeCount);
+  };
+  const push = (blocks: Block[], name: string, text: string) => {
+    const id = `r${nextId.current++}`;
+    setSnack({text, before: versions, selected: selectedId});
+    setVersions([{id, day: 'Today', time: '12:41', who: [YOU], name, isRestored: true, blocks}, ...versions]);
+    setSelectedId(id);
+    setAgainst('before');
+    setChange(-1);
+    scrollerRef.current?.scrollTo({top: 0});
+  };
+  const restore = () => push(selected.blocks, `Restored from ${stamp(selected).replace('Today, ', '')}`, 'Restored as a new version');
+  const bringBack = (id: string) => {
+    const old = selected.blocks.find(block => block.id === id);
+    let blocks = current.blocks;
+    if (!old) blocks = blocks.filter(block => block.id !== id);
+    else if (blocks.some(block => block.id === id)) blocks = blocks.map(block => (block.id === id ? old : block));
+    else {
+      const before = selected.blocks.slice(0, selected.blocks.indexOf(old)).reverse();
+      const prev = before.find(block => blocks.some(entry => entry.id === block.id));
+      blocks = insertAfter(blocks, prev?.id ?? blocks[0].id, old);
+    }
+    push(blocks, 'One paragraph brought back', 'Paragraph brought back');
+  };
+  const saveName = () => {
+    const name = renaming?.trim();
+    setVersions(versions.map(version => (version.id === selectedId ? {...version, name: name || undefined} : version)));
+    setRenaming(null);
   };
 
-  // ---- version rail ----
-  const railList = (
-    <VStack gap={3}>
-      <VStack gap={1} style={styles.dayHeading}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Versions</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {versions.length} total · {namedCount} named
-          </Text>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Named versions are starred; the bar sizes each change.
-        </Text>
-      </VStack>
-      <Divider />
-      {dayGroups.map(group => (
-        <DayGroupSection
-          key={group.dayKey}
-          group={group}
-          selectedId={selectedVersion.id}
-          currentId={currentVersion.id}
-          isExpanded={expandedDays.has(group.dayKey)}
-          showSparkbars={!isPhone}
-          onSelect={selectVersion}
-          onToggleExpanded={toggleExpanded}
-        />
-      ))}
-    </VStack>
-  );
-
-  // ---- canvas toolbar (version identity + compare toggle + stats) ----
-  const toolbar = (
-    <div style={styles.toolbar}>
-      <VStack gap={2}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <VersionNameControl
-              version={selectedVersion}
-              draft={renameDraft}
-              onStartRename={startRename}
-              onDraftChange={setRenameDraft}
-              onSaveRename={saveRename}
-              onCancelRename={() => setRenameDraft(null)}
-            />
-          </StackItem>
-          <Switch
-            label="Show changes"
-            value={showChanges}
-            onChange={setShowChanges}
-          />
-        </HStack>
-        <DiffStatsStrip version={selectedVersion} />
-        {showChanges && !hasDiff && selectedVersion.restoredFromLabel === undefined ? (
-          <Text type="supporting" color="secondary">
-            Earliest version — there is no earlier version to compare
-            against, so nothing is highlighted.
-          </Text>
-        ) : null}
-      </VStack>
-    </div>
-  );
-
-  // ---- paper canvas + floating restore bar ----
-  const paper = (
-    <div style={isRailStacked ? styles.backdropStacked : styles.backdrop}>
-      {toolbar}
-      <div style={styles.paperColumn}>
-        <div style={styles.paper}>
-          <h2 style={styles.docTitle}>{DOC_TITLE}</h2>
-          <div style={styles.docByline}>{DOC_BYLINE}</div>
-          <hr style={styles.docRule} />
-          {snapshot.blocks.map(block => (
-            <BlockView
-              key={block.id}
-              block={block}
-              showChanges={showChanges}
-            />
-          ))}
+  // ---- text ----
+  let changeIndex = -1;
+  const pieces = (block: DiffBlock, hide?: Op) =>
+    block.pieces.map((piece, i) => {
+      const startsChange = piece.op !== 'same' && (i === 0 || block.pieces[i - 1].op === 'same');
+      if (startsChange && hide !== 'del') changeIndex++;
+      if (piece.op === hide) return null;
+      if (piece.op === 'same' || mode === 'clean') return <span key={i}>{hide === 'ins' ? piece.was : piece.text}</span>;
+      const isFocused = changeIndex === change;
+      const Mark = piece.op;
+      const text = piece.text.trimEnd();
+      const prev = block.pieces[i - 1];
+      const needsGap = !hide && prev?.op === 'del' && !/\s$/.test(prev.text) && /^\w/.test(text);
+      return (
+        <span key={i}>
+          {needsGap && ' '}
+          <Mark
+            data-op={piece.op}
+            data-change={startsChange ? changeIndex : undefined}
+            {...stylex.props(piece.op === 'ins' ? s.ins : s.del, isFocused && s.focus)}>
+            {text}
+          </Mark>
+          {text.length < piece.text.length && ' '}
+        </span>
+      );
+    });
+  const block = (entry: DiffBlock, hide?: Op) => {
+    const isEmpty = hide !== undefined && entry.pieces.every(piece => piece.op === hide);
+    if (isEmpty) return <div key={`${entry.id}${hide}`} />;
+    const isPair = mode === 'pair';
+    const text = pieces(entry, hide);
+    if (entry.kind === 'title') return <h2 key={`${entry.id}${hide}`} {...stylex.props(s.tTitle, isPair && s.tTitleSmall)}>{text}</h2>;
+    if (entry.kind === 'h') return <h3 key={`${entry.id}${hide}`} {...stylex.props(s.tH)}>{text}</h3>;
+    if (entry.kind === 'li') {
+      return (
+        <div key={`${entry.id}${hide}`} role="listitem" {...stylex.props(s.tLi, isPair && s.tSmall)}>
+          <span aria-hidden {...stylex.props(s.bullet)} />
+          {text}
         </div>
-      </div>
-      {!isViewingCurrent ? (
-        <div style={styles.restoreDock}>
-          <Card padding={3} style={styles.restoreCard}>
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="body" weight="bold">
-                    Viewing {versionStampLabel(selectedVersion)}
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    Restoring keeps the current version in history.
-                  </Text>
-                </VStack>
-              </StackItem>
-              <HStack gap={2} vAlign="center">
-                <Button
-                  label="Back to current"
-                  variant="ghost"
-                  size={restoreButtonSize}
-                  onClick={() => selectVersion(currentVersion.id)}
-                />
-                <Button
-                  label="Restore this version"
-                  variant="primary"
-                  size={restoreButtonSize}
-                  icon={
-                    <Icon icon={RotateCcwIcon} size="sm" color="inherit" />
-                  }
-                  onClick={restoreSelected}
-                />
-              </HStack>
-            </HStack>
-          </Card>
-        </div>
-      ) : null}
-    </div>
-  );
+      );
+    }
+    return <p key={`${entry.id}${hide}`} {...stylex.props(s.tP, isPair && s.tSmall)}>{text}</p>;
+  };
 
-  // ---- header ----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Icon icon={FileClockIcon} size="md" color="secondary" />
-            <Heading level={1}>{DOC_TITLE}</Heading>
-            {!isPhone ? (
-              <Text type="supporting" color="secondary">
-                Version history · Kestrel Labs Docs
-              </Text>
-            ) : null}
-            <Badge
-              label={`${versions.length} versions`}
-              variant="neutral"
-            />
-          </HStack>
-        </StackItem>
-        <Button
-          label="Back to document"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" />}
-          onClick={() => selectVersion(currentVersion.id)}
-        />
-      </HStack>
-    </LayoutHeader>
+  const title = selected.name ?? rows[at].sections;
+  const restoreButton = (
+    <Button
+      label={isCurrent ? 'This is the current version' : 'Restore this version'}
+      variant="primary"
+      isDisabled={isCurrent}
+      icon={isCurrent ? undefined : <Icon icon={Undo2Icon} size="sm" color="inherit" />}
+      onClick={restore}
+    />
+  );
+  const timeline = (
+    <div {...stylex.props(s.rail)}>
+      <LengthChart versions={versions} selected={selectedId} onPick={pick} />
+      <Switch label="Named versions only" size="sm" labelPosition="start" labelSpacing="spread" value={isNamedOnly} onChange={setIsNamedOnly} />
+      <Timeline rows={shownRows} selected={selectedId} onPick={pick} />
+    </div>
   );
 
   return (
-    <div style={styles.root}>
+    <div style={PALETTE} {...stylex.props(s.page)}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader hasDivider padding={3}>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.title)}>
+                <DocMark />
+                <div style={{minWidth: 0}}>
+                  <Heading level={1} maxLines={1} style={{fontSize: 16, lineHeight: '22px'}}>
+                    Atlas Q3 launch plan
+                  </Heading>
+                  <div {...stylex.props(s.sub)}>
+                    {versions.length} versions, {versions.filter(version => version.name).length} named
+                  </div>
+                </div>
+              </div>
+              {isWide && <div {...stylex.props(s.headerEnd)}>{restoreButton}</div>}
+            </div>
+          </LayoutHeader>
+        }
         end={
-          !isRailStacked ? (
-            <LayoutPanel width={320} padding={0} label="Version history">
-              <div style={styles.railScroll}>{railList}</div>
+          isWide ? (
+            <LayoutPanel hasDivider width={344} padding={3} label="Versions">
+              {timeline}
             </LayoutPanel>
           ) : undefined
         }
         content={
-          <LayoutContent padding={0}>
-            {/* When the rail stacks below the paper the column flows at
-                natural height and LayoutContent scrolls the whole page. */}
-            <VStack gap={0} style={isRailStacked ? undefined : styles.fill}>
-              <StackItem
-                size="fill"
-                style={isRailStacked ? undefined : styles.fill}>
-                {paper}
-              </StackItem>
-              {isRailStacked ? (
-                <>
-                  <Divider />
-                  <div style={styles.railStacked}>{railList}</div>
-                </>
-              ) : null}
-            </VStack>
+          <LayoutContent padding={0} isScrollable={false} role="main">
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.bar)}>
+                {isWide ? (
+                  <div {...stylex.props(s.which)}>
+                    <Faces who={selected.who} size={32} />
+                    <div {...stylex.props(s.whichText)}>
+                      {renaming === null ? (
+                        <>
+                          <div {...stylex.props(s.whichName)}>
+                            <span {...stylex.props(s.clip)}>{title}</span>
+                            <IconButton
+                              size="sm"
+                              variant="ghost"
+                              label={selected.name ? 'Rename' : 'Name this version'}
+                              tooltip={selected.name ? 'Rename' : 'Name this version'}
+                              icon={<Icon icon={PencilIcon} size="xsm" color="secondary" />}
+                              onClick={() => setRenaming(selected.name ?? '')}
+                            />
+                          </div>
+                          <div {...stylex.props(s.sub, s.clip)}>
+                            {stamp(selected)} by {joinNames(selected.who)}
+                          </div>
+                        </>
+                      ) : (
+                        <div {...stylex.props(s.which)}>
+                          <div {...stylex.props(s.nameField)}>
+                            <TextInput label="Version name" isLabelHidden hasAutoFocus placeholder="Name this version" value={renaming} onChange={setRenaming} onEnter={saveName} />
+                          </div>
+                          <Button label="Save" variant="secondary" onClick={saveName} />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" aria-haspopup="dialog" onClick={() => setIsSheetOpen(true)} {...stylex.props(s.whichPick)} style={{gridColumn: '1 / -1'}}>
+                    <Faces who={selected.who} size={32} />
+                    <span style={{minWidth: 0}}>
+                      <span {...stylex.props(s.clip, s.strong)} style={{display: 'block'}}>
+                        {title}
+                      </span>
+                      <span {...stylex.props(s.sub)}>
+                        {stamp(selected)}, version {versions.length - at} of {versions.length}
+                      </span>
+                    </span>
+                    <Icon icon={ChevronDownIcon} size="sm" color="secondary" />
+                  </button>
+                )}
+                <SegmentedControl
+                  label="Compare with"
+                  value={isCurrent ? 'before' : against}
+                  layout={isWide ? 'hug' : 'fill'}
+                  onChange={value => {
+                    setAgainst(value as Against);
+                    setChange(-1);
+                  }}>
+                  <SegmentedControlItem value="before" label={isWide ? 'Version before' : 'Before'} isDisabled={at === versions.length - 1} />
+                  <SegmentedControlItem value="current" label="Today" isDisabled={isCurrent} />
+                </SegmentedControl>
+                <SegmentedControl label="View" value={mode} onChange={value => setView(value as View)}>
+                  <SegmentedControlItem value="inline" label={isWide ? 'Inline' : 'Changes'} />
+                  {isWide && <SegmentedControlItem value="pair" label="Side by side" />}
+                  <SegmentedControlItem value="clean" label="Clean" />
+                </SegmentedControl>
+              </div>
+
+              <div {...stylex.props(s.view)}>
+                <div
+                  ref={scrollerRef}
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Document"
+                  {...stylex.props(s.scroller)}
+                  onScroll={event => {
+                    const el = event.currentTarget;
+                    setThumb({top: (el.scrollTop / el.scrollHeight) * 100, height: (el.clientHeight / el.scrollHeight) * 100});
+                  }}>
+                  <article {...stylex.props(s.text, mode === 'pair' && s.textWide)}>
+                    {mode !== 'clean' && (
+                      <div {...stylex.props(s.legend)}>
+                        {added > 0 && <span {...stylex.props(s.count, s.countIns)}>+{added}</span>}
+                        {removed > 0 && <span {...stylex.props(s.count, s.countDel)}>−{removed}</span>}
+                        {against === 'current' && !isCurrent
+                          ? 'words if you restore this'
+                          : base
+                            ? `words since ${stamp(base)}`
+                            : 'words, the first version'}
+                        <span {...stylex.props(s.steps)}>
+                          {change >= 0 ? `${change + 1} of ${changeCount}` : changeCount === 1 ? '1 change' : `${changeCount} changes`}
+                          <IconButton size="sm" variant="ghost" label="Previous change" isDisabled={!changeCount} icon={<Icon icon={ArrowUpIcon} size="sm" />} onClick={() => step(-1)} />
+                          <IconButton size="sm" variant="ghost" label="Next change" isDisabled={!changeCount} icon={<Icon icon={ArrowDownIcon} size="sm" />} onClick={() => step(1)} />
+                        </span>
+                      </div>
+                    )}
+                    {mode === 'pair' && (
+                      <div {...stylex.props(s.pair)}>
+                        <div {...stylex.props(s.pairHead)}>{base ? stamp(base) : 'Nothing before this'}</div>
+                        <div {...stylex.props(s.pairHead)}>{stamp(selected)}</div>
+                      </div>
+                    )}
+                    {diff.map(entry => {
+                      if (mode === 'pair') {
+                        return (
+                          <div key={entry.id} {...stylex.props(s.pair)}>
+                            {block(entry, 'ins')}
+                            {block(entry, 'del')}
+                          </div>
+                        );
+                      }
+                      return (
+                        <div key={entry.id} {...stylex.props(s.row, canBringBack && s.rowWithAction)}>
+                          {block(entry, mode === 'clean' ? 'del' : undefined)}
+                          {canBringBack && entry.isChanged && (
+                            <span {...stylex.props(s.bring)}>
+                              <IconButton
+                                size="sm"
+                                variant="ghost"
+                                label="Bring back only this paragraph"
+                                tooltip="Bring back only this paragraph"
+                                icon={<Icon icon={Undo2Icon} size="sm" color="accent" />}
+                                onClick={() => bringBack(entry.id)}
+                              />
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </article>
+                </div>
+                {isWide && (
+                  <div aria-hidden {...stylex.props(s.ticks)}>
+                    {thumb.height < 100 && <span {...stylex.props(s.thumb)} style={{top: `${thumb.top}%`, height: `${thumb.height}%`}} />}
+                    {ticks.map((tick, i) => (
+                      <span
+                        key={i}
+                        onClick={() => {
+                          const el = scrollerRef.current;
+                          el?.scrollTo({top: (tick.top / 100) * el.scrollHeight - el.clientHeight / 3});
+                        }}
+                        {...stylex.props(s.tick, tick.op === 'ins' ? s.tickIns : s.tickDel)}
+                        style={{top: `${tick.top}%`, height: `${tick.height}%`}}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </LayoutContent>
         }
       />
+
+      {snack && (
+        <div role="status" {...stylex.props(s.snack)}>
+          <Icon icon={HistoryIcon} size="sm" color="inherit" />
+          {snack.text}
+          <button
+            type="button"
+            onClick={() => {
+              setVersions(snack.before);
+              setSelectedId(snack.selected);
+              setSnack(null);
+            }}
+            {...stylex.props(s.snackUndo)}>
+            Undo
+          </button>
+        </div>
+      )}
+      {!isWide && <div {...stylex.props(s.dock)}>{restoreButton}</div>}
+      {!isWide && (
+        <BottomSheet isOpen={isSheetOpen} onOpenChange={setIsSheetOpen} label="Versions" height="tall" padding={3}>
+          <div style={PALETTE} {...stylex.props(s.sheet)}>
+            {timeline}
+          </div>
+        </BottomSheet>
+      )}
     </div>
   );
 }
