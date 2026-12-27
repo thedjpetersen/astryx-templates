@@ -4,20 +4,18 @@ const template = {
   type: 'page',
   name: 'Attribution Sankey with What-If',
   description:
-    'Marketing-attribution explorable built around a hand-rolled three-column Sankey (traffic sources → funnel stages → outcomes) in one SVG: cubic-bezier ribbons with token-based light-dark() gradient fills whose widths are proportional to fixture volumes, collision-aware SVG text labels (no foreignObject), and delta chips on each outcome node versus baseline. Hovering, focusing, or tapping any bar, ribbon, or 40px chip highlights the full source-to-outcome path and prints the flow in an aria-live status line; clicking pins it. The what-if LayoutPanel has Pause Paid Social and Enable Retargeting Switches plus a budget-shift Slider — each recomputes downstream volumes through deterministic redistribution rules and every node and ribbon animates to its new thickness via CSS `d` transitions on precomputed paths — and a compare footer tallies conversions gained or lost. On <=640px the diagram rotates to vertical (top-to-bottom flow) with the same layout math, axes swapped. Choose over activation-funnel-analytics when the story is proportional flow between channels and outcomes with scenario toggles, not stage-by-stage drop-off bars.',
+    "Marketing-attribution explorable: a hand-built SVG Sankey carries weekly visits from six channels through four entry pages to four outcomes, and moving any channel's budget re-flows it live. One channel x entry x outcome model drives everything, so tracing a node or ribbon paints the exact slice of every other ribbon that belongs to it (by default, the visits that end in a purchase). A docked budget panel has a slider per channel with what the next $1k would buy, a fixed-total lock that rebalances the others, and a button that finds the best split; the response-curve small multiples below set the same budgets by dragging their dots. Headline numbers show purchases, cost, and revenue against the current plan. On phones the node labels move onto the ribbons and nothing pans. Choose over activation-funnel-analytics when the story is proportional flow between channels and outcomes with scenarios to try, not stage-by-stage drop-off.",
   category: 'Explorables - Attribution Sankey',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Divider',
     'Heading',
     'Icon',
     'Layout',
+    'LayoutContent',
+    'LayoutHeader',
     'LayoutPanel',
-    'SegmentedControl',
     'Slider',
     'Switch',
-    'Text',
   ],
 } satisfies AstryxPageTemplate;
 
