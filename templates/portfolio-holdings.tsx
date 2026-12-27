@@ -3,1414 +3,1139 @@
 'use client';
 
 /**
- * @file portfolio-holdings.tsx
- * @input Deterministic fixtures only (nine holdings with fixed share
- *   counts, purchase lots, and 12-week close series; six watchlist
- *   symbols with fixed 10-week closes — every value, day change, gain,
- *   weight, and sparkline derives from those arrays; no clocks,
- *   randomness, or network assets)
- * @output Investment portfolio: summary header (total value, day change,
- *   total gain/loss with signed coloring), an allocation donut built with
- *   a CSS conic-gradient plus legend and a class/sector grouping switch,
- *   a filterable holdings table (ticker, name, shares, price, value,
- *   gain/loss, mini CSS bar sparkline) with a totals row, a position
- *   detail panel with a purchase-lots table, and a watchlist rail with
- *   working star toggles.
- * @position Page template; emitted by `astryx template portfolio-holdings`
+ * Portfolio Holdings — an investor's workbench: what it is worth, how it got
+ * there, what it is made of, and what selling a position would cost in tax.
  *
- * Frame: LayoutHeader (title + actions + summary metric strip) |
- * LayoutContent (allocation donut Card, holdings table Card) |
- * LayoutPanel end 340 (position detail with lots table on top, watchlist
- * rail below, one shared vertical scroll).
+ * Frame: LayoutHeader (mark, title, account) | LayoutContent: value and
+ * performance chart beside the allocation ring, then the holdings table |
+ * LayoutPanel end 368: the selected position.
  *
- * Interaction contract:
- * - Selected ticker lives in useState(string | null). Holding rows are
- *   keyboard-reachable (tabIndex 0, Enter/Space toggle) and carry
- *   aria-selected; clicking the selected row again deselects. The
- *   selection populates the position detail pane (metadata + lots table).
- * - Donut grouping lives in useState('class' | 'sector'); the
- *   SegmentedControl regroups the conic-gradient segments and legend.
- * - The holdings filter (All / Equities / Bonds / Cash) lives in
- *   useState and refilters the table plus its totals row.
- * - Watchlist stars live in useState(Set<string>); tapping the star
- *   IconButton toggles it and starred symbols sort to the top.
+ * One price history drives everything. The portfolio line is the sum of every
+ * lot at that day's price, with money not yet invested held as cash, so the
+ * chart's gain is market movement and never a deposit. Scrubbing the chart
+ * rewrites the headline. Picking a slice of the ring filters the table.
  *
  * Responsive contract:
- * - > 1080px: the detail + watchlist rail is a docked LayoutPanel on the
- *   end edge (width 340) with its own vertical scroll.
- * - <= 1080px: the end panel leaves the frame; the detail card and the
- *   watchlist card render below the holdings table inside the shared
- *   LayoutContent scroller, side by side while two 320px tracks fit and
- *   stacked otherwise (Grid auto-fit).
- * - <= 900px: the 12-week sparkline column is hidden so the numeric
- *   columns keep readable widths; the same trend renders inside the
- *   position detail, so no data is hover-only or lost.
- * - <= 640px (single-pane fallback for the docked panel): the Shares and
- *   Price columns are also hidden (ticker, value, gain/loss remain);
- *   selecting a holding swaps LayoutContent to a full-width position
- *   detail pane with a back IconButton that returns to the portfolio;
- *   the header title row and the summary metric strip wrap instead of
- *   clipping; the donut and its legend stack vertically; the Grid rail
- *   fallback drops its 320px floor (columns={1}) so nothing forces
- *   horizontal panning at 375px. Header actions and row targets keep
- *   ~40px touch height, and every interaction is tap/keyboard driven —
- *   nothing is hover-only.
- * - Frame: Layout height="fill" keeps the header pinned; LayoutContent
- *   scrolls as one vertical region; wide numeric cells use tabular
- *   numerals and nowrap so columns never shear, and hidden-column
- *   fallbacks (not sideways scrolling) handle narrow widths.
+ * - >=1200px: position docked right.
+ * - <1200px: the position opens in a Drawer when a row is picked.
+ * - <=900px: the allocation ring moves under the chart.
+ * - <=640px: rows keep name, trend, value, and gain; column sorting becomes a
+ *   Selector. Nothing pans sideways.
+ *
+ * Container policy: bordered panels for chart, ring, and table; rows inside.
+ *
+ * Color policy: green and red only ever mean up and down. The ring uses its
+ * own set of hues, and the amber accent marks selection.
+ *
+ * Fixture policy: prices come from a fixed-seed generator that always ends at
+ * the listed price; today is fixed at July 2, 2026. No clocks.
  */
 
-import {
-  useMemo,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from 'react';
+import {useMemo, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Grid} from '@astryxdesign/core/Grid';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHeader,
-  TableHeaderCell,
-  TableRow,
-} from '@astryxdesign/core/Table';
-import {Token} from '@astryxdesign/core/Token';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowLeftIcon,
-  CrosshairIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  StarIcon,
-  TrendingDownIcon,
-  TrendingUpIcon,
-  XIcon,
-} from 'lucide-react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Slider} from '@astryxdesign/core/Slider';
+import {Switch} from '@astryxdesign/core/Switch';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ArrowDownIcon, ArrowUpIcon, SearchIcon, XIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  row: {
-    cursor: 'pointer',
-  },
-  rowSelected: {
-    cursor: 'pointer',
-    backgroundColor: 'var(--color-accent-muted)',
-  },
-  // Money and share columns keep tabular numerals so digits stay aligned.
-  // maxWidth 'none' lifts the cell-level truncation clamp (maxWidth: 0)
-  // that the auto-layout table would otherwise use to collapse these
-  // columns to their padding; the header minWidth carries the real floor.
-  numericCell: {
-    textAlign: 'end',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    maxWidth: 'none',
-  },
-  numericHeader: {
-    textAlign: 'end',
-    maxWidth: 'none',
-  },
-  // Acquired column of the purchase-lots table: wide enough for a full
-  // ISO date, with the same truncation-clamp lift as the numeric columns.
-  lotDateHeader: {
-    width: 90,
-    minWidth: 90,
-    maxWidth: 'none',
-  },
-  lotDateCell: {
-    whiteSpace: 'nowrap',
-    maxWidth: 'none',
-  },
-  // The 340px rail leaves ~307px for the lots table; the default 8px
-  // inline padding per numeric cell overflows it by ~11px, so the lots
-  // columns halve their inline padding to keep every figure visible.
-  lotTight: {
-    paddingInline: 4,
-  },
-  // Signed coloring for gains and losses (summary strip, table, detail).
-  gain: {color: 'var(--color-success)'},
-  loss: {color: 'var(--color-error)'},
-  // Mini CSS bar sparkline: fixed-height flex row, bars grow from the
-  // baseline. Purely decorative — the signed figures carry the meaning.
-  spark: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 1,
-    height: 24,
-    justifyContent: 'flex-end',
-  },
-  sparkBar: {
-    width: 3,
-    flex: 'none',
-    borderRadius: 1,
-  },
-  // Donut ring: conic-gradient with a radial-gradient mask cutting the
-  // hole, so the center stays transparent on any card background. The
-  // mask consumes alpha only, so the opaque stop uses the scheme-neutral
-  // `black` keyword — no color literal, identical in light and dark.
-  donutWrap: {
-    position: 'relative',
-    flex: 'none',
-  },
-  donutRing: {
-    borderRadius: '50%',
-    WebkitMask:
-      'radial-gradient(farthest-side, transparent calc(100% - 30px), black calc(100% - 29px))',
-    mask: 'radial-gradient(farthest-side, transparent calc(100% - 30px), black calc(100% - 29px))',
-  },
-  donutCenter: {
-    position: 'absolute',
-    inset: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    textAlign: 'center',
-    pointerEvents: 'none',
-  },
-  legendSwatch: {
-    width: 10,
-    height: 10,
-    borderRadius: 3,
-    flex: 'none',
-  },
-  // Docked rail: one shared vertical scroller for detail + watchlist.
-  railScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-  },
-  railSection: {
-    padding: 'var(--spacing-4)',
-  },
-  railList: {
-    padding: 'var(--spacing-2) 0',
-  },
-};
-
-// Allocation palette via Astryx categorical data tokens; segments are
-// assigned in descending-value order so colors stay deterministic. Each
-// fallback is a light-dark() pair: the light value is the original hue,
-// the dark value keeps the hue but lifts lightness so segments stay
-// legible on dark card surfaces.
-const SEGMENT_COLORS = [
-  'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D7BFF))',
-  'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9A45))',
-  'var(--color-data-categorical-green, light-dark(#0B991F, #3DD65A))',
-  'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  'var(--color-data-categorical-pink, light-dark(#D91E76, #FF6AA9))',
-  'var(--color-data-categorical-red, light-dark(#D92D20, #FF6B5E))',
-  'var(--color-data-categorical-yellow, light-dark(#B78103, #E8B94A))',
-];
-
-const TREND_COLORS = {
-  up: 'var(--color-success)',
-  down: 'var(--color-error)',
-  flat: 'var(--color-text-secondary)',
-};
-
-// ============= DATA =============
-
-type AssetClass = 'US Equity' | 'Intl Equity' | 'Fixed Income' | 'Cash';
-type ClassFilter = 'all' | 'equity' | 'fixed' | 'cash';
-type GroupBy = 'class' | 'sector';
+type AccountId = 'brokerage' | 'retirement';
 
 interface Lot {
-  id: string;
-  acquired: string; // fixed ISO date, rendered as-is
+  account: AccountId;
+  bought: string;
   shares: number;
-  costPerShare: number;
+  /** Price paid per share. */
+  cost: number;
 }
 
 interface Holding {
   ticker: string;
   name: string;
-  assetClass: AssetClass;
+  type: 'Stocks' | 'Funds' | 'Bonds';
   sector: string;
-  shares: number;
-  /**
-   * Twelve weekly closes, oldest first. The last entry is the live
-   * price; the second-to-last is the prior close, so the day change
-   * derives from the same series the sparkline draws.
-   */
-  closes: number[];
+  price: number;
+  /** Today's move, as a share of yesterday's close. */
+  day: number;
+  /** Price a year ago, and daily swing. */
+  yearAgo: number;
+  swing: number;
+  seed: number;
   lots: Lot[];
 }
 
-interface WatchItem {
-  symbol: string;
-  name: string;
-  /** Ten weekly closes, oldest first; last = price, previous = prior close. */
-  closes: number[];
-}
-
-// Meridian Brokerage · Individual account. Fixed closes and lots — every
-// figure on the page is arithmetic over these arrays.
 const HOLDINGS: Holding[] = [
   {
-    ticker: 'NVTX',
-    name: 'Novatex Systems',
-    assetClass: 'US Equity',
-    sector: 'Technology',
-    shares: 120,
-    closes: [
-      148.2, 152.6, 149.9, 157.4, 161.8, 158.3, 166.1, 170.4, 175.2, 178.9,
-      182.1, 186.4,
-    ],
-    lots: [
-      {id: 'nvtx-1', acquired: '2023-03-14', shares: 80, costPerShare: 96.5},
-      {id: 'nvtx-2', acquired: '2024-08-02', shares: 40, costPerShare: 141.25},
-    ],
+    ticker: 'VWRD', name: 'World Index Fund', type: 'Funds', sector: 'Broad market', price: 118.25, day: 0.0052, yearAgo: 101.4, swing: 0.008, seed: 11,
+    lots: [{account: 'retirement', bought: '2022-09-06', shares: 240, cost: 84.6}, {account: 'brokerage', bought: '2023-06-20', shares: 100, cost: 91.15}, {account: 'retirement', bought: '2025-12-09', shares: 90, cost: 110.2}],
   },
   {
-    ticker: 'HLXB',
-    name: 'Helix Biolabs',
-    assetClass: 'US Equity',
-    sector: 'Healthcare',
-    shares: 60,
-    closes: [
-      196.4, 199.1, 194.8, 201.3, 203.6, 207.2, 205.4, 209.8, 208.1, 211.5,
-      212.95, 214.6,
-    ],
-    lots: [
-      {id: 'hlxb-1', acquired: '2023-11-06', shares: 60, costPerShare: 168.4},
-    ],
+    ticker: 'NVTX', name: 'Novatex Systems', type: 'Stocks', sector: 'Technology', price: 186.4, day: 0.0184, yearAgo: 118.9, swing: 0.021, seed: 23,
+    lots: [{account: 'brokerage', bought: '2023-03-14', shares: 80, cost: 96.5}, {account: 'brokerage', bought: '2024-08-02', shares: 40, cost: 101.25}],
   },
   {
-    ticker: 'FSTB',
-    name: 'Firstbridge Financial',
-    assetClass: 'US Equity',
-    sector: 'Financials',
-    shares: 150,
-    closes: [
-      44.1, 44.8, 45.6, 45.2, 46.3, 47.1, 46.8, 47.6, 48.4, 49.1, 48.9, 48.35,
-    ],
-    lots: [
-      {id: 'fstb-1', acquired: '2022-06-21', shares: 100, costPerShare: 39.8},
-      {id: 'fstb-2', acquired: '2024-02-09', shares: 50, costPerShare: 44.15},
-    ],
+    ticker: 'ORCH', name: 'Orchard Devices', type: 'Stocks', sector: 'Technology', price: 214.1, day: -0.0041, yearAgo: 188.2, swing: 0.014, seed: 37,
+    lots: [{account: 'brokerage', bought: '2022-11-18', shares: 60, cost: 152.3}, {account: 'brokerage', bought: '2026-02-11', shares: 25, cost: 205.6}],
   },
   {
-    ticker: 'CNDR',
-    name: 'Condor Energy',
-    assetClass: 'US Equity',
-    sector: 'Energy',
-    shares: 90,
-    closes: [
-      68.4, 66.9, 65.2, 66.1, 63.8, 62.4, 63.1, 61.7, 60.2, 59.4, 59.85, 61.2,
-    ],
-    lots: [
-      {id: 'cndr-1', acquired: '2024-04-17', shares: 90, costPerShare: 72.4},
-    ],
+    ticker: 'BNDX', name: 'Core Bond Fund', type: 'Bonds', sector: 'Bonds', price: 72.1, day: -0.0011, yearAgo: 72.9, swing: 0.003, seed: 41,
+    lots: [{account: 'retirement', bought: '2023-01-10', shares: 260, cost: 74.3}],
   },
   {
-    ticker: 'ORCH',
-    name: 'Orchard Retail Group',
-    assetClass: 'US Equity',
-    sector: 'Consumer',
-    shares: 140,
-    closes: [
-      43.6, 42.9, 42.1, 41.4, 40.8, 41.2, 40.1, 39.4, 38.9, 38.2, 38.6, 37.85,
-    ],
-    lots: [
-      {id: 'orch-1', acquired: '2025-01-28', shares: 140, costPerShare: 41.2},
-    ],
+    ticker: 'TBIL', name: 'Short Treasury Fund', type: 'Bonds', sector: 'Bonds', price: 50.12, day: 0.0002, yearAgo: 50.02, swing: 0.0005, seed: 53,
+    lots: [{account: 'brokerage', bought: '2024-10-01', shares: 300, cost: 50.02}],
   },
   {
-    ticker: 'MRDX',
-    name: 'Meridian Intl Index',
-    assetClass: 'Intl Equity',
-    sector: 'Intl diversified',
-    shares: 210,
-    closes: [
-      58.9, 59.6, 60.2, 59.8, 61.1, 61.7, 62.4, 62.1, 63.0, 63.4, 63.7, 64.15,
-    ],
-    lots: [
-      {id: 'mrdx-1', acquired: '2022-09-12', shares: 120, costPerShare: 52.3},
-      {id: 'mrdx-2', acquired: '2024-11-20', shares: 90, costPerShare: 58.75},
-    ],
+    ticker: 'CSTL', name: 'Castellan Bank', type: 'Stocks', sector: 'Financials', price: 88.9, day: 0.0093, yearAgo: 71.2, swing: 0.012, seed: 67,
+    lots: [{account: 'brokerage', bought: '2024-01-23', shares: 120, cost: 64.1}],
   },
   {
-    ticker: 'CBND',
-    name: 'Corebond Aggregate',
-    assetClass: 'Fixed Income',
-    sector: 'Fixed income',
-    shares: 320,
-    closes: [
-      25.1, 25.05, 24.9, 24.95, 24.8, 24.85, 24.7, 24.75, 24.6, 24.7, 24.65,
-      24.6,
-    ],
-    lots: [
-      {id: 'cbnd-1', acquired: '2023-05-08', shares: 200, costPerShare: 25.4},
-      {id: 'cbnd-2', acquired: '2025-03-03', shares: 120, costPerShare: 24.9},
-    ],
+    ticker: 'MRDN', name: 'Meridian Health', type: 'Stocks', sector: 'Health care', price: 131.75, day: 0.0061, yearAgo: 120.3, swing: 0.011, seed: 71,
+    lots: [{account: 'retirement', bought: '2023-09-05', shares: 70, cost: 108.4}],
   },
   {
-    ticker: 'BMNI',
-    name: 'Bright Muni Income',
-    assetClass: 'Fixed Income',
-    sector: 'Fixed income',
-    shares: 180,
-    closes: [
-      50.6, 50.7, 50.65, 50.8, 50.9, 50.85, 51.0, 51.1, 51.05, 51.15, 51.22,
-      51.3,
-    ],
-    lots: [
-      {id: 'bmni-1', acquired: '2023-08-15', shares: 180, costPerShare: 49.85},
-    ],
+    ticker: 'HELI', name: 'Helio Energy', type: 'Stocks', sector: 'Energy', price: 42.65, day: -0.0212, yearAgo: 57.8, swing: 0.02, seed: 83,
+    lots: [{account: 'brokerage', bought: '2024-05-16', shares: 210, cost: 61.2}],
   },
   {
-    ticker: 'FDMM',
-    name: 'Federated Money Market',
-    assetClass: 'Cash',
-    sector: 'Cash',
-    shares: 18450,
-    closes: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-    lots: [
-      {id: 'fdmm-1', acquired: '2026-01-02', shares: 18450, costPerShare: 1},
-    ],
+    ticker: 'FNCH', name: 'Finch and Co', type: 'Stocks', sector: 'Consumer', price: 57.3, day: -0.0124, yearAgo: 66.1, swing: 0.015, seed: 97,
+    lots: [{account: 'brokerage', bought: '2025-10-07', shares: 140, cost: 63.4}],
   },
 ];
+const CASH: Record<AccountId, number> = {brokerage: 5214.36, retirement: 1627.82};
 
-const WATCHLIST: WatchItem[] = [
-  {
-    symbol: 'ASTR',
-    name: 'Astral Robotics',
-    closes: [121.4, 125.8, 130.2, 127.6, 133.4, 137.1, 140.8, 139.2, 143.75, 148.2],
-  },
-  {
-    symbol: 'QNTM',
-    name: 'Quantum Grid',
-    closes: [69.8, 71.2, 70.4, 72.6, 73.1, 72.4, 73.8, 74.2, 73.9, 74.6],
-  },
-  {
-    symbol: 'PLNT',
-    name: 'Planta Foods',
-    closes: [25.4, 24.9, 24.2, 23.8, 24.1, 23.4, 23.0, 22.8, 22.6, 22.15],
-  },
-  {
-    symbol: 'RVWR',
-    name: 'Riverware Cloud',
-    closes: [281.6, 288.4, 284.9, 292.3, 296.8, 301.2, 298.6, 303.4, 305.15, 310.4],
-  },
-  {
-    symbol: 'SLRC',
-    name: 'Solarcore Energy',
-    closes: [49.8, 48.6, 47.9, 48.4, 47.2, 46.8, 47.4, 46.5, 46.05, 45.3],
-  },
-  {
-    symbol: 'TIDE',
-    name: 'Tidewater Marine',
-    closes: [84.2, 85.1, 86.4, 85.8, 86.9, 87.6, 88.4, 87.9, 88.15, 88.9],
-  },
-];
+const TODAY = '2026-07-02';
+const LONG_TERM_BEFORE = '2025-07-02';
+const LONG_RATE = 0.15;
+const SHORT_RATE = 0.24;
 
-const CLASS_TOKEN: Record<AssetClass, 'blue' | 'purple' | 'green' | 'yellow'> =
-  {
-    'US Equity': 'blue',
-    'Intl Equity': 'purple',
-    'Fixed Income': 'green',
-    Cash: 'yellow',
+// ============= PRICES =============
+
+/** Weekdays in the year ending today, both ends included. */
+const DAYS = 262;
+const LAST = DAYS - 1;
+const MINUTES = 79;
+
+/** A small fixed-seed generator, so every render draws the same history. */
+function generator(seed: number) {
+  let state = seed * 7919;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
 
-const CLASS_FILTER_MATCH: Record<Exclude<ClassFilter, 'all'>, AssetClass[]> = {
-  equity: ['US Equity', 'Intl Equity'],
-  fixed: ['Fixed Income'],
-  cash: ['Cash'],
+/** A wandering path that starts at `from` and lands exactly on `to`. */
+function path(from: number, to: number, count: number, swing: number, seed: number): number[] {
+  const next = generator(seed);
+  const walk = [0];
+  for (let i = 1; i < count; i++) walk.push(walk[i - 1] + (next() + next() + next() - 1.5) * 2 * swing);
+  const end = walk[count - 1];
+  return walk.map((value, i) => {
+    const share = i / (count - 1);
+    return Math.exp(Math.log(from) * (1 - share) + Math.log(to) * share + value - end * share);
+  });
+}
+
+const CLOSES: Record<string, number[]> = {};
+const MINUTE_PRICES: Record<string, number[]> = {};
+for (const holding of HOLDINGS) {
+  const before = holding.price / (1 + holding.day);
+  CLOSES[holding.ticker] = [...path(holding.yearAgo, before, DAYS - 1, holding.swing, holding.seed), holding.price];
+  MINUTE_PRICES[holding.ticker] = path(before, holding.price, MINUTES, holding.swing / 9, holding.seed + 500);
+}
+const MARKET = path(100, 111.4, DAYS, 0.0075, 131);
+const MARKET_MINUTES = path(MARKET[LAST - 1], MARKET[LAST], MINUTES, 0.0008, 137);
+
+/** Weekdays ending today, as ISO dates. */
+const DATES: string[] = (() => {
+  const [year, month, day] = TODAY.split('-').map(Number);
+  const dates: string[] = [];
+  for (let back = 0; dates.length < DAYS; back++) {
+    const date = new Date(Date.UTC(year, month - 1, day - back));
+    if (date.getUTCDay() !== 0 && date.getUTCDay() !== 6) dates.unshift(date.toISOString().slice(0, 10));
+  }
+  return dates;
+})();
+
+type RangeId = '1D' | '1W' | '1M' | '3M' | '1Y';
+const RANGES: {id: RangeId; days: number; text: string}[] = [
+  {id: '1D', days: 1, text: 'today'},
+  {id: '1W', days: 5, text: 'this week'},
+  {id: '1M', days: 21, text: 'in a month'},
+  {id: '3M', days: 63, text: 'in 3 months'},
+  {id: '1Y', days: LAST, text: 'in a year'},
+];
+
+// ============= FORMAT =============
+
+const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+function money(value: number): string {
+  const cents = Math.round(Math.abs(value) * 100);
+  return `$${group(Math.floor(cents / 100))}.${String(cents % 100).padStart(2, '0')}`;
+}
+const whole = (value: number) => `$${group(Math.round(Math.abs(value)))}`;
+const sign = (value: number) => (value > 0.0049 ? '+' : value < -0.0049 ? '−' : '');
+const signed = (value: number) => `${sign(value)}${money(value)}`;
+const percent = (share: number) => `${sign(share * 100)}${Math.abs(share * 100).toFixed(2)}%`;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function dateText(iso: string, hasYear = false): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  return `${MONTHS[month - 1]} ${day}${hasYear ? `, ${year}` : ''}`;
+}
+/** Five-minute steps from the 9:30 open. */
+function clockText(step: number): string {
+  const minutes = 9 * 60 + 30 + step * 5;
+  const hour = Math.floor(minutes / 60);
+  return `${((hour + 11) % 12) + 1}:${String(minutes % 60).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
+}
+
+// ============= STYLES =============
+
+const theme = {
+  '--color-accent': 'light-dark(#9A5200, #F6B25C)',
+  '--color-text-accent': 'light-dark(#8A4A00, #F8BF77)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2A1700)',
+  '--color-accent-muted': 'light-dark(rgba(214, 128, 20, 0.12), rgba(246, 178, 92, 0.12))',
+  '--color-background-body': 'light-dark(#F6F6F4, #0E0F10)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #17191A)',
+  '--color-background-card': 'light-dark(#FFFFFF, #17191A)',
+  '--color-text-secondary': 'light-dark(#5C605F, #A5AAA9)',
+  '--ph-up': 'light-dark(#0A7A48, #3FD08F)',
+  '--ph-down': 'light-dark(#C22740, #FF7E89)',
+  '--ph-market': 'light-dark(#8A8F8E, #7E8483)',
+  '--ph-track': 'light-dark(#ECECE8, #282B2C)',
+  '--ph-1': 'light-dark(#2F62C9, #7DA2F5)',
+  '--ph-2': 'light-dark(#7B4FB5, #B794EA)',
+  '--ph-3': 'light-dark(#1C8C95, #56C0C8)',
+  '--ph-4': 'light-dark(#C98A1B, #E3B04F)',
+  '--ph-5': 'light-dark(#B34D86, #E08DBB)',
+  '--ph-6': 'light-dark(#6E7F2E, #AFC268)',
+  '--ph-7': 'light-dark(#7A6A58, #B3A28E)',
+  '--ph-8': 'light-dark(#A9AEAD, #5E6463)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const NARROW = '@media (max-width: 900px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+
+const s = stylex.create({
+  root: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  quiet: {color: 'var(--color-text-secondary)'},
+  small: {fontSize: 13, lineHeight: '18px'},
+  strong: {fontWeight: 600},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+  end: {textAlign: 'end'},
+  up: {color: 'var(--ph-up)'},
+  down: {color: 'var(--ph-down)'},
+
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px', marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
+
+  column: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-5)',
+    maxWidth: 1180,
+    marginInline: 'auto',
+    paddingBlock: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-3)'},
+  },
+  top: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 296px', [NARROW]: 'minmax(0, 1fr)'}, gap: 'var(--spacing-5)'},
+  panel: {
+    minWidth: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-card)',
+    overflow: 'hidden',
+  },
+  pad: {paddingBlock: 'var(--spacing-5)', paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+  panelTitle: {fontSize: 15, lineHeight: '20px'},
+
+  // ---- value and chart ----
+  performance: {display: 'flex', flexDirection: 'column'},
+  value: {
+    margin: 0,
+    fontSize: {default: 38, [PHONE]: 34},
+    lineHeight: {default: '44px', [PHONE]: '40px'},
+    fontWeight: 600,
+    letterSpacing: '-0.028em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  change: {fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  chart: {
+    position: 'relative',
+    // Grows to match the ring beside it when that has more groups.
+    flexGrow: 1,
+    minHeight: {default: 228, [PHONE]: 190},
+    marginBlockStart: 'var(--spacing-5)',
+    marginInlineEnd: 52,
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 6,
+    borderRadius: 2,
+    cursor: 'crosshair',
+    touchAction: 'pan-y',
+  },
+  svg: {position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible'},
+  yLabel: {position: 'absolute', insetInlineStart: 'calc(100% + 8px)', transform: 'translateY(-50%)', fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  dot: {
+    position: 'absolute',
+    width: 10,
+    height: 10,
+    boxSizing: 'border-box',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-background-card)',
+    borderRadius: '50%',
+    transform: 'translate(-50%, -50%)',
+    pointerEvents: 'none',
+  },
+  rule: {position: 'absolute', insetBlock: 0, width: 1, backgroundColor: 'var(--color-border-emphasized)', pointerEvents: 'none'},
+  axis: {position: 'relative', height: 16, marginBlockStart: 8, marginInlineEnd: 52, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  axisLabel: {position: 'absolute', whiteSpace: 'nowrap'},
+  controls: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spacing-3)', marginBlockStart: 'var(--spacing-4)'},
+
+  // ---- allocation ----
+  ringHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spacing-2)'},
+  ringBody: {display: 'flex', flexDirection: {default: 'column', [NARROW]: 'row', [PHONE]: 'column'}, alignItems: 'center', gap: 'var(--spacing-4)', marginBlockStart: 'var(--spacing-4)'},
+  ring: {position: 'relative', width: 168, height: 168, flexShrink: 0},
+  slice: {
+    cursor: 'pointer',
+    outline: 'none',
+    transitionProperty: 'opacity',
+    transitionDuration: {default: 'var(--duration-fast)', [REDUCED]: '0s'},
+  },
+  faded: {opacity: 0.25},
+  ringText: {position: 'absolute', inset: 34, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', pointerEvents: 'none'},
+  ringShare: {fontSize: 19, lineHeight: '26px', fontWeight: 600, letterSpacing: '-0.015em', fontVariantNumeric: 'tabular-nums'},
+  legend: {width: '100%', display: 'flex', flexDirection: 'column'},
+  legendRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-2)',
+    height: 28,
+    paddingBlock: 0,
+    paddingInline: 'var(--spacing-2)',
+    marginInline: 'calc(var(--spacing-2) * -1)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  legendOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  swatch: {width: 10, height: 10, borderRadius: 3, flexShrink: 0},
+  legendValue: {marginInlineStart: 'auto'},
+
+  // ---- holdings ----
+  tools: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-3)', paddingBlock: 'var(--spacing-3)', paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'}},
+  toolsTitle: {marginInlineEnd: 'auto', display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)'},
+  search: {width: {default: 200, [PHONE]: '100%'}, order: {default: 0, [PHONE]: 1}},
+  cols: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(150px, 1fr) 84px 92px 100px 176px', [PHONE]: 'minmax(0, 1fr) 52px 96px'},
+    columnGap: {default: 'var(--spacing-4)', [PHONE]: 'var(--spacing-3)'},
+    alignItems: 'center',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  headRow: {display: {default: 'grid', [PHONE]: 'none'}, height: 36, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', fontSize: 12, color: 'var(--color-text-secondary)'},
+  sort: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    height: 28,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 4,
+    backgroundColor: 'transparent',
+    color: {default: 'inherit', ':hover': 'var(--color-text-primary)'},
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  sortStart: {justifyContent: 'flex-start'},
+  sortOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  row: {
+    width: '100%',
+    minHeight: 60,
+    paddingBlock: 0,
+    borderWidth: 0,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: {default: 'var(--color-accent-muted)', ':hover': 'var(--color-accent-muted)'}},
+  still: {cursor: 'default', backgroundColor: {default: 'transparent', ':hover': 'transparent'}},
+  asset: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  stack: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  wide: {display: {default: 'flex', [PHONE]: 'none'}},
+  phoneOnly: {display: {default: 'none', [PHONE]: 'block'}},
+  spark: {display: 'block', width: '100%', height: 28, overflow: 'visible'},
+  gain: {display: {default: 'grid', [PHONE]: 'none'}, gridTemplateColumns: '64px minmax(0, 1fr)', columnGap: 'var(--spacing-3)', alignItems: 'center'},
+  gainBar: {position: 'relative', height: 8, borderRadius: 4, backgroundColor: 'var(--ph-track)'},
+  gainFill: {position: 'absolute', insetBlock: 0, minWidth: 2},
+  gainZero: {position: 'absolute', insetBlock: -4, width: 1, backgroundColor: 'var(--color-text-secondary)'},
+
+  // ---- position ----
+  part: {
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: 'var(--spacing-5)',
+    borderBlockEndWidth: {default: 1, ':last-child': 0},
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  partFlush: {paddingInline: 0},
+  positionHead: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', marginBlockEnd: 'var(--spacing-4)'},
+  price: {fontSize: 28, lineHeight: '34px', fontWeight: 600, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  mini: {position: 'relative', height: 112, marginBlockStart: 'var(--spacing-5)'},
+  miniLegend: {display: 'flex', flexWrap: 'wrap', columnGap: 'var(--spacing-4)', marginBlockStart: 'var(--spacing-3)', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  miniKey: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  miniDash: {width: 16, borderBlockStartWidth: 1.5, borderBlockStartStyle: 'dashed', borderBlockStartColor: 'var(--color-text-secondary)'},
+  miniDot: {width: 8, height: 8, borderRadius: '50%', backgroundColor: 'var(--color-accent)'},
+  facts: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', rowGap: 'var(--spacing-3)', columnGap: 'var(--spacing-4)', margin: 0},
+  fact: {margin: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  lot: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 'var(--spacing-3)', alignItems: 'center', minHeight: 48},
+  partHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBlockEnd: 'var(--spacing-2)'},
+  sell: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)'},
+  sellRow: {display: 'flex', justifyContent: 'space-between', gap: 'var(--spacing-3)'},
+  sellKeep: {paddingBlockStart: 'var(--spacing-3)', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', fontWeight: 600},
+  note: {margin: 0, color: 'var(--color-text-secondary)', fontSize: 13, textWrap: 'pretty'},
+});
+
+// ============= SHARED PIECES =============
+
+function PortfolioMark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="m6.5 18.5 4.6-5 3.6 3L21.5 9" fill="none" stroke="var(--color-on-accent)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="21" cy="9.4" r="2.2" fill="var(--color-on-accent)" />
+    </svg>
+  );
+}
+
+const GROUP_ORDER: Record<Grouping, string[]> = {
+  type: ['Funds', 'Stocks', 'Bonds', 'Cash'],
+  sector: ['Broad market', 'Technology', 'Bonds', 'Financials', 'Health care', 'Energy', 'Consumer', 'Cash'],
+};
+/** Same name, same color, however the ring is grouped. */
+const GROUP_COLOR: Record<string, string> = {
+  Funds: 'var(--ph-1)',
+  'Broad market': 'var(--ph-1)',
+  Stocks: 'var(--ph-2)',
+  Technology: 'var(--ph-2)',
+  Bonds: 'var(--ph-3)',
+  Financials: 'var(--ph-4)',
+  'Health care': 'var(--ph-5)',
+  Energy: 'var(--ph-6)',
+  Consumer: 'var(--ph-7)',
+  Cash: 'var(--ph-8)',
 };
 
-// ---- Derived helpers (pure; all fixture math lives here) ----
-
-/** Live price = last weekly close. */
-function price(holding: Holding) {
-  return holding.closes[holding.closes.length - 1];
-}
-
-/** Prior close = second-to-last weekly close. */
-function prevClose(holding: Holding) {
-  return holding.closes[holding.closes.length - 2];
-}
-
-function marketValue(holding: Holding) {
-  return holding.shares * price(holding);
-}
-
-function dayChange(holding: Holding) {
-  return holding.shares * (price(holding) - prevClose(holding));
-}
-
-function costBasis(holding: Holding) {
-  return holding.lots.reduce(
-    (sum, lot) => sum + lot.shares * lot.costPerShare,
-    0,
+function TickerTile({holding, size = 36}: {holding: Holding; size?: number}) {
+  const color = GROUP_COLOR[holding.sector];
+  return (
+    <svg width={size} height={size} viewBox="0 0 36 36" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="36" height="36" rx="18" fill={color} opacity="0.16" />
+      <text x="18" y="22.6" textAnchor="middle" fontSize="13" fontWeight="700" fill={color} fontFamily="var(--font-family-body)">
+        {holding.ticker.slice(0, 2)}
+      </text>
+    </svg>
   );
 }
 
-function totalGain(holding: Holding) {
-  return marketValue(holding) - costBasis(holding);
+function linePoints(values: number[], low: number, high: number): string {
+  const span = high - low || 1;
+  return values.map((value, i) => `${((i / (values.length - 1)) * 100).toFixed(2)},${(100 - ((value - low) / span) * 100).toFixed(2)}`).join(' ');
 }
 
-function lotGain(lot: Lot, holding: Holding) {
-  return lot.shares * (price(holding) - lot.costPerShare);
-}
-
-const PORTFOLIO_VALUE = HOLDINGS.reduce(
-  (sum, holding) => sum + marketValue(holding),
-  0,
-);
-const PORTFOLIO_COST = HOLDINGS.reduce(
-  (sum, holding) => sum + costBasis(holding),
-  0,
-);
-const PORTFOLIO_DAY_CHANGE = HOLDINGS.reduce(
-  (sum, holding) => sum + dayChange(holding),
-  0,
-);
-const PORTFOLIO_GAIN = PORTFOLIO_VALUE - PORTFOLIO_COST;
-
-// ---- Formatters (fixed locale so output is deterministic) ----
-
-function formatMoney(value: number) {
-  const digits = Math.abs(value).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `${value < 0 ? '-' : ''}$${digits}`;
-}
-
-function formatSignedMoney(value: number) {
-  return value > 0 ? `+${formatMoney(value)}` : formatMoney(value);
-}
-
-function formatSignedPercent(value: number) {
-  return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
-}
-
-function formatShares(value: number) {
-  return value.toLocaleString('en-US', {maximumFractionDigits: 0});
-}
-
-/** Signed coloring: green above zero, red below, default at zero. */
-function signStyle(value: number): CSSProperties | undefined {
-  if (value > 0) {
-    return styles.gain;
-  }
-  if (value < 0) {
-    return styles.loss;
-  }
-  return undefined;
-}
-
-// ---- Allocation segments ----
-
-interface AllocationSegment {
-  label: string;
-  value: number;
-  share: number; // percent of portfolio value
-  color: string;
-}
-
-function buildSegments(groupBy: GroupBy): AllocationSegment[] {
-  const totals = new Map<string, number>();
-  for (const holding of HOLDINGS) {
-    const key = groupBy === 'class' ? holding.assetClass : holding.sector;
-    totals.set(key, (totals.get(key) ?? 0) + marketValue(holding));
-  }
-  return [...totals.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([label, value], index) => ({
-      label,
-      value,
-      share: (value / PORTFOLIO_VALUE) * 100,
-      color: SEGMENT_COLORS[index % SEGMENT_COLORS.length],
-    }));
-}
-
-/** Cumulative conic-gradient stops; the final stop pins to 100%. */
-function donutGradient(segments: AllocationSegment[]) {
-  let acc = 0;
-  const stops = segments.map((segment, index) => {
-    const start = acc.toFixed(2);
-    acc += segment.share;
-    const end = index === segments.length - 1 ? '100' : acc.toFixed(2);
-    return `${segment.color} ${start}% ${end}%`;
-  });
-  return `conic-gradient(${stops.join(', ')})`;
-}
-
-// ============= SPARKLINE =============
-
-/**
- * Mini CSS bar sparkline: one 3px bar per weekly close, heights
- * normalized into a 24px band, tinted by overall trend. Decorative only
- * (aria-hidden) — the adjacent signed figures carry the same information.
- */
-function Sparkline({closes}: {closes: number[]}) {
-  const min = Math.min(...closes);
-  const max = Math.max(...closes);
-  const range = max - min;
-  const last = closes[closes.length - 1];
-  const first = closes[0];
-  const trend = last > first ? 'up' : last < first ? 'down' : 'flat';
-  const color = TREND_COLORS[trend];
+function Sparkline({values}: {values: number[]}) {
+  const isUp = values[values.length - 1] >= values[0];
   return (
-    <div style={styles.spark} aria-hidden="true">
-      {closes.map((close, index) => {
-        const height =
-          range === 0 ? 10 : 4 + Math.round(((close - min) / range) * 20);
-        return (
-          <div
-            key={index}
-            style={{
-              ...styles.sparkBar,
-              height,
-              backgroundColor: color,
-              opacity: index === closes.length - 1 ? 1 : 0.55,
-            }}
-          />
-        );
-      })}
-    </div>
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.spark)}>
+      <polyline points={linePoints(values, Math.min(...values), Math.max(...values))} fill="none" stroke={isUp ? 'var(--ph-up)' : 'var(--ph-down)'} strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }
 
-// ============= ALLOCATION DONUT =============
-
-/**
- * CSS conic-gradient donut: the ring is a masked conic-gradient div (no
- * SVG, no chart library) with the portfolio total centered in the hole.
- * The legend beside it repeats every segment as text, so the graphic
- * itself can stay a described image.
- */
-function AllocationDonut({
-  segments,
-  size,
-}: {
-  segments: AllocationSegment[];
-  size: number;
-}) {
-  const summary = segments
-    .map(segment => `${segment.label} ${segment.share.toFixed(1)}%`)
-    .join(', ');
+/** Gain since purchase around a zero line, on one scale for every row. */
+function GainBar({share}: {share: number}) {
+  const LOW = -0.4;
+  const HIGH = 1;
+  const zero = (-LOW / (HIGH - LOW)) * 100;
+  const size = (Math.min(HIGH, Math.max(LOW, share)) / (HIGH - LOW)) * 100;
   return (
-    <div style={{...styles.donutWrap, width: size, height: size}}>
-      <div
-        role="img"
-        aria-label={`Allocation donut: ${summary}`}
+    <span aria-hidden="true" {...stylex.props(s.gainBar)}>
+      <span
+        {...stylex.props(s.gainFill)}
         style={{
-          ...styles.donutRing,
-          width: size,
-          height: size,
-          background: donutGradient(segments),
+          insetInlineStart: `${size < 0 ? zero + size : zero}%`,
+          width: `${Math.abs(size)}%`,
+          backgroundColor: size < 0 ? 'var(--ph-down)' : 'var(--ph-up)',
+          borderRadius: size < 0 ? '4px 0 0 4px' : '0 4px 4px 0',
         }}
       />
-      <div style={styles.donutCenter}>
-        <Text type="supporting" color="secondary">
-          Total value
-        </Text>
-        <Text type="body" weight="semibold" hasTabularNumbers>
-          {formatMoney(PORTFOLIO_VALUE)}
-        </Text>
+      <span {...stylex.props(s.gainZero)} style={{insetInlineStart: `${zero}%`}} />
+    </span>
+  );
+}
+
+// ============= PERFORMANCE CHART =============
+
+interface PerformanceProps {
+  values: number[];
+  market: number[];
+  labels: string[];
+}
+
+function PerformancePanel({series}: {series: (range: RangeId) => PerformanceProps}) {
+  const [range, setRange] = useState<RangeId>('1Y');
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [hasMarket, setHasMarket] = useState(false);
+  const {values, market, labels} = useMemo(() => series(range), [series, range]);
+
+  const last = values.length - 1;
+  const at = Math.min(last, cursor ?? last);
+  const change = values[at] - values[0];
+  const isUp = values[last] >= values[0];
+  const color = isUp ? 'var(--ph-up)' : 'var(--ph-down)';
+  const marketChange = market[at] / market[0] - 1;
+
+  const all = hasMarket ? [...values, ...market] : values;
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const step = [50, 100, 250, 500, 1000, 2500, 5000, 10000, 20000, 50000].find(size => (max - min) / size <= 4) ?? 100000;
+  const low = min - (max - min) * 0.08;
+  const high = max + (max - min) * 0.08;
+  const ticks: number[] = [];
+  for (let tick = Math.ceil(low / step) * step; tick <= high; tick += step) ticks.push(tick);
+  const y = (value: number) => 100 - ((value - low) / (high - low)) * 100;
+  const x = (index: number) => (index / last) * 100;
+  const points = linePoints(values, low, high);
+
+  const read = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    setCursor(Math.min(last, Math.max(0, Math.round(((event.clientX - box.left) / box.width) * last))));
+  };
+  const move = (event: KeyboardEvent) => {
+    const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (by === 0) return;
+    event.preventDefault();
+    setCursor(Math.min(last, Math.max(0, at + by * Math.max(1, Math.round(last / 60)))));
+  };
+  const rangeText = RANGES.find(item => item.id === range)?.text ?? '';
+  const marks = last < 6 ? values.map((_, i) => i) : [0, 1, 2, 3, 4].map(i => Math.round((i / 4) * last));
+
+  return (
+    <section aria-label="Performance" {...stylex.props(s.panel, s.pad, s.performance)}>
+      <p {...stylex.props(s.value)}>{money(values[at])}</p>
+      <div {...stylex.props(s.num)}>
+        <span {...stylex.props(s.change, change >= 0 ? s.up : s.down)}>
+          {signed(change)} ({percent(change / values[0])})
+        </span>{' '}
+        <span {...stylex.props(s.quiet)}>{cursor == null ? rangeText : `by ${labels[at]}`}</span>
+        {hasMarket && <span {...stylex.props(s.quiet)}>, market {percent(marketChange)}</span>}
       </div>
-    </div>
-  );
-}
-
-function AllocationLegend({segments}: {segments: AllocationSegment[]}) {
-  return (
-    <VStack gap={2}>
-      {segments.map(segment => (
-        <HStack key={segment.label} gap={2} vAlign="center">
-          <div
-            style={{...styles.legendSwatch, backgroundColor: segment.color}}
-          />
-          <StackItem size="fill">
-            <Text type="body" maxLines={1}>
-              {segment.label}
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {segment.share.toFixed(1)}%
-          </Text>
-          <Text type="body" hasTabularNumbers>
-            {formatMoney(segment.value)}
-          </Text>
-        </HStack>
-      ))}
-    </VStack>
-  );
-}
-
-// ============= SUMMARY METRIC =============
-
-/**
- * One summary-strip metric: label above, value + signed context below.
- * Positive figures render green with an up glyph, negative red with a
- * down glyph, zero stays neutral with no glyph.
- */
-function SummaryMetric({
-  label,
-  value,
-  change,
-  changePercent,
-}: {
-  label: string;
-  value: string;
-  change?: number;
-  changePercent?: number;
-}) {
-  return (
-    <VStack gap={0.5}>
-      <Text type="supporting" color="secondary">
-        {label}
-      </Text>
-      <HStack gap={1.5} vAlign="center">
-        <Text
-          type="body"
-          weight="semibold"
-          hasTabularNumbers
-          style={change !== undefined ? signStyle(change) : undefined}>
-          {value}
-        </Text>
-        {change !== undefined && change !== 0 && (
-          <span style={signStyle(change)}>
-            <Icon
-              icon={change > 0 ? TrendingUpIcon : TrendingDownIcon}
-              size="sm"
-            />
+      <div
+        role="group"
+        tabIndex={0}
+        aria-label={`Portfolio value ${rangeText}. Use the left and right arrow keys to read it.`}
+        onPointerMove={read}
+        onPointerDown={read}
+        onPointerLeave={() => setCursor(null)}
+        onKeyDown={move}
+        onBlur={() => setCursor(null)}
+        {...stylex.props(s.chart)}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.svg)}>
+          <defs>
+            <linearGradient id="ph-fill" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor={color} stopOpacity="0.2" />
+              <stop offset="1" stopColor={color} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {ticks.map(tick => (
+            <line key={tick} x1="0" x2="100" y1={y(tick)} y2={y(tick)} stroke="var(--color-border)" vectorEffect="non-scaling-stroke" />
+          ))}
+          <line x1="0" x2="100" y1={y(values[0])} y2={y(values[0])} stroke="var(--color-text-secondary)" strokeOpacity="0.6" strokeDasharray="2 4" vectorEffect="non-scaling-stroke" />
+          <polygon points={`0,100 ${points} 100,100`} fill="url(#ph-fill)" />
+          {hasMarket && <polyline points={linePoints(market, low, high)} fill="none" stroke="var(--ph-market)" strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+          <polyline points={points} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        </svg>
+        {ticks.map(tick => (
+          <span key={tick} aria-hidden="true" {...stylex.props(s.yLabel, s.num)} style={{top: `${y(tick)}%`}}>
+            {step < 1000 ? `$${(tick / 1000).toFixed(step < 100 ? 2 : 1)}K` : `$${Math.round(tick / 1000)}K`}
           </span>
-        )}
-        {/* The value already carries the signed dollar figure, so the
-            trailing context renders the percent only — never a second
-            copy of the same delta. */}
-        {change !== undefined && changePercent !== undefined && (
-          <Text type="body" hasTabularNumbers style={signStyle(change)}>
-            {`(${formatSignedPercent(changePercent)})`}
-          </Text>
-        )}
-      </HStack>
-    </VStack>
+        ))}
+        {cursor != null && <span {...stylex.props(s.rule)} style={{insetInlineStart: `${x(at)}%`}} />}
+        {cursor != null && hasMarket && <span {...stylex.props(s.dot)} style={{insetInlineStart: `${x(at)}%`, top: `${y(market[at])}%`, backgroundColor: 'var(--ph-market)'}} />}
+        <span {...stylex.props(s.dot)} style={{insetInlineStart: `${x(at)}%`, top: `${y(values[at])}%`, backgroundColor: color}} />
+      </div>
+      <div aria-hidden="true" {...stylex.props(s.axis)}>
+        {marks.map((index, i) => (
+          <span key={index} {...stylex.props(s.axisLabel)} style={{insetInlineStart: `${x(index)}%`, transform: i === 0 ? undefined : i === marks.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)'}}>
+            {labels[index]}
+          </span>
+        ))}
+      </div>
+      <div {...stylex.props(s.controls)}>
+        <SegmentedControl
+          label="Range"
+          size="sm"
+          value={range}
+          onChange={value => {
+            setRange(value as RangeId);
+            setCursor(null);
+          }}>
+          {RANGES.map(item => (
+            <SegmentedControlItem key={item.id} value={item.id} label={item.id} />
+          ))}
+        </SegmentedControl>
+        <Switch label="Compare with the market" value={hasMarket} onChange={setHasMarket} />
+      </div>
+    </section>
   );
 }
 
-// ============= POSITION DETAIL =============
+// ============= ALLOCATION =============
 
-/**
- * Detail pane for the selected holding: identity row, signed metrics,
- * metadata, and the purchase-lots table. Docked in the end panel on wide
- * viewports, an inline card at mid widths, and the full content pane
- * (with a back button) at phone widths.
- */
-function PositionDetail({
-  holding,
-  isPhone,
-  onClose,
-}: {
+type Grouping = 'type' | 'sector';
+
+interface AllocationProps {
+  grouping: Grouping;
+  groups: {name: string; value: number}[];
+  total: number;
+  picked: string | null;
+  onGrouping: (grouping: Grouping) => void;
+  onPick: (name: string | null) => void;
+}
+
+function AllocationPanel({grouping, groups, total, picked, onGrouping, onPick}: AllocationProps) {
+  const [hovered, setHovered] = useState<string | null>(null);
+  const shown = groups.find(item => item.name === (hovered ?? picked));
+  const RADIUS = 68;
+  const LENGTH = 2 * Math.PI * RADIUS;
+  const GAP = 3;
+  let offset = 0;
+  return (
+    <section aria-label="Allocation" {...stylex.props(s.panel, s.pad)}>
+      <div {...stylex.props(s.ringHead)}>
+        <Heading level={2} xstyle={s.panelTitle}>
+          Allocation
+        </Heading>
+        <SegmentedControl label="Group by" size="sm" value={grouping} onChange={value => onGrouping(value as Grouping)}>
+          <SegmentedControlItem value="type" label="Type" />
+          <SegmentedControlItem value="sector" label="Sector" />
+        </SegmentedControl>
+      </div>
+      <div {...stylex.props(s.ringBody)}>
+        <div {...stylex.props(s.ring)}>
+          <svg viewBox="0 0 168 168" width="168" height="168" aria-hidden="true">
+            <g transform="rotate(-90 84 84)" fill="none" strokeWidth="22">
+              {groups.map(item => {
+                const length = (item.value / total) * LENGTH;
+                const start = offset;
+                offset += length;
+                const isFaded = shown != null && shown.name !== item.name;
+                return (
+                  <circle
+                    key={item.name}
+                    cx="84"
+                    cy="84"
+                    r={RADIUS}
+                    stroke={GROUP_COLOR[item.name]}
+                    strokeDasharray={`${Math.max(1, length - GAP)} ${LENGTH}`}
+                    strokeDashoffset={-start}
+                    onPointerEnter={() => setHovered(item.name)}
+                    onPointerLeave={() => setHovered(null)}
+                    onClick={() => onPick(picked === item.name ? null : item.name)}
+                    {...stylex.props(s.slice, isFaded && s.faded)}
+                  />
+                );
+              })}
+            </g>
+          </svg>
+          <div {...stylex.props(s.ringText)}>
+            <span {...stylex.props(s.ringShare)}>{shown == null ? whole(total) : `${((shown.value / total) * 100).toFixed(1)}%`}</span>
+            <span {...stylex.props(s.quiet, s.small)}>{shown == null ? 'Total' : shown.name}</span>
+          </div>
+        </div>
+        <div {...stylex.props(s.legend)}>
+          {groups.map(item => (
+            <button
+              key={item.name}
+              type="button"
+              aria-pressed={picked === item.name}
+              onClick={() => onPick(picked === item.name ? null : item.name)}
+              onPointerEnter={() => setHovered(item.name)}
+              onPointerLeave={() => setHovered(null)}
+              {...stylex.props(s.legendRow, picked === item.name && s.legendOn)}>
+              <span {...stylex.props(s.swatch)} style={{backgroundColor: GROUP_COLOR[item.name]}} />
+              <span {...stylex.props(s.clip)}>{item.name}</span>
+              <span {...stylex.props(s.legendValue, s.num, s.quiet)}>{((item.value / total) * 100).toFixed(1)}%</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ============= HOLDINGS =============
+
+interface Position {
   holding: Holding;
-  isPhone: boolean;
-  onClose: () => void;
-}) {
-  const value = marketValue(holding);
-  const day = dayChange(holding);
-  const gain = totalGain(holding);
-  const cost = costBasis(holding);
-  const weight = (value / PORTFOLIO_VALUE) * 100;
-  const dayPercent =
-    prevClose(holding) === price(holding)
-      ? 0
-      : (day / (holding.shares * prevClose(holding))) * 100;
+  lots: Lot[];
+  shares: number;
+  cost: number;
+  value: number;
+  gain: number;
+  dayGain: number;
+}
 
+function positionOf(holding: Holding, account: AccountId | 'all'): Position | null {
+  const lots = holding.lots.filter(lot => account === 'all' || lot.account === account);
+  if (lots.length === 0) return null;
+  const shares = lots.reduce((total, lot) => total + lot.shares, 0);
+  const cost = lots.reduce((total, lot) => total + lot.shares * lot.cost, 0);
+  const value = shares * holding.price;
+  return {holding, lots, shares, cost, value, gain: value - cost, dayGain: value - value / (1 + holding.day)};
+}
+
+type SortKey = 'name' | 'day' | 'value' | 'gain';
+const SORTS: {value: SortKey; label: string}[] = [
+  {value: 'value', label: 'Value'},
+  {value: 'gain', label: 'Gain'},
+  {value: 'day', label: 'Today'},
+  {value: 'name', label: 'Name'},
+];
+const sortValue = (position: Position, key: SortKey) => (key === 'day' ? position.holding.day : key === 'gain' ? position.gain / position.cost : position.value);
+
+function SortButton({id, label, sort, onSort}: {id: SortKey; label: string; sort: {key: SortKey; isDown: boolean}; onSort: (key: SortKey) => void}) {
+  const isOn = sort.key === id;
   return (
-    <VStack gap={4}>
-      {/* Identity row: back affordance on phones, close elsewhere. */}
-      <HStack gap={2} vAlign="start">
-        {isPhone && (
-          <IconButton
-            label="Back to portfolio"
-            tooltip="Back to portfolio"
-            variant="ghost"
-            icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-            onClick={onClose}
-          />
-        )}
-        <StackItem size="fill">
-          <VStack gap={0.5}>
-            <HStack gap={2} vAlign="center">
-              <Heading level={3}>{holding.ticker}</Heading>
-              <Token
-                size="sm"
-                color={CLASS_TOKEN[holding.assetClass]}
-                label={holding.assetClass}
-              />
-            </HStack>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {holding.name} · {holding.sector}
-            </Text>
-          </VStack>
-        </StackItem>
-        {!isPhone && (
-          <IconButton
-            label="Close position detail"
-            tooltip="Close position detail"
-            size="sm"
-            variant="ghost"
-            icon={<Icon icon={XIcon} size="sm" />}
-            onClick={onClose}
-          />
-        )}
-      </HStack>
-
-      {/* Signed headline figures for the position. */}
-      <HStack gap={6} vAlign="start" wrap="wrap">
-        <SummaryMetric label="Market value" value={formatMoney(value)} />
-        <SummaryMetric
-          label="Day change"
-          value={formatSignedMoney(day)}
-          change={day === 0 ? undefined : day}
-          changePercent={day === 0 ? undefined : dayPercent}
-        />
-        <SummaryMetric
-          label="Total gain/loss"
-          value={formatSignedMoney(gain)}
-          change={gain === 0 ? undefined : gain}
-          changePercent={gain === 0 ? undefined : (gain / cost) * 100}
-        />
-      </HStack>
-
-      <MetadataList columns={1} label={{position: 'start', width: 110}}>
-        <MetadataListItem label="Shares">
-          <Text type="body" hasTabularNumbers>
-            {formatShares(holding.shares)}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Last price">
-          <Text type="body" hasTabularNumbers>
-            {formatMoney(price(holding))}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Prev close">
-          <Text type="body" hasTabularNumbers>
-            {formatMoney(prevClose(holding))}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Avg cost">
-          <Text type="body" hasTabularNumbers>
-            {formatMoney(cost / holding.shares)}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Cost basis">
-          <Text type="body" hasTabularNumbers>
-            {formatMoney(cost)}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Weight">
-          <Text type="body" hasTabularNumbers>
-            {weight.toFixed(1)}% of portfolio
-          </Text>
-        </MetadataListItem>
-      </MetadataList>
-
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label">Purchase lots</Text>
-          </StackItem>
-          <Text type="supporting" color="secondary">
-            12-week trend
-          </Text>
-          <Sparkline closes={holding.closes} />
-        </HStack>
-        <Table density="compact" dividers="rows">
-          <TableHeader>
-            <TableRow isHeaderRow>
-              <TableHeaderCell scope="col" style={styles.lotDateHeader}>
-                Acquired
-              </TableHeaderCell>
-              <TableHeaderCell
-                scope="col"
-                style={{...styles.numericHeader, ...styles.lotTight}}>
-                Shares
-              </TableHeaderCell>
-              <TableHeaderCell
-                scope="col"
-                style={{...styles.numericHeader, ...styles.lotTight}}>
-                Cost/sh
-              </TableHeaderCell>
-              <TableHeaderCell
-                scope="col"
-                style={{...styles.numericHeader, ...styles.lotTight}}>
-                Gain/loss
-              </TableHeaderCell>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {holding.lots.map(lot => {
-              const gainForLot = lotGain(lot, holding);
-              return (
-                <TableRow key={lot.id}>
-                  <TableCell scope="row" style={styles.lotDateCell}>
-                    <Text type="body" hasTabularNumbers>
-                      {lot.acquired}
-                    </Text>
-                  </TableCell>
-                  <TableCell style={{...styles.numericCell, ...styles.lotTight}}>
-                    <Text type="body" hasTabularNumbers>
-                      {formatShares(lot.shares)}
-                    </Text>
-                  </TableCell>
-                  <TableCell style={{...styles.numericCell, ...styles.lotTight}}>
-                    <Text type="body" hasTabularNumbers>
-                      {formatMoney(lot.costPerShare)}
-                    </Text>
-                  </TableCell>
-                  <TableCell style={{...styles.numericCell, ...styles.lotTight}}>
-                    <Text
-                      type="body"
-                      hasTabularNumbers
-                      style={signStyle(gainForLot)}>
-                      {formatSignedMoney(gainForLot)}
-                    </Text>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </VStack>
-
-      <HStack gap={2}>
-        <Button label={`Buy ${holding.ticker}`} size="sm" />
-        <Button label={`Sell ${holding.ticker}`} variant="secondary" size="sm" />
-      </HStack>
-    </VStack>
+    <button type="button" aria-label={`Sort by ${label.toLowerCase()}${isOn ? (sort.isDown ? ', highest first' : ', lowest first') : ''}`} onClick={() => onSort(id)} {...stylex.props(s.sort, id === 'name' && s.sortStart, isOn && s.sortOn)}>
+      {label}
+      {isOn && <Icon icon={sort.isDown ? ArrowDownIcon : ArrowUpIcon} size="xsm" color="inherit" />}
+    </button>
   );
 }
 
-// ============= WATCHLIST =============
+function HoldingRow({position, total, isSelected, onSelect}: {position: Position; total: number; isSelected: boolean; onSelect: () => void}) {
+  const {holding, value, gain, cost} = position;
+  const tone = gain >= 0 ? s.up : s.down;
+  return (
+    <button type="button" aria-pressed={isSelected} onClick={onSelect} {...stylex.props(s.row, s.cols, isSelected && s.rowOn)}>
+      <span {...stylex.props(s.asset)}>
+        <TickerTile holding={holding} />
+        <span {...stylex.props(s.stack)}>
+          <span {...stylex.props(s.strong)}>{holding.ticker}</span>
+          <span {...stylex.props(s.quiet, s.small, s.clip)}>{holding.name}</span>
+        </span>
+      </span>
+      <Sparkline values={CLOSES[holding.ticker].slice(-64)} />
+      <span {...stylex.props(s.stack, s.wide, s.end, s.num)}>
+        <span>{money(holding.price)}</span>
+        <span {...stylex.props(s.small, holding.day >= 0 ? s.up : s.down)}>{percent(holding.day)}</span>
+      </span>
+      <span {...stylex.props(s.stack, s.end, s.num)}>
+        <span {...stylex.props(s.strong)}>{money(value)}</span>
+        <span {...stylex.props(s.small, s.quiet, s.wide)} style={{justifyContent: 'flex-end'}}>
+          {((value / total) * 100).toFixed(1)}%
+        </span>
+        <span {...stylex.props(s.small, s.phoneOnly, tone)}>{percent(gain / cost)}</span>
+      </span>
+      <span {...stylex.props(s.gain)}>
+        <GainBar share={gain / cost} />
+        <span {...stylex.props(s.stack, s.end, s.num)}>
+          <span {...stylex.props(s.strong, tone)}>{signed(gain)}</span>
+          <span {...stylex.props(s.small, tone)}>{percent(gain / cost)}</span>
+        </span>
+      </span>
+    </button>
+  );
+}
 
-/**
- * Watchlist rail: fixed symbols with derived day change and a mini
- * sparkline. The star IconButton is a working toggle — starred symbols
- * sort to the top of the list.
- */
-const WATCHLIST_ORDER = new Map(
-  WATCHLIST.map((item, index) => [item.symbol, index]),
-);
+// ============= POSITION =============
 
-function WatchlistRail({
-  starred,
-  onToggleStar,
-}: {
-  starred: ReadonlySet<string>;
-  onToggleStar: (symbol: string) => void;
-}) {
-  const ordered = useMemo(() => {
-    return [...WATCHLIST].sort((a, b) => {
-      const aStar = starred.has(a.symbol) ? 0 : 1;
-      const bStar = starred.has(b.symbol) ? 0 : 1;
-      if (aStar !== bStar) {
-        return aStar - bStar;
-      }
-      return (
-        (WATCHLIST_ORDER.get(a.symbol) ?? 0) -
-        (WATCHLIST_ORDER.get(b.symbol) ?? 0)
-      );
-    });
-  }, [starred]);
+/** Sells the oldest shares first and splits the gain by holding period. */
+function sale(position: Position, shares: number) {
+  let left = shares;
+  let long = 0;
+  let short = 0;
+  let shelteredGain = 0;
+  for (const lot of [...position.lots].sort((a, b) => a.bought.localeCompare(b.bought))) {
+    const sold = Math.min(left, lot.shares);
+    left -= sold;
+    const gain = sold * (position.holding.price - lot.cost);
+    if (lot.account === 'retirement') shelteredGain += gain;
+    else if (lot.bought < LONG_TERM_BEFORE) long += gain;
+    else short += gain;
+  }
+  const taxable = long + short;
+  // Losses offset gains, so a net loss owes nothing.
+  const tax = taxable <= 0 ? 0 : long < 0 ? taxable * SHORT_RATE : short < 0 ? taxable * LONG_RATE : long * LONG_RATE + short * SHORT_RATE;
+  return {proceeds: shares * position.holding.price, gain: taxable + shelteredGain, tax, taxable, isSheltered: shelteredGain !== 0};
+}
+
+function PositionView({position, isInDrawer}: {position: Position; isInDrawer: boolean}) {
+  const {holding, lots, shares, cost, value, gain, dayGain} = position;
+  const [selling, setSelling] = useState(() => Math.round(shares / 4));
+  const closes = CLOSES[holding.ticker];
+  const average = cost / shares;
+  const low = Math.min(average, ...closes);
+  const high = Math.max(average, ...closes);
+  const y = (price: number) => 100 - ((price - low) / (high - low)) * 100;
+  const buys = lots.map(lot => ({lot, index: DATES.findIndex(date => date >= lot.bought)})).filter(item => item.index > 0);
+  const result = sale(position, selling);
+  const isYearUp = closes[LAST] >= closes[0];
+  const color = isYearUp ? 'var(--ph-up)' : 'var(--ph-down)';
 
   return (
-    <List density="compact" hasDividers>
-      {ordered.map(item => {
-        const last = item.closes[item.closes.length - 1];
-        const prev = item.closes[item.closes.length - 2];
-        const change = last - prev;
-        const changePercent = (change / prev) * 100;
-        const isStarred = starred.has(item.symbol);
-        return (
-          <ListItem
-            key={item.symbol}
-            label={item.symbol}
-            description={item.name}
-            startContent={
-              <IconButton
-                label={
-                  isStarred
-                    ? `Unstar ${item.symbol}`
-                    : `Star ${item.symbol}`
-                }
-                tooltip={isStarred ? 'Unstar symbol' : 'Star symbol'}
-                size="sm"
-                variant="ghost"
-                icon={
-                  <span style={isStarred ? styles.gain : undefined}>
-                    <Icon icon={StarIcon} size="sm" />
-                  </span>
-                }
-                onClick={() => onToggleStar(item.symbol)}
-              />
-            }
-            endContent={
-              <HStack gap={3} vAlign="center">
-                <Sparkline closes={item.closes} />
-                <VStack gap={0.5} hAlign="end">
-                  <Text type="body" hasTabularNumbers>
-                    {formatMoney(last)}
-                  </Text>
-                  <Text
-                    type="supporting"
-                    hasTabularNumbers
-                    style={signStyle(change)}>
-                    {formatSignedMoney(change)} (
-                    {formatSignedPercent(changePercent)})
-                  </Text>
-                </VStack>
-              </HStack>
-            }
-          />
-        );
-      })}
-    </List>
+    <div>
+      <section {...stylex.props(s.part, isInDrawer && s.partFlush)}>
+        {!isInDrawer && (
+          <div {...stylex.props(s.positionHead)}>
+            <TickerTile holding={holding} size={40} />
+            <div {...stylex.props(s.stack)}>
+              <Heading level={2} xstyle={s.panelTitle}>
+                {holding.name}
+              </Heading>
+              <span {...stylex.props(s.quiet, s.small)}>
+                {holding.ticker}, {holding.sector}
+              </span>
+            </div>
+          </div>
+        )}
+        <div {...stylex.props(s.price)}>{money(holding.price)}</div>
+        <div {...stylex.props(s.num)}>
+          <span {...stylex.props(s.change, isYearUp ? s.up : s.down)}>{percent(closes[LAST] / closes[0] - 1)}</span> <span {...stylex.props(s.quiet)}>in a year</span>
+        </div>
+        <div role="img" aria-label={`Price over the past year against an average cost of ${money(average)}`} {...stylex.props(s.mini)}>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.svg)}>
+            <polyline points={linePoints(closes, low, high)} fill="none" stroke={color} strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            <line x1="0" x2="100" y1={y(average)} y2={y(average)} stroke="var(--color-text-secondary)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
+          </svg>
+          {buys.map(({lot, index}) => (
+            <span key={lot.bought} title={`Bought ${lot.shares} on ${dateText(lot.bought, true)}`} {...stylex.props(s.dot)} style={{insetInlineStart: `${(index / LAST) * 100}%`, top: `${y(closes[index])}%`, backgroundColor: 'var(--color-accent)', pointerEvents: 'auto'}} />
+          ))}
+        </div>
+        <div {...stylex.props(s.miniLegend, s.num)}>
+          <span {...stylex.props(s.miniKey)}>
+            <span {...stylex.props(s.miniDash)} />
+            Your average cost, {money(average)}
+          </span>
+          {buys.length > 0 && (
+            <span {...stylex.props(s.miniKey)}>
+              <span {...stylex.props(s.miniDot)} />
+              Bought
+            </span>
+          )}
+        </div>
+      </section>
+
+      <section {...stylex.props(s.part, isInDrawer && s.partFlush)}>
+        <dl {...stylex.props(s.facts)}>
+          <div>
+            <dt {...stylex.props(s.quiet, s.small)}>Value</dt>
+            <dd {...stylex.props(s.fact)}>{money(value)}</dd>
+          </div>
+          <div>
+            <dt {...stylex.props(s.quiet, s.small)}>Shares</dt>
+            <dd {...stylex.props(s.fact)}>{shares}</dd>
+          </div>
+          <div>
+            <dt {...stylex.props(s.quiet, s.small)}>Gain</dt>
+            <dd {...stylex.props(s.fact, gain >= 0 ? s.up : s.down)}>{signed(gain)}</dd>
+          </div>
+          <div>
+            <dt {...stylex.props(s.quiet, s.small)}>Today</dt>
+            <dd {...stylex.props(s.fact, dayGain >= 0 ? s.up : s.down)}>{signed(dayGain)}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section {...stylex.props(s.part, isInDrawer && s.partFlush)}>
+        <div {...stylex.props(s.partHead)}>
+          <Heading level={3} xstyle={s.panelTitle}>
+            Purchases
+          </Heading>
+        </div>
+        {lots.map(lot => {
+          const lotGain = lot.shares * (holding.price - lot.cost);
+          return (
+            <div key={lot.bought} {...stylex.props(s.lot)}>
+              <span {...stylex.props(s.stack)}>
+                <span {...stylex.props(s.num)}>
+                  {lot.shares} at {money(lot.cost)}
+                </span>
+                <span {...stylex.props(s.quiet, s.small, s.clip)}>
+                  {dateText(lot.bought, true)}
+                  {lot.account === 'retirement' ? ', retirement' : lot.bought >= LONG_TERM_BEFORE ? ', under a year' : ''}
+                </span>
+              </span>
+              <span {...stylex.props(s.num, s.strong, lotGain >= 0 ? s.up : s.down)}>{signed(lotGain)}</span>
+            </div>
+          );
+        })}
+      </section>
+
+      <section {...stylex.props(s.part, isInDrawer && s.partFlush)}>
+        <div {...stylex.props(s.partHead)}>
+          <Heading level={3} xstyle={s.panelTitle}>
+            If you sell
+          </Heading>
+        </div>
+        <div {...stylex.props(s.sell)}>
+          <Slider label="Shares to sell" isLabelHidden min={0} max={shares} step={1} value={selling} valueDisplay="text" formatValue={(count: number) => `${count} ${count === 1 ? 'share' : 'shares'}`} onChange={(count: number) => setSelling(count)} />
+          <div {...stylex.props(s.sellRow)}>
+            <span {...stylex.props(s.quiet)}>Sale</span>
+            <span {...stylex.props(s.num)}>{money(result.proceeds)}</span>
+          </div>
+          <div {...stylex.props(s.sellRow)}>
+            <span {...stylex.props(s.quiet)}>{result.gain >= 0 ? 'Gain' : 'Loss'}</span>
+            <span {...stylex.props(s.num, result.gain >= 0 ? s.up : s.down)}>{signed(result.gain)}</span>
+          </div>
+          <div {...stylex.props(s.sellRow)}>
+            <span {...stylex.props(s.quiet)}>Estimated tax</span>
+            <span {...stylex.props(s.num)}>{result.tax > 0 ? `−${money(result.tax)}` : money(0)}</span>
+          </div>
+          <div {...stylex.props(s.sellRow, s.sellKeep)}>
+            <span>You keep</span>
+            <span {...stylex.props(s.num)}>{money(result.proceeds - result.tax)}</span>
+          </div>
+          <p {...stylex.props(s.note)}>
+            {result.taxable < 0
+              ? `A loss of ${money(result.taxable)} can offset other gains this year.`
+              : result.isSheltered
+                ? 'Oldest shares go first. Sales inside the retirement account are not taxed.'
+                : 'Oldest shares go first. 15% after a year, 24% before.'}
+          </p>
+        </div>
+      </section>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function PortfolioHoldingsTemplate() {
-  const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
-  const [groupBy, setGroupBy] = useState<GroupBy>('class');
-  const [classFilter, setClassFilter] = useState<ClassFilter>('all');
-  const [starred, setStarred] = useState<ReadonlySet<string>>(
-    () => new Set(['ASTR', 'RVWR']),
-  );
-
-  // Responsive contract: <=1080px the rail leaves the frame and stacks
-  // below the table; <=900px the sparkline column hides; <=640px the
-  // Shares/Price columns hide and selection swaps to a single-pane
-  // detail view with a back button.
-  const isRailStacked = useMediaQuery('(max-width: 1080px)');
-  const isMid = useMediaQuery('(max-width: 900px)');
+export default function PortfolioHoldings() {
+  const isDocked = useMediaQuery('(min-width: 1200px)');
   const isPhone = useMediaQuery('(max-width: 640px)');
+  const [account, setAccount] = useState<AccountId | 'all'>('all');
+  const [grouping, setGrouping] = useState<Grouping>('type');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<{key: SortKey; isDown: boolean}>({key: 'value', isDown: true});
+  const [ticker, setTicker] = useState('NVTX');
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
-  const selected = useMemo(
-    () => HOLDINGS.find(holding => holding.ticker === selectedTicker) ?? null,
-    [selectedTicker],
-  );
+  const positions = useMemo(() => HOLDINGS.map(holding => positionOf(holding, account)).filter((item): item is Position => item != null), [account]);
+  const cash = account === 'all' ? CASH.brokerage + CASH.retirement : CASH[account];
+  const total = positions.reduce((sum, item) => sum + item.value, 0) + cash;
 
-  const segments = useMemo(() => buildSegments(groupBy), [groupBy]);
-
-  const visibleHoldings = useMemo(() => {
-    if (classFilter === 'all') {
-      return HOLDINGS;
-    }
-    const classes = CLASS_FILTER_MATCH[classFilter];
-    return HOLDINGS.filter(holding => classes.includes(holding.assetClass));
-  }, [classFilter]);
-
-  const filteredValue = visibleHoldings.reduce(
-    (sum, holding) => sum + marketValue(holding),
-    0,
-  );
-  const filteredGain = visibleHoldings.reduce(
-    (sum, holding) => sum + totalGain(holding),
-    0,
-  );
-
-  const toggleRow = (ticker: string) => {
-    setSelectedTicker(current => (current === ticker ? null : ticker));
-  };
-
-  const handleRowKeyDown = (event: KeyboardEvent, ticker: string) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      toggleRow(ticker);
-    }
-  };
-
-  const toggleStar = (symbol: string) => {
-    setStarred(current => {
-      const next = new Set(current);
-      if (next.has(symbol)) {
-        next.delete(symbol);
-      } else {
-        next.add(symbol);
+  /** Portfolio value over a range, with uninvested money counted as cash. */
+  const series = useMemo(() => {
+    const at = (index: number, price: (ticker: string) => number) =>
+      positions.reduce(
+        (sum, item) => sum + item.lots.reduce((lotSum, lot) => lotSum + lot.shares * (lot.bought <= DATES[index] ? price(item.holding.ticker) : lot.cost), 0),
+        cash,
+      );
+    return (range: RangeId): PerformanceProps => {
+      if (range === '1D') {
+        const steps = Array.from({length: MINUTES}, (_, i) => i);
+        const values = steps.map(i => at(LAST, id => MINUTE_PRICES[id][i]));
+        return {values, market: MARKET_MINUTES.map(price => (price / MARKET_MINUTES[0]) * values[0]), labels: steps.map(clockText)};
       }
-      return next;
+      const days = RANGES.find(item => item.id === range)?.days ?? LAST;
+      const indexes = Array.from({length: days + 1}, (_, i) => LAST - days + i);
+      const values = indexes.map(index => at(index, id => CLOSES[id][index]));
+      return {values, market: indexes.map(index => (MARKET[index] / MARKET[indexes[0]]) * values[0]), labels: indexes.map(index => dateText(DATES[index]))};
+    };
+  }, [positions, cash]);
+
+  const groups = GROUP_ORDER[grouping]
+    .map(name => ({name, value: name === 'Cash' ? cash : positions.filter(item => item.holding[grouping] === name).reduce((sum, item) => sum + item.value, 0)}))
+    .filter(item => item.value > 0);
+
+  const words = query.trim().toLowerCase();
+  const rows = positions
+    .filter(item => picked == null || item.holding[grouping] === picked)
+    .filter(item => `${item.holding.ticker} ${item.holding.name} ${item.holding.sector}`.toLowerCase().includes(words))
+    .sort((a, b) => {
+      const order = sort.key === 'name' ? b.holding.ticker.localeCompare(a.holding.ticker) : sortValue(a, sort.key) - sortValue(b, sort.key);
+      return sort.isDown ? -order : order;
     });
-  };
-
-  // Column visibility mirrors the Responsive contract above.
-  const showSpark = !isMid;
-  const showSharesAndPrice = !isPhone;
-
-  const detailPane = selected ? (
-    <PositionDetail
-      holding={selected}
-      isPhone={isPhone}
-      onClose={() => setSelectedTicker(null)}
-    />
-  ) : (
-    <EmptyState
-      isCompact
-      icon={<Icon icon={CrosshairIcon} size="lg" />}
-      title="No position selected"
-      description="Select a holding to inspect its lots, cost basis, and weight."
-    />
-  );
-
-  const watchlistPane = (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Heading level={3}>Watchlist</Heading>
-        </StackItem>
-        <Badge label={`${starred.size} starred`} variant="neutral" />
-      </HStack>
-      <Text type="supporting" color="secondary">
-        Starred symbols sort to the top
-      </Text>
-      <div style={styles.railList}>
-        <WatchlistRail starred={starred} onToggleStar={toggleStar} />
-      </div>
-    </VStack>
-  );
-
-  // ---- Main column: allocation card + holdings table card ----
-
-  const allocationCard = (
-    <Card>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap={isPhone ? 'wrap' : 'nowrap'}>
-          <StackItem size="fill">
-            <VStack gap={0.5}>
-              <Heading level={3}>Allocation</Heading>
-              <Text type="supporting" color="secondary">
-                Share of {formatMoney(PORTFOLIO_VALUE)} market value
-              </Text>
-            </VStack>
-          </StackItem>
-          <SegmentedControl
-            label="Group allocation by"
-            value={groupBy}
-            onChange={value => setGroupBy(value as GroupBy)}
-            size="sm">
-            <SegmentedControlItem label="By class" value="class" />
-            <SegmentedControlItem label="By sector" value="sector" />
-          </SegmentedControl>
-        </HStack>
-        {/* Donut + legend sit side by side; at phone widths they stack. */}
-        {isPhone ? (
-          <VStack gap={4} hAlign="center">
-            <AllocationDonut segments={segments} size={180} />
-            <StackItem size="fill">
-              <AllocationLegend segments={segments} />
-            </StackItem>
-          </VStack>
-        ) : (
-          <HStack gap={6} vAlign="center">
-            <AllocationDonut segments={segments} size={180} />
-            <StackItem size="fill">
-              <AllocationLegend segments={segments} />
-            </StackItem>
-          </HStack>
-        )}
-      </VStack>
-    </Card>
-  );
-
-  const holdingsCard = (
-    <Card>
-      <VStack gap={4}>
-        <HStack gap={2} vAlign="center" wrap={isPhone ? 'wrap' : 'nowrap'}>
-          <StackItem size="fill">
-            <VStack gap={0.5}>
-              <Heading level={3}>Holdings</Heading>
-              <Text type="supporting" color="secondary">
-                Select a row to open the position detail
-              </Text>
-            </VStack>
-          </StackItem>
-          <SegmentedControl
-            label="Filter holdings by asset class"
-            value={classFilter}
-            onChange={value => setClassFilter(value as ClassFilter)}
-            size="sm">
-            <SegmentedControlItem label="All" value="all" />
-            <SegmentedControlItem label="Equities" value="equity" />
-            <SegmentedControlItem label="Bonds" value="fixed" />
-            <SegmentedControlItem label="Cash" value="cash" />
-          </SegmentedControl>
-        </HStack>
-        <Table density="compact" dividers="rows" hasHover>
-          <TableHeader>
-            <TableRow isHeaderRow>
-              <TableHeaderCell scope="col">Ticker</TableHeaderCell>
-              {showSharesAndPrice && (
-                <TableHeaderCell
-                  scope="col"
-                  style={{...styles.numericHeader, width: 76, minWidth: 76}}>
-                  Shares
-                </TableHeaderCell>
-              )}
-              {showSharesAndPrice && (
-                <TableHeaderCell
-                  scope="col"
-                  style={{...styles.numericHeader, width: 88, minWidth: 88}}>
-                  Price
-                </TableHeaderCell>
-              )}
-              <TableHeaderCell
-                scope="col"
-                style={{...styles.numericHeader, width: 104, minWidth: 104}}>
-                Value
-              </TableHeaderCell>
-              <TableHeaderCell
-                scope="col"
-                style={{...styles.numericHeader, width: 112, minWidth: 112}}>
-                Gain/loss
-              </TableHeaderCell>
-              {showSpark && (
-                <TableHeaderCell
-                  scope="col"
-                  style={{...styles.numericHeader, width: 72, minWidth: 72}}>
-                  12 wk
-                </TableHeaderCell>
-              )}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visibleHoldings.map(holding => {
-              const isSelected = holding.ticker === selectedTicker;
-              const value = marketValue(holding);
-              const gain = totalGain(holding);
-              const gainPercent = (gain / costBasis(holding)) * 100;
-              return (
-                <TableRow
-                  key={holding.ticker}
-                  tabIndex={0}
-                  aria-selected={isSelected}
-                  onClick={() => toggleRow(holding.ticker)}
-                  onKeyDown={event => handleRowKeyDown(event, holding.ticker)}
-                  style={isSelected ? styles.rowSelected : styles.row}>
-                  <TableCell scope="row">
-                    <VStack gap={0.5}>
-                      <HStack gap={2} vAlign="center">
-                        <Text type="body" weight="semibold">
-                          {holding.ticker}
-                        </Text>
-                        <Token
-                          size="sm"
-                          color={CLASS_TOKEN[holding.assetClass]}
-                          label={holding.assetClass}
-                        />
-                      </HStack>
-                      <Text type="supporting" color="secondary" maxLines={1}>
-                        {holding.name}
-                      </Text>
-                    </VStack>
-                  </TableCell>
-                  {showSharesAndPrice && (
-                    <TableCell style={styles.numericCell}>
-                      <Text type="body" hasTabularNumbers>
-                        {formatShares(holding.shares)}
-                      </Text>
-                    </TableCell>
-                  )}
-                  {showSharesAndPrice && (
-                    <TableCell style={styles.numericCell}>
-                      <Text type="body" hasTabularNumbers>
-                        {formatMoney(price(holding))}
-                      </Text>
-                    </TableCell>
-                  )}
-                  <TableCell style={styles.numericCell}>
-                    <Text type="body" weight="medium" hasTabularNumbers>
-                      {formatMoney(value)}
-                    </Text>
-                  </TableCell>
-                  <TableCell style={styles.numericCell}>
-                    <VStack gap={0.5} hAlign="end">
-                      <Text
-                        type="body"
-                        hasTabularNumbers
-                        style={signStyle(gain)}>
-                        {formatSignedMoney(gain)}
-                      </Text>
-                      <Text
-                        type="supporting"
-                        hasTabularNumbers
-                        style={signStyle(gain)}>
-                        {formatSignedPercent(gainPercent)}
-                      </Text>
-                    </VStack>
-                  </TableCell>
-                  {showSpark && (
-                    <TableCell style={styles.numericCell}>
-                      <Sparkline closes={holding.closes} />
-                    </TableCell>
-                  )}
-                </TableRow>
-              );
-            })}
-            {/* Totals row for the filtered set. */}
-            <TableRow>
-              <TableCell scope="row">
-                <Text type="body" weight="semibold">
-                  Total · {visibleHoldings.length}{' '}
-                  {visibleHoldings.length === 1 ? 'position' : 'positions'}
-                </Text>
-              </TableCell>
-              {showSharesAndPrice && <TableCell />}
-              {showSharesAndPrice && <TableCell />}
-              <TableCell style={styles.numericCell}>
-                <Text type="body" weight="semibold" hasTabularNumbers>
-                  {formatMoney(filteredValue)}
-                </Text>
-              </TableCell>
-              <TableCell style={styles.numericCell}>
-                <Text
-                  type="body"
-                  weight="semibold"
-                  hasTabularNumbers
-                  style={signStyle(filteredGain)}>
-                  {formatSignedMoney(filteredGain)}
-                </Text>
-              </TableCell>
-              {showSpark && <TableCell />}
-            </TableRow>
-          </TableBody>
-        </Table>
-      </VStack>
-    </Card>
-  );
-
-  // ---- Rail (docked end panel > 1080px, stacked cards below) ----
-
-  const dockedRail = (
-    <LayoutPanel width={340} padding={0} hasDivider label="Position detail and watchlist">
-      <div style={styles.railScroll}>
-        <div style={styles.railSection}>{detailPane}</div>
-        <Divider />
-        <div style={styles.railSection}>{watchlistPane}</div>
-      </div>
-    </LayoutPanel>
-  );
-
-  const stackedRail = (
-    <Grid columns={isPhone ? 1 : {minWidth: 320, repeat: 'fit'}} gap={4}>
-      {/* At phone widths selection swaps the whole content pane instead,
-          so the inline detail card only renders above 640px. */}
-      {!isPhone && <Card>{detailPane}</Card>}
-      <Card>{watchlistPane}</Card>
-    </Grid>
-  );
-
-  const portfolioContent = (
-    <VStack gap={6}>
-      {allocationCard}
-      {holdingsCard}
-      {isRailStacked && stackedRail}
-    </VStack>
-  );
+  const hasCash = (picked == null || picked === 'Cash') && 'cash'.includes(words);
+  const selected = positions.find(item => item.holding.ticker === ticker) ?? positions[0];
+  const onSort = (key: SortKey) => setSort(current => ({key, isDown: current.key === key ? !current.isDown : true}));
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <VStack gap={3}>
-            {/* Title row wraps at phone widths so actions never clip. */}
-            <HStack gap={3} vAlign="center" wrap={isPhone ? 'wrap' : 'nowrap'}>
-              <StackItem size="fill">
-                <VStack gap={0.5}>
-                  <Heading level={1}>Portfolio</Heading>
-                  <Text type="supporting" color="secondary">
-                    Meridian Brokerage · Individual · as of Jun 30, 2026 close
-                  </Text>
-                </VStack>
-              </StackItem>
-              <Button
-                label="Add holding"
-                icon={<Icon icon={PlusIcon} size="sm" />}
-                variant="secondary"
+    <div style={theme} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <PortfolioMark />
+              <Heading level={1} xstyle={s.title}>
+                Portfolio
+              </Heading>
+              <Selector
+                label="Account"
+                isLabelHidden
+                width={176}
+                options={[
+                  {value: 'all', label: 'All accounts'},
+                  {value: 'brokerage', label: 'Brokerage'},
+                  {value: 'retirement', label: 'Retirement'},
+                ]}
+                value={account}
+                onChange={value => {
+                  setAccount(value as AccountId | 'all');
+                  setPicked(null);
+                }}
               />
-              <IconButton
-                label="Refresh quotes"
-                icon={<Icon icon={RefreshCwIcon} size="sm" />}
-                variant="ghost"
-              />
-            </HStack>
-            {/* Summary strip: signed coloring on both change figures. */}
-            <HStack gap={6} vAlign="start" wrap="wrap">
-              <SummaryMetric
-                label="Total value"
-                value={formatMoney(PORTFOLIO_VALUE)}
-              />
-              <SummaryMetric
-                label="Day change"
-                value={formatSignedMoney(PORTFOLIO_DAY_CHANGE)}
-                change={PORTFOLIO_DAY_CHANGE}
-                changePercent={
-                  (PORTFOLIO_DAY_CHANGE /
-                    (PORTFOLIO_VALUE - PORTFOLIO_DAY_CHANGE)) *
-                  100
-                }
-              />
-              <SummaryMetric
-                label="Total gain/loss"
-                value={formatSignedMoney(PORTFOLIO_GAIN)}
-                change={PORTFOLIO_GAIN}
-                changePercent={(PORTFOLIO_GAIN / PORTFOLIO_COST) * 100}
-              />
-            </HStack>
-          </VStack>
-        </LayoutHeader>
-      }
-      end={isRailStacked ? undefined : dockedRail}
-      content={
-        <LayoutContent padding={isPhone ? 4 : 6}>
-          {isPhone && selected ? (
-            // <=640px single-pane fallback: the position detail takes the
-            // whole content pane; the back button restores the portfolio.
-            <Card>
-              <PositionDetail
-                holding={selected}
-                isPhone
-                onClose={() => setSelectedTicker(null)}
-              />
-            </Card>
-          ) : (
-            portfolioContent
-          )}
-        </LayoutContent>
-      }
-    />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <div {...stylex.props(s.column)}>
+              <div {...stylex.props(s.top)}>
+                <PerformancePanel series={series} />
+                <AllocationPanel
+                  grouping={grouping}
+                  groups={groups}
+                  total={total}
+                  picked={picked}
+                  onGrouping={value => {
+                    setGrouping(value);
+                    setPicked(null);
+                  }}
+                  onPick={setPicked}
+                />
+              </div>
+
+              <section aria-label="Holdings" {...stylex.props(s.panel)}>
+                <div {...stylex.props(s.tools)}>
+                  <div {...stylex.props(s.toolsTitle)}>
+                    <Heading level={2} xstyle={s.panelTitle}>
+                      Holdings
+                    </Heading>
+                    {picked != null && <Button size="sm" variant="secondary" label={`Clear ${picked} filter`} endContent={<Icon icon={XIcon} size="xsm" color="inherit" />} onClick={() => setPicked(null)}>{picked}</Button>}
+                  </div>
+                  {isPhone && <Selector label="Sort by" isLabelHidden size="sm" width={104} options={SORTS} value={sort.key} onChange={key => setSort({key: key as SortKey, isDown: true})} />}
+                  <div {...stylex.props(s.search)}>
+                    <TextInput label="Search holdings" isLabelHidden placeholder="Search" startIcon={SearchIcon} hasClear value={query} onChange={setQuery} />
+                  </div>
+                </div>
+                <div {...stylex.props(s.cols, s.headRow)}>
+                  <SortButton id="name" label="Name" sort={sort} onSort={onSort} />
+                  <span>3 months</span>
+                  <SortButton id="day" label="Price" sort={sort} onSort={onSort} />
+                  <SortButton id="value" label="Value" sort={sort} onSort={onSort} />
+                  <SortButton id="gain" label="Since you bought" sort={sort} onSort={onSort} />
+                </div>
+                {rows.map(item => (
+                  <HoldingRow
+                    key={item.holding.ticker}
+                    position={item}
+                    total={total}
+                    isSelected={isDocked && item.holding.ticker === selected.holding.ticker}
+                    onSelect={() => {
+                      setTicker(item.holding.ticker);
+                      setIsDrawerOpen(true);
+                    }}
+                  />
+                ))}
+                {hasCash && (
+                  <div {...stylex.props(s.row, s.cols, s.still)}>
+                    <span {...stylex.props(s.asset)}>
+                      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true" style={{flexShrink: 0}}>
+                        <rect width="36" height="36" rx="18" fill="var(--ph-8)" opacity="0.22" />
+                        <text x="18" y="23" textAnchor="middle" fontSize="15" fontWeight="700" fill="var(--color-text-secondary)">
+                          $
+                        </text>
+                      </svg>
+                      <span {...stylex.props(s.stack)}>
+                        <span {...stylex.props(s.strong)}>Cash</span>
+                        <span {...stylex.props(s.quiet, s.small)}>Ready to invest</span>
+                      </span>
+                    </span>
+                    <span />
+                    <span {...stylex.props(s.wide)} />
+                    <span {...stylex.props(s.stack, s.end, s.num)}>
+                      <span {...stylex.props(s.strong)}>{money(cash)}</span>
+                      <span {...stylex.props(s.small, s.quiet)}>{((cash / total) * 100).toFixed(1)}%</span>
+                    </span>
+                  </div>
+                )}
+                {rows.length === 0 && !hasCash && (
+                  <div {...stylex.props(s.pad)}>
+                    <EmptyState isCompact title="No matches" description="Try a ticker, a name, or a sector." actions={<Button size="sm" label="Clear search" onClick={() => setQuery('')} />} />
+                  </div>
+                )}
+              </section>
+            </div>
+          </LayoutContent>
+        }
+        end={
+          isDocked ? (
+            <LayoutPanel width={368} padding={0} hasDivider label="Position">
+              <PositionView key={`${selected.holding.ticker}-${account}`} position={selected} isInDrawer={false} />
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+      {!isDocked && (
+        <Drawer isOpen={isDrawerOpen} onOpenChange={setIsDrawerOpen} width={400} experimental={{isFullWidthOnMobile: true}} padding={5} label="Position">
+          <DrawerHeader style={{margin: '-20px -20px 0'}} title={selected.holding.name} subtitle={`${selected.holding.ticker}, ${selected.holding.sector}`} onOpenChange={setIsDrawerOpen} />
+          <PositionView key={`${selected.holding.ticker}-${account}`} position={selected} isInDrawer />
+        </Drawer>
+      )}
+    </div>
   );
 }

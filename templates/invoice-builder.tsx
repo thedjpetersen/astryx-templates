@@ -3,1137 +3,1080 @@
 'use client';
 
 /**
- * @file Invoice Builder — split invoice editor with a form pane on the
- *   left and a live document-style invoice preview on the right that
- *   mirrors every edit, including all subtotal / tax / discount math.
+ * Invoice Builder — fill in the left side, watch the paper on the right.
  *
- * @input Deterministic fixtures only: issuer 'Lumen Labs Studio' (gradient
- *   logo mark, fixed address block), four saved clients (Northwind
- *   Robotics, Cascade Provisions, Halcyon Health, Bright Harbor Media)
- *   each with contact, email, and address lines, and invoice
- *   INV-2026-0142 seeded with three line items (discovery workshop,
- *   design system build, accessibility audit), an 8.5% tax rate, a 10%
- *   discount, issue date 2026-07-02, due date 2026-08-01, and a payment
- *   note. No Date.now(), Math.random(), or network assets — the logo is
- *   a CSS gradient placeholder and currency/date formatting is done by
- *   local pure helpers, never locale APIs.
- * @output A billing-tool invoice editor: a 400px form panel (client
- *   Selector with a mirrored bill-to summary, invoice number TextInput,
- *   issue/due DateInputs, a line-item editor with add/remove rows and
- *   qty × rate amounts recomputed per keystroke, tax-rate NumberInput,
- *   discount type Selector + value NumberInput, notes TextArea) beside a
- *   muted canvas holding a 640px paper Card that renders the invoice as
- *   a document — issuer header, bill-to block, items table, and a totals
- *   stack (subtotal, discount, tax, amount due) computed from the same
- *   state. LayoutHeader carries the invoice title, Draft/Sent status
- *   Badge, a live total Badge, and Download / Send actions; Send flips
- *   the status to Sent, stamps the document, and fires a Toast.
- * @position Emitted by `astryx template invoice-builder`.
+ * Frame: LayoutHeader (mark, number, status, print, send) | LayoutPanel start
+ * 540: the form | LayoutContent: the invoice, or the email that carries it.
  *
- * Frame (desktop, left to right):
- *   invoice form panel 400px (scrolls) | preview backdrop (fill, scrolls)
- *
- * Container policy (document-editor archetype): the only Card is the
- * invoice "paper" artifact on the preview canvas so it reads as a
- * printable document against the muted backdrop. The form panel is a
- * plain scrolling column of labeled groups separated by Dividers; each
- * line item is a bordered row group, not a Card, so twelve items still
- * read as one table editor rather than a stack of widgets.
- *
- * Choose over form-page / form-side-sheet when the right pane is a live
- * WYSIWYG document computed from the form rather than a second form or a
- * record detail; choose over newsletter-composer because the artifact
- * here is derived (form in, paper out) instead of assembled from
- * palette blocks; choose over cart-checkout-flow because the operator is
- * authoring an outbound bill, not paying one.
+ * The form and the paper are linked both ways. Focusing a field outlines the
+ * part of the invoice it changes; clicking a part of the invoice puts the
+ * cursor in its field. One set of values feeds the paper, the email, the
+ * header, and the send dialog, so the totals can never disagree.
  *
  * Responsive contract:
- * - >900px  — split frame: 400px form panel | preview canvas (fill). Both
- *   panes scroll independently; the header never scrolls.
- * - <=900px — single-pane fallback: the form panel leaves the frame and
- *   an Edit/Preview SegmentedControl appears in the header to swap the
- *   full-width content between the form (max 560px column) and the
- *   preview canvas. Nothing becomes unreachable — every control lives in
- *   whichever pane is active.
- * - <=640px — the header HStack wraps: the pane toggle and Download/Send
- *   actions drop to a second row under the title instead of clipping;
- *   Download collapses to an icon-only button (with tooltip + aria
- *   label); the per-row delete IconButtons grow from sm (28px) to lg
- *   (36px+) touch targets and the qty/rate pair wraps under the
- *   description. All actions are always-visible buttons — nothing is
- *   hover-only, so every affordance works by tap or focus.
- * - The preview items table keeps a 460px minimum grid inside its own
- *   overflow-x wrapper so the qty/rate/amount columns never crush; the
- *   document Card caps at 640px and shrinks fluidly below that, so the
- *   page itself never scrolls sideways at 375px.
+ * - >=1200px: form and paper side by side, each with its own scroll.
+ * - <1200px: one pane with an Edit / Preview switch. Tapping the paper returns
+ *   to the matching field. A pinned bar keeps the amount due in view.
+ * - <=640px: line items stack description over quantity, rate, and amount, on
+ *   both the form and the paper. Nothing pans sideways.
  *
- * Color policy: everything runs on Astryx light-dark() tokens except the
- * issuer logo mark, which is scheme-locked brand art (fixed indigo→magenta
- * gradient with literal white highlights, colorScheme pinned to light) so
- * the "brand" reads identically in both schemes. The SENT stamp ink is a
- * light-dark() pair — green on light paper, brighter emerald on the
- * token-darkened paper.
+ * Container policy: the paper is the only raised object. The form is plain
+ * sections; line items are one ruled table with cells you type into.
+ *
+ * Color policy: the paper is the document the customer gets, so it stays light
+ * in dark mode with fixed ink colors. Everything around it uses tokens.
+ *
+ * Fixture policy: fixed customers, dates, and rates. No clocks or randomness.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  Building2Icon,
-  DownloadIcon,
-  EyeIcon,
-  PencilLineIcon,
-  PlusIcon,
-  ReceiptTextIcon,
-  SendIcon,
-  Trash2Icon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
 import type {ISODateString} from '@astryxdesign/core/Calendar';
-import {Card} from '@astryxdesign/core/Card';
 import {DateInput} from '@astryxdesign/core/DateInput';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
 import {NumberInput} from '@astryxdesign/core/NumberInput';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
+import {Switch} from '@astryxdesign/core/Switch';
 import {TextArea} from '@astryxdesign/core/TextArea';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {useToast} from '@astryxdesign/core/Toast';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {CheckIcon, PlusIcon, PrinterIcon, SendIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES — plain CSS properties with semantic tokens. The one literal
-// exception is the gradient logo mark (deterministic scheme-locked brand
-// placeholder, no network images); the decorative SENT stamp green is a
-// light-dark() pair so it tracks the token-driven paper surface.
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Form panel: a single scrolling column of labeled groups.
-  formColumn: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  // Single-pane tier: the form takes the full content slot but keeps a
-  // readable measure instead of stretching inputs edge to edge.
-  formSinglePane: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  },
-  formSinglePaneInner: {
-    width: '100%',
-    maxWidth: 560,
-  },
-  // Mirrored bill-to summary under the client Selector, so the operator
-  // sees exactly what the preview's Bill to block will render.
-  clientSummary: {
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    padding: 'var(--spacing-3)',
-    backgroundColor: 'var(--color-background-body)',
-  },
-  // One line item: a bordered row group (not a Card) so a dozen items
-  // still read as a single table editor.
-  lineItemRow: {
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    padding: 'var(--spacing-3)',
-  },
-  // Preview canvas: muted body color so the invoice Card reads as paper.
-  // Sticky so the paper stays beside the form instead of leaving a void
-  // once whichever ancestor scrolls moves past the first viewport;
-  // maxHeight bounds it to the pane when the layout height chain is
-  // intact, and overflow keeps a tall paper reachable.
-  previewScroll: {
-    position: 'sticky',
-    insetBlockStart: 0,
-    maxHeight: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-body)',
-    padding: 'var(--spacing-6)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  },
-  paperCard: {
-    width: 640,
-    maxWidth: '100%',
-    boxShadow: 'var(--shadow-med)',
-  },
-  paperBody: {
-    position: 'relative',
-    paddingBlock: 'var(--spacing-6)',
-    paddingInline: 'var(--spacing-5)',
-  },
-  // Issuer logo: fixed-stop CSS gradient — no network images. Scheme-locked
-  // brand art: the gradient and its white highlights are identical in light
-  // and dark mode, so the literals stay and colorScheme is pinned.
-  logoMark: {
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-    flexShrink: 0,
-    colorScheme: 'light',
-    background: [
-      'radial-gradient(circle at 70% 24%, rgba(255,255,255,0.35) 0 10px, transparent 11px)',
-      'radial-gradient(circle at 26% 78%, rgba(255,255,255,0.18) 0 14px, transparent 15px)',
-      'linear-gradient(135deg, #5B6CF0 0%, #7C4DD8 55%, #B04DB8 100%)',
-    ].join(', '),
-  },
-  invoiceWordmark: {
-    fontSize: 24,
-    fontWeight: 700,
-    letterSpacing: '0.14em',
-    color: 'var(--color-text-primary)',
-  },
-  metaLabel: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  metaValue: {
-    fontSize: 14,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-  },
-  addressLine: {
-    fontSize: 13,
-    lineHeight: 1.5,
-    color: 'var(--color-text-secondary)',
-  },
-  billToName: {
-    fontSize: 15,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-  },
-  // Items table: a fixed-minimum grid inside its own overflow-x wrapper so
-  // currency columns never crush and the page never scrolls sideways.
-  tableScroll: {
-    overflowX: 'auto',
-  },
-  tableGrid: {
-    minWidth: 460,
-  },
-  tableRow: {
-    display: 'grid',
-    gridTemplateColumns: 'minmax(200px, 1fr) 56px 96px 104px',
-    columnGap: 12,
-    alignItems: 'baseline',
-    paddingBlock: 8,
-  },
-  tableHeadCell: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  tableCell: {
-    fontSize: 14,
-    color: 'var(--color-text-primary)',
-    lineHeight: 1.45,
-  },
-  tableCellMuted: {
-    fontSize: 14,
-    color: 'var(--color-text-secondary)',
-    fontStyle: 'italic',
-  },
-  numericCell: {
-    textAlign: 'right',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  totalsRow: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 120px',
-    columnGap: 12,
-    paddingBlock: 4,
-  },
-  totalsLabel: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'right',
-  },
-  totalsValue: {
-    fontSize: 13,
-    color: 'var(--color-text-primary)',
-    textAlign: 'right',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  totalsDueLabel: {
-    fontSize: 15,
-    fontWeight: 700,
-    color: 'var(--color-text-primary)',
-    textAlign: 'right',
-  },
-  totalsDueValue: {
-    fontSize: 15,
-    fontWeight: 700,
-    color: 'var(--color-text-primary)',
-    textAlign: 'right',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  notesText: {
-    fontSize: 13,
-    lineHeight: 1.6,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'pre-line',
-  },
-  footerLine: {
-    fontSize: 12,
-    textAlign: 'center',
-    color: 'var(--color-text-secondary)',
-  },
-  // Decorative stamp over the paper once the invoice is sent. Green stamp
-  // ink as a light-dark pair: the paper Card follows tokens (it darkens in
-  // dark mode), so the ink brightens there to keep the same contrast intent.
-  sentStamp: {
-    position: 'absolute',
-    top: 22,
-    right: 20,
-    transform: 'rotate(8deg)',
-    border: '3px solid light-dark(rgba(31, 157, 85, 0.75), rgba(52, 211, 153, 0.65))',
-    borderRadius: 8,
-    paddingBlock: 4,
-    paddingInline: 14,
-    fontSize: 18,
-    fontWeight: 800,
-    letterSpacing: '0.18em',
-    color: 'light-dark(rgba(31, 157, 85, 0.85), rgba(52, 211, 153, 0.9))',
-    pointerEvents: 'none',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — deterministic fixtures. Issuer 'Lumen Labs Studio' billing four
-// saved clients; invoice INV-2026-0142 seeds the editor. No clocks,
-// randomness, or network assets.
-// ---------------------------------------------------------------------------
-
-const ISSUER = {
-  name: 'Lumen Labs Studio',
-  addressLines: ['500 Harbor Blvd, Suite 210', 'Oakland, CA 94607'],
-  email: 'billing@lumenlabs.io',
-};
-
-interface Client {
+interface Customer {
   id: string;
-  company: string;
+  name: string;
   contact: string;
   email: string;
-  addressLines: [string, string];
+  address: string[];
 }
 
-const CLIENTS: Client[] = [
-  {
-    id: 'northwind',
-    company: 'Northwind Robotics',
-    contact: 'Priya Raman',
-    email: 'ap@northwindrobotics.com',
-    addressLines: ['1200 Assembly Way', 'Fremont, CA 94538'],
-  },
-  {
-    id: 'cascade',
-    company: 'Cascade Provisions',
-    contact: 'Miles Okafor',
-    email: 'accounts@cascadeprovisions.com',
-    addressLines: ['88 Pike Street', 'Seattle, WA 98101'],
-  },
-  {
-    id: 'halcyon',
-    company: 'Halcyon Health',
-    contact: 'Dana Whitfield',
-    email: 'finance@halcyonhealth.org',
-    addressLines: ['415 Meridian Ave, Floor 3', 'Austin, TX 78704'],
-  },
-  {
-    id: 'brightharbor',
-    company: 'Bright Harbor Media',
-    contact: 'Jonas Lindqvist',
-    email: 'billing@brightharbor.media',
-    addressLines: ['77 Beacon Street', 'Boston, MA 02108'],
-  },
+const CUSTOMERS: Customer[] = [
+  {id: 'northwind', name: 'Northwind Robotics', contact: 'Ines Carvalho', email: 'billing@northwind.example', address: ['480 Foundry Street, Suite 12', 'Oakland, CA 94607']},
+  {id: 'cascade', name: 'Cascade Provisions', contact: 'Tomas Reyes', email: 'accounts@cascade.example', address: ['77 Mill Road', 'Bend, OR 97701']},
+  {id: 'halcyon', name: 'Halcyon Health', contact: 'Ruth Adeyemi', email: 'ap@halcyon.example', address: ['1900 Lakeview Avenue, Floor 6', 'Chicago, IL 60614']},
+  {id: 'brightharbor', name: 'Bright Harbor Media', contact: 'Jonas Weil', email: 'finance@brightharbor.example', address: ['12 Pier Lane', 'Portland, ME 04101']},
 ];
+
+const ISSUER = {
+  name: 'Lumen Studio',
+  email: 'hello@lumen.example',
+  address: ['214 Alder Street, Unit 3', 'Portland, OR 97204'],
+  bank: 'Mercury, routing 091311229, account ending 4821',
+};
 
 interface LineItem {
-  id: string;
-  description: string;
-  /** null when the stepper is cleared; math treats null as 0. */
-  qty: number | null;
-  rate: number | null;
+  id: number;
+  text: string;
+  /** Kept as typed so "1." and "" stay editable. */
+  qty: string;
+  rate: string;
 }
 
-const INITIAL_ITEMS: LineItem[] = [
-  {
-    id: 'item-1',
-    description: 'Product discovery workshop (2 days, on-site)',
-    qty: 2,
-    rate: 1800,
-  },
-  {
-    id: 'item-2',
-    description: 'Design system build — tokens, components, docs',
-    qty: 60,
-    rate: 145,
-  },
-  {
-    id: 'item-3',
-    description: 'Accessibility audit and remediation report',
-    qty: 1,
-    rate: 2400,
-  },
+const SAVED_ITEMS = [
+  {text: 'Discovery workshop, per day', rate: '1,800.00'},
+  {text: 'Design system build, per hour', rate: '145.00'},
+  {text: 'Accessibility audit', rate: '2,400.00'},
+  {text: 'Usability test, 5 people', rate: '3,200.00'},
+  {text: 'Monthly support', rate: '950.00'},
 ];
 
-type DiscountType = 'percent' | 'fixed';
-type InvoiceStatus = 'draft' | 'sent';
+const TERMS = [
+  {value: '0', label: 'Due on receipt'},
+  {value: '14', label: '14 days'},
+  {value: '30', label: '30 days'},
+  {value: '45', label: '45 days'},
+  {value: 'custom', label: 'Pick a date'},
+];
+
+const INKS = [
+  {id: 'clay', name: 'Clay', hex: '#B34A26'},
+  {id: 'pine', name: 'Pine', hex: '#1F6B4C'},
+  {id: 'harbor', name: 'Harbor', hex: '#1D5C94'},
+  {id: 'plum', name: 'Plum', hex: '#7A3563'},
+  {id: 'ink', name: 'Ink', hex: '#25282D'},
+];
+
+interface Invoice {
+  number: string;
+  customer: string;
+  issued: string;
+  terms: string;
+  due: string;
+  items: LineItem[];
+  discount: number;
+  discountKind: 'percent' | 'fixed';
+  tax: number;
+  note: string;
+  ink: string;
+}
+
+const FIRST: Invoice = {
+  number: 'INV-0142',
+  customer: 'northwind',
+  issued: '2026-07-02',
+  terms: '30',
+  due: '2026-08-01',
+  items: [
+    {id: 1, text: 'Discovery workshop, per day', qty: '2', rate: '1,800.00'},
+    {id: 2, text: 'Design system build, per hour', qty: '64', rate: '145.00'},
+    {id: 3, text: 'Accessibility audit', qty: '1', rate: '2,400.00'},
+  ],
+  discount: 10,
+  discountKind: 'percent',
+  tax: 8.5,
+  note: 'Thank you for a great first phase. The audit report is in your shared folder.',
+  ink: '#B34A26',
+};
+
+// ============= MATH AND FORMAT =============
+
+const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+function money(cents: number): string {
+  const abs = Math.abs(cents);
+  return `$${group(Math.floor(abs / 100))}.${String(abs % 100).padStart(2, '0')}`;
+}
+const toNumber = (text: string) => {
+  const value = Number(text.replace(/[$,\s]/g, ''));
+  return Number.isFinite(value) && value > 0 ? value : 0;
+};
+/** "1800" becomes "1,800.00" once the cell loses focus. */
+const tidyRate = (text: string) => (toNumber(text) > 0 ? money(Math.round(toNumber(text) * 100)).slice(1) : text);
+const amountOf = (item: LineItem) => Math.round(toNumber(item.qty) * toNumber(item.rate) * 100);
+
+function totalsOf(invoice: Invoice) {
+  const subtotal = invoice.items.reduce((total, item) => total + amountOf(item), 0);
+  const asked = invoice.discountKind === 'percent' ? Math.round((subtotal * invoice.discount) / 100) : Math.round(invoice.discount * 100);
+  const discount = Math.min(subtotal, asked);
+  const tax = Math.round(((subtotal - discount) * invoice.tax) / 100);
+  return {subtotal, discount, tax, due: subtotal - discount + tax};
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function longDate(iso: string): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  return year > 0 && month > 0 ? `${MONTHS[month - 1]} ${day}, ${year}` : 'No date';
+}
+function addDays(iso: string, days: number): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+type Region = 'number' | 'customer' | 'dates' | 'discount' | 'tax' | 'note' | `item-${number}`;
+
+interface Problem {
+  region: Region;
+  text: string;
+}
+
+function problemsOf(invoice: Invoice): Problem[] {
+  const problems: Problem[] = [];
+  if (invoice.number.trim() === '') problems.push({region: 'number', text: 'Enter an invoice number'});
+  if (invoice.due < invoice.issued) problems.push({region: 'dates', text: 'The due date is before the issue date'});
+  for (const item of invoice.items) {
+    if (item.text.trim() === '') problems.push({region: `item-${item.id}`, text: 'Describe this item'});
+    else if (amountOf(item) === 0) problems.push({region: `item-${item.id}`, text: 'Enter a quantity and a rate'});
+  }
+  return problems;
+}
+
+// ============= STYLES =============
+
+const theme = {
+  '--color-accent': 'light-dark(#1D4E89, #97C0F5)',
+  '--color-text-accent': 'light-dark(#1A477D, #A8CBF7)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #071B33)',
+  '--color-accent-muted': 'light-dark(rgba(29, 78, 137, 0.09), rgba(151, 192, 245, 0.14))',
+  '--color-background-body': 'light-dark(#F5F6F8, #101215)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A1D21)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A1D21)',
+  '--color-text-secondary': 'light-dark(#565E69, #A6ADB8)',
+  '--ib-desk': 'light-dark(#E5E8EC, #0B0C0E)',
+  '--ib-bad': 'light-dark(#B3203A, #FF97A2)',
+  '--ib-good': 'light-dark(#1D7045, #86D4A5)',
+  '--ib-paper': 'light-dark(#FFFFFF, #EFEEEA)',
+  '--ib-text': '#1F2328',
+  '--ib-quiet': '#5C636D',
+  '--ib-rule': '#DADCE0',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const PRINT = '@media print';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+
+const s = stylex.create({
+  root: {
+    height: {default: '100dvh', [PRINT]: 'auto'},
+    width: '100%',
+    overflow: {default: 'hidden', [PRINT]: 'visible'},
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  noPrint: {display: {default: null, [PRINT]: 'none'}},
+  quiet: {color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  strong: {fontWeight: 600},
+  small: {fontSize: 13},
+  bad: {color: 'var(--ib-bad)', fontSize: 13},
+  good: {color: 'var(--ib-good)'},
+
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  titles: {marginInlineEnd: 'auto', minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  status: {display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  paneSwitch: {width: {default: 'auto', [PHONE]: '100%'}, order: {default: 0, [PHONE]: 1}},
+
+  // ---- form ----
+  form: {display: 'flex', flexDirection: 'column', maxWidth: 640, marginInline: 'auto'},
+  section: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    borderBlockEndWidth: {default: 1, ':last-child': 0},
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  sectionHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spacing-3)', minHeight: 28},
+  sectionTitle: {fontSize: 15, lineHeight: '20px'},
+  two: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 'var(--spacing-3)'},
+  dates: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 184px minmax(0, 1fr)', [PHONE]: '184px minmax(0, 1fr)'}, gap: 'var(--spacing-3)'},
+  number: {gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  withUnit: {display: 'flex', alignItems: 'flex-end', gap: 'var(--spacing-2)'},
+  fill: {flexGrow: 1, minWidth: 0},
+
+  // ---- line items ----
+  table: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-card)',
+    overflow: 'hidden',
+  },
+  tableHead: {
+    display: {default: 'grid', [PHONE]: 'none'},
+    fontSize: 12,
+    lineHeight: '32px',
+    color: 'var(--color-text-secondary)',
+    backgroundColor: 'var(--color-background-muted)',
+  },
+  cols: {gridTemplateColumns: 'minmax(0, 1fr) 60px 92px 96px 36px'},
+  line: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 60px 92px 96px 36px', [PHONE]: '64px minmax(0, 1fr) minmax(0, 1fr) 40px'},
+    alignItems: 'center',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  lineBad: {backgroundColor: 'color-mix(in srgb, var(--ib-bad) 7%, transparent)'},
+  cell: {
+    boxSizing: 'border-box',
+    width: '100%',
+    minWidth: 0,
+    height: 44,
+    paddingBlock: 0,
+    paddingInline: 'var(--spacing-3)',
+    borderWidth: 0,
+    borderRadius: 0,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)', ':focus': 'transparent'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: {default: 14, [PHONE]: 16},
+    outline: {default: 'none', ':focus': FOCUS},
+    outlineOffset: -2,
+    '::placeholder': {color: 'var(--color-text-secondary)'},
+  },
+  cellNumber: {textAlign: {default: 'end', [PHONE]: 'start'}, fontVariantNumeric: 'tabular-nums', paddingInline: {default: 'var(--spacing-2)', [PHONE]: 'var(--spacing-3)'}},
+  cellText: {gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  headCell: {paddingInline: 'var(--spacing-3)'},
+  headNumber: {textAlign: 'end', paddingInline: 'var(--spacing-2)'},
+  lineAmount: {textAlign: 'end', paddingInline: 'var(--spacing-2)'},
+  tableActions: {display: 'flex', gap: 'var(--spacing-2)', flexWrap: 'wrap'},
+
+  // ---- color ----
+  inks: {display: 'flex', gap: 'var(--spacing-3)'},
+  ink: {
+    position: 'relative',
+    width: 32,
+    height: 32,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: '50%',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: '#FFFFFF',
+    boxShadow: 'inset 0 0 0 1px rgba(255, 255, 255, 0.18)',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+  },
+
+  // ---- preview ----
+  desk: {
+    minHeight: '100%',
+    boxSizing: 'border-box',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 'var(--spacing-4)',
+    paddingBlock: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)', [PRINT]: 0},
+    paddingInline: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-3)', [PRINT]: 0},
+    backgroundColor: {default: 'var(--ib-desk)', [PRINT]: 'transparent'},
+  },
+  paper: {
+    boxSizing: 'border-box',
+    width: '100%',
+    maxWidth: 700,
+    minHeight: {default: 880, [PHONE]: 0},
+    display: 'flex',
+    flexDirection: 'column',
+    paddingBlock: {default: 44, [PHONE]: 24},
+    paddingInline: {default: 40, [PHONE]: 14},
+    borderRadius: 4,
+    backgroundColor: {default: 'var(--ib-paper)', [PRINT]: '#FFFFFF'},
+    color: 'var(--ib-text)',
+    boxShadow: {default: '0 1px 2px rgba(16, 20, 28, 0.12), 0 14px 36px rgba(16, 20, 28, 0.13)', [PRINT]: 'none'},
+    fontSize: 13,
+  },
+  region: {
+    display: 'block',
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: 4,
+    paddingInline: 8,
+    marginBlock: -4,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: {default: 'transparent', ':hover': 'rgba(31, 35, 40, 0.045)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--ib-ink)'},
+    transitionProperty: 'background-color, box-shadow',
+    transitionDuration: {default: 'var(--duration-fast)', [REDUCED]: '0s'},
+  },
+  regionOn: {boxShadow: {default: '0 0 0 1.5px var(--ib-ink)', [PRINT]: 'none'}},
+  paperTop: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, paddingInlineStart: 8},
+  issuer: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 16, fontWeight: 600},
+  paperNumber: {width: 'auto', textAlign: 'end'},
+  hero: {marginBlockStart: {default: 40, [PHONE]: 28}, marginBlockEnd: {default: 32, [PHONE]: 24}},
+  heroAmount: {
+    fontSize: {default: 38, [PHONE]: 32},
+    lineHeight: {default: '44px', [PHONE]: '38px'},
+    fontWeight: 600,
+    letterSpacing: '-0.025em',
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--ib-ink)',
+    overflowWrap: 'anywhere',
+  },
+  paperQuiet: {color: 'var(--ib-quiet)'},
+  heroDue: {fontSize: 15, lineHeight: '22px', color: 'var(--ib-quiet)'},
+  parties: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: {default: 24, [PHONE]: 8}, marginBlockEnd: {default: 36, [PHONE]: 24}, alignItems: 'start'},
+  party: {paddingInline: 8, paddingBlockEnd: 4, overflowWrap: 'anywhere'},
+  partyLabel: {fontSize: 12, lineHeight: '18px', color: 'var(--ib-quiet)'},
+  docHead: {
+    display: {default: 'grid', [PHONE]: 'none'},
+    gridTemplateColumns: 'minmax(0, 1fr) 56px 96px 104px',
+    columnGap: 8,
+    paddingInline: 8,
+    paddingBlockEnd: 8,
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--ib-quiet)',
+    borderBlockEndWidth: 1.5,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--ib-ink)',
+  },
+  docItem: {borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--ib-rule)', paddingBlock: 6},
+  docLine: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 56px 96px 104px', [PHONE]: 'minmax(0, 1fr) auto'},
+    columnGap: 8,
+    marginBlock: 0,
+    paddingBlock: 6,
+  },
+  block: {display: 'block'},
+  docText: {overflowWrap: 'break-word', minWidth: 0},
+  end: {textAlign: 'end'},
+  wide: {display: {default: 'block', [PHONE]: 'none'}},
+  narrow: {display: {default: 'none', [PHONE]: 'block'}, color: 'var(--ib-quiet)', fontSize: 12, lineHeight: '18px'},
+  totals: {alignSelf: 'flex-end', width: {default: 300, [PHONE]: '100%'}, marginBlockStart: 16, display: 'flex', flexDirection: 'column', gap: 4},
+  totalRow: {display: 'flex', justifyContent: 'space-between', gap: 16, marginBlock: 0, fontVariantNumeric: 'tabular-nums'},
+  totalPad: {paddingBlock: 4, paddingInline: 8},
+  totalDue: {
+    marginBlockStart: 8,
+    paddingBlockStart: 12,
+    paddingInline: 8,
+    fontSize: 16,
+    lineHeight: '24px',
+    fontWeight: 600,
+    borderBlockStartWidth: 1.5,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--ib-ink)',
+  },
+  foot: {marginBlockStart: 'auto', paddingBlockStart: {default: 48, [PHONE]: 32}, display: 'flex', flexDirection: 'column', gap: 16},
+  note: {whiteSpace: 'pre-wrap', textWrap: 'pretty', overflowWrap: 'anywhere'},
+  payBy: {paddingInline: 8, paddingBlockStart: 14, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--ib-rule)', fontSize: 12, lineHeight: '18px', color: 'var(--ib-quiet)'},
+  stampBox: {position: 'relative'},
+  stamp: {position: 'absolute', insetBlockStart: {default: -4, [PHONE]: -26}, insetInlineEnd: 8, width: {default: 128, [PHONE]: 100}, pointerEvents: 'none'},
+
+  // ---- email ----
+  email: {minHeight: 0, paddingInline: {default: 48, [PHONE]: 18}, gap: 0},
+  mailHead: {display: 'flex', flexDirection: 'column', gap: 2, paddingBlockEnd: 20, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--ib-rule)'},
+  mailSubject: {fontSize: 18, lineHeight: '26px', fontWeight: 600, margin: 0},
+  mailBody: {paddingBlock: 24, fontSize: 14, lineHeight: '22px', display: 'flex', flexDirection: 'column', gap: 16},
+  mailText: {margin: 0, textWrap: 'pretty'},
+  mailCard: {borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--ib-rule)', borderRadius: 10, padding: 20, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12},
+  mailPay: {display: 'inline-flex', alignItems: 'center', height: 40, paddingInline: 20, borderRadius: 8, backgroundColor: 'var(--ib-ink)', color: '#FFFFFF', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+
+  // ---- pinned total and dialog ----
+  frame: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: {default: 'auto', [PRINT]: 'visible'}},
+  dueBar: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-4)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+  },
+  dueAmount: {fontSize: 18, lineHeight: '24px', fontWeight: 600},
+  dialog: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', paddingBlockStart: 'var(--spacing-4)'},
+  dialogTotal: {fontSize: 28, lineHeight: '34px', fontWeight: 600, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  dialogEnd: {display: 'flex', justifyContent: 'flex-end', gap: 'var(--spacing-2)'},
+});
+
+function BuilderMark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M8.5 6.5h7.2l3.8 3.8v11.2h-11Z" fill="var(--color-on-accent)" />
+      <path d="M11 13h6M11 15.8h6M14 18.6h3" stroke="var(--color-accent)" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function StudioLogo({size}: {size: number}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" style={{flexShrink: 0}}>
+      <path d="M6 20a10 10 0 0 1 20 0Z" fill="var(--ib-ink)" />
+      <path d="M4 24.5h24" stroke="var(--ib-ink)" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M16 3v3.4M5.6 7.6 8 10M26.4 7.6 24 10" stroke="var(--ib-ink)" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function PaidStamp() {
+  return (
+    <svg viewBox="0 0 128 60" role="img" aria-label="Paid" {...stylex.props(s.stamp)}>
+      <g transform="rotate(-8 64 30)" fill="none" stroke="#1D7045" opacity="0.85">
+        <rect x="14" y="11" width="100" height="38" rx="6" strokeWidth="3" />
+        <text x="64" y="39" textAnchor="middle" fontSize="25" fontWeight="700" letterSpacing="4" fill="#1D7045" stroke="none">
+          PAID
+        </text>
+      </g>
+    </svg>
+  );
+}
+
+// ============= PAPER =============
+
+interface PaperProps {
+  invoice: Invoice;
+  customer: Customer;
+  active: Region | null;
+  isPaid: boolean;
+  onPick: (region: Region) => void;
+}
+
+interface SpotProps {
+  region: Region;
+  label: string;
+  active: Region | null;
+  onPick: (region: Region) => void;
+  xstyle?: stylex.StyleXStyles;
+  children: ReactNode;
+}
+
+/** A part of the paper that belongs to one field in the form. */
+function Spot({region, label, active, onPick, xstyle, children}: SpotProps) {
+  return (
+    <button type="button" title={`Edit ${label}`} onClick={() => onPick(region)} {...stylex.props(s.region, xstyle, active === region && s.regionOn)}>
+      {children}
+    </button>
+  );
+}
+
+function InvoicePaper({invoice, customer, active, isPaid, onPick}: PaperProps) {
+  const totals = totalsOf(invoice);
+  const link = {active, onPick};
+  return (
+    <article aria-label="Invoice preview" {...stylex.props(s.paper)}>
+      <div {...stylex.props(s.paperTop)}>
+        <span {...stylex.props(s.issuer)}>
+          <StudioLogo size={30} />
+          {ISSUER.name}
+        </span>
+        <Spot region="number" label="the invoice number" xstyle={s.paperNumber} {...link}>
+          Invoice <span {...stylex.props(s.strong)}>{invoice.number || 'No number'}</span>
+        </Spot>
+      </div>
+
+      <div {...stylex.props(s.hero, s.stampBox)}>
+        <Spot region="dates" label="the dates" {...link}>
+          <span {...stylex.props(s.block, s.heroAmount)}>{money(totals.due)}</span>
+          <span {...stylex.props(s.block, s.heroDue)}>{invoice.due === invoice.issued ? 'Due on receipt' : `Due ${longDate(invoice.due)}`}</span>
+        </Spot>
+        {isPaid && <PaidStamp />}
+      </div>
+
+      <div {...stylex.props(s.parties)}>
+        <Spot region="customer" label="the customer" {...link}>
+          <span {...stylex.props(s.block, s.partyLabel)}>To</span>
+          <span {...stylex.props(s.block, s.strong)}>{customer.name}</span>
+          {[customer.contact, ...customer.address].map(line => (
+            <span key={line} {...stylex.props(s.block, s.docText)}>
+              {line}
+            </span>
+          ))}
+        </Spot>
+        <div {...stylex.props(s.party)}>
+          <div {...stylex.props(s.partyLabel)}>From</div>
+          <div {...stylex.props(s.strong)}>{ISSUER.name}</div>
+          <div>{ISSUER.email}</div>
+          {ISSUER.address.map(line => (
+            <div key={line}>{line}</div>
+          ))}
+        </div>
+      </div>
+
+      <div {...stylex.props(s.docHead)}>
+        <span>Issued {longDate(invoice.issued)}</span>
+        <span {...stylex.props(s.end)}>Qty</span>
+        <span {...stylex.props(s.end)}>Rate</span>
+        <span {...stylex.props(s.end)}>Amount</span>
+      </div>
+      {invoice.items.map(item => (
+        <div key={item.id} {...stylex.props(s.docItem)}>
+          <Spot region={`item-${item.id}`} label="this item" xstyle={s.docLine} {...link}>
+            <span {...stylex.props(s.docText, item.text.trim() === '' && s.paperQuiet)}>
+              {item.text.trim() === '' ? 'New item' : item.text}
+              <span {...stylex.props(s.narrow, s.num)}>
+                {item.qty || '0'} at {money(Math.round(toNumber(item.rate) * 100))}
+              </span>
+            </span>
+            <span {...stylex.props(s.end, s.num, s.wide)}>{item.qty || '0'}</span>
+            <span {...stylex.props(s.end, s.num, s.wide)}>{money(Math.round(toNumber(item.rate) * 100))}</span>
+            <span {...stylex.props(s.end, s.num)}>{money(amountOf(item))}</span>
+          </Spot>
+        </div>
+      ))}
+
+      <div {...stylex.props(s.totals)}>
+        <div {...stylex.props(s.totalRow, s.totalPad, s.paperQuiet)}>
+          <span>Subtotal</span>
+          <span>{money(totals.subtotal)}</span>
+        </div>
+        {totals.discount > 0 && (
+          <Spot region="discount" label="the discount" xstyle={s.totalRow} {...link}>
+            <span>Discount{invoice.discountKind === 'percent' ? `, ${invoice.discount}%` : ''}</span>
+            <span>−{money(totals.discount)}</span>
+          </Spot>
+        )}
+        {invoice.tax > 0 && (
+          <Spot region="tax" label="the tax" xstyle={s.totalRow} {...link}>
+            <span>Tax, {invoice.tax}%</span>
+            <span>{money(totals.tax)}</span>
+          </Spot>
+        )}
+        <div {...stylex.props(s.totalRow, s.totalDue)}>
+          <span>Amount due</span>
+          <span>{money(isPaid ? 0 : totals.due)}</span>
+        </div>
+      </div>
+
+      <div {...stylex.props(s.foot)}>
+        {invoice.note.trim() !== '' && (
+          <Spot region="note" label="the note" xstyle={s.note} {...link}>
+            {invoice.note}
+          </Spot>
+        )}
+        <div {...stylex.props(s.payBy)}>
+          Pay by bank transfer to {ISSUER.name}. {ISSUER.bank}. Use {invoice.number || 'the invoice number'} as the reference.
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function EmailPreview({invoice, customer}: {invoice: Invoice; customer: Customer}) {
+  const {due} = totalsOf(invoice);
+  return (
+    <article aria-label="Email preview" {...stylex.props(s.paper, s.email)}>
+      <div {...stylex.props(s.mailHead)}>
+        <p {...stylex.props(s.mailSubject)}>
+          Invoice {invoice.number} from {ISSUER.name}
+        </p>
+        <span {...stylex.props(s.paperQuiet)}>
+          {ISSUER.email} to {customer.email}
+        </span>
+      </div>
+      <div {...stylex.props(s.mailBody)}>
+        <p {...stylex.props(s.mailText)}>Hi {customer.contact.split(' ')[0]},</p>
+        {invoice.note.trim() !== '' && <p {...stylex.props(s.mailText, s.note)}>{invoice.note}</p>}
+        <div {...stylex.props(s.mailCard)}>
+          <StudioLogo size={28} />
+          <div>
+            <div {...stylex.props(s.heroAmount)}>{money(due)}</div>
+            <div {...stylex.props(s.paperQuiet)}>{invoice.due === invoice.issued ? 'Due on receipt' : `Due ${longDate(invoice.due)}`}</div>
+          </div>
+          <span {...stylex.props(s.mailPay)}>View and pay</span>
+        </div>
+        <p {...stylex.props(s.mailText)}>
+          Thank you,
+          <br />
+          {ISSUER.name}
+        </p>
+      </div>
+    </article>
+  );
+}
+
+// ============= LINE ITEMS =============
+
+interface ItemTableProps {
+  items: LineItem[];
+  problems: Problem[];
+  onChange: (id: number, patch: Partial<LineItem>) => void;
+  onAdd: () => void;
+  onRemove: (id: number) => void;
+}
+
+function ItemTable({items, problems, onChange, onAdd, onRemove}: ItemTableProps) {
+  return (
+    <div {...stylex.props(s.table)}>
+      <div aria-hidden="true" {...stylex.props(s.tableHead, s.cols)}>
+        <span {...stylex.props(s.headCell)}>Item</span>
+        <span {...stylex.props(s.headNumber)}>Qty</span>
+        <span {...stylex.props(s.headNumber)}>Rate</span>
+        <span {...stylex.props(s.headNumber)}>Amount</span>
+      </div>
+      {items.map((item, index) => {
+        const region: Region = `item-${item.id}`;
+        const hasProblem = problems.some(problem => problem.region === region);
+        return (
+          <div key={item.id} data-field={region} role="group" aria-label={`Item ${index + 1}`} {...stylex.props(s.line, hasProblem && s.lineBad)}>
+            <input
+              aria-label="Description"
+              aria-invalid={hasProblem}
+              placeholder="What did you do?"
+              value={item.text}
+              onChange={event => onChange(item.id, {text: event.target.value})}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && index === items.length - 1) onAdd();
+              }}
+              {...stylex.props(s.cell, s.cellText)}
+            />
+            <input aria-label="Quantity" inputMode="decimal" placeholder="1" value={item.qty} onChange={event => onChange(item.id, {qty: event.target.value.replace(/[^\d.]/g, '')})} {...stylex.props(s.cell, s.cellNumber)} />
+            <input aria-label="Rate" inputMode="decimal" placeholder="0.00" value={item.rate} onChange={event => onChange(item.id, {rate: event.target.value.replace(/[^\d.,]/g, '')})} onBlur={() => {
+              const tidy = tidyRate(item.rate);
+              if (tidy !== item.rate) onChange(item.id, {rate: tidy});
+            }} {...stylex.props(s.cell, s.cellNumber)} />
+            <span {...stylex.props(s.lineAmount, s.num)}>{money(amountOf(item))}</span>
+            <IconButton size="sm" variant="ghost" label={`Remove ${item.text || 'item'}`} icon={<Icon icon={XIcon} size="sm" color="secondary" />} isDisabled={items.length === 1} onClick={() => onRemove(item.id)} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
 type Pane = 'edit' | 'preview';
 
-const DISCOUNT_OPTIONS = [
-  {value: 'percent', label: 'Percent (%)'},
-  {value: 'fixed', label: 'Fixed amount (USD)'},
-];
+export default function InvoiceBuilder() {
+  const showToast = useToast();
+  const isSplit = useMediaQuery('(min-width: 1200px)');
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const formRef = useRef<HTMLDivElement>(null);
 
-const INITIAL_NOTES =
-  'Payment via ACH or check to Lumen Labs Studio. A 1.5% late fee applies to balances more than 15 days past due. Thank you!';
+  const [invoice, setInvoice] = useState(FIRST);
+  const [pane, setPane] = useState<Pane>('edit');
+  const [view, setView] = useState('invoice');
+  const [active, setActive] = useState<Region | null>(null);
+  const [isChecked, setIsChecked] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  /** The invoice as last sent. Compared with the live one to spot edits. */
+  const [sentCopy, setSentCopy] = useState<{invoice: Invoice; to: string} | null>(null);
+  const [isPaid, setIsPaid] = useState(false);
 
-// ---------------------------------------------------------------------------
-// PURE HELPERS — deterministic formatting; no locale APIs, no clocks.
-// ---------------------------------------------------------------------------
+  const customer = CUSTOMERS.find(item => item.id === invoice.customer) ?? CUSTOMERS[0];
+  const totals = useMemo(() => totalsOf(invoice), [invoice]);
+  const found = problemsOf(invoice);
+  const problems = isChecked ? found : [];
+  const problemIn = (region: Region) => problems.find(problem => problem.region === region)?.text;
+  const isEdited = sentCopy != null && sentCopy.invoice !== invoice;
 
-/** $12,345.67 with a leading minus for negatives. Pure string math. */
-function formatUSD(amount: number): string {
-  const isNegative = amount < 0;
-  const cents = Math.round(Math.abs(amount) * 100);
-  const dollars = Math.floor(cents / 100)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const fraction = (cents % 100).toString().padStart(2, '0');
-  return `${isNegative ? '−' : ''}$${dollars}.${fraction}`;
-}
+  const change = (patch: Partial<Invoice>) => setInvoice(current => ({...current, ...patch}));
 
-const MONTH_NAMES = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
+  /** Puts the cursor in the field behind a part of the paper. */
+  const focusField = (region: Region) => {
+    setPane('edit');
+    setActive(region);
+    // On small screens the form mounts first.
+    requestAnimationFrame(() => {
+      const field = formRef.current?.querySelector<HTMLElement>(`[data-field="${region}"]`);
+      field?.querySelector<HTMLElement>('input, textarea, button')?.focus();
+      field?.scrollIntoView({block: 'nearest'});
+    });
+  };
 
-/** '2026-07-02' → 'Jul 2, 2026'; undefined → an em dash placeholder. */
-function formatDate(iso: ISODateString | undefined): string {
-  if (iso === undefined) {
-    return '—';
-  }
-  const [year, month, day] = iso.split('-');
-  const monthName = MONTH_NAMES[Number(month) - 1] ?? month;
-  return `${monthName} ${Number(day)}, ${year}`;
-}
-
-/** '8.5' not '8.50' — trims a trailing '.0' style zero for badge labels. */
-function formatRate(rate: number): string {
-  return Number.isInteger(rate) ? String(rate) : String(rate);
-}
-
-interface InvoiceTotals {
-  subtotal: number;
-  discountAmount: number;
-  taxAmount: number;
-  total: number;
-}
-
-/** All invoice math in one place so the editor and preview never drift. */
-function computeTotals(
-  items: LineItem[],
-  discountType: DiscountType,
-  discountValue: number | null,
-  taxRate: number | null,
-): InvoiceTotals {
-  const subtotal = items.reduce(
-    (sum, item) => sum + (item.qty ?? 0) * (item.rate ?? 0),
-    0,
-  );
-  const rawDiscount =
-    discountType === 'percent'
-      ? (subtotal * (discountValue ?? 0)) / 100
-      : (discountValue ?? 0);
-  // A fixed discount can never push the taxable base below zero.
-  const discountAmount = Math.min(Math.max(rawDiscount, 0), subtotal);
-  const taxable = subtotal - discountAmount;
-  const taxAmount = (taxable * (taxRate ?? 0)) / 100;
-  return {subtotal, discountAmount, taxAmount, total: taxable + taxAmount};
-}
-
-// ---------------------------------------------------------------------------
-// LINE ITEM EDITOR ROW — description, qty × rate, live amount, remove.
-// ---------------------------------------------------------------------------
-
-function LineItemEditorRow({
-  item,
-  index,
-  canRemove,
-  isPhone,
-  onPatch,
-  onRemove,
-}: {
-  item: LineItem;
-  index: number;
-  canRemove: boolean;
-  isPhone: boolean;
-  onPatch: (id: string, patch: Partial<LineItem>) => void;
-  onRemove: (id: string) => void;
-}) {
-  const amount = (item.qty ?? 0) * (item.rate ?? 0);
-  return (
-    <div style={styles.lineItemRow}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label" color="secondary">
-              Item {index + 1}
-            </Text>
-          </StackItem>
-          {/* Live qty × rate amount, mirrored 1:1 into the preview table. */}
-          <Text type="label">{formatUSD(amount)}</Text>
-          <IconButton
-            label={`Remove item ${index + 1}`}
-            tooltip="Remove item"
-            // Phone tier: grows from sm (28px) to lg touch target.
-            size={isPhone ? 'lg' : 'sm'}
-            variant="ghost"
-            icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-            isDisabled={!canRemove}
-            onClick={() => onRemove(item.id)}
-          />
-        </HStack>
-        <TextInput
-          label="Description"
+  const addItem = (text = '', rate = '') => {
+    const id = Math.max(0, ...invoice.items.map(item => item.id)) + 1;
+    change({items: [...invoice.items, {id, text, qty: '1', rate}]});
+    focusField(`item-${id}`);
+  };
+  const removeItem = (id: number) => {
+    const before = invoice.items;
+    const gone = before.find(item => item.id === id);
+    change({items: before.filter(item => item.id !== id)});
+    const dismiss = showToast({
+      body: `Removed ${gone?.text.trim() || 'the empty item'}`,
+      uniqueID: 'remove',
+      endContent: (
+        <Button
           size="sm"
-          value={item.description}
-          onChange={value => onPatch(item.id, {description: value})}
-          width="100%"
+          variant="ghost"
+          label="Undo"
+          onClick={() => {
+            change({items: before});
+            dismiss();
+          }}
         />
-        {/* Qty and rate share a row; `wrap` lets them stack on very narrow
-            panes instead of crushing the steppers. */}
-        <HStack gap={2} wrap="wrap">
-          <StackItem size="fill">
-            <NumberInput
-              label="Qty"
-              value={item.qty}
-              onChange={qty => onPatch(item.id, {qty})}
-              min={0}
-              step={1}
-              hasClear
-              width="100%"
+      ),
+    });
+  };
+
+  const trySend = () => {
+    setIsChecked(true);
+    if (found.length > 0) {
+      focusField(found[0].region);
+      return;
+    }
+    setIsSending(true);
+  };
+
+  const status = isPaid
+    ? 'Paid'
+    : sentCopy == null
+      ? 'Draft'
+      : isEdited
+        ? 'Changed since you sent it'
+        : `Sent to ${sentCopy.to}`;
+
+  const form = (
+    <div
+      ref={formRef}
+      onFocus={event => {
+        const field = (event.target as HTMLElement).closest<HTMLElement>('[data-field]');
+        setActive((field?.dataset.field as Region | undefined) ?? null);
+      }}
+      onBlur={() => setActive(null)}
+      {...stylex.props(s.form)}>
+      <section {...stylex.props(s.section)}>
+        <div data-field="customer">
+          <Selector
+            label="Customer"
+            hasSearch
+            searchPlaceholder="Search customers"
+            options={CUSTOMERS.map(item => ({value: item.id, label: item.name, description: item.email}))}
+            value={invoice.customer}
+            onChange={value => change({customer: value})}
+          />
+        </div>
+        <div {...stylex.props(s.dates)}>
+          <div data-field="number" {...stylex.props(s.number)}>
+            <TextInput
+              label="Number"
+              value={invoice.number}
+              onChange={number => change({number})}
+              status={problemIn('number') == null ? undefined : {type: 'error', message: problemIn('number')}}
             />
-          </StackItem>
-          <StackItem size="fill">
-            <NumberInput
-              label="Rate (USD)"
-              value={item.rate}
-              onChange={rate => onPatch(item.id, {rate})}
-              min={0}
-              step={1}
-              hasClear
+          </div>
+          <div data-field="dates">
+            <DateInput
+              label="Issued"
               width="100%"
+              value={invoice.issued as ISODateString}
+              onChange={value => {
+                if (value == null) return;
+                change({issued: value, due: invoice.terms === 'custom' ? invoice.due : addDays(value, Number(invoice.terms))});
+              }}
             />
-          </StackItem>
-        </HStack>
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// INVOICE PREVIEW — the document artifact. Pure render of editor state;
-// every field and every total mirrors the form per keystroke.
-// ---------------------------------------------------------------------------
-
-function InvoicePreview({
-  invoiceNumber,
-  client,
-  issueDate,
-  dueDate,
-  items,
-  discountType,
-  discountValue,
-  taxRate,
-  notes,
-  totals,
-  isSent,
-}: {
-  invoiceNumber: string;
-  client: Client;
-  issueDate: ISODateString | undefined;
-  dueDate: ISODateString | undefined;
-  items: LineItem[];
-  discountType: DiscountType;
-  discountValue: number | null;
-  taxRate: number | null;
-  notes: string;
-  totals: InvoiceTotals;
-  isSent: boolean;
-}) {
-  const discountLabel =
-    discountType === 'percent' && (discountValue ?? 0) > 0
-      ? `Discount (${formatRate(discountValue ?? 0)}%)`
-      : 'Discount';
-  const taxLabel =
-    (taxRate ?? 0) > 0 ? `Tax (${formatRate(taxRate ?? 0)}%)` : 'Tax';
-
-  return (
-    <Card padding={0} style={styles.paperCard}>
-      <div style={styles.paperBody}>
-        {isSent && (
-          <div style={styles.sentStamp} aria-hidden>
-            SENT
+          </div>
+          <div data-field="dates">
+            <Selector
+              label="Terms"
+              options={TERMS}
+              value={invoice.terms}
+              onChange={terms => change({terms, due: terms === 'custom' ? invoice.due : addDays(invoice.issued, Number(terms))})}
+            />
+          </div>
+        </div>
+        {invoice.terms === 'custom' && (
+          <div data-field="dates">
+            <DateInput
+              label="Due"
+              width="100%"
+              value={invoice.due as ISODateString}
+              onChange={value => value != null && change({due: value})}
+              status={problemIn('dates') == null ? undefined : {type: 'error', message: problemIn('dates')}}
+            />
           </div>
         )}
-        <VStack gap={5}>
-          {/* Issuer header: logo mark + company block, INVOICE wordmark. */}
-          <HStack gap={3} vAlign="start" wrap="wrap">
-            <div style={styles.logoMark} aria-hidden />
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Text type="label">{ISSUER.name}</Text>
-                {ISSUER.addressLines.map(line => (
-                  <span key={line} style={styles.addressLine}>
-                    {line}
-                  </span>
-                ))}
-                <span style={styles.addressLine}>{ISSUER.email}</span>
-              </VStack>
-            </StackItem>
-            <VStack gap={0} hAlign="end">
-              <span style={styles.invoiceWordmark}>INVOICE</span>
-              <Text type="supporting" color="secondary">
-                {invoiceNumber.trim() === '' ? '—' : invoiceNumber}
-              </Text>
-            </VStack>
-          </HStack>
+      </section>
 
-          <Divider />
-
-          {/* Bill-to and dates row. */}
-          <HStack gap={5} vAlign="start" wrap="wrap">
-            <StackItem size="fill">
-              <VStack gap={1}>
-                <span style={styles.metaLabel}>Bill to</span>
-                <VStack gap={0}>
-                  <span style={styles.billToName}>{client.company}</span>
-                  <span style={styles.addressLine}>Attn: {client.contact}</span>
-                  {client.addressLines.map(line => (
-                    <span key={line} style={styles.addressLine}>
-                      {line}
-                    </span>
-                  ))}
-                  <span style={styles.addressLine}>{client.email}</span>
-                </VStack>
-              </VStack>
-            </StackItem>
-            <VStack gap={2}>
-              <VStack gap={0}>
-                <span style={styles.metaLabel}>Issued</span>
-                <span style={styles.metaValue}>{formatDate(issueDate)}</span>
-              </VStack>
-              <VStack gap={0}>
-                <span style={styles.metaLabel}>Due</span>
-                <span style={styles.metaValue}>{formatDate(dueDate)}</span>
-              </VStack>
-              <VStack gap={0}>
-                <span style={styles.metaLabel}>Amount due</span>
-                <span style={styles.metaValue}>{formatUSD(totals.total)}</span>
-              </VStack>
-            </VStack>
-          </HStack>
-
-          {/* Items table: fixed minimum grid inside an overflow-x wrapper
-              so number columns never crush on narrow paper. */}
-          <div style={styles.tableScroll}>
-            <div style={styles.tableGrid}>
-              <div style={styles.tableRow}>
-                <span style={styles.tableHeadCell}>Description</span>
-                <span style={{...styles.tableHeadCell, ...styles.numericCell}}>
-                  Qty
-                </span>
-                <span style={{...styles.tableHeadCell, ...styles.numericCell}}>
-                  Rate
-                </span>
-                <span style={{...styles.tableHeadCell, ...styles.numericCell}}>
-                  Amount
-                </span>
-              </div>
-              <Divider />
-              {items.length === 0 ? (
-                <div style={styles.tableRow}>
-                  <span style={styles.tableCellMuted}>
-                    No line items yet — add one in the editor.
-                  </span>
-                </div>
-              ) : (
-                items.map((item, index) => (
-                  <div key={item.id}>
-                    {index > 0 && <Divider variant="subtle" />}
-                    <div style={styles.tableRow}>
-                      <span style={styles.tableCell}>
-                        {item.description.trim() === '' ? (
-                          <span style={styles.tableCellMuted}>
-                            Untitled item
-                          </span>
-                        ) : (
-                          item.description
-                        )}
-                      </span>
-                      <span style={{...styles.tableCell, ...styles.numericCell}}>
-                        {item.qty ?? 0}
-                      </span>
-                      <span style={{...styles.tableCell, ...styles.numericCell}}>
-                        {formatUSD(item.rate ?? 0)}
-                      </span>
-                      <span style={{...styles.tableCell, ...styles.numericCell}}>
-                        {formatUSD((item.qty ?? 0) * (item.rate ?? 0))}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
-              <Divider />
-              {/* Totals stack, right-aligned under the amount column. */}
-              <VStack gap={0} style={{paddingTop: 8}}>
-                <div style={styles.totalsRow}>
-                  <span style={styles.totalsLabel}>Subtotal</span>
-                  <span style={styles.totalsValue}>
-                    {formatUSD(totals.subtotal)}
-                  </span>
-                </div>
-                {totals.discountAmount > 0 && (
-                  <div style={styles.totalsRow}>
-                    <span style={styles.totalsLabel}>{discountLabel}</span>
-                    <span style={styles.totalsValue}>
-                      {formatUSD(-totals.discountAmount)}
-                    </span>
-                  </div>
-                )}
-                {totals.taxAmount > 0 && (
-                  <div style={styles.totalsRow}>
-                    <span style={styles.totalsLabel}>{taxLabel}</span>
-                    <span style={styles.totalsValue}>
-                      {formatUSD(totals.taxAmount)}
-                    </span>
-                  </div>
-                )}
-                <div style={styles.totalsRow}>
-                  <span style={styles.totalsDueLabel}>Amount due</span>
-                  <span style={styles.totalsDueValue}>
-                    {formatUSD(totals.total)}
-                  </span>
-                </div>
-              </VStack>
+      <section {...stylex.props(s.section)}>
+        <div {...stylex.props(s.sectionHead)}>
+          <Heading level={2} xstyle={s.sectionTitle}>
+            Items
+          </Heading>
+          <span {...stylex.props(s.quiet, s.num)}>{money(totals.subtotal)}</span>
+        </div>
+        <ItemTable
+          items={invoice.items}
+          problems={problems}
+          onChange={(id, patch) => change({items: invoice.items.map(item => (item.id === id ? {...item, ...patch} : item))})}
+          onAdd={() => addItem()}
+          onRemove={removeItem}
+        />
+        {problems
+          .filter(problem => problem.region.startsWith('item-'))
+          .slice(0, 1)
+          .map(problem => (
+            <div key={problem.region} role="alert" {...stylex.props(s.bad)}>
+              {problem.text}
             </div>
+          ))}
+        <div {...stylex.props(s.tableActions)}>
+          <Button label="Add item" icon={<Icon icon={PlusIcon} size="sm" color="inherit" />} onClick={() => addItem()} />
+          <DropdownMenu
+            button={{label: 'Saved items', variant: 'ghost'}}
+            items={SAVED_ITEMS.map(item => ({
+              label: item.text,
+              description: money(toNumber(item.rate) * 100),
+              onClick: () => addItem(item.text, item.rate),
+            }))}
+          />
+        </div>
+      </section>
+
+      <section {...stylex.props(s.section)}>
+        <div {...stylex.props(s.two)}>
+          <div data-field="discount" {...stylex.props(s.withUnit)}>
+            <div {...stylex.props(s.fill)}>
+              <NumberInput label="Discount" min={0} max={invoice.discountKind === 'percent' ? 100 : null} value={invoice.discount} onChange={discount => change({discount})} />
+            </div>
+            <SegmentedControl label="Discount type" value={invoice.discountKind} onChange={kind => change({discountKind: kind as Invoice['discountKind']})}>
+              <SegmentedControlItem value="percent" label="%" />
+              <SegmentedControlItem value="fixed" label="$" />
+            </SegmentedControl>
           </div>
+          <div data-field="tax">
+            <NumberInput label="Tax" units="%" min={0} max={40} step={0.1} value={invoice.tax} onChange={tax => change({tax})} />
+          </div>
+        </div>
+      </section>
 
-          {notes.trim() !== '' && (
-            <VStack gap={1}>
-              <span style={styles.metaLabel}>Notes</span>
-              <span style={styles.notesText}>{notes}</span>
-            </VStack>
-          )}
+      <section {...stylex.props(s.section)}>
+        <div data-field="note">
+          <TextArea label="Note" rows={3} placeholder="Add a thank you or a payment detail" value={invoice.note} onChange={note => change({note})} />
+        </div>
+        <div>
+          <div {...stylex.props(s.quiet)} style={{marginBlockEnd: 8}}>
+            Color
+          </div>
+          <div role="radiogroup" aria-label="Color" {...stylex.props(s.inks)}>
+            {INKS.map(ink => {
+              const isOn = invoice.ink === ink.hex;
+              return (
+                <button key={ink.id} type="button" role="radio" aria-checked={isOn} aria-label={ink.name} title={ink.name} onClick={() => change({ink: ink.hex})} {...stylex.props(s.ink)} style={{backgroundColor: ink.hex}}>
+                  {isOn && <Icon icon={CheckIcon} size="sm" color="inherit" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
 
-          <Divider />
-          <span style={styles.footerLine}>
-            {ISSUER.name} · {ISSUER.email} · Payment due by{' '}
-            {formatDate(dueDate)}
-          </span>
-        </VStack>
+  const preview = (
+    <div {...stylex.props(s.desk)}>
+      <div {...stylex.props(s.noPrint)}>
+        <SegmentedControl label="Preview" size="sm" value={view} onChange={setView}>
+          <SegmentedControlItem value="invoice" label="Invoice" />
+          <SegmentedControlItem value="email" label="Email" />
+        </SegmentedControl>
       </div>
-    </Card>
+      {view === 'invoice' ? (
+        <InvoicePaper invoice={invoice} customer={customer} active={active} isPaid={isPaid} onPick={focusField} />
+      ) : (
+        <EmailPreview invoice={invoice} customer={customer} />
+      )}
+    </div>
+  );
+
+  return (
+    <div style={{...theme, '--ib-ink': invoice.ink} as CSSProperties} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider xstyle={s.noPrint}>
+            <div {...stylex.props(s.header)}>
+              <BuilderMark />
+              <div {...stylex.props(s.titles)}>
+                <Heading level={1} xstyle={s.title}>
+                  {invoice.number.trim() || 'New invoice'}
+                </Heading>
+                <div role="status" {...stylex.props(s.status, isPaid && s.good)}>
+                  {status}
+                </div>
+              </div>
+              {!isSplit && (
+                <div {...stylex.props(s.paneSwitch)}>
+                  <SegmentedControl label="Pane" size="sm" layout={isPhone ? 'fill' : 'hug'} value={pane} onChange={value => setPane(value as Pane)}>
+                    <SegmentedControlItem value="edit" label="Edit" />
+                    <SegmentedControlItem value="preview" label="Preview" />
+                  </SegmentedControl>
+                </div>
+              )}
+              <Button
+                label="Print"
+                isIconOnly={isPhone}
+                icon={<Icon icon={PrinterIcon} size="sm" color="inherit" />}
+                onClick={() => {
+                  setPane('preview');
+                  setView('invoice');
+                  requestAnimationFrame(() => window.print());
+                }}
+              />
+              {sentCopy != null && !isEdited ? (
+                <Button variant={isPaid ? 'secondary' : 'primary'} label={isPaid ? 'Mark as unpaid' : 'Mark as paid'} onClick={() => setIsPaid(!isPaid)} />
+              ) : (
+                <Button variant="primary" label={sentCopy == null ? 'Send' : 'Send again'} icon={<Icon icon={SendIcon} size="sm" color="inherit" />} onClick={trySend} />
+              )}
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          isSplit ? (
+            <LayoutPanel width={540} padding={0} hasDivider label="Invoice details" xstyle={s.noPrint}>
+              {form}
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <div {...stylex.props(s.frame)}>
+              <div {...stylex.props(s.scroll)}>{isSplit || pane === 'preview' ? preview : form}</div>
+              {!isSplit && pane === 'edit' && (
+                <div {...stylex.props(s.dueBar)}>
+                  <span {...stylex.props(s.quiet)}>Amount due</span>
+                  <span {...stylex.props(s.dueAmount, s.num)}>{money(totals.due)}</span>
+                </div>
+              )}
+            </div>
+          </LayoutContent>
+        }
+      />
+      <Dialog isOpen={isSending} onOpenChange={setIsSending} purpose="form" width={440} padding={5} aria-label="Send invoice">
+        <SendInvoice
+          key={customer.id}
+          customer={customer}
+          due={totals.due}
+          dueDate={invoice.due}
+          onClose={() => setIsSending(false)}
+          onSend={to => {
+            setSentCopy({invoice, to});
+            setIsPaid(false);
+            setIsSending(false);
+            showToast({body: `Sent ${invoice.number} to ${to}`, uniqueID: 'sent'});
+          }}
+        />
+      </Dialog>
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+// ============= SEND =============
 
-export default function InvoiceBuilderTemplate() {
-  const toast = useToast();
+interface SendInvoiceProps {
+  customer: Customer;
+  due: number;
+  dueDate: string;
+  onClose: () => void;
+  onSend: (to: string) => void;
+}
 
-  // ---- editor state (single source of truth for both panes) ----
-  const [clientId, setClientId] = useState<string>('northwind');
-  const [invoiceNumber, setInvoiceNumber] = useState('INV-2026-0142');
-  const [issueDate, setIssueDate] = useState<ISODateString | undefined>(
-    '2026-07-02',
-  );
-  const [dueDate, setDueDate] = useState<ISODateString | undefined>(
-    '2026-08-01',
-  );
-  const [items, setItems] = useState<LineItem[]>(INITIAL_ITEMS);
-  const [nextItemNumber, setNextItemNumber] = useState(4);
-  const [taxRate, setTaxRate] = useState<number | null>(8.5);
-  const [discountType, setDiscountType] = useState<DiscountType>('percent');
-  const [discountValue, setDiscountValue] = useState<number | null>(10);
-  const [notes, setNotes] = useState(INITIAL_NOTES);
-  const [status, setStatus] = useState<InvoiceStatus>('draft');
-
-  // Responsive contract (see file header).
-  const isSinglePane = useMediaQuery('(max-width: 900px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-  const [pane, setPane] = useState<Pane>('edit');
-  const activePane: Pane = isSinglePane ? pane : 'edit';
-
-  const client =
-    CLIENTS.find(entry => entry.id === clientId) ?? CLIENTS[0];
-  const totals = computeTotals(items, discountType, discountValue, taxRate);
-
-  // ---- line item operations ----
-
-  const patchItem = (id: string, patch: Partial<LineItem>) => {
-    setItems(prev =>
-      prev.map(item => (item.id === id ? {...item, ...patch} : item)),
-    );
+function SendInvoice({customer, due, dueDate, onClose, onSend}: SendInvoiceProps) {
+  const [to, setTo] = useState(customer.email);
+  const [hasReminder, setHasReminder] = useState(true);
+  const [isChecked, setIsChecked] = useState(false);
+  const isValid = /^\S+@\S+\.\S+$/.test(to.trim());
+  const submit = () => {
+    if (isValid) onSend(to.trim());
+    else setIsChecked(true);
   };
-
-  const addItem = () => {
-    const id = `item-${nextItemNumber}`;
-    setNextItemNumber(n => n + 1);
-    setItems(prev => [
-      ...prev,
-      {id, description: '', qty: 1, rate: 0},
-    ]);
-  };
-
-  const removeItem = (id: string) => {
-    setItems(prev => prev.filter(item => item.id !== id));
-  };
-
-  // ---- header actions ----
-
-  const sendInvoice = () => {
-    setStatus('sent');
-    toast({
-      body: `Invoice ${invoiceNumber} (${formatUSD(totals.total)}) sent to ${client.email}`,
-      uniqueID: 'invoice-send',
-    });
-  };
-
-  const downloadInvoice = () => {
-    toast({
-      body: `${invoiceNumber || 'invoice'}.pdf saved to Downloads`,
-      uniqueID: 'invoice-download',
-    });
-  };
-
-  // ---- form pane ----
-
-  const formFields = (
-    <VStack gap={4}>
-      {/* Client */}
-      <VStack gap={2}>
-        <Heading level={2}>Client</Heading>
-        <Selector
-          label="Bill to"
-          options={CLIENTS.map(entry => ({
-            value: entry.id,
-            label: entry.company,
-            icon: Building2Icon,
-          }))}
-          value={clientId}
-          onChange={setClientId}
-          width="100%"
-        />
-        {/* Mirrors exactly what the preview's Bill to block renders. */}
-        <div style={styles.clientSummary}>
-          <VStack gap={0}>
-            <Text type="label">{client.contact}</Text>
-            <Text type="supporting" color="secondary">
-              {client.email}
-            </Text>
-            <Text type="supporting" color="secondary">
-              {client.addressLines.join(' · ')}
-            </Text>
-          </VStack>
-        </div>
-      </VStack>
-
-      <Divider />
-
-      {/* Invoice details */}
-      <VStack gap={3}>
-        <Heading level={2}>Details</Heading>
-        <TextInput
-          label="Invoice number"
-          size="sm"
-          value={invoiceNumber}
-          onChange={setInvoiceNumber}
-          width="100%"
-        />
-        <HStack gap={2} wrap="wrap">
-          <StackItem size="fill">
-            <DateInput
-              label="Issue date"
-              value={issueDate}
-              onChange={setIssueDate}
-              width="100%"
-            />
-          </StackItem>
-          <StackItem size="fill">
-            <DateInput
-              label="Due date"
-              value={dueDate}
-              onChange={setDueDate}
-              min={issueDate}
-              width="100%"
-            />
-          </StackItem>
-        </HStack>
-      </VStack>
-
-      <Divider />
-
-      {/* Line items */}
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Line items</Heading>
-          </StackItem>
-          <Badge
-            label={`Subtotal ${formatUSD(totals.subtotal)}`}
-            variant="neutral"
-          />
-        </HStack>
-        {items.map((item, index) => (
-          <LineItemEditorRow
-            key={item.id}
-            item={item}
-            index={index}
-            canRemove={items.length > 1}
-            isPhone={isPhone}
-            onPatch={patchItem}
-            onRemove={removeItem}
-          />
-        ))}
-        <Button
-          label="Add line item"
-          variant="secondary"
-          size={isPhone ? 'md' : 'sm'}
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-          onClick={addItem}
-        />
-      </VStack>
-
-      <Divider />
-
-      {/* Adjustments */}
-      <VStack gap={3}>
-        <Heading level={2}>Adjustments</Heading>
-        <NumberInput
-          label="Tax rate (%)"
-          description="Applied to the subtotal after the discount."
-          value={taxRate}
-          onChange={setTaxRate}
-          min={0}
-          max={100}
-          step={0.5}
-          hasClear
-          width="100%"
-        />
-        <HStack gap={2} wrap="wrap">
-          <StackItem size="fill">
-            <Selector
-              label="Discount type"
-              options={DISCOUNT_OPTIONS}
-              value={discountType}
-              onChange={value => setDiscountType(value as DiscountType)}
-              width="100%"
-            />
-          </StackItem>
-          <StackItem size="fill">
-            <NumberInput
-              label={
-                discountType === 'percent'
-                  ? 'Discount (%)'
-                  : 'Discount (USD)'
-              }
-              value={discountValue}
-              onChange={setDiscountValue}
-              min={0}
-              max={discountType === 'percent' ? 100 : undefined}
-              step={discountType === 'percent' ? 1 : 50}
-              hasClear
-              width="100%"
-            />
-          </StackItem>
-        </HStack>
-      </VStack>
-
-      <Divider />
-
-      {/* Notes */}
-      <VStack gap={2}>
-        <Heading level={2}>Notes</Heading>
-        {/* Helper above the input, matching the label→description→input
-            order the Tax rate field gets from its description prop. */}
-        <Text type="supporting" color="secondary">
-          Shown at the bottom of the invoice, above the footer.
-        </Text>
-        <TextArea
-          label="Invoice notes"
-          isLabelHidden
-          rows={3}
-          value={notes}
-          onChange={setNotes}
-          width="100%"
-        />
-      </VStack>
-    </VStack>
-  );
-
-  const form = isSinglePane ? (
-    <div style={styles.formSinglePane}>
-      <div style={styles.formSinglePaneInner}>{formFields}</div>
-    </div>
-  ) : (
-    <div style={styles.formColumn}>{formFields}</div>
-  );
-
-  // ---- preview pane ----
-
-  const preview = (
-    <div style={styles.previewScroll}>
-      <VStack gap={2} style={{width: 640, maxWidth: '100%'}}>
-        <Text type="supporting" color="secondary">
-          Live preview · updates with every edit
-        </Text>
-        <InvoicePreview
-          invoiceNumber={invoiceNumber}
-          client={client}
-          issueDate={issueDate}
-          dueDate={dueDate}
-          items={items}
-          discountType={discountType}
-          discountValue={discountValue}
-          taxRate={taxRate}
-          notes={notes}
-          totals={totals}
-          isSent={status === 'sent'}
-        />
-      </VStack>
-    </div>
-  );
-
-  // ---- header ----
-
-  const paneToggle: ReactNode = isSinglePane ? (
-    <SegmentedControl
-      label="Active pane"
-      value={pane}
-      onChange={value => setPane(value as Pane)}
-      size="sm">
-      <SegmentedControlItem
-        value="edit"
-        label="Edit"
-        icon={<Icon icon={PencilLineIcon} size="sm" color="inherit" />}
-      />
-      <SegmentedControlItem
-        value="preview"
-        label="Preview"
-        icon={<Icon icon={EyeIcon} size="sm" color="inherit" />}
-      />
-    </SegmentedControl>
-  ) : null;
-
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          {/* Phone tier: the row wraps so the pane toggle and actions drop
-              under the title instead of clipping at 375px. */}
-          <HStack gap={3} vAlign="center" wrap={isPhone ? 'wrap' : 'nowrap'}>
-            <Icon icon={ReceiptTextIcon} size="md" color="secondary" />
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Heading level={1}>
-                  Invoice {invoiceNumber.trim() === '' ? 'draft' : invoiceNumber}
-                </Heading>
-                <Badge
-                  label={status === 'sent' ? 'Sent' : 'Draft'}
-                  variant={status === 'sent' ? 'green' : 'neutral'}
-                />
-                <Tooltip content="Live total — mirrors the preview's amount due">
-                  <Badge label={formatUSD(totals.total)} variant="blue" />
-                </Tooltip>
-              </HStack>
-            </StackItem>
-            {paneToggle}
-            <Button
-              label="Download PDF"
-              size={isPhone ? 'md' : 'sm'}
-              variant="secondary"
-              icon={<Icon icon={DownloadIcon} size="sm" color="inherit" />}
-              // Phone tier: icon-only, but never unlabeled — tooltip plus
-              // the label prop keep it announced and tappable.
-              isIconOnly={isPhone}
-              tooltip={isPhone ? 'Download PDF' : undefined}
-              onClick={downloadInvoice}
-            />
-            <Button
-              label={status === 'sent' ? 'Resend' : 'Send invoice'}
-              size={isPhone ? 'md' : 'sm'}
-              variant="primary"
-              icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-              tooltip={`Send to ${client.email}`}
-              onClick={sendInvoice}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      start={
-        isSinglePane ? undefined : (
-          <LayoutPanel width={400} padding={0} hasDivider label="Invoice form">
-            {form}
-          </LayoutPanel>
-        )
-      }
-      content={
-        // isScrollable={false}: the panes scroll themselves, and a scroll
-        // container here would re-scope the preview's position:sticky away
-        // from whichever ancestor actually scrolls.
-        <LayoutContent padding={0} isScrollable={false}>
-          {isSinglePane ? (activePane === 'edit' ? form : preview) : preview}
-        </LayoutContent>
-      }
-    />
+    <>
+      <DialogHeader style={{margin: '-20px -20px 0'}} title="Send invoice" onOpenChange={onClose} />
+      <div {...stylex.props(s.dialog)}>
+        <div>
+          <div {...stylex.props(s.dialogTotal)}>{money(due)}</div>
+          <div {...stylex.props(s.quiet)}>
+            {customer.name}, due {longDate(dueDate)}
+          </div>
+        </div>
+        <TextInput
+          type="email"
+          label="To"
+          value={to}
+          onChange={setTo}
+          onEnter={submit}
+          status={isChecked && !isValid ? {type: 'error', message: 'Enter an email address'} : undefined}
+        />
+        <Switch label="Remind them 3 days before it is due" value={hasReminder} onChange={setHasReminder} />
+        <div {...stylex.props(s.dialogEnd)}>
+          <Button variant="ghost" label="Cancel" onClick={onClose} />
+          <Button variant="primary" label="Send" onClick={submit} />
+        </div>
+      </div>
+    </>
   );
 }

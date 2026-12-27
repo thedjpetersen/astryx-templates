@@ -3,1176 +3,1265 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (three fixed months of envelope budgets
- *   with per-envelope spent totals, hand-written daily burn-down arrays, a
- *   recent-transaction ledger per envelope per month, and a bills list)
- * @output Envelope-budgeting tracker: header with a 3-month SegmentedControl,
- *   four summary KPI Cards (income, budgeted, spent, safe-to-spend with
- *   ProgressBars), a CSS-only flexible-spend burn-down strip with even-pace
- *   ghost bars, and an envelope ledger Card — one full-width button row per
- *   envelope with a gradient icon chip, a spent/remaining bar that turns red
- *   with an "Over" alert Badge past 100%, and an inline recent-transactions
- *   list revealed on click — plus a docked month-summary panel with
- *   overspend alerts (each coverable from safe-to-spend) and a bills list
- * @position Page template; emitted by `astryx template budget-tracker`
+ * Budget Tracker — a household's month: what is left, whether spending is
+ * ahead of the calendar, and where to take money from when something runs over.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (wallet mark,
- * title, month meta line, month SegmentedControl). LayoutContent scrolls a
- * centered max-width 1040 column: KPI Grid, burn-down Card, envelopes Card.
- * LayoutPanel end 320 docks the month summary (overspend alerts, bills,
- * rollover note) on wide viewports.
+ * Frame: LayoutHeader (mark, title, month switch, add expense) | LayoutContent:
+ * spending chart, then the budget list | LayoutPanel end 336: where the month's
+ * income goes, bills, and moves.
  *
- * Container policy: dashboard archetype — Cards for the KPI tiles, the
- * burn-down widget, and the envelope ledger; the month summary is a docked
- * panel, not a Card, because it is durable chrome. Envelope rows are
- * full-width unstyled buttons rather than Table rows because each row
- * expands an inline transactions region (aria-expanded + aria-controls).
+ * Every row in the list shares one horizontal scale (0 to 130% of its own
+ * budget), so "today" and "budget" are two straight lines through the list. A
+ * fill past the first is ahead of pace; a fill past the second is over.
+ *
+ * All totals are sums over the purchase list. Adding an expense, moving money,
+ * or paying a bill changes the same state the headline, chart, and rows read.
+ * While a move is being set up, the two rows it touches preview the result.
  *
  * Responsive contract:
- * - Page column: maxWidth 1040, centered; the whole content area scrolls.
- * - Header row wraps (wrap="wrap") so the month SegmentedControl drops below
- *   the title when one row is too narrow; the income meta line hides <=640px.
- * - KPI Grid: columns={{minWidth: 200, max: 4}} — 4-up wide, reflowing to
- *   2-up and 1-up as the viewport narrows.
- * - <=900px: the month-summary LayoutPanel undocks and renders as a Card at
- *   the bottom of the content column (single-pane fallback, no side panel).
- * - <=640px: the month SegmentedControl and the envelope filter render at
- *   size="lg" (40px tap targets); envelope rows restack — icon chip + name +
- *   remaining on line one, the spent/remaining bar full-width on line two,
- *   the "spent of budgeted" figures + alert Badge on line three — and every
- *   row button keeps a >=44px min-height. The inline transactions region
- *   drops its desktop indent so amounts keep full width at 375px.
- * - Burn-down strip: one flex column per day, bars compress evenly with
- *   minWidth 0 (31 bars fit at 375px; no horizontal scroll); day labels thin
- *   to 1 / 15 / month-end on phones. The strip is presentational
- *   (role="img" + aria-label summary) and every figure it encodes is
- *   restated in the caption below it, so nothing is hover- or pointer-only.
- * - No hover-only interactions anywhere: rows toggle on click/tap/Enter,
- *   alerts are covered via real Buttons.
+ * - >=1100px: list left, month panel docked right.
+ * - <1100px: one column, month panel after the list.
+ * - <=640px: rows stack name and amount over the bar, and the inline Cover
+ *   button gives way to tapping the row. Nothing pans sideways.
  *
- * Color policy: data inks (burn-down bars, envelope fill bars, alert/covered
- * icons, over-budget text) resolve through var(--color-data-categorical-*)
- * tokens with light-dark() fallbacks; all other chrome uses Astryx tokens.
- * Scheme-locked surfaces: the envelope gradient icon chips and the header
- * wallet mark are brand-gradient art with colorScheme locked to 'light' —
- * their literal hex gradient stops and literal #fff glyphs are intentional
- * so the chips render identically in light and dark mode.
+ * Container policy: one bordered panel for the chart, one for the list.
+ *
+ * Fixture policy: three fixed months in integer cents. No clocks or randomness.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {
+  useId,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
-import {Icon} from '@astryxdesign/core/Icon';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon, type IconType} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {NumberInput} from '@astryxdesign/core/NumberInput';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Slider} from '@astryxdesign/core/Slider';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {useToast} from '@astryxdesign/core/Toast';
 import {
-  AlertTriangleIcon,
-  CarIcon,
-  CheckCircle2Icon,
+  BusIcon,
   ChevronDownIcon,
-  ClapperboardIcon,
+  GiftIcon,
+  HammerIcon,
   HeartPulseIcon,
-  HomeIcon,
-  PiggyBankIcon,
-  ShoppingCartIcon,
+  PawPrintIcon,
+  PlusIcon,
+  SchoolIcon,
+  ShirtIcon,
+  ShoppingBasketIcon,
+  TicketIcon,
   UtensilsIcon,
-  WalletIcon,
-  ZapIcon,
-  type LucideIcon,
 } from 'lucide-react';
 
-// ============= STYLES =============
+// ============= FIXTURES =============
 
-// Data colors via Astryx tokens with light-dark() fallbacks: light values
-// match the original hexes exactly; dark values lift lightness, same hue.
-const colors = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9FFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #4ADE80))',
-  amber: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FFA94D))',
-  red: 'var(--color-data-categorical-red, light-dark(#D92D20, #F97066))',
-};
-
-// Gradient placeholders for the envelope icon chips (no network assets).
-// Scheme-locked brand art (see Color policy above): literal hex stops on
-// purpose; the chip styles lock colorScheme so they never flip in dark mode.
-const chipGradients: Record<string, string> = {
-  housing: 'linear-gradient(135deg, #6366F1, #8B5CF6)',
-  groceries: 'linear-gradient(135deg, #0B991F, #4ADE80)',
-  dining: 'linear-gradient(135deg, #F97316, #FBBF24)',
-  transport: 'linear-gradient(135deg, #0171E3, #38BDF8)',
-  utilities: 'linear-gradient(135deg, #CA8A04, #FACC15)',
-  health: 'linear-gradient(135deg, #E11D48, #FB7185)',
-  fun: 'linear-gradient(135deg, #6B1EFD, #A78BFA)',
-  savings: 'linear-gradient(135deg, #0D9488, #2DD4BF)',
-};
-
-const styles: Record<string, CSSProperties> = {
-  // Centered scrollable page column.
-  page: {maxWidth: 1040, marginInline: 'auto', width: '100%'},
-  numeric: {fontVariantNumeric: 'tabular-nums'},
-  // Header wallet mark — gradient placeholder, white glyph. Scheme-locked
-  // brand art: literal gradient + literal white glyph, colorScheme pinned.
-  brandChip: {
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-control, 8px)',
-    background: 'linear-gradient(135deg, #0171E3, #6B1EFD)',
-    color: '#fff',
-    colorScheme: 'light',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  // Burn-down strip: fixed-height flex row; one column per day of the month.
-  burnRow: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 2,
-    height: 96,
-  },
-  burnCol: {
-    flex: 1,
-    minWidth: 0,
-    height: '100%',
-    position: 'relative',
-  },
-  // Even-pace ghost bar behind the actual remaining bar, sibling-funnel
-  // style: same hue at low opacity so the pace reads on any card surface.
-  burnGhost: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    backgroundColor: colors.blue,
-    opacity: 0.16,
-    borderRadius: '2px 2px 0 0',
-  },
-  burnBar: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    borderRadius: '2px 2px 0 0',
-  },
-  burnLabels: {display: 'flex', gap: 2},
-  burnLabel: {flex: 1, minWidth: 0, textAlign: 'center'},
-  // Envelope rows are unstyled full-width buttons so tap/click/Enter all
-  // toggle the inline transactions region — never hover-only.
-  rowButton: {
-    display: 'block',
-    width: '100%',
-    minHeight: 44,
-    paddingBlock: 10,
-    paddingInline: 0,
-    border: 'none',
-    background: 'transparent',
-    textAlign: 'start',
-    font: 'inherit',
-    color: 'inherit',
-    cursor: 'pointer',
-  },
-  // Envelope icon chip — scheme-locked brand gradient surface; the white
-  // glyph is a literal so it stays readable on the locked gradient.
-  chip: {
-    width: 36,
-    height: 36,
-    borderRadius: 'var(--radius-control, 10px)',
-    color: '#fff',
-    colorScheme: 'light',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  // Desktop: fixed name column keeps every bar track starting on the same
-  // x so envelope fills compare visually.
-  nameCol: {width: 200, flexShrink: 0},
-  barTrack: {
-    position: 'relative',
-    height: 12,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-    minWidth: 0,
-  },
-  barFill: {
-    position: 'absolute',
-    insetBlock: 0,
-    insetInlineStart: 0,
-    borderRadius: 999,
-  },
-  // Desktop: fixed right column for remaining $ + status Badge.
-  rightCol: {
-    width: 128,
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-end',
-    gap: 2,
-  },
-  chevron: {
-    display: 'flex',
-    flexShrink: 0,
-    transition: 'transform 120ms ease',
-    color: 'var(--color-content-secondary, light-dark(#666, #9CA3AF))',
-  },
-  chevronOpen: {transform: 'rotate(180deg)'},
-  // Inline transactions region: indented under the icon chip on desktop;
-  // the indent drops <=640px so amounts keep full width at 375px.
-  txnRegion: {paddingInlineStart: 48, paddingBottom: 8},
-  txnRegionCompact: {paddingInlineStart: 0, paddingBottom: 8},
-  txnDate: {width: 56, flexShrink: 0},
-  alertIcon: {display: 'flex', color: colors.red, flexShrink: 0},
-  coveredIcon: {display: 'flex', color: colors.green, flexShrink: 0},
-  overText: {color: colors.red, fontVariantNumeric: 'tabular-nums'},
-};
-
-// ============= DATA =============
-// Deterministic fixtures: three fixed months, fixed daily burn-down arrays,
-// fixed ledgers. No clocks, no randomness — "June" is simply the fixture
-// month still in progress (asOfDay 28 of 30).
-
-interface EnvelopeMeta {
+interface Envelope {
   id: string;
   name: string;
-  icon: LucideIcon;
+  icon: IconType;
 }
 
-const ENVELOPES: EnvelopeMeta[] = [
-  {id: 'housing', name: 'Housing', icon: HomeIcon},
-  {id: 'groceries', name: 'Groceries', icon: ShoppingCartIcon},
-  {id: 'dining', name: 'Dining out', icon: UtensilsIcon},
-  {id: 'transport', name: 'Transport', icon: CarIcon},
-  {id: 'utilities', name: 'Utilities', icon: ZapIcon},
-  {id: 'health', name: 'Health & fitness', icon: HeartPulseIcon},
-  {id: 'fun', name: 'Entertainment', icon: ClapperboardIcon},
-  {id: 'savings', name: 'Savings transfer', icon: PiggyBankIcon},
+const ENVELOPES: Envelope[] = [
+  {id: 'groceries', name: 'Groceries', icon: ShoppingBasketIcon},
+  {id: 'dining', name: 'Eating out', icon: UtensilsIcon},
+  {id: 'kids', name: 'School and kids', icon: SchoolIcon},
+  {id: 'home', name: 'Home', icon: HammerIcon},
+  {id: 'transport', name: 'Getting around', icon: BusIcon},
+  {id: 'fun', name: 'Days out', icon: TicketIcon},
+  {id: 'clothes', name: 'Clothes', icon: ShirtIcon},
+  {id: 'pets', name: 'Biscuit the dog', icon: PawPrintIcon},
+  {id: 'health', name: 'Health', icon: HeartPulseIcon},
+  {id: 'gifts', name: 'Gifts', icon: GiftIcon},
 ];
+const SAVINGS = 'savings';
+const nameOf = (id: string) =>
+  id === SAVINGS ? 'Savings' : (ENVELOPES.find(envelope => envelope.id === id)?.name ?? id);
 
-interface EnvelopeBudget {
-  envelopeId: string;
-  budgeted: number;
-  spent: number;
+interface Purchase {
+  id: string;
+  envelope: string;
+  day: number;
+  place: string;
+  cents: number;
+}
+
+/** "day place amount", one purchase per entry. */
+function purchases(prefix: string, rows: Record<string, string[]>): Purchase[] {
+  return Object.entries(rows).flatMap(([envelope, lines]) =>
+    lines.map((line, index) => {
+      const parts = line.split(' ');
+      return {
+        id: `${prefix}-${envelope}-${index}`,
+        envelope,
+        day: Number(parts[0]),
+        place: parts.slice(1, -1).join(' '),
+        cents: Math.round(Number(parts[parts.length - 1]) * 100),
+      };
+    }),
+  );
 }
 
 interface Bill {
   id: string;
-  date: string;
   name: string;
-  amount: number;
-  status: 'paid' | 'due';
+  day: number;
+  cents: number;
 }
 
-interface MonthBudget {
+const BILLS: Bill[] = [
+  {id: 'rent', name: 'Rent', day: 1, cents: 185000},
+  {id: 'power', name: 'Electricity', day: 5, cents: 9400},
+  {id: 'internet', name: 'Internet', day: 8, cents: 5500},
+  {id: 'phone', name: 'Phones', day: 12, cents: 6200},
+  {id: 'insurance', name: 'Car insurance', day: 20, cents: 12800},
+  {id: 'loan', name: 'Student loan', day: 25, cents: 31000},
+  {id: 'gym', name: 'Gym', day: 27, cents: 4000},
+];
+const BILLS_TOTAL = BILLS.reduce((total, bill) => total + bill.cents, 0);
+
+interface Month {
   id: string;
-  /** SegmentedControl label. */
-  label: string;
-  /** Full display name for captions. */
-  full: string;
+  name: string;
+  short: string;
   days: number;
-  /** Last day with recorded data — equals `days` for completed months. */
-  asOfDay: number;
+  /** Last day with data. Less than `days` only in the open month. */
+  today: number;
   income: number;
-  incomeNote: string;
-  /**
-   * Burn-down basis: the flexible-spend pool (total budgeted minus the
-   * fixed Housing + Savings envelopes, which clear on day 1).
-   */
-  flexBudget: number;
-  /** Remaining flexible dollars per day, day 1..asOfDay. */
-  burndown: number[];
-  envelopes: EnvelopeBudget[];
-  bills: Bill[];
+  budgets: Record<string, number>;
+  spending: Purchase[];
 }
 
-const MONTHS: MonthBudget[] = [
+const MONTHS: Month[] = [
   {
-    id: '2026-04',
-    label: 'Apr',
-    full: 'April 2026',
+    id: 'apr',
+    name: 'April',
+    short: 'Apr',
     days: 30,
-    asOfDay: 30,
-    income: 6100,
-    incomeNote: 'Salary ×2 · Apr 1 and Apr 15',
-    flexBudget: 1650,
-    burndown: [
-      1642, 1588, 1531, 1502, 1466, 1420, 1395, 1341, 1296, 1262, 1214, 1189,
-      1146, 1092, 1038, 1004, 961, 918, 874, 826, 771, 742, 688, 611, 566,
-      502, 411, 302, 178, 82,
-    ],
-    envelopes: [
-      {envelopeId: 'housing', budgeted: 1800, spent: 1800},
-      {envelopeId: 'groceries', budgeted: 620, spent: 588},
-      {envelopeId: 'dining', budgeted: 280, spent: 342},
-      {envelopeId: 'transport', budgeted: 240, spent: 198},
-      {envelopeId: 'utilities', budgeted: 210, spent: 196},
-      {envelopeId: 'health', budgeted: 140, spent: 95},
-      {envelopeId: 'fun', budgeted: 160, spent: 149},
-      {envelopeId: 'savings', budgeted: 900, spent: 900},
-    ],
-    bills: [
-      {id: 'apr-rent', date: 'Apr 1', name: 'Rent', amount: 1650, status: 'paid'},
-      {id: 'apr-net', date: 'Apr 10', name: 'Clearwave Internet', amount: 69.99, status: 'paid'},
-      {id: 'apr-cell', date: 'Apr 30', name: 'Cell plan', amount: 45, status: 'paid'},
-    ],
+    today: 30,
+    income: 540000,
+    budgets: {groceries: 60000, dining: 26000, kids: 18000, home: 15000, transport: 15000, fun: 12000, clothes: 10000, pets: 9000, health: 9000, gifts: 6000},
+    spending: purchases('apr', {
+      groceries: ['1 Fenwick Market 78.20', '4 Corner Greengrocer 24.60', '8 Fenwick Market 91.75', '13 Fenwick Market 84.10', '17 Basel Bakery 16.40', '20 Fenwick Market 96.35', '25 Fenwick Market 88.90', '29 Corner Greengrocer 29.15'],
+      dining: ['3 Pico Taqueria 27.40', '9 Noodle House 36.80', '12 Harbor Grill 74.25', '19 Pico Taqueria 31.10', '26 Noodle House 41.60'],
+      kids: ['6 Swim club 72.00', '14 Paper & Co 18.75', '22 Football boots 54.00'],
+      home: ['5 Hardware Row 44.30', '18 Linen Loft 62.00'],
+      transport: ['1 Metro pass 48.00', '11 City Bikes 13.00', '16 Ride home 22.40', '28 Train tickets 38.60'],
+      fun: ['7 Rialto Cinema 29.00', '20 Aquarium 68.00'],
+      clothes: ['15 Northfold 74.00'],
+      pets: ['3 Paws Supply 57.80', '21 Dog groomer 35.00'],
+      health: ['10 Elm Pharmacy 18.65', '23 Dentist 45.00'],
+      gifts: ['27 Bloom & Vine 38.00'],
+    }),
   },
   {
-    id: '2026-05',
-    label: 'May',
-    full: 'May 2026',
+    id: 'may',
+    name: 'May',
+    short: 'May',
     days: 31,
-    asOfDay: 31,
-    income: 6350,
-    incomeNote: 'Salary ×2 + $250 spot bonus',
-    flexBudget: 1670,
-    burndown: [
-      1655, 1611, 1568, 1540, 1497, 1462, 1418, 1390, 1352, 1310, 1266, 1231,
-      1189, 1148, 1102, 1064, 1026, 981, 940, 896, 851, 812, 770, 719, 668,
-      606, 545, 471, 380, 244, 71,
-    ],
-    envelopes: [
-      {envelopeId: 'housing', budgeted: 1800, spent: 1800},
-      {envelopeId: 'groceries', budgeted: 640, spent: 612},
-      {envelopeId: 'dining', budgeted: 280, spent: 265},
-      {envelopeId: 'transport', budgeted: 240, spent: 291},
-      {envelopeId: 'utilities', budgeted: 210, spent: 187},
-      {envelopeId: 'health', budgeted: 140, spent: 140},
-      {envelopeId: 'fun', budgeted: 160, spent: 104},
-      {envelopeId: 'savings', budgeted: 900, spent: 900},
-    ],
-    bills: [
-      {id: 'may-rent', date: 'May 1', name: 'Rent', amount: 1650, status: 'paid'},
-      {id: 'may-net', date: 'May 10', name: 'Clearwave Internet', amount: 69.99, status: 'paid'},
-      {id: 'may-cell', date: 'May 31', name: 'Cell plan', amount: 45, status: 'paid'},
-    ],
+    today: 31,
+    income: 560000,
+    budgets: {groceries: 62000, dining: 26000, kids: 20000, home: 18000, transport: 16000, fun: 14000, clothes: 10000, pets: 9500, health: 9000, gifts: 9000},
+    spending: purchases('may', {
+      groceries: ['2 Fenwick Market 83.55', '6 Corner Greengrocer 28.40', '9 Fenwick Market 94.10', '14 Fenwick Market 102.65', '18 Basel Bakery 17.80', '21 Fenwick Market 97.25', '26 Fenwick Market 90.40', '30 Fenwick Market 121.30'],
+      dining: ['1 Noodle House 33.90', '8 Osteria Lume 88.40', '15 Pico Taqueria 29.75', '22 Harbor Grill 81.30', '29 Pico Taqueria 34.20'],
+      kids: ['4 Swim club 72.00', '12 Class photo 24.00', '19 Museum trip 38.00', '27 Paper & Co 21.60'],
+      home: ['3 Garden center 86.40', '17 Hardware Row 52.10', '24 Hardware Row 47.35'],
+      transport: ['1 Metro pass 48.00', '10 Ride home 24.80', '16 Train tickets 52.40'],
+      fun: ['11 Climbing wall 46.00', '23 Rialto Cinema 29.00', '31 Boat hire 55.00'],
+      clothes: ['20 Northfold 62.50'],
+      pets: ['5 Paws Supply 57.80', '25 Vet check 48.00'],
+      health: ['13 Elm Pharmacy 31.20'],
+      gifts: ['10 Bloom & Vine 45.00', '28 Bookshop 26.50'],
+    }),
   },
   {
-    id: '2026-06',
-    label: 'Jun',
-    full: 'June 2026',
+    id: 'jun',
+    name: 'June',
+    short: 'Jun',
     days: 30,
-    asOfDay: 28,
-    income: 6100,
-    incomeNote: 'Salary ×2 · Jun 1 and Jun 15',
-    flexBudget: 1650,
-    burndown: [
-      1631, 1590, 1554, 1518, 1490, 1451, 1417, 1372, 1340, 1298, 1256, 1220,
-      1184, 1139, 1096, 1051, 1008, 962, 921, 874, 826, 771, 702, 645, 561,
-      468, 322, 166,
-    ],
-    envelopes: [
-      {envelopeId: 'housing', budgeted: 1800, spent: 1800},
-      {envelopeId: 'groceries', budgeted: 620, spent: 566},
-      {envelopeId: 'dining', budgeted: 280, spent: 301},
-      {envelopeId: 'transport', budgeted: 240, spent: 176},
-      {envelopeId: 'utilities', budgeted: 210, spent: 171},
-      {envelopeId: 'health', budgeted: 140, spent: 62},
-      {envelopeId: 'fun', budgeted: 160, spent: 208},
-      {envelopeId: 'savings', budgeted: 900, spent: 900},
-    ],
-    bills: [
-      {id: 'jun-net', date: 'Jun 10', name: 'Clearwave Internet', amount: 69.99, status: 'paid'},
-      {id: 'jun-cell', date: 'Jun 30', name: 'Cell plan', amount: 45, status: 'due'},
-      {id: 'jun-ins', date: 'Jun 30', name: 'Renters insurance', amount: 18.5, status: 'due'},
-    ],
+    today: 18,
+    income: 560000,
+    budgets: {groceries: 64000, dining: 28000, kids: 22000, home: 18000, transport: 16000, fun: 14000, clothes: 12000, pets: 9500, health: 9000, gifts: 8000},
+    spending: purchases('jun', {
+      groceries: ['2 Fenwick Market 86.40', '5 Corner Greengrocer 31.15', '8 Fenwick Market 92.30', '11 Basel Bakery 14.60', '13 Fenwick Market 104.85', '16 Corner Greengrocer 27.45', '18 Fenwick Market 48.10'],
+      dining: ['1 Noodle House 34.20', '4 Pico Taqueria 28.60', '6 Osteria Lume 96.50', '10 Pico Taqueria 31.40', '13 Harbor Grill 88.75', '17 Noodle House 42.80'],
+      kids: ['3 School trip 65.00', '7 Swim club 72.00', '12 Paper & Co 23.40', '15 Swim goggles 27.90'],
+      home: ['4 Hardware Row 38.75', '11 Hardware Row 17.20', '15 Linen Loft 41.00'],
+      transport: ['1 Metro pass 48.00', '9 City Bikes 6.50', '14 Ride home 18.90'],
+      fun: ['5 Rialto Cinema 29.00', '13 Mini golf 33.50'],
+      clothes: ['6 Northfold 89.00', '14 Shoe repair 49.50'],
+      pets: ['2 Paws Supply 57.80'],
+      health: ['9 Elm Pharmacy 24.10'],
+      gifts: ['8 Toy shop 45.00'],
+    }),
   },
 ];
+const OPEN_MONTH = 'jun';
 
-const DEFAULT_MONTH_ID = '2026-06';
-
-// Recent-transactions ledger, keyed `${monthId}:${envelopeId}`. Newest first.
-interface EnvelopeTxn {
-  id: string;
-  date: string;
-  merchant: string;
-  amount: number;
+interface Move {
+  id: number;
+  day: number;
+  from: string;
+  to: string;
+  cents: number;
 }
+/** Already part of June's budgets above. */
+const FIRST_MOVES: Move[] = [{id: 1, day: 9, from: 'gifts', to: 'kids', cents: 2000}];
 
-const TRANSACTIONS: Record<string, EnvelopeTxn[]> = {
-  '2026-04:housing': [
-    {id: 'a-h1', date: 'Apr 1', merchant: 'Rent — Alder Street Lofts', amount: 1650},
-    {id: 'a-h2', date: 'Apr 1', merchant: 'HOA dues', amount: 150},
-  ],
-  '2026-04:groceries': [
-    {id: 'a-g1', date: 'Apr 27', merchant: 'FreshMart', amount: 122.85},
-    {id: 'a-g2', date: 'Apr 18', merchant: 'Green Valley Market', amount: 96.12},
-    {id: 'a-g3', date: 'Apr 6', merchant: 'Costmart bulk run', amount: 128.93},
-  ],
-  '2026-04:dining': [
-    {id: 'a-d1', date: 'Apr 29', merchant: 'Trattoria Lupo — birthday dinner', amount: 118.6},
-    {id: 'a-d2', date: 'Apr 20', merchant: 'Cafe Solano', amount: 41.35},
-    {id: 'a-d3', date: 'Apr 12', merchant: 'Nori Ramen', amount: 39.75},
-    {id: 'a-d4', date: 'Apr 3', merchant: 'Tacos El Rey', amount: 26.9},
-  ],
-  '2026-04:transport': [
-    {id: 'a-t1', date: 'Apr 22', merchant: 'Shell — fuel', amount: 51.07},
-    {id: 'a-t2', date: 'Apr 10', merchant: 'Metro card reload', amount: 40},
-    {id: 'a-t3', date: 'Apr 2', merchant: 'Toll pass top-up', amount: 22.5},
-  ],
-  '2026-04:utilities': [
-    {id: 'a-u1', date: 'Apr 12', merchant: 'City Power & Light', amount: 108.55},
-    {id: 'a-u2', date: 'Apr 10', merchant: 'Clearwave Internet', amount: 69.99},
-    {id: 'a-u3', date: 'Apr 5', merchant: 'Water district', amount: 17.46},
-  ],
-  '2026-04:health': [
-    {id: 'a-he1', date: 'Apr 16', merchant: 'Lakeside Pharmacy', amount: 18.4},
-    {id: 'a-he2', date: 'Apr 9', merchant: 'Yoga drop-in class', amount: 22},
-    {id: 'a-he3', date: 'Apr 1', merchant: 'FlexFit membership', amount: 20},
-  ],
-  '2026-04:fun': [
-    {id: 'a-f1', date: 'Apr 26', merchant: 'MoviePlex — 2 tickets', amount: 38.5},
-    {id: 'a-f2', date: 'Apr 14', merchant: 'StreamMax subscription', amount: 15.99},
-    {id: 'a-f3', date: 'Apr 5', merchant: 'Arcade night', amount: 27.8},
-  ],
-  '2026-04:savings': [
-    {id: 'a-s1', date: 'Apr 1', merchant: 'Transfer — high-yield savings', amount: 700},
-    {id: 'a-s2', date: 'Apr 1', merchant: 'Transfer — vacation fund', amount: 200},
-  ],
-  '2026-05:housing': [
-    {id: 'm-h1', date: 'May 1', merchant: 'Rent — Alder Street Lofts', amount: 1650},
-    {id: 'm-h2', date: 'May 1', merchant: 'HOA dues', amount: 150},
-  ],
-  '2026-05:groceries': [
-    {id: 'm-g1', date: 'May 25', merchant: 'FreshMart', amount: 132.6},
-    {id: 'm-g2', date: 'May 16', merchant: 'Green Valley Market', amount: 88.34},
-    {id: 'm-g3', date: 'May 9', merchant: 'Costmart bulk run', amount: 141.77},
-  ],
-  '2026-05:dining': [
-    {id: 'm-d1', date: 'May 28', merchant: 'Cafe Solano', amount: 47.25},
-    {id: 'm-d2', date: 'May 17', merchant: 'Saigon Kitchen', amount: 58.9},
-    {id: 'm-d3', date: 'May 4', merchant: 'Pizzeria Otto', amount: 36.15},
-  ],
-  '2026-05:transport': [
-    {id: 'm-t1', date: 'May 30', merchant: 'Brake pads & service', amount: 128.44},
-    {id: 'm-t2', date: 'May 20', merchant: 'Shell — fuel', amount: 52.18},
-    {id: 'm-t3', date: 'May 11', merchant: 'Metro card reload', amount: 40},
-    {id: 'm-t4', date: 'May 5', merchant: 'Airport parking', amount: 44},
-  ],
-  '2026-05:utilities': [
-    {id: 'm-u1', date: 'May 12', merchant: 'City Power & Light', amount: 99.72},
-    {id: 'm-u2', date: 'May 10', merchant: 'Clearwave Internet', amount: 69.99},
-    {id: 'm-u3', date: 'May 5', merchant: 'Water district', amount: 17.29},
-  ],
-  '2026-05:health': [
-    {id: 'm-he1', date: 'May 22', merchant: 'Dental copay', amount: 60},
-    {id: 'm-he2', date: 'May 14', merchant: 'Lakeside Pharmacy', amount: 22.75},
-    {id: 'm-he3', date: 'May 1', merchant: 'FlexFit membership', amount: 20},
-  ],
-  '2026-05:fun': [
-    {id: 'm-f1', date: 'May 24', merchant: 'MoviePlex — 2 tickets', amount: 32},
-    {id: 'm-f2', date: 'May 15', merchant: 'StreamMax subscription', amount: 15.99},
-    {id: 'm-f3', date: 'May 8', merchant: 'Mini-golf with friends', amount: 24.5},
-  ],
-  '2026-05:savings': [
-    {id: 'm-s1', date: 'May 1', merchant: 'Transfer — high-yield savings', amount: 700},
-    {id: 'm-s2', date: 'May 1', merchant: 'Transfer — vacation fund', amount: 200},
-  ],
-  '2026-06:housing': [
-    {id: 'j-h1', date: 'Jun 1', merchant: 'Rent — Alder Street Lofts', amount: 1650},
-    {id: 'j-h2', date: 'Jun 1', merchant: 'HOA dues', amount: 150},
-  ],
-  '2026-06:groceries': [
-    {id: 'j-g1', date: 'Jun 26', merchant: 'Green Valley Market', amount: 71.18},
-    {id: 'j-g2', date: 'Jun 22', merchant: 'FreshMart', amount: 118.42},
-    {id: 'j-g3', date: 'Jun 15', merchant: 'Costmart bulk run', amount: 96.55},
-    {id: 'j-g4', date: 'Jun 8', merchant: 'FreshMart', amount: 104.07},
-  ],
-  '2026-06:dining': [
-    {id: 'j-d1', date: 'Jun 27', merchant: 'Nori Ramen', amount: 42.8},
-    {id: 'j-d2', date: 'Jun 21', merchant: 'Cafe Solano — brunch', amount: 63.15},
-    {id: 'j-d3', date: 'Jun 14', merchant: 'Tacos El Rey', amount: 28.4},
-    {id: 'j-d4', date: 'Jun 6', merchant: 'Pizzeria Otto', amount: 51.9},
-  ],
-  '2026-06:transport': [
-    {id: 'j-t1', date: 'Jun 24', merchant: 'Metro card reload', amount: 40},
-    {id: 'j-t2', date: 'Jun 17', merchant: 'Shell — fuel', amount: 48.62},
-    {id: 'j-t3', date: 'Jun 3', merchant: 'Toll pass top-up', amount: 22.5},
-  ],
-  '2026-06:utilities': [
-    {id: 'j-u1', date: 'Jun 12', merchant: 'City Power & Light', amount: 84.31},
-    {id: 'j-u2', date: 'Jun 10', merchant: 'Clearwave Internet', amount: 69.99},
-    {id: 'j-u3', date: 'Jun 5', merchant: 'Water district', amount: 16.7},
-  ],
-  '2026-06:health': [
-    {id: 'j-he1', date: 'Jun 18', merchant: 'Lakeside Pharmacy', amount: 14.25},
-    {id: 'j-he2', date: 'Jun 2', merchant: 'Summit Climbing day pass', amount: 28},
-    {id: 'j-he3', date: 'Jun 1', merchant: 'FlexFit membership', amount: 20},
-  ],
-  '2026-06:fun': [
-    {id: 'j-f1', date: 'Jun 25', merchant: 'Concert — The Night Owls', amount: 96},
-    {id: 'j-f2', date: 'Jun 19', merchant: 'StreamMax subscription', amount: 15.99},
-    {id: 'j-f3', date: 'Jun 13', merchant: 'Bowling night', amount: 44.6},
-    {id: 'j-f4', date: 'Jun 7', merchant: 'MoviePlex — 2 tickets', amount: 38.5},
-  ],
-  '2026-06:savings': [
-    {id: 'j-s1', date: 'Jun 1', merchant: 'Transfer — high-yield savings', amount: 700},
-    {id: 'j-s2', date: 'Jun 1', merchant: 'Transfer — vacation fund', amount: 200},
-  ],
-};
+// ============= FORMAT =============
 
-// ============= DERIVED MATH =============
-
-/** `$1,650` for whole dollars, `$69.99` when cents matter, `-$62` when negative. */
-function formatUsd(value: number): string {
-  const abs = Math.abs(value);
-  const text = abs.toLocaleString('en-US', {
-    minimumFractionDigits: Number.isInteger(abs) ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
-  return `${value < 0 ? '-' : ''}$${text}`;
+const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+/** Exact, for ledgers. */
+function exact(cents: number): string {
+  const abs = Math.abs(cents);
+  return `$${group(Math.floor(abs / 100))}.${String(abs % 100).padStart(2, '0')}`;
 }
+/** Whole dollars, for sentences. */
+const whole = (cents: number) => `$${group(Math.round(Math.abs(cents) / 100))}`;
 
-interface EnvelopeRowData extends EnvelopeMeta {
-  budgeted: number;
-  spent: number;
-  /** Overspend beyond the original budget (0 when within budget). */
-  over: number;
-  /** True once the overspend has been covered from safe-to-spend. */
-  isCovered: boolean;
-  /** budgeted + covered overspend — the denominator for the fill bar. */
-  effectiveBudget: number;
-  remaining: number;
-  /** Percent of effective budget spent (may exceed 100). */
-  pct: number;
-}
+// ============= STYLES =============
 
-function buildEnvelopeRows(
-  month: MonthBudget,
-  covered: ReadonlySet<string>,
-): EnvelopeRowData[] {
-  return month.envelopes.map(budget => {
-    const meta = ENVELOPES.find(env => env.id === budget.envelopeId);
-    if (meta == null) {
-      throw new Error(`Unknown envelope "${budget.envelopeId}"`);
-    }
-    const over = Math.max(0, budget.spent - budget.budgeted);
-    const isCovered = over > 0 && covered.has(`${month.id}:${budget.envelopeId}`);
-    const effectiveBudget = budget.budgeted + (isCovered ? over : 0);
-    return {
-      ...meta,
-      budgeted: budget.budgeted,
-      spent: budget.spent,
-      over,
-      isCovered,
-      effectiveBudget,
-      remaining: effectiveBudget - budget.spent,
-      pct: Math.round((budget.spent / effectiveBudget) * 100),
-    };
-  });
-}
+const theme = {
+  '--color-accent': 'light-dark(#14664A, #7FD3AE)',
+  '--color-text-accent': 'light-dark(#115A41, #8FDCBA)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06251A)',
+  '--color-accent-muted': 'light-dark(rgba(20, 102, 74, 0.09), rgba(127, 211, 174, 0.14))',
+  '--color-background-body': 'light-dark(#F4F6F3, #101311)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #191D1B)',
+  '--color-background-card': 'light-dark(#FFFFFF, #191D1B)',
+  '--color-text-secondary': 'light-dark(#55625B, #A5B0AA)',
+  '--bt-fill': 'light-dark(#2C8A67, #57B48D)',
+  '--bt-fast': 'light-dark(#E0A21B, #E3B14A)',
+  '--bt-over': 'light-dark(#D6334A, #F4707F)',
+  '--bt-over-text': 'light-dark(#B3203A, #FF97A2)',
+  '--bt-fast-text': 'light-dark(#815200, #F0C368)',
+  '--bt-track': 'light-dark(#E7ECE8, #2A302D)',
+  '--bt-over-zone': 'light-dark(#F4F6F4, #202522)',
+  '--bt-bills': 'light-dark(#7C8F86, #80938A)',
+  '--bt-savings': 'light-dark(#B9D9CB, #33584A)',
+} as CSSProperties;
 
-/** Fill color: green while comfortable, amber near the cap, red once over. */
-function barColor(pct: number): string {
-  return pct > 100 ? colors.red : pct >= 80 ? colors.amber : colors.green;
-}
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const FOCUS = '2px solid var(--color-accent)';
+/** The list's shared scale: 0 to 130% of each budget. */
+const SCALE = 1.3;
+const at = (share: number) => `${Math.min(100, (share / SCALE) * 100)}%`;
 
-/** Even-pace remaining dollars on a given day of the month. */
-function paceRemaining(month: MonthBudget, day: number): number {
-  return month.flexBudget * (1 - day / month.days);
-}
+const s = stylex.create({
+  root: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  quiet: {color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  clip: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0},
+  overText: {color: 'var(--bt-over-text)'},
+  fastText: {color: 'var(--bt-fast-text)'},
 
-// ============= WIDGETS =============
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px', marginInlineEnd: 'auto', whiteSpace: 'nowrap'},
 
-function KpiCard({
-  label,
-  value,
-  description,
-  isDescriptionAlert = false,
-  progressPct,
-}: {
-  label: string;
-  value: string;
-  description: string;
-  isDescriptionAlert?: boolean;
-  progressPct?: number;
-}) {
+  column: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-5)',
+    maxWidth: 1080,
+    marginInline: 'auto',
+    paddingBlock: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-4)'},
+    paddingInline: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-3)'},
+  },
+  panel: {
+    minWidth: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-card)',
+    overflow: 'hidden',
+  },
+
+  // ---- headline and chart ----
+  lead: {
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  leadText: {
+    margin: 0,
+    fontSize: {default: 28, [PHONE]: 23},
+    lineHeight: {default: '36px', [PHONE]: '30px'},
+    fontWeight: 600,
+    letterSpacing: '-0.018em',
+    textWrap: 'balance',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  leadNote: {margin: 0, marginBlockStart: 4, color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  chart: {
+    position: 'relative',
+    height: {default: 184, [PHONE]: 148},
+    marginBlockStart: 'var(--spacing-6)',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 6,
+    borderRadius: 2,
+    touchAction: 'pan-y',
+  },
+  chartSvg: {position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible'},
+  chartDot: {
+    position: 'absolute',
+    width: 10,
+    height: 10,
+    borderRadius: '50%',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-background-card)',
+    backgroundColor: 'var(--bt-fill)',
+    transform: 'translate(-50%, -50%)',
+    pointerEvents: 'none',
+  },
+  chartRule: {
+    position: 'absolute',
+    insetBlock: 0,
+    width: 1,
+    backgroundColor: 'var(--color-border-emphasized)',
+    pointerEvents: 'none',
+  },
+  chartLabel: {
+    position: 'absolute',
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    pointerEvents: 'none',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  axis: {
+    position: 'relative',
+    height: 16,
+    marginBlockStart: 8,
+  },
+  tip: {
+    position: 'absolute',
+    insetBlockStart: 0,
+    zIndex: 3,
+    width: 220,
+    paddingBlock: 10,
+    paddingInline: 12,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-high)',
+    fontSize: 13,
+    pointerEvents: 'none',
+  },
+  tipRow: {display: 'flex', justifyContent: 'space-between', gap: 'var(--spacing-3)', minWidth: 0},
+  tipHead: {fontWeight: 600},
+
+  // ---- list ----
+  scale: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '216px minmax(0, 1fr) 128px 88px 20px',
+      [PHONE]: 'minmax(0, 1fr)',
+    },
+    columnGap: 'var(--spacing-3)',
+    alignItems: 'end',
+    paddingBlockStart: 'var(--spacing-4)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+  },
+  scaleTitle: {fontSize: 15, lineHeight: '20px', paddingBlockEnd: 'var(--spacing-3)'},
+  scaleMarks: {
+    position: 'relative',
+    height: 24,
+    gridColumn: {default: 2, [PHONE]: 1},
+    fontSize: 12,
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+  },
+  scaleMark: {position: 'absolute', insetBlockStart: 0, transform: 'translateX(-50%)', whiteSpace: 'nowrap'},
+  row: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '216px minmax(0, 1fr) 128px 88px 20px',
+      [PHONE]: 'minmax(0, 1fr) auto 20px',
+    },
+    columnGap: 'var(--spacing-3)',
+    alignItems: 'center',
+    minHeight: {default: 48, [PHONE]: 68},
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  rowHit: {
+    position: 'absolute',
+    inset: 0,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  name: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minWidth: 0,
+    fontWeight: 500,
+    pointerEvents: 'none',
+    paddingBlockStart: {default: 0, [PHONE]: 10},
+  },
+  bar: {
+    position: 'relative',
+    alignSelf: 'stretch',
+    gridColumn: {default: 'auto', [PHONE]: '1 / -1'},
+    gridRow: {default: 'auto', [PHONE]: 2},
+    height: {default: 'auto', [PHONE]: 28},
+    pointerEvents: 'none',
+  },
+  barTrack: {
+    position: 'absolute',
+    insetBlockStart: 'calc(50% - 5px)',
+    insetInlineStart: 0,
+    height: 10,
+    borderStartStartRadius: 5,
+    borderEndStartRadius: 5,
+    backgroundColor: 'var(--bt-track)',
+  },
+  barFill: {
+    position: 'absolute',
+    insetBlockStart: 'calc(50% - 5px)',
+    insetInlineStart: 0,
+    height: 10,
+    borderStartStartRadius: 5,
+    borderEndStartRadius: 5,
+    borderStartEndRadius: 2,
+    borderEndEndRadius: 2,
+    backgroundColor: 'var(--bt-fill)',
+    transitionProperty: 'width, background-color',
+    transitionDuration: {default: 'var(--duration-medium)', [REDUCED]: '0s'},
+    transitionTimingFunction: 'var(--ease-standard)',
+  },
+  barFast: {backgroundColor: 'var(--bt-fast)'},
+  barOver: {
+    position: 'absolute',
+    insetBlockStart: 'calc(50% - 5px)',
+    height: 10,
+    borderStartEndRadius: 5,
+    borderEndEndRadius: 5,
+    backgroundColor: 'var(--bt-over)',
+    transitionProperty: 'width',
+    transitionDuration: {default: 'var(--duration-medium)', [REDUCED]: '0s'},
+    transitionTimingFunction: 'var(--ease-standard)',
+  },
+  line: {position: 'absolute', insetBlock: 0, width: 1, transform: 'translateX(-0.5px)'},
+  lineToday: {
+    borderInlineStartWidth: 1,
+    borderInlineStartStyle: 'dashed',
+    borderInlineStartColor: 'var(--color-text-secondary)',
+    opacity: 0.75,
+  },
+  lineBudget: {backgroundColor: 'var(--color-text-primary)', opacity: 0.5},
+  left: {
+    textAlign: 'end',
+    pointerEvents: 'none',
+    paddingBlockStart: {default: 0, [PHONE]: 10},
+  },
+  leftAmount: {fontWeight: 600},
+  preview: {color: 'var(--color-text-accent)'},
+  action: {
+    position: 'relative',
+    display: {default: 'flex', [PHONE]: 'none'},
+    justifyContent: 'flex-end',
+  },
+  chevron: {
+    display: 'flex',
+    justifyContent: 'center',
+    pointerEvents: 'none',
+    color: 'var(--color-text-secondary)',
+    marginBlockStart: {default: 0, [PHONE]: 10},
+    transitionProperty: 'transform',
+    transitionDuration: {default: 'var(--duration-fast)', [REDUCED]: '0s'},
+  },
+  chevronOpen: {transform: 'rotate(180deg)'},
+
+  // ---- open row ----
+  open: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    gap: {default: 'var(--spacing-8)', [PHONE]: 'var(--spacing-5)'},
+    paddingBlockStart: 'var(--spacing-3)',
+    paddingBlockEnd: 'var(--spacing-5)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    backgroundColor: 'var(--bt-over-zone)',
+  },
+  openTitle: {fontSize: 13, lineHeight: '20px', marginBlockEnd: 'var(--spacing-2)'},
+  purchase: {
+    display: 'grid',
+    gridTemplateColumns: '52px minmax(0, 1fr) auto',
+    columnGap: 'var(--spacing-2)',
+    minHeight: 28,
+    alignItems: 'center',
+    fontSize: 13,
+  },
+  mover: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)', minWidth: 0},
+  moverResult: {margin: 0, fontSize: 13, color: 'var(--color-text-secondary)', textWrap: 'pretty', minHeight: 40},
+  strong: {fontWeight: 600, color: 'var(--color-text-primary)'},
+  actions: {display: 'flex', gap: 'var(--spacing-2)', flexWrap: 'wrap'},
+
+  // ---- month panel ----
+  side: {display: 'flex', flexDirection: 'column'},
+  sideStacked: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-card)',
+    overflow: 'hidden',
+  },
+  section: {
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: {default: 'var(--spacing-5)', [PHONE]: 'var(--spacing-4)'},
+    borderBlockEndWidth: {default: 1, ':last-child': 0},
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  sectionHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBlockEnd: 'var(--spacing-3)'},
+  sectionTitle: {fontSize: 15, lineHeight: '20px'},
+  split: {display: 'flex', gap: 2, height: 28, marginBlockEnd: 'var(--spacing-3)'},
+  splitPart: {
+    height: '100%',
+    borderRadius: 4,
+    minWidth: 2,
+    transitionProperty: 'width',
+    transitionDuration: {default: 'var(--duration-medium)', [REDUCED]: '0s'},
+  },
+  legendRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', minHeight: 28},
+  swatch: {width: 10, height: 10, borderRadius: 3, flexShrink: 0},
+  legendValue: {marginInlineStart: 'auto', fontWeight: 500},
+  bill: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 36},
+  billName: {flexGrow: 1, minWidth: 0},
+  moveRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 48},
+  moveText: {flexGrow: 1, minWidth: 0},
+
+  // ---- add expense ----
+  form: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)', paddingBlockStart: 'var(--spacing-4)'},
+  formEnd: {display: 'flex', justifyContent: 'flex-end', gap: 'var(--spacing-2)', paddingBlockStart: 'var(--spacing-2)'},
+});
+
+function BudgetMark() {
   return (
-    <Card>
-      <VStack gap={1}>
-        <Text type="supporting" color="secondary">
-          {label}
-        </Text>
-        <Heading level={2}>{value}</Heading>
-        <Text
-          type="supporting"
-          color={isDescriptionAlert ? undefined : 'secondary'}
-          style={isDescriptionAlert ? styles.overText : styles.numeric}>
-          {description}
-        </Text>
-        {progressPct != null && (
-          <ProgressBar
-            value={Math.min(progressPct, 100)}
-            max={100}
-            label={`${label} progress`}
-            isLabelHidden
-          />
-        )}
-      </VStack>
-    </Card>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M7 18.5V10a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8.5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2Z" fill="var(--color-on-accent)" opacity="0.35" />
+      <path d="M7 10.6 14 15l7-4.4" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
-/**
- * CSS-only flexible-spend burn-down: one flex column per day; the solid bar
- * is actual remaining dollars, the tinted ghost behind it is even pace.
- * Presentational only (role="img"); the caption restates every figure.
- */
-function BurnDownStrip({
-  month,
-  isPhone,
-}: {
-  month: MonthBudget;
-  isPhone: boolean;
-}) {
-  const days = Array.from({length: month.days}, (_, index) => index + 1);
-  const lastRemaining = month.burndown[month.burndown.length - 1];
-  const paceNow = Math.round(paceRemaining(month, month.asOfDay));
-  const delta = lastRemaining - paceNow;
-  const isComplete = month.asOfDay === month.days;
+// ============= SPENDING CHART =============
 
-  const summary = isComplete
-    ? `Ended ${month.full} with ${formatUsd(lastRemaining)} of flexible spend left`
-    : `${formatUsd(lastRemaining)} of flexible spend left through day ${month.asOfDay}`;
-  const paceLine =
-    delta >= 0
-      ? `${formatUsd(delta)} ahead of even pace`
-      : `${formatUsd(Math.abs(delta))} behind even pace`;
+interface ChartProps {
+  month: Month;
+  spending: Purchase[];
+  budget: number;
+}
 
-  // Phones thin the day labels to 1 / 15 / month-end; desktop labels weekly.
-  const showLabel = (day: number) =>
-    isPhone
-      ? day === 1 || day === 15 || day === month.days
-      : day % 7 === 1 || day === month.days;
+/** Running total for the month against an even pace. */
+function SpendingChart({month, spending, budget}: ChartProps) {
+  const [cursor, setCursor] = useState<number | null>(null);
+  const running = useMemo(() => {
+    const totals = [0];
+    for (let day = 1; day <= month.today; day++) {
+      const spent = spending
+        .filter(purchase => purchase.day === day)
+        .reduce((total, purchase) => total + purchase.cents, 0);
+      totals.push(totals[day - 1] + spent);
+    }
+    return totals;
+  }, [month.today, spending]);
+
+  const top = Math.max(budget, running[running.length - 1]) * 1.06;
+  const x = (day: number) => (day / month.days) * 100;
+  const y = (cents: number) => 100 - (cents / top) * 100;
+  const points = running.map((total, day) => `${x(day)},${y(total)}`).join(' ');
+  const isOpen = month.today < month.days;
+  const shown = cursor ?? month.today;
+  const bought = cursor == null ? [] : spending.filter(purchase => purchase.day === cursor);
+
+  const read = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const day = Math.round(((event.clientX - box.left) / box.width) * month.days);
+    setCursor(Math.min(month.today, Math.max(1, day)));
+  };
+  const step = (event: KeyboardEvent) => {
+    const change = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (change === 0) return;
+    event.preventDefault();
+    setCursor(day => Math.min(month.today, Math.max(1, (day ?? month.today) + change)));
+  };
+  const ticks = [1, 8, 15, 22, month.days];
 
   return (
-    <VStack gap={2}>
+    <>
       <div
-        role="img"
-        aria-label={`Burn-down for ${month.full}: started at ${formatUsd(
-          month.flexBudget,
-        )}, ${summary.toLowerCase()}, ${paceLine}.`}
-        style={styles.burnRow}>
-        {days.map(day => {
-          const actual = month.burndown[day - 1];
-          const pacePct = Math.max(
-            (paceRemaining(month, day) / month.flexBudget) * 100,
-            0,
-          );
-          return (
-            <div key={day} style={styles.burnCol}>
-              <div style={{...styles.burnGhost, height: `${pacePct}%`}} />
-              {actual != null && (
-                <div
-                  style={{
-                    ...styles.burnBar,
-                    height: `${Math.max((actual / month.flexBudget) * 100, 2)}%`,
-                    backgroundColor:
-                      actual >= paceRemaining(month, day)
-                        ? colors.blue
-                        : colors.amber,
-                  }}
-                />
-              )}
+        role="group"
+        tabIndex={0}
+        aria-label={`Total spent by day in ${month.name}. Use the left and right arrow keys to read each day.`}
+        onPointerMove={read}
+        onPointerDown={read}
+        onPointerLeave={() => setCursor(null)}
+        onKeyDown={step}
+        onBlur={() => setCursor(null)}
+        {...stylex.props(s.chart)}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.chartSvg)}>
+          <line x1="0" x2="100" y1="100" y2="100" stroke="var(--color-border-emphasized)" vectorEffect="non-scaling-stroke" />
+          <line x1="0" x2="100" y1={y(budget)} y2={y(budget)} stroke="var(--color-text-primary)" strokeOpacity="0.5" vectorEffect="non-scaling-stroke" />
+          <polygon points={`0,100 ${points} ${x(month.today)},100`} fill="var(--bt-fill)" opacity="0.12" />
+          <line x1="0" y1="100" x2="100" y2={y(budget)} stroke="var(--color-text-secondary)" strokeWidth="1.25" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+          <polyline points={points} fill="none" stroke="var(--bt-fill)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <span {...stylex.props(s.chartLabel)} style={{insetInlineStart: 0, top: `calc(${y(budget)}% + 6px)`}}>
+          Budget {whole(budget)}
+        </span>
+        {isOpen && (
+          <span {...stylex.props(s.chartLabel)} style={{insetInlineStart: '80%', top: `calc(${y(budget * 0.8)}% + 6px)`}}>
+            Even pace
+          </span>
+        )}
+        <span {...stylex.props(s.chartRule)} style={{insetInlineStart: `${x(shown)}%`}} />
+        <span {...stylex.props(s.chartDot)} style={{insetInlineStart: `${x(shown)}%`, top: `${y(running[shown])}%`}} />
+        {cursor == null && isOpen && (
+          <span {...stylex.props(s.chartLabel)} style={{insetInlineEnd: `calc(${100 - x(shown)}% + 10px)`, top: `calc(${y(running[shown])}% - 22px)`}}>
+            {whole(running[shown])} spent
+          </span>
+        )}
+        {cursor != null && (
+          <div
+            role="status"
+            {...stylex.props(s.tip)}
+            style={x(cursor) > 50 ? {insetInlineEnd: `calc(${100 - x(cursor)}% + 14px)`} : {insetInlineStart: `calc(${x(cursor)}% + 14px)`}}>
+            <div {...stylex.props(s.tipRow, s.tipHead)}>
+              <span>
+                {month.short} {cursor}
+              </span>
+              <span {...stylex.props(s.num)}>{exact(running[cursor])}</span>
             </div>
-          );
-        })}
-      </div>
-      <div style={styles.burnLabels}>
-        {days.map(day => (
-          <div key={day} style={styles.burnLabel}>
-            <Text type="supporting" color="secondary" size="sm" maxLines={1}>
-              {showLabel(day) ? String(day) : ''}
-            </Text>
+            {bought.length === 0 && <div {...stylex.props(s.quiet)}>Nothing bought</div>}
+            {bought.map(purchase => (
+              <div key={purchase.id} {...stylex.props(s.tipRow, s.quiet)}>
+                <span {...stylex.props(s.clip)}>{purchase.place}</span>
+                <span {...stylex.props(s.num)}>{exact(purchase.cents)}</span>
+              </div>
+            ))}
           </div>
+        )}
+      </div>
+      <div aria-hidden="true" {...stylex.props(s.axis)}>
+        {ticks.map((day, index) => (
+          <span
+            key={day}
+            {...stylex.props(s.chartLabel)}
+            style={
+              index === ticks.length - 1
+                ? {insetInlineEnd: 0}
+                : {insetInlineStart: `${x(day)}%`, transform: index === 0 ? undefined : 'translateX(-50%)'}
+            }>
+            {month.short} {day}
+          </span>
         ))}
       </div>
-      <Text type="supporting" color="secondary" style={styles.numeric}>
-        {summary} · {paceLine}. Solid bars are actual remaining; the tint
-        behind them is even pace on the {formatUsd(month.flexBudget)} flexible
-        pool (Housing and Savings clear on day 1).
-      </Text>
-    </VStack>
+    </>
   );
 }
 
-function EnvelopeRow({
-  row,
-  monthId,
-  isExpanded,
-  isPhone,
-  onToggle,
-}: {
-  row: EnvelopeRowData;
-  monthId: string;
-  isExpanded: boolean;
-  isPhone: boolean;
-  onToggle: (envelopeId: string) => void;
-}) {
-  const regionId = `txns-${monthId}-${row.id}`;
-  const txns = TRANSACTIONS[`${monthId}:${row.id}`] ?? [];
+// ============= BUDGET ROW =============
 
-  const chip = (
-    <div style={{...styles.chip, background: chipGradients[row.id]}}>
-      <Icon icon={row.icon} size="sm" color="inherit" />
-    </div>
-  );
+interface Standing {
+  id: string;
+  budget: number;
+  spent: number;
+}
 
-  const track = (
-    <div style={styles.barTrack}>
-      <div
-        style={{
-          ...styles.barFill,
-          width: `${Math.min(row.pct, 100)}%`,
-          backgroundColor: barColor(row.pct),
-        }}
-      />
-    </div>
-  );
+interface RowProps {
+  envelope: Envelope;
+  standing: Standing;
+  /** Share of the month that has passed. */
+  pace: number;
+  isOpen: boolean;
+  isPreview: boolean;
+  canMove: boolean;
+  onToggle: () => void;
+  children?: ReactNode;
+}
 
-  const remainingText =
-    row.remaining < 0 ? (
-      <Text type="label" style={styles.overText}>
-        {formatUsd(row.remaining)}
-      </Text>
-    ) : (
-      <Text type="label" style={styles.numeric}>
-        {formatUsd(row.remaining)} left
-      </Text>
-    );
-
-  const statusBadge = row.isCovered ? (
-    <Badge label="Covered" variant="green" />
-  ) : row.over > 0 ? (
-    <HStack gap={1} vAlign="center">
-      <span style={styles.alertIcon}>
-        <Icon icon={AlertTriangleIcon} size="sm" color="inherit" />
-      </span>
-      <Badge label={`Over ${formatUsd(row.over)}`} variant="red" />
-    </HStack>
-  ) : null;
-
-  const chevron = (
-    <span
-      style={
-        isExpanded ? {...styles.chevron, ...styles.chevronOpen} : styles.chevron
-      }
-      aria-hidden>
-      <Icon icon={ChevronDownIcon} size="sm" color="inherit" />
-    </span>
-  );
-
+function BudgetRow({envelope, standing, pace, isOpen, isPreview, canMove, onToggle, children}: RowProps) {
+  const panelId = useId();
+  const {budget, spent} = standing;
+  const left = budget - spent;
+  const share = budget > 0 ? spent / budget : SCALE;
+  const isOver = left < 0;
+  // Five points of slack, so one shop made this morning is not a warning.
+  const isFast = !isOver && pace < 1 && share > pace + 0.05;
   return (
-    <VStack gap={0}>
-      <button
-        type="button"
-        style={styles.rowButton}
-        aria-expanded={isExpanded}
-        aria-controls={isExpanded ? regionId : undefined}
-        onClick={() => onToggle(row.id)}>
-        {isPhone ? (
-          // <=640px: three stacked lines — identity + remaining, full-width
-          // bar, then figures + alert Badge — inside one >=44px tap target.
-          <VStack gap={2}>
-            <HStack gap={2} vAlign="center">
-              {chip}
-              <StackItem size="fill">
-                <Text type="label" maxLines={1}>
-                  {row.name}
-                </Text>
-              </StackItem>
-              {remainingText}
-              {chevron}
-            </HStack>
-            {track}
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Text type="supporting" color="secondary" style={styles.numeric}>
-                  {formatUsd(row.spent)} of {formatUsd(row.effectiveBudget)}
-                </Text>
-              </StackItem>
-              {statusBadge}
-            </HStack>
-          </VStack>
-        ) : (
-          <HStack gap={3} vAlign="center">
-            {chip}
-            <div style={styles.nameCol}>
-              <VStack gap={0}>
-                <Text type="label" maxLines={1}>
-                  {row.name}
-                </Text>
-                <Text type="supporting" color="secondary" style={styles.numeric}>
-                  {formatUsd(row.spent)} of {formatUsd(row.effectiveBudget)}
-                </Text>
-              </VStack>
-            </div>
-            <StackItem size="fill">{track}</StackItem>
-            <div style={styles.rightCol}>
-              {remainingText}
-              {statusBadge}
-            </div>
-            {chevron}
-          </HStack>
-        )}
-      </button>
-      {isExpanded && (
-        <div
-          id={regionId}
-          style={isPhone ? styles.txnRegionCompact : styles.txnRegion}>
-          <VStack gap={0}>
-            {txns.map((txn, index) => (
-              <VStack key={txn.id} gap={0}>
-                <HStack gap={3} vAlign="center" style={{paddingBlock: 8}}>
-                  <div style={styles.txnDate}>
-                    <Text
-                      type="supporting"
-                      color="secondary"
-                      style={styles.numeric}>
-                      {txn.date}
-                    </Text>
-                  </div>
-                  <StackItem size="fill">
-                    <Text type="body" maxLines={1}>
-                      {txn.merchant}
-                    </Text>
-                  </StackItem>
-                  <Text type="body" style={styles.numeric}>
-                    {formatUsd(txn.amount)}
-                  </Text>
-                </HStack>
-                {index < txns.length - 1 && <Divider />}
-              </VStack>
-            ))}
-            <Text type="supporting" color="secondary">
-              Most recent {txns.length} transactions this month
-            </Text>
-          </VStack>
+    <>
+      <div {...stylex.props(s.row)}>
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls={panelId}
+          aria-label={`${envelope.name}, ${exact(left)} ${isOver ? 'over' : 'left'} of ${exact(budget)}${isFast ? ', ahead of pace' : ''}`}
+          onClick={onToggle}
+          {...stylex.props(s.rowHit)}
+        />
+        <span {...stylex.props(s.name)}>
+          <Icon icon={envelope.icon} size="sm" color="secondary" />
+          <span {...stylex.props(s.clip)}>{envelope.name}</span>
+        </span>
+        <span aria-hidden="true" {...stylex.props(s.bar)}>
+          <span {...stylex.props(s.barTrack)} style={{width: at(1)}} />
+          <span {...stylex.props(s.barFill, isFast && s.barFast)} style={{width: at(Math.min(1, share))}} />
+          {isOver && (
+            <span
+              {...stylex.props(s.barOver)}
+              style={{insetInlineStart: at(1), width: `calc(${at(share)} - ${at(1)})`}}
+            />
+          )}
+          {pace < 1 && <span {...stylex.props(s.line, s.lineToday)} style={{insetInlineStart: at(pace)}} />}
+          <span {...stylex.props(s.line, s.lineBudget)} style={{insetInlineStart: at(1)}} />
+        </span>
+        <span {...stylex.props(s.left, s.num, isOver && s.overText, isFast && s.fastText, isPreview && s.preview)}>
+          <span {...stylex.props(s.leftAmount)}>{exact(left)}</span> {isOver ? 'over' : 'left'}
+        </span>
+        <span {...stylex.props(s.action)}>
+          {isOver && canMove && !isOpen && (
+            <Button size="sm" variant="secondary" label={`Cover ${envelope.name}`} onClick={onToggle}>
+              Cover
+            </Button>
+          )}
+        </span>
+        <span {...stylex.props(s.chevron, isOpen && s.chevronOpen)}>
+          <Icon icon={ChevronDownIcon} size="sm" color="inherit" />
+        </span>
+      </div>
+      {isOpen && (
+        <div id={panelId} {...stylex.props(s.open)}>
+          {children}
         </div>
       )}
-    </VStack>
+    </>
   );
 }
 
 // ============= PAGE =============
 
-export default function BudgetTrackerTemplate() {
-  const [monthId, setMonthId] = useState(DEFAULT_MONTH_ID);
-  // Expanded envelope, keyed `${monthId}:${envelopeId}` so each month keeps
-  // its own reveal state across the month switcher.
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
-  // Overspends covered from safe-to-spend, same per-month keying.
-  const [coveredKeys, setCoveredKeys] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [envelopeFilter, setEnvelopeFilter] = useState('all');
+interface Draft {
+  from: string;
+  cents: number;
+}
 
-  // Responsive contract: <=900px undocks the month-summary panel into the
-  // content column; <=640px restacks envelope rows and grows tap targets.
-  const isStacked = useMediaQuery('(max-width: 900px)');
+export default function BudgetTracker() {
+  const showToast = useToast();
+  const isDocked = useMediaQuery('(min-width: 1100px)');
   const isPhone = useMediaQuery('(max-width: 640px)');
 
-  const month =
-    MONTHS.find(candidate => candidate.id === monthId) ??
-    MONTHS[MONTHS.length - 1];
+  const [monthId, setMonthId] = useState(OPEN_MONTH);
+  const [added, setAdded] = useState<Purchase[]>([]);
+  const [moves, setMoves] = useState(FIRST_MOVES);
+  const [paid, setPaid] = useState(() => BILLS.filter(bill => bill.day <= 18).map(bill => bill.id));
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft>({from: 'transport', cents: 0});
+  const [isAdding, setIsAdding] = useState(false);
 
-  const rows = useMemo(
-    () => buildEnvelopeRows(month, coveredKeys),
-    [month, coveredKeys],
-  );
+  const month = MONTHS.find(item => item.id === monthId) ?? MONTHS[2];
+  const isLive = month.id === OPEN_MONTH;
+  const spending = useMemo(() => (isLive ? [...month.spending, ...added] : month.spending), [isLive, month, added]);
+  const spentOn = (id: string) =>
+    spending.filter(item => item.envelope === id).reduce((total, item) => total + item.cents, 0);
 
-  // ---- KPI math ----
-  // Covering an overspend allocates more to that envelope, so it raises
-  // Budgeted and lowers Safe-to-spend by the same amount — honest math.
-  const budgetedTotal = rows.reduce((sum, row) => sum + row.effectiveBudget, 0);
-  const spentTotal = rows.reduce((sum, row) => sum + row.spent, 0);
-  const safeToSpend = month.income - budgetedTotal;
-  const uncoveredOver = rows.reduce(
-    (sum, row) => sum + (row.isCovered ? 0 : row.over),
-    0,
-  );
-  const overRows = rows.filter(row => row.over > 0);
-  const visibleRows =
-    envelopeFilter === 'over' ? overRows : rows;
-
-  const toggleEnvelope = (envelopeId: string) => {
-    const key = `${month.id}:${envelopeId}`;
-    setExpandedKey(prev => (prev === key ? null : key));
+  /** Budgets after every move made in this session. */
+  const budgetOf = (id: string) => {
+    const base = month.budgets[id] ?? 0;
+    if (!isLive) return base;
+    const shift = (list: Move[]) =>
+      list.reduce((total, move) => total + (move.to === id ? move.cents : move.from === id ? -move.cents : 0), 0);
+    return base + shift(moves) - shift(FIRST_MOVES);
   };
 
-  const coverEnvelope = (envelopeId: string) => {
-    setCoveredKeys(prev => new Set([...prev, `${month.id}:${envelopeId}`]));
+  const standings = ENVELOPES.map(({id}) => ({id, budget: budgetOf(id), spent: spentOn(id)}));
+  const budget = standings.reduce((total, item) => total + item.budget, 0);
+  const spent = standings.reduce((total, item) => total + item.spent, 0);
+  const savings = month.income - BILLS_TOTAL - budget;
+  const spare = (id: string) => {
+    if (id === SAVINGS) return Math.max(0, savings);
+    const item = standings.find(standing => standing.id === id);
+    return item == null ? 0 : Math.max(0, item.budget - item.spent);
   };
 
-  // Month summary body — docked in a LayoutPanel on wide viewports, rendered
-  // as a Card at the bottom of the column <=900px (single-pane fallback).
-  const monthSummary = (
-    <VStack gap={4}>
-      <VStack gap={2}>
-        <Text type="label">Overspent envelopes</Text>
-        {overRows.length === 0 ? (
-          <HStack gap={2} vAlign="center">
-            <span style={styles.coveredIcon}>
-              <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-            </span>
-            <Text type="supporting" color="secondary">
-              Every envelope is within budget this month.
-            </Text>
-          </HStack>
-        ) : (
-          overRows.map(row => (
-            <HStack key={row.id} gap={2} vAlign="center">
-              <span style={row.isCovered ? styles.coveredIcon : styles.alertIcon}>
-                <Icon
-                  icon={row.isCovered ? CheckCircle2Icon : AlertTriangleIcon}
-                  size="sm"
-                  color="inherit"
-                />
-              </span>
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="supporting" maxLines={1}>
-                    {row.name}
-                  </Text>
-                  <Text
-                    type="supporting"
-                    color="secondary"
-                    style={styles.numeric}>
-                    {row.isCovered
-                      ? `Covered ${formatUsd(row.over)} from Safe to spend`
-                      : `${formatUsd(row.over)} over budget`}
-                  </Text>
-                </VStack>
-              </StackItem>
-              {!row.isCovered && (
-                <Button
-                  label="Cover"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => coverEnvelope(row.id)}
-                />
-              )}
-            </HStack>
-          ))
-        )}
-      </VStack>
-      <Divider />
-      <VStack gap={2}>
-        <Text type="label">Bills</Text>
-        {month.bills.map(bill => (
-          <HStack key={bill.id} gap={2} vAlign="center">
-            <div style={styles.txnDate}>
-              <Text type="supporting" color="secondary" style={styles.numeric}>
-                {bill.date}
-              </Text>
-            </div>
-            <StackItem size="fill">
-              <Text type="supporting" maxLines={1}>
-                {bill.name}
-              </Text>
-            </StackItem>
-            <Text type="supporting" style={styles.numeric}>
-              {formatUsd(bill.amount)}
-            </Text>
-            <Badge
-              label={bill.status === 'paid' ? 'Paid' : 'Due'}
-              variant={bill.status === 'paid' ? 'neutral' : 'orange'}
-            />
-          </HStack>
-        ))}
-      </VStack>
-      <Divider />
-      <Text type="supporting" color="secondary">
-        Unspent envelope dollars roll into next month's starting balances;
-        Safe to spend does not roll over.
-      </Text>
-    </VStack>
+  // The move being set up shows in the rows before it is made.
+  const isDrafting = isLive && openRow != null && draft.cents > 0;
+  const previewed = standings.map(item => {
+    if (!isDrafting) return item;
+    const change = item.id === openRow ? draft.cents : item.id === draft.from ? -draft.cents : 0;
+    return {...item, budget: item.budget + change};
+  });
+
+  const toggle = (id: string) => {
+    if (openRow === id) {
+      setOpenRow(null);
+      return;
+    }
+    const item = standings.find(standing => standing.id === id);
+    const short = item == null ? 0 : Math.max(0, item.spent - item.budget);
+    // Suggest the budget that would have the most left at its current pace.
+    const pace = month.today / month.days;
+    const best = standings
+      .filter(other => other.id !== id)
+      .map(other => ({id: other.id, extra: other.budget - other.spent / pace}))
+      .sort((a, b) => b.extra - a.extra)[0];
+    setDraft({from: best.id, cents: Math.min(short, spare(best.id))});
+    setOpenRow(id);
+  };
+
+  const makeMove = (to: string) => {
+    const move: Move = {id: Math.max(0, ...moves.map(item => item.id)) + 1, day: month.today, from: draft.from, to, cents: draft.cents};
+    setMoves(current => [...current, move]);
+    setOpenRow(null);
+    const dismiss = showToast({
+      body: `Moved ${exact(move.cents)} from ${nameOf(move.from)} to ${nameOf(to)}`,
+      uniqueID: 'move',
+      endContent: (
+        <Button
+          size="sm"
+          variant="ghost"
+          label="Undo"
+          onClick={() => {
+            setMoves(current => current.filter(item => item.id !== move.id));
+            dismiss();
+          }}
+        />
+      ),
+    });
+  };
+
+  const left = budget - spent;
+  const daysLeft = month.days - month.today;
+  const ahead = spent - (budget * month.today) / month.days;
+  const overCount = standings.filter(item => item.spent > item.budget).length;
+  const pace = month.today / month.days;
+
+  const side = (
+    <MonthPanel
+      month={month}
+      isLive={isLive}
+      budget={budget}
+      savings={savings}
+      moves={isLive ? moves : []}
+      paid={isLive ? paid : BILLS.map(bill => bill.id)}
+      isStacked={!isDocked}
+      onPay={(id, isPaid) => setPaid(current => (isPaid ? [...current, id] : current.filter(item => item !== id)))}
+      onUndo={id => setMoves(current => current.filter(item => item.id !== id))}
+    />
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <div style={styles.brandChip}>
-                  <Icon icon={WalletIcon} size="sm" color="inherit" />
-                </div>
-                <Heading level={1}>Budget Tracker</Heading>
-                {!isPhone && (
-                  <Text
-                    type="supporting"
-                    color="secondary"
-                    style={styles.numeric}>
-                    {month.full} · {formatUsd(month.income)} income
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            <SegmentedControl
-              value={monthId}
-              onChange={setMonthId}
-              label="Month"
-              size={isPhone ? 'lg' : 'md'}>
-              {MONTHS.map(candidate => (
-                <SegmentedControlItem
-                  key={candidate.id}
-                  value={candidate.id}
-                  label={candidate.label}
-                />
-              ))}
-            </SegmentedControl>
-          </HStack>
-        </LayoutHeader>
-      }
-      end={
-        isStacked ? undefined : (
-          <LayoutPanel width={320} label="Month summary">
-            <VStack gap={4}>
-              <Heading level={3}>Month summary</Heading>
-              {monthSummary}
-            </VStack>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={6}>
-          <div style={styles.page}>
-            <VStack gap={6}>
-              {/* KPI row — 4-up, reflowing to 2-up and 1-up as space narrows */}
-              <Grid columns={{minWidth: 200, max: 4}} gap={4}>
-                <KpiCard
-                  label="Income"
-                  value={formatUsd(month.income)}
-                  description={month.incomeNote}
-                />
-                <KpiCard
-                  label="Budgeted"
-                  value={formatUsd(budgetedTotal)}
-                  description={`${Math.round(
-                    (budgetedTotal / month.income) * 100,
-                  )}% of income across ${rows.length} envelopes`}
-                  progressPct={(budgetedTotal / month.income) * 100}
-                />
-                <KpiCard
-                  label="Spent"
-                  value={formatUsd(spentTotal)}
-                  description={`${Math.round(
-                    (spentTotal / budgetedTotal) * 100,
-                  )}% of budgeted${
-                    month.asOfDay < month.days
-                      ? ` · through day ${month.asOfDay}`
-                      : ''
-                  }`}
-                  progressPct={(spentTotal / budgetedTotal) * 100}
-                />
-                <KpiCard
-                  label="Safe to spend"
-                  value={formatUsd(safeToSpend)}
-                  description={
-                    uncoveredOver > 0
-                      ? `${formatUsd(uncoveredOver)} overspend not yet covered`
-                      : 'After envelopes and covered overspends'
-                  }
-                  isDescriptionAlert={uncoveredOver > 0}
-                />
-              </Grid>
+    <div style={theme} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <BudgetMark />
+              <Heading level={1} xstyle={s.title}>
+                Budget
+              </Heading>
+              <SegmentedControl
+                label="Month"
+                size="sm"
+                value={monthId}
+                onChange={value => {
+                  setMonthId(value);
+                  setOpenRow(null);
+                }}>
+                {MONTHS.map(item => (
+                  <SegmentedControlItem key={item.id} value={item.id} label={isPhone ? item.short : item.name} />
+                ))}
+              </SegmentedControl>
+              <Button
+                variant="primary"
+                label="Add expense"
+                isIconOnly={isPhone}
+                icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
+                onClick={() => setIsAdding(true)}
+              />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <div {...stylex.props(s.column)}>
+              <section aria-label={`${month.name} spending`} {...stylex.props(s.panel, s.lead)}>
+                <h2 {...stylex.props(s.leadText)}>
+                  {isLive
+                    ? left >= 0
+                      ? `${whole(left)} left, about ${whole(left / daysLeft)} a day until ${month.name} ${month.days}`
+                      : `${whole(left)} over budget with ${daysLeft} days to go`
+                    : `${month.name} finished ${whole(left)} ${left >= 0 ? 'under' : 'over'} budget`}
+                </h2>
+                <p {...stylex.props(s.leadNote)}>
+                  {isLive
+                    ? `Spending is ${whole(ahead)} ${ahead > 0 ? 'ahead of' : 'behind'} an even pace.${overCount > 0 ? ` ${overCount === 1 ? 'One budget is' : `${overCount} budgets are`} over.` : ' Every budget is covered.'}`
+                    : `You spent ${whole(spent)} of ${whole(budget)}.`}
+                </p>
+                <SpendingChart key={month.id} month={month} spending={spending} budget={budget} />
+              </section>
 
-              {/* Flexible-spend burn-down — CSS-only bars, no chart library */}
-              <Card>
-                <VStack gap={3}>
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Heading level={3}>Monthly burn-down</Heading>
-                    <Text type="supporting" color="secondary">
-                      Flexible spend remaining per day vs even pace
-                    </Text>
-                  </HStack>
-                  <BurnDownStrip month={month} isPhone={isPhone} />
-                </VStack>
-              </Card>
-
-              {/* Envelope ledger — click a row to reveal its transactions */}
-              <Card>
-                <VStack gap={2}>
-                  <HStack gap={3} vAlign="center" wrap="wrap">
-                    <StackItem size="fill">
-                      <HStack gap={2} vAlign="center">
-                        <Heading level={3}>Envelopes</Heading>
-                        <Text type="supporting" color="secondary">
-                          Tap a row for recent transactions
-                        </Text>
-                      </HStack>
-                    </StackItem>
-                    <SegmentedControl
-                      value={envelopeFilter}
-                      onChange={setEnvelopeFilter}
-                      label="Envelope filter"
-                      size={isPhone ? 'lg' : 'md'}>
-                      <SegmentedControlItem
-                        value="all"
-                        label={`All (${rows.length})`}
-                      />
-                      <SegmentedControlItem
-                        value="over"
-                        label={`Over budget (${overRows.length})`}
-                      />
-                    </SegmentedControl>
-                  </HStack>
-                  <VStack gap={0}>
-                    {visibleRows.map((row, index) => (
-                      <VStack key={row.id} gap={0}>
-                        <EnvelopeRow
-                          row={row}
-                          monthId={month.id}
-                          isExpanded={expandedKey === `${month.id}:${row.id}`}
-                          isPhone={isPhone}
-                          onToggle={toggleEnvelope}
-                        />
-                        {index < visibleRows.length - 1 && <Divider />}
-                      </VStack>
-                    ))}
-                    {visibleRows.length === 0 && (
-                      <Text type="supporting" color="secondary">
-                        No envelopes match this filter for {month.full}.
-                      </Text>
+              <section aria-label="Budgets" {...stylex.props(s.panel)}>
+                <div {...stylex.props(s.scale)}>
+                  <Heading level={2} xstyle={s.scaleTitle}>
+                    Budgets
+                  </Heading>
+                  <div aria-hidden="true" {...stylex.props(s.scaleMarks)}>
+                    {isLive && (
+                      <span {...stylex.props(s.scaleMark)} style={{insetInlineStart: at(pace)}}>
+                        Today
+                      </span>
                     )}
-                  </VStack>
-                </VStack>
-              </Card>
+                    <span {...stylex.props(s.scaleMark)} style={{insetInlineStart: at(1)}}>
+                      Budget
+                    </span>
+                  </div>
+                </div>
+                {ENVELOPES.map((envelope, index) => {
+                  const isOpen = openRow === envelope.id;
+                  return (
+                    <BudgetRow
+                      key={envelope.id}
+                      envelope={envelope}
+                      standing={previewed[index]}
+                      pace={pace}
+                      isOpen={isOpen}
+                      isPreview={isDrafting && (isOpen || draft.from === envelope.id)}
+                      canMove={isLive}
+                      onToggle={() => toggle(envelope.id)}>
+                      <PurchaseList month={month} items={spending.filter(item => item.envelope === envelope.id)} />
+                      {isLive ? (
+                        <MoveMoney
+                          to={envelope.id}
+                          draft={draft}
+                          standings={standings}
+                          savings={savings}
+                          spare={spare}
+                          onChange={setDraft}
+                          onCancel={() => setOpenRow(null)}
+                          onMove={() => makeMove(envelope.id)}
+                        />
+                      ) : (
+                        <p {...stylex.props(s.moverResult)}>
+                          {month.name} is closed. You budgeted {exact(standings[index].budget)} and spent {exact(standings[index].spent)}.
+                        </p>
+                      )}
+                    </BudgetRow>
+                  );
+                })}
+              </section>
+              {!isDocked && side}
+            </div>
+          </LayoutContent>
+        }
+        end={
+          isDocked ? (
+            <LayoutPanel width={336} padding={0} hasDivider label="This month">
+              {side}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+      <Dialog isOpen={isAdding} onOpenChange={setIsAdding} purpose="form" width={420} padding={5} aria-label="Add expense">
+        <AddExpense
+          onClose={() => setIsAdding(false)}
+          onAdd={(envelope, place, cents) => {
+            setAdded(current => [...current, {id: `new-${current.length}`, envelope, place, cents, day: 18}]);
+            setMonthId(OPEN_MONTH);
+            setIsAdding(false);
+            showToast({body: `Added ${exact(cents)} at ${place} to ${nameOf(envelope)}`, uniqueID: 'add'});
+          }}
+        />
+      </Dialog>
+    </div>
+  );
+}
 
-              {/* <=900px single-pane fallback: the docked panel's content
-                  joins the column as a Card instead. */}
-              {isStacked && (
-                <Card>
-                  <VStack gap={4}>
-                    <Heading level={3}>Month summary</Heading>
-                    {monthSummary}
-                  </VStack>
-                </Card>
-              )}
-            </VStack>
+function PurchaseList({month, items}: {month: Month; items: Purchase[]}) {
+  const sorted = [...items].sort((a, b) => b.day - a.day);
+  return (
+    <div>
+      <Heading level={3} xstyle={s.openTitle}>
+        Purchases
+      </Heading>
+      {sorted.length === 0 && <p {...stylex.props(s.moverResult)}>Nothing bought yet.</p>}
+      {sorted.map(item => (
+        <div key={item.id} {...stylex.props(s.purchase)}>
+          <span {...stylex.props(s.quiet, s.num)}>
+            {month.short} {item.day}
+          </span>
+          <span {...stylex.props(s.clip)}>{item.place}</span>
+          <span {...stylex.props(s.num)}>{exact(item.cents)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ============= MOVE MONEY =============
+
+interface MoveMoneyProps {
+  to: string;
+  draft: Draft;
+  standings: Standing[];
+  savings: number;
+  spare: (id: string) => number;
+  onChange: (draft: Draft) => void;
+  onCancel: () => void;
+  onMove: () => void;
+}
+
+function MoveMoney({to, draft, standings, savings, spare, onChange, onCancel, onMove}: MoveMoneyProps) {
+  const target = standings.find(item => item.id === to);
+  const short = target == null ? 0 : target.spent - target.budget;
+  const available = spare(draft.from);
+  const after = -short + draft.cents;
+  const options = [
+    ...standings
+      .filter(item => item.id !== to && item.budget > item.spent)
+      .map(item => ({value: item.id, label: `${nameOf(item.id)}, ${exact(item.budget - item.spent)} left`})),
+    {value: SAVINGS, label: `Savings, ${exact(savings)}`},
+  ];
+  return (
+    <div {...stylex.props(s.mover)}>
+      <Selector
+        label="Take money from"
+        options={options}
+        value={draft.from}
+        onChange={from => onChange({from, cents: Math.min(spare(from), draft.cents > 0 ? draft.cents : Math.max(0, short))})}
+      />
+      <Slider
+        label="Amount"
+        valueDisplay="text"
+        min={0}
+        max={available}
+        step={25}
+        value={draft.cents}
+        formatValue={exact}
+        onChange={(cents: number) => onChange({...draft, cents})}
+      />
+      <p role="status" {...stylex.props(s.moverResult)}>
+        {draft.cents === 0 ? (
+          `Choose how much to add to ${nameOf(to)}.`
+        ) : (
+          <>
+            {nameOf(to)} will {after < 0 ? 'still be ' : 'have '}
+            <span {...stylex.props(s.strong, s.num)}>
+              {exact(after)} {after < 0 ? 'over' : 'left'}
+            </span>
+            . {nameOf(draft.from)} will have <span {...stylex.props(s.strong, s.num)}>{exact(available - draft.cents)}</span>
+            {draft.from === SAVINGS ? '.' : ' left.'}
+          </>
+        )}
+      </p>
+      <div {...stylex.props(s.actions)}>
+        <Button variant="primary" label={draft.cents === 0 ? 'Move money' : `Move ${exact(draft.cents)}`} isDisabled={draft.cents === 0} onClick={onMove} />
+        <Button variant="ghost" label="Cancel" onClick={onCancel} />
+      </div>
+    </div>
+  );
+}
+
+// ============= MONTH PANEL =============
+
+interface MonthPanelProps {
+  month: Month;
+  isLive: boolean;
+  budget: number;
+  savings: number;
+  moves: Move[];
+  paid: string[];
+  isStacked: boolean;
+  onPay: (id: string, isPaid: boolean) => void;
+  onUndo: (id: number) => void;
+}
+
+function MonthPanel({month, isLive, budget, savings, moves, paid, isStacked, onPay, onUndo}: MonthPanelProps) {
+  const parts = [
+    {label: 'Bills', cents: BILLS_TOTAL, color: 'var(--bt-bills)'},
+    {label: 'Budgets', cents: budget, color: 'var(--bt-fill)'},
+    {label: 'Savings', cents: savings, color: 'var(--bt-savings)'},
+  ];
+  const due = BILLS.filter(bill => !paid.includes(bill.id)).reduce((total, bill) => total + bill.cents, 0);
+  return (
+    <div {...stylex.props(s.side, isStacked && s.sideStacked)}>
+      <section {...stylex.props(s.section)}>
+        <div {...stylex.props(s.sectionHead)}>
+          <Heading level={2} xstyle={s.sectionTitle}>
+            {month.name} income
+          </Heading>
+          <span {...stylex.props(s.num, s.strong)}>{whole(month.income)}</span>
+        </div>
+        <div aria-hidden="true" {...stylex.props(s.split)}>
+          {parts.map(part => (
+            <span key={part.label} {...stylex.props(s.splitPart)} style={{width: `${(part.cents / month.income) * 100}%`, backgroundColor: part.color}} />
+          ))}
+        </div>
+        {parts.map(part => (
+          <div key={part.label} {...stylex.props(s.legendRow)}>
+            <span {...stylex.props(s.swatch)} style={{backgroundColor: part.color}} />
+            {part.label}
+            <span {...stylex.props(s.legendValue, s.num)}>{exact(part.cents)}</span>
           </div>
-        </LayoutContent>
-      }
-    />
+        ))}
+      </section>
+
+      <section {...stylex.props(s.section)}>
+        <div {...stylex.props(s.sectionHead)}>
+          <Heading level={2} xstyle={s.sectionTitle}>
+            Bills
+          </Heading>
+          <span {...stylex.props(s.num, s.quiet)}>{due > 0 ? `${whole(due)} to pay` : 'All paid'}</span>
+        </div>
+        {BILLS.map(bill => {
+          const isPaid = paid.includes(bill.id);
+          return (
+            <div key={bill.id} {...stylex.props(s.bill)}>
+              <CheckboxInput
+                size="sm"
+                label={`${bill.name} paid`}
+                isLabelHidden
+                value={isPaid}
+                isReadOnly={!isLive}
+                onChange={checked => onPay(bill.id, checked)}
+              />
+              <span {...stylex.props(s.billName, s.clip, isPaid && s.quiet)}>{bill.name}</span>
+              <span {...stylex.props(s.quiet, s.num)}>
+                {month.short} {bill.day}
+              </span>
+              <span {...stylex.props(s.num, isPaid && s.quiet)} style={{minWidth: 76, textAlign: 'end'}}>
+                {exact(bill.cents)}
+              </span>
+            </div>
+          );
+        })}
+      </section>
+
+      {moves.length > 0 && (
+        <section {...stylex.props(s.section)}>
+          <div {...stylex.props(s.sectionHead)}>
+            <Heading level={2} xstyle={s.sectionTitle}>
+              Money moved
+            </Heading>
+          </div>
+          {[...moves].reverse().map(move => (
+            <div key={move.id} {...stylex.props(s.moveRow)}>
+              <div {...stylex.props(s.moveText)}>
+                <div {...stylex.props(s.num)}>
+                  {exact(move.cents)}{' '}
+                  <span {...stylex.props(s.quiet)}>
+                    on {month.short} {move.day}
+                  </span>
+                </div>
+                <div {...stylex.props(s.quiet, s.clip)}>
+                  {nameOf(move.from)} to {nameOf(move.to)}
+                </div>
+              </div>
+              <Button size="sm" variant="ghost" label={`Undo move to ${nameOf(move.to)}`} onClick={() => onUndo(move.id)}>
+                Undo
+              </Button>
+            </div>
+          ))}
+        </section>
+      )}
+    </div>
+  );
+}
+
+// ============= ADD EXPENSE =============
+
+interface AddExpenseProps {
+  onClose: () => void;
+  onAdd: (envelope: string, place: string, cents: number) => void;
+}
+
+function AddExpense({onClose, onAdd}: AddExpenseProps) {
+  const [amount, setAmount] = useState<number | null>(null);
+  const [place, setPlace] = useState('');
+  const [envelope, setEnvelope] = useState('groceries');
+  const [isChecked, setIsChecked] = useState(false);
+  const needsAmount = amount == null || amount <= 0;
+  const needsPlace = place.trim() === '';
+  const submit = () => {
+    if (needsAmount || needsPlace) {
+      setIsChecked(true);
+      return;
+    }
+    onAdd(envelope, place.trim(), Math.round((amount ?? 0) * 100));
+  };
+  return (
+    <>
+      <DialogHeader style={{margin: '-20px -20px 0'}} title="Add expense" onOpenChange={onClose} />
+      <div {...stylex.props(s.form)}>
+        <NumberInput
+          label="Amount"
+          units="USD"
+          placeholder="0.00"
+          hasAutoFocus
+          hasClear
+          min={0}
+          step={0.01}
+          value={amount}
+          onChange={setAmount}
+          onEnter={submit}
+          status={isChecked && needsAmount ? {type: 'error', message: 'Enter an amount'} : undefined}
+        />
+        <TextInput
+          label="Place"
+          placeholder="Where you bought it"
+          value={place}
+          onChange={setPlace}
+          onEnter={submit}
+          status={isChecked && needsPlace ? {type: 'error', message: 'Enter a place'} : undefined}
+        />
+        <Selector
+          label="Budget"
+          options={ENVELOPES.map(item => ({value: item.id, label: item.name}))}
+          value={envelope}
+          onChange={setEnvelope}
+        />
+        <div {...stylex.props(s.formEnd)}>
+          <Button variant="ghost" label="Cancel" onClick={onClose} />
+          <Button variant="primary" label="Add expense" onClick={submit} />
+        </div>
+      </div>
+    </>
   );
 }
