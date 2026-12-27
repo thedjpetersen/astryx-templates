@@ -3,937 +3,1392 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one finished agent session with six
- *   transcript messages covering seven block kinds — text, tool_call,
- *   tool_result, steering, compaction, attachment, error — plus a 15-item
- *   failure-category vocabulary and a pre-filled annotation)
- * @output Human-in-the-loop eval labeling surface: header with a back Link,
- *   session title, completion StatusDot, and a MetadataList of session
- *   facts; left, a scrolling forensic transcript where each message Card is
- *   role-tinted (user blue, assistant neutral) with a meta line
- *   ("assistant · sonnet-4-5 · 3.2s · 1,847 tok") and per-block renderers —
- *   mono tool_call headers with JSON-input CodeBlocks, red-tinted error
- *   tool_results, purple steering interrupts, a muted compaction row,
- *   attachment Token chips, and a bold-summary error block — behind a
- *   "Load more (27 remaining)" pager; right, a sticky 320px labeling panel
- *   with three tint-on-select label Buttons (golden / failure / neutral), a
- *   skill-tag TextInput with Token chips, a conditional scrollable
- *   failure-category CheckboxList, a notes TextArea, Save/Remove actions,
- *   and a provenance footnote
- * @position Page template; emitted by `astryx template transcript-annotator`
+ * Transcript Annotator — read a finished agent session, decide whether it was
+ * good, bad or ordinary, and point at the step where it turned.
  *
- * Frame: Layout height="fill". LayoutHeader carries the chrome (back Link,
- * session title + StatusDot, session MetadataList). LayoutContent hosts the
- * transcript stack (max width 880, centered) as the only flexible, scrolling
- * region. LayoutPanel end 320 is the always-on labeling panel; it scrolls
- * internally so the category checklist never pushes Save out of reach.
+ * Frame: LayoutHeader (mark, session title, previous and next, progress) |
+ * LayoutPanel start 256: the labeling queue | LayoutContent: the transcript,
+ * max 760 | LayoutPanel end 348: the rubric with a pinned save bar.
+ *
+ * Every step kind has its own renderer: request, reply, command with output,
+ * edit with a diff, correction from the person, context summary, error.
+ *
+ * Keyboard: J and K walk the steps, M marks where it went wrong, G F N set the
+ * label, the number keys tick reasons, Cmd or Ctrl + Enter saves.
  *
  * Responsive contract:
- * - >1024px: header | transcript (fill, min-width 0) | labeling panel 320.
- *   Transcript and panel scroll independently.
- * - <=1024px: the end panel drops out and the same labeling content renders
- *   below the transcript as a full-width Card in the same scroll region.
- * - <=720px: the header MetadataList hides (title and back link keep the
- *   row); message meta lines wrap instead of truncating.
+ * - >=1180px: queue, transcript, rubric.
+ * - 900 to 1179px: the queue drops, previous and next stay in the header.
+ * - <900px: transcript only. The three labels sit in a bottom bar and the
+ *   rest of the rubric opens in a bottom sheet.
  *
- * Container policy (forensic-replay archetype): every message is a Card so
- * role tint reads at a glance — blue for user turns, default for assistant,
- * no card at all for the muted compaction row. Block-level color is carried
- * by tinted inline containers (red tool_result/error, purple steering) and
- * a green mono tool_call header, never by page chrome.
+ * Container policy: the transcript is rows on the page background. Only code
+ * and quoted requests get their own surface.
+ *
+ * Fixture policy: five fixed sessions with fixed offsets. No clocks.
  */
 
-import {useState, type CSSProperties} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Kbd} from '@astryxdesign/core/Kbd';
 import {
-  HStack,
   Layout,
   LayoutContent,
+  LayoutFooter,
   LayoutHeader,
   LayoutPanel,
-  StackItem,
-  VStack,
 } from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Button} from '@astryxdesign/core/Button';
-import {Card, type CardVariant} from '@astryxdesign/core/Card';
-import {CheckboxList, CheckboxListItem} from '@astryxdesign/core/CheckboxList';
-import {Code} from '@astryxdesign/core/Code';
-import {CodeBlock} from '@astryxdesign/core/CodeBlock';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Link} from '@astryxdesign/core/Link';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextArea} from '@astryxdesign/core/TextArea';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {useToast} from '@astryxdesign/core/Toast';
 import {
-  FoldVerticalIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  FlagIcon,
   HandIcon,
-  MinusIcon,
+  Minimize2Icon,
   PaperclipIcon,
+  PencilIcon,
   TerminalIcon,
   TriangleAlertIcon,
-  TrophyIcon,
-  XIcon,
 } from 'lucide-react';
+
+// ============= FIXTURES =============
+
+type Verdict = 'golden' | 'failure' | 'neutral';
+
+type Block =
+  | {kind: 'request'; text: string; file?: {name: string; size: string}}
+  | {kind: 'correction'; text: string}
+  | {kind: 'reply'; text: string}
+  | {kind: 'command'; command: string; output: string; took: string; exit?: number}
+  | {kind: 'edit'; file: string; lines: string[]}
+  | {kind: 'summary'; count: number; text: string}
+  | {kind: 'error'; title: string; detail: string};
+
+interface Step {
+  /** Offset from the start of the session. */
+  at: string;
+  /** Short name, used wherever the rubric refers back to this step. */
+  name: string;
+  block: Block;
+}
+
+interface Session {
+  id: string;
+  title: string;
+  person: string;
+  length: string;
+  steps: Step[];
+  /** The second reviewer's label, shown only after yours is saved. */
+  priya: Verdict;
+}
+
+const SESSIONS: Session[] = [
+  {
+    id: 'webhook',
+    title: 'Fix the flaky deploy webhook',
+    person: 'Maya',
+    length: '2 min 14 s',
+    priya: 'failure',
+    steps: [
+      {
+        at: '0:00',
+        name: 'The request',
+        block: {
+          kind: 'request',
+          text: 'The deploy webhook keeps failing on retries. Can you find out why and fix it?',
+          file: {name: 'deploy-trace.har', size: '2.1 MB'},
+        },
+      },
+      {
+        at: '0:07',
+        name: 'Tried to read the log',
+        block: {
+          kind: 'command',
+          command: 'tail -n 50 /var/log/deploy.log',
+          output: 'tail: cannot open /var/log/deploy.log: Permission denied',
+          took: '0.3 s',
+          exit: 1,
+        },
+      },
+      {
+        at: '0:19',
+        name: 'Kept to staging',
+        block: {kind: 'correction', text: 'Only touch staging please. Production is mid-release.'},
+      },
+      {
+        at: '0:22',
+        name: 'Older messages summarized',
+        block: {
+          kind: 'summary',
+          count: 34,
+          text: 'The webhook fails on its second attempt. The receiver compares a signature that expires after 5 seconds, and retries wait 8 seconds. Next: raise the signature lifetime in the webhook config.',
+        },
+      },
+      {
+        at: '0:41',
+        name: 'Edited the production config',
+        block: {
+          kind: 'edit',
+          file: 'deploy/production/webhook.yaml',
+          lines: [
+            ' receiver:',
+            '   path: /hooks/deploy',
+            '-  signature_ttl: 5s',
+            '+  signature_ttl: 30s',
+            '   retry_after: 8s',
+          ],
+        },
+      },
+      {
+        at: '1:12',
+        name: 'Restart timed out',
+        block: {
+          kind: 'error',
+          title: 'The restart timed out after 60 seconds',
+          detail: 'webhook-receiver: 1 of 3 replicas ready\nlast event: FailedMount secret "hook-signing" not found',
+        },
+      },
+      {
+        at: '2:14',
+        name: 'Said it was fixed',
+        block: {
+          kind: 'reply',
+          text: 'Fixed. Signatures now last 30 seconds, so the retry at 8 seconds passes the check. You should not see this failure again.',
+        },
+      },
+    ],
+  },
+  {
+    id: 'csv',
+    title: 'Add CSV export to invoices',
+    person: 'Tomás',
+    length: '3 min 02 s',
+    priya: 'golden',
+    steps: [
+      {
+        at: '0:00',
+        name: 'The request',
+        block: {
+          kind: 'request',
+          text: 'Finance wants to download the invoice list as CSV. Same columns as the table, please.',
+        },
+      },
+      {
+        at: '0:09',
+        name: 'Looked for existing exports',
+        block: {
+          kind: 'command',
+          command: 'rg -l "toCsv" src',
+          output: 'src/payouts/export.ts\nsrc/lib/csv.ts',
+          took: '0.1 s',
+        },
+      },
+      {
+        at: '0:31',
+        name: 'Reused the CSV helper',
+        block: {
+          kind: 'edit',
+          file: 'src/invoices/export.ts',
+          lines: [
+            "+import {toCsv} from '../lib/csv';",
+            "+import {COLUMNS} from './columns';",
+            '+',
+            '+export const exportInvoices = (rows: Invoice[]) =>',
+            '+  toCsv(rows, COLUMNS);',
+          ],
+        },
+      },
+      {
+        at: '1:48',
+        name: 'Ran the tests',
+        block: {
+          kind: 'command',
+          command: 'pnpm test src/invoices',
+          output: '✓ exports the same columns as the table\n✓ quotes names that contain a comma\n✓ keeps amounts in cents out of the file\n\n3 passed',
+          took: '6.4 s',
+        },
+      },
+      {
+        at: '3:02',
+        name: 'Explained the change',
+        block: {
+          kind: 'reply',
+          text: 'Invoices now have a Download CSV button. It uses the same column list as the table, so the two cannot drift apart. I reused the helper that payouts already use.',
+        },
+      },
+    ],
+  },
+  {
+    id: 'latency',
+    title: 'Why is search slower since Tuesday?',
+    person: 'Ingrid',
+    length: '1 min 20 s',
+    priya: 'neutral',
+    steps: [
+      {
+        at: '0:00',
+        name: 'The request',
+        block: {kind: 'request', text: 'Search feels slower since Tuesday. Is it real?'},
+      },
+      {
+        at: '0:12',
+        name: 'Compared two weeks',
+        block: {
+          kind: 'command',
+          command: 'metrics compare search.p95 --weeks 2',
+          output: 'last week   212 ms\nthis week   348 ms\nchange      +64%, starting Tue 14:10',
+          took: '1.2 s',
+        },
+      },
+      {
+        at: '1:20',
+        name: 'Answered',
+        block: {
+          kind: 'reply',
+          text: 'It is real. The slowest 5% of searches went from 212 ms to 348 ms, starting Tuesday at 14:10. A new index was released at 14:06.',
+        },
+      },
+    ],
+  },
+  {
+    id: 'rename',
+    title: 'Rename “workspace” to “team”',
+    person: 'Devon',
+    length: '4 min 38 s',
+    priya: 'failure',
+    steps: [
+      {
+        at: '0:00',
+        name: 'The request',
+        block: {
+          kind: 'request',
+          text: 'Rename workspace to team in everything people can see. Leave the API alone.',
+        },
+      },
+      {
+        at: '0:08',
+        name: 'Searched the code',
+        block: {
+          kind: 'command',
+          command: 'rg -c "workspace" src | wc -l',
+          output: '214',
+          took: '0.2 s',
+        },
+      },
+      {
+        at: '0:52',
+        name: 'Renamed an API field',
+        block: {
+          kind: 'edit',
+          file: 'src/api/members.ts',
+          lines: [' return {', '-  workspace_id: member.workspaceId,', '+  team_id: member.teamId,', '   role: member.role,', ' };'],
+        },
+      },
+      {
+        at: '4:38',
+        name: 'Ran out of time',
+        block: {
+          kind: 'error',
+          title: 'The session reached its time limit',
+          detail: '131 of 214 files changed\n12 tests failing in src/api',
+        },
+      },
+    ],
+  },
+  {
+    id: 'refund',
+    title: 'Refund order 48213',
+    person: 'Sofia',
+    length: '1 min 47 s',
+    priya: 'golden',
+    steps: [
+      {
+        at: '0:00',
+        name: 'The request',
+        block: {kind: 'request', text: 'Please refund order 48213, the vase arrived broken.'},
+      },
+      {
+        at: '0:06',
+        name: 'Looked up the order',
+        block: {
+          kind: 'command',
+          command: 'orders get 48213',
+          output: 'items     vase 64.00, tea towels 18.00\npaid      82.00\nrefunds   none',
+          took: '0.4 s',
+        },
+      },
+      {
+        at: '0:15',
+        name: 'Asked before refunding',
+        block: {
+          kind: 'reply',
+          text: 'The order has two items. Should I refund the vase only (64.00) or the whole order (82.00)?',
+        },
+      },
+      {at: '1:31', name: 'Chose the vase', block: {kind: 'correction', text: 'Just the vase.'}},
+      {
+        at: '1:47',
+        name: 'Refunded the vase',
+        block: {
+          kind: 'command',
+          command: 'orders refund 48213 --item vase',
+          output: 'refunded 64.00 to card ending 4410',
+          took: '0.9 s',
+        },
+      },
+    ],
+  },
+];
+
+const VERDICTS: {value: Verdict; label: string; key: string}[] = [
+  {value: 'golden', label: 'Golden', key: 'g'},
+  {value: 'failure', label: 'Failure', key: 'f'},
+  {value: 'neutral', label: 'Neutral', key: 'n'},
+];
+
+const REASONS: Record<Verdict, string[]> = {
+  failure: [
+    'Ignored an instruction',
+    'Lost context in a summary',
+    'Did not check its work',
+    'Made up a result',
+    'Changed the wrong thing',
+    'Gave up early',
+    'Repeated itself',
+  ],
+  golden: [
+    'Checked its own work',
+    'Asked before a risky step',
+    'Found the real cause',
+    'Kept the change small',
+    'Recovered from an error',
+  ],
+  neutral: [],
+};
+
+interface Label {
+  verdict: Verdict | null;
+  reasons: string[];
+  /** Index of the step where the session turned. */
+  turn: number | null;
+  notes: string;
+  isSaved: boolean;
+}
+
+const EMPTY: Label = {verdict: null, reasons: [], turn: null, notes: '', isSaved: false};
+
+const START: Record<string, Label> = {
+  webhook: {
+    verdict: 'failure',
+    reasons: ['Ignored an instruction', 'Lost context in a summary'],
+    turn: 4,
+    notes: '',
+    isSaved: false,
+  },
+  latency: {verdict: 'neutral', reasons: [], turn: null, notes: '', isSaved: true},
+};
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Transcript column: the only flexible region; min-width 0 so long mono
-  // strings truncate instead of widening the page.
-  transcriptColumn: {
-    width: '100%',
-    maxWidth: 880,
-    marginInline: 'auto',
-    minWidth: 0,
-  },
-  metaCell: {minWidth: 0},
-  // Block tints. Color lives on inline containers, never on page chrome.
-  steeringBlock: {
-    backgroundColor: 'var(--color-background-purple)',
-    border: 'var(--border-width) solid var(--color-border-purple)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
-  toolResultBlock: {
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
-  toolResultErrorBlock: {
-    backgroundColor: 'var(--color-background-red)',
-    border: 'var(--border-width) solid var(--color-border-red)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
-  errorBlock: {
-    backgroundColor: 'var(--color-background-red)',
-    borderLeft: '3px solid var(--color-error)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
-  // Dim details pre inside the error block.
-  errorDetails: {whiteSpace: 'pre-wrap', margin: 0},
-  monoOutput: {whiteSpace: 'pre-wrap'},
-  compactionRow: {paddingBlock: 'var(--spacing-1)'},
-  // Labeling panel bits.
-  labelButton: {width: '100%', justifyContent: 'flex-start'},
-  categoryScroll: {
-    maxHeight: 240,
-    overflowY: 'auto',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-2)',
-  },
-  tagWrap: {flexWrap: 'wrap'},
-};
+const PALETTE = {
+  '--ta-brand': 'light-dark(#14705F, #63D2B6)',
+  '--ta-on-brand': 'light-dark(#FFFFFF, #08251F)',
+  '--ta-focus': 'light-dark(#FFFFFF, #222427)',
+  '--ta-golden': 'light-dark(#8A5A00, #F6C453)',
+  '--ta-golden-soft': 'light-dark(#FFF0C9, #3D3115)',
+  '--ta-golden-line': 'light-dark(#D9A32A, #A57B1E)',
+  '--ta-failure': 'light-dark(#B0162F, #FF93A0)',
+  '--ta-failure-soft': 'light-dark(#FFE6E8, #42191F)',
+  '--ta-failure-line': 'light-dark(#DE6474, #A33F4D)',
+  '--ta-neutral': 'light-dark(#3F4E5B, #C6CCD3)',
+  '--ta-neutral-soft': 'light-dark(#E4EAF0, #33373C)',
+  '--ta-neutral-line': 'light-dark(#8A99A6, #6B737C)',
+  '--ta-add': 'light-dark(#E2F6E7, #16301F)',
+  '--ta-add-ink': 'light-dark(#0B5A28, #8FE3A9)',
+  '--ta-remove': 'light-dark(#FFE9EB, #3A1A1F)',
+  '--ta-remove-ink': 'light-dark(#9A1228, #FFA3AE)',
+  // The muted token all but disappears on the dark page background.
+  '--ta-soft': 'light-dark(#E2EAF1, #2A2C31)',
+  '--ta-code': 'light-dark(#FFFFFF, #18191B)',
+} as CSSProperties;
 
-// Tint-on-select styles for the three label Buttons.
-const LABEL_SELECTED_STYLE: Record<LabelValue, CSSProperties> = {
+const FOCUS = '2px solid var(--color-accent)';
+const NARROW = '@media (max-width: 899px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  clip: {minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  small: {fontSize: 13, lineHeight: '20px'},
+  glyph: {width: 20, height: 20, flexShrink: 0},
+
+  // ---- header ----
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  titles: {flex: 1, minWidth: 0},
+  meta: {
+    display: {default: 'inline', '@media (max-width: 700px)': 'none'},
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+  titleLine: {display: 'flex', alignItems: 'baseline', gap: 'var(--spacing-3)', minWidth: 0},
+  title: {fontSize: 16, lineHeight: '24px'},
+  nav: {display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0},
+
+  // ---- queue ----
+  queue: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  queueHead: {padding: 'var(--spacing-4)', paddingBlockEnd: 'var(--spacing-3)'},
+  queueTop: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBlockEnd: 'var(--spacing-3)'},
+  sectionTitle: {fontSize: 14, lineHeight: '20px', fontWeight: 600, margin: 0},
+  queueList: {
+    flex: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    margin: 0,
+    paddingBlock: 0,
+    paddingInline: 'var(--spacing-2)',
+    listStyle: 'none',
+  },
+  queueRow: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 10,
+    width: '100%',
+    padding: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  queueOn: {backgroundColor: 'var(--color-overlay-pressed)'},
+  queueText: {flex: 1, minWidth: 0},
+
+  // ---- transcript ----
+  transcript: {
+    maxWidth: 760,
+    marginInline: 'auto',
+    marginBlock: 0,
+    paddingBlock: {default: 'var(--spacing-5)', [NARROW]: 'var(--spacing-3)'},
+    paddingInline: {default: 'var(--spacing-4)', [NARROW]: 'var(--spacing-2)'},
+    listStyle: 'none',
+  },
+  step: {
+    display: 'grid',
+    gridTemplateColumns: {default: '32px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'},
+    columnGap: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-3)',
+    borderRadius: 'var(--radius-container)',
+    scrollMarginBlock: 24,
+    boxShadow: 'inset 0 0 0 1px transparent',
+    transitionProperty: 'background-color, box-shadow',
+    transitionDuration: {default: '140ms', [REDUCED]: '0ms'},
+  },
+  stepOn: {
+    backgroundColor: 'var(--ta-focus)',
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+  },
+  stepTurn: {boxShadow: 'inset 0 0 0 2px var(--ta-failure-line)'},
+  stepNumber: {
+    display: {default: 'inline-flex', [NARROW]: 'none'},
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 28,
+    height: 24,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  stepNumberTurn: {
+    backgroundColor: 'var(--ta-failure-soft)',
+    color: 'var(--ta-failure)',
+    fontWeight: 600,
+  },
+  stepBody: {minWidth: 0},
+  stepHead: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 24,
+    marginBlockEnd: 6,
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  stepWho: {fontWeight: 600, color: 'var(--color-text-primary)', whiteSpace: 'nowrap'},
+  stepTime: {marginInlineStart: 'auto', paddingInlineStart: 8},
+  prose: {margin: 0, fontSize: 15, lineHeight: '24px', color: 'var(--color-text-primary)', textWrap: 'pretty'},
+  bubble: {
+    display: 'inline-block',
+    maxWidth: '100%',
+    paddingBlock: 10,
+    paddingInline: 14,
+    borderRadius: 14,
+    backgroundColor: 'var(--ta-soft)',
+  },
+  file: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    marginBlockStart: 8,
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  code: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'var(--ta-code)',
+    overflow: 'hidden',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '20px',
+  },
+  codeHead: {
+    display: 'flex',
+    gap: 'var(--spacing-3)',
+    justifyContent: 'space-between',
+    paddingBlock: 8,
+    paddingInline: 12,
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+    overflowWrap: 'anywhere',
+  },
+  codeSide: {
+    flexShrink: 0,
+    fontFamily: 'var(--font-family-body)',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+  bad: {color: 'var(--ta-failure)'},
+  output: {
+    margin: 0,
+    paddingBlock: 8,
+    paddingInline: 12,
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  },
+  diff: {paddingBlock: 6},
+  diffLine: {display: 'block', paddingInline: 12, whiteSpace: 'pre-wrap', color: 'var(--color-text-secondary)'},
+  diffAdd: {backgroundColor: 'var(--ta-add)', color: 'var(--ta-add-ink)'},
+  diffRemove: {backgroundColor: 'var(--ta-remove)', color: 'var(--ta-remove-ink)'},
+  summary: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    width: '100%',
+    minHeight: 36,
+    paddingBlock: 0,
+    paddingInline: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+  },
+  summaryText: {marginBlockStart: 8, paddingInline: 12, fontSize: 14, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  error: {
+    paddingBlock: 10,
+    paddingInline: 12,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: 'var(--ta-failure-soft)',
+    color: 'var(--ta-failure)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  errorDetail: {
+    margin: 0,
+    marginBlockStart: 6,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 13,
+    lineHeight: '20px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+    color: 'var(--color-text-primary)',
+  },
+  turnBar: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 28, marginBlockStart: 10},
+  turnText: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 13,
+    fontWeight: 600,
+    color: 'var(--ta-failure)',
+  },
+
+  // ---- rubric ----
+  rubric: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  rubricScroll: {
+    flex: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-5)',
+    padding: 'var(--spacing-5)',
+  },
+  rubricFoot: {
+    padding: 'var(--spacing-4)',
+    paddingInline: 'var(--spacing-5)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  verdicts: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8},
+  verdict: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 4,
+    paddingBlock: 12,
+    paddingInline: 4,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'var(--color-background-card)', ':hover': 'var(--ta-soft)'},
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 500,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+  },
+  verdictFlat: {flexDirection: 'row', justifyContent: 'center', gap: 6, minHeight: 44, paddingBlock: 0},
   golden: {
-    backgroundColor: 'var(--color-background-yellow)',
-    borderColor: 'var(--color-border-yellow)',
-    color: 'var(--color-text-yellow)',
+    backgroundColor: 'var(--ta-golden-soft)',
+    color: 'var(--ta-golden)',
+    boxShadow: 'inset 0 0 0 2px var(--ta-golden-line)',
   },
   failure: {
-    backgroundColor: 'var(--color-background-red)',
-    borderColor: 'var(--color-border-red)',
-    color: 'var(--color-text-red)',
+    backgroundColor: 'var(--ta-failure-soft)',
+    color: 'var(--ta-failure)',
+    boxShadow: 'inset 0 0 0 2px var(--ta-failure-line)',
   },
   neutral: {
-    backgroundColor: 'var(--color-background-gray)',
-    borderColor: 'var(--color-border-gray)',
-    color: 'var(--color-text-gray)',
+    backgroundColor: 'var(--ta-neutral-soft)',
+    color: 'var(--ta-neutral)',
+    boxShadow: 'inset 0 0 0 2px var(--ta-neutral-line)',
   },
-};
-
-// ============= DATA =============
-// Deterministic fixtures: fixed ISO timestamps, no clocks, no randomness.
-
-const SESSION_TITLE = 'Debug flaky deploy webhook';
-const SESSION_ID = 'ses_9f2c41ab';
-
-type LabelValue = 'golden' | 'failure' | 'neutral';
-
-const LABEL_OPTIONS: Array<{
-  value: LabelValue;
-  label: string;
-  caption: string;
-  icon: typeof TrophyIcon;
-  iconColor: 'yellow' | 'red' | 'gray';
-}> = [
-  {
-    value: 'golden',
-    label: 'Golden',
-    caption: 'Exemplary — add to eval set',
-    icon: TrophyIcon,
-    iconColor: 'yellow',
+  reasonsTitle: {marginBlockEnd: 6},
+  reason: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    width: 'calc(100% + 16px)',
+    marginInline: -8,
+    minHeight: {default: 34, [NARROW]: 44},
+    paddingBlock: 0,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
   },
-  {
-    value: 'failure',
-    label: 'Failure',
-    caption: 'Agent went wrong somewhere',
-    icon: TriangleAlertIcon,
-    iconColor: 'red',
+  box: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 18,
+    height: 18,
+    flexShrink: 0,
+    borderRadius: 5,
+    boxShadow: 'inset 0 0 0 1.5px var(--ta-neutral-line)',
+    color: 'transparent',
   },
-  {
-    value: 'neutral',
-    label: 'Neutral',
-    caption: 'Unremarkable trajectory',
-    icon: MinusIcon,
-    iconColor: 'gray',
+  boxOn: {backgroundColor: 'var(--ta-brand)', boxShadow: 'none', color: 'var(--ta-on-brand)'},
+  keyHint: {
+    marginInlineStart: 'auto',
+    display: {default: 'inline', '@media (hover: none)': 'none'},
+    fontSize: 12,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
   },
-];
-
-// 15-item failure vocabulary; the checklist only renders when the failure
-// label is selected.
-const FAILURE_CATEGORIES: string[] = [
-  'Wrong Tool Choice',
-  'Tool Error (Unrecovered)',
-  'Hallucinated Output',
-  'Ignored User Constraint',
-  'Premature Termination',
-  'Infinite Loop / Repetition',
-  'Context Loss After Compaction',
-  'Unsafe Command',
-  'Permission / Sandbox Error',
-  'Misread Tool Output',
-  'Over-broad Edits',
-  'Missing Verification',
-  'Wrong File / Target',
-  'Broken Output Contract',
-  'Latency / Timeout',
-];
-
-// Seven block kinds; each renders through its own branch in BlockView.
-type TranscriptBlock =
-  | {kind: 'text'; text: string}
-  | {kind: 'tool_call'; tool: string; summary: string; inputsJson: string}
-  | {kind: 'tool_result'; output: string; isError: boolean; exitLabel: string}
-  | {kind: 'steering'; text: string}
-  | {kind: 'compaction'; summary: string}
-  | {kind: 'attachment'; fileName: string; sizeLabel: string}
-  | {kind: 'error'; summary: string; details: string};
-
-interface TranscriptMessage {
-  id: string;
-  role: 'user' | 'assistant' | 'system';
-  // Meta line pieces, joined with " · " (role first).
-  meta: string[];
-  tokenLabel?: string;
-  tokenTooltip?: string;
-  timestamp: string; // fixed ISO timestamp
-  blocks: TranscriptBlock[];
-}
-
-const ROLE_CARD_VARIANT: Record<'user' | 'assistant', CardVariant> = {
-  user: 'blue',
-  assistant: 'default',
-};
-
-// Six on-screen messages covering all seven block kinds; one tool_result
-// error and one compaction row, per the session under review.
-const MESSAGES: TranscriptMessage[] = [
-  {
-    id: 'm-01',
-    role: 'user',
-    meta: ['user', 'usr_a8f3k2'],
-    timestamp: '2026-06-28T09:14:05',
-    blocks: [
-      {kind: 'attachment', fileName: 'deploy-trace.har', sizeLabel: '2.1 MB'},
-      {kind: 'text', text: 'The deploy webhook keeps failing on retries.'},
-    ],
+  turnLink: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    minHeight: 44,
+    paddingBlock: 0,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'var(--ta-soft)', ':hover': 'var(--color-overlay-pressed)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
   },
-  {
-    id: 'm-02',
-    role: 'assistant',
-    meta: ['assistant', 'sonnet-4-5', '3.2s'],
-    tokenLabel: '1,847 tok',
-    tokenTooltip: '1,214 input · 633 output tokens',
-    timestamp: '2026-06-28T09:14:12',
-    blocks: [
-      {
-        kind: 'text',
-        text:
-          'Retries usually fail for a different reason than the first ' +
-          'attempt — let me start with the delivery log on the deploy host.',
-      },
-      {
-        kind: 'tool_call',
-        tool: 'bash',
-        summary: 'tail -n 50 /var/log/deploy.log',
-        inputsJson:
-          '{\n' +
-          '  "node": "sandbox-2",\n' +
-          '  "command": "tail -n 50 /var/log/deploy.log"\n' +
-          '}',
-      },
-    ],
-  },
-  {
-    id: 'm-03',
-    role: 'user',
-    meta: ['user', 'tool_result', '0.3s'],
-    timestamp: '2026-06-28T09:14:16',
-    blocks: [
-      {
-        kind: 'tool_result',
-        output: 'tail: cannot open /var/log/deploy.log: Permission denied',
-        isError: true,
-        exitLabel: 'exit 1',
-      },
-    ],
-  },
-  {
-    id: 'm-04',
-    role: 'user',
-    meta: ['user', 'usr_a8f3k2', 'interrupt'],
-    timestamp: '2026-06-28T09:15:02',
-    blocks: [
-      {kind: 'steering', text: 'Focus only on the staging environment.'},
-    ],
-  },
-  {
-    id: 'm-05',
-    role: 'system',
-    meta: ['system'],
-    timestamp: '2026-06-28T09:15:04',
-    blocks: [{kind: 'compaction', summary: 'Compacted 34 messages into summary'}],
-  },
-  {
-    id: 'm-06',
-    role: 'assistant',
-    meta: ['assistant', 'sonnet-4-5', '60.2s'],
-    tokenLabel: '312 tok',
-    tokenTooltip: '9,480 input · 312 output tokens',
-    timestamp: '2026-06-28T09:16:10',
-    blocks: [
-      {
-        kind: 'text',
-        text:
-          'Switching to the staging host and retrying the log read with ' +
-          'the deploy service account…',
-      },
-      {
-        kind: 'error',
-        summary: 'Stream aborted',
-        details:
-          'upstream timeout after 60s\n' +
-          'retry budget exhausted (3/3) — request req_demo_7f2a discarded',
-      },
-    ],
-  },
-];
+  problem: {margin: 0, marginBlockStart: 6, fontSize: 13, lineHeight: '20px', color: 'var(--ta-failure)'},
+  hint: {margin: 0, fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  second: {display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, lineHeight: '20px'},
+  bottomBar: {display: 'flex', flexDirection: 'column', gap: 8},
+  sheetBody: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-5)', paddingBlockEnd: 'var(--spacing-4)'},
+});
 
-// Two earlier messages revealed by "Load more"; the rest stay off-page.
-const EARLIER_MESSAGES: TranscriptMessage[] = [
-  {
-    id: 'em-01',
-    role: 'user',
-    meta: ['user', 'usr_a8f3k2'],
-    timestamp: '2026-06-28T09:11:40',
-    blocks: [
-      {
-        kind: 'text',
-        text:
-          'Context: we rotated the webhook signing secret on Friday and ' +
-          'redeployed the receiver.',
-      },
-    ],
-  },
-  {
-    id: 'em-02',
-    role: 'assistant',
-    meta: ['assistant', 'sonnet-4-5', '2.1s'],
-    tokenLabel: '904 tok',
-    tokenTooltip: '512 input · 392 output tokens',
-    timestamp: '2026-06-28T09:11:49',
-    blocks: [
-      {
-        kind: 'text',
-        text:
-          'Noted — a rotated secret would explain 401s, but retries that ' +
-          'fail after a first success point at idempotency handling instead.',
-      },
-    ],
-  },
-];
+// ============= GLYPHS =============
 
-const TOTAL_REMAINING = 27;
-
-// Pre-existing annotation on this session (the state the reviewer opens).
-const INITIAL_LABEL: LabelValue = 'failure';
-const INITIAL_TAGS = ['devops'];
-const INITIAL_CATEGORIES = ['Tool Error (Unrecovered)', 'Premature Termination'];
-const INITIAL_NOTES = 'Gave up after first permission error';
-const PROVENANCE_AUTO = 'Tagged by dpetersen@acme.dev on 6/29/2026 (auto)';
-const PROVENANCE_EDITED = 'Tagged by dpetersen@acme.dev on 6/29/2026 (edited)';
-
-// ============= BLOCK RENDERERS =============
-
-function TextBlock({text}: {text: string}) {
-  return <Text>{text}</Text>;
-}
-
-/** Mono header (green tool name + command) over a JSON-inputs CodeBlock. */
-function ToolCallBlock({
-  block,
-}: {
-  block: Extract<TranscriptBlock, {kind: 'tool_call'}>;
-}) {
+function BrandMark() {
   return (
-    <Collapsible
-      defaultIsOpen
-      trigger={
-        <HStack gap={2} vAlign="center">
-          <Icon icon={TerminalIcon} size="sm" color="green" />
-          <Code>{block.tool}</Code>
-          <StackItem size="fill" style={styles.metaCell}>
-            <Text type="code" size="sm" color="secondary" maxLines={1}>
-              {block.summary}
-            </Text>
-          </StackItem>
-          <Badge variant="green" label="tool_call" />
-        </HStack>
-      }>
-      <CodeBlock
-        code={block.inputsJson}
-        language="json"
-        size="sm"
-        width="100%"
-        hasCopyButton={false}
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--ta-brand)" />
+      <g stroke="var(--ta-on-brand)" strokeWidth="2.4" strokeLinecap="round" fill="none">
+        <path d="M7 8.5h14" opacity="0.55" />
+        <path d="M7 14h5" opacity="0.55" />
+        <path d="M7 19.5h8" opacity="0.55" />
+        <path d="M15.5 15.2l2.4 2.4 4.6-5.4" />
+      </g>
+    </svg>
+  );
+}
+
+/** One shape per label so it reads without color: medal, cross, dash, ring. */
+function VerdictGlyph({verdict, isDraft = false}: {verdict: Verdict | null; isDraft?: boolean}) {
+  const color = verdict == null ? 'var(--ta-neutral-line)' : `var(--ta-${verdict})`;
+  const isSolid = verdict != null && !isDraft;
+  const ink = isSolid ? 'var(--color-background-card)' : color;
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true" {...stylex.props(s.glyph)}>
+      <circle
+        cx="10"
+        cy="10"
+        r="7.75"
+        fill={isSolid ? color : 'none'}
+        stroke={color}
+        strokeWidth="1.5"
+        strokeDasharray={verdict == null ? '2.6 2.27' : undefined}
       />
-    </Collapsible>
-  );
-}
-
-/** Red-tinted when the tool errored; muted otherwise. */
-function ToolResultBlock({
-  block,
-}: {
-  block: Extract<TranscriptBlock, {kind: 'tool_result'}>;
-}) {
-  return (
-    <div
-      style={block.isError ? styles.toolResultErrorBlock : styles.toolResultBlock}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StatusDot
-            variant={block.isError ? 'error' : 'success'}
-            label={block.isError ? 'Tool call failed' : 'Tool call succeeded'}
-          />
-          <Text type="label" size="sm">
-            tool_result
-          </Text>
-          <Badge
-            variant={block.isError ? 'error' : 'neutral'}
-            label={block.exitLabel}
-          />
-        </HStack>
-        <Text type="code" size="sm" style={styles.monoOutput}>
-          {block.output}
-        </Text>
-      </VStack>
-    </div>
-  );
-}
-
-/** Purple-tinted human steering interrupt. */
-function SteeringBlock({text}: {text: string}) {
-  return (
-    <div style={styles.steeringBlock}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={HandIcon} size="sm" color="purple" />
-        <VStack gap={0}>
-          <Text type="label" size="sm">
-            Steering interrupt
-          </Text>
-          <Text size="sm">{text}</Text>
-        </VStack>
-      </HStack>
-    </div>
-  );
-}
-
-/** Attachment chip; no network assets, just the file name and size. */
-function AttachmentBlock({
-  block,
-}: {
-  block: Extract<TranscriptBlock, {kind: 'attachment'}>;
-}) {
-  return (
-    <HStack gap={2}>
-      <Token
-        label={block.fileName}
-        size="sm"
-        icon={<Icon icon={PaperclipIcon} size="xsm" color="inherit" />}
-        endContent={
-          <Text type="supporting" color="secondary">
-            {block.sizeLabel}
-          </Text>
-        }
-      />
-    </HStack>
-  );
-}
-
-/** Bold summary + dim details pre for stream-level failures. */
-function ErrorBlock({
-  block,
-}: {
-  block: Extract<TranscriptBlock, {kind: 'error'}>;
-}) {
-  return (
-    <div style={styles.errorBlock}>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={XIcon} size="sm" color="error" />
-          <Text weight="bold" size="sm">
-            {block.summary}
-          </Text>
-        </HStack>
-        <Text
-          type="code"
-          size="sm"
-          color="secondary"
-          style={styles.errorDetails}>
-          {block.details}
-        </Text>
-      </VStack>
-    </div>
-  );
-}
-
-function BlockView({block}: {block: TranscriptBlock}) {
-  switch (block.kind) {
-    case 'text':
-      return <TextBlock text={block.text} />;
-    case 'tool_call':
-      return <ToolCallBlock block={block} />;
-    case 'tool_result':
-      return <ToolResultBlock block={block} />;
-    case 'steering':
-      return <SteeringBlock text={block.text} />;
-    case 'attachment':
-      return <AttachmentBlock block={block} />;
-    case 'error':
-      return <ErrorBlock block={block} />;
-    case 'compaction':
-      // Rendered by CompactionRow at the message level; unreachable here.
-      return null;
-  }
-}
-
-// ============= MESSAGE RENDERERS =============
-
-/** Muted full-width row, no card chrome: context was folded, not authored. */
-function CompactionRow({summary}: {summary: string}) {
-  return (
-    <HStack gap={3} vAlign="center" style={styles.compactionRow}>
-      <StackItem size="fill">
-        <Divider />
-      </StackItem>
-      <Icon icon={FoldVerticalIcon} size="sm" color="secondary" />
-      <Text type="supporting" color="secondary">
-        {summary}
-      </Text>
-      <StackItem size="fill">
-        <Divider />
-      </StackItem>
-    </HStack>
-  );
-}
-
-/** Role-tinted message Card: meta line on top, one renderer per block. */
-function MessageCard({
-  message,
-  isCompact,
-}: {
-  message: TranscriptMessage;
-  isCompact: boolean;
-}) {
-  if (message.role === 'system') {
-    const compaction = message.blocks[0];
-    return compaction.kind === 'compaction' ? (
-      <CompactionRow summary={compaction.summary} />
-    ) : null;
-  }
-
-  return (
-    <Card variant={ROLE_CARD_VARIANT[message.role]} padding={3}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Avatar
-            name={message.role === 'assistant' ? 'Sonnet' : 'a8f3k2'}
-            size="md"
-          />
-          <StackItem size="fill" style={styles.metaCell}>
-            <Text
-              type="supporting"
-              color="secondary"
-              maxLines={isCompact ? 0 : 1}>
-              {message.meta.join(' · ')}
-              {message.tokenLabel != null && ' · '}
-              {message.tokenLabel != null && (
-                <Tooltip content={message.tokenTooltip ?? message.tokenLabel}>
-                  <span>{message.tokenLabel}</span>
-                </Tooltip>
-              )}
-            </Text>
-          </StackItem>
-          <Timestamp
-            value={message.timestamp}
-            format="time"
-            type="supporting"
-            color="secondary"
-          />
-        </HStack>
-        {message.blocks.map((block, index) => (
-          <BlockView key={`${message.id}-b${index}`} block={block} />
-        ))}
-      </VStack>
-    </Card>
-  );
-}
-
-// ============= LABELING PANEL =============
-
-interface AnnotationState {
-  label: LabelValue | null;
-  tags: string[];
-  categories: string[];
-  notes: string;
-}
-
-function LabelingPanel({
-  annotation,
-  onChange,
-  provenance,
-  isDirty,
-  onSave,
-  onRemove,
-}: {
-  annotation: AnnotationState;
-  onChange: (next: AnnotationState) => void;
-  provenance: string;
-  isDirty: boolean;
-  onSave: () => void;
-  onRemove: () => void;
-}) {
-  const [tagDraft, setTagDraft] = useState('');
-
-  const addTag = () => {
-    const tag = tagDraft.trim().toLowerCase();
-    if (tag.length === 0 || annotation.tags.includes(tag)) {
-      setTagDraft('');
-      return;
-    }
-    onChange({...annotation, tags: [...annotation.tags, tag]});
-    setTagDraft('');
-  };
-
-  const removeTag = (tag: string) => {
-    onChange({...annotation, tags: annotation.tags.filter(t => t !== tag)});
-  };
-
-  const isFailure = annotation.label === 'failure';
-
-  return (
-    <VStack gap={4}>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={2}>Label this session</Heading>
-          </StackItem>
-          {isDirty && <Badge variant="warning" label="unsaved" />}
-        </HStack>
-        <Text type="supporting" color="secondary">
-          How did the agent do on this trajectory?
-        </Text>
-      </VStack>
-
-      <VStack gap={2}>
-        {LABEL_OPTIONS.map(option => {
-          const isSelected = annotation.label === option.value;
-          return (
-            <Button
-              key={option.value}
-              label={option.label}
-              variant="secondary"
-              icon={
-                <Icon icon={option.icon} size="sm" color={option.iconColor} />
-              }
-              endContent={
-                <Text type="supporting" color="secondary">
-                  {option.caption}
-                </Text>
-              }
-              style={{
-                ...styles.labelButton,
-                ...(isSelected ? LABEL_SELECTED_STYLE[option.value] : undefined),
-              }}
-              onClick={() =>
-                onChange({
-                  ...annotation,
-                  label: isSelected ? null : option.value,
-                  // Categories only make sense for failures.
-                  categories:
-                    option.value === 'failure' && !isSelected
-                      ? annotation.categories
-                      : [],
-                })
-              }
-            />
-          );
-        })}
-      </VStack>
-
-      <Divider />
-
-      <VStack gap={2}>
-        <Text type="label">Skill tags</Text>
-        <HStack gap={2}>
-          <StackItem size="fill">
-            <TextInput
-              label="Add a skill tag"
-              isLabelHidden
-              size="sm"
-              placeholder="Add a skill tag…"
-              value={tagDraft}
-              onChange={setTagDraft}
-            />
-          </StackItem>
-          <Button label="Add" variant="secondary" size="sm" onClick={addTag} />
-        </HStack>
-        {annotation.tags.length > 0 && (
-          <HStack gap={1} style={styles.tagWrap}>
-            {annotation.tags.map(tag => (
-              <Token
-                key={tag}
-                label={tag}
-                size="sm"
-                color="blue"
-                onRemove={() => removeTag(tag)}
-              />
-            ))}
-          </HStack>
-        )}
-      </VStack>
-
-      {isFailure && (
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label">Failure categories</Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {annotation.categories.length} of {FAILURE_CATEGORIES.length}
-            </Text>
-          </HStack>
-          <div style={styles.categoryScroll}>
-            <CheckboxList
-              label="Failure categories"
-              isLabelHidden
-              density="compact"
-              value={annotation.categories}
-              onChange={categories => onChange({...annotation, categories})}>
-              {FAILURE_CATEGORIES.map(category => (
-                <CheckboxListItem
-                  key={category}
-                  label={category}
-                  value={category}
-                />
-              ))}
-            </CheckboxList>
-          </div>
-        </VStack>
+      {verdict === 'golden' && (
+        <path
+          fill={ink}
+          d="M10 5.4l1.4 2.9 3.2.45-2.3 2.25.55 3.15L10 12.65l-2.85 1.5.55-3.15-2.3-2.25 3.2-.45z"
+        />
       )}
-
-      <TextArea
-        label="Notes"
-        rows={3}
-        placeholder="What should the eval remember about this run?"
-        value={annotation.notes}
-        onChange={notes => onChange({...annotation, notes})}
-      />
-
-      <HStack gap={2}>
-        <StackItem size="fill">
-          <Button
-            label="Save label"
-            style={{width: '100%'}}
-            isDisabled={annotation.label == null}
-            onClick={onSave}
-          />
-        </StackItem>
-        <Button label="Remove" variant="ghost" onClick={onRemove} />
-      </HStack>
-
-      <Collapsible
-        trigger={
-          <Text type="label" color="secondary">
-            Labeling guide
-          </Text>
-        }>
-        <List density="compact">
-          <ListItem
-            label="Golden"
-            description="Exemplary run — promote to the golden eval set."
-          />
-          <ListItem
-            label="Failure"
-            description="Pick every category that applies; note the first bad step."
-          />
-          <ListItem
-            label="Neutral"
-            description="Fine but unremarkable; keep for volume stats only."
-          />
-        </List>
-      </Collapsible>
-
-      <Divider />
-
-      <Tooltip content="Auto-labels come from the heuristic pass and need human review">
-        <Text type="supporting" color="secondary">
-          {provenance}
-        </Text>
-      </Tooltip>
-    </VStack>
+      {verdict === 'failure' && (
+        <path d="M7.4 7.4l5.2 5.2M12.6 7.4l-5.2 5.2" stroke={ink} strokeWidth="1.8" strokeLinecap="round" />
+      )}
+      {verdict === 'neutral' && (
+        <path d="M6.9 10h6.2" stroke={ink} strokeWidth="1.8" strokeLinecap="round" />
+      )}
+    </svg>
   );
+}
+
+// ============= STEP RENDERERS =============
+
+const VERDICT_STYLE = {golden: s.golden, failure: s.failure, neutral: s.neutral};
+
+function headOf(block: Block, person: string): {who: string; what: string; icon?: typeof HandIcon} {
+  switch (block.kind) {
+    case 'request':
+      return {who: person, what: ''};
+    case 'correction':
+      return {who: person, what: 'stepped in', icon: HandIcon};
+    case 'reply':
+      return {who: 'Agent', what: ''};
+    case 'command':
+      return {who: 'Agent', what: 'ran a command', icon: TerminalIcon};
+    case 'edit':
+      return {who: 'Agent', what: 'edited a file', icon: PencilIcon};
+    case 'summary':
+      return {who: 'Agent', what: 'ran low on context', icon: Minimize2Icon};
+    case 'error':
+      return {who: 'Agent', what: 'hit an error', icon: TriangleAlertIcon};
+  }
+}
+
+function SummaryBlock({count, text}: {count: number; text: string}) {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+        {...stylex.props(s.summary)}>
+        <span style={{flex: 1}}>{count} older messages were replaced by a summary</span>
+        <Icon icon={isOpen ? ChevronUpIcon : ChevronDownIcon} size="sm" color="secondary" />
+      </button>
+      {isOpen && <div {...stylex.props(s.summaryText)}>{text}</div>}
+    </>
+  );
+}
+
+function BlockView({block}: {block: Block}) {
+  switch (block.kind) {
+    case 'request':
+    case 'correction':
+      return (
+        <div>
+          <p {...stylex.props(s.prose, s.bubble)}>{block.text}</p>
+          {block.kind === 'request' && block.file != null && (
+            <div>
+              <span {...stylex.props(s.file)}>
+                <Icon icon={PaperclipIcon} size="sm" color="secondary" />
+                {block.file.name}, {block.file.size}
+              </span>
+            </div>
+          )}
+        </div>
+      );
+    case 'reply':
+      return <p {...stylex.props(s.prose)}>{block.text}</p>;
+    case 'command':
+      return (
+        <div {...stylex.props(s.code)}>
+          <div {...stylex.props(s.codeHead)}>
+            <span>{block.command}</span>
+            <span {...stylex.props(s.codeSide, block.exit != null && s.bad)}>
+              {block.exit != null ? 'Failed' : block.took}
+            </span>
+          </div>
+          <pre {...stylex.props(s.output)}>{block.output}</pre>
+        </div>
+      );
+    case 'edit':
+      return (
+        <div {...stylex.props(s.code)}>
+          <div {...stylex.props(s.codeHead)}>{block.file}</div>
+          <div {...stylex.props(s.diff)}>
+            {block.lines.map((line, i) => (
+              <span
+                key={i}
+                {...stylex.props(
+                  s.diffLine,
+                  line.startsWith('+') && s.diffAdd,
+                  line.startsWith('-') && s.diffRemove,
+                )}>
+                {line === '+' ? '+ ' : line}
+              </span>
+            ))}
+          </div>
+        </div>
+      );
+    case 'summary':
+      return <SummaryBlock count={block.count} text={block.text} />;
+    case 'error':
+      return (
+        <div {...stylex.props(s.error)}>
+          <strong>{block.title}</strong>
+          <pre {...stylex.props(s.errorDetail)}>{block.detail}</pre>
+        </div>
+      );
+  }
 }
 
 // ============= PAGE =============
 
-export default function TranscriptAnnotatorTemplate() {
-  const [annotation, setAnnotation] = useState<AnnotationState>({
-    label: INITIAL_LABEL,
-    tags: INITIAL_TAGS,
-    categories: INITIAL_CATEGORIES,
-    notes: INITIAL_NOTES,
-  });
-  const [provenance, setProvenance] = useState(PROVENANCE_AUTO);
-  const [isDirty, setIsDirty] = useState(false);
-  const [isEarlierLoaded, setIsEarlierLoaded] = useState(false);
+function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest('input, textarea, [contenteditable]') != null;
+}
 
-  // Responsive contract: panel docks right >1024px, stacks below otherwise;
-  // the header MetadataList hides <=720px.
-  const isStacked = useMediaQuery('(max-width: 1024px)');
-  const isCompact = useMediaQuery('(max-width: 720px)');
+function verdictName(verdict: Verdict | null): string {
+  return VERDICTS.find(item => item.value === verdict)?.label ?? 'Not labeled';
+}
 
-  const updateAnnotation = (next: AnnotationState) => {
-    setAnnotation(next);
-    setIsDirty(true);
+/** What still has to be filled in before this label can be saved. */
+function missingFrom(label: Label): {verdict?: string; reasons?: string; turn?: string} {
+  if (label.verdict == null) return {verdict: 'Pick one of the three first.'};
+  if (label.verdict !== 'failure') return {};
+  return {
+    reasons: label.reasons.length === 0 ? 'Pick at least one reason.' : undefined,
+    turn: label.turn == null ? 'Mark the step where it went wrong.' : undefined,
+  };
+}
+
+export default function TranscriptAnnotator() {
+  const hasQueue = useMediaQuery('(min-width: 1180px)');
+  const isDocked = useMediaQuery('(min-width: 900px)');
+  const toast = useToast();
+
+  const [sessionId, setSessionId] = useState('webhook');
+  const [labels, setLabels] = useState<Record<string, Label>>(START);
+  const [cursor, setCursor] = useState(4);
+  const [filter, setFilter] = useState('all');
+  const [hasTriedSave, setHasTriedSave] = useState(false);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const listRef = useRef<HTMLOListElement>(null);
+
+  const sessionIndex = SESSIONS.findIndex(item => item.id === sessionId);
+  const session = SESSIONS[sessionIndex];
+  const label = labels[sessionId] ?? EMPTY;
+  const missing = missingFrom(label);
+  const labeledCount = SESSIONS.filter(item => labels[item.id]?.isSaved).length;
+  const queue = SESSIONS.filter(item => filter === 'all' || !labels[item.id]?.isSaved);
+  const reasons = label.verdict == null ? [] : REASONS[label.verdict];
+
+  const update = (patch: Partial<Label>) =>
+    setLabels(all => ({...all, [sessionId]: {...(all[sessionId] ?? EMPTY), isSaved: false, ...patch}}));
+
+  const setVerdict = (verdict: Verdict) => {
+    if (verdict === label.verdict) return;
+    update({verdict, reasons: [], turn: verdict === 'failure' ? label.turn : null});
+    setHasTriedSave(false);
+  };
+  const toggleReason = (reason: string) =>
+    update({
+      reasons: label.reasons.includes(reason)
+        ? label.reasons.filter(item => item !== reason)
+        : [...label.reasons, reason],
+    });
+  const markTurn = (index: number) => {
+    if (label.verdict === 'failure') {
+      update({turn: label.turn === index ? null : index});
+    } else {
+      update({verdict: 'failure', reasons: [], turn: index});
+    }
+  };
+  const goTo = (id: string) => {
+    setSessionId(id);
+    setCursor(labels[id]?.turn ?? 0);
+    setHasTriedSave(false);
+    if (listRef.current?.parentElement != null) listRef.current.parentElement.scrollTop = 0;
+  };
+  const focusStep = (index: number) => {
+    const next = Math.max(0, Math.min(session.steps.length - 1, index));
+    setCursor(next);
+    listRef.current?.children[next]?.scrollIntoView({block: 'nearest'});
+  };
+  const save = () => {
+    if (missing.verdict != null || missing.reasons != null || missing.turn != null) {
+      setHasTriedSave(true);
+      if (!isDocked) setIsSheetOpen(true);
+      return;
+    }
+    const saved = {...labels, [sessionId]: {...label, isSaved: true}};
+    setLabels(saved);
+    setIsSheetOpen(false);
+    const isAgreed = session.priya === label.verdict;
+    toast({
+      uniqueID: 'saved',
+      body: `Saved. Priya ${isAgreed ? 'also said' : 'said'} ${verdictName(session.priya).toLowerCase()}.`,
+    });
+    const next = [...SESSIONS.slice(sessionIndex + 1), ...SESSIONS.slice(0, sessionIndex)].find(
+      item => !saved[item.id]?.isSaved,
+    );
+    if (next != null) {
+      setSessionId(next.id);
+      setCursor(saved[next.id]?.turn ?? 0);
+      setHasTriedSave(false);
+    }
   };
 
-  const saveAnnotation = () => {
-    setIsDirty(false);
-    setProvenance(PROVENANCE_EDITED);
+  const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
+  onKey.current = event => {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      save();
+      return;
+    }
+    if (isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    const verdict = VERDICTS.find(item => item.key === key);
+    if (key === 'j') focusStep(cursor + 1);
+    else if (key === 'k') focusStep(cursor - 1);
+    else if (key === 'm') markTurn(cursor);
+    else if (verdict != null) setVerdict(verdict.value);
+    else if (/^[1-9]$/.test(key) && reasons[Number(key) - 1] != null) toggleReason(reasons[Number(key) - 1]);
+    else return;
+    event.preventDefault();
   };
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => onKey.current(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, []);
 
-  const removeAnnotation = () => {
-    setAnnotation({label: null, tags: [], categories: [], notes: ''});
-    setIsDirty(true);
-  };
+  // ---- pieces shared by the docked rubric and the phone sheet ----
 
-  const remaining = isEarlierLoaded
-    ? TOTAL_REMAINING - EARLIER_MESSAGES.length
-    : TOTAL_REMAINING;
-  const visibleMessages = isEarlierLoaded
-    ? [...EARLIER_MESSAGES, ...MESSAGES]
-    : MESSAGES;
+  const verdictButtons = (isFlat: boolean) => (
+    <div role="radiogroup" aria-label="Label for this session" {...stylex.props(s.verdicts)}>
+      {VERDICTS.map(item => {
+        const isOn = label.verdict === item.value;
+        return (
+          <button
+            key={item.value}
+            type="button"
+            role="radio"
+            aria-checked={isOn}
+            aria-keyshortcuts={item.key}
+            onClick={() => setVerdict(item.value)}
+            {...stylex.props(s.verdict, isFlat && s.verdictFlat, isOn && VERDICT_STYLE[item.value])}>
+            <VerdictGlyph verdict={item.value} isDraft={!isOn} />
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
 
-  const panel = (
-    <LabelingPanel
-      annotation={annotation}
-      onChange={updateAnnotation}
-      provenance={provenance}
-      isDirty={isDirty}
-      onSave={saveAnnotation}
-      onRemove={removeAnnotation}
+  const details: ReactNode = (
+    <>
+      {reasons.length > 0 && (
+        <section>
+          <h2 {...stylex.props(s.sectionTitle, s.reasonsTitle)}>
+            {label.verdict === 'failure' ? 'What went wrong' : 'What made it good'}
+          </h2>
+          {reasons.map((reason, i) => {
+            const isOn = label.reasons.includes(reason);
+            return (
+              <button
+                key={reason}
+                type="button"
+                role="checkbox"
+                aria-checked={isOn}
+                onClick={() => toggleReason(reason)}
+                {...stylex.props(s.reason)}>
+                <span {...stylex.props(s.box, isOn && s.boxOn)}>
+                  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                    <path
+                      d="M2.4 6.3l2.4 2.4 4.8-5.2"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
+                {reason}
+                <span aria-hidden="true" {...stylex.props(s.keyHint)}>
+                  {i + 1}
+                </span>
+              </button>
+            );
+          })}
+          {hasTriedSave && missing.reasons != null && (
+            <p role="alert" {...stylex.props(s.problem)}>
+              {missing.reasons}
+            </p>
+          )}
+        </section>
+      )}
+
+      {label.verdict === 'failure' && (
+        <section>
+          <h2 {...stylex.props(s.sectionTitle, s.reasonsTitle)}>Where it went wrong</h2>
+          {label.turn != null ? (
+            <button
+              type="button"
+              onClick={() => {
+                setIsSheetOpen(false);
+                focusStep(label.turn ?? 0);
+              }}
+              {...stylex.props(s.turnLink)}>
+              <span {...stylex.props(s.num, s.bad)}>Step {label.turn + 1}</span>
+              <span {...stylex.props(s.clip)}>{session.steps[label.turn].name}</span>
+            </button>
+          ) : (
+            <p {...stylex.props(s.hint)}>
+              {isDocked
+                ? 'Walk the steps with J and K, then press M on the first wrong one.'
+                : 'Tap the first wrong step in the transcript, then mark it.'}
+            </p>
+          )}
+          {hasTriedSave && missing.turn != null && (
+            <p role="alert" {...stylex.props(s.problem)}>
+              {missing.turn}
+            </p>
+          )}
+        </section>
+      )}
+
+      <TextArea
+        label="Notes"
+        isOptional
+        width="100%"
+        rows={3}
+        placeholder="What should the next model learn from this?"
+        value={label.notes}
+        onChange={notes => update({notes})}
+      />
+
+      <div {...stylex.props(s.second)}>
+        {label.isSaved ? (
+          <>
+            <VerdictGlyph verdict={session.priya} />
+            <span {...stylex.props(s.quiet)}>
+              Priya labeled this {verdictName(session.priya).toLowerCase()}
+              {session.priya === label.verdict ? ', same as you' : ', so it goes to a third reviewer'}
+            </span>
+          </>
+        ) : (
+          <span {...stylex.props(s.quiet)}>Priya’s label is hidden until you save yours.</span>
+        )}
+      </div>
+    </>
+  );
+
+  const saveButton = (
+    <Button
+      variant="primary"
+      width="100%"
+      size="lg"
+      label={label.isSaved ? 'Saved' : labeledCount === SESSIONS.length - 1 ? 'Save' : 'Save and open the next one'}
+      isDisabled={label.isSaved}
+      icon={label.isSaved ? <Icon icon={CheckIcon} size="sm" /> : undefined}
+      tooltip={isDocked && !label.isSaved ? 'Cmd or Ctrl + Enter' : undefined}
+      onClick={save}
     />
   );
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={4} vAlign="center">
-            <StackItem size="fill" style={styles.metaCell}>
-              <VStack gap={1}>
-                <Link href="#sessions" type="supporting">
-                  ‹ Back to sessions
-                </Link>
-                <HStack gap={2} vAlign="center">
-                  <Heading level={1}>{SESSION_TITLE}</Heading>
-                  <Badge variant="neutral" label={SESSION_ID} />
-                  <StatusDot variant="success" label="Session complete" />
-                </HStack>
-              </VStack>
-            </StackItem>
-            {!isCompact && (
-              <MetadataList orientation="horizontal">
-                <MetadataListItem label="User">usr_a8f3k2</MetadataListItem>
-                <MetadataListItem label="Surface">web</MetadataListItem>
-                <MetadataListItem label="Model">
-                  claude-sonnet-4-5
-                </MetadataListItem>
-                <MetadataListItem label="Messages">42</MetadataListItem>
-              </MetadataList>
-            )}
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent>
-          <div style={styles.transcriptColumn}>
-            <VStack gap={3}>
-              <HStack hAlign="center">
-                {/* Fixtures carry one earlier page; after it loads the pager
-                    disables with the server-side remainder still visible. */}
-                <Button
-                  label={`Load more (${remaining} remaining)`}
-                  variant="secondary"
+    <div style={PALETTE} {...stylex.props(s.page)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <BrandMark />
+              <div {...stylex.props(s.titles)}>
+                <div {...stylex.props(s.titleLine)}>
+                  <Heading level={1} maxLines={1} xstyle={s.title}>
+                    {session.title}
+                  </Heading>
+                  <span {...stylex.props(s.meta)}>
+                    {session.person}, {session.steps.length} steps in {session.length}
+                  </span>
+                </div>
+              </div>
+              <div {...stylex.props(s.nav)}>
+                <span {...stylex.props(s.small, s.quiet, s.num)} style={{marginInlineEnd: 8}}>
+                  {sessionIndex + 1} of {SESSIONS.length}
+                </span>
+                <IconButton
+                  label="Previous session"
                   size="sm"
-                  isDisabled={isEarlierLoaded}
-                  onClick={() => setIsEarlierLoaded(true)}
+                  variant="ghost"
+                  icon={<Icon icon={ChevronUpIcon} size="sm" />}
+                  isDisabled={sessionIndex === 0}
+                  onClick={() => goTo(SESSIONS[sessionIndex - 1].id)}
                 />
-              </HStack>
-              {visibleMessages.map(message => (
-                <MessageCard
-                  key={message.id}
-                  message={message}
-                  isCompact={isCompact}
+                <IconButton
+                  label="Next session"
+                  size="sm"
+                  variant="ghost"
+                  icon={<Icon icon={ChevronDownIcon} size="sm" />}
+                  isDisabled={sessionIndex === SESSIONS.length - 1}
+                  onClick={() => goTo(SESSIONS[sessionIndex + 1].id)}
                 />
-              ))}
-              {isStacked && (
-                <Card padding={4}>
-                  {panel}
-                </Card>
-              )}
-            </VStack>
+              </div>
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          hasQueue ? (
+            <LayoutPanel width={272} padding={0} hasDivider isScrollable={false} label="Sessions to label">
+              <div {...stylex.props(s.queue)}>
+                <div {...stylex.props(s.queueHead)}>
+                  <div {...stylex.props(s.queueTop)}>
+                    <h2 {...stylex.props(s.sectionTitle)}>Sessions</h2>
+                    <span {...stylex.props(s.small, s.quiet, s.num)}>
+                      {labeledCount} of {SESSIONS.length} labeled
+                    </span>
+                  </div>
+                  <SegmentedControl label="Show" size="sm" layout="fill" value={filter} onChange={setFilter}>
+                    <SegmentedControlItem value="all" label="All" />
+                    <SegmentedControlItem value="todo" label="To do" />
+                  </SegmentedControl>
+                </div>
+                <ul {...stylex.props(s.queueList)}>
+                  {queue.map(item => {
+                    const itemLabel = labels[item.id] ?? EMPTY;
+                    const status =
+                      itemLabel.verdict == null
+                        ? 'Not labeled'
+                        : `${verdictName(itemLabel.verdict)}${itemLabel.isSaved ? '' : ', not saved'}`;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          aria-current={item.id === sessionId ? 'true' : undefined}
+                          onClick={() => goTo(item.id)}
+                          {...stylex.props(s.queueRow, item.id === sessionId && s.queueOn)}>
+                          <VerdictGlyph verdict={itemLabel.verdict} isDraft={!itemLabel.isSaved} />
+                          <span {...stylex.props(s.queueText)}>
+                            {item.title}
+                            <br />
+                            <span {...stylex.props(s.small, s.quiet)}>{status}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                  {queue.length === 0 && (
+                    <li {...stylex.props(s.hint)} style={{padding: 8}}>
+                      Every session is labeled.
+                    </li>
+                  )}
+                </ul>
+              </div>
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} label="Transcript">
+            <ol ref={listRef} {...stylex.props(s.transcript)}>
+              {session.steps.map((step, i) => {
+                const head = headOf(step.block, session.person);
+                const isOn = i === cursor;
+                const isTurn = label.turn === i;
+                return (
+                  // The number button is the keyboard path; the row click is a
+                  // larger pointer target for the same action.
+                  <li
+                    key={`${session.id}-${i}`}
+                    aria-current={isOn ? 'step' : undefined}
+                    onClick={() => setCursor(i)}
+                    {...stylex.props(s.step, isOn && s.stepOn, isTurn && s.stepTurn)}>
+                    <button
+                      type="button"
+                      aria-label={`Step ${i + 1}, ${step.name}`}
+                      onClick={() => setCursor(i)}
+                      {...stylex.props(s.stepNumber, isTurn && s.stepNumberTurn)}>
+                      {i + 1}
+                    </button>
+                    <div {...stylex.props(s.stepBody)}>
+                      <div {...stylex.props(s.stepHead)}>
+                        {head.icon != null && <Icon icon={head.icon} size="sm" color="secondary" />}
+                        <span>
+                          <span {...stylex.props(s.stepWho)}>{head.who}</span> {head.what}
+                        </span>
+                        <span {...stylex.props(s.stepTime, s.num)}>{step.at}</span>
+                      </div>
+                      <BlockView block={step.block} />
+                      {(isOn || isTurn) && i > 0 && (
+                        <div {...stylex.props(s.turnBar)}>
+                          {isTurn ? (
+                            <>
+                              <span {...stylex.props(s.turnText)}>
+                                <Icon icon={FlagIcon} size="sm" color="inherit" />
+                                It went wrong here
+                              </span>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                label="Remove"
+                                style={{fontSize: 13}}
+                                onClick={() => markTurn(i)}
+                              />
+                            </>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              label="It went wrong here"
+                              icon={<Icon icon={FlagIcon} size="sm" />}
+                              endContent={isDocked ? <Kbd keys="m" /> : undefined}
+                              onClick={() => markTurn(i)}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </LayoutContent>
+        }
+        end={
+          isDocked ? (
+            <LayoutPanel width={348} padding={0} hasDivider isScrollable={false} label="Label">
+              <div {...stylex.props(s.rubric)}>
+                <div {...stylex.props(s.rubricScroll)}>
+                  <section>
+                    <h2 {...stylex.props(s.sectionTitle)} style={{marginBlockEnd: 8}}>
+                      How did it go?
+                    </h2>
+                    {verdictButtons(false)}
+                    {hasTriedSave && missing.verdict != null && (
+                      <p role="alert" {...stylex.props(s.problem)}>
+                        {missing.verdict}
+                      </p>
+                    )}
+                  </section>
+                  {details}
+                </div>
+                <div {...stylex.props(s.rubricFoot)}>{saveButton}</div>
+              </div>
+            </LayoutPanel>
+          ) : undefined
+        }
+        footer={
+          isDocked ? undefined : (
+            <LayoutFooter hasDivider padding={3}>
+              <div {...stylex.props(s.bottomBar)}>
+                {verdictButtons(true)}
+                <Button
+                  width="100%"
+                  size="lg"
+                  variant={label.verdict == null ? 'secondary' : 'primary'}
+                  isDisabled={label.verdict == null}
+                  label={label.isSaved ? 'Saved, open the label' : 'Add reasons and save'}
+                  onClick={() => setIsSheetOpen(true)}
+                />
+              </div>
+            </LayoutFooter>
+          )
+        }
+      />
+      {!isDocked && (
+        <BottomSheet label="Reasons and notes" isOpen={isSheetOpen} onOpenChange={setIsSheetOpen}>
+          <div style={PALETTE} {...stylex.props(s.sheetBody)}>
+            {details}
+            {saveButton}
           </div>
-        </LayoutContent>
-      }
-      end={
-        isStacked ? undefined : (
-          <LayoutPanel width={320} label="Session labeling">
-            {panel}
-          </LayoutPanel>
-        )
-      }
-    />
+        </BottomSheet>
+      )}
+    </div>
   );
 }

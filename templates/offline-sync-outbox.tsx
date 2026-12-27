@@ -3,1753 +3,1342 @@
 'use client';
 
 /**
- * @file Offline Sync Outbox — a mobile-first field-notes app framed
- *   beside its own sync internals: an optimistic-mutation outbox queue
- *   and a client-vs-server ledger.
+ * Offline Sync Outbox — a field inspection app that keeps working without a
+ * signal, and the queue of changes it still has to send.
  *
- * @input Deterministic fixtures only: five field notes seeded as the
- *   server truth, three mutations pre-queued from an earlier offline
- *   stretch, and an eight-entry SYNC_SCRIPT fixture array that scripts
- *   every drain outcome — ack, ack, retry, ack, conflict (with the
- *   server's competing field values), ack, reject (with the rejection
- *   reason), ack — cycled by drain tick. No Date.now, no Math.random,
- *   no network assets; op ids and log ids come from monotonic counters,
- *   and sync state is a pure function of (server notes, queue, tick).
- * @output A two-surface sync inspector: the center column holds a
- *   natively 375px-shaped app pane (the "Fieldbook" notes app with a
- *   connectivity strip, editable note rows, and a new-note composer)
- *   above an Outbox tray of pending mutation chips, each wearing a
- *   cloud-slash badge while offline. The header carries an
- *   airplane-mode Switch plus play / pause / step drain controls;
- *   reconnecting and playing drains one mutation per tick with per-op
- *   outcomes from the script. A conflict pauses playback and opens a
- *   resolver Dialog showing client-versus-server field diffs with
- *   keep-mine, take-server, and merge-per-field choices; a rejected op
- *   strikes through its chip, visibly rolls the optimistic edit back
- *   out of the app pane, and offers an undo-of-the-rollback Toast that
- *   re-enqueues the mutation. The end panel renders the mutation log
- *   as a two-column client-state / server-state ledger under a lag
- *   counter ("3 ops ahead of server").
- * @position Emitted by `astryx template offline-sync-outbox`. Choose
- *   over webhook-delivery-debugger when the subject is CLIENT-side
- *   optimistic state — an offline queue, rollback, and conflict
- *   resolution — rather than inspecting server-side deliveries after
- *   the fact; choose over a plain notes app when the sync machinery
- *   itself is the design surface.
+ * Frame: LayoutHeader (mark, signal switch) | LayoutContent: the wire between
+ * phone and server, then the outbox and what was sent | LayoutPanel end 400:
+ * the inspections on this phone, with the form that feeds the outbox.
  *
- * Frame: Layout height="fill". LayoutHeader carries the title, the lag
- * Badge, the airplane-mode Switch, and the play / pause / step drain
- * controls. LayoutContent centers a column holding the 375px phone
- * pane (app header strip, scrolling note list, composer) and the
- * Outbox chip tray beneath it. The ledger lives in a 360px end
- * LayoutPanel; center and ledger scroll independently.
+ * The sync is modeled, not scripted. A change remembers the values it started
+ * from. When it reaches the server it is accepted, or it conflicts because a
+ * field moved in the meantime, or it is refused because the record is closed.
+ * Photos cannot get through a weak signal, so they back off and try again.
+ * Later changes to a record wait behind an earlier one that is stuck.
  *
  * Responsive contract:
- * - >960px  — phone pane (375px) + Outbox tray in the center column,
- *   ledger in a fixed 360px end panel.
- * - <=960px — the end panel unmounts and the ledger stacks beneath
- *   the Outbox tray in the same scrolling column (app first, sync
- *   internals second), matching the mobile-first framing.
- * - Usable at 375px: the phone pane is min(375px, 100%), the header
- *   sheds its subtitle text, drain buttons and note-row controls grow
- *   to ~40px hit areas, chips wrap, and the ledger's two-column grid
- *   keeps two columns (client / server) since each cell is short.
- *   Nothing is hover-only — edit, resolve, undo, and drain are all
- *   click/tap buttons.
+ * - >=1080px: outbox left, inspections docked right.
+ * - <1080px: one column with a switch between Outbox and Inspections.
+ * - <=640px: the two sides of a conflict stack, row actions move under the row.
  *
- * Container policy (sync-inspector archetype): frame-first rows and
- * panels, zero Cards. The phone pane is one bordered surface with flat
- * note rows; the Outbox tray is a wrap-row of chip pills; the ledger
- * is a grid of flat two-column rows. Dialog is used once, for the
- * conflict resolver sheet.
+ * Container policy: one panel for the wire, one for the queue, rows inside.
  *
- * Color policy: token-pure. Every color is a `var(--color-*)` token,
- * a `color-mix()` over tokens, or an explicit `light-dark()` pair —
- * the pending-amber / acked-green / conflict-red status text colors
- * are light-dark() pairs so both schemes keep contrast on the tinted
- * chip surfaces. Motion (chip entry, head-chip pulse, reject strike)
- * is keyframe-based, gated by play state via animationPlayState, and
- * disabled entirely under prefers-reduced-motion.
+ * Fixture policy: fixed records and a fixed start time. The one-second timer
+ * runs only while there is a signal and something left to do.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import {useEffect, useReducer, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Switch} from '@astryxdesign/core/Switch';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {useToast} from '@astryxdesign/core/Toast';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {useToast} from '@astryxdesign/core/Toast';
+import {CameraIcon, CheckIcon, PencilIcon} from 'lucide-react';
 
-import {
-  CheckIcon,
-  CloudIcon,
-  CloudOffIcon,
-  GitMergeIcon,
-  NotebookPenIcon,
-  PauseIcon,
-  PencilLineIcon,
-  PlaneIcon,
-  PlayIcon,
-  PlusIcon,
-  StepForwardIcon,
-  TriangleAlertIcon,
-  Undo2Icon,
-  WifiIcon,
-  XIcon,
-} from 'lucide-react';
+// ============= FIXTURES =============
 
-// ---------------------------------------------------------------------------
-// MOTION — chip entry, head-of-queue pulse while draining, and the reject
-// strike-through. All three are disabled under prefers-reduced-motion; the
-// pulse additionally freezes via animationPlayState when playback pauses.
-// ---------------------------------------------------------------------------
+type Condition = 'Good' | 'Fair' | 'Poor';
 
-const KEYFRAMES = `
-@keyframes oso-chip-in {
-  0% { transform: translateY(6px); opacity: 0; }
-  100% { transform: translateY(0); opacity: 1; }
+interface Fields {
+  condition: Condition;
+  note: string;
+  visit: string;
 }
-@keyframes oso-syncing-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent); }
-  70% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--color-accent) 0%, transparent); }
-  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 0%, transparent); }
-}
-@keyframes oso-strike {
-  0% { transform: scaleX(0); }
-  100% { transform: scaleX(1); }
-}`;
 
-// ---------------------------------------------------------------------------
-// STATUS COLORS — pending amber / acked green / conflict red. Text colors
-// are explicit light-dark() pairs (contrast on the tinted chip surfaces);
-// fills and borders are color-mix() over semantic tokens.
-// ---------------------------------------------------------------------------
+type FieldName = keyof Fields;
 
-type SyncTone = 'pending' | 'acked' | 'conflict' | 'retry' | 'rejected';
-
-const TONE: Record<SyncTone, {fg: string; bg: string; border: string}> = {
-  pending: {
-    fg: 'light-dark(#7a5300, #f0c464)',
-    bg: 'color-mix(in srgb, var(--color-warning) 12%, transparent)',
-    border: 'color-mix(in srgb, var(--color-warning) 45%, transparent)',
-  },
-  acked: {
-    fg: 'light-dark(#116329, #7ee2a8)',
-    bg: 'color-mix(in srgb, var(--color-success) 12%, transparent)',
-    border: 'color-mix(in srgb, var(--color-success) 45%, transparent)',
-  },
-  conflict: {
-    fg: 'light-dark(#a40e26, #ff8f9e)',
-    bg: 'color-mix(in srgb, var(--color-error) 12%, transparent)',
-    border: 'color-mix(in srgb, var(--color-error) 55%, transparent)',
-  },
-  retry: {
-    fg: 'light-dark(#7a5300, #f0c464)',
-    bg: 'color-mix(in srgb, var(--color-warning) 8%, transparent)',
-    border: 'color-mix(in srgb, var(--color-warning) 35%, transparent)',
-  },
-  rejected: {
-    fg: 'light-dark(#a40e26, #ff8f9e)',
-    bg: 'color-mix(in srgb, var(--color-error) 8%, transparent)',
-    border: 'color-mix(in srgb, var(--color-error) 40%, transparent)',
-  },
+const FIELD_LABEL: Record<FieldName, string> = {
+  condition: 'Condition',
+  note: 'Note',
+  visit: 'Next visit',
 };
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
+interface Place {
+  id: string;
+  name: string;
+  where: string;
+}
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+const PLACES: Place[] = [
+  {id: 'mill', name: 'Mill Creek Bridge', where: 'Route 9, mile 14'},
+  {id: 'culvert', name: 'Culvert 14', where: 'Route 9, mile 17'},
+  {id: 'harbor', name: 'Harbor Road Overpass', where: 'Harbor Road'},
+  {id: 'quarry', name: 'Old Quarry Footbridge', where: 'Quarry Trail'},
+  {id: 'depot', name: 'Depot Street Underpass', where: 'Depot Street'},
+];
 
-const styles: Record<string, CSSProperties> = {
-  centerColumn: {
-    maxWidth: 720,
-    marginInline: 'auto',
+const VISITS = ['In 1 month', 'In 3 months', 'In 6 months', 'In 1 year'];
+
+interface ServerRecord extends Fields {
+  /** Who last changed it, and when, if it was not this phone. */
+  by?: string;
+  at?: string;
+  isClosed?: boolean;
+}
+
+const SERVER: Record<string, ServerRecord> = {
+  mill: {
+    condition: 'Fair',
+    note: 'Deck sealed in March. Hairline cracks near the east joint, about 1 mm wide.',
+    visit: 'In 6 months',
+    by: 'Dana',
+    at: '7:55',
+  },
+  culvert: {condition: 'Fair', note: 'Inlet half blocked by branches.', visit: 'In 3 months'},
+  harbor: {condition: 'Good', note: 'Railing repainted. No rust.', visit: 'In 1 year'},
+  quarry: {
+    condition: 'Good',
+    note: 'Boards replaced last autumn.',
+    visit: 'In 1 year',
+    by: 'Dana',
+    at: '7:58',
+    isClosed: true,
+  },
+  depot: {condition: 'Good', note: 'Drains clear.', visit: 'In 6 months'},
+};
+
+type State = 'waiting' | 'sending' | 'retrying' | 'conflict' | 'refused';
+
+interface Change {
+  id: number;
+  place: string;
+  at: string;
+  /** Only the fields this change sets, and what they were before. */
+  fields: Partial<Fields>;
+  base: Partial<Fields>;
+  photos?: {count: number; size: string};
+  state: State;
+  attempts: number;
+  retryIn: number;
+}
+
+const QUEUE: Change[] = [
+  {
+    id: 1,
+    place: 'mill',
+    at: '7:42',
+    fields: {condition: 'Poor', note: 'Deck sealed in March. Crack at the east joint is 4 mm wide and wet.'},
+    base: {condition: 'Good', note: 'Deck sealed in March.'},
+    state: 'conflict',
+    attempts: 1,
+    retryIn: 0,
+  },
+  {
+    id: 2,
+    place: 'culvert',
+    at: '7:51',
+    fields: {},
+    base: {},
+    photos: {count: 3, size: '8.4 MB'},
+    state: 'retrying',
+    attempts: 3,
+    retryIn: 6,
+  },
+  {
+    id: 3,
+    place: 'harbor',
+    at: '8:03',
+    fields: {condition: 'Fair', note: 'Railing repainted. Two bolts missing on the north side.'},
+    base: {condition: 'Good', note: 'Railing repainted. No rust.'},
+    state: 'waiting',
+    attempts: 0,
+    retryIn: 0,
+  },
+  {
+    id: 4,
+    place: 'mill',
+    at: '8:06',
+    fields: {visit: 'In 1 month'},
+    base: {visit: 'In 6 months'},
+    state: 'waiting',
+    attempts: 0,
+    retryIn: 0,
+  },
+  {
+    id: 5,
+    place: 'quarry',
+    at: '8:10',
+    fields: {condition: 'Fair'},
+    base: {condition: 'Good'},
+    state: 'waiting',
+    attempts: 0,
+    retryIn: 0,
+  },
+];
+
+interface Sent {
+  key: string;
+  place: string;
+  what: string;
+  at: string;
+}
+
+const SENT: Sent[] = [
+  {key: 'a', place: 'depot', what: 'Note', at: '7:36'},
+  {key: 'b', place: 'culvert', what: 'Condition and note', at: '7:31'},
+];
+
+const START_MINUTES = 8 * 60 + 14;
+
+// ============= MODEL =============
+
+type Signal = 'none' | 'weak' | 'good';
+
+interface Model {
+  signal: Signal;
+  /** When the server last answered. */
+  reached: string;
+  phone: Record<string, Fields>;
+  server: Record<string, ServerRecord>;
+  queue: Change[];
+  sent: Sent[];
+  seconds: number;
+  nextId: number;
+}
+
+const FIELD_ORDER: FieldName[] = ['condition', 'note', 'visit'];
+
+function setFields(change: Change): FieldName[] {
+  return FIELD_ORDER.filter(field => change.fields[field] != null);
+}
+
+/** The phone shows the server's values with every queued change on top. */
+function phoneFrom(server: Record<string, ServerRecord>, queue: Change[]): Record<string, Fields> {
+  const phone: Record<string, Fields> = {};
+  for (const place of PLACES) {
+    const {condition, note, visit} = server[place.id];
+    phone[place.id] = {condition, note, visit};
+  }
+  for (const change of queue) phone[change.place] = {...phone[change.place], ...change.fields};
+  return phone;
+}
+
+const START: Model = {
+  signal: 'none',
+  reached: '8:12',
+  phone: phoneFrom(SERVER, QUEUE),
+  server: SERVER,
+  queue: QUEUE,
+  sent: SENT,
+  seconds: 0,
+  nextId: 6,
+};
+
+/** 2, 4, 8, 16 seconds, then every 30. */
+function backoff(attempts: number): number {
+  return Math.min(30, 2 ** Math.max(1, attempts));
+}
+
+function clock(seconds: number): string {
+  const minutes = START_MINUTES + Math.floor(seconds / 60);
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+function listWords(words: string[]): string {
+  if (words.length < 2) return words.join('');
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
+/** For the middle of a sentence. Units such as MB keep their case. */
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
+function whatChanged(change: Change): string {
+  if (change.photos != null) return `${change.photos.count} photos, ${change.photos.size}`;
+  const names = listWords(setFields(change).map(field => FIELD_LABEL[field].toLowerCase()));
+  return names.charAt(0).toUpperCase() + names.slice(1);
+}
+
+function conflictsOf(change: Change, server: ServerRecord): FieldName[] {
+  return setFields(change).filter(
+    field => server[field] !== change.base[field] && server[field] !== change.fields[field],
+  );
+}
+
+/** The earlier change to the same record that this one has to wait for. */
+function blockerOf(change: Change, queue: Change[]): Change | undefined {
+  return queue.slice(0, queue.indexOf(change)).find(other => other.place === change.place);
+}
+
+function nextToSend(queue: Change[]): Change | undefined {
+  return queue.find(change => change.state === 'waiting' && blockerOf(change, queue) == null);
+}
+
+function isBusy(model: Model): boolean {
+  return (
+    model.signal !== 'none' &&
+    (model.queue.some(change => change.state === 'sending' || change.state === 'retrying') ||
+      nextToSend(model.queue) != null)
+  );
+}
+
+type Action =
+  | {type: 'signal'; signal: Signal}
+  | {type: 'tick'}
+  | {type: 'retry'; id: number}
+  | {type: 'resolve'; id: number; fields: Partial<Fields>}
+  | {type: 'reopen'; id: number}
+  | {type: 'discard'; id: number}
+  | {type: 'restore'; queue: Change[]}
+  | {type: 'save'; place: string; fields: Fields};
+
+function withQueue(model: Model, queue: Change[]): Model {
+  return {...model, queue, phone: phoneFrom(model.server, queue)};
+}
+
+function patch(queue: Change[], id: number, next: Partial<Change>): Change[] {
+  return queue.map(change => (change.id === id ? {...change, ...next} : change));
+}
+
+function arrive(model: Model, change: Change): Model {
+  const record = model.server[change.place];
+  if (change.photos != null && model.signal === 'weak') {
+    const attempts = change.attempts + 1;
+    return {
+      ...model,
+      queue: patch(model.queue, change.id, {state: 'retrying', attempts, retryIn: backoff(attempts)}),
+    };
+  }
+  if (record.isClosed) return {...model, queue: patch(model.queue, change.id, {state: 'refused'})};
+  if (conflictsOf(change, record).length > 0) {
+    return {...model, queue: patch(model.queue, change.id, {state: 'conflict'})};
+  }
+  const server = {
+    ...model.server,
+    [change.place]: {...record, ...change.fields, by: undefined, at: undefined},
+  };
+  const queue = model.queue.filter(other => other.id !== change.id);
+  return {
+    ...model,
+    server,
+    queue,
+    phone: phoneFrom(server, queue),
+    sent: [
+      {key: `c${change.id}`, place: change.place, what: whatChanged(change), at: clock(model.seconds)},
+      ...model.sent,
+    ],
+  };
+}
+
+function reduce(model: Model, action: Action): Model {
+  switch (action.type) {
+    case 'signal':
+      return {
+        ...model,
+        signal: action.signal,
+        reached: model.signal === 'none' ? model.reached : clock(model.seconds),
+        queue:
+          action.signal === 'none'
+            ? model.queue.map(change =>
+                change.state === 'sending' ? {...change, state: 'waiting' as const} : change,
+              )
+            : // A better signal is worth trying right away.
+              model.queue.map(change =>
+                change.state === 'retrying' ? {...change, retryIn: Math.min(change.retryIn, 2)} : change,
+              ),
+      };
+    case 'tick': {
+      let next: Model = {...model, seconds: model.seconds + 1};
+      const sending = next.queue.find(change => change.state === 'sending');
+      if (sending != null) next = arrive(next, sending);
+      const queue = next.queue.map(change =>
+        change.state === 'retrying' && change.id !== sending?.id
+          ? change.retryIn <= 1
+            ? {...change, state: 'waiting' as const, retryIn: 0}
+            : {...change, retryIn: change.retryIn - 1}
+          : change,
+      );
+      const upNext = nextToSend(queue);
+      return {...next, queue: upNext == null ? queue : patch(queue, upNext.id, {state: 'sending'})};
+    }
+    case 'retry':
+      return {...model, queue: patch(model.queue, action.id, {state: 'waiting', retryIn: 0})};
+    case 'resolve': {
+      const change = model.queue.find(other => other.id === action.id);
+      if (change == null) return model;
+      const record = model.server[change.place];
+      // Fields that now match the server have nothing left to send.
+      const fields: Partial<Fields> = {};
+      const base: Partial<Fields> = {};
+      for (const field of setFields({...change, fields: action.fields})) {
+        if (action.fields[field] !== record[field]) Object.assign(fields, {[field]: action.fields[field]});
+        Object.assign(base, {[field]: record[field]});
+      }
+      return withQueue(
+        model,
+        Object.keys(fields).length === 0
+          ? model.queue.filter(other => other.id !== action.id)
+          : patch(model.queue, action.id, {fields, base, state: 'waiting'}),
+      );
+    }
+    case 'reopen': {
+      const change = model.queue.find(other => other.id === action.id);
+      if (change == null) return model;
+      return {
+        ...model,
+        server: {...model.server, [change.place]: {...model.server[change.place], isClosed: false}},
+        queue: patch(model.queue, action.id, {state: 'waiting'}),
+      };
+    }
+    case 'discard':
+      return withQueue(model, model.queue.filter(change => change.id !== action.id));
+    case 'restore':
+      return withQueue(model, action.queue);
+    case 'save': {
+      const before = model.phone[action.place];
+      const changed = FIELD_ORDER.filter(field => before[field] !== action.fields[field]);
+      if (changed.length === 0) return model;
+      const fields: Partial<Fields> = {};
+      const base: Partial<Fields> = {};
+      for (const field of changed) {
+        Object.assign(fields, {[field]: action.fields[field]});
+        Object.assign(base, {[field]: before[field]});
+      }
+      // A change that has not left yet absorbs the new edit.
+      const open = model.queue.find(
+        change => change.place === action.place && change.state === 'waiting' && change.photos == null,
+      );
+      if (open != null) {
+        return withQueue(
+          model,
+          patch(model.queue, open.id, {
+            fields: {...open.fields, ...fields},
+            base: {...base, ...open.base},
+            at: clock(model.seconds),
+          }),
+        );
+      }
+      return {
+        ...withQueue(model, [
+          ...model.queue,
+          {
+            id: model.nextId,
+            place: action.place,
+            at: clock(model.seconds),
+            fields,
+            base,
+            state: 'waiting',
+            attempts: 0,
+            retryIn: 0,
+          },
+        ]),
+        nextId: model.nextId + 1,
+      };
+    }
+  }
+}
+
+// ============= WORD DIFF =============
+
+type Word = {text: string; kind: 'same' | 'added' | 'removed'};
+
+/** Longest common run of words, so only the real edits are colored. */
+function wordDiff(before: string, after: string): Word[] {
+  const a = before.split(' ');
+  const b = after.split(' ');
+  const table = Array.from({length: a.length + 1}, () => Array<number>(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+    }
+  }
+  const words: Word[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      words.push({text: a[i], kind: 'same'});
+      i++;
+      j++;
+    } else if (j < b.length && (i === a.length || table[i][j + 1] >= table[i + 1][j])) {
+      words.push({text: b[j++], kind: 'added'});
+    } else {
+      words.push({text: a[i++], kind: 'removed'});
+    }
+  }
+  // Join neighbors of the same kind, so a run reads as one highlight.
+  const runs: Word[] = [];
+  for (const word of words) {
+    const last = runs[runs.length - 1];
+    if (last?.kind === word.kind) last.text += ` ${word.text}`;
+    else runs.push({...word});
+  }
+  return runs;
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--os-brand': 'light-dark(#0B62C4, #74B4FF)',
+  '--os-on-brand': 'light-dark(#FFFFFF, #06203F)',
+  '--os-brand-soft': 'light-dark(#DDEBFC, #17304C)',
+  '--os-wait': 'light-dark(#51616E, #B4BBC3)',
+  '--os-wait-soft': 'light-dark(#E6ECF1, #303439)',
+  '--os-retry': 'light-dark(#8A5200, #F3BE5C)',
+  '--os-retry-soft': 'light-dark(#FFEFCF, #3B2D12)',
+  '--os-stop': 'light-dark(#B0162F, #FF95A2)',
+  '--os-stop-soft': 'light-dark(#FFE5E8, #42191F)',
+  '--os-sent': 'light-dark(#0D6B2F, #7BDB9B)',
+  '--os-sent-soft': 'light-dark(#DDF4E3, #17321F)',
+  '--os-line': 'light-dark(#B9C5D0, #50565D)',
+} as CSSProperties;
+
+const FOCUS = '2px solid var(--color-accent)';
+const COMPACT = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  num: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  clip: {minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  note: {margin: 0, fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  sectionTitle: {margin: 0, fontSize: 15, lineHeight: '24px', fontWeight: 600},
+
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  titles: {flex: 1, minWidth: 0},
+  title: {fontSize: 16, lineHeight: '24px'},
+  signalLabel: {display: {default: 'inline', [COMPACT]: 'none'}},
+
+  column: {
     display: 'flex',
     flexDirection: 'column',
     gap: 'var(--spacing-4)',
-  },
-  // The app pane is natively phone-shaped: mobile is the default framing.
-  phone: {
-    width: 'min(375px, 100%)',
+    maxWidth: 980,
     marginInline: 'auto',
-    border: '1px solid var(--color-border)',
-    borderRadius: 20,
-    background: 'var(--color-background-body)',
-    overflow: 'hidden',
-    display: 'flex',
-    flexDirection: 'column',
+    padding: {default: 'var(--spacing-5)', [COMPACT]: 'var(--spacing-4)'},
   },
-  phoneHeader: {
-    padding: 'var(--spacing-3)',
-    borderBottom: '1px solid var(--color-border)',
-    background: 'var(--color-background-muted)',
+  panel: {
+    minWidth: 0,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-card)',
   },
-  // Connectivity strip inside the app: offline amber, online green.
-  connectivityOffline: {
+  panelHead: {
     display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-3)',
+    paddingBlockStart: 'var(--spacing-4)',
+    paddingBlockEnd: 'var(--spacing-2)',
+    paddingInline: {default: 'var(--spacing-5)', [COMPACT]: 'var(--spacing-4)'},
+  },
+
+  // ---- the wire ----
+  wire: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'auto minmax(0, 1fr) auto', [COMPACT]: '48px minmax(0, 1fr) 48px'},
+    gridTemplateAreas: {default: '"phone track server"', [COMPACT]: '"phone track server" "left left right"'},
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1) var(--spacing-3)',
-    background: TONE.pending.bg,
-    borderBottom: `1px solid ${TONE.pending.border}`,
-    color: TONE.pending.fg,
-    fontSize: 12,
-    minHeight: 28,
+    columnGap: 'var(--spacing-3)',
+    padding: {default: 'var(--spacing-5)', [COMPACT]: 'var(--spacing-4)'},
   },
-  connectivityOnline: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-1) var(--spacing-3)',
-    background: TONE.acked.bg,
-    borderBottom: `1px solid ${TONE.acked.border}`,
-    color: TONE.acked.fg,
-    fontSize: 12,
-    minHeight: 28,
+  end: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)'},
+  endServer: {flexDirection: 'row-reverse', textAlign: 'end'},
+  endGlyph: {width: 44, height: 44, flexShrink: 0},
+  endText: {display: {default: 'block', [COMPACT]: 'none'}},
+  endName: {fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  track: {gridArea: 'track', position: 'relative', height: 48, minWidth: 0},
+  line: {position: 'absolute', insetInline: 0, top: 23, height: 2, borderRadius: 1, backgroundColor: 'var(--os-line)'},
+  lineGood: {backgroundColor: 'var(--os-brand)'},
+  lineWeak: {
+    backgroundColor: 'transparent',
+    backgroundImage: 'repeating-linear-gradient(90deg, var(--os-retry) 0 5px, transparent 5px 11px)',
   },
-  noteRow: {
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
+  cut: {
+    position: 'absolute',
+    insetInlineStart: '70%',
+    top: 12,
+    width: 24,
+    height: 24,
+    marginInlineStart: -12,
+    backgroundColor: 'var(--color-background-card)',
   },
-  noteRowDirty: {
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    background: 'color-mix(in srgb, var(--color-warning) 5%, transparent)',
-  },
-  // Cloud-slash mini badge on rows with queued (unsynced) edits.
-  dirtyBadge: {
+  packet: {
+    position: 'absolute',
+    top: 10,
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 4,
-    padding: '1px 8px',
-    borderRadius: 999,
-    border: `1px solid ${TONE.pending.border}`,
-    background: TONE.pending.bg,
-    color: TONE.pending.fg,
-    fontSize: 11,
-    whiteSpace: 'nowrap',
+    justifyContent: 'center',
+    width: 28,
+    height: 28,
+    marginInlineStart: -14,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 9,
+    boxShadow: '0 0 0 3px var(--color-background-card)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 3,
+    transitionProperty: 'inset-inline-start, background-color',
+    transitionDuration: {default: '700ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.4, 0.1, 0.3, 1)',
   },
-  composer: {
-    padding: 'var(--spacing-3)',
-    borderTop: '1px solid var(--color-border)',
-    background: 'var(--color-background-muted)',
+  waiting: {backgroundColor: 'var(--os-wait-soft)', color: 'var(--os-wait)'},
+  sending: {backgroundColor: 'var(--os-brand)', color: 'var(--os-on-brand)'},
+  retrying: {backgroundColor: 'var(--os-retry-soft)', color: 'var(--os-retry)'},
+  conflict: {backgroundColor: 'var(--os-stop-soft)', color: 'var(--os-stop)'},
+  refused: {backgroundColor: 'var(--os-stop-soft)', color: 'var(--os-stop)'},
+
+  // ---- outbox ----
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  item: {
+    paddingInline: {default: 'var(--spacing-5)', [COMPACT]: 'var(--spacing-4)'},
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    scrollMarginBlock: 16,
   },
-  // Outbox tray: wrap-row of mutation chip pills.
-  tray: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    padding: 'var(--spacing-3)',
-    background: 'var(--color-background-muted)',
-  },
-  chipsRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-2)',
+  itemFirst: {borderBlockStartWidth: 0},
+  row: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 'var(--spacing-3)', minHeight: 60, paddingBlock: 8},
+  tile: {
+    display: 'inline-flex',
     alignItems: 'center',
+    justifyContent: 'center',
+    width: 32,
+    height: 32,
+    flexShrink: 0,
+    borderRadius: 10,
   },
-  chip: {
-    position: 'relative',
+  rowText: {flex: '1 1 160px', minWidth: 0},
+  rowName: {fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  // Under the name on a phone, lined up with it.
+  rowState: {
+    display: 'inline-flex',
+    flex: {default: '0 1 auto', [COMPACT]: '1 0 60%'},
+    marginInlineStart: {default: 0, [COMPACT]: 44},
+  },
+  discard: {fontSize: 13, color: 'var(--color-text-secondary)'},
+  state: {
     display: 'inline-flex',
     alignItems: 'center',
     gap: 6,
-    minHeight: 32,
-    padding: '4px 12px',
-    borderRadius: 999,
-    fontSize: 12,
-    fontFamily: MONO_FONT,
-    whiteSpace: 'nowrap',
-    maxWidth: '100%',
-    overflow: 'hidden',
-  },
-  chipLabel: {
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    maxWidth: 220,
-  },
-  // Reject rollback: a strike line grows across the chip before removal.
-  strikeLine: {
-    position: 'absolute',
-    left: 8,
-    right: 8,
-    top: '50%',
-    height: 2,
-    background: 'var(--color-error)',
-    transformOrigin: 'left center',
-  },
-  chipResolveButton: {
-    minHeight: 24,
-    padding: '2px 8px',
-    borderRadius: 999,
-    border: `1px solid ${TONE.conflict.border}`,
-    background: 'transparent',
-    color: TONE.conflict.fg,
-    fontSize: 11,
-    cursor: 'pointer',
-  },
-  // Ledger: two-column client-state / server-state grid rows.
-  ledgerPane: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
-  },
-  ledgerScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  ledgerHeaderBlock: {
-    padding: 'var(--spacing-3) var(--spacing-3) var(--spacing-2)',
-  },
-  lagCounter: {
+    fontSize: 13,
+    lineHeight: '20px',
     fontVariantNumeric: 'tabular-nums',
+    color: 'var(--color-text-secondary)',
   },
-  ledgerRow: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 8,
-    padding: 'var(--spacing-2)',
+  stateRetry: {color: 'var(--os-retry)'},
+  stateStop: {color: 'var(--os-stop)', fontWeight: 600},
+  stateSend: {color: 'var(--os-brand)', fontWeight: 600},
+  ring: {width: 16, height: 16, flexShrink: 0, transform: 'rotate(-90deg)'},
+  sweep: {transitionProperty: 'stroke-dashoffset', transitionDuration: {default: '900ms', [REDUCED]: '0ms'}, transitionTimingFunction: 'linear'},
+  below: {
+    paddingBlockEnd: 'var(--spacing-5)',
+    paddingInlineStart: {default: 44, [COMPACT]: 0},
+  },
+  buttons: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBlockStart: 'var(--spacing-3)'},
+
+  // ---- conflict ----
+  field: {marginBlockStart: 'var(--spacing-4)'},
+  fieldName: {fontSize: 13, lineHeight: '20px', fontWeight: 600, marginBlockEnd: 6},
+  sides: {display: 'grid', gridTemplateColumns: {default: '1fr 1fr', [COMPACT]: '1fr'}, gap: 8},
+  side: {
+    display: 'flex',
+    gap: 10,
+    alignItems: 'flex-start',
+    padding: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '22px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: 2,
+  },
+  sideOn: {
+    backgroundColor: 'var(--os-brand-soft)',
+    boxShadow: 'inset 0 0 0 2px var(--os-brand)',
+  },
+  sideWide: {gridColumn: '1 / -1'},
+  radio: {
+    width: 18,
+    height: 18,
+    flexShrink: 0,
+    marginBlockStart: 1,
+    borderRadius: 9,
+    boxShadow: 'inset 0 0 0 1.5px var(--os-line)',
+  },
+  radioOn: {boxShadow: 'inset 0 0 0 5.5px var(--os-brand)'},
+  sideWho: {display: 'block', fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  added: {
+    borderRadius: 3,
+    backgroundColor: 'var(--os-sent-soft)',
+    color: 'var(--os-sent)',
+    boxDecorationBreak: 'clone',
+  },
+  removed: {color: 'var(--color-text-secondary)', textDecoration: 'line-through'},
+
+  sentRow: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 40, fontSize: 14},
+  sentCheck: {width: 32, display: 'inline-flex', justifyContent: 'center', color: 'var(--os-sent)', flexShrink: 0},
+
+  // ---- inspections ----
+  phone: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-5)'},
+  places: {margin: 0, marginBlockStart: 8, marginInline: -8, padding: 0, listStyle: 'none'},
+  place: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    width: '100%',
+    minHeight: 48,
+    paddingBlock: 6,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': FOCUS},
+    outlineOffset: -2,
+  },
+  placeOn: {backgroundColor: 'var(--color-overlay-pressed)'},
+  form: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 'var(--spacing-1)',
+    gap: 'var(--spacing-4)',
+    padding: 'var(--spacing-4)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--color-background-card)',
   },
-  ledgerGrid: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: 'var(--spacing-1)',
-  },
-  ledgerCell: {
-    borderRadius: 6,
-    padding: '4px 8px',
-    background: 'var(--color-background-muted)',
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    overflowWrap: 'anywhere',
-  },
-  ledgerCellLive: {
-    borderRadius: 6,
-    padding: '4px 8px',
-    background: 'color-mix(in srgb, var(--color-accent) 8%, transparent)',
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    color: 'var(--color-text-primary)',
-    overflowWrap: 'anywhere',
-  },
-  tick: {
-    fontFamily: MONO_FONT,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-  },
-  // Stacked (<=960px) ledger surface beneath the tray.
-  stackedLedger: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  // Conflict resolver: mine / server value boxes per field.
-  diffBox: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 8,
-    padding: 'var(--spacing-2)',
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    overflowWrap: 'anywhere',
-  },
-  diffBoxChosen: {
-    border: '1px solid var(--color-accent)',
-    borderRadius: 8,
-    padding: 'var(--spacing-2)',
-    background: 'color-mix(in srgb, var(--color-accent) 8%, transparent)',
-    fontFamily: MONO_FONT,
-    fontSize: 12,
-    color: 'var(--color-text-primary)',
-    overflowWrap: 'anywhere',
-  },
-  diffGrid: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: 'var(--spacing-2)',
-  },
-  // ~40px touch targets in compact mode (size="sm" renders 28px).
-  buttonTapTarget: {height: 40},
-  iconTapTarget: {width: 40, height: 40},
-  headerTitle: {minWidth: 0},
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
+  formLabel: {fontSize: 14, lineHeight: '20px', fontWeight: 500, marginBlockEnd: 6, color: 'var(--color-text-secondary)'},
+  serverSays: {margin: 0, marginBlockStart: 6, fontSize: 13, lineHeight: '20px', color: 'var(--os-retry)'},
+});
 
-// ---------------------------------------------------------------------------
-// DATA MODEL + FIXTURES — deterministic only. The app is "Fieldbook", a
-// ranger's site-survey notes app. Server truth is NOTES_SEED; three ops are
-// already queued from an earlier offline stretch; every drain outcome is
-// scripted in SYNC_SCRIPT and cycled by drain tick.
-// ---------------------------------------------------------------------------
+// ============= GLYPHS =============
 
-type NoteStatus = 'draft' | 'review' | 'final';
-type FieldKey = 'title' | 'body' | 'status';
-
-interface Note {
-  id: string;
-  title: string;
-  body: string;
-  status: NoteStatus;
-}
-
-/** Partial note patch — the payload of an update mutation. */
-interface FieldPatch {
-  title?: string;
-  body?: string;
-  status?: NoteStatus;
-}
-
-type OpStatus = 'pending' | 'conflict' | 'rejected';
-
-interface Mutation {
-  id: string;
-  kind: 'update' | 'create';
-  noteId: string;
-  /** Short human label for the chip and ledger ('status → review'). */
-  label: string;
-  /** Note title at enqueue time, for chips and the resolver subtitle. */
-  noteTitle: string;
-  fields: FieldPatch;
-  /** Present only for kind 'create'. */
-  note?: Note;
-  attempts: number;
-  status: OpStatus;
-  /** Server's competing values for the op's fields (conflict only). */
-  conflictServer?: FieldPatch;
-  reason?: string;
-}
-
-type Outcome = 'ack' | 'retry' | 'conflict' | 'reject' | 'resolved';
-
-interface LogEntry {
-  id: string;
-  tick: number;
-  outcome: Outcome;
-  opLabel: string;
-  noteTitle: string;
-  clientValue: string;
-  serverValue: string;
-  reason?: string;
-}
-
-type ScriptRule =
-  | {outcome: 'ack'}
-  | {outcome: 'retry'; reason: string}
-  | {outcome: 'conflict'; server: FieldPatch; reason: string}
-  | {outcome: 'reject'; reason: string};
-
-const NOTES_SEED: Note[] = [
-  {
-    id: 'n1',
-    title: 'Creek gauge #4',
-    body: 'Flow 2.3 cfs; silt building on the lower weir plate.',
-    status: 'review',
-  },
-  {
-    id: 'n2',
-    title: 'Bridge deck — mile 7',
-    body: 'Hairline cracks on the north joist; photo set 12 attached.',
-    status: 'draft',
-  },
-  {
-    id: 'n3',
-    title: 'Osprey nest platform',
-    body: 'Two chicks visible; guano heavy on the camera dome.',
-    status: 'final',
-  },
-  {
-    id: 'n4',
-    title: 'Trailhead kiosk',
-    body: 'Map panel faded; QR plate missing two screws.',
-    status: 'draft',
-  },
-  {
-    id: 'n5',
-    title: 'Culvert 19',
-    body: 'Debris rack 40% blocked after the storm cell.',
-    status: 'review',
-  },
-];
-
-/** Ops queued during the earlier offline stretch (already optimistic). */
-const INITIAL_QUEUE: Mutation[] = [
-  {
-    id: 'op-1',
-    kind: 'update',
-    noteId: 'n2',
-    label: 'status → review',
-    noteTitle: 'Bridge deck — mile 7',
-    fields: {status: 'review'},
-    attempts: 0,
-    status: 'pending',
-  },
-  {
-    id: 'op-2',
-    kind: 'update',
-    noteId: 'n1',
-    label: 'body updated',
-    noteTitle: 'Creek gauge #4',
-    fields: {
-      body: 'Flow 2.1 cfs after gate adjust; weir plate cleared of silt.',
-    },
-    attempts: 0,
-    status: 'pending',
-  },
-  {
-    id: 'op-3',
-    kind: 'update',
-    noteId: 'n4',
-    label: 'title → "Trailhead kiosk (north lot)"',
-    noteTitle: 'Trailhead kiosk',
-    fields: {title: 'Trailhead kiosk (north lot)'},
-    attempts: 0,
-    status: 'pending',
-  },
-];
-
-/**
- * The whole drama, scripted: the Nth drained op takes SYNC_SCRIPT[N % 8].
- * Conflicts carry the server's competing values; rejects carry the reason.
- * (A scripted conflict landing on a create op downgrades to an ack — a
- * brand-new note has no server copy to conflict with.)
- */
-const SYNC_SCRIPT: ScriptRule[] = [
-  {outcome: 'ack'},
-  {outcome: 'ack'},
-  {outcome: 'retry', reason: 'HTTP 503 from sync API — backed off, requeued'},
-  {outcome: 'ack'},
-  {
-    outcome: 'conflict',
-    server: {status: 'final'},
-    reason: 'Server version changed while this edit was queued',
-  },
-  {outcome: 'ack'},
-  {
-    outcome: 'reject',
-    reason: 'Validation failed — workflow forbids this transition',
-  },
-  {outcome: 'ack'},
-];
-
-/** Drain cadence while playing; pause clears the interval entirely. */
-const DRAIN_TICK_MS = 1100;
-/** Fixed-length strike-through beat before a rejected op is swept. */
-const REJECT_SWEEP_MS = 900;
-
-const STATUS_OPTIONS: Array<{value: NoteStatus; label: string}> = [
-  {value: 'draft', label: 'Draft'},
-  {value: 'review', label: 'Review'},
-  {value: 'final', label: 'Final'},
-];
-
-// ---------------------------------------------------------------------------
-// PURE HELPERS
-// ---------------------------------------------------------------------------
-
-/** Apply one mutation to a note array (create appends, update patches). */
-function applyOp(notes: Note[], op: Mutation): Note[] {
-  if (op.kind === 'create' && op.note !== undefined) {
-    const note = op.note;
-    return notes.some(entry => entry.id === note.id)
-      ? notes
-      : [...notes, note];
-  }
-  return notes.map(note =>
-    note.id === op.noteId ? {...note, ...op.fields} : note,
+function BrandMark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--os-brand)" />
+      <g fill="none" stroke="var(--os-on-brand)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M5.5 18.5h17" />
+        <path d="M7.5 18.5c0-7.5 13-7.5 13 0" />
+        <path d="M11 13.6v4.9M14 12.9v5.6M17 13.6v4.9" strokeWidth="1.6" />
+      </g>
+    </svg>
   );
 }
 
-/** Apply a bare field patch to one note. */
-function applyPatch(notes: Note[], noteId: string, patch: FieldPatch): Note[] {
-  return notes.map(note =>
-    note.id === noteId ? {...note, ...patch} : note,
+function PhoneGlyph() {
+  return (
+    <svg viewBox="0 0 44 44" aria-hidden="true" {...stylex.props(s.endGlyph)}>
+      <rect width="44" height="44" rx="13" fill="var(--os-brand-soft)" />
+      <rect x="14.5" y="9.5" width="15" height="25" rx="3.5" fill="none" stroke="var(--os-brand)" strokeWidth="2" />
+      <path d="M20 30.5h4" stroke="var(--os-brand)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
   );
 }
 
-/**
- * Optimistic client state = server truth + every live queued op, in
- * order. Rejected ops are skipped, which is exactly what makes the
- * rollback visible the instant an op is marked rejected.
- */
-function deriveClientNotes(server: Note[], queue: Mutation[]): Note[] {
-  let notes = server;
-  for (const op of queue) {
-    if (op.status !== 'rejected') {
-      notes = applyOp(notes, op);
-    }
-  }
-  return notes;
-}
-
-/** 'status: review · body: "Flow 2.1 cfs…"' — short ledger cell text. */
-function patchSummary(patch: FieldPatch): string {
-  const parts: string[] = [];
-  if (patch.title !== undefined) {
-    parts.push(`title: "${truncate(patch.title, 26)}"`);
-  }
-  if (patch.status !== undefined) {
-    parts.push(`status: ${patch.status}`);
-  }
-  if (patch.body !== undefined) {
-    parts.push(`body: "${truncate(patch.body, 26)}"`);
-  }
-  return parts.length === 0 ? '—' : parts.join(' · ');
-}
-
-function truncate(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
-}
-
-/** The server's current values for exactly the fields an op touches. */
-function serverValuesFor(
-  server: Note[],
-  op: Mutation,
-): FieldPatch | undefined {
-  const note = server.find(entry => entry.id === op.noteId);
-  if (note === undefined) {
-    return undefined;
-  }
-  const values: FieldPatch = {};
-  if (op.fields.title !== undefined) {
-    values.title = note.title;
-  }
-  if (op.fields.status !== undefined) {
-    values.status = note.status;
-  }
-  if (op.fields.body !== undefined) {
-    values.body = note.body;
-  }
-  return values;
-}
-
-/**
- * Build the server's competing values for a scripted conflict. The rule
- * supplies preferred values; any field where the rule matches the client's
- * own value (or supplies none) falls back to a deterministic alternate so
- * the resolver always has a real diff to show.
- */
-function buildConflictServer(
-  op: Mutation,
-  current: Note,
-  rule: Extract<ScriptRule, {outcome: 'conflict'}>,
-): FieldPatch {
-  const server: FieldPatch = {};
-  if (op.fields.status !== undefined) {
-    const preferred = rule.server.status ?? 'final';
-    server.status =
-      preferred === op.fields.status
-        ? preferred === 'final'
-          ? 'review'
-          : 'final'
-        : preferred;
-  }
-  if (op.fields.title !== undefined) {
-    const preferred = rule.server.title ?? `${current.title} (site lead edit)`;
-    server.title =
-      preferred === op.fields.title ? `${preferred} — server copy` : preferred;
-  }
-  if (op.fields.body !== undefined) {
-    const preferred =
-      rule.server.body ?? `${current.body} Re-verified by the site lead.`;
-    server.body =
-      preferred === op.fields.body ? `${preferred} (server)` : preferred;
-  }
-  return server;
-}
-
-const OUTCOME_META: Record<
-  Outcome,
-  {label: string; tone: SyncTone}
-> = {
-  ack: {label: 'acked', tone: 'acked'},
-  retry: {label: 'retry', tone: 'retry'},
-  conflict: {label: 'conflict', tone: 'conflict'},
-  reject: {label: 'rejected', tone: 'rejected'},
-  resolved: {label: 'resolved', tone: 'acked'},
-};
-
-const FIELD_LABEL: Record<FieldKey, string> = {
-  title: 'Title',
-  body: 'Body',
-  status: 'Status',
-};
-
-function fieldsOf(patch: FieldPatch): FieldKey[] {
-  const keys: FieldKey[] = [];
-  if (patch.title !== undefined) {
-    keys.push('title');
-  }
-  if (patch.status !== undefined) {
-    keys.push('status');
-  }
-  if (patch.body !== undefined) {
-    keys.push('body');
-  }
-  return keys;
-}
-
-function fieldValue(patch: FieldPatch, key: FieldKey): string {
-  const value = patch[key];
-  return value === undefined ? '—' : value;
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function OfflineSyncOutboxTemplate() {
-  const toast = useToast();
-
-  // Connectivity + playback. Airplane mode ON = offline (the app opens
-  // offline, mid-stretch, with three ops already queued).
-  const [isOffline, setIsOffline] = useState(true);
-  const [isPlaying, setIsPlaying] = useState(false);
-
-  // Server truth, the outbox queue, and the drained-op counter (the tick
-  // that indexes SYNC_SCRIPT — all sync state is a pure function of these).
-  const [serverNotes, setServerNotes] = useState<Note[]>(NOTES_SEED);
-  const [queue, setQueue] = useState<Mutation[]>(INITIAL_QUEUE);
-  const [drainCount, setDrainCount] = useState(0);
-  const [log, setLog] = useState<LogEntry[]>([]);
-
-  // Phone-pane editing state.
-  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
-  const [titleDraft, setTitleDraft] = useState('');
-  const [composerDraft, setComposerDraft] = useState('');
-
-  // Conflict resolver sheet.
-  const [resolverOpId, setResolverOpId] = useState<string | null>(null);
-  const [resolverChoices, setResolverChoices] = useState<
-    Record<string, 'mine' | 'server'>
-  >({});
-
-  const [announcement, setAnnouncement] = useState('');
-
-  // Monotonic counters — deterministic ids, no clocks or randomness.
-  const opSeqRef = useRef(4);
-  const noteSeqRef = useRef(6);
-  const logSeqRef = useRef(1);
-  const sweepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (sweepTimerRef.current !== null) {
-        clearTimeout(sweepTimerRef.current);
-      }
-    },
-    [],
+function ServerGlyph({isLive}: {isLive: boolean}) {
+  const color = isLive ? 'var(--os-brand)' : 'var(--os-wait)';
+  return (
+    <svg viewBox="0 0 44 44" aria-hidden="true" {...stylex.props(s.endGlyph)}>
+      <rect width="44" height="44" rx="13" fill={isLive ? 'var(--os-brand-soft)' : 'var(--os-wait-soft)'} />
+      <g fill="none" stroke={color} strokeWidth="2">
+        <rect x="11" y="11" width="22" height="9.5" rx="2.5" />
+        <rect x="11" y="23.5" width="22" height="9.5" rx="2.5" />
+      </g>
+      <circle cx="16" cy="15.8" r="1.5" fill={color} />
+      <circle cx="16" cy="28.2" r="1.5" fill={color} />
+    </svg>
   );
+}
 
-  // Responsive contract (see header): ledger stacks beneath the tray at
-  // <=960px; controls grow to ~40px hit areas at <=640px.
-  const isStacked = useMediaQuery('(max-width: 960px)');
+function CutGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" {...stylex.props(s.cut)}>
+      <path d="M7 5l3.5 14M13.5 5L17 19" stroke="var(--os-stop)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** The wait before the next try, draining clockwise. */
+function RetryRing({change}: {change: Change}) {
+  const length = 2 * Math.PI * 6;
+  const left = change.retryIn / backoff(change.attempts);
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" {...stylex.props(s.ring)}>
+      <circle cx="8" cy="8" r="6" fill="none" stroke="var(--os-retry-soft)" strokeWidth="2.5" />
+      <circle
+        cx="8"
+        cy="8"
+        r="6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeDasharray={length}
+        strokeDashoffset={length * (1 - left)}
+        {...stylex.props(s.sweep)}
+      />
+    </svg>
+  );
+}
+
+const STATE_STYLE = {
+  waiting: s.waiting,
+  sending: s.sending,
+  retrying: s.retrying,
+  conflict: s.conflict,
+  refused: s.refused,
+};
+
+function kindIcon(change: Change) {
+  return change.photos != null ? CameraIcon : PencilIcon;
+}
+
+function placeName(id: string): string {
+  return PLACES.find(place => place.id === id)?.name ?? id;
+}
+
+// ============= WIRE =============
+
+/** Where each change is right now, between the phone (0) and the server (100). */
+function packetSpot(
+  change: Change,
+  waitingIndex: number,
+  waitingCount: number,
+  isCompact: boolean,
+): number {
+  if (change.state === 'sending') return 96;
+  if (change.state === 'conflict' || change.state === 'refused') return isCompact ? 88 : 90;
+  if (change.state === 'retrying') return isCompact ? 53 : 45;
+  // The room between the phone and the retry spot, shared by everything waiting.
+  const gap = Math.min(isCompact ? 14 : 7, (isCompact ? 28 : 34) / Math.max(1, waitingCount - 1));
+  return (isCompact ? 7 : 4) + waitingIndex * gap;
+}
+
+function Wire({model, onPick}: {model: Model; onPick: (id: number) => void}) {
   const isCompact = useMediaQuery('(max-width: 640px)');
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  const isOnline = !isOffline;
-
-  // ---- derived state (client view is a pure function of server + queue) --
-
-  const clientNotes = useMemo(
-    () => deriveClientNotes(serverNotes, queue),
-    [serverNotes, queue],
+  const isLive = model.signal !== 'none';
+  const count = model.queue.length;
+  const phoneText = count === 0 ? 'Everything is sent' : `${count} ${count === 1 ? 'change' : 'changes'} to send`;
+  const serverText = isLive ? 'Connected' : `Last reached at ${model.reached}`;
+  // Two stopped changes would sit on top of each other, so they fan out.
+  const stopped = model.queue.filter(change => change.state === 'conflict' || change.state === 'refused');
+  const waiting = model.queue.filter(change => change.state === 'waiting');
+  return (
+    <section aria-label="Connection" {...stylex.props(s.panel, s.wire)}>
+      <div style={{gridArea: 'phone'}} {...stylex.props(s.end)}>
+        <PhoneGlyph />
+        <div {...stylex.props(s.endText)}>
+          <div {...stylex.props(s.endName)}>This phone</div>
+          <div {...stylex.props(s.note, s.num)}>{phoneText}</div>
+        </div>
+      </div>
+      <div {...stylex.props(s.track)}>
+        <span
+          {...stylex.props(
+            s.line,
+            model.signal === 'good' && s.lineGood,
+            model.signal === 'weak' && s.lineWeak,
+          )}
+        />
+        {!isLive && <CutGlyph />}
+        {model.queue.map(change => {
+          const fan = stopped.indexOf(change) > 0 ? stopped.indexOf(change) * (isCompact ? 17 : 7) : 0;
+          return (
+            <button
+              key={change.id}
+              type="button"
+              aria-label={`${placeName(change.place)}, ${lowerFirst(whatChanged(change))}`}
+              onClick={() => onPick(change.id)}
+              style={{insetInlineStart: `${packetSpot(change, waiting.indexOf(change), waiting.length, isCompact) - fan}%`}}
+              {...stylex.props(s.packet, STATE_STYLE[change.state])}>
+              <Icon icon={kindIcon(change)} size="sm" color="inherit" />
+            </button>
+          );
+        })}
+      </div>
+      <div style={{gridArea: 'server'}} {...stylex.props(s.end, s.endServer)}>
+        <ServerGlyph isLive={isLive} />
+        <div {...stylex.props(s.endText)}>
+          <div {...stylex.props(s.endName)}>Server</div>
+          <div {...stylex.props(s.note, s.num)}>{serverText}</div>
+        </div>
+      </div>
+      {isCompact && (
+        <>
+          <div style={{gridArea: 'left', marginTop: 10}} {...stylex.props(s.note)}>
+            {phoneText}
+          </div>
+          <div style={{gridArea: 'right', marginTop: 10, justifySelf: 'end', whiteSpace: 'nowrap'}} {...stylex.props(s.note)}>
+            {isLive ? 'Connected' : `Cut at ${model.reached}`}
+          </div>
+        </>
+      )}
+    </section>
   );
+}
 
-  const liveOps = queue.filter(op => op.status !== 'rejected');
-  const lag = liveOps.length;
-  const conflictCount = queue.filter(op => op.status === 'conflict').length;
-  const headPendingId = queue.find(op => op.status === 'pending')?.id ?? null;
-  const dirtyNoteIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const op of liveOps) {
-      ids.add(op.noteId);
-    }
-    return ids;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queue]);
+// ============= CONFLICT =============
 
-  const resolverOp = queue.find(op => op.id === resolverOpId) ?? null;
+type Choice = 'mine' | 'theirs' | 'both';
 
-  // ---- log + toast helpers ----
+function DiffText({before, after}: {before: string; after: string}) {
+  return (
+    <>
+      {wordDiff(before, after).map((word, i) => (
+        <span key={i}>
+          <span {...stylex.props(word.kind === 'added' && s.added, word.kind === 'removed' && s.removed)}>
+            {word.text}
+          </span>{' '}
+        </span>
+      ))}
+    </>
+  );
+}
 
-  const pushLog = (
-    tick: number,
-    outcome: Outcome,
-    op: Mutation,
-    clientValue: string,
-    serverValue: string,
-    reason?: string,
-  ) => {
-    const entry: LogEntry = {
-      id: `log-${logSeqRef.current}`,
-      tick,
-      outcome,
-      opLabel: op.label,
-      noteTitle: op.noteTitle,
-      clientValue,
-      serverValue,
-      reason,
-    };
-    logSeqRef.current += 1;
-    setLog(prev => [entry, ...prev]);
+/** Sentences from both notes, without repeating the ones they share. */
+function mergeNotes(mine: string, theirs: string): string {
+  const split = (text: string) => text.split(/(?<=\.)\s+/);
+  const own = split(mine);
+  return [...own, ...split(theirs).filter(sentence => !own.includes(sentence))].join(' ');
+}
+
+function ConflictResolver({
+  change,
+  server,
+  onResolve,
+}: {
+  change: Change;
+  server: ServerRecord;
+  onResolve: (fields: Partial<Fields>) => void;
+}) {
+  const fields = conflictsOf(change, server);
+  const [choices, setChoices] = useState<Partial<Record<FieldName, Choice>>>({
+    condition: 'mine',
+    note: 'both',
+  });
+  const who = server.by ?? 'Someone';
+
+  const valueOf = (field: FieldName, choice: Choice): string => {
+    const mine = change.fields[field] ?? '';
+    const theirs = server[field];
+    if (choice === 'mine') return mine;
+    return choice === 'theirs' ? theirs : mergeNotes(mine, theirs);
+  };
+  const choiceFor = (field: FieldName): Choice => choices[field] ?? 'mine';
+
+  const side = (field: FieldName, choice: Choice, name: string, body: ReactNode) => {
+    const isOn = choiceFor(field) === choice;
+    return (
+      <button
+        type="button"
+        role="radio"
+        aria-checked={isOn}
+        onClick={() => setChoices({...choices, [field]: choice})}
+        {...stylex.props(s.side, choice === 'both' && s.sideWide, isOn && s.sideOn)}>
+        <span {...stylex.props(s.radio, isOn && s.radioOn)} />
+        <span style={{minWidth: 0}}>
+          <span {...stylex.props(s.sideWho)}>{name}</span>
+          {body}
+        </span>
+      </button>
+    );
   };
 
-  const showUndoToast = (body: string, onUndo: () => void) => {
-    let dismiss: (() => void) | undefined;
-    dismiss = toast({
-      body,
+  return (
+    <div {...stylex.props(s.below)}>
+      <p {...stylex.props(s.note)}>
+        {who} changed the same {fields.length === 1 ? 'field' : 'fields'} at {server.at}, while you had no
+        signal. Pick what to keep.
+      </p>
+      {fields.map(field => {
+        const base = change.base[field] ?? '';
+        const isText = field === 'note';
+        const show = (value: string) => (isText ? <DiffText before={base} after={value} /> : value);
+        return (
+          <div key={field} role="radiogroup" aria-label={FIELD_LABEL[field]} {...stylex.props(s.field)}>
+            <div {...stylex.props(s.fieldName)}>
+              {FIELD_LABEL[field]}
+              {!isText && <span style={{fontWeight: 400}} {...stylex.props(s.quiet)}> was {base}</span>}
+            </div>
+            <div {...stylex.props(s.sides)}>
+              {side(field, 'mine', `Yours, ${change.at}`, show(valueOf(field, 'mine')))}
+              {side(field, 'theirs', `${who}’s, ${server.at}`, show(valueOf(field, 'theirs')))}
+              {isText && side(field, 'both', 'Both together', show(valueOf(field, 'both')))}
+            </div>
+          </div>
+        );
+      })}
+      <div {...stylex.props(s.buttons)}>
+        <Button
+          variant="primary"
+          label="Keep these"
+          onClick={() => {
+            const next: Partial<Fields> = {...change.fields};
+            for (const field of fields) Object.assign(next, {[field]: valueOf(field, choiceFor(field))});
+            onResolve(next);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ============= INSPECTIONS =============
+
+const CONDITIONS: Condition[] = ['Good', 'Fair', 'Poor'];
+
+function PlaceForm({
+  phone,
+  server,
+  onSave,
+}: {
+  phone: Fields;
+  server: ServerRecord;
+  onSave: (fields: Fields) => void;
+}) {
+  const [draft, setDraft] = useState(phone);
+  // Resolving a conflict or getting an answer changes the phone's copy.
+  const [seen, setSeen] = useState(phone);
+  if (FIELD_ORDER.some(field => seen[field] !== phone[field])) {
+    setSeen(phone);
+    setDraft(phone);
+  }
+  const isDirty = FIELD_ORDER.some(field => draft[field] !== phone[field]);
+  const serverSays = (field: FieldName, text: string) =>
+    phone[field] !== server[field] ? <p {...stylex.props(s.serverSays)}>{text}</p> : null;
+  return (
+    <div {...stylex.props(s.form)}>
+      <div>
+        <div {...stylex.props(s.formLabel)}>Condition</div>
+        <SegmentedControl
+          label="Condition"
+          layout="fill"
+          value={draft.condition}
+          onChange={value => setDraft({...draft, condition: value as Condition})}>
+          {CONDITIONS.map(condition => (
+            <SegmentedControlItem key={condition} value={condition} label={condition} />
+          ))}
+        </SegmentedControl>
+        {serverSays('condition', `The server still says ${server.condition.toLowerCase()}`)}
+      </div>
+      <div>
+        <TextArea
+          label="Note"
+          width="100%"
+          rows={3}
+          value={draft.note}
+          onChange={note => setDraft({...draft, note})}
+        />
+        {serverSays('note', 'The server has an older note')}
+      </div>
+      <div>
+        <Selector
+          label="Next visit"
+          width="100%"
+          options={VISITS}
+          value={draft.visit}
+          onChange={visit => setDraft({...draft, visit})}
+        />
+        {serverSays('visit', `The server still says ${server.visit.toLowerCase()}`)}
+      </div>
+      <Button
+        variant={isDirty ? 'primary' : 'secondary'}
+        width="100%"
+        label={isDirty ? 'Save on this phone' : 'Saved on this phone'}
+        isDisabled={!isDirty}
+        onClick={() => onSave(draft)}
+      />
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+export default function OfflineSyncOutbox() {
+  const isDocked = useMediaQuery('(min-width: 1080px)');
+  const toast = useToast();
+  const [model, dispatch] = useReducer(reduce, START);
+  const [placeId, setPlaceId] = useState('harbor');
+  const [tab, setTab] = useState('outbox');
+
+  const isRunning = isBusy(model);
+  useEffect(() => {
+    if (!isRunning) return;
+    const timer = window.setInterval(() => dispatch({type: 'tick'}), 1000);
+    return () => window.clearInterval(timer);
+  }, [isRunning]);
+
+  const isLive = model.signal !== 'none';
+  const needsYou = model.queue.filter(change => change.state === 'conflict' || change.state === 'refused');
+
+  const pick = (id: number) => {
+    setTab('outbox');
+    window.requestAnimationFrame(() =>
+      document.getElementById(`change-${id}`)?.scrollIntoView({block: 'nearest', behavior: 'smooth'}),
+    );
+  };
+  const discard = (change: Change) => {
+    const before = model.queue;
+    dispatch({type: 'discard', id: change.id});
+    const dismiss = toast({
+      uniqueID: 'discard',
+      body: `Discarded your change to ${placeName(change.place)}.`,
       endContent: (
         <Button
-          label="Undo"
           size="sm"
           variant="secondary"
-          icon={<Icon icon={Undo2Icon} size="sm" color="inherit" />}
+          label="Undo"
           onClick={() => {
-            onUndo();
-            dismiss?.();
+            dispatch({type: 'restore', queue: before});
+            dismiss();
           }}
         />
       ),
     });
   };
 
-  // ---- enqueue (the optimistic write path) ----
-
-  const enqueue = (op: Omit<Mutation, 'id' | 'attempts' | 'status'>) => {
-    const id = `op-${opSeqRef.current}`;
-    opSeqRef.current += 1;
-    setQueue(prev => [...prev, {...op, id, attempts: 0, status: 'pending'}]);
-    setAnnouncement(
-      `${op.noteTitle}: ${op.label} applied locally and queued for sync`,
-    );
-  };
-
-  const setNoteStatus = (note: Note, status: NoteStatus) => {
-    if (note.status === status) {
-      return;
-    }
-    enqueue({
-      kind: 'update',
-      noteId: note.id,
-      label: `status → ${status}`,
-      noteTitle: note.title,
-      fields: {status},
-    });
-  };
-
-  const startTitleEdit = (note: Note) => {
-    setEditingNoteId(note.id);
-    setTitleDraft(note.title);
-  };
-
-  const commitTitleEdit = (note: Note) => {
-    const next = titleDraft.trim();
-    setEditingNoteId(null);
-    if (next === '' || next === note.title) {
-      return;
-    }
-    enqueue({
-      kind: 'update',
-      noteId: note.id,
-      label: `title → "${truncate(next, 22)}"`,
-      noteTitle: note.title,
-      fields: {title: next},
-    });
-  };
-
-  const addNote = () => {
-    const title = composerDraft.trim();
-    if (title === '') {
-      return;
-    }
-    const noteId = `n${noteSeqRef.current}`;
-    noteSeqRef.current += 1;
-    const note: Note = {
-      id: noteId,
-      title,
-      body: 'Logged in the field — details to follow.',
-      status: 'draft',
-    };
-    setComposerDraft('');
-    enqueue({
-      kind: 'create',
-      noteId,
-      label: 'create note',
-      noteTitle: title,
-      fields: {title, status: 'draft'},
-      note,
-    });
-  };
-
-  // ---- the drain engine: one scripted outcome per tick ----
-
-  const step = () => {
-    const opIndex = queue.findIndex(entry => entry.status === 'pending');
-    if (opIndex === -1) {
-      setIsPlaying(false);
-      if (conflictCount > 0) {
-        setAnnouncement('Drain paused — resolve the conflicted op to finish');
-      } else if (lag === 0) {
-        setAnnouncement('Outbox drained — client and server are in sync');
-        toast({body: 'Outbox drained — client and server are in sync'});
-      }
-      return;
-    }
-    const op = queue[opIndex];
-    const tick = drainCount + 1;
-    let rule = SYNC_SCRIPT[drainCount % SYNC_SCRIPT.length];
-    // A create op has no server copy to conflict with; downgrade to ack so
-    // the script stays meaningful regardless of what the user queued.
-    if (rule.outcome === 'conflict' && op.kind === 'create') {
-      rule = {outcome: 'ack'};
-    }
-    setDrainCount(tick);
-
-    if (rule.outcome === 'ack') {
-      const nextServer = applyOp(serverNotes, op);
-      setServerNotes(nextServer);
-      setQueue(prev => prev.filter(entry => entry.id !== op.id));
-      pushLog(
-        tick,
-        'ack',
-        op,
-        patchSummary(op.fields),
-        patchSummary(op.fields),
-      );
-      setAnnouncement(`${op.noteTitle}: ${op.label} acknowledged by server`);
-      return;
-    }
-
-    if (rule.outcome === 'retry') {
-      const reason = rule.reason;
-      setQueue(prev => {
-        const retried = prev.find(entry => entry.id === op.id);
-        if (retried === undefined) {
-          return prev;
-        }
-        const rest = prev.filter(entry => entry.id !== op.id);
-        return [...rest, {...retried, attempts: retried.attempts + 1}];
-      });
-      pushLog(
-        tick,
-        'retry',
-        op,
-        patchSummary(op.fields),
-        patchSummary(serverValuesFor(serverNotes, op) ?? {}),
-        reason,
-      );
-      setAnnouncement(`${op.noteTitle}: ${op.label} — ${reason}`);
-      return;
-    }
-
-    if (rule.outcome === 'conflict') {
-      const current = serverNotes.find(entry => entry.id === op.noteId);
-      if (current === undefined) {
-        return;
-      }
-      const serverSide = buildConflictServer(op, current, rule);
-      // The server moved on while this op was queued: its competing values
-      // land in server truth NOW, so the ledger shows a real divergence.
-      setServerNotes(prev => applyPatch(prev, op.noteId, serverSide));
-      setQueue(prev =>
-        prev.map(entry =>
-          entry.id === op.id
-            ? {
-                ...entry,
-                status: 'conflict',
-                conflictServer: serverSide,
-                reason: rule.reason,
-              }
-            : entry,
-        ),
-      );
-      pushLog(
-        tick,
-        'conflict',
-        op,
-        patchSummary(op.fields),
-        patchSummary(serverSide),
-        rule.reason,
-      );
-      // Open the resolver sheet and pause so the drain never races it.
-      setIsPlaying(false);
-      const choices: Record<string, 'mine' | 'server'> = {};
-      for (const key of fieldsOf(op.fields)) {
-        choices[key] = 'mine';
-      }
-      setResolverChoices(choices);
-      setResolverOpId(op.id);
-      setAnnouncement(
-        `${op.noteTitle}: ${op.label} conflicts with a server edit — resolver opened`,
-      );
-      return;
-    }
-
-    // reject: strike the chip, roll the optimistic edit back, offer undo.
-    const reason = rule.reason;
-    setQueue(prev =>
-      prev.map(entry =>
-        entry.id === op.id ? {...entry, status: 'rejected', reason} : entry,
-      ),
-    );
-    pushLog(
-      tick,
-      'reject',
-      op,
-      'rolled back',
-      patchSummary(serverValuesFor(serverNotes, op) ?? {}),
-      reason,
-    );
-    setAnnouncement(
-      `${op.noteTitle}: ${op.label} rejected — change rolled back`,
-    );
-    if (sweepTimerRef.current !== null) {
-      clearTimeout(sweepTimerRef.current);
-    }
-    // Fixed-length beat (not a clock read): the strike-through plays, then
-    // the chip is swept and the undo-of-the-rollback toast appears.
-    sweepTimerRef.current = setTimeout(
-      () => {
-        setQueue(prev => prev.filter(entry => entry.id !== op.id));
-        showUndoToast(
-          `Rolled back "${op.label}" on ${op.noteTitle} — ${reason}`,
-          () => {
-            const id = `op-${opSeqRef.current}`;
-            opSeqRef.current += 1;
-            setQueue(prev => [
-              ...prev,
-              {...op, id, attempts: 0, status: 'pending', reason: undefined},
-            ]);
-            setAnnouncement(
-              `${op.noteTitle}: ${op.label} restored and re-queued`,
-            );
-          },
-        );
-      },
-      reducedMotion ? 0 : REJECT_SWEEP_MS,
-    );
-  };
-
-  // Playback cadence only; every outcome comes from the fixture script.
-  const stepRef = useRef(step);
-  stepRef.current = step;
-  useEffect(() => {
-    if (!isPlaying || isOffline) {
-      return undefined;
-    }
-    const timer = setInterval(() => stepRef.current(), DRAIN_TICK_MS);
-    return () => clearInterval(timer);
-  }, [isPlaying, isOffline]);
-
-  const toggleAirplane = (offline: boolean) => {
-    setIsOffline(offline);
-    if (offline) {
-      setIsPlaying(false);
-      setAnnouncement('Airplane mode on — edits keep applying locally');
-    } else {
-      setAnnouncement(
-        lag > 0
-          ? `Reconnected — ${lag} queued op${lag === 1 ? '' : 's'} ready to sync`
-          : 'Reconnected — nothing queued',
-      );
-    }
-  };
-
-  // ---- conflict resolution ----
-
-  const resolveConflict = (
-    op: Mutation,
-    choices: Record<string, 'mine' | 'server'>,
-  ) => {
-    const minePatch: FieldPatch = {};
-    for (const key of fieldsOf(op.fields)) {
-      if (choices[key] === 'mine') {
-        minePatch[key] = op.fields[key] as never;
-      }
-    }
-    const mineKeys = fieldsOf(minePatch);
-    if (mineKeys.length > 0) {
-      setServerNotes(prev => applyPatch(prev, op.noteId, minePatch));
-    }
-    setQueue(prev => prev.filter(entry => entry.id !== op.id));
-    setResolverOpId(null);
-    const allKeys = fieldsOf(op.fields);
-    const summary =
-      mineKeys.length === allKeys.length
-        ? 'kept mine'
-        : mineKeys.length === 0
-          ? 'took server'
-          : `merged (${mineKeys.join(', ')} mine)`;
-    const finalPatch: FieldPatch = {...(op.conflictServer ?? {}), ...minePatch};
-    pushLog(
-      drainCount,
-      'resolved',
-      op,
-      patchSummary(finalPatch),
-      patchSummary(finalPatch),
-      `Conflict resolved — ${summary}`,
-    );
-    toast({body: `Conflict resolved — ${summary}`});
-    setAnnouncement(`${op.noteTitle}: conflict resolved — ${summary}`);
-  };
-
-  const keepMine = (op: Mutation) => {
-    const choices: Record<string, 'mine' | 'server'> = {};
-    for (const key of fieldsOf(op.fields)) {
-      choices[key] = 'mine';
-    }
-    resolveConflict(op, choices);
-  };
-
-  const takeServer = (op: Mutation) => {
-    const choices: Record<string, 'mine' | 'server'> = {};
-    for (const key of fieldsOf(op.fields)) {
-      choices[key] = 'server';
-    }
-    resolveConflict(op, choices);
-  };
-
-  const openResolver = (op: Mutation) => {
-    const choices: Record<string, 'mine' | 'server'> = {};
-    for (const key of fieldsOf(op.fields)) {
-      choices[key] = 'mine';
-    }
-    setResolverChoices(choices);
-    setResolverOpId(op.id);
-  };
-
-  // ---- phone pane (the Fieldbook app, natively 375px) ----
-
-  const renderNoteRow = (note: Note, index: number) => {
-    const isDirty = dirtyNoteIds.has(note.id);
-    const isEditing = editingNoteId === note.id;
-    return (
-      <div key={note.id}>
-        {index > 0 && <Divider />}
-        <div style={isDirty ? styles.noteRowDirty : styles.noteRow}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill" style={styles.headerTitle}>
-              {isEditing ? (
-                <TextInput
-                  label={`Edit title for ${note.title}`}
-                  isLabelHidden
-                  size="sm"
-                  value={titleDraft}
-                  onChange={setTitleDraft}
-                  onEnter={() => commitTitleEdit(note)}
-                />
-              ) : (
-                <HStack gap={2} vAlign="center">
-                  <Text type="body" weight="semibold" maxLines={1}>
-                    {note.title}
-                  </Text>
-                  {isDirty && (
-                    <Tooltip content="Queued locally — not on the server yet">
-                      <span style={styles.dirtyBadge}>
-                        <Icon icon={CloudOffIcon} size="xsm" color="inherit" />
-                        queued
-                      </span>
-                    </Tooltip>
-                  )}
-                </HStack>
-              )}
-            </StackItem>
-            {isEditing ? (
-              <HStack gap={1} vAlign="center">
-                <IconButton
-                  label="Save title"
-                  tooltip="Save title"
-                  size="sm"
-                  variant="primary"
-                  style={isCompact ? styles.iconTapTarget : undefined}
-                  icon={<Icon icon={CheckIcon} size="sm" color="inherit" />}
-                  onClick={() => commitTitleEdit(note)}
-                />
-                <IconButton
-                  label="Cancel title edit"
-                  tooltip="Cancel"
-                  size="sm"
-                  variant="ghost"
-                  style={isCompact ? styles.iconTapTarget : undefined}
-                  icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-                  onClick={() => setEditingNoteId(null)}
-                />
-              </HStack>
-            ) : (
-              <IconButton
-                label={`Rename ${note.title}`}
-                tooltip="Rename note"
-                size="sm"
-                variant="ghost"
-                style={isCompact ? styles.iconTapTarget : undefined}
-                icon={<Icon icon={PencilLineIcon} size="sm" color="inherit" />}
-                onClick={() => startTitleEdit(note)}
-              />
-            )}
-          </HStack>
-          <Text type="supporting" color="secondary" maxLines={2}>
-            {note.body}
-          </Text>
-          <Selector
-            label={`Status for ${note.title}`}
-            isLabelHidden
-            size="sm"
-            options={STATUS_OPTIONS.map(option => ({
-              value: option.value,
-              label: option.label,
-            }))}
-            value={note.status}
-            onChange={value => setNoteStatus(note, value as NoteStatus)}
-            controlStyle={isCompact ? styles.buttonTapTarget : undefined}
-          />
-        </div>
-      </div>
-    );
-  };
-
-  const phonePane = (
-    <section aria-label="Fieldbook app (client state)" style={styles.phone}>
-      <div style={styles.phoneHeader}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={NotebookPenIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Heading level={4} accessibilityLevel={2}>
-              Fieldbook
-            </Heading>
-          </StackItem>
-          <Badge
-            label={`${clientNotes.length} notes`}
-            variant="neutral"
-          />
-        </HStack>
-      </div>
-      <div
-        style={isOffline ? styles.connectivityOffline : styles.connectivityOnline}
-        role="status">
-        <Icon
-          icon={isOffline ? CloudOffIcon : WifiIcon}
-          size="xsm"
-          color="inherit"
-        />
-        {isOffline
-          ? 'Offline — edits apply instantly and queue in the outbox'
-          : lag > 0
-            ? `Online — ${lag} queued op${lag === 1 ? '' : 's'} waiting to sync`
-            : 'Online — everything synced'}
-      </div>
-      <div>{clientNotes.map(renderNoteRow)}</div>
-      <div style={styles.composer}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <TextInput
-              label="New field note title"
-              isLabelHidden
-              placeholder="New field note…"
-              size="sm"
-              value={composerDraft}
-              onChange={setComposerDraft}
-              onEnter={addNote}
-            />
-          </StackItem>
-          <Button
-            label="Add"
-            size="sm"
-            variant="primary"
-            style={isCompact ? styles.buttonTapTarget : undefined}
-            icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-            isDisabled={composerDraft.trim() === ''}
-            onClick={addNote}
-          />
-        </HStack>
-      </div>
-    </section>
-  );
-
-  // ---- outbox tray: the queue as chips, drain animated + play-gated ----
-
-  const chipToneOf = (op: Mutation): SyncTone => {
-    if (op.status === 'conflict') {
-      return 'conflict';
-    }
-    if (op.status === 'rejected') {
-      return 'rejected';
-    }
-    return op.attempts > 0 ? 'retry' : 'pending';
-  };
-
-  const renderChip = (op: Mutation, index: number) => {
-    const tone = TONE[chipToneOf(op)];
-    const isHead = op.id === headPendingId;
-    const isSyncing = isHead && isPlaying && isOnline;
-    const chipStyle: CSSProperties = {
-      ...styles.chip,
-      background: tone.bg,
-      border: `1px solid ${tone.border}`,
-      color: tone.fg,
-      // Staggered entry + head pulse, both disabled under reduced motion;
-      // the pulse's play-state is gated so pause truly freezes the sync.
-      animation: reducedMotion
-        ? 'none'
-        : isSyncing
-          ? 'oso-chip-in 240ms ease both, oso-syncing-pulse 1.1s ease-out infinite'
-          : 'oso-chip-in 240ms ease both',
-      animationDelay: reducedMotion ? '0ms' : `${Math.min(index, 6) * 45}ms`,
-      animationPlayState: isSyncing && !isPlaying ? 'paused' : 'running',
-      textDecoration: op.status === 'rejected' ? 'line-through' : 'none',
-      opacity: op.status === 'rejected' ? 0.75 : 1,
-    };
-    return (
-      <span key={op.id} style={chipStyle}>
-        <Icon
-          icon={
-            op.status === 'conflict'
-              ? TriangleAlertIcon
-              : op.status === 'rejected'
-                ? XIcon
-                : CloudOffIcon
-          }
-          size="xsm"
-          color="inherit"
-        />
-        <span style={styles.chipLabel}>
-          {truncate(op.noteTitle, 18)} · {op.label}
-        </span>
-        {op.attempts > 0 && op.status === 'pending' && (
-          <span aria-label={`retry attempt ${op.attempts + 1}`}>
-            ×{op.attempts + 1}
+  const stateText = (change: Change): ReactNode => {
+    const blocker = blockerOf(change, model.queue);
+    switch (change.state) {
+      case 'conflict':
+        return <span {...stylex.props(s.state, s.stateStop)}>Changed by both of you</span>;
+      case 'refused':
+        return <span {...stylex.props(s.state, s.stateStop)}>Not accepted</span>;
+      case 'sending':
+        return <span {...stylex.props(s.state, s.stateSend)}>Sending</span>;
+      case 'retrying':
+        return (
+          <span {...stylex.props(s.state, s.stateRetry)}>
+            <RetryRing change={change} />
+            {isLive
+              ? `Try ${change.attempts + 1} in ${change.retryIn} s`
+              : `Failed ${change.attempts} times, paused`}
           </span>
-        )}
-        {op.status === 'conflict' && (
-          <button
-            type="button"
-            style={styles.chipResolveButton}
-            onClick={() => openResolver(op)}>
-            Resolve
-          </button>
-        )}
-        {op.status === 'rejected' && !reducedMotion && (
-          <span
-            aria-hidden
-            style={{
-              ...styles.strikeLine,
-              animation: `oso-strike ${REJECT_SWEEP_MS * 0.6}ms ease-out both`,
-            }}
-          />
-        )}
-      </span>
-    );
+        );
+      case 'waiting':
+        return (
+          <span {...stylex.props(s.state)}>
+            {blocker != null ? 'Waits for the earlier change' : isLive ? 'Next in line' : 'Waits for a signal'}
+          </span>
+        );
+    }
   };
 
-  const outboxTray = (
-    <section aria-label="Outbox queue" style={styles.tray}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={CloudIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Text type="label" size="sm" color="secondary">
-              Outbox — drains front-to-back, one op per tick
-            </Text>
-          </StackItem>
-          <Badge
-            label={lag === 0 ? 'empty' : `${lag} queued`}
-            variant={lag === 0 ? 'success' : 'warning'}
-          />
-        </HStack>
-        {queue.length === 0 ? (
-          <Text type="supporting" color="secondary">
-            Every local edit lands here first. Flip airplane mode on, make
-            edits, then reconnect and play to watch them drain.
-          </Text>
-        ) : (
-          <div style={styles.chipsRow}>{queue.map(renderChip)}</div>
+  const outbox = (
+    <>
+      <section {...stylex.props(s.panel)}>
+        <div {...stylex.props(s.panelHead)}>
+          <h2 {...stylex.props(s.sectionTitle)}>Outbox</h2>
+          {needsYou.length > 0 && (
+            <span {...stylex.props(s.state, s.stateStop)}>
+              {needsYou.length} {needsYou.length === 1 ? 'needs' : 'need'} you
+            </span>
+          )}
+        </div>
+        {model.queue.length === 0 && (
+          <div style={{paddingBottom: 24}}>
+            <EmptyState
+              isCompact
+              headingLevel={3}
+              icon={<Icon icon={CheckIcon} size="lg" />}
+              title="Nothing left to send"
+              description="Edit an inspection and it shows up here first."
+            />
+          </div>
         )}
-        {conflictCount > 0 && (
-          <Text type="supporting" style={{color: TONE.conflict.fg}}>
-            {conflictCount} op{conflictCount === 1 ? '' : 's'} blocked on a
-            conflict — resolve to keep draining.
-          </Text>
-        )}
-      </VStack>
-    </section>
-  );
-
-  // ---- ledger: two-column client-state / server-state mutation log ----
-
-  const ledgerBody = (
-    <VStack gap={2}>
-      <div style={styles.ledgerGrid} aria-hidden>
-        <Text type="label" size="sm" color="secondary">
-          Client state
-        </Text>
-        <Text type="label" size="sm" color="secondary">
-          Server state
-        </Text>
-      </div>
-      {log.length === 0 ? (
-        <EmptyState
-          isCompact
-          icon={<Icon icon={CloudIcon} size="lg" />}
-          title="No sync activity yet"
-          description="Reconnect and press play (or step) to drain the outbox — every op logs its client and server state here."
-        />
-      ) : (
-        log.map(entry => {
-          const meta = OUTCOME_META[entry.outcome];
-          const tone = TONE[meta.tone];
-          const diverged = entry.clientValue !== entry.serverValue;
-          return (
-            <div key={entry.id} style={styles.ledgerRow}>
-              <HStack gap={2} vAlign="center">
-                <span style={styles.tick}>t{entry.tick}</span>
-                <StackItem size="fill" style={styles.headerTitle}>
-                  <Text type="supporting" maxLines={1}>
-                    {entry.noteTitle} · {entry.opLabel}
-                  </Text>
-                </StackItem>
-                <span
-                  style={{
-                    ...styles.dirtyBadge,
-                    border: `1px solid ${tone.border}`,
-                    background: tone.bg,
-                    color: tone.fg,
-                  }}>
-                  {meta.label}
-                </span>
-              </HStack>
-              <div style={styles.ledgerGrid}>
-                <div
-                  style={diverged ? styles.ledgerCellLive : styles.ledgerCell}>
-                  {entry.clientValue}
+        <ul {...stylex.props(s.list)}>
+          {model.queue.map((change, i) => {
+            const record = model.server[change.place];
+            return (
+              <li key={change.id} id={`change-${change.id}`} {...stylex.props(s.item, i === 0 && s.itemFirst)}>
+                <div {...stylex.props(s.row)}>
+                  <span {...stylex.props(s.tile, STATE_STYLE[change.state])}>
+                    <Icon icon={kindIcon(change)} size="sm" color="inherit" />
+                  </span>
+                  <div {...stylex.props(s.rowText)}>
+                    <div {...stylex.props(s.rowName, s.clip)}>{placeName(change.place)}</div>
+                    <div {...stylex.props(s.note, s.clip)}>
+                      {whatChanged(change)}, {change.at}
+                    </div>
+                  </div>
+                  <span {...stylex.props(s.rowState)}>{stateText(change)}</span>
+                  {change.state === 'retrying' && isLive && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label="Try now"
+                      onClick={() => dispatch({type: 'retry', id: change.id})}
+                    />
+                  )}
+                  {(change.state === 'waiting' || change.state === 'retrying') && !isLive && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      label="Discard"
+                      xstyle={s.discard}
+                      onClick={() => discard(change)}
+                    />
+                  )}
                 </div>
-                <div style={styles.ledgerCell}>{entry.serverValue}</div>
-              </div>
-              {entry.reason !== undefined && (
-                <Text type="supporting" color="secondary" maxLines={2}>
-                  {entry.reason}
-                </Text>
-              )}
-            </div>
-          );
-        })
-      )}
-    </VStack>
-  );
-
-  const ledgerHeader = (
-    <div style={styles.ledgerHeaderBlock}>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={4} accessibilityLevel={2}>
-              Mutation ledger
-            </Heading>
-          </StackItem>
-          <Badge label={`tick ${drainCount}`} variant="neutral" />
-        </HStack>
-        <Text
-          type="body"
-          weight="semibold"
-          style={{
-            ...styles.lagCounter,
-            color: lag > 0 ? TONE.pending.fg : TONE.acked.fg,
-          }}>
-          {lag > 0
-            ? `${lag} op${lag === 1 ? '' : 's'} ahead of server`
-            : 'Client and server in sync'}
-        </Text>
-        <Text type="supporting" color="secondary">
-          Left column is what the app shows (optimistic); right is what the
-          server has acknowledged.
-        </Text>
-      </VStack>
-    </div>
-  );
-
-  const ledgerPanel = (
-    <div style={styles.ledgerPane}>
-      {ledgerHeader}
-      <Divider />
-      <div style={styles.ledgerScroll}>{ledgerBody}</div>
-    </div>
-  );
-
-  const stackedLedger = (
-    <section aria-label="Mutation ledger" style={styles.stackedLedger}>
-      {ledgerHeader}
-      <Divider />
-      <div style={{padding: 'var(--spacing-3)'}}>{ledgerBody}</div>
-    </section>
-  );
-
-  // ---- conflict resolver sheet ----
-
-  const resolverDialog = resolverOp !== null &&
-    resolverOp.status === 'conflict' && (
-      <Dialog
-        isOpen
-        onOpenChange={isOpen => {
-          if (!isOpen) {
-            setResolverOpId(null);
-          }
-        }}
-        width="min(520px, 94vw)">
-        <Layout
-          header={
-            <DialogHeader
-              title="Resolve sync conflict"
-              subtitle={`${resolverOp.noteTitle} · ${resolverOp.label}`}
-              onOpenChange={isOpen => {
-                if (!isOpen) {
-                  setResolverOpId(null);
-                }
-              }}
-              hasDivider
-            />
-          }
-          content={
-            <LayoutContent>
-              <VStack gap={4}>
-                <Text type="supporting" color="secondary">
-                  {resolverOp.reason ??
-                    'The server version changed while this edit was queued.'}{' '}
-                  Pick a side per field, or resolve all at once below.
-                </Text>
-                {fieldsOf(resolverOp.fields).map(key => {
-                  const choice = resolverChoices[key] ?? 'mine';
-                  const mineValue = fieldValue(resolverOp.fields, key);
-                  const serverValue = fieldValue(
-                    resolverOp.conflictServer ?? {},
-                    key,
-                  );
-                  return (
-                    <VStack key={key} gap={2}>
-                      <HStack gap={2} vAlign="center">
-                        <StackItem size="fill">
-                          <Text type="label" size="sm" color="secondary">
-                            {FIELD_LABEL[key]}
-                          </Text>
-                        </StackItem>
-                        <SegmentedControl
-                          label={`Resolution for ${FIELD_LABEL[key]}`}
-                          size="sm"
-                          value={choice}
-                          onChange={value =>
-                            setResolverChoices(prev => ({
-                              ...prev,
-                              [key]: value as 'mine' | 'server',
-                            }))
-                          }>
-                          <SegmentedControlItem value="mine" label="Mine" />
-                          <SegmentedControlItem value="server" label="Server" />
-                        </SegmentedControl>
-                      </HStack>
-                      <div style={styles.diffGrid}>
-                        <div
-                          style={
-                            choice === 'mine'
-                              ? styles.diffBoxChosen
-                              : styles.diffBox
-                          }>
-                          {mineValue}
-                        </div>
-                        <div
-                          style={
-                            choice === 'server'
-                              ? styles.diffBoxChosen
-                              : styles.diffBox
-                          }>
-                          {serverValue}
-                        </div>
-                      </div>
-                    </VStack>
-                  );
-                })}
-                <Divider />
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Button
-                    label="Take server"
-                    size="sm"
-                    variant="secondary"
-                    style={isCompact ? styles.buttonTapTarget : undefined}
-                    onClick={() => takeServer(resolverOp)}
-                  />
-                  <Button
-                    label="Keep mine"
-                    size="sm"
-                    variant="secondary"
-                    style={isCompact ? styles.buttonTapTarget : undefined}
-                    onClick={() => keepMine(resolverOp)}
-                  />
-                  <StackItem size="fill" />
-                  <Button
-                    label="Apply merge"
-                    size="sm"
-                    variant="primary"
-                    style={isCompact ? styles.buttonTapTarget : undefined}
-                    icon={<Icon icon={GitMergeIcon} size="sm" color="inherit" />}
-                    onClick={() => resolveConflict(resolverOp, resolverChoices)}
-                  />
-                </HStack>
-              </VStack>
-            </LayoutContent>
-          }
-        />
-      </Dialog>
-    );
-
-  // ---- header drain controls ----
-
-  const canDrain = isOnline && headPendingId !== null;
-
-  const drainControls = (
-    <HStack gap={1} vAlign="center">
-      <Tooltip
-        content={
-          isOffline
-            ? 'Reconnect first — airplane mode is on'
-            : isPlaying
-              ? 'Pause the drain (freezes chips mid-sync)'
-              : 'Drain the outbox, one op per tick'
-        }>
-        <IconButton
-          label={isPlaying ? 'Pause sync' : 'Play sync'}
-          size="sm"
-          variant={isPlaying ? 'secondary' : 'primary'}
-          style={isCompact ? styles.iconTapTarget : undefined}
-          icon={
-            <Icon
-              icon={isPlaying ? PauseIcon : PlayIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          isDisabled={!canDrain && !isPlaying}
-          onClick={() => setIsPlaying(prev => !prev)}
-        />
-      </Tooltip>
-      <Tooltip content="Sync exactly one op">
-        <IconButton
-          label="Step one sync tick"
-          size="sm"
-          variant="ghost"
-          style={isCompact ? styles.iconTapTarget : undefined}
-          icon={<Icon icon={StepForwardIcon} size="sm" color="inherit" />}
-          isDisabled={!canDrain}
-          onClick={() => step()}
-        />
-      </Tooltip>
-    </HStack>
-  );
-
-  // ---- frame ----
-
-  return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill" style={styles.headerTitle}>
-              <HStack gap={2} vAlign="center">
-                <Icon
-                  icon={isOffline ? CloudOffIcon : CloudIcon}
-                  size="md"
-                  color="secondary"
-                />
-                <Heading level={1} maxLines={1}>
-                  Offline Sync Outbox
-                </Heading>
-                {!isCompact && (
-                  <Badge
-                    label={
-                      lag > 0 ? `${lag} ahead of server` : 'in sync'
-                    }
-                    variant={lag > 0 ? 'warning' : 'success'}
+                {change.state === 'conflict' && (
+                  <ConflictResolver
+                    change={change}
+                    server={record}
+                    onResolve={fields => dispatch({type: 'resolve', id: change.id, fields})}
                   />
                 )}
-              </HStack>
-            </StackItem>
-            <HStack gap={3} vAlign="center">
-              <HStack gap={1} vAlign="center">
-                <Icon icon={PlaneIcon} size="sm" color="secondary" />
-                <Switch
-                  label="Airplane mode"
-                  value={isOffline}
-                  onChange={toggleAirplane}
-                />
-              </HStack>
-              {drainControls}
-            </HStack>
-          </HStack>
-        </LayoutHeader>
-      }
-      end={
-        !isStacked ? (
-          <LayoutPanel hasDivider width={360} padding={0} label="Mutation ledger">
-            {ledgerPanel}
-          </LayoutPanel>
-        ) : undefined
-      }
-      content={
-        <LayoutContent padding={4} role="main" label="Offline sync outbox">
-          <style>{KEYFRAMES}</style>
-          <div aria-live="polite" style={styles.visuallyHidden}>
-            {announcement}
-          </div>
-          <div style={styles.centerColumn}>
-            {phonePane}
-            {outboxTray}
-            {isStacked && stackedLedger}
-          </div>
-          {resolverDialog}
-        </LayoutContent>
-      }
-    />
+                {change.state === 'refused' && (
+                  <div {...stylex.props(s.below)}>
+                    <p {...stylex.props(s.note)}>
+                      {record.by} closed this inspection at {record.at}, so it no longer takes changes.
+                    </p>
+                    <div {...stylex.props(s.buttons)}>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        label="Reopen it and send"
+                        onClick={() => dispatch({type: 'reopen', id: change.id})}
+                      />
+                      <Button size="sm" variant="ghost" label="Discard my change" onClick={() => discard(change)} />
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section {...stylex.props(s.panel)} style={{paddingBottom: 12}}>
+        <div {...stylex.props(s.panelHead)}>
+          <h2 {...stylex.props(s.sectionTitle)}>Sent this morning</h2>
+        </div>
+        <ul aria-live="polite" {...stylex.props(s.list)}>
+          {model.sent.map(item => (
+            <li key={item.key} {...stylex.props(s.item, s.itemFirst)}>
+              <div {...stylex.props(s.sentRow)}>
+                <span {...stylex.props(s.sentCheck)}>
+                  <Icon icon={CheckIcon} size="sm" color="inherit" />
+                </span>
+                <span {...stylex.props(s.clip)} style={{flex: 1}}>
+                  {placeName(item.place)} <span {...stylex.props(s.quiet)}>{lowerFirst(item.what)}</span>
+                </span>
+                <span {...stylex.props(s.note, s.num)}>{item.at}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+
+  const inspections = (
+    <div {...stylex.props(s.phone)}>
+      <div>
+        <h2 {...stylex.props(s.sectionTitle)}>Inspections on this phone</h2>
+        <ul {...stylex.props(s.places)}>
+          {PLACES.map(place => {
+            const unsent = model.queue.filter(change => change.place === place.id).length;
+            return (
+              <li key={place.id}>
+                <button
+                  type="button"
+                  aria-current={place.id === placeId ? 'true' : undefined}
+                  onClick={() => setPlaceId(place.id)}
+                  {...stylex.props(s.place, place.id === placeId && s.placeOn)}>
+                  <span style={{flex: 1, minWidth: 0}}>
+                    <span style={{display: 'block'}} {...stylex.props(s.clip)}>
+                      {place.name}
+                    </span>
+                    <span style={{display: 'block'}} {...stylex.props(s.note, s.clip)}>
+                      {place.where}
+                    </span>
+                  </span>
+                  <span {...stylex.props(s.note, s.num)}>{unsent === 0 ? 'Sent' : `${unsent} to send`}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div>
+        <h2 {...stylex.props(s.sectionTitle)} style={{marginBottom: 8}}>
+          {placeName(placeId)}
+        </h2>
+        <PlaceForm
+          key={placeId}
+          phone={model.phone[placeId]}
+          server={model.server[placeId]}
+          onSave={fields => dispatch({type: 'save', place: placeId, fields})}
+        />
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={PALETTE} {...stylex.props(s.page)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <BrandMark />
+              <div {...stylex.props(s.titles)}>
+                <Heading level={1} xstyle={s.title}>
+                  Fieldnotes
+                </Heading>
+              </div>
+              <span {...stylex.props(s.note, s.signalLabel)}>Signal</span>
+              <SegmentedControl
+                label="Signal"
+                size="sm"
+                value={model.signal}
+                onChange={value => dispatch({type: 'signal', signal: value as Signal})}>
+                <SegmentedControlItem value="none" label="None" />
+                <SegmentedControlItem value="weak" label="Weak" />
+                <SegmentedControlItem value="good" label="Good" />
+              </SegmentedControl>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <div {...stylex.props(s.column)}>
+              <Wire model={model} onPick={pick} />
+              {!isDocked && (
+                <SegmentedControl label="View" layout="fill" value={tab} onChange={setTab}>
+                  <SegmentedControlItem value="outbox" label="Outbox" />
+                  <SegmentedControlItem value="places" label="Inspections" />
+                </SegmentedControl>
+              )}
+              {isDocked || tab === 'outbox' ? outbox : inspections}
+            </div>
+          </LayoutContent>
+        }
+        end={
+          isDocked ? (
+            <LayoutPanel width={400} padding={5} hasDivider label="Inspections on this phone">
+              {inspections}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }
