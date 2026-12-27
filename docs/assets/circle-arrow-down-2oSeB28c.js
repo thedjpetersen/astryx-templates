@@ -1,1 +1,0 @@
-import{A as e}from"./index-tgJwRZU6.js";var t={name:`circle-arrow-down`,size:24,node:[[`circle`,{cx:`12`,cy:`12`,r:`10`,key:`1mglay`}],[`path`,{d:`M12 8v8`,key:`napkw2`}],[`path`,{d:`m8 12 4 4 4-4`,key:`k98ssh`}]],aliases:[`arrow-down-circle`]};t.node;var n=e(t);export{n as t};

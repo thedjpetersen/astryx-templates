@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{n as t}from"./jsx-runtime-C3cWAN_r.js";var n=e(t(),1),r=class extends n.Component{getSnapshotBeforeUpdate(e){return Object.is(e.value,this.props.value)||this.props.onBeforeChange(e.value),null}componentDidUpdate(){}render(){return null}};export{r as t};
