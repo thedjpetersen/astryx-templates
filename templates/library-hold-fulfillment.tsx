@@ -3,1925 +3,934 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — one morning pick run (PR-2607-A,
- *   generated 07:45, Maplewood Public Library · Central) of 14 hold items
- *   across 4 stack ranges walked in shelf order: FIC A–G (4 items), FIC H–P
- *   (4), 641–759 nonfiction (3), J PIC & Media (3); 4+4+3+3 = 14 ✓. Ten
- *   patrons referenced by identity from a PATRONS table (email / SMS /
- *   print-postcard contact methods), three pickup branches (Central,
- *   Eastgate, River North — non-Central pickups generate TRANSIT routing
- *   notices instead of READY notices). Seeded run state, cross-checked by
- *   hand: pulled {i-03, i-07, i-12} = 3, missing {i-05} = 1 open shelf
- *   exception (reported 08:12), pending 10; 3 + 1 + 10 = 14 ✓. Seeded
- *   pending notice queue = 4: 1 READY (i-03 → M. Reyes, Central) + 2
- *   TRANSIT (i-07 → Eastgate, i-12 → River North) + 1 DELAY (i-05's open
- *   exception pauses E. Whitfield's hold) — one notice per non-pending
- *   item ✓. One prior batch (2 notices) already sent at 09:15. Runtime
- *   clocks are frozen sequences, never clock reads: exceptions raised this
- *   session stamp 08:31, 08:35, 08:39… (+4 min per raise); batch sends
- *   stamp 11:00, 11:45, 12:30, 13:15… (+45 min per send). No clock reads,
- *   no randomness, no timers, no network assets.
- * @output Stacks — library hold fulfillment console. Center: the pick-run
- *   sheet, 56px item rows grouped under sticky 40px stack-range headers
- *   (call-number span, floor/aisle, per-range n/m tally, and a 72×12
- *   aisle-locator SVG showing where the range sits on the 24-aisle floor
- *   strip); every row carries a mono call number, a custom format glyph
- *   (book spine / folio / disc / audiobook), patron + pickup-branch chips,
- *   and two 40px actions: Pulled / Not on shelf. Above the sheet, a pinned
- *   68px strip carries the run spine — 14 walk-order cells in 4 gapped
- *   clusters that recolor per item state — beside live pulled / exception
- *   / to-go / handled tallies; the header above it carries the brand mark
- *   and run id.
- *   End panel (336px): the shelf-exception lane (each missing item becomes
- *   a card with search hints and three resolutions — found on sorting
- *   cart, transfer next copy, cancel hold & notify) stacked over the
- *   patron notice queue (pending READY / TRANSIT / DELAY / CANCELLED
- *   notices with contact-method glyphs, a Send-batch action, and a sent-
- *   batch log). Signature interaction: marking a row pulled or missing is
- *   ONE mutation on the run store, and the run spine, range tallies,
- *   exception lane, notice queue, and send-batch count all re-derive from
- *   it in the same render; resolving an exception routes it back through
- *   the same store (found → pulled + READY notice; transfer → reassigned +
- *   TRANSIT notice; cancel → CANCELLED + apology notice), and every
- *   mutation has a one-click Undo that drains those surfaces again.
- * @position Page template; emitted by `astryx template library-hold-fulfillment`
+ * Library Hold Fulfillment — the morning round at a branch library: find the
+ * requested books, check them in, tell the readers.
  *
- * Frame: a 100dvh root div gives Layout height="fill" a definite height in
- * auto-height hosts. LayoutHeader carries the Stacks mark, run title, and
- * (in single-pane mode) the Run / Exceptions / Notices SegmentedControl.
- * A fixed run-spine strip (68px) sits pinned above the scrolling sheet;
- * the sheet and the end panel scroll independently. The end panel is a
- * fixed-width LayoutPanel whose two lanes (exceptions, notices) share one
- * scroll column with 36px section headers.
+ * Frame: LayoutHeader (mark, branch, round) | LayoutContent: headline, shelf
+ * map with the walking route, picklist grouped by shelf range | LayoutPanel
+ * 432: check-in desk with the printed hold slip, then reader notices.
+ *
+ * One list of holds drives everything. Finding, checking in, or losing a book
+ * moves its dot on the map, its row, the slip, and the notice queue together.
  *
  * Responsive contract:
- * - >1100px viewport: sheet fills, end panel 336px. The inline demo stage
- *   is ~1045px wide inside a 1440px window and viewport queries do NOT
- *   fire there, so this default must hold at ~1045px container width: 336
- *   + ~700px sheet, and the 56px row grid (96px call cell · fluid title ·
- *   ~250px meta/actions) fits without a breakpoint. It does.
- * - 761–1100px: end panel narrows to 300px; row pickup chips swap the
- *   branch name for its 3-letter code (Eastgate → EAS) to keep one line.
- * - <=760px: single-pane — the panel unmounts and a Run / Exceptions /
- *   Notices SegmentedControl (with live counts) in the header swaps the
- *   three surfaces. Marking an item missing does NOT yank the view to the
- *   exception lane — the row's inline "exception open" chip keeps context;
- *   nothing is hover-only and every action is a real >=40px button.
- * - Usable at 390px (embed iframe; queries DO fire there): the header
- *   sheds the run subtitle, the run spine keeps all 14 cells (they
- *   compress, cluster gaps survive), rows restack via the <=480px grid
- *   (call number + glyph line 1, title line 2, chips line 3, actions
- *   stacked at the right, 40px tall), and the aisle-locator SVG hides.
+ * - >=1100px: picklist and desk side by side, each with its own scroll.
+ * - <1100px: a SegmentedControl switches between Find, Check in, and Notices.
+ * - <=640px: rows drop the reader column; the map keeps its short labels.
  *
- * Container policy (work-sheet archetype): rows, rails, and lanes — no
- * cards in the sheet. The only card-shaped things are exception cards in
- * the lane, because each one is a decision surface with three actions.
- * Sticky range headers are structural chrome, not decoration.
+ * Container policy: rows on the page surface; the slip is the only card.
  *
- * Color policy: token-first — all chrome from var(--color-*) tokens. ONE
- * quarantined brand accent, Stacks forest green, as a light-dark() pair
- * with contrast math at the declaration; missing-red and delay-amber state
- * pairs likewise. Text never uses the phantom bare text token (it does not
- * exist and renders black on SVG fill/stroke); everything paints from
- * --color-text-primary / --color-text-secondary or the declared pairs.
- *
- * Density grid (repeated verbatim below): 68px run-spine
- * strip · 40px sticky range headers · 56px item rows · 40×40 (or 40-tall)
- * action buttons · 336px end panel (300px at 761–1100px) · 36px panel
- * section headers · 52px notice rows · 12px gutter via --spacing-3 · 12px
- * mono call numbers · 11px overlines · tabular-nums on every count, clock,
- * and call-number cell.
- *
- * Fixture policy: fixed data only. The run store is the single state
- * owner: Record<itemId, {status, exceptionClock?}> plus a sent-notice key
- * set and two frozen-sequence counters (exceptions raised, batches sent).
- * Everything else — spine cells, range tallies, exception cards, pending
- * notices, batch button count, header stats — derives from it in render.
+ * Fixture policy: fourteen holds, one branch, one morning. No clocks or
+ * randomness.
  */
 
-import {useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Divider} from '@astryxdesign/core/Divider';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {useToast} from '@astryxdesign/core/Toast';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  CheckIcon,
-  MailIcon,
-  MessageSquareIcon,
-  PrinterIcon,
-  SearchXIcon,
-  SendIcon,
-  TruckIcon,
-  Undo2Icon,
-} from 'lucide-react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {CheckIcon, ChevronDownIcon, MailIcon, MessageSquareIcon, PhoneIcon, ScanBarcodeIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color is a light-dark() pair with math.
-// ---------------------------------------------------------------------------
+// ============= MODEL =============
 
-// THE quarantined brand accent: Stacks forest green.
-// #166534 on #FFFFFF ≈ 7.1:1 (passes 4.5:1 with margin, ok down to 11px);
-// #66D19E on a ~#1C1C1E dark surface ≈ 9.1:1.
-const BRAND_ACCENT = 'light-dark(#166534, #66D19E)';
-// Text/glyphs painted OVER a solid BRAND_ACCENT fill:
-// #FFFFFF on #166534 ≈ 7.1:1; #08281A on #66D19E ≈ 8.6:1 (white on #66D19E
-// would fail at ≈1.9:1, so dark-scheme fills flip their ink).
-const BRAND_ON = 'light-dark(#FFFFFF, #08281A)';
-// Pulled-row / ready-chip wash. BRAND_ACCENT text on the washed surface:
-// #166534 on rgba(22,101,52,.10)-over-white (≈ #E7EFE9) ≈ 6.4:1;
-// #66D19E on rgba(102,209,158,.14)-over-#1C1C1E ≈ 7.6:1.
-const BRAND_TINT =
-  'light-dark(rgba(22, 101, 52, 0.10), rgba(102, 209, 158, 0.14))';
-// Missing / exception red. #B42318 on #FFFFFF ≈ 6.6:1;
-// #F97066 on ~#1C1C1E ≈ 6.2:1.
-const MISS_HUE = 'light-dark(#B42318, #F97066)';
-// Missing-row wash; MISS_HUE text on it: #B42318 on rgba(180,35,24,.08)-
-// over-white (≈ #F9EBEA) ≈ 6.0:1; #F97066 on the dark wash ≈ 5.4:1.
-const MISS_TINT =
-  'light-dark(rgba(180, 35, 24, 0.08), rgba(249, 112, 102, 0.14))';
-// Delay / transfer amber. #B45309 on #FFFFFF ≈ 4.6:1;
-// #F5B458 on ~#1C1C1E ≈ 9.6:1.
-const WARN_HUE = 'light-dark(#B45309, #F5B458)';
-// Amber wash; WARN_HUE text on it ≈ 4.3:1 light / 8.2:1 dark — used only
-// for 11px/600 chips that also carry a glyph or label word, so hue is
-// never the sole signal.
-const WARN_TINT =
-  'light-dark(rgba(180, 83, 9, 0.10), rgba(245, 180, 88, 0.14))';
+type Status = 'shelf' | 'missing' | 'pulled' | 'ready' | 'transit' | 'waiting' | 'cancelled';
+type Contact = 'email' | 'text' | 'call';
+type Format = 'book' | 'picture' | 'audio' | 'film';
 
-const MONO_FONT =
-  "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace";
-
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — all selectors scoped under .tpl-library-hold-fulfillment.
-// Density grid (verbatim): 68px run-spine strip · 40px
-// sticky range headers · 56px item rows · 40×40 action buttons · 336px end
-// panel (300px at 761–1100px) · 36px panel section headers · 52px notice
-// rows · 12px gutter via --spacing-3 · 12px mono call numbers · 11px
-// overlines · tabular-nums on every numeric cell.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.tpl-library-hold-fulfillment {
-  height: 100dvh;
-  width: 100%;
-  font-family: var(--font-family-sans);
-}
-.tpl-library-hold-fulfillment .lhf-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.tpl-library-hold-fulfillment .lhf-btn:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-.tpl-library-hold-fulfillment .lhf-btn:focus-visible,
-.tpl-library-hold-fulfillment .lhf-action:focus-visible,
-.tpl-library-hold-fulfillment .lhf-resolve:focus-visible,
-.tpl-library-hold-fulfillment .lhf-sendbtn:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.tpl-library-hold-fulfillment .lhf-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.tpl-library-hold-fulfillment .lhf-pane {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-.tpl-library-hold-fulfillment .lhf-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-/* ---- run-spine strip: 68px, pinned above the scrolling sheet ---- */
-.tpl-library-hold-fulfillment .lhf-spinestrip {
-  height: 68px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  padding-inline: var(--spacing-3);
-  border-block-end: var(--border-width) solid var(--color-border);
-}
-.tpl-library-hold-fulfillment .lhf-spine {
-  flex: 1;
-  min-width: 120px;
-  display: flex;
-  gap: 8px;
-}
-.tpl-library-hold-fulfillment .lhf-spinegroup {
-  display: flex;
-  gap: 2px;
-  flex: 1;
-}
-.tpl-library-hold-fulfillment .lhf-spinecell {
-  height: 12px;
-  flex: 1;
-  min-width: 6px;
-  border-radius: 2px;
-  background: var(--color-border);
-  transition: background-color 160ms ease;
-}
-.tpl-library-hold-fulfillment .lhf-spinecell[data-s='pulled'] {
-  background: ${BRAND_ACCENT};
-}
-.tpl-library-hold-fulfillment .lhf-spinecell[data-s='missing'] {
-  background: ${MISS_HUE};
-}
-.tpl-library-hold-fulfillment .lhf-spinecell[data-s='reassigned'],
-.tpl-library-hold-fulfillment .lhf-spinecell[data-s='cancelled'] {
-  background: ${WARN_HUE};
-}
-.tpl-library-hold-fulfillment .lhf-spinestats {
-  display: flex;
-  gap: var(--spacing-3);
-  align-items: baseline;
-  flex: none;
-}
-.tpl-library-hold-fulfillment .lhf-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-}
-.tpl-library-hold-fulfillment .lhf-statnum {
-  font-size: 18px;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-library-hold-fulfillment .lhf-statnum[data-tone='brand'] {
-  color: ${BRAND_ACCENT};
-}
-.tpl-library-hold-fulfillment .lhf-statnum[data-tone='miss'] {
-  color: ${MISS_HUE};
-}
-.tpl-library-hold-fulfillment .lhf-statlabel {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-
-/* ---- sticky 40px stack-range headers ---- */
-.tpl-library-hold-fulfillment .lhf-grouphead {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  padding-inline: var(--spacing-3);
-  background: var(--color-background);
-  border-block-end: var(--border-width) solid var(--color-border);
-}
-.tpl-library-hold-fulfillment .lhf-grouprange {
-  font-family: ${MONO_FONT};
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-}
-.tpl-library-hold-fulfillment .lhf-groupwhere {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 1;
-}
-.tpl-library-hold-fulfillment .lhf-grouptally {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.tpl-library-hold-fulfillment .lhf-grouptally[data-done='true'] {
-  color: ${BRAND_ACCENT};
-}
-.tpl-library-hold-fulfillment .lhf-locator {
-  flex: none;
-  display: block;
-}
-
-/* ---- 56px item rows ---- */
-.tpl-library-hold-fulfillment .lhf-row {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--spacing-3);
-  min-height: 56px;
-  padding: 6px var(--spacing-3);
-  border-block-end: var(--border-width) solid var(--color-border);
-  transition: background-color 160ms ease;
-}
-.tpl-library-hold-fulfillment .lhf-row[data-s='pulled'] {
-  background: ${BRAND_TINT};
-}
-.tpl-library-hold-fulfillment .lhf-row[data-s='missing'] {
-  background: ${MISS_TINT};
-}
-.tpl-library-hold-fulfillment .lhf-row[data-s='reassigned'],
-.tpl-library-hold-fulfillment .lhf-row[data-s='cancelled'] {
-  background: ${WARN_TINT};
-}
-.tpl-library-hold-fulfillment .lhf-callcell {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  align-items: flex-start;
-}
-.tpl-library-hold-fulfillment .lhf-callno {
-  font-family: ${MONO_FONT};
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-}
-.tpl-library-hold-fulfillment .lhf-titlecell {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.tpl-library-hold-fulfillment .lhf-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-library-hold-fulfillment .lhf-row[data-s='cancelled'] .lhf-title {
-  text-decoration: line-through;
-  color: var(--color-text-secondary);
-}
-.tpl-library-hold-fulfillment .lhf-sub {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tpl-library-hold-fulfillment .lhf-chiprow {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.tpl-library-hold-fulfillment .lhf-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding-inline: 7px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.tpl-library-hold-fulfillment .lhf-chip[data-tone='brand'] {
-  border-color: transparent;
-  background: ${BRAND_TINT};
-  color: ${BRAND_ACCENT};
-  font-weight: 600;
-}
-.tpl-library-hold-fulfillment .lhf-chip[data-tone='miss'] {
-  border-color: transparent;
-  background: ${MISS_TINT};
-  color: ${MISS_HUE};
-  font-weight: 600;
-}
-.tpl-library-hold-fulfillment .lhf-chip[data-tone='warn'] {
-  border-color: transparent;
-  background: ${WARN_TINT};
-  color: ${WARN_HUE};
-  font-weight: 600;
-}
-.tpl-library-hold-fulfillment .lhf-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex: none;
-}
-.tpl-library-hold-fulfillment .lhf-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 40px;
-  min-width: 40px;
-  padding-inline: 10px;
-  border-radius: 8px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background);
-  color: var(--color-text-primary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-.tpl-library-hold-fulfillment .lhf-action[data-kind='pull'] {
-  border-color: ${BRAND_ACCENT};
-  background: ${BRAND_ACCENT};
-  color: ${BRAND_ON};
-}
-.tpl-library-hold-fulfillment .lhf-action[data-kind='miss'] {
-  color: ${MISS_HUE};
-}
-@media (hover: hover) {
-  .tpl-library-hold-fulfillment .lhf-action[data-kind='miss']:hover {
-    background: ${MISS_TINT};
-  }
-  .tpl-library-hold-fulfillment .lhf-action[data-kind='undo']:hover {
-    background: ${BRAND_TINT};
-  }
-}
-
-/* ---- end panel: exception lane + notice queue ---- */
-.tpl-library-hold-fulfillment .lhf-sectionhead {
-  height: 36px;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  padding-inline: var(--spacing-3);
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  background: var(--color-background);
-  border-block-end: var(--border-width) solid var(--color-border);
-}
-.tpl-library-hold-fulfillment .lhf-overline {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.tpl-library-hold-fulfillment .lhf-card {
-  margin: var(--spacing-3);
-  border: var(--border-width) solid ${MISS_HUE};
-  border-radius: 10px;
-  overflow: hidden;
-}
-.tpl-library-hold-fulfillment .lhf-cardhead {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-2);
-  padding: var(--spacing-3);
-  background: ${MISS_TINT};
-}
-.tpl-library-hold-fulfillment .lhf-cardbody {
-  padding: var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-.tpl-library-hold-fulfillment .lhf-hint {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--color-text-secondary);
-}
-.tpl-library-hold-fulfillment .lhf-resolve {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 40px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: var(--border-width) solid var(--color-border);
-  background: var(--color-background);
-  color: var(--color-text-primary);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: start;
-  transition: border-color 120ms ease;
-}
-.tpl-library-hold-fulfillment .lhf-resolve:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-@media (hover: hover) {
-  .tpl-library-hold-fulfillment .lhf-resolve:hover:enabled {
-    border-color: ${BRAND_ACCENT};
-  }
-}
-.tpl-library-hold-fulfillment .lhf-resolve small {
-  display: block;
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--color-text-secondary);
-}
-.tpl-library-hold-fulfillment .lhf-noticerow {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 52px;
-  padding: 6px var(--spacing-3);
-  border-block-end: var(--border-width) solid var(--color-border);
-}
-.tpl-library-hold-fulfillment .lhf-noticetext {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.tpl-library-hold-fulfillment .lhf-sentrow {
-  display: flex;
-  align-items: baseline;
-  gap: var(--spacing-2);
-  min-height: 36px;
-  padding: 4px var(--spacing-3);
-  font-variant-numeric: tabular-nums;
-}
-.tpl-library-hold-fulfillment .lhf-batchbar {
-  padding: var(--spacing-3);
-  border-block-end: var(--border-width) solid var(--color-border);
-}
-.tpl-library-hold-fulfillment .lhf-sendbtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  height: 40px;
-  border-radius: 8px;
-  border: var(--border-width) solid ${BRAND_ACCENT};
-  background: ${BRAND_ACCENT};
-  color: ${BRAND_ON};
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.tpl-library-hold-fulfillment .lhf-sendbtn:disabled {
-  border-color: var(--color-border);
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: default;
-}
-
-/* ---- responsive subtraction ---- */
-@media (max-width: 480px) {
-  .tpl-library-hold-fulfillment .lhf-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'call actions' 'title actions' 'chips actions';
-    row-gap: 4px;
-  }
-  .tpl-library-hold-fulfillment .lhf-callcell {
-    grid-area: call;
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-  }
-  .tpl-library-hold-fulfillment .lhf-titlecell {
-    grid-area: title;
-    display: contents;
-  }
-  .tpl-library-hold-fulfillment .lhf-titlestack {
-    grid-area: title;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .tpl-library-hold-fulfillment .lhf-chiprow {
-    grid-area: chips;
-  }
-  .tpl-library-hold-fulfillment .lhf-actions {
-    grid-area: actions;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .tpl-library-hold-fulfillment .lhf-locator {
-    display: none;
-  }
-  .tpl-library-hold-fulfillment .lhf-stat[data-optional='true'] {
-    display: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tpl-library-hold-fulfillment .lhf-spinecell,
-  .tpl-library-hold-fulfillment .lhf-row,
-  .tpl-library-hold-fulfillment .lhf-action,
-  .tpl-library-hold-fulfillment .lhf-resolve {
-    transition: none;
-  }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// DOMAIN TYPES + FIXTURES
-// Run PR-2607-A · Maplewood Public Library · Central · generated 07:45.
-// 14 items = 4 (FIC A–G) + 4 (FIC H–P) + 3 (641–759) + 3 (J PIC & Media).
-// ---------------------------------------------------------------------------
-
-type BranchId = 'central' | 'eastgate' | 'rivernorth';
-
-interface Branch {
-  id: BranchId;
-  name: string;
-  code: string;
-}
-
-const BRANCHES: Record<BranchId, Branch> = {
-  central: {id: 'central', name: 'Central', code: 'CEN'},
-  eastgate: {id: 'eastgate', name: 'Eastgate', code: 'EAS'},
-  rivernorth: {id: 'rivernorth', name: 'River North', code: 'RVN'},
-};
-
-type ContactMethod = 'email' | 'sms' | 'print';
-
-interface Patron {
+interface Range {
   id: string;
-  card: string;
   name: string;
-  contact: ContactMethod;
+  short: string;
+  aisle: string;
+  /** Index of the first bookcase on the map, and how many it covers. */
+  bay: number;
+  span: number;
 }
 
-// Entities by identity — every item references PATRONS.<key> so
-// cross-references (rows, exception cards, notices) can never drift.
-const PATRONS = {
-  okafor: {id: 'okafor', card: 'P-4471', name: 'M. Okafor', contact: 'email'},
-  lindqvist: {
-    id: 'lindqvist',
-    card: 'P-2093',
-    name: 'A. Lindqvist',
-    contact: 'sms',
-  },
-  reyes: {id: 'reyes', card: 'P-8815', name: 'M. Reyes', contact: 'email'},
-  chen: {id: 'chen', card: 'P-1207', name: 'L. Chen', contact: 'sms'},
-  abara: {id: 'abara', card: 'P-6634', name: 'C. Abara', contact: 'email'},
-  whitfield: {
-    id: 'whitfield',
-    card: 'P-0388',
-    name: 'E. Whitfield',
-    // Print-postcard patron: the stress fixture for the notice queue's
-    // contact-method glyphs — cancellations for her go to the print tray.
-    contact: 'print',
-  },
-  dalal: {id: 'dalal', card: 'P-5520', name: 'R. Dalal', contact: 'email'},
-  moreau: {id: 'moreau', card: 'P-3961', name: 'S. Moreau', contact: 'sms'},
-  kim: {id: 'kim', card: 'P-7742', name: 'J. Kim', contact: 'email'},
-  santos: {id: 'santos', card: 'P-9106', name: 'D. Santos', contact: 'print'},
-} satisfies Record<string, Patron>;
-
-type PatronKey = keyof typeof PATRONS;
-
-type ItemFormat = 'book' | 'folio' | 'disc' | 'audio';
-
-const FORMAT_LABEL: Record<ItemFormat, string> = {
-  book: 'Book',
-  folio: 'Folio / oversize',
-  disc: 'DVD',
-  audio: 'Audiobook',
-};
-
-interface StackRange {
-  id: string;
-  range: string;
-  floor: string;
-  aisles: string;
-  /** Aisle span on the 24-aisle locator strip (1-based, inclusive). */
-  aisleFrom: number;
-  aisleTo: number;
-}
-
-const RANGES: StackRange[] = [
-  {
-    id: 'g-fic-ag',
-    range: 'FIC A–G',
-    floor: 'Floor 1',
-    aisles: 'Aisles 12–14',
-    aisleFrom: 12,
-    aisleTo: 14,
-  },
-  {
-    id: 'g-fic-hp',
-    range: 'FIC H–P',
-    floor: 'Floor 1',
-    aisles: 'Aisles 15–17',
-    aisleFrom: 15,
-    aisleTo: 17,
-  },
-  {
-    id: 'g-nonfic',
-    range: '641–759',
-    floor: 'Floor 2',
-    aisles: 'Aisles 03–06',
-    aisleFrom: 3,
-    aisleTo: 6,
-  },
-  {
-    id: 'g-media',
-    range: 'J PIC & MEDIA',
-    floor: 'Ground',
-    aisles: 'Aisles 21–22',
-    aisleFrom: 21,
-    aisleTo: 22,
-  },
+const RANGES: Range[] = [
+  {id: 'fic-a', name: 'Fiction A–G', short: 'A–G', aisle: 'Aisle 2', bay: 1, span: 2},
+  {id: 'fic-h', name: 'Fiction H–P', short: 'H–P', aisle: 'Aisle 5', bay: 4, span: 2},
+  {id: 'non', name: 'Nonfiction 500–799', short: '500s', aisle: 'Aisle 9', bay: 8, span: 3},
+  {id: 'kids', name: 'Picture books and media', short: 'Kids', aisle: 'Aisle 13', bay: 12, span: 2},
 ];
+const BAYS = 15;
 
-const LOCATOR_AISLE_COUNT = 24;
-
-interface HoldItem {
+interface Hold {
   id: string;
-  rangeId: string;
-  callNo: string;
   title: string;
   author: string;
-  format: ItemFormat;
-  patron: PatronKey;
-  pickup: BranchId;
-  /** Fixed date strings — the demo's internal today is Jul 9. */
-  placed: string;
-  expires: string;
-  /** Shelf-side note surfaced under the title (stress: long notes). */
-  shelfNote?: string;
-  /** Another branch holding a circulating copy — enables Transfer. */
-  nextCopy?: {branch: BranchId; callNo: string};
-  /** Where to look first when the item is not on the shelf. */
-  searchHint: string;
+  callNumber: string;
+  barcode: string;
+  range: string;
+  format: Format;
+  /** Height and cover colour of the spine drawing. */
+  spine: [number, string];
+  reader: string;
+  card: string;
+  branch: 'Central' | 'Eastgate' | 'River North';
+  contact: Contact;
+  status: Status;
+  slot?: string;
+  notice?: 'queued' | 'sent';
 }
 
-// Walk order == array order == run-spine cell order.
-const ITEMS: HoldItem[] = [
-  {
-    id: 'i-01',
-    rangeId: 'g-fic-ag',
-    callNo: 'FIC ADI',
-    title: 'Half of a Yellow Sun',
-    author: 'Adichie, Chimamanda Ngozi',
-    format: 'book',
-    patron: 'okafor',
-    pickup: 'central',
-    placed: 'Jul 2',
-    expires: 'Jul 16',
-    searchHint: 'Check the A–C reshelving cart at the Floor 1 desk.',
-  },
-  {
-    id: 'i-02',
-    rangeId: 'g-fic-ag',
-    callNo: 'FIC ATK',
-    title: 'Life After Life',
-    author: 'Atkinson, Kate',
-    format: 'book',
-    patron: 'lindqvist',
-    pickup: 'eastgate',
-    placed: 'Jul 3',
-    expires: 'Jul 17',
-    nextCopy: {branch: 'rivernorth', callNo: 'FIC ATK c.2'},
-    searchHint: 'Two copies at Central — the second may be on display.',
-  },
-  {
-    id: 'i-03',
-    rangeId: 'g-fic-ag',
-    callNo: 'FIC BEN',
-    title: 'The Vanishing Half',
-    author: 'Bennett, Brit',
-    format: 'book',
-    patron: 'reyes',
-    pickup: 'central',
-    placed: 'Jun 30',
-    expires: 'Jul 14',
-    searchHint: 'Recently returned — start with the sorting room bins.',
-  },
-  {
-    id: 'i-04',
-    rangeId: 'g-fic-ag',
-    callNo: 'FIC CLA',
-    title: 'Piranesi',
-    author: 'Clarke, Susanna',
-    format: 'book',
-    patron: 'chen',
-    pickup: 'rivernorth',
-    placed: 'Jul 5',
-    expires: 'Jul 19',
-    searchHint: 'Slim spine — often pushed behind FIC CLE.',
-  },
-  {
-    id: 'i-05',
-    rangeId: 'g-fic-hp',
-    callNo: 'FIC LEB',
-    // Stress fixture: 92-char title exercises row + exception-card
-    // truncation everywhere the title renders.
-    title:
-      'The Extraordinary Adventures of Arsène Lupin, Gentleman-Burglar — Annotated Centennial Edition',
-    author: 'Leblanc, Maurice',
-    format: 'book',
-    patron: 'whitfield',
-    pickup: 'central',
-    placed: 'Jun 27',
-    expires: 'Jul 11',
-    nextCopy: {branch: 'eastgate', callNo: 'FIC LEB c.2'},
-    searchHint:
-      'Annotated edition is 6 cm thick — check the oversize overflow at the end of Aisle 17.',
-  },
-  {
-    id: 'i-06',
-    rangeId: 'g-fic-hp',
-    callNo: 'FIC MOR',
-    title: 'Beloved',
-    author: 'Morrison, Toni',
-    format: 'book',
-    patron: 'abara',
-    pickup: 'central',
-    placed: 'Jul 4',
-    expires: 'Jul 18',
-    searchHint: 'High-turnover title — check the returns chute cart.',
-  },
-  {
-    id: 'i-07',
-    rangeId: 'g-fic-hp',
-    callNo: 'FIC NGU',
-    title: 'The Sympathizer',
-    author: 'Nguyen, Viet Thanh',
-    format: 'book',
-    patron: 'dalal',
-    pickup: 'eastgate',
-    placed: 'Jul 1',
-    expires: 'Jul 15',
-    searchHint: 'Book-club season — a copy may be on the staff-picks table.',
-  },
-  {
-    id: 'i-08',
-    rangeId: 'g-fic-hp',
-    callNo: 'FIC OZE',
-    title: 'A Tale for the Time Being',
-    author: 'Ozeki, Ruth',
-    format: 'book',
-    patron: 'moreau',
-    pickup: 'central',
-    placed: 'Jul 6',
-    expires: 'Jul 20',
-    searchHint: 'Check adjacent range FIC P — frequently misfiled.',
-  },
-  {
-    id: 'i-09',
-    rangeId: 'g-nonfic',
-    callNo: '641.5 OTT',
-    title: 'Ottolenghi Simple',
-    author: 'Ottolenghi, Yotam',
-    format: 'book',
-    patron: 'kim',
-    pickup: 'central',
-    placed: 'Jul 3',
-    expires: 'Jul 17',
-    searchHint: 'Cookbooks drift — sweep 641.5 both directions.',
-  },
-  {
-    id: 'i-10',
-    rangeId: 'g-nonfic',
-    callNo: '709 GOM',
-    title: 'The Story of Art',
-    author: 'Gombrich, E. H.',
-    format: 'folio',
-    patron: 'santos',
-    pickup: 'eastgate',
-    placed: 'Jun 29',
-    expires: 'Jul 13',
-    shelfNote: 'FOLIO — shelved flat on the top shelf; ladder at aisle end.',
-    searchHint: 'Folio shelf only — never interfiled with the octavos.',
-  },
-  {
-    id: 'i-11',
-    rangeId: 'g-nonfic',
-    callNo: '746.43 ZIM',
-    title: 'Knitting Without Tears',
-    author: 'Zimmermann, Elizabeth',
-    format: 'book',
-    patron: 'lindqvist',
-    pickup: 'central',
-    placed: 'Jul 7',
-    expires: 'Jul 21',
-    searchHint: 'Craft circle meets Wednesdays — check the program room.',
-  },
-  {
-    id: 'i-12',
-    rangeId: 'g-media',
-    callNo: 'J PIC WIL',
-    title: 'Knuffle Bunny: A Cautionary Tale',
-    author: 'Willems, Mo',
-    format: 'book',
-    patron: 'moreau',
-    pickup: 'rivernorth',
-    placed: 'Jul 2',
-    expires: 'Jul 16',
-    searchHint: 'Picture books live face-out — scan bins W–Z twice.',
-  },
-  {
-    id: 'i-13',
-    rangeId: 'g-media',
-    callNo: 'DVD 791.43 EVE',
-    title: 'Everything Everywhere All at Once',
-    author: 'Kwan & Scheinert, dirs.',
-    format: 'disc',
-    patron: 'okafor',
-    pickup: 'central',
-    placed: 'Jul 5',
-    expires: 'Jul 19',
-    shelfNote: 'Verify the disc is in the case before pulling.',
-    searchHint: 'Empty display cases point to the locked media drawer.',
-  },
-  {
-    id: 'i-14',
-    rangeId: 'g-media',
-    callNo: 'CD AUD FIC WHI',
-    title: 'The Underground Railroad (audio, 10 discs)',
-    author: 'Whitehead, Colson',
-    format: 'audio',
-    patron: 'abara',
-    pickup: 'eastgate',
-    placed: 'Jun 26',
-    // Expires Jul 11 with internal today Jul 9 → amber "expires Jul 11"
-    // chip (i-05 shares the date and shows it too).
-    expires: 'Jul 11',
-    shelfNote: 'Count the discs — set circulates incomplete.',
-    searchHint: 'Audio sets migrate to the listening-corner rack.',
-  },
+const INITIAL: Hold[] = [
+  {id: 'h1', title: 'The Blind Assassin', author: 'Margaret Atwood', callNumber: 'FIC ATW', barcode: '30041 7728 2236', range: 'fic-a', format: 'book', spine: [30, 'var(--lh-spine-1)'], reader: 'Mateo Reyes', card: '4417', branch: 'Central', contact: 'text', status: 'ready', slot: 'B 11', notice: 'queued'},
+  {id: 'h2', title: 'Kindred', author: 'Octavia E. Butler', callNumber: 'FIC BUT', barcode: '30041 6190 2208', range: 'fic-a', format: 'book', spine: [26, 'var(--lh-spine-2)'], reader: 'Lena Fischer', card: '0932', branch: 'Eastgate', contact: 'email', status: 'pulled'},
+  {id: 'h3', title: 'Piranesi', author: 'Susanna Clarke', callNumber: 'FIC CLA', barcode: '30041 8812 7365', range: 'fic-a', format: 'book', spine: [25, 'var(--lh-spine-3)'], reader: 'Joon-ho Bae', card: '5521', branch: 'Central', contact: 'email', status: 'shelf'},
+  {id: 'h4', title: 'The Round House', author: 'Louise Erdrich', callNumber: 'FIC ERD', barcode: '30041 5077 1946', range: 'fic-a', format: 'book', spine: [28, 'var(--lh-spine-4)'], reader: 'Esme Whitfield', card: '7780', branch: 'Central', contact: 'call', status: 'missing', notice: 'queued'},
+  {id: 'h5', title: 'Homegoing', author: 'Yaa Gyasi', callNumber: 'FIC GYA', barcode: '30041 9934 6012', range: 'fic-a', format: 'book', spine: [28, 'var(--lh-spine-5)'], reader: 'Dana Okafor', card: '3164', branch: 'River North', contact: 'text', status: 'shelf'},
+  {id: 'h6', title: 'The Remains of the Day', author: 'Kazuo Ishiguro', callNumber: 'FIC ISH', barcode: '30041 2251 8890', range: 'fic-h', format: 'book', spine: [25, 'var(--lh-spine-6)'], reader: 'Mateo Reyes', card: '4417', branch: 'Central', contact: 'text', status: 'shelf'},
+  {id: 'h7', title: 'The Left Hand of Darkness', author: 'Ursula K. Le Guin', callNumber: 'FIC LEG', barcode: '30041 4406 3571', range: 'fic-h', format: 'book', spine: [24, 'var(--lh-spine-3)'], reader: 'Priya Nair', card: '2046', branch: 'Central', contact: 'email', status: 'shelf'},
+  {id: 'h8', title: 'Wolf Hall', author: 'Hilary Mantel', callNumber: 'FIC MAN', barcode: '30041 7019 5528', range: 'fic-h', format: 'book', spine: [32, 'var(--lh-spine-1)'], reader: 'Tom Hallward', card: '9903', branch: 'Eastgate', contact: 'call', status: 'shelf'},
+  {id: 'h11', title: 'Basin and Range', author: 'John McPhee', callNumber: '557.9 MCP', barcode: '30041 6642 9087', range: 'non', format: 'book', spine: [27, 'var(--lh-spine-2)'], reader: 'Walt Brennan', card: '1275', branch: 'River North', contact: 'call', status: 'shelf'},
+  {id: 'h9', title: 'Salt, Fat, Acid, Heat', author: 'Samin Nosrat', callNumber: '641.5 NOS', barcode: '30041 3380 7714', range: 'non', format: 'book', spine: [32, 'var(--lh-spine-4)'], reader: 'Ines Duarte', card: '6618', branch: 'Central', contact: 'email', status: 'shelf'},
+  {id: 'h10', title: 'The Shape of Design', author: 'Frank Chimero', callNumber: '745.4 CHI', barcode: '30041 1187 0453', range: 'non', format: 'book', spine: [24, 'var(--lh-spine-6)'], reader: 'Joon-ho Bae', card: '5521', branch: 'Central', contact: 'email', status: 'shelf'},
+  {id: 'h12', title: 'Last Stop on Market Street', author: 'Matt de la Peña', callNumber: 'J PIC DEL', barcode: '30041 8025 3349', range: 'kids', format: 'picture', spine: [30, 'var(--lh-spine-5)'], reader: 'Dana Okafor', card: '3164', branch: 'Central', contact: 'text', status: 'shelf'},
+  {id: 'h13', title: 'My Neighbor Totoro', author: 'Hayao Miyazaki', callNumber: 'J DVD MYN', barcode: '30041 5513 6726', range: 'kids', format: 'film', spine: [30, 'var(--lh-spine-3)'], reader: 'Ana Sousa', card: '8359', branch: 'Eastgate', contact: 'text', status: 'transit', notice: 'sent'},
+  {id: 'h14', title: 'The Wild Robot', author: 'Peter Brown', callNumber: 'J CD BRO', barcode: '30041 9276 4180', range: 'kids', format: 'audio', spine: [24, 'var(--lh-spine-1)'], reader: 'Ines Duarte', card: '6618', branch: 'Central', contact: 'email', status: 'shelf'},
 ];
 
-// ---- run store ----
+const FIRST_SLOT = 12;
+const isFound = (hold: Hold) => ['pulled', 'ready', 'transit'].includes(hold.status);
 
-type ItemStatus =
-  | 'pending'
-  | 'pulled'
-  | 'missing'
-  | 'reassigned'
-  | 'cancelled';
-
-interface ItemRunState {
-  status: ItemStatus;
-  /** Frozen clock stamped when the exception was raised. */
-  exceptionClock?: string;
-}
-
-// Seeded state: pulled {i-03, i-07, i-12} = 3, missing {i-05} = 1,
-// pending 10 → 3 + 1 + 10 = 14 ✓ (matches the @input cross-check).
-const SEEDED_RUN: Record<string, ItemRunState> = {
-  'i-03': {status: 'pulled'},
-  'i-05': {status: 'missing', exceptionClock: '08:12'},
-  'i-07': {status: 'pulled'},
-  'i-12': {status: 'pulled'},
-};
-
-// Frozen clock sequences — never a clock read. Exceptions raised this
-// session stamp EXCEPTION_CLOCKS in order; batch sends stamp BATCH_CLOCKS.
-const EXCEPTION_CLOCKS = [
-  '08:31',
-  '08:35',
-  '08:39',
-  '08:43',
-  '08:47',
-  '08:51',
-  '08:55',
-  '08:59',
-  '09:03',
-  '09:07',
-  '09:11',
-  '09:15',
-  '09:19',
-  '09:23',
-];
-const BATCH_CLOCKS = ['11:00', '11:45', '12:30', '13:15', '14:00', '14:45'];
-
-// Prior batch already sent before this session (fixture log rows).
-interface SentBatch {
-  id: string;
-  clock: string;
-  count: number;
-  summary: string;
-}
-
-const SEEDED_SENT_BATCHES: SentBatch[] = [
-  {
-    id: 'b-0915',
-    clock: '09:15',
-    count: 2,
-    summary: '2 notices · 1 ready · 1 transit (run PR-2607-A, first sweep)',
-  },
-];
-
-// ---- notices (derived, never stored while pending) ----
-
-type NoticeKind = 'ready' | 'transit' | 'delay' | 'cancelled';
-
-const NOTICE_LABEL: Record<NoticeKind, string> = {
-  ready: 'READY',
-  transit: 'TRANSIT',
-  delay: 'DELAY',
-  cancelled: 'CANCELLED',
-};
-
-const NOTICE_TONE: Record<NoticeKind, 'brand' | 'warn' | 'miss'> = {
-  ready: 'brand',
-  transit: 'warn',
-  delay: 'warn',
-  cancelled: 'miss',
-};
-
-interface Notice {
-  /** Stable key: itemId + kind — the sent-set is keyed on this. */
-  key: string;
-  kind: NoticeKind;
-  item: HoldItem;
-  patron: Patron;
-  line: string;
-}
-
-/**
- * The single derivation from run state to a patron notice (or none).
- * pulled → READY (Central pickup) or TRANSIT (other branch);
- * reassigned → TRANSIT from the next-copy branch;
- * cancelled → CANCELLED apology; missing alone → DELAY (hold paused).
- */
-function noticeForItem(item: HoldItem, state: ItemRunState): Notice | null {
-  const patron = PATRONS[item.patron];
-  const pickup = BRANCHES[item.pickup];
-  switch (state.status) {
-    case 'pulled':
-      return item.pickup === 'central'
-        ? {
-            key: `${item.id}:ready`,
-            kind: 'ready',
-            item,
-            patron,
-            line: `Ready at Central holds shelf · expires ${item.expires}`,
-          }
-        : {
-            key: `${item.id}:transit`,
-            kind: 'transit',
-            item,
-            patron,
-            line: `Routing Central → ${pickup.name} · ready notice on arrival`,
-          };
-    case 'reassigned': {
-      const from = item.nextCopy ? BRANCHES[item.nextCopy.branch] : pickup;
+function noticeFor(hold: Hold): {label: string; body: string} {
+  const first = hold.reader.split(' ')[0];
+  switch (hold.status) {
+    case 'ready':
       return {
-        key: `${item.id}:transit`,
-        kind: 'transit',
-        item,
-        patron,
-        line: `Next copy routing ${from.name} → ${pickup.name}`,
+        label: 'Ready to pick up',
+        body: `Hi ${first}, ${hold.title} is on the hold shelf at Central under ${hold.slot}. We will keep it until Saturday, July 18.`,
       };
-    }
-    case 'missing':
+    case 'transit':
       return {
-        key: `${item.id}:delay`,
-        kind: 'delay',
-        item,
-        patron,
-        line: `Hold paused — shelf search open since ${
-          state.exceptionClock ?? '08:31'
-        }`,
+        label: `On its way to ${hold.branch}`,
+        body: `Hi ${first}, we found ${hold.title} and it is going to ${hold.branch} on the noon van. We will write again when it arrives.`,
+      };
+    case 'waiting':
+      return {
+        label: 'Coming from Eastgate',
+        body: `Hi ${first}, our copy of ${hold.title} is missing, so Eastgate is sending theirs. Expect it by Friday, July 10.`,
       };
     case 'cancelled':
       return {
-        key: `${item.id}:cancelled`,
-        kind: 'cancelled',
-        item,
-        patron,
-        line: 'Only copy unaccounted for — hold cancelled with apology',
+        label: 'Hold cancelled',
+        body: `Hi ${first}, we are sorry. Our only copy of ${hold.title} is lost, so we cancelled your hold. Ask us to borrow it from another library.`,
       };
     default:
-      return null;
+      return {
+        label: 'Delayed',
+        body: `Hi ${first}, ${hold.title} is not on its shelf. We are looking for it and will write again tomorrow.`,
+      };
   }
 }
-
-function stateOf(
-  run: Record<string, ItemRunState>,
-  itemId: string,
-): ItemRunState {
-  return run[itemId] ?? {status: 'pending'};
+/** The code printed on a slip: three letters of the last name, then card digits. */
+function slipCode(hold: Hold): string {
+  const last = hold.reader.split(' ').slice(-1)[0];
+  return `${last.slice(0, 3).toUpperCase()} ${hold.card}`;
 }
 
-/** Handled = anything that no longer needs a shelf visit or a decision. */
-function isHandled(status: ItemStatus): boolean {
-  return (
-    status === 'pulled' || status === 'reassigned' || status === 'cancelled'
-  );
-}
+// ============= STYLES =============
 
-const CONTACT_GLYPH: Record<
-  ContactMethod,
-  {icon: typeof MailIcon; label: string}
-> = {
-  email: {icon: MailIcon, label: 'email'},
-  sms: {icon: MessageSquareIcon, label: 'SMS'},
-  print: {icon: PrinterIcon, label: 'print postcard'},
-};
+const COMPACT = '@media (max-width: 640px)';
+const HOVER = '@media (hover: hover)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-// ---------------------------------------------------------------------------
-// DOMAIN GLYPHS — tiny inline SVGs. Everything strokes/fills with
-// currentColor so the glyphs inherit text color (never a phantom token).
-// ---------------------------------------------------------------------------
+const brandVars = {
+  '--lh-brand': 'light-dark(#1D6A50, #7AD3AE)',
+  '--lh-on-brand': 'light-dark(#FFFFFF, #06251A)',
+  '--lh-brand-soft': 'light-dark(#D5EBE1, #1D3B30)',
+  '--lh-case': 'light-dark(#D3DCE6, #34373C)',
+  '--lh-floor': 'light-dark(#FFFFFF, #1A1B1D)',
+  '--lh-missing': 'light-dark(#C4271F, #FF8B82)',
+  '--lh-slip': 'light-dark(#FFFDF6, #26241F)',
+  '--lh-slip-edge': 'light-dark(#E6DFCB, #423E33)',
+  '--lh-spine-1': 'light-dark(#8C2F39, #B4525C)',
+  '--lh-spine-2': 'light-dark(#C46A2B, #D48548)',
+  '--lh-spine-3': 'light-dark(#2F6F8F, #4E92B3)',
+  '--lh-spine-4': 'light-dark(#B8912F, #C9A54A)',
+  '--lh-spine-5': 'light-dark(#3E7B52, #5A9C70)',
+  '--lh-spine-6': 'light-dark(#5B4E8C, #8376B8)',
+} as CSSProperties;
 
-/** Stacks brand mark: three leaning book spines on a shelf line. */
-function StacksMark({size = 22}: {size?: number}) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 22 22"
-      role="img"
-      aria-label="Stacks"
-      style={{color: BRAND_ACCENT, flex: 'none'}}>
-      <rect x="3" y="4" width="4" height="14" rx="1" fill="currentColor" />
-      <rect x="9" y="6" width="4" height="12" rx="1" fill="currentColor" opacity="0.75" />
-      <rect
-        x="17.2"
-        y="4.4"
-        width="4"
-        height="13"
-        rx="1"
-        fill="currentColor"
-        opacity="0.55"
-        transform="rotate(12 17.2 4.4)"
-      />
-      <rect x="2" y="18.6" width="18" height="1.6" rx="0.8" fill="currentColor" />
-    </svg>
-  );
-}
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  title: {marginInlineEnd: 'auto', minWidth: 0},
+  headerNote: {fontSize: 13, lineHeight: '20px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  views: {
+    paddingBlockStart: 'var(--spacing-3)',
+    paddingInline: {default: 'var(--spacing-6)', [COMPACT]: 'var(--spacing-4)'},
+  },
 
-/**
- * Format glyph: book spine / folio (flat oversize) / disc / audiobook.
- * 16×16, stroke = currentColor; each carries its own aria-label.
- */
-function FormatGlyph({format}: {format: ItemFormat}) {
-  const common = {
-    width: 16,
-    height: 16,
-    viewBox: '0 0 16 16',
-    role: 'img' as const,
-    'aria-label': FORMAT_LABEL[format],
-    style: {color: 'var(--color-text-secondary)', flex: 'none'} as const,
-  };
-  switch (format) {
-    case 'book':
-      return (
-        <svg {...common}>
-          <rect x="4.5" y="2" width="7" height="12" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
-          <line x1="6.8" y1="2.6" x2="6.8" y2="13.4" stroke="currentColor" strokeWidth="1" />
-        </svg>
-      );
-    case 'folio':
-      return (
-        <svg {...common}>
-          <rect x="1.5" y="5" width="13" height="6.5" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
-          <line x1="1.5" y1="7.4" x2="14.5" y2="7.4" stroke="currentColor" strokeWidth="1" />
-          <path d="M5 2.8h6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-        </svg>
-      );
-    case 'disc':
-      return (
-        <svg {...common}>
-          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-          <circle cx="8" cy="8" r="1.6" fill="currentColor" />
-        </svg>
-      );
-    case 'audio':
-      return (
-        <svg {...common}>
-          <path
-            d="M3 10v-1.5a5 5 0 0 1 10 0V10"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-          />
-          <rect x="2" y="9.4" width="3" height="4.2" rx="1" fill="currentColor" />
-          <rect x="11" y="9.4" width="3" height="4.2" rx="1" fill="currentColor" />
-        </svg>
-      );
-    default:
-      return null;
-  }
-}
+  main: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-5)',
+    maxWidth: 1000,
+    marginInline: 'auto',
+    padding: {default: 'var(--spacing-6)', [COMPACT]: 'var(--spacing-4)'},
+  },
+  headline: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 28, [COMPACT]: 24},
+    lineHeight: {default: '36px', [COMPACT]: '32px'},
+    fontWeight: 600,
+    letterSpacing: '-0.015em',
+  },
+  note: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  warn: {color: 'var(--lh-missing)', fontWeight: 600},
 
-/**
- * Aisle locator: a 72×12 strip of the floor's 24 aisles with the range's
- * span highlighted in the brand accent — where this range sits on the
- * walk. Graphic-only (aria-hidden); the text beside it carries the info.
- */
-function AisleLocator({range}: {range: StackRange}) {
-  const w = 72;
-  const h = 12;
-  const cell = w / LOCATOR_AISLE_COUNT;
-  const x = (range.aisleFrom - 1) * cell;
-  const span = (range.aisleTo - range.aisleFrom + 1) * cell;
-  return (
-    <svg
-      className="lhf-locator"
-      width={w}
-      height={h}
-      viewBox={`0 0 ${w} ${h}`}
-      aria-hidden="true">
-      <rect
-        x="0.5"
-        y="2.5"
-        width={w - 1}
-        height={h - 5}
-        rx="2"
-        fill="none"
-        stroke="var(--color-border)"
-        strokeWidth="1"
-      />
-      <rect
-        x={x + 1}
-        y="4"
-        width={Math.max(span - 2, 2)}
-        height={h - 8}
-        rx="1.5"
-        fill={BRAND_ACCENT}
-      />
-    </svg>
-  );
-}
+  // ---- map ----
+  map: {
+    position: 'relative',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-container)',
+    backgroundColor: 'var(--lh-floor)',
+    paddingBlockStart: 'var(--spacing-3)',
+    paddingBlockEnd: 'var(--spacing-2)',
+    paddingInline: 'var(--spacing-3)',
+  },
+  mapSvg: {display: 'block', width: '100%', height: {default: 112, [COMPACT]: 104}},
+  bayCase: {fill: 'var(--lh-case)'},
+  bayCaseOn: {fill: 'var(--lh-brand-soft)'},
+  bayCaseNow: {fill: 'var(--lh-brand)', fillOpacity: 0.32},
+  route: {
+    fill: 'none',
+    stroke: 'var(--lh-brand)',
+    strokeWidth: 2,
+    strokeDasharray: '2 5',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    vectorEffect: 'non-scaling-stroke',
+  },
+  mapStage: {position: 'relative'},
+  dot: {
+    position: 'absolute',
+    boxSizing: 'border-box',
+    width: 14,
+    height: 14,
+    marginInlineStart: -7,
+    marginBlockStart: -7,
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--lh-brand)',
+    backgroundColor: 'var(--lh-floor)',
+    color: 'var(--lh-on-brand)',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    transitionProperty: 'background-color',
+    transitionDuration: {default: '180ms', [REDUCED]: '0ms'},
+  },
+  dotFound: {backgroundColor: 'var(--lh-brand)'},
+  dotMissing: {borderColor: 'var(--lh-missing)', backgroundColor: 'var(--lh-missing)'},
+  mapLabels: {position: 'relative', height: 28, marginBlockStart: 'var(--spacing-1)'},
+  mapLabel: {
+    position: 'absolute',
+    transform: 'translateX(-50%)',
+    height: 28,
+    paddingInline: 'var(--spacing-2)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 500,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  mapLabelNow: {color: 'var(--lh-brand)', fontWeight: 700},
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+  // ---- picklist ----
+  group: {scrollMarginBlockStart: 'var(--spacing-4)'},
+  groupHead: {
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 'var(--spacing-2)',
+    paddingBlockEnd: 'var(--spacing-2)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  groupName: {margin: 0, fontSize: 15, lineHeight: '24px', fontWeight: 600},
+  groupCount: {
+    marginInlineStart: 'auto',
+    fontSize: 13,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  rows: {listStyle: 'none', margin: 0, padding: 0},
+  row: {
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+    paddingBlock: 'var(--spacing-2)',
+  },
+  rowGrid: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '32px 32px minmax(0, 1fr) 96px 148px 132px',
+      [COMPACT]: '32px 28px minmax(0, 1fr) auto',
+    },
+    alignItems: 'center',
+    columnGap: {default: 'var(--spacing-3)', [COMPACT]: 'var(--spacing-2)'},
+    minHeight: 48,
+  },
+  check: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 32,
+    height: 44,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: 'none',
+  },
+  checkRing: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 24,
+    height: 24,
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    color: 'transparent',
+    boxShadow: {default: 'none', ':is(button:focus-visible *)': '0 0 0 2px var(--color-accent)'},
+  },
+  checkOn: {borderColor: 'var(--lh-brand)', backgroundColor: 'var(--lh-brand)', color: 'var(--lh-on-brand)'},
+  spine: {display: 'block', width: 28, height: 40, flexShrink: 0},
+  bookTitle: {
+    display: 'block',
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 600,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: {default: 'nowrap', [COMPACT]: 'normal'},
+  },
+  small: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  call: {fontFamily: 'var(--font-family-code)', fontSize: 13, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  callWide: {display: {default: 'block', [COMPACT]: 'none'}, minWidth: 0},
+  callInline: {display: {default: 'none', [COMPACT]: 'block'}},
+  barcode: {fontVariantNumeric: 'tabular-nums'},
+  reader: {display: {default: 'block', [COMPACT]: 'none'}, minWidth: 0, fontSize: 14, lineHeight: '20px'},
+  act: {display: 'flex', justifyContent: 'flex-end', alignItems: 'center', minWidth: 0},
+  place: {textAlign: 'end', fontSize: 14, lineHeight: '20px', fontWeight: 600, color: 'var(--lh-brand)', whiteSpace: 'nowrap'},
+  placeMuted: {color: 'var(--color-text-secondary)', fontWeight: 500},
+  ghost: {marginInlineEnd: -10},
+  lost: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: {default: 'var(--spacing-2)', [COMPACT]: 'var(--spacing-1)'},
+    marginInlineStart: {default: 88, [COMPACT]: 40},
+    paddingBlockStart: 'var(--spacing-1)',
+    paddingBlockEnd: 'var(--spacing-2)',
+  },
 
-type PaneId = 'run' | 'exceptions' | 'notices';
+  // ---- desk ----
+  desk: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-6)', padding: {default: 'var(--spacing-5)', [COMPACT]: 'var(--spacing-4)'}},
+  deskWide: {maxWidth: 560, width: '100%', marginInline: 'auto', boxSizing: 'border-box'},
+  sectionTitle: {margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 600},
+  scan: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)'},
+  scanRow: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 'var(--spacing-2)', alignItems: 'start'},
+  cart: {marginBlockStart: 'var(--spacing-4)'},
+  cartRow: {display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 'var(--spacing-3)'},
+  slip: {
+    position: 'relative',
+    marginBlockStart: 'var(--spacing-1)',
+    paddingBlock: 'var(--spacing-5)',
+    paddingInline: 'var(--spacing-5)',
+    backgroundColor: 'var(--lh-slip)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--lh-slip-edge)',
+    borderBlockStartStyle: 'dashed',
+    borderRadius: '2px 2px 12px 12px',
+    boxShadow: 'var(--shadow-low)',
+  },
+  slipCode: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 44,
+    lineHeight: '48px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  slipPlace: {fontSize: 17, lineHeight: '24px', fontWeight: 600, color: 'var(--lh-brand)'},
+  slipBook: {
+    display: 'flex',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 'var(--spacing-4)',
+    marginBlockStart: 'var(--spacing-4)',
+    paddingBlockStart: 'var(--spacing-4)',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--lh-slip-edge)',
+  },
+  slipText: {minWidth: 0},
+  bars: {display: 'block', width: 120, height: 36, flexShrink: 0},
+  barsInk: {fill: 'var(--color-text-primary)'},
 
-export default function LibraryHoldFulfillmentTemplate() {
-  const toast = useToast();
+  // ---- notices ----
+  noticeHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 32},
+  noticeRow: {borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  notice: {
+    display: 'grid',
+    gridTemplateColumns: '20px minmax(0, 1fr) 16px',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    width: '100%',
+    minHeight: 56,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 'var(--radius-inner)',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  noticeName: {display: 'block', fontWeight: 600, lineHeight: '20px'},
+  chevron: {
+    display: 'inline-flex',
+    color: 'var(--color-text-secondary)',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '160ms', [REDUCED]: '0ms'},
+  },
+  chevronOpen: {transform: 'rotate(180deg)'},
+  body: {
+    marginBlockStart: 0,
+    marginBlockEnd: 'var(--spacing-4)',
+    marginInlineStart: 32,
+    marginInlineEnd: 0,
+    fontSize: 14,
+    lineHeight: '21px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  sent: {marginBlockStart: 'var(--spacing-3)', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', gap: 6},
+});
 
-  // THE run store — single state owner. Every surface derives from these.
-  const [run, setRun] = useState<Record<string, ItemRunState>>(SEEDED_RUN);
-  /** Notice keys that have left the pending queue in a sent batch. */
-  const [sentKeys, setSentKeys] = useState<ReadonlySet<string>>(
-    () => new Set<string>(),
-  );
-  const [sentBatches, setSentBatches] =
-    useState<SentBatch[]>(SEEDED_SENT_BATCHES);
-  const [exceptionsRaised, setExceptionsRaised] = useState(0);
-  const [announcement, setAnnouncement] = useState('');
-  // Single-pane mode below 760px: one surface at a time.
-  const [pane, setPane] = useState<PaneId>('run');
+// ============= DRAWINGS =============
 
-  const isSinglePane = useMediaQuery('(max-width: 760px)');
-  const isNarrow = useMediaQuery('(max-width: 1100px)');
-
-  // ---- derived state (all from the run store, same render) ----
-
-  const pulledCount = ITEMS.filter(
-    item => stateOf(run, item.id).status === 'pulled',
-  ).length;
-  const handledCount = ITEMS.filter(item =>
-    isHandled(stateOf(run, item.id).status),
-  ).length;
-  const missingItems = ITEMS.filter(
-    item => stateOf(run, item.id).status === 'missing',
-  );
-  const toGoCount = ITEMS.filter(
-    item => stateOf(run, item.id).status === 'pending',
-  ).length;
-
-  const pendingNotices: Notice[] = ITEMS.flatMap(item => {
-    const notice = noticeForItem(item, stateOf(run, item.id));
-    return notice !== null && !sentKeys.has(notice.key) ? [notice] : [];
-  });
-
-  const rangeTally = (rangeId: string) => {
-    const rows = ITEMS.filter(item => item.rangeId === rangeId);
-    const handled = rows.filter(item =>
-      isHandled(stateOf(run, item.id).status),
-    ).length;
-    return {handled, total: rows.length};
-  };
-
-  // ---- mutations (every one toasts + announces) ----
-
-  const markPulled = (item: HoldItem) => {
-    setRun(prev => ({...prev, [item.id]: {status: 'pulled'}}));
-    const dest = BRANCHES[item.pickup];
-    const noticeCopy =
-      item.pickup === 'central'
-        ? 'ready notice queued'
-        : `transit slip to ${dest.name} queued`;
-    toast({body: `${item.callNo} pulled — ${noticeCopy}`, isAutoHide: true});
-    setAnnouncement(
-      `${item.title} marked pulled. ${
-        handledCount + 1
-      } of ${ITEMS.length} handled. Notice queued for ${
-        PATRONS[item.patron].name
-      }.`,
-    );
-  };
-
-  const markMissing = (item: HoldItem) => {
-    const clock =
-      EXCEPTION_CLOCKS[Math.min(exceptionsRaised, EXCEPTION_CLOCKS.length - 1)];
-    setRun(prev => ({
-      ...prev,
-      [item.id]: {status: 'missing', exceptionClock: clock},
-    }));
-    setExceptionsRaised(prev => prev + 1);
-    toast({
-      body: `${item.callNo} not on shelf — exception opened at ${clock}`,
-      isAutoHide: true,
-    });
-    setAnnouncement(
-      `${item.title} reported not on shelf. Exception opened in the shelf-exception lane; delay notice queued for ${
-        PATRONS[item.patron].name
-      }.`,
-    );
-  };
-
-  const undoItem = (item: HoldItem) => {
-    setRun(prev => {
-      const next = {...prev};
-      delete next[item.id];
-      return next;
-    });
-    toast({body: `${item.callNo} back to pending`, isAutoHide: true});
-    setAnnouncement(
-      `${item.title} reset to pending. Its queued notice was withdrawn.`,
-    );
-  };
-
-  const resolveFound = (item: HoldItem) => {
-    setRun(prev => ({...prev, [item.id]: {status: 'pulled'}}));
-    toast({
-      body: `${item.callNo} found on the sorting cart — pulled`,
-      isAutoHide: true,
-    });
-    setAnnouncement(
-      `Exception resolved: ${item.title} found and pulled. Ready notice queued.`,
-    );
-  };
-
-  const resolveTransfer = (item: HoldItem) => {
-    if (!item.nextCopy) {
-      return;
-    }
-    const from = BRANCHES[item.nextCopy.branch];
-    setRun(prev => ({
-      ...prev,
-      [item.id]: {
-        status: 'reassigned',
-        exceptionClock: stateOf(prev, item.id).exceptionClock,
-      },
-    }));
-    toast({
-      body: `Hold moved to ${item.nextCopy.callNo} at ${from.name}`,
-      isAutoHide: true,
-    });
-    setAnnouncement(
-      `Exception resolved: next copy at ${from.name} will fill the hold for ${
-        PATRONS[item.patron].name
-      }. Transit notice queued.`,
-    );
-  };
-
-  const resolveCancel = (item: HoldItem) => {
-    setRun(prev => ({
-      ...prev,
-      [item.id]: {
-        status: 'cancelled',
-        exceptionClock: stateOf(prev, item.id).exceptionClock,
-      },
-    }));
-    toast({
-      body: `Hold cancelled for ${PATRONS[item.patron].name} — apology queued`,
-      isAutoHide: true,
-    });
-    setAnnouncement(
-      `Exception resolved: hold on ${item.title} cancelled. Apology notice queued for ${
-        PATRONS[item.patron].name
-      } via ${CONTACT_GLYPH[PATRONS[item.patron].contact].label}.`,
-    );
-  };
-
-  const sendBatch = () => {
-    if (pendingNotices.length === 0) {
-      return;
-    }
-    const sessionSends = sentBatches.length - SEEDED_SENT_BATCHES.length;
-    const clock =
-      BATCH_CLOCKS[Math.min(sessionSends, BATCH_CLOCKS.length - 1)];
-    const readyCount = pendingNotices.filter(n => n.kind === 'ready').length;
-    const transitCount = pendingNotices.filter(
-      n => n.kind === 'transit',
-    ).length;
-    const otherCount = pendingNotices.length - readyCount - transitCount;
-    const parts = [
-      `${pendingNotices.length} notice${pendingNotices.length === 1 ? '' : 's'}`,
-      `${readyCount} ready`,
-      `${transitCount} transit`,
-    ];
-    if (otherCount > 0) {
-      parts.push(`${otherCount} delay/cancel`);
-    }
-    setSentKeys(prev => {
-      const next = new Set(prev);
-      for (const notice of pendingNotices) {
-        next.add(notice.key);
-      }
-      return next;
-    });
-    setSentBatches(prev => [
-      ...prev,
-      {
-        id: `b-${clock.replace(':', '')}-${prev.length}`,
-        clock,
-        count: pendingNotices.length,
-        summary: parts.join(' · '),
-      },
-    ]);
-    toast({
-      body: `Batch sent at ${clock} — ${pendingNotices.length} notice${
-        pendingNotices.length === 1 ? '' : 's'
-      }`,
-      isAutoHide: true,
-    });
-    setAnnouncement(
-      `Notice batch sent at ${clock}: ${parts.join(', ')}. Queue is empty.`,
-    );
-  };
-
-  // ---- run spine strip (68px): 14 walk-order cells in 4 clusters ----
-
-  const spineStrip = (
-    <div className="lhf-spinestrip">
-      <div
-        className="lhf-spine"
-        role="img"
-        aria-label={`Run progress: ${handledCount} of ${ITEMS.length} handled, ${missingItems.length} open exception${
-          missingItems.length === 1 ? '' : 's'
-        }`}>
-        {RANGES.map(range => (
-          <div key={range.id} className="lhf-spinegroup">
-            {ITEMS.filter(item => item.rangeId === range.id).map(item => (
-              <div
-                key={item.id}
-                className="lhf-spinecell"
-                data-s={stateOf(run, item.id).status}
-                title={`${item.callNo} — ${stateOf(run, item.id).status}`}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
-      <div className="lhf-spinestats">
-        <div className="lhf-stat">
-          <span className="lhf-statnum" data-tone="brand">
-            {pulledCount}
-          </span>
-          <span className="lhf-statlabel">pulled</span>
-        </div>
-        <div className="lhf-stat">
-          <span className="lhf-statnum" data-tone="miss">
-            {missingItems.length}
-          </span>
-          <span className="lhf-statlabel">exceptions</span>
-        </div>
-        <div className="lhf-stat" data-optional="true">
-          <span className="lhf-statnum">{toGoCount}</span>
-          <span className="lhf-statlabel">to go</span>
-        </div>
-        <div className="lhf-stat" data-optional="true">
-          <span className="lhf-statnum">
-            {handledCount}/{ITEMS.length}
-          </span>
-          <span className="lhf-statlabel">handled</span>
-        </div>
-      </div>
-    </div>
-  );
-
-  // ---- item row ----
-
-  const itemRow = (item: HoldItem) => {
-    const state = stateOf(run, item.id);
-    const patron = PATRONS[item.patron];
-    const pickup = BRANCHES[item.pickup];
-    const isPending = state.status === 'pending';
-    const expiresSoon = item.expires === 'Jul 11';
-    const statusChip = (() => {
-      switch (state.status) {
-        case 'pulled':
-          return (
-            <span className="lhf-chip" data-tone="brand">
-              pulled
-            </span>
-          );
-        case 'missing':
-          return (
-            <span className="lhf-chip" data-tone="miss">
-              exception open · {state.exceptionClock}
-            </span>
-          );
-        case 'reassigned':
-          return (
-            <span className="lhf-chip" data-tone="warn">
-              next copy{' '}
-              {item.nextCopy ? BRANCHES[item.nextCopy.branch].code : ''}
-            </span>
-          );
-        case 'cancelled':
-          return (
-            <span className="lhf-chip" data-tone="miss">
-              hold cancelled
-            </span>
-          );
-        default:
-          return null;
-      }
-    })();
-
+/** The object as it looks on the shelf: a spine, a picture book, a case. */
+function Spine({hold}: {hold: Hold}) {
+  const [height, color] = hold.spine;
+  const y = (40 - height) / 2;
+  if (hold.format === 'film') {
     return (
-      <div key={item.id} className="lhf-row" data-s={state.status}>
-        <div className="lhf-callcell">
-          <span className="lhf-callno">{item.callNo}</span>
-          <FormatGlyph format={item.format} />
-        </div>
-        <div className="lhf-titlecell">
-          <div className="lhf-titlestack">
-            <span className="lhf-title" title={item.title}>
-              {item.title}
-            </span>
-            <span className="lhf-sub">
-              {item.author}
-              {item.shelfNote ? ` — ${item.shelfNote}` : ''}
-            </span>
-          </div>
-          <div className="lhf-chiprow">
-            <span className="lhf-chip">
-              {patron.name} · {patron.card}
-            </span>
-            <span className="lhf-chip">
-              pickup {isNarrow ? pickup.code : pickup.name}
-            </span>
-            {expiresSoon && (
-              <span className="lhf-chip" data-tone="warn">
-                expires {item.expires}
-              </span>
-            )}
-            {statusChip}
-          </div>
-        </div>
-        <div className="lhf-actions">
-          {isPending ? (
-            <>
-              <button
-                type="button"
-                className="lhf-action"
-                data-kind="pull"
-                onClick={() => markPulled(item)}>
-                <Icon icon={CheckIcon} size="sm" color="inherit" />
-                Pulled
-              </button>
-              <button
-                type="button"
-                className="lhf-action"
-                data-kind="miss"
-                onClick={() => markMissing(item)}>
-                <Icon icon={SearchXIcon} size="sm" color="inherit" />
-                Not on shelf
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="lhf-action"
-              data-kind="undo"
-              aria-label={`Undo — set ${item.callNo} back to pending`}
-              onClick={() => undoItem(item)}>
-              <Icon icon={Undo2Icon} size="sm" color="inherit" />
-              Undo
-            </button>
-          )}
-        </div>
-      </div>
+      <svg viewBox="0 0 28 40" aria-hidden="true" {...stylex.props(s.spine)}>
+        <rect x="4" y={y} width="20" height={height} rx="2" fill={color} />
+        <circle cx="14" cy={y + height / 2} r="6" fill="#FFFFFF" fillOpacity="0.85" />
+        <circle cx="14" cy={y + height / 2} r="2" fill={color} />
+      </svg>
     );
-  };
+  }
+  if (hold.format === 'audio') {
+    return (
+      <svg viewBox="0 0 28 40" aria-hidden="true" {...stylex.props(s.spine)}>
+        <rect x="2" y={y} width="24" height={height} rx="2.5" fill={color} />
+        <path d={`M9 ${y + 9}v6M14 ${y + 6}v12M19 ${y + 9}v6`} stroke="#FFFFFF" strokeOpacity="0.9" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (hold.format === 'picture') {
+    return (
+      <svg viewBox="0 0 28 40" aria-hidden="true" {...stylex.props(s.spine)}>
+        <rect x="2" y={y + 4} width="24" height={height - 4} rx="1.5" fill={color} />
+        <circle cx="18" cy={y + 12} r="3" fill="#FFFFFF" fillOpacity="0.9" />
+        <path d={`M4 ${y + height - 2}l7-9 5 5 4-4 5 8z`} fill="#FFFFFF" fillOpacity="0.55" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 28 40" aria-hidden="true" {...stylex.props(s.spine)}>
+      <rect x="8" y={y} width="12" height={height} rx="1.5" fill={color} />
+      <rect x="8" y={y + 4} width="12" height="1.5" fill="#FFFFFF" fillOpacity="0.55" />
+      <rect x="8" y={y + 7} width="12" height="1.5" fill="#FFFFFF" fillOpacity="0.3" />
+      <rect x="9.5" y={y + height - 5.5} width="9" height="3.5" rx="0.5" fill="#FFFFFF" fillOpacity="0.9" />
+    </svg>
+  );
+}
 
-  // ---- pick-run sheet ----
+function Barcode({digits}: {digits: string}) {
+  const bars: ReactNode[] = [];
+  let x = 0;
+  [...digits.replace(/ /g, '')].forEach((digit, index) => {
+    const n = Number(digit);
+    const widths = [1 + (n % 3), 1 + ((n + index) % 2), 1 + ((n >> 1) % 3), 1 + (index % 2)];
+    bars.push(<rect key={`${index}a`} x={x} width={widths[0]} height={36} />);
+    x += widths[0] + widths[1];
+    bars.push(<rect key={`${index}b`} x={x} width={widths[2]} height={36} />);
+    x += widths[2] + widths[3];
+  });
+  return (
+    <svg viewBox={`0 0 ${x} 36`} preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.bars)}>
+      <g {...stylex.props(s.barsInk)}>{bars}</g>
+    </svg>
+  );
+}
 
-  const runSheet = (
-    <div className="lhf-pane">
-      {spineStrip}
-      <div className="lhf-scroll">
+const BAY_WIDTH = 100 / BAYS;
+
+/** Bookcases from above, the walking route between them, one dot per hold. */
+function ShelfMap({holds, current, onPick}: {holds: Hold[]; current: string | null; onPick: (range: string) => void}) {
+  const isCompact = useMediaQuery('(max-width: 640px)');
+  const lanes = RANGES.flatMap(range => [range.bay * BAY_WIDTH, (range.bay + range.span) * BAY_WIDTH]);
+  // Down one side of each range, up the other.
+  const route = [`M0 94`, ...lanes.map((x, index) => (index % 2 === 0 ? `H${x}V6` : `H${x}V94`)), 'H100'].join('');
+  return (
+    <section aria-label="Shelf map" {...stylex.props(s.map)}>
+      <div {...stylex.props(s.mapStage)}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.mapSvg)}>
+          {Array.from({length: BAYS}, (_, index) => {
+            const range = RANGES.find(item => index >= item.bay && index < item.bay + item.span);
+            return (
+              <rect
+                key={index}
+                x={index * BAY_WIDTH + 1}
+                y={16}
+                width={BAY_WIDTH - 2}
+                height={68}
+                rx={0.6}
+                ry={3}
+                {...stylex.props(s.bayCase, Boolean(range) && s.bayCaseOn, Boolean(range) && range?.id === current && s.bayCaseNow)}
+              />
+            );
+          })}
+          <path d={route} {...stylex.props(s.route)} />
+        </svg>
         {RANGES.map(range => {
-          const tally = rangeTally(range.id);
-          return (
-            <section key={range.id} aria-label={`Stack range ${range.range}`}>
-              <div className="lhf-grouphead">
-                <span className="lhf-grouprange">{range.range}</span>
-                <span className="lhf-groupwhere">
-                  {range.floor} · {range.aisles}
-                </span>
-                <AisleLocator range={range} />
-                <span
-                  className="lhf-grouptally"
-                  data-done={tally.handled === tally.total ? 'true' : 'false'}>
-                  {tally.handled}/{tally.total}
-                </span>
-              </div>
-              {ITEMS.filter(item => item.rangeId === range.id).map(itemRow)}
-            </section>
-          );
+          const inRange = holds.filter(hold => hold.range === range.id);
+          return inRange.map((hold, index) => {
+            const bay = range.bay + (index % range.span);
+            const rowsInBay = Math.ceil(inRange.length / range.span);
+            const row = Math.floor(index / range.span);
+            const isLost = hold.status === 'missing' || hold.status === 'waiting' || hold.status === 'cancelled';
+            return (
+              <span
+                key={hold.id}
+                aria-hidden="true"
+                style={{left: `${(bay + 0.5) * BAY_WIDTH}%`, top: `${20 + ((row + 0.5) / rowsInBay) * 60}%`}}
+                {...stylex.props(s.dot, isFound(hold) && s.dotFound, isLost && s.dotMissing)}
+              />
+            );
+          });
         })}
       </div>
-    </div>
-  );
-
-  // ---- shelf-exception lane ----
-
-  const exceptionLane = (
-    <section aria-label="Shelf exceptions">
-      <div className="lhf-sectionhead">
-        <span className="lhf-overline">Shelf exceptions</span>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <Badge
-          label={String(missingItems.length)}
-          variant={missingItems.length > 0 ? 'error' : 'neutral'}
-        />
+      <div {...stylex.props(s.mapLabels)}>
+        {RANGES.map(range => (
+          <button
+            key={range.id}
+            type="button"
+            aria-label={`Go to ${range.name}`}
+            onClick={() => onPick(range.id)}
+            style={{left: `${(range.bay + range.span / 2) * BAY_WIDTH}%`}}
+            {...stylex.props(s.mapLabel, range.id === current && s.mapLabelNow)}>
+            {isCompact ? range.short : range.aisle}
+          </button>
+        ))}
       </div>
-      {missingItems.length === 0 ? (
-        <EmptyState
-          title="No open exceptions"
-          description="Items marked “Not on shelf” land here with search hints and next-step resolutions."
-        />
-      ) : (
-        missingItems.map(item => {
-          const state = stateOf(run, item.id);
-          const patron = PATRONS[item.patron];
-          return (
-            <div key={item.id} className="lhf-card">
-              <div className="lhf-cardhead">
-                <Icon icon={SearchXIcon} size="sm" color="inherit" />
-                <VStack gap={0}>
-                  <Text type="body" maxLines={2}>
-                    {item.title}
-                  </Text>
-                  <Text type="supporting" color="secondary" maxLines={1}>
-                    <span style={{fontFamily: MONO_FONT, fontSize: 11.5}}>
-                      {item.callNo}
-                    </span>{' '}
-                    · not on shelf at {state.exceptionClock} · hold for{' '}
-                    {patron.name}
-                  </Text>
-                </VStack>
-              </div>
-              <div className="lhf-cardbody">
-                <p className="lhf-hint">{item.searchHint}</p>
-                <button
-                  type="button"
-                  className="lhf-resolve"
-                  onClick={() => resolveFound(item)}>
-                  <Icon icon={CheckIcon} size="sm" color="inherit" />
-                  <span>
-                    Found on sorting cart
-                    <small>Marks pulled · queues the patron notice</small>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="lhf-resolve"
-                  disabled={!item.nextCopy}
-                  onClick={() => resolveTransfer(item)}>
-                  <Icon icon={TruckIcon} size="sm" color="inherit" />
-                  <span>
-                    {item.nextCopy
-                      ? `Transfer next copy — ${item.nextCopy.callNo} at ${
-                          BRANCHES[item.nextCopy.branch].name
-                        }`
-                      : 'Transfer next copy'}
-                    <small>
-                      {item.nextCopy
-                        ? 'Reassigns the hold · queues a transit notice'
-                        : 'No circulating copy at another branch'}
-                    </small>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="lhf-resolve"
-                  onClick={() => resolveCancel(item)}>
-                  <Icon icon={SendIcon} size="sm" color="inherit" />
-                  <span>
-                    Cancel hold &amp; notify
-                    <small>
-                      Apology via {CONTACT_GLYPH[patron.contact].label}
-                    </small>
-                  </span>
-                </button>
-              </div>
-            </div>
-          );
-        })
-      )}
     </section>
   );
+}
 
-  // ---- patron notice queue ----
+// ============= PICKLIST =============
 
-  const noticeQueue = (
-    <section aria-label="Patron notice queue">
-      <div className="lhf-sectionhead">
-        <span className="lhf-overline">Patron notices</span>
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <Badge
-          label={`${pendingNotices.length} pending`}
-          variant={pendingNotices.length > 0 ? 'info' : 'neutral'}
-        />
-      </div>
-      <div className="lhf-batchbar">
+interface HoldRowProps {
+  hold: Hold;
+  onStatus: (status: Status) => void;
+  onCheckIn: () => void;
+}
+
+function HoldRow({hold, onStatus, onCheckIn}: HoldRowProps) {
+  const isOn = isFound(hold);
+  const isLocked = !['shelf', 'pulled', 'missing'].includes(hold.status);
+  return (
+    <li {...stylex.props(s.row)}>
+      <div {...stylex.props(s.rowGrid)}>
         <button
           type="button"
-          className="lhf-sendbtn"
-          disabled={pendingNotices.length === 0}
-          onClick={sendBatch}>
-          <Icon icon={SendIcon} size="sm" color="inherit" />
-          {pendingNotices.length === 0
-            ? 'Queue empty — nothing to send'
-            : `Send batch (${pendingNotices.length})`}
+          role="checkbox"
+          aria-checked={isOn}
+          aria-label={`Found ${hold.title}`}
+          disabled={isLocked}
+          onClick={() => onStatus(hold.status === 'pulled' ? 'shelf' : 'pulled')}
+          {...stylex.props(s.check)}>
+          <span {...stylex.props(s.checkRing, isOn && s.checkOn)}>
+            <CheckIcon size={15} strokeWidth={3.25} aria-hidden="true" />
+          </span>
         </button>
+        <Spine hold={hold} />
+        <span style={{minWidth: 0}}>
+          <span {...stylex.props(s.bookTitle)}>{hold.title}</span>
+          <span {...stylex.props(s.small)}>{hold.author}</span>
+          <span {...stylex.props(s.callInline, s.call)}>{hold.callNumber}</span>
+        </span>
+        <span {...stylex.props(s.callWide)}>
+          <span {...stylex.props(s.call)}>{hold.callNumber}</span>
+          <span {...stylex.props(s.small, s.barcode)}>{hold.barcode.slice(-4)}</span>
+        </span>
+        <span {...stylex.props(s.reader)}>
+          <span {...stylex.props(s.small)} style={{color: 'inherit', fontSize: 14}}>
+            {hold.reader}
+          </span>
+          <span {...stylex.props(s.small)}>{hold.branch === 'Central' ? 'Pickup here' : `Pickup at ${hold.branch}`}</span>
+        </span>
+        <span {...stylex.props(s.act)}>
+          {hold.status === 'shelf' && (
+            <span {...stylex.props(s.ghost)}>
+              <Button label={`Can’t find ${hold.title}`} size="sm" variant="ghost" onClick={() => onStatus('missing')}>
+                Can’t find it
+              </Button>
+            </span>
+          )}
+          {hold.status === 'pulled' && (
+            <Button label={`Check in ${hold.title}`} size="sm" onClick={onCheckIn}>
+              Check in
+            </Button>
+          )}
+          {hold.status === 'missing' && <span {...stylex.props(s.place, s.warn)}>Missing</span>}
+          {hold.status === 'ready' && <span {...stylex.props(s.place)}>Shelf {hold.slot}</span>}
+          {hold.status === 'transit' && <span {...stylex.props(s.place)}>{hold.branch} bin</span>}
+          {hold.status === 'waiting' && <span {...stylex.props(s.place, s.placeMuted)}>From Eastgate</span>}
+          {hold.status === 'cancelled' && <span {...stylex.props(s.place, s.placeMuted)}>Cancelled</span>}
+        </span>
       </div>
-      {pendingNotices.length === 0 ? (
-        <EmptyState
-          title="No pending notices"
-          description="Pulling items and resolving exceptions queues READY, TRANSIT, DELAY, and CANCELLED notices here."
-        />
-      ) : (
-        pendingNotices.map(notice => {
-          const contact = CONTACT_GLYPH[notice.patron.contact];
-          return (
-            <div key={notice.key} className="lhf-noticerow">
-              <span className="lhf-chip" data-tone={NOTICE_TONE[notice.kind]}>
-                {NOTICE_LABEL[notice.kind]}
-              </span>
-              <div className="lhf-noticetext">
-                <span className="lhf-title" title={notice.item.title}>
-                  {notice.patron.name} · {notice.item.title}
-                </span>
-                <span className="lhf-sub">{notice.line}</span>
-              </div>
-              <span title={`Delivery: ${contact.label}`}>
-                <Icon icon={contact.icon} size="sm" color="secondary" />
-                <span className="lhf-vh">Delivery: {contact.label}</span>
-              </span>
-            </div>
-          );
-        })
-      )}
-      <div className="lhf-sectionhead" style={{position: 'static'}}>
-        <span className="lhf-overline">Sent batches</span>
-      </div>
-      {sentBatches.map(batch => (
-        <div key={batch.id} className="lhf-sentrow">
-          <span className="lhf-callno">{batch.clock}</span>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {batch.summary}
-          </Text>
+      {hold.status === 'missing' && (
+        <div {...stylex.props(s.lost)}>
+          <Button label={`Found ${hold.title}`} size="sm" onClick={() => onStatus('pulled')}>
+            Found it
+          </Button>
+          <Button label={`Send the Eastgate copy of ${hold.title}`} size="sm" onClick={() => onStatus('waiting')}>
+            Ask Eastgate
+          </Button>
+          <Button label={`Cancel the hold on ${hold.title}`} size="sm" variant="ghost" onClick={() => onStatus('cancelled')}>
+            Cancel hold
+          </Button>
         </div>
-      ))}
+      )}
+    </li>
+  );
+}
+
+// ============= DESK =============
+
+interface CheckInProps {
+  hold: Hold | null;
+  /** Found books waiting to be checked in, listed when the picklist is hidden. */
+  cart: Hold[];
+  onScan: (code: string) => string | null;
+}
+
+function CheckIn({hold, cart, onScan}: CheckInProps) {
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const submit = () => {
+    if (code.trim() === '') return;
+    const problem = onScan(code);
+    setError(problem);
+    if (!problem) setCode('');
+  };
+  return (
+    <section aria-label="Check in" {...stylex.props(s.scan)}>
+      <h2 {...stylex.props(s.sectionTitle)}>Check in</h2>
+      <div {...stylex.props(s.scanRow)}>
+        <TextInput
+          label="Barcode"
+          isLabelHidden
+          size="lg"
+          width="100%"
+          placeholder="Scan, or type the last 4 digits"
+          startIcon={ScanBarcodeIcon}
+          value={code}
+          onChange={value => {
+            setCode(value);
+            setError(null);
+          }}
+          onEnter={submit}
+          status={error ? {type: 'error', message: error} : undefined}
+        />
+        <Button label="Check in" size="lg" variant="primary" onClick={submit} />
+      </div>
+      {hold && (
+        <div aria-live="polite" {...stylex.props(s.slip)}>
+          <p {...stylex.props(s.slipCode)}>{slipCode(hold)}</p>
+          <span {...stylex.props(s.slipPlace)}>
+            {hold.status === 'ready' ? `Hold shelf ${hold.slot}` : `Van bin for ${hold.branch}`}
+          </span>
+          <div {...stylex.props(s.slipBook)}>
+            <span {...stylex.props(s.slipText)}>
+              <span {...stylex.props(s.bookTitle)}>{hold.title}</span>
+              <span {...stylex.props(s.small)}>{hold.status === 'ready' ? 'Keep until July 18' : 'Leaves at noon'}</span>
+            </span>
+            <Barcode digits={hold.barcode} />
+          </div>
+        </div>
+      )}
+      {cart.length > 0 && (
+        <div {...stylex.props(s.cart)}>
+          <h3 {...stylex.props(s.groupName)}>On the cart</h3>
+          <ul {...stylex.props(s.rows)}>
+            {cart.map(item => (
+              <li key={item.id} {...stylex.props(s.row, s.cartRow)}>
+                <Spine hold={item} />
+                <span style={{minWidth: 0}}>
+                  <span {...stylex.props(s.bookTitle)}>{item.title}</span>
+                  <span {...stylex.props(s.small)}>{item.callNumber}</span>
+                </span>
+                <Button label={`Check in ${item.title}`} size="sm" onClick={() => onScan(item.barcode)}>
+                  Check in
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
+}
 
-  const endPanel = (
-    <div className="lhf-pane">
-      <div className="lhf-scroll">
-        {exceptionLane}
-        <Divider />
-        {noticeQueue}
+const CONTACT = {
+  email: {icon: MailIcon, label: 'By email'},
+  text: {icon: MessageSquareIcon, label: 'By text'},
+  call: {icon: PhoneIcon, label: 'By phone call'},
+};
+
+function Notices({holds, sentNote, onSend}: {holds: Hold[]; sentNote: string; onSend: () => void}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const queued = holds.filter(hold => hold.notice === 'queued');
+  return (
+    <section aria-label="Reader notices">
+      <div {...stylex.props(s.noticeHead)}>
+        <h2 {...stylex.props(s.sectionTitle)}>Tell readers</h2>
+        {queued.length > 0 && (
+          <Button label={queued.length === 1 ? 'Send 1 notice' : `Send ${queued.length} notices`} onClick={onSend} />
+        )}
       </div>
-    </div>
+      {queued.length === 0 && <EmptyState isCompact title="No one is waiting to hear" description="Check in a book to write the next notice." />}
+      <ul {...stylex.props(s.rows)}>
+        {queued.map(hold => {
+          const notice = noticeFor(hold);
+          const isOpen = openId === hold.id;
+          return (
+            <li key={hold.id} {...stylex.props(s.noticeRow)}>
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpenId(isOpen ? null : hold.id)}
+                {...stylex.props(s.notice)}>
+                <Icon icon={CONTACT[hold.contact].icon} size="sm" color="secondary" aria-label={CONTACT[hold.contact].label} />
+                <span style={{minWidth: 0}}>
+                  <span {...stylex.props(s.noticeName)}>{hold.reader}</span>
+                  <span {...stylex.props(s.small)}>{notice.label}</span>
+                </span>
+                <span {...stylex.props(s.chevron, isOpen && s.chevronOpen)}>
+                  <ChevronDownIcon size={16} aria-hidden="true" />
+                </span>
+              </button>
+              {isOpen && <p {...stylex.props(s.body)}>{notice.body}</p>}
+            </li>
+          );
+        })}
+      </ul>
+      <div role="status" {...stylex.props(s.sent)}>
+        <Icon icon={CheckIcon} size="xsm" color="inherit" />
+        {sentNote}
+      </div>
+    </section>
   );
+}
 
-  // ---- frame ----
+// ============= PAGE =============
 
-  const singlePaneSurface =
-    pane === 'exceptions' ? (
-      <div className="lhf-pane">
-        <div className="lhf-scroll">{exceptionLane}</div>
-      </div>
-    ) : pane === 'notices' ? (
-      <div className="lhf-pane">
-        <div className="lhf-scroll">{noticeQueue}</div>
-      </div>
-    ) : (
-      runSheet
+export default function LibraryHoldFulfillment() {
+  const isNarrow = useMediaQuery('(max-width: 1099px)');
+  const [holds, setHolds] = useState(INITIAL);
+  const [slipId, setSlipId] = useState<string | null>('h1');
+  const [view, setView] = useState('find');
+  const [sentNote, setSentNote] = useState('1 sent this morning');
+
+  const left = holds.filter(hold => hold.status === 'shelf');
+  const missing = holds.filter(hold => hold.status === 'missing');
+  const toCheckIn = holds.filter(hold => hold.status === 'pulled');
+  const queued = holds.filter(hold => hold.notice === 'queued');
+  const current = RANGES.find(range => left.some(hold => hold.range === range.id))?.id ?? null;
+
+  const setStatus = (id: string, status: Status) =>
+    setHolds(list =>
+      list.map(hold => {
+        if (hold.id !== id) return hold;
+        const tellsReader = status === 'missing' || status === 'waiting' || status === 'cancelled';
+        return {...hold, status, notice: tellsReader ? 'queued' : undefined};
+      }),
     );
 
+  const checkIn = (hold: Hold) => {
+    const used = holds.filter(item => item.slot).length;
+    const isHere = hold.branch === 'Central';
+    setHolds(list =>
+      list.map(item =>
+        item.id === hold.id
+          ? {
+              ...item,
+              status: isHere ? 'ready' : 'transit',
+              slot: isHere ? `B ${FIRST_SLOT + used - 1}` : undefined,
+              notice: 'queued',
+            }
+          : item,
+      ),
+    );
+    setSlipId(hold.id);
+  };
+
+  const scan = (raw: string): string | null => {
+    const code = raw.replace(/\s/g, '');
+    const hold = code.length >= 4 ? holds.find(item => item.barcode.replace(/ /g, '').endsWith(code)) : undefined;
+    if (!hold) return 'No hold matches that barcode.';
+    if (hold.status === 'ready') return `${hold.title} is already on shelf ${hold.slot}.`;
+    if (hold.status === 'transit') return `${hold.title} is already in the ${hold.branch} bin.`;
+    if (hold.status === 'cancelled') return `The hold on ${hold.title} was cancelled.`;
+    checkIn(hold);
+    return null;
+  };
+
+  const send = () => {
+    const count = queued.length;
+    setHolds(list => list.map(hold => (hold.notice === 'queued' ? {...hold, notice: 'sent'} : hold)));
+    const total = holds.filter(hold => hold.notice === 'sent').length + count;
+    setSentNote(`${total} sent this morning`);
+  };
+
+  const goTo = (range: string) =>
+    document.getElementById(`lh-${range}`)?.scrollIntoView({block: 'start', behavior: 'smooth'});
+
+  const slip = holds.find(hold => hold.id === slipId && (hold.status === 'ready' || hold.status === 'transit')) ?? null;
+
+  const picklist = (
+    <div {...stylex.props(s.main)}>
+      <div>
+        <h2 {...stylex.props(s.headline)}>
+          {left.length === 0 ? 'Every shelf is checked' : `${left.length} ${left.length === 1 ? 'book' : 'books'} left to find`}
+        </h2>
+        <p {...stylex.props(s.note)}>
+          {toCheckIn.length === 0 ? 'Nothing on the cart to check in' : `${toCheckIn.length} on the cart to check in`}
+          {missing.length > 0 && (
+            <>
+              , <span {...stylex.props(s.warn)}>{missing.length} missing</span>
+            </>
+          )}
+        </p>
+      </div>
+      <ShelfMap holds={holds} current={current} onPick={goTo} />
+      {RANGES.map(range => {
+        const items = holds.filter(hold => hold.range === range.id);
+        const done = items.filter(hold => hold.status !== 'shelf').length;
+        return (
+          <section key={range.id} id={`lh-${range.id}`} aria-label={range.name} {...stylex.props(s.group)}>
+            <div {...stylex.props(s.groupHead)}>
+              <h3 {...stylex.props(s.groupName)}>{range.name}</h3>
+              <span {...stylex.props(s.note)}>{range.aisle}</span>
+              <span {...stylex.props(s.groupCount)}>
+                {done} of {items.length}
+              </span>
+            </div>
+            <ul {...stylex.props(s.rows)}>
+              {items.map(hold => (
+                <HoldRow
+                  key={hold.id}
+                  hold={hold}
+                  onStatus={status => setStatus(hold.id, status)}
+                  onCheckIn={() => checkIn(hold)}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+  const checkInDesk = <CheckIn hold={slip} cart={isNarrow ? toCheckIn : []} onScan={scan} />;
+  const notices = <Notices holds={holds} sentNote={sentNote} onSend={send} />;
+
   return (
-    <div className="tpl-library-hold-fulfillment">
-      <style>{TEMPLATE_CSS}</style>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center">
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <HStack gap={2} vAlign="center">
-                  <StacksMark />
-                  <Heading level={1} maxLines={1}>
-                    Stacks — Hold pick run
-                  </Heading>
-                  {!isSinglePane && (
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      PR-2607-A · Maplewood Central · generated 07:45
-                    </Text>
-                  )}
-                </HStack>
-              </StackItem>
-              {isSinglePane && (
-                <SegmentedControl
-                  label="Console view"
-                  value={pane}
-                  onChange={value => setPane(value as PaneId)}
-                  size="sm"
-                  style={{'--size-element-sm': '40px'} as CSSProperties}>
-                  <SegmentedControlItem value="run" label="Run" />
-                  <SegmentedControlItem
-                    value="exceptions"
-                    label={`Exc (${missingItems.length})`}
-                  />
-                  <SegmentedControlItem
-                    value="notices"
-                    label={`Notices (${pendingNotices.length})`}
-                  />
-                </SegmentedControl>
-              )}
-            </HStack>
+            <div {...stylex.props(s.header)}>
+              <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+                <rect width="28" height="28" rx="8" fill="var(--lh-brand)" />
+                <path d="M8 20.5V8.5M12 20.5V7.5M16 20.5V9.5" stroke="var(--lh-on-brand)" strokeWidth="2.6" strokeLinecap="round" />
+                <path d="M19.4 9.6l2.6 10.6" stroke="var(--lh-on-brand)" strokeWidth="2.6" strokeLinecap="round" />
+              </svg>
+              <div {...stylex.props(s.title)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  Maplewood holds
+                </Heading>
+              </div>
+              <span {...stylex.props(s.headerNote)}>{isNarrow ? 'Tue, July 7' : 'Morning round, Tuesday, July 7'}</span>
+            </div>
           </LayoutHeader>
         }
-        end={
-          !isSinglePane ? (
-            <LayoutPanel
-              hasDivider
-              width={isNarrow ? 300 : 336}
-              padding={0}
-              label="Exceptions and notices">
-              {endPanel}
-            </LayoutPanel>
-          ) : undefined
-        }
         content={
-          <LayoutContent padding={0}>
-            <div aria-live="polite" className="lhf-vh">
-              {announcement}
-            </div>
-            {isSinglePane ? singlePaneSurface : runSheet}
+          <LayoutContent padding={0} role="main" label="Holds">
+            {isNarrow && (
+              <div {...stylex.props(s.views)}>
+                <SegmentedControl value={view} onChange={setView} label="View" layout="fill">
+                  <SegmentedControlItem value="find" label={`Find ${left.length}`} />
+                  <SegmentedControlItem value="checkin" label={`Check in ${toCheckIn.length}`} />
+                  <SegmentedControlItem value="notices" label={`Notices ${queued.length}`} />
+                </SegmentedControl>
+              </div>
+            )}
+            {(!isNarrow || view === 'find') && picklist}
+            {isNarrow && view === 'checkin' && <div {...stylex.props(s.desk, s.deskWide)}>{checkInDesk}</div>}
+            {isNarrow && view === 'notices' && <div {...stylex.props(s.desk, s.deskWide)}>{notices}</div>}
           </LayoutContent>
+        }
+        end={
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={432} padding={0} role="complementary" label="Check in and notices">
+              <div {...stylex.props(s.desk)}>
+                {checkInDesk}
+                {notices}
+              </div>
+            </LayoutPanel>
+          )
         }
       />
     </div>

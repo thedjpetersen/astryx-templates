@@ -3,2213 +3,1229 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Vitrine collections-care surface
- *   for the Halloran Museum of Decorative Arts, Gallery 4, exhibition
- *   "Fire & Sand: Venetian Glass 1500–1700", ahead of outgoing loan
- *   LN-2026-031 to the Corning Museum of Glass (deinstall Fri 26 Jun 2026).
- *   Suite "today" anchor: Fri 12 Jun 2026 — every date and day-count is a
- *   pre-computed string/number pair (no clock reads, no randomness, no
- *   timers, no network assets).
- *   12 loan-listed objects across 4 locations (Case C1 4 + Case C2 4 +
- *   Case C3 3 + Wall W1 1 = 12 ✓). Check-recency policy is 30 days; the
- *   seeded days-since-check values are 15, 22, 13, 17, 39, 37, 14, 12, 16,
- *   18, 11, 43 — exactly three exceed 30 (1978.4.61 at 39d, 1978.4.66 at
- *   37d, 2003.5.1 at 43d), so checks-current opens at 9/12 ✓. The RH
- *   series is 56 literal points = 14 days × 4 samples (May 30 00:00 →
- *   Jun 12 18:00, 6-hourly); series minimum 41.2% sits at index 14 inside
- *   acknowledged low excursion E-201 (indices 12–15, all < 45), series
- *   maximum 63.4% at index 38 inside OPEN high excursion E-207 (logger
- *   window indices 36–39). Grade-D count opens at 0, so the movement gate
- *   opens at 1 of 3 requirements met (only "no grade D" passes).
- * @output Museum Exhibit Condition Log — a conservator's pre-movement
- *   working surface: a gallery OBJECT WALL of condition-graded tiles
- *   grouped by vitrine case (custom silhouette glyphs per object form,
- *   A–D grade badges, days-since-check due chips, droplet badges on cases
- *   inside an open humidity excursion); an ENVIRONMENT strip (14-day RH
- *   strip chart with 45–55% safe band, excursion windows as clickable
- *   overlays — open = red hatch, acknowledged = grey outline + tick — and
- *   a detail row with an Acknowledge action); a CONSERVATION LEDGER rail
- *   (append-only event spine: accession reports, checks, treatments,
- *   excursion acknowledgements, movement events, auto-filtered to the
- *   selected object) with a LOG CONDITION CHECK composer (A–D grade
- *   radiogroup with per-grade criteria, observation tag chips, note
- *   field); and a MOVEMENT GATE bar deriving three requirements live
- *   (12/12 checks current · 0 open excursions · 0 grade-D objects) that
- *   unlocks "Request movement approval". Signature move: logging a check
- *   updates the tile grade + last-checked on the wall, appends a ledger
- *   entry, and re-derives the gate counters; acknowledging E-207 restyles
- *   the chart window, clears the droplet badges on Case C2's four tiles,
- *   and ticks the second requirement; a grade-D check re-locks a granted
- *   gate to "On hold" — one store, five surfaces, both directions.
- * @position Page template; emitted by `astryx template
- *   museum-exhibit-condition-log`
+ * Museum Exhibit Condition Log — a conservator checks each piece of glass
+ * before it travels: look closely, mark what changed, grade it, sign.
  *
- * Frame: root 100dvh div (scope class) wrapping Layout height="fill".
- *   LayoutHeader owns the Vitrine chrome (mark + gallery/loan line | gate
- *   chip + live RH chip + conservator avatar). LayoutContent padding={0}
- *   hosts a hand-rolled `.mel-frame` CSS grid `minmax(0,1fr) 376px`
- *   (hand-rolled because the rail restacks via a media query, which DS
- *   grid inline styles would defeat). The main column is itself a grid
- *   `minmax(0,1fr) auto`: a scrolling wall+environment stack over the
- *   pinned 56px movement-gate bar. The aside is a grid `auto auto
- *   minmax(0,1fr)`: selected-object identity, check composer, scrolling
- *   ledger — so the composer never scrolls out from under the conservator.
+ * Frame: LayoutHeader (mark, exhibition, progress) | LayoutPanel 272: the
+ * objects | LayoutContent: the piece on its stage with numbered marks, then the
+ * case climate | LayoutPanel 384: marks, grade, sign-off, past checks.
  *
- * Responsive contract (the inline demo stage is ~1045–1075px and viewport
- * media queries DO NOT fire there — the default layout is designed to be
- * correct at ~1045px with no breakpoint):
- * - Default desktop: main ≈ 669px beside the 376px rail; the wall grid is
- *   repeat(auto-fill, minmax(150px, 1fr)) → 4 tiles per row (4×150 +
- *   3×12 gaps = 636 ≤ 645 content width ✓); the RH chart fills the main
- *   width (viewBox 672×152, scales fluidly).
- * - <=980px (full-screen narrow / tablet): `.mel-frame` becomes one
- *   column; the rail follows the main stack full-width and the ledger
- *   caps at 384px (6 × 64px rows) with its own scroll.
- * - <=640px (390px embed iframe): tiles relax to minmax(132px,1fr)
- *   (2-up at 390), the RH chart gains a 560px min-width inside an
- *   overflow-x scroller (subtraction, not squeeze), the gate bar wraps to
- *   two lines, the header drops the gallery + loan subtitles, and every
- *   action stays >=40px tall.
- * Corner map: top-left Vitrine mark + gallery/loan identity; top-right
- * gate chip + RH-now chip + conservator avatar; bottom-left movement-gate
- * bar (pinned inside the main column); bottom-right ledger tail /
- * composer actions in the rail.
+ * Clicking the piece drops a mark; every mark must be looked at and a grade
+ * chosen before the check can be signed. Signing updates the object list, the
+ * history, and the header count.
  *
- * Container policy (collections-workbench archetype): frame-first rows,
- *   rails, tiles, and bordered section blocks — no marketing cards. The
- *   object wall is a tile grid of real <button>s; the chart is an inline
- *   SVG fed by a literal array; the ledger is a dense event spine.
+ * Responsive contract:
+ * - >=1200px: three columns.
+ * - <1200px: objects become a scrolling strip and the log follows the stage in
+ *   one column.
+ * - <=640px: the gauges sit two-up above the humidity chart.
  *
- * Color policy: token-pure chrome. ONE quarantined brand accent — Vitrine
- *   burgundy light-dark(#7C2437, #E58BA0): #7C2437 on #FFFFFF ≈ 9.7:1,
- *   #E58BA0 on #1E1E1E ≈ 6.8:1 (both clear 4.5:1 as text). Grade/state
- *   pairs, each with math at the declaration: A green light-dark(#15803D,
- *   #4ADE80) ≈ 4.6:1 / 10.1:1; B blue light-dark(#1D4ED8, #93C5FD) ≈
- *   6.3:1 / 8.6:1; C + check-due amber light-dark(#B45309, #FBBF24) ≈
- *   4.6:1 / 11.7:1; D + open-excursion red light-dark(#B91C1C, #F87171)
- *   ≈ 5.9:1 / 6.9:1; humidity cyan light-dark(#0E7490, #22D3EE) ≈ 4.9:1
- *   / 9.9:1. Every state color pairs with a non-color channel (grade
- *   LETTER in the badge, dashed tile border for overdue, hatch vs outline
- *   + tick for open vs acknowledged windows, droplet glyph). NEVER the
- *   nonexistent bare text token — text tokens are --color-text-primary /
- *   --color-text-secondary throughout.
+ * Container policy: the stage is a full-bleed surface; lists are plain rows.
  *
- * Density grid (repeated verbatim in the CSS): header bar 48 · case
- *   section header 30 · object tiles 128 tall on minmax(150px,1fr)
- *   columns · grade badge 20 · RH chart viewBox 672×152 · excursion
- *   detail row 64 min · aside rail 376 · ledger rows 64 min · composer
- *   grade blocks 44×40 · gate bar 56 · gutter var(--spacing-3) · 11px
- *   overlines · tabular-nums on every date, count, and percentage.
- *
- * Fixture policy: ONE state owner (the `gallery` store). logCheck,
- *   acknowledgeExcursion, and requestApproval flow through single mutation
- *   paths that re-derive the wall tiles, due chips, droplet badges, chart
- *   window styling, gate requirement counters, header gate chip, and the
- *   ledger in the same render. Aggregates cross-check by construction —
- *   every count on screen derives from the object/excursion rows, never
- *   stored twice. Day counts carry dual fields (lastChecked display
- *   string + daysSinceCheck number, verified in @input above).
+ * Fixture policy: eight invented Venetian pieces drawn as SVG from turned
+ * profiles, two weeks of humidity, today fixed at June 12, 2026.
  */
 
-import {useState} from 'react';
+import {useId, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode} from 'react';
 
-import {
-  ArchiveIcon,
-  BrushIcon,
-  CheckIcon,
-  ClipboardCheckIcon,
-  DropletsIcon,
-  LockIcon,
-  LockOpenIcon,
-  TriangleAlertIcon,
-  TruckIcon,
-} from 'lucide-react';
-
-import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {CheckIcon, PlusIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// SCOPE + COLOR LITERALS — every non-token color is a light-dark() pair with
-// contrast math. ONE quarantined brand accent; grade/state families.
-// ---------------------------------------------------------------------------
-
-const SCOPE = 'tpl-museum-exhibit-condition-log';
-
-// THE quarantined brand accent. #7C2437 on #FFFFFF ≈ 9.7:1; #E58BA0 on
-// #1E1E1E ≈ 6.8:1 — safe as text and fill on both schemes.
-const BRAND = 'light-dark(#7C2437, #E58BA0)';
-const BRAND_TINT = 'light-dark(rgba(124, 36, 55, 0.08), rgba(229, 139, 160, 0.14))';
-
-// Grade A / requirement-pass green: #15803D on #FFF ≈ 4.6:1; #4ADE80 on
-// #1E1E1E ≈ 10.1:1.
-const GREEN = 'light-dark(#15803D, #4ADE80)';
-const GREEN_TINT = 'light-dark(rgba(21, 128, 61, 0.10), rgba(74, 222, 128, 0.14))';
-// Grade B blue: #1D4ED8 on #FFF ≈ 6.3:1; #93C5FD on #1E1E1E ≈ 8.6:1.
-const BLUE = 'light-dark(#1D4ED8, #93C5FD)';
-const BLUE_TINT = 'light-dark(rgba(29, 78, 216, 0.09), rgba(147, 197, 253, 0.14))';
-// Grade C / check-due amber: #B45309 on #FFF ≈ 4.6:1; #FBBF24 on #1E1E1E
-// ≈ 11.7:1.
-const AMBER = 'light-dark(#B45309, #FBBF24)';
-const AMBER_TINT = 'light-dark(rgba(180, 83, 9, 0.10), rgba(251, 191, 36, 0.14))';
-// Grade D / open-excursion red: #B91C1C on #FFF ≈ 5.9:1; #F87171 on
-// #1E1E1E ≈ 6.9:1.
-const RED = 'light-dark(#B91C1C, #F87171)';
-const RED_TINT = 'light-dark(rgba(185, 28, 28, 0.10), rgba(248, 113, 113, 0.14))';
-// Humidity cyan (RH trace + droplet badges): #0E7490 on #FFF ≈ 4.9:1;
-// #22D3EE on #1E1E1E ≈ 9.9:1.
-const CYAN = 'light-dark(#0E7490, #22D3EE)';
-const CYAN_TINT = 'light-dark(rgba(14, 116, 144, 0.10), rgba(34, 211, 238, 0.14))';
-// Excursion hatch stripes (translucent — sit over the chart surface).
-const HATCH_RED = 'light-dark(rgba(185, 28, 28, 0.22), rgba(248, 113, 113, 0.26))';
-const HATCH_GREY = 'light-dark(rgba(60, 60, 67, 0.16), rgba(235, 235, 245, 0.18))';
-// Safe-band fill on the chart (green family, very light).
-const BAND_TINT = 'light-dark(rgba(21, 128, 61, 0.07), rgba(74, 222, 128, 0.09))';
-
-const MONO = 'var(--font-family-code, ui-monospace, monospace)';
-
-// ---------------------------------------------------------------------------
-// TEMPLATE_CSS — all selectors prefixed with the scope class. Density grid
-// verbatim: header 48 · case header 30 · tiles 128 on minmax(150px,1fr) ·
-// grade badge 20 · chart viewBox 672×152 · excursion row 64 · rail 376 ·
-// ledger rows 64 · grade blocks 44×40 · gate bar 56 · gutter spacing-3.
-// ---------------------------------------------------------------------------
-
-const TEMPLATE_CSS = `
-.${SCOPE} {
-  height: 100dvh;
-  width: 100%;
-  font-family: var(--font-family-sans);
-  color: var(--color-text-primary);
-}
-.${SCOPE} .mel-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.${SCOPE} .mel-mono {
-  font-family: ${MONO};
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} button:focus-visible {
-  outline: 2px solid ${BRAND};
-  outline-offset: 1px;
-}
-.${SCOPE} .mel-fade {
-  transition: background-color 160ms ease, border-color 160ms ease,
-    color 160ms ease, opacity 160ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .${SCOPE} .mel-fade { transition: none; }
-}
-
-/* ---- Header bar 48px ---- */
-.${SCOPE} .mel-headRow {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  width: 100%;
-  min-height: 48px;
-  min-width: 0;
-}
-.${SCOPE} .mel-brandCol { display: flex; flex-direction: column; min-width: 0; }
-.${SCOPE} .mel-brandLine {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-.${SCOPE} .mel-brandName { font-size: 14px; font-weight: 650; letter-spacing: 0.01em; }
-.${SCOPE} .mel-brandGallery {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.${SCOPE} .mel-brandSub {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .mel-spring { flex: 1; }
-.${SCOPE} .mel-headChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding-inline: 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  border: var(--border-width) solid transparent;
-}
-.${SCOPE} .mel-headChip.is-locked { color: var(--color-text-secondary); border-color: var(--color-border); }
-.${SCOPE} .mel-headChip.is-ready { color: ${GREEN}; background: ${GREEN_TINT}; }
-.${SCOPE} .mel-headChip.is-requested { color: ${BRAND}; background: ${BRAND_TINT}; }
-.${SCOPE} .mel-headChip.is-hold { color: ${RED}; background: ${RED_TINT}; }
-.${SCOPE} .mel-rhChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding-inline: 10px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: ${CYAN};
-  white-space: nowrap;
-}
-
-/* ---- Frame: main column + 376px rail. Hand-rolled grid so the <=980px
-   restack is a real media query, not a squeezed flex row. ---- */
-.${SCOPE} .mel-frame {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 376px;
-  height: 100%;
-  min-height: 0;
-}
-.${SCOPE} .mel-main {
-  min-width: 0;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
-}
-.${SCOPE} .mel-mainScroll {
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-4);
-}
-.${SCOPE} .mel-rail {
-  min-height: 0;
-  border-left: var(--border-width) solid var(--color-border);
-  background: var(--color-background-card);
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-
-/* ---- Object wall ---- */
-.${SCOPE} .mel-caseSection { display: flex; flex-direction: column; gap: var(--spacing-2); }
-.${SCOPE} .mel-caseHead {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  height: 30px;
-  min-width: 0;
-}
-.${SCOPE} .mel-caseName {
-  font-size: 11px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .mel-caseRule { flex: 1; height: 1px; background: var(--color-border); }
-.${SCOPE} .mel-caseMeta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.${SCOPE} .mel-caseMeta.is-exc { color: ${CYAN}; }
-.${SCOPE} .mel-wall {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--spacing-3);
-}
-.${SCOPE} .mel-tile {
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  margin: 0;
-  cursor: pointer;
-  height: 128px;
-  padding: 9px 10px;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-card);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  position: relative;
-}
-.${SCOPE} .mel-tile.is-overdue { border-style: dashed; border-color: ${AMBER}; }
-.${SCOPE} .mel-tile.is-selected {
-  border-color: ${BRAND};
-  border-style: solid;
-  box-shadow: inset 0 0 0 1px ${BRAND};
-  background: ${BRAND_TINT};
-}
-@media (hover: hover) {
-  .${SCOPE} .mel-tile:hover { background: var(--color-background-muted); }
-  .${SCOPE} .mel-tile.is-selected:hover { background: ${BRAND_TINT}; }
-}
-.${SCOPE} .mel-tileTop {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-.${SCOPE} .mel-tileAcc {
-  font-family: ${MONO};
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 1;
-}
-.${SCOPE} .mel-tileMid {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
-.${SCOPE} .mel-tileGlyph { flex-shrink: 0; color: var(--color-text-secondary); }
-.${SCOPE} .mel-tile.is-selected .mel-tileGlyph { color: ${BRAND}; }
-.${SCOPE} .mel-tileTitle {
-  font-size: 12px;
-  line-height: 15px;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  min-width: 0;
-}
-.${SCOPE} .mel-tileFoot {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 20px;
-  min-width: 0;
-}
-.${SCOPE} .mel-tileDate {
-  font-size: 10px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  flex: 1;
-}
-.${SCOPE} .mel-dueChip {
-  display: inline-flex;
-  align-items: center;
-  height: 16px;
-  padding-inline: 5px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: ${AMBER};
-  background: ${AMBER_TINT};
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.${SCOPE} .mel-dropBadge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  color: ${CYAN};
-  background: ${CYAN_TINT};
-  flex-shrink: 0;
-}
-
-/* ---- Grade badge (20px, letter is the shape channel) ---- */
-.${SCOPE} .mel-grade {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-.${SCOPE} .mel-grade.is-a { color: ${GREEN}; background: ${GREEN_TINT}; }
-.${SCOPE} .mel-grade.is-b { color: ${BLUE}; background: ${BLUE_TINT}; }
-.${SCOPE} .mel-grade.is-c { color: ${AMBER}; background: ${AMBER_TINT}; }
-.${SCOPE} .mel-grade.is-d { color: ${RED}; background: ${RED_TINT}; }
-
-/* ---- Environment section ---- */
-.${SCOPE} .mel-envCard {
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-container, 8px);
-  background: var(--color-background-card);
-  padding: var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .mel-envHead {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-width: 0;
-  flex-wrap: wrap;
-}
-.${SCOPE} .mel-envTitle { font-size: 12px; font-weight: 650; white-space: nowrap; }
-.${SCOPE} .mel-envLegend {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  margin-left: auto;
-  flex-wrap: wrap;
-}
-.${SCOPE} .mel-legendKey {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .mel-chartScroll { overflow-x: auto; }
-.${SCOPE} .mel-chartWrap { position: relative; min-width: 0; }
-.${SCOPE} .mel-chartSvg { display: block; width: 100%; height: auto; }
-.${SCOPE} .mel-winBtn {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-}
-.${SCOPE} .mel-winBtn[aria-pressed='true'] {
-  outline: 2px solid ${BRAND};
-  outline-offset: -2px;
-  border-radius: 3px;
-}
-.${SCOPE} .mel-excRow {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  min-height: 64px;
-  padding: var(--spacing-2) var(--spacing-2);
-  border-top: var(--border-width) solid var(--color-border);
-  flex-wrap: wrap;
-}
-.${SCOPE} .mel-excIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  flex-shrink: 0;
-}
-.${SCOPE} .mel-excIcon.is-open { color: ${RED}; background: ${RED_TINT}; }
-.${SCOPE} .mel-excIcon.is-acked { color: var(--color-text-secondary); background: var(--color-background-muted); }
-.${SCOPE} .mel-excBody { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
-.${SCOPE} .mel-excTitle { font-size: 12px; font-weight: 650; }
-.${SCOPE} .mel-excMeta {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.${SCOPE} .mel-excAck {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: ${GREEN};
-  white-space: nowrap;
-}
-
-/* ---- Movement gate bar 56px, pinned under the main scroller ---- */
-.${SCOPE} .mel-gateBar {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  min-height: 56px;
-  padding: var(--spacing-2) var(--spacing-3);
-  border-top: var(--border-width) solid var(--color-border);
-  background: var(--color-background-card);
-  flex-wrap: wrap;
-}
-.${SCOPE} .mel-gateTitle { display: flex; flex-direction: column; min-width: 0; }
-.${SCOPE} .mel-gateName { font-size: 12px; font-weight: 650; white-space: nowrap; }
-.${SCOPE} .mel-gateSub {
-  font-size: 10px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.${SCOPE} .mel-req {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding-inline: 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  border: var(--border-width) solid var(--color-border);
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .mel-req.is-pass { color: ${GREEN}; background: ${GREEN_TINT}; border-color: transparent; }
-.${SCOPE} .mel-req.is-fail { color: ${AMBER}; background: ${AMBER_TINT}; border-color: transparent; }
-.${SCOPE} .mel-req.is-block { color: ${RED}; background: ${RED_TINT}; border-color: transparent; }
-.${SCOPE} .mel-gateAction { margin-left: auto; display: flex; align-items: center; gap: var(--spacing-2); }
-
-/* ---- Rail: identity, composer, ledger ---- */
-.${SCOPE} .mel-idBlock {
-  padding: var(--spacing-3);
-  border-bottom: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.${SCOPE} .mel-idTop { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.${SCOPE} .mel-idAcc {
-  font-family: ${MONO};
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .mel-idFacts {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 10px;
-  font-size: 11px;
-}
-.${SCOPE} .mel-idFactLabel {
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: 10px;
-  align-self: baseline;
-  white-space: nowrap;
-}
-.${SCOPE} .mel-idFactValue { font-variant-numeric: tabular-nums; min-width: 0; }
-.${SCOPE} .mel-emptyRail {
-  padding: var(--spacing-4) var(--spacing-3);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-
-/* ---- Composer ---- */
-.${SCOPE} .mel-composer {
-  padding: var(--spacing-3);
-  border-bottom: var(--border-width) solid var(--color-border);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-.${SCOPE} .mel-overline {
-  font-size: 11px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .mel-gradeRow { display: flex; gap: 6px; }
-.${SCOPE} .mel-gradeBlock {
-  font: inherit;
-  margin: 0;
-  cursor: pointer;
-  width: 44px;
-  height: 40px;
-  border-radius: var(--radius-container, 8px);
-  border: var(--border-width) solid var(--color-border);
-  background: transparent;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .mel-gradeBlock[aria-checked='true'].is-a { color: ${GREEN}; background: ${GREEN_TINT}; border-color: ${GREEN}; }
-.${SCOPE} .mel-gradeBlock[aria-checked='true'].is-b { color: ${BLUE}; background: ${BLUE_TINT}; border-color: ${BLUE}; }
-.${SCOPE} .mel-gradeBlock[aria-checked='true'].is-c { color: ${AMBER}; background: ${AMBER_TINT}; border-color: ${AMBER}; }
-.${SCOPE} .mel-gradeBlock[aria-checked='true'].is-d { color: ${RED}; background: ${RED_TINT}; border-color: ${RED}; }
-.${SCOPE} .mel-gradeDesc {
-  min-height: 30px;
-  font-size: 11px;
-  line-height: 15px;
-  color: var(--color-text-secondary);
-}
-.${SCOPE} .mel-tagRow { display: flex; flex-wrap: wrap; gap: 6px; }
-.${SCOPE} .mel-tagChip {
-  font: inherit;
-  margin: 0;
-  cursor: pointer;
-  height: 26px;
-  padding-inline: 9px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  background: transparent;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .mel-tagChip[aria-pressed='true'] {
-  color: ${BRAND};
-  background: ${BRAND_TINT};
-  border-color: ${BRAND};
-}
-.${SCOPE} .mel-composeActions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  justify-content: flex-end;
-}
-
-/* ---- Ledger ---- */
-.${SCOPE} .mel-ledger {
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-.${SCOPE} .mel-ledgerHead {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-height: 36px;
-  padding: 0 var(--spacing-3);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .mel-ledgerScope {
-  font: inherit;
-  margin: 0;
-  cursor: pointer;
-  height: 24px;
-  padding-inline: 8px;
-  border-radius: 999px;
-  border: var(--border-width) solid var(--color-border);
-  background: transparent;
-  font-size: 10px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  margin-left: auto;
-}
-.${SCOPE} .mel-ledgerScope[aria-pressed='true'] {
-  color: ${BRAND};
-  border-color: ${BRAND};
-  background: ${BRAND_TINT};
-}
-.${SCOPE} .mel-ledgerList {
-  min-height: 0;
-  overflow-y: auto;
-  list-style: none;
-  margin: 0;
-  padding: 0 0 var(--spacing-3);
-}
-.${SCOPE} .mel-ledgerRow {
-  display: flex;
-  gap: 9px;
-  min-height: 64px;
-  padding: 9px var(--spacing-3);
-  border-bottom: var(--border-width) solid var(--color-border);
-}
-.${SCOPE} .mel-ledgerRow.is-new { background: ${BRAND_TINT}; }
-.${SCOPE} .mel-ledgerGlyph {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: var(--color-background-muted);
-  color: var(--color-text-secondary);
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-.${SCOPE} .mel-ledgerBody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.${SCOPE} .mel-ledgerTopLine {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex-wrap: wrap;
-}
-.${SCOPE} .mel-ledgerObj {
-  font-family: ${MONO};
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-.${SCOPE} .mel-ledgerKind { font-size: 11px; font-weight: 650; white-space: nowrap; }
-.${SCOPE} .mel-ledgerDate {
-  font-size: 10px;
-  color: var(--color-text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  margin-left: auto;
-}
-.${SCOPE} .mel-ledgerNote {
-  font-size: 11px;
-  line-height: 15px;
-  color: var(--color-text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.${SCOPE} .mel-ledgerTags { display: flex; flex-wrap: wrap; gap: 4px; }
-.${SCOPE} .mel-ledgerTag {
-  font-size: 10px;
-  color: var(--color-text-secondary);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 999px;
-  padding: 0 6px;
-  line-height: 15px;
-  white-space: nowrap;
-}
-
-/* ---- <=980px: rail restacks under the main column ---- */
-@media (max-width: 980px) {
-  .${SCOPE} .mel-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
-  .${SCOPE} .mel-rail { border-left: none; border-top: var(--border-width) solid var(--color-border); }
-  .${SCOPE} .mel-ledgerList { max-height: 384px; }
-}
-
-/* ---- <=640px (390px embed): subtraction, not squeeze ---- */
-@media (max-width: 640px) {
-  .${SCOPE} .mel-wall { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
-  .${SCOPE} .mel-chartWrap { min-width: 560px; }
-  .${SCOPE} .mel-brandSub { display: none; }
-  .${SCOPE} .mel-brandGallery { display: none; }
-  .${SCOPE} .mel-gateAction { margin-left: 0; width: 100%; justify-content: flex-start; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// DATA — one deterministic world: Vitrine at the Halloran Museum of
-// Decorative Arts, Gallery 4, ahead of outgoing loan LN-2026-031. "Today"
-// anchor: Fri 12 Jun 2026. All dates are pre-computed strings; day counts
-// are pre-computed dual fields (verified against the anchor in the @input
-// header comment).
-// ---------------------------------------------------------------------------
-
-const TODAY_LABEL = 'Fri 12 Jun 2026';
-const TODAY_SHORT = '12 Jun 2026';
-const CHECK_POLICY_DAYS = 30;
-
-const LOAN = {
-  id: 'LN-2026-031',
-  borrower: 'Corning Museum of Glass',
-  deinstall: '26 Jun 2026',
-};
-
-const CONSERVATOR = 'Mara Ellison';
-const REGISTRAR = 'Tomás Reyes';
+// ============= MODEL =============
 
 type Grade = 'A' | 'B' | 'C' | 'D';
-
-const GRADE_META: Record<Grade, {cls: string; label: string; desc: string}> = {
-  A: {
-    cls: 'is-a',
-    label: 'Grade A',
-    desc: 'Excellent — stable; no change since the previous report.',
-  },
-  B: {
-    cls: 'is-b',
-    label: 'Grade B',
-    desc: 'Good — minor, stable wear or old repairs noted.',
-  },
-  C: {
-    cls: 'is-c',
-    label: 'Grade C',
-    desc: 'Fair — active or newly observed deterioration; monitor closely.',
-  },
-  D: {
-    cls: 'is-d',
-    label: 'Grade D',
-    desc: 'Poor — unstable; movement blocked pending registrar review.',
-  },
-};
-
-const GRADES: Grade[] = ['A', 'B', 'C', 'D'];
-
-// Observation vocabulary for the check composer. 'Mount contact abrasion'
-// (22 chars) is the chip-wrap stress fixture at the 376px rail width.
-const OBSERVATION_TAGS = [
-  'No change',
-  'New chip / loss',
-  'Crizzling active',
-  'Gilding flaking',
-  'Old repair stable',
-  'Surface dust',
-  'Mount contact abrasion',
+const GRADES: {id: Grade; meaning: string}[] = [
+  {id: 'A', meaning: 'Sound. Safe to travel.'},
+  {id: 'B', meaning: 'Old wear, stable. Safe to travel.'},
+  {id: 'C', meaning: 'Needs treatment before it travels.'},
+  {id: 'D', meaning: 'Unstable. Keep it in its case.'},
 ];
 
-type GlyphKind =
-  | 'goblet'
-  | 'wineglass'
-  | 'tazza'
-  | 'ewer'
-  | 'flask'
-  | 'bowl'
-  | 'dish'
-  | 'beaker'
-  | 'mirror';
+type Finding = 'unseen' | 'same' | 'worse' | 'new';
+const KINDS = ['Chip', 'Crack', 'Clouding', 'Scratch', 'Residue', 'Old repair'];
 
-interface CaseDef {
+interface Mark {
   id: string;
-  label: string;
-}
-
-const CASES: CaseDef[] = [
-  {id: 'C1', label: 'Case C1 — Cristallo'},
-  {id: 'C2', label: 'Case C2 — Filigrana'},
-  {id: 'C3', label: 'Case C3 — Lattimo & Enamel'},
-  {id: 'W1', label: 'Wall W1 — Mirrors'},
-];
-
-interface ArtObject {
-  id: string; // accession number — referenced by identity everywhere
-  title: string;
-  maker: string;
-  dated: string;
-  material: string;
-  glyph: GlyphKind;
-  caseId: string;
-  grade: Grade;
-  lastChecked: string; // display field
-  daysSinceCheck: number; // math dual field (vs the 12 Jun anchor)
-}
-
-// 12 objects: C1 4 + C2 4 + C3 3 + W1 1. 1952.7.19's 71-char title is the
-// 3-line-clamp stress fixture; 1978.4.61 (39d), 1978.4.66 (37d), and
-// 2003.5.1 (43d) are the three overdue checks that hold the gate at 9/12.
-const INITIAL_OBJECTS: ArtObject[] = [
-  {
-    id: '1952.7.14',
-    title: 'Goblet with serpent stem',
-    maker: 'Venice',
-    dated: 'ca. 1600',
-    material: 'Cristallo glass',
-    glyph: 'goblet',
-    caseId: 'C1',
-    grade: 'A',
-    lastChecked: '28 May 2026',
-    daysSinceCheck: 15,
-  },
-  {
-    id: '1952.7.19',
-    title: 'Covered goblet with diamond-point engraved arms of the Contarini family',
-    maker: 'Venice',
-    dated: 'ca. 1620',
-    material: 'Cristallo glass, diamond-point engraving',
-    glyph: 'goblet',
-    caseId: 'C1',
-    grade: 'B',
-    lastChecked: '21 May 2026',
-    daysSinceCheck: 22,
-  },
-  {
-    id: '1961.3.8',
-    title: 'Wineglass with ladder stem',
-    maker: 'Venice or façon de Venise',
-    dated: 'ca. 1660',
-    material: 'Colorless glass',
-    glyph: 'wineglass',
-    caseId: 'C1',
-    grade: 'A',
-    lastChecked: '30 May 2026',
-    daysSinceCheck: 13,
-  },
-  {
-    id: '1948.11.2',
-    title: 'Tazza with millefiori canes',
-    maker: 'Venice',
-    dated: 'ca. 1550',
-    material: 'Millefiori glass',
-    glyph: 'tazza',
-    caseId: 'C1',
-    grade: 'B',
-    lastChecked: '26 May 2026',
-    daysSinceCheck: 17,
-  },
-  {
-    id: '1978.4.61',
-    title: 'Ewer, vetro a fili',
-    maker: 'Venice',
-    dated: 'ca. 1575',
-    material: 'Filigrana glass, gilt handle terminal',
-    glyph: 'ewer',
-    caseId: 'C2',
-    grade: 'C',
-    lastChecked: '4 May 2026',
-    daysSinceCheck: 39,
-  },
-  {
-    id: '1978.4.66',
-    title: 'Flask, vetro a retorti',
-    maker: 'Venice',
-    dated: 'ca. 1580',
-    material: 'Filigrana glass',
-    glyph: 'flask',
-    caseId: 'C2',
-    grade: 'B',
-    lastChecked: '6 May 2026',
-    daysSinceCheck: 37,
-  },
-  {
-    id: '1955.2.31',
-    title: 'Bowl, vetro a reticello',
-    maker: 'Venice',
-    dated: 'ca. 1560',
-    material: 'Filigrana glass',
-    glyph: 'bowl',
-    caseId: 'C2',
-    grade: 'B',
-    lastChecked: '29 May 2026',
-    daysSinceCheck: 14,
-  },
-  {
-    id: '1949.9.5',
-    title: 'Dish with folded rim, vetro a fili',
-    maker: 'Venice',
-    dated: 'ca. 1570',
-    material: 'Filigrana glass',
-    glyph: 'dish',
-    caseId: 'C2',
-    grade: 'A',
-    lastChecked: '31 May 2026',
-    daysSinceCheck: 12,
-  },
-  {
-    id: '1960.6.22',
-    title: 'Lattimo beaker with enameled portrait',
-    maker: 'Venice',
-    dated: 'ca. 1500',
-    material: 'Opaque white glass, enamel',
-    glyph: 'beaker',
-    caseId: 'C3',
-    grade: 'B',
-    lastChecked: '27 May 2026',
-    daysSinceCheck: 16,
-  },
-  {
-    id: '1946.1.77',
-    title: 'Pilgrim flask with gilt enamel',
-    maker: 'Venice',
-    dated: 'ca. 1510',
-    material: 'Blue glass, enamel, gilding',
-    glyph: 'flask',
-    caseId: 'C3',
-    grade: 'B',
-    lastChecked: '25 May 2026',
-    daysSinceCheck: 18,
-  },
-  {
-    id: '1972.8.3',
-    title: 'Armorial plate with enamel decoration',
-    maker: 'Venice',
-    dated: 'ca. 1520',
-    material: 'Colorless glass, enamel, gilding',
-    glyph: 'dish',
-    caseId: 'C3',
-    grade: 'A',
-    lastChecked: '1 Jun 2026',
-    daysSinceCheck: 11,
-  },
-  {
-    id: '2003.5.1',
-    title: 'Mirror in carved and gilt frame',
-    maker: 'Venice',
-    dated: 'ca. 1680',
-    material: 'Mirror plate, carved giltwood',
-    glyph: 'mirror',
-    caseId: 'W1',
-    grade: 'B',
-    lastChecked: '30 Apr 2026',
-    daysSinceCheck: 43,
-  },
-];
-
-// ---------------------------------------------------------------------------
-// RH SERIES — 56 literal points = 14 days × 4 samples (00/06/12/18h),
-// May 30 00:00 → Jun 12 18:00. Safe band 45–55%. Series min 41.2 (idx 14,
-// inside E-201); series max 63.4 (idx 38, inside E-207). The header RH-now
-// chip reads the LAST point (50.6).
-// ---------------------------------------------------------------------------
-
-// prettier-ignore
-const RH_SERIES = [
-  50.1, 49.8, 50.4, 50.0, // 30 May
-  49.6, 49.2, 50.3, 50.6, // 31 May
-  49.9, 48.7, 47.9, 46.8, //  1 Jun
-  44.1, 41.9, 41.2, 43.6, //  2 Jun — E-201 low excursion (idx 12–15)
-  46.4, 47.8, 48.9, 49.4, //  3 Jun
-  49.8, 50.2, 50.7, 50.3, //  4 Jun
-  50.0, 49.5, 49.1, 49.7, //  5 Jun
-  50.4, 50.9, 51.3, 50.8, //  6 Jun
-  50.2, 49.8, 50.5, 51.1, //  7 Jun
-  53.9, 58.6, 63.4, 56.2, //  8 Jun — E-207 high excursion (idx 36–39)
-  52.8, 51.6, 50.9, 50.4, //  9 Jun
-  50.1, 49.7, 50.2, 50.6, // 10 Jun
-  50.9, 51.2, 50.8, 50.5, // 11 Jun
-  50.7, 51.0, 50.8, 50.6, // 12 Jun
-];
-
-// Axis day labels — one per 8 samples (every 2nd day) keeps the 672px-wide
-// axis uncrowded at the ~669px default main width.
-const RH_DAY_TICKS: Array<{idx: number; label: string}> = [
-  {idx: 0, label: '30 May'},
-  {idx: 8, label: '1 Jun'},
-  {idx: 16, label: '3 Jun'},
-  {idx: 24, label: '5 Jun'},
-  {idx: 32, label: '7 Jun'},
-  {idx: 40, label: '9 Jun'},
-  {idx: 48, label: '11 Jun'},
-];
-
-const RH_SAFE_MIN = 45;
-const RH_SAFE_MAX = 55;
-
-type ExcursionState = 'open' | 'acknowledged';
-
-interface Excursion {
-  id: string;
-  kind: 'high' | 'low';
-  startIdx: number; // index into RH_SERIES
-  endIdx: number;
-  dateLabel: string;
-  peakLabel: string; // logger-derived display figure
-  durationLabel: string;
-  cause: string;
-  caseIds: string[];
-  state: ExcursionState;
-  ackLine?: string; // present only when acknowledged
-}
-
-const INITIAL_EXCURSIONS: Excursion[] = [
-  {
-    id: 'E-201',
-    kind: 'low',
-    startIdx: 12,
-    endIdx: 15,
-    dateLabel: '2 Jun 2026',
-    peakLabel: 'trough 41.2% RH',
-    durationLabel: '11h below 45%',
-    cause: 'HVAC economizer fault; work order WO-8841 closed 3 Jun.',
-    caseIds: ['C1', 'C3'],
-    state: 'acknowledged',
-    ackLine: `Acknowledged by M. Ellison — 3 Jun 2026`,
-  },
-  {
-    id: 'E-207',
-    kind: 'high',
-    startIdx: 36,
-    endIdx: 39,
-    dateLabel: '8 Jun 2026',
-    peakLabel: 'peak 63.4% RH',
-    durationLabel: '9h above 55%',
-    cause: 'Case C2 opened during gallery deep-clean; reseated gasket suspected.',
-    caseIds: ['C2'],
-    state: 'open',
-  },
-];
-
-type LedgerKind = 'accession' | 'check' | 'treatment' | 'excursion' | 'movement';
-
-interface LedgerEvent {
-  id: string;
-  kind: LedgerKind;
-  objectId: string | null; // null = gallery-level event
-  date: string;
-  author: string;
-  grade?: Grade; // present on check events
-  tags?: string[]; // present on check events
+  /** Position on the 400 by 480 drawing. */
+  x: number;
+  y: number;
+  kind: string;
   note: string;
+  finding: Finding;
 }
 
-// Seed ledger, oldest → newest (ids ascend with time; the UI renders it
-// newest-first). Next live event id is LE-238.
-const INITIAL_LEDGER: LedgerEvent[] = [
+interface PastCheck {
+  date: string;
+  by: string;
+  grade: Grade;
+}
+
+type Decor = 'gilt' | 'filigree' | 'enamel' | 'marble' | 'threads' | 'serpent' | 'engraved' | 'plain';
+
+interface Piece {
+  id: string;
+  name: string;
+  made: string;
+  accession: string;
+  caseId: CaseId;
+  daysSince: number;
+  checks: PastCheck[];
+  marks: Mark[];
+  /** Turned profile as [height, radius] pairs, top to bottom. */
+  profile: [number, number][];
+  /** Shadow, body, and light colours of the glass. */
+  glass: [string, string, string];
+  opacity: number;
+  decor: Decor;
+  extra?: 'ewer' | 'dish';
+  /** Where an old repair glows under ultraviolet. */
+  repair?: [number, number, number, number];
+}
+
+type CaseId = 'C1' | 'C2' | 'C3';
+
+const PIECES: Piece[] = [
   {
-    id: 'LE-230',
-    kind: 'accession',
-    objectId: '2003.5.1',
-    date: '12 Mar 2026',
-    author: `${REGISTRAR} (Registrar)`,
-    note:
-      'Baseline condition report for loan LN-2026-031 packing list: carved ' +
-      'giltwood frame stable; scattered foxing to mirror plate; two age ' +
-      'cracks in the lower member, unchanged since the 2019 survey.',
+    id: 'goblet', name: 'Ruby goblet', made: 'Murano, about 1550', accession: '1978.4.61', caseId: 'C2', daysSince: 39,
+    checks: [{date: 'May 4', by: 'R. Tan', grade: 'B'}, {date: 'January 19', by: 'R. Tan', grade: 'B'}, {date: 'August 2025', by: 'M. Ferro', grade: 'A'}],
+    marks: [
+      {id: 'g1', x: 262, y: 84, kind: 'Chip', note: '2 mm, on the rim. Edge is worn smooth.', finding: 'unseen'},
+      {id: 'g2', x: 168, y: 176, kind: 'Scratch', note: 'Fine, 11 mm, runs down from the gilding.', finding: 'unseen'},
+      {id: 'g3', x: 196, y: 318, kind: 'Old repair', note: 'Stem rejoined, 1931. Adhesive has yellowed.', finding: 'unseen'},
+    ],
+    profile: [[72, 90], [130, 94], [186, 76], [226, 34], [244, 14], [262, 24], [280, 13], [340, 11], [370, 14], [390, 44], [402, 86], [410, 90]],
+    glass: ['#5E0F1D', '#A8213A', '#F08C98'], opacity: 0.86, decor: 'gilt', repair: [200, 316, 18, 16],
   },
   {
-    id: 'LE-231',
-    kind: 'treatment',
-    objectId: '1978.4.61',
-    date: '22 May 2026',
-    author: CONSERVATOR,
-    note:
-      'Consolidated flaking gilding at the handle terminal with 2% Paraloid ' +
-      'B-72 in acetone; 24h re-check clean. Grade held at C pending a ' +
-      'stability window.',
+    id: 'ewer', name: 'Blue ewer', made: 'Venice, about 1600', accession: '1978.4.66', caseId: 'C2', daysSince: 37,
+    checks: [{date: 'May 6', by: 'M. Ferro', grade: 'B'}, {date: 'January 20', by: 'R. Tan', grade: 'B'}],
+    marks: [
+      {id: 'e1', x: 296, y: 170, kind: 'Crack', note: '6 mm, where the handle meets the neck.', finding: 'unseen'},
+      {id: 'e2', x: 176, y: 300, kind: 'Clouding', note: 'Faint bloom low on the belly.', finding: 'unseen'},
+    ],
+    profile: [[84, 34], [120, 22], [168, 27], [214, 74], [272, 94], [328, 74], [364, 28], [380, 22], [398, 60], [408, 64]],
+    glass: ['#0C2C6B', '#1E55B8', '#8FC0FF'], opacity: 0.88, decor: 'threads', extra: 'ewer', repair: [292, 172, 14, 12],
   },
   {
-    id: 'LE-232',
-    kind: 'check',
-    objectId: '1955.2.31',
-    date: '29 May 2026',
-    author: CONSERVATOR,
-    grade: 'B',
-    tags: ['Old repair stable'],
-    note: 'Historic rim repair unchanged since the March report; adhesive line stable under UV.',
+    id: 'flask', name: 'Filigree flask', made: 'Murano, about 1580', accession: '1981.12.3', caseId: 'C1', daysSince: 13,
+    checks: [{date: 'May 30', by: 'R. Tan', grade: 'A'}, {date: 'February 11', by: 'R. Tan', grade: 'A'}],
+    marks: [{id: 'f1', x: 238, y: 350, kind: 'Residue', note: 'Old label glue near the base.', finding: 'unseen'}],
+    profile: [[66, 18], [78, 22], [90, 13], [176, 15], [212, 44], [262, 98], [318, 110], [368, 88], [398, 62], [408, 64]],
+    glass: ['#5F7D90', '#A9C1CF', '#EEF6FA'], opacity: 0.82, decor: 'filigree',
   },
   {
-    id: 'LE-233',
-    kind: 'check',
-    objectId: '1961.3.8',
-    date: '30 May 2026',
-    author: CONSERVATOR,
-    grade: 'A',
-    tags: ['No change', 'Surface dust'],
-    note: 'Light dust on the foot; removed with soft brush. No new condition issues.',
+    id: 'tazza', name: 'Clear tazza', made: 'Venice, about 1620', accession: '1984.2.19', caseId: 'C1', daysSince: 15,
+    checks: [{date: 'May 28', by: 'M. Ferro', grade: 'A'}, {date: 'February 9', by: 'R. Tan', grade: 'A'}],
+    marks: [],
+    profile: [[152, 142], [166, 139], [190, 110], [212, 50], [226, 16], [244, 27], [262, 14], [330, 12], [372, 18], [394, 60], [404, 84], [410, 86]],
+    glass: ['#56797F', '#A3C4C8', '#F0FAFA'], opacity: 0.76, decor: 'gilt',
   },
   {
-    id: 'LE-234',
-    kind: 'check',
-    objectId: '1949.9.5',
-    date: '31 May 2026',
-    author: CONSERVATOR,
-    grade: 'A',
-    tags: ['No change'],
-    note: 'Fili canes crisp, rim fold intact.',
+    id: 'beaker', name: 'Milk glass beaker', made: 'Murano, about 1730', accession: '1992.7.8', caseId: 'C3', daysSince: 11,
+    checks: [{date: 'June 1', by: 'R. Tan', grade: 'B'}, {date: 'February 20', by: 'M. Ferro', grade: 'B'}],
+    marks: [{id: 'b1', x: 216, y: 232, kind: 'Scratch', note: 'Enamel worn on the largest flower.', finding: 'unseen'}],
+    profile: [[104, 82], [200, 75], [330, 64], [392, 61], [404, 66], [410, 66]],
+    glass: ['#C9C3B6', '#F1EDE3', '#FFFFFF'], opacity: 1, decor: 'enamel',
   },
   {
-    id: 'LE-235',
-    kind: 'check',
-    objectId: '1972.8.3',
-    date: '1 Jun 2026',
-    author: CONSERVATOR,
-    grade: 'A',
-    tags: ['No change'],
-    note: 'Enamel and gilding stable under raking light; no new losses.',
+    id: 'serpent', name: 'Serpent goblet', made: 'Venice, about 1650', accession: '2003.5.1', caseId: 'C3', daysSince: 43,
+    checks: [{date: 'April 30', by: 'R. Tan', grade: 'C'}, {date: 'January 8', by: 'M. Ferro', grade: 'B'}],
+    marks: [
+      {id: 's1', x: 140, y: 246, kind: 'Crack', note: '9 mm, across the left coil. Watch this one.', finding: 'unseen'},
+      {id: 's2', x: 236, y: 134, kind: 'Clouding', note: 'Light haze inside the bowl.', finding: 'unseen'},
+    ],
+    profile: [[66, 66], [120, 80], [164, 62], [194, 18], [206, 10], [300, 8], [360, 10], [388, 40], [402, 78], [410, 82]],
+    glass: ['#5C7A72', '#A9C6BC', '#F1FAF6'], opacity: 0.76, decor: 'serpent', repair: [140, 246, 16, 14],
   },
   {
-    id: 'LE-236',
-    kind: 'excursion',
-    objectId: null,
-    date: '3 Jun 2026',
-    author: CONSERVATOR,
-    note:
-      'E-201 acknowledged: overnight RH trough 41.2% (11h below 45%) from an ' +
-      'HVAC economizer fault. Cases C1 and C3 spot-checked — no crizzling ' +
-      'response observed. WO-8841 closed.',
+    id: 'vase', name: 'Chalcedony vase', made: 'Murano, about 1510', accession: '1967.1.44', caseId: 'C1', daysSince: 17,
+    checks: [{date: 'May 26', by: 'R. Tan', grade: 'A'}, {date: 'February 6', by: 'R. Tan', grade: 'A'}],
+    marks: [{id: 'v1', x: 164, y: 116, kind: 'Chip', note: '1 mm, under the lip.', finding: 'unseen'}],
+    profile: [[84, 56], [98, 62], [112, 45], [150, 41], [202, 88], [270, 106], [340, 80], [384, 45], [400, 56], [408, 58]],
+    glass: ['#3B1F12', '#8A4B24', '#E0A766'], opacity: 1, decor: 'marble',
   },
   {
-    id: 'LE-237',
-    kind: 'excursion',
-    objectId: null,
-    date: '8 Jun 2026',
-    author: 'Vitrine environment monitor',
-    note:
-      'E-207 detected: RH above 55% in Case C2 for 9h (peak 63.4%) during ' +
-      'the gallery deep-clean. Acknowledgement with a case spot-check is ' +
-      'required before movement approval.',
+    id: 'dish', name: 'Engraved dish', made: 'Murano, about 1560', accession: '1978.4.70', caseId: 'C2', daysSince: 12,
+    checks: [{date: 'May 31', by: 'M. Ferro', grade: 'A'}, {date: 'February 12', by: 'R. Tan', grade: 'A'}],
+    marks: [{id: 'd1', x: 300, y: 150, kind: 'Scratch', note: 'Two light lines beside the engraving.', finding: 'unseen'}],
+    profile: [], glass: ['#4E8A7A', '#9FD0C0', '#F2FFFB'], opacity: 0.8, decor: 'engraved', extra: 'dish',
   },
 ];
 
-const NEXT_EVENT_NUM = 238;
-
-// ---------------------------------------------------------------------------
-// VITRINE MARK — 22px inline SVG: a display case (vitrine) on a plinth with
-// an object dot inside. Brand accent as stroke/fill — never as body text.
-// ---------------------------------------------------------------------------
-
-function VitrineMark() {
-  return (
-    <svg width={22} height={22} viewBox="0 0 22 22" aria-hidden style={{flexShrink: 0}}>
-      <rect x={4.5} y={2.5} width={13} height={12} rx={1.5} fill="none" stroke={BRAND} strokeWidth={1.8} />
-      <circle cx={11} cy={9.5} r={2.2} fill={BRAND} />
-      <path d="M3 17.5h16M8 17.5v2.5M14 17.5v2.5" fill="none" stroke={BRAND} strokeWidth={1.8} strokeLinecap="round" />
-    </svg>
-  );
+interface CaseClimate {
+  name: string;
+  /** Relative humidity twice a day, May 30 to June 12. */
+  humidity: number[];
+  lux: number;
 }
 
-// ---------------------------------------------------------------------------
-// OBJECT GLYPHS — 24px stroke silhouettes, one per object form. Fully custom
-// domain vocabulary: no icon set distinguishes a tazza from a beaker. All
-// use currentColor so tile selection recolors them via CSS.
-// ---------------------------------------------------------------------------
-
-const GLYPH_PATHS: Record<GlyphKind, string> = {
-  goblet: 'M8 3h8c0 4.5-1.6 7.5-4 7.5S8 7.5 8 3ZM12 10.5V18M8.5 20.5h7M12 18c0 1.4-1.2 2.5-3.5 2.5M12 18c0 1.4 1.2 2.5 3.5 2.5',
-  wineglass: 'M9 3h6c0 5-1.2 8-3 8s-3-3-3-8ZM12 11v8M9 20.5h6',
-  tazza: 'M5.5 6h13c-1 3.2-3.4 5-6.5 5S6.5 9.2 5.5 6ZM12 11v6.5M8.5 20.5h7M12 17.5c0 1.5-1.3 3-3.5 3M12 17.5c0 1.5 1.3 3 3.5 3',
-  ewer: 'M10 3.5h4l1 3c1.8 1.2 3 3.2 3 5.5 0 3.5-2.7 6.5-6 6.5s-6-3-6-6.5c0-2.3 1.2-4.3 3-5.5l1-3ZM8.5 20.5h7M15 7l3.5-2v4',
-  flask: 'M10.5 3h3v4.5c2.6 1 4.5 3.4 4.5 6.3 0 3.7-2.7 6.7-6 6.7s-6-3-6-6.7c0-2.9 1.9-5.3 4.5-6.3V3Z',
-  bowl: 'M4.5 9.5h15a7.5 7.5 0 0 1-15 0ZM9 20.5h6M12 17v3.5',
-  dish: 'M3.5 11.5h17M5.5 11.5c0 2.5 2.9 4.5 6.5 4.5s6.5-2 6.5-4.5M8 20.5h8M12 16v4.5',
-  beaker: 'M8.5 3.5h7l-1 17h-5l-1-17ZM8.8 8h6.4',
-  mirror: 'M6.5 2.5h9a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 5 18V4a1.5 1.5 0 0 1 1.5-1.5ZM8 5.5h6v11H8ZM9.5 8l3 3',
+const SAFE_LOW = 45;
+const SAFE_HIGH = 55;
+const LUX_LIMIT = 50;
+const CLIMATE: Record<CaseId, CaseClimate> = {
+  C1: {name: 'Case 1', lux: 41, humidity: [50, 51, 50, 49, 50, 51, 52, 51, 50, 49, 48, 49, 50, 50, 51, 52, 51, 50, 50, 49, 50, 51, 50, 50, 49, 50, 51, 50]},
+  C2: {name: 'Case 2', lux: 46, humidity: [50, 50, 49, 50, 51, 50, 51, 52, 51, 50, 51, 52, 52, 53, 52, 54, 58, 62, 63, 61, 57, 55, 54, 53, 53, 52, 53, 52]},
+  C3: {name: 'Case 3', lux: 57, humidity: [48, 47, 48, 49, 48, 47, 47, 46, 44, 42, 41, 43, 46, 47, 48, 48, 49, 48, 49, 50, 49, 48, 49, 50, 49, 49, 48, 49]},
 };
+const CAUSES = ['Case left open', 'Silica gel ran out', 'Room air handling', 'Sensor fault'];
 
-function ObjectGlyph({kind}: {kind: GlyphKind}) {
-  return (
-    <svg
-      className="mel-tileGlyph"
-      width={24}
-      height={24}
-      viewBox="0 0 24 24"
-      aria-hidden
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.4}
-      strokeLinecap="round"
-      strokeLinejoin="round">
-      <path d={GLYPH_PATHS[kind]} />
-    </svg>
-  );
+function dayLabel(index: number): string {
+  const day = 30 + Math.floor(index / 2);
+  return day > 31 ? `June ${day - 31}` : `May ${day}`;
+}
+/** Run of readings outside the safe band. */
+function excursionOf(climate: CaseClimate): {from: number; to: number; peak: number; isHigh: boolean} | null {
+  const out = climate.humidity.map(value => value > SAFE_HIGH || value < SAFE_LOW);
+  const from = out.indexOf(true);
+  if (from < 0) return null;
+  const to = out.lastIndexOf(true);
+  const run = climate.humidity.slice(from, to + 1);
+  const isHigh = Math.max(...run) > SAFE_HIGH;
+  return {from, to, isHigh, peak: isHigh ? Math.max(...run) : Math.min(...run)};
 }
 
-// ---------------------------------------------------------------------------
-// GradeBadge — 20px letter badge. The LETTER is the non-color channel; the
-// tint family doubles it.
-// ---------------------------------------------------------------------------
+// ============= STYLES =============
 
-function GradeBadge({grade}: {grade: Grade}) {
-  return (
-    <span className={`mel-grade ${GRADE_META[grade].cls}`} aria-hidden>
-      {grade}
-    </span>
-  );
+const COMPACT = '@media (max-width: 640px)';
+const HOVER = '@media (hover: hover)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const brandVars = {
+  '--mu-brand': 'light-dark(#9A1F36, #F08C9B)',
+  '--mu-on-brand': 'light-dark(#FFFFFF, #34060F)',
+  '--mu-stage-top': 'light-dark(#F8FAFC, #26272B)',
+  '--mu-stage-floor': 'light-dark(#CCD6E1, #141517)',
+  '--mu-worse': 'light-dark(#C4271F, #FF8B82)',
+  '--mu-on-worse': 'light-dark(#FFFFFF, #3A0A07)',
+  '--mu-safe': 'light-dark(#12803C, #5CD68A)',
+  '--mu-safe-band': 'light-dark(#D8EEDF, #1F3A29)',
+  '--mu-out-band': 'light-dark(#F6C9C5, #5A2724)',
+  '--mu-track': 'light-dark(#DCE3EB, #34373C)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden'},
+  header: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', minHeight: 32},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  title: {marginInlineEnd: 'auto', minWidth: 0},
+  headerNote: {
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+    fontVariantNumeric: 'tabular-nums',
+  },
+
+  // ---- objects ----
+  pieces: {
+    listStyle: 'none',
+    margin: 0,
+    padding: 'var(--spacing-2)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+  },
+  strip: {
+    flexDirection: 'row',
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
+    gap: 'var(--spacing-2)',
+    paddingInline: 'var(--spacing-4)',
+    paddingBlock: 'var(--spacing-3)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  piece: {
+    display: 'grid',
+    gridTemplateColumns: '48px minmax(0, 1fr) 24px',
+    alignItems: 'center',
+    columnGap: 'var(--spacing-3)',
+    width: '100%',
+    paddingBlock: 'var(--spacing-2)',
+    paddingInline: 'var(--spacing-2)',
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  pieceOn: {
+    backgroundColor: {default: 'var(--color-background-card)', ':hover': 'var(--color-background-card)'},
+    boxShadow: '0 0 0 1px var(--color-border)',
+  },
+  pieceStrip: {width: 236, flexShrink: 0},
+  thumb: {
+    width: 48,
+    height: 56,
+    borderRadius: 'var(--radius-inner)',
+    backgroundImage: 'linear-gradient(180deg, var(--mu-stage-top), var(--mu-stage-floor))',
+    overflow: 'hidden',
+  },
+  art: {display: 'block', width: '100%', height: '100%', overflow: 'visible'},
+  pieceName: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
+  pieceNote: {display: 'block', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  due: {color: 'var(--mu-worse)', fontWeight: 600},
+  done: {color: 'var(--mu-safe)', fontWeight: 600},
+  grade: {textAlign: 'center', fontSize: 15, fontWeight: 700},
+
+  // ---- stage ----
+  center: {display: 'flex', flexDirection: 'column', minHeight: '100%'},
+  stage: {
+    position: 'relative',
+    flexGrow: 1,
+    flexShrink: 0,
+    minHeight: {default: 460, [COMPACT]: 420},
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundImage: 'linear-gradient(180deg, var(--mu-stage-top) 0%, var(--mu-stage-top) 40%, var(--mu-stage-floor) 100%)',
+    overflow: 'hidden',
+  },
+  stageUv: {backgroundImage: 'radial-gradient(90% 80% at 50% 45%, #2B1B66 0%, #120A33 60%, #0A0620 100%)'},
+  stageTop: {
+    position: 'absolute',
+    insetInline: 'var(--spacing-4)',
+    insetBlockStart: 'var(--spacing-4)',
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    zIndex: 2,
+  },
+  canvas: {
+    position: 'relative',
+    height: {default: 'min(68vh, 640px)', [COMPACT]: 400},
+    aspectRatio: '400 / 480',
+    cursor: 'crosshair',
+  },
+  artUv: {filter: 'saturate(0.35) brightness(0.62) hue-rotate(40deg)'},
+  glow: {position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible'},
+  pin: {
+    position: 'absolute',
+    width: 26,
+    height: 26,
+    marginInlineStart: -13,
+    marginBlockStart: -13,
+    padding: 0,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-text-primary)',
+    backgroundColor: 'var(--color-background-card)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '1',
+    fontWeight: 700,
+    fontVariantNumeric: 'tabular-nums',
+    boxShadow: 'var(--shadow-med)',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+    transitionProperty: 'transform',
+    transitionDuration: {default: '140ms', [REDUCED]: '0ms'},
+  },
+  pinSeen: {borderColor: 'var(--mu-safe)'},
+  pinWorse: {borderColor: 'var(--mu-worse)', backgroundColor: 'var(--mu-worse)', color: 'var(--mu-on-worse)'},
+  pinOn: {transform: 'scale(1.25)'},
+  pinDraft: {borderStyle: 'dashed', borderColor: 'var(--mu-worse)', cursor: 'move'},
+
+  // ---- climate ----
+  climate: {
+    flexShrink: 0,
+    display: 'grid',
+    gridTemplateColumns: {default: '132px 132px minmax(0, 1fr)', [COMPACT]: '1fr 1fr'},
+    columnGap: 'var(--spacing-5)',
+    rowGap: 'var(--spacing-4)',
+    paddingBlock: 'var(--spacing-4)',
+    paddingInline: {default: 'var(--spacing-5)', [COMPACT]: 'var(--spacing-4)'},
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  dial: {display: 'flex', flexDirection: 'column', alignItems: 'center'},
+  dialSvg: {display: 'block', width: 132, height: 78, overflow: 'visible'},
+  dialTrack: {fill: 'none', stroke: 'var(--mu-track)', strokeWidth: 9, strokeLinecap: 'round'},
+  dialSafe: {fill: 'none', stroke: 'var(--mu-safe)', strokeWidth: 9},
+  dialSafeRound: {strokeLinecap: 'round'},
+  dialNeedle: {
+    stroke: 'var(--color-text-primary)',
+    strokeWidth: 3.5,
+    strokeLinecap: 'round',
+    transformOrigin: '66px 66px',
+    transformBox: 'view-box',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '320ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+  },
+  dialValue: {fontFamily: 'var(--font-family-heading)', fontSize: 22, fontWeight: 600, fill: 'var(--color-text-primary)'},
+  dialValueOut: {fill: 'var(--mu-worse)'},
+  dialLabel: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', textAlign: 'center'},
+  chart: {gridColumn: {default: 'auto', [COMPACT]: '1 / -1'}, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)'},
+  chartHead: {display: 'flex', flexWrap: 'wrap', rowGap: 'var(--spacing-2)', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--spacing-3)', minHeight: 28},
+  chartTitle: {fontSize: 14, lineHeight: '20px', fontWeight: 500, whiteSpace: 'nowrap'},
+  chartOut: {color: 'var(--mu-worse)', fontWeight: 600},
+  chartSvg: {display: 'block', width: '100%', height: 56, overflow: 'visible'},
+  band: {fill: 'var(--mu-safe-band)'},
+  outBand: {fill: 'var(--mu-out-band)'},
+  outBandDone: {fill: 'var(--mu-track)'},
+  humidityLine: {fill: 'none', stroke: 'var(--color-text-primary)', strokeWidth: 1.75, vectorEffect: 'non-scaling-stroke', strokeLinejoin: 'round'},
+  axis: {display: 'flex', justifyContent: 'space-between', fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+
+  // ---- log ----
+  log: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-6)', padding: {default: 'var(--spacing-5)', [COMPACT]: 'var(--spacing-4)'}},
+  objectName: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 24,
+    lineHeight: '32px',
+    fontWeight: 600,
+    letterSpacing: '-0.015em',
+  },
+  note: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  sectionHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 32},
+  sectionTitle: {margin: 0, fontSize: 15, lineHeight: '24px', fontWeight: 600},
+  marks: {listStyle: 'none', margin: 0, padding: 0},
+  markRow: {
+    display: 'grid',
+    gridTemplateColumns: '26px minmax(0, 1fr)',
+    columnGap: 'var(--spacing-3)',
+    paddingBlock: 'var(--spacing-3)',
+    paddingInline: 'var(--spacing-2)',
+    marginInline: 'calc(var(--spacing-2) * -1)',
+    borderRadius: 'var(--radius-element)',
+  },
+  markRowOn: {backgroundColor: 'var(--color-background-card)', boxShadow: '0 0 0 1px var(--color-border)'},
+  badge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 24,
+    height: 24,
+    borderRadius: 'var(--radius-full)',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    fontSize: 13,
+    fontWeight: 700,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  markText: {
+    display: 'block',
+    width: '100%',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 4,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  markKind: {display: 'block', fontSize: 14, lineHeight: '24px', fontWeight: 600},
+  answers: {display: 'flex', gap: 'var(--spacing-2)', marginBlockStart: 'var(--spacing-2)'},
+  answer: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 32,
+    paddingInline: 'var(--spacing-3)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 500,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  answerSame: {borderColor: 'var(--mu-safe)', color: 'var(--mu-safe)', fontWeight: 600},
+  answerWorse: {borderColor: 'var(--mu-worse)', backgroundColor: 'var(--mu-worse)', color: 'var(--mu-on-worse)', fontWeight: 600},
+  isNew: {fontSize: 13, fontWeight: 600, color: 'var(--mu-worse)', marginInlineStart: 6},
+  draft: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'var(--spacing-3)',
+    padding: 'var(--spacing-4)',
+    marginBlockStart: 'var(--spacing-2)',
+    borderRadius: 'var(--radius-container)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-card)',
+  },
+  kinds: {display: 'flex', flexWrap: 'wrap', gap: 6},
+  kindOn: {borderColor: 'transparent', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-on-accent)'},
+  buttons: {display: 'flex', justifyContent: 'flex-end', gap: 'var(--spacing-2)'},
+  grades: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 'var(--spacing-2)', marginBlock: 'var(--spacing-2)'},
+  gradeButton: {
+    height: 52,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'var(--color-background-card)', ':hover': {default: 'var(--color-background-card)', [HOVER]: 'var(--color-background-muted)'}},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 22,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  gradeOn: {
+    backgroundColor: {default: 'var(--mu-brand)', ':hover': 'var(--mu-brand)'},
+    borderColor: 'transparent',
+    color: 'var(--mu-on-brand)',
+  },
+  sign: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)'},
+  history: {listStyle: 'none', margin: 0, padding: 0},
+  past: {
+    display: 'grid',
+    gridTemplateColumns: '24px minmax(0, 1fr) auto',
+    columnGap: 'var(--spacing-3)',
+    alignItems: 'center',
+    minHeight: 40,
+    fontSize: 14,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+});
+
+// ============= THE GLASS =============
+
+const CX = 200;
+
+/** Smooth, mirrored outline through the turned profile. */
+function outline(profile: [number, number][]): string {
+  const right = profile.map(([y, r]) => [CX + r, y]);
+  const curve = (points: number[][]) => {
+    let d = '';
+    for (let i = 0; i < points.length - 1; i++) {
+      const p0 = points[Math.max(0, i - 1)];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[Math.min(points.length - 1, i + 2)];
+      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+      const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      d += `C${c1.map(n => n.toFixed(1)).join(' ')} ${c2.map(n => n.toFixed(1)).join(' ')} ${p2.join(' ')}`;
+    }
+    return d;
+  };
+  const left = right.map(([x, y]) => [2 * CX - x, y]).reverse();
+  const foot = profile[profile.length - 1];
+  return `M${right[0].join(' ')}${curve(right)}A${foot[1]} ${(foot[1] * 0.1).toFixed(1)} 0 0 1 ${left[0].join(' ')}${curve(left)}Z`;
+}
+function radiusAt(profile: [number, number][], y: number): number {
+  for (let i = 0; i < profile.length - 1; i++) {
+    const [y0, r0] = profile[i];
+    const [y1, r1] = profile[i + 1];
+    if (y >= y0 && y <= y1) return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+  }
+  return 0;
+}
+/** Front half of a ring around the piece at a given height. */
+function ring(profile: [number, number][], y: number): string {
+  const r = radiusAt(profile, y) + 2;
+  return `M${CX - r} ${y}A${r} ${(r * 0.13).toFixed(1)} 0 0 0 ${CX + r} ${y}`;
 }
 
-// ---------------------------------------------------------------------------
-// ObjectTile — 128px condition tile, a real <button>. Omit-when-clear
-// segments: the due chip renders only past the 30-day policy, the droplet
-// only while the object's case sits inside an OPEN excursion.
-// ---------------------------------------------------------------------------
+const GOLD = '#D9A441';
 
-interface ObjectTileProps {
-  object: ArtObject;
-  isSelected: boolean;
-  inOpenExcursion: boolean;
-  onSelect: () => void;
-}
-
-function ObjectTile({object, isSelected, inOpenExcursion, onSelect}: ObjectTileProps) {
-  const overdue = object.daysSinceCheck > CHECK_POLICY_DAYS;
-  const labelParts = [
-    object.id,
-    object.title,
-    `grade ${object.grade}`,
-    `last checked ${object.lastChecked}`,
-  ];
-  if (overdue) labelParts.push(`check overdue by ${object.daysSinceCheck - CHECK_POLICY_DAYS} days`);
-  if (inOpenExcursion) labelParts.push('inside an open humidity excursion');
-  return (
-    <button
-      type="button"
-      className={`mel-tile mel-fade${overdue ? ' is-overdue' : ''}${isSelected ? ' is-selected' : ''}`}
-      aria-pressed={isSelected}
-      aria-label={labelParts.join(', ')}
-      onClick={onSelect}>
-      <span className="mel-tileTop">
-        <span className="mel-tileAcc">{object.id}</span>
-        {inOpenExcursion ? (
-          <Tooltip content="Case inside an open humidity excursion">
-            <span className="mel-dropBadge">
-              <DropletsIcon size={11} aria-hidden />
-            </span>
-          </Tooltip>
-        ) : null}
-        <GradeBadge grade={object.grade} />
-      </span>
-      <span className="mel-tileMid">
-        <ObjectGlyph kind={object.glyph} />
-        <span className="mel-tileTitle">{object.title}</span>
-      </span>
-      <span className="mel-tileFoot">
-        <span className="mel-tileDate">Checked {object.lastChecked}</span>
-        {overdue ? <span className="mel-dueChip">{object.daysSinceCheck}d</span> : null}
-      </span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RH STRIP CHART — inline SVG, viewBox 672×152, fed by the literal series.
-// Geometry: plot x 34→664 (x = 34 + idx · 630/55), y maps 35–70% RH onto
-// 12→130 (y = 12 + (70 − v) · 118/35). Safe band 45–55 as a green-tint
-// rect; excursion windows as hatch (open, red) or outline + tick
-// (acknowledged, grey). Window hit areas are REAL HTML <button>s absolutely
-// positioned over the SVG (SVG rects are not focusable controls), widened
-// by half a sample each side so the smallest window still exceeds 40px.
-// ---------------------------------------------------------------------------
-
-const CHART_W = 672;
-const CHART_H = 152;
-const PLOT_X0 = 34;
-const PLOT_X1 = 664;
-const PLOT_Y0 = 12;
-const PLOT_Y1 = 130;
-const RH_AXIS_MAX = 70;
-const RH_AXIS_MIN = 35;
-
-function chartX(idx: number): number {
-  return PLOT_X0 + (idx * (PLOT_X1 - PLOT_X0)) / (RH_SERIES.length - 1);
-}
-
-function chartY(value: number): number {
-  return PLOT_Y0 + ((RH_AXIS_MAX - value) * (PLOT_Y1 - PLOT_Y0)) / (RH_AXIS_MAX - RH_AXIS_MIN);
-}
-
-const RH_POLYLINE = RH_SERIES.map(
-  (value, idx) => `${chartX(idx).toFixed(1)},${chartY(value).toFixed(1)}`,
-).join(' ');
-
-interface RhStripChartProps {
-  excursions: Excursion[];
-  selectedExcursionId: string | null;
-  onSelectExcursion: (id: string) => void;
-}
-
-function RhStripChart({excursions, selectedExcursionId, onSelectExcursion}: RhStripChartProps) {
-  return (
-    <div className="mel-chartScroll">
-      <div className="mel-chartWrap">
-        <svg
-          className="mel-chartSvg"
-          viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-          role="img"
-          aria-label={
-            'Relative humidity, 30 May to 12 June, 6-hourly. Safe band 45 to 55 percent. ' +
-            excursions
-              .map(e => `Excursion ${e.id} on ${e.dateLabel}, ${e.peakLabel}, ${e.state}.`)
-              .join(' ')
-          }>
-          {/* Safe band 45–55% */}
-          <rect
-            x={PLOT_X0}
-            y={chartY(RH_SAFE_MAX)}
-            width={PLOT_X1 - PLOT_X0}
-            height={chartY(RH_SAFE_MIN) - chartY(RH_SAFE_MAX)}
-            fill={BAND_TINT}
-          />
-          <line
-            x1={PLOT_X0}
-            x2={PLOT_X1}
-            y1={chartY(RH_SAFE_MAX)}
-            y2={chartY(RH_SAFE_MAX)}
-            stroke="var(--color-border)"
-            strokeDasharray="3 3"
-          />
-          <line
-            x1={PLOT_X0}
-            x2={PLOT_X1}
-            y1={chartY(RH_SAFE_MIN)}
-            y2={chartY(RH_SAFE_MIN)}
-            stroke="var(--color-border)"
-            strokeDasharray="3 3"
-          />
-          {/* y-axis labels */}
-          {[70, 55, 45, 35].map(v => (
-            <text
-              key={v}
-              x={PLOT_X0 - 6}
-              y={chartY(v) + 3.5}
-              textAnchor="end"
-              fontSize={9}
-              fill="var(--color-text-secondary)"
-              style={{fontVariantNumeric: 'tabular-nums'}}>
-              {v}
-            </text>
-          ))}
-          {/* Excursion windows — hatch for open, outline + tick for acked */}
-          {excursions.map(exc => {
-            const x0 = chartX(exc.startIdx);
-            const x1 = chartX(exc.endIdx);
-            const isOpen = exc.state === 'open';
-            return (
-              <g key={exc.id}>
-                <rect
-                  x={x0}
-                  y={PLOT_Y0}
-                  width={x1 - x0}
-                  height={PLOT_Y1 - PLOT_Y0}
-                  fill={isOpen ? 'url(#mel-hatch-open)' : 'none'}
-                  stroke={isOpen ? RED : 'var(--color-text-secondary)'}
-                  strokeDasharray={isOpen ? undefined : '3 3'}
-                />
-                <text
-                  x={(x0 + x1) / 2}
-                  y={PLOT_Y0 - 3}
-                  textAnchor="middle"
-                  fontSize={9}
-                  fontWeight={650}
-                  fill={isOpen ? RED : 'var(--color-text-secondary)'}
-                  style={{fontVariantNumeric: 'tabular-nums'}}>
-                  {exc.id}
-                </text>
-                {!isOpen ? (
-                  <path
-                    d={`M${x1 - 10} ${PLOT_Y0 + 9} l3 3 l5 -6`}
-                    fill="none"
-                    stroke={GREEN}
-                    strokeWidth={1.8}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                ) : null}
-              </g>
-            );
-          })}
-          <defs>
-            <pattern id="mel-hatch-open" width={6} height={6} patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
-              <rect width={6} height={6} fill="transparent" />
-              <rect width={2} height={6} fill={HATCH_RED} />
-            </pattern>
-            <pattern id="mel-hatch-grey" width={6} height={6} patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
-              <rect width={6} height={6} fill="transparent" />
-              <rect width={2} height={6} fill={HATCH_GREY} />
-            </pattern>
-          </defs>
-          {/* RH trace */}
-          <polyline points={RH_POLYLINE} fill="none" stroke={CYAN} strokeWidth={1.6} strokeLinejoin="round" />
-          {/* x-axis day ticks */}
-          {RH_DAY_TICKS.map(tick => (
-            <g key={tick.idx}>
-              <line
-                x1={chartX(tick.idx)}
-                x2={chartX(tick.idx)}
-                y1={PLOT_Y1}
-                y2={PLOT_Y1 + 4}
-                stroke="var(--color-border)"
-              />
-              <text
-                x={chartX(tick.idx)}
-                y={PLOT_Y1 + 15}
-                textAnchor="middle"
-                fontSize={9}
-                fill="var(--color-text-secondary)"
-                style={{fontVariantNumeric: 'tabular-nums'}}>
-                {tick.label}
-              </text>
-            </g>
-          ))}
-          <line x1={PLOT_X0} x2={PLOT_X1} y1={PLOT_Y1} y2={PLOT_Y1} stroke="var(--color-border)" />
-        </svg>
-        {/* Real-button hit areas over the excursion windows (±half a sample
-            so the narrowest window clears a 40px hit width at default
-            scale: E-201 spans idx 11.5–15.5 ≈ 46px). */}
-        {excursions.map(exc => {
-          const x0 = chartX(Math.max(exc.startIdx - 0.5, 0));
-          const x1 = chartX(Math.min(exc.endIdx + 0.5, RH_SERIES.length - 1));
+function Decoration({piece}: {piece: Piece}): ReactNode {
+  const {profile, decor} = piece;
+  const top = profile[0]?.[0] ?? 0;
+  if (decor === 'gilt') {
+    const y = top + 26;
+    const r = radiusAt(profile, y);
+    return (
+      <g>
+        <path d={ring(profile, top + 14)} fill="none" stroke={GOLD} strokeWidth="5" />
+        <path d={ring(profile, top + 36)} fill="none" stroke={GOLD} strokeWidth="2" />
+        {Array.from({length: 13}, (_, i) => {
+          const t = (i - 6) / 6.5;
+          return <circle key={i} cx={CX + r * t} cy={y + r * 0.13 * Math.sqrt(1 - t * t)} r={3.4 * Math.sqrt(1.1 - t * t * 0.8)} fill="#FBE7B2" />;
+        })}
+      </g>
+    );
+  }
+  if (decor === 'threads') {
+    return (
+      <g fill="none" stroke="#DCEBFF" strokeOpacity="0.8">
+        {[206, 218, 232, 248, 266, 284, 302, 318].map(y => (
+          <path key={y} d={ring(profile, y)} strokeWidth="2" />
+        ))}
+        <path d={ring(profile, 126)} strokeWidth="4" stroke={GOLD} strokeOpacity="1" />
+      </g>
+    );
+  }
+  if (decor === 'filigree') {
+    return (
+      <g fill="none" stroke="#FFFFFF" strokeWidth="3">
+        {Array.from({length: 17}, (_, i) => {
+          const t = (i - 8) / 8;
+          const x = Math.sin((t * Math.PI) / 2);
+          const at = (y: number) => CX + x * radiusAt(profile, y);
           return (
-            <button
-              key={exc.id}
-              type="button"
-              className="mel-winBtn"
-              style={{left: `${(x0 / CHART_W) * 100}%`, width: `${((x1 - x0) / CHART_W) * 100}%`}}
-              aria-pressed={selectedExcursionId === exc.id}
-              aria-label={`Excursion ${exc.id}, ${exc.dateLabel}, ${exc.peakLabel}, ${
-                exc.state === 'open' ? 'open — acknowledgement required' : 'acknowledged'
-              }`}
-              onClick={() => onSelectExcursion(exc.id)}
+            <path
+              key={i}
+              strokeOpacity={i % 2 === 0 ? 0.95 : 0.5}
+              strokeWidth={i % 2 === 0 ? 3 : 1.5}
+              d={`M${at(92)} 92L${at(176)} 176C${at(200)} 200 ${at(236)} 236 ${at(262)} 262S${at(318)} 300 ${at(330)} 330S${at(380)} 380 ${at(404)} 404`}
             />
           );
         })}
-      </div>
+      </g>
+    );
+  }
+  if (decor === 'enamel') {
+    const flower = (x: number, y: number, size: number, color: string) => (
+      <g key={`${x}`}>
+        <path d={`M${x} ${y}q${size * 0.4} ${size * 1.6} ${-size * 0.3} ${size * 3.4}`} fill="none" stroke="#4C7A4A" strokeWidth="3" strokeLinecap="round" />
+        <ellipse cx={x + size * 0.7} cy={y + size * 2} rx={size * 0.55} ry={size * 0.24} fill="#5E9159" transform={`rotate(-32 ${x + size * 0.7} ${y + size * 2})`} />
+        {Array.from({length: 6}, (_, i) => (
+          <ellipse key={i} cx={x} cy={y - size * 0.55} rx={size * 0.34} ry={size * 0.52} fill={color} transform={`rotate(${i * 60} ${x} ${y})`} />
+        ))}
+        <circle cx={x} cy={y} r={size * 0.28} fill={GOLD} />
+      </g>
+    );
+    return (
+      <g>
+        <path d={ring(profile, 122)} fill="none" stroke="#2F5FA8" strokeWidth="5" />
+        <path d={ring(profile, 372)} fill="none" stroke="#2F5FA8" strokeWidth="5" />
+        {flower(204, 214, 32, '#C4405A')}
+        {flower(156, 262, 19, '#3E6FB5')}
+        {flower(246, 280, 17, '#D98A3A')}
+      </g>
+    );
+  }
+  if (decor === 'marble') {
+    const bands = ['#E9C48F', '#2E1A10', '#5E7F78', '#D9A05C', '#24130B', '#B86A34', '#8FA79C'];
+    return (
+      <g fill="none">
+        {bands.map((color, i) => {
+          const y = 126 + i * 40;
+          return (
+            <path
+              key={color}
+              d={`M80 ${y + 12}C130 ${y - 26} 150 ${y + 34} 196 ${y + 6}S262 ${y - 26} 330 ${y + 18}`}
+              stroke={color}
+              strokeWidth={i % 2 === 0 ? 13 : 7}
+              strokeOpacity="0.8"
+            />
+          );
+        })}
+      </g>
+    );
+  }
+  return null;
+}
+
+function EngravedDish({id, piece}: {id: string; piece: Piece}) {
+  return (
+    <g>
+      <ellipse cx="200" cy="424" rx="120" ry="9" fill="#000000" fillOpacity="0.14" />
+      <circle cx="200" cy="244" r="170" fill={`url(#${id}g)`} fillOpacity={piece.opacity} />
+      <circle cx="200" cy="244" r="167" fill="none" stroke={GOLD} strokeWidth="5" />
+      <circle cx="200" cy="244" r="118" fill="none" stroke={piece.glass[0]} strokeOpacity="0.45" strokeWidth="2" />
+      <circle cx="200" cy="244" r="112" fill={piece.glass[2]} fillOpacity="0.22" />
+      <g fill="none" stroke="#FFFFFF" strokeOpacity="0.95" strokeWidth="2.2" strokeLinecap="round">
+        {Array.from({length: 16}, (_, i) => (
+          <g key={i} transform={`rotate(${i * 22.5} 200 244)`}>
+            <path d="M200 98C188 110 188 118 200 128C212 118 212 110 200 98Z" />
+            <path d="M176 116q10 14 24 12" />
+          </g>
+        ))}
+        {Array.from({length: 8}, (_, i) => (
+          <path key={i} d="M200 244C182 214 182 188 200 164C218 188 218 214 200 244Z" transform={`rotate(${i * 45} 200 244)`} />
+        ))}
+        <circle cx="200" cy="244" r="12" />
+      </g>
+      <path d="M92 150A146 146 0 0 1 186 100" fill="none" stroke="#FFFFFF" strokeOpacity="0.75" strokeWidth="9" strokeLinecap="round" />
+    </g>
+  );
+}
+
+/** One piece of glass, drawn from its profile. */
+function Glass({piece}: {piece: Piece}) {
+  const id = `mu${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
+  const [dark, body, light] = piece.glass;
+  const isDish = piece.extra === 'dish';
+  const shape = isDish ? '' : outline(piece.profile);
+  const [top, topR] = piece.profile[0] ?? [0, 0];
+  const footR = piece.profile[piece.profile.length - 1]?.[1] ?? 0;
+  // The bowl is the widest part of the upper half; its highlight follows it.
+  const upper = piece.profile.filter(([y]) => y < 330);
+  const [bellyY, bellyR] = upper.reduce((a, b) => (b[1] >= a[1] ? b : a), [0, 0]);
+  return (
+    <svg viewBox="0 0 400 480" aria-hidden="true" {...stylex.props(s.art)}>
+      <defs>
+        <linearGradient id={`${id}g`} x1="0" x2="1" y1="0" y2={isDish ? 1 : 0}>
+          <stop offset="0" stopColor={dark} />
+          <stop offset="0.24" stopColor={light} />
+          <stop offset="0.5" stopColor={body} />
+          <stop offset="0.8" stopColor={body} />
+          <stop offset="1" stopColor={dark} />
+        </linearGradient>
+        {!isDish && (
+          <clipPath id={`${id}c`}>
+            <path d={shape} />
+          </clipPath>
+        )}
+      </defs>
+      {isDish ? (
+        <EngravedDish id={id} piece={piece} />
+      ) : (
+        <>
+          <ellipse cx={CX} cy={416} rx={footR * 1.25} ry={9} fill="#000000" fillOpacity="0.16" />
+          {piece.extra === 'ewer' && (
+            <g fill="none" stroke={body} strokeLinecap="round">
+              <path d="M226 100C306 84 318 180 284 232" strokeWidth="12" />
+              <path d="M228 97C300 84 312 172 281 228" stroke={light} strokeOpacity="0.7" strokeWidth="3" />
+              <path d="M122 254C84 236 104 168 74 132" strokeWidth="15" />
+              <path d="M118 246C88 230 104 172 77 138" stroke={light} strokeOpacity="0.7" strokeWidth="3" />
+            </g>
+          )}
+          {piece.decor === 'serpent' && (
+            <g fill="none" strokeLinecap="round">
+              <path d="M200 208C120 196 112 268 160 276S196 330 200 344" stroke="#2C62B8" strokeWidth="11" />
+              <path d="M200 208C280 196 288 268 240 276S204 330 200 344" stroke="#2C62B8" strokeWidth="11" />
+              <path d="M200 208C120 196 112 268 160 276S196 330 200 344" stroke="#FFFFFF" strokeOpacity="0.8" strokeWidth="3" strokeDasharray="7 7" />
+              <path d="M200 208C280 196 288 268 240 276S204 330 200 344" stroke="#FFFFFF" strokeOpacity="0.8" strokeWidth="3" strokeDasharray="7 7" />
+              <circle cx="152" cy="277" r="7" fill="#C4405A" />
+              <circle cx="248" cy="277" r="7" fill="#C4405A" />
+            </g>
+          )}
+          <ellipse cx={CX} cy={top} rx={topR} ry={topR * 0.13} fill={dark} fillOpacity={piece.opacity * 0.75} />
+          <path d={shape} fill={`url(#${id}g)`} fillOpacity={piece.opacity} />
+          <g clipPath={`url(#${id}c)`}>
+            <Decoration piece={piece} />
+            <path
+              d={`M${CX - bellyR * 0.66} ${bellyY - 44}Q${CX - bellyR * 0.78} ${bellyY} ${CX - bellyR * 0.56} ${bellyY + 38}`}
+              fill="none"
+              stroke="#FFFFFF"
+              strokeOpacity="0.6"
+              strokeWidth="11"
+              strokeLinecap="round"
+            />
+          </g>
+          <path d={shape} fill="none" stroke={dark} strokeOpacity="0.4" strokeWidth="1.5" />
+          <ellipse cx={CX} cy={top} rx={topR} ry={topR * 0.13} fill="none" stroke={piece.decor === 'gilt' ? GOLD : light} strokeWidth="3" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+// ============= CLIMATE =============
+
+function arcPoint(share: number): string {
+  const angle = Math.PI * (1 - share);
+  return `${(66 + 54 * Math.cos(angle)).toFixed(2)} ${(66 - 54 * Math.sin(angle)).toFixed(2)}`;
+}
+function arcPath(from: number, to: number): string {
+  return `M${arcPoint(from)}A54 54 0 0 1 ${arcPoint(to)}`;
+}
+
+interface DialProps {
+  label: string;
+  value: number;
+  unit: string;
+  scale: [number, number];
+  safe: [number, number];
+}
+
+function Dial({label, value, unit, scale, safe}: DialProps) {
+  const share = (n: number) => Math.min(1, Math.max(0, (n - scale[0]) / (scale[1] - scale[0])));
+  const isOut = value < safe[0] || value > safe[1];
+  return (
+    <div {...stylex.props(s.dial)}>
+      <svg viewBox="0 0 132 78" role="img" aria-label={`${label} ${value}${unit}`} {...stylex.props(s.dialSvg)}>
+        <path d={arcPath(0, 1)} {...stylex.props(s.dialTrack)} />
+        <path d={arcPath(share(safe[0]), share(safe[1]))} {...stylex.props(s.dialSafe, safe[0] === scale[0] && s.dialSafeRound)} />
+        <line x1="4" y1="66" x2="20" y2="66" style={{transform: `rotate(${share(value) * 180}deg)`}} {...stylex.props(s.dialNeedle)} />
+        <text x="66" y="66" textAnchor="middle" {...stylex.props(s.dialValue, isOut && s.dialValueOut)}>
+          {value}
+          {unit}
+        </text>
+      </svg>
+      <span {...stylex.props(s.dialLabel)}>{label}</span>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// LEDGER ROW — dense event spine row (64px min). Kind glyph + top line
-// (object chip · kind · date) + tags + clamped note.
-// ---------------------------------------------------------------------------
+interface ClimateProps {
+  caseId: CaseId;
+  cause: string | undefined;
+  onCause: (cause: string) => void;
+}
 
-const LEDGER_KIND_META: Record<LedgerKind, {label: string; icon: typeof CheckIcon}> = {
-  accession: {label: 'Condition report', icon: ArchiveIcon},
-  check: {label: 'Condition check', icon: ClipboardCheckIcon},
-  treatment: {label: 'Treatment', icon: BrushIcon},
-  excursion: {label: 'Environment', icon: DropletsIcon},
-  movement: {label: 'Movement', icon: TruckIcon},
-};
-
-function LedgerRowView({event, isNew}: {event: LedgerEvent; isNew: boolean}) {
-  const meta = LEDGER_KIND_META[event.kind];
-  const KindIcon = meta.icon;
+function Climate({caseId, cause, onCause}: ClimateProps) {
+  const climate = CLIMATE[caseId];
+  const excursion = excursionOf(climate);
+  const last = climate.humidity.length - 1;
+  const y = (value: number) => ((68 - value) / 32) * 56;
+  const line = climate.humidity.map((value, i) => `${i === 0 ? 'M' : 'L'}${(i / last) * 100} ${y(value).toFixed(1)}`).join('');
   return (
-    <li className={`mel-ledgerRow mel-fade${isNew ? ' is-new' : ''}`}>
-      <span className="mel-ledgerGlyph" aria-hidden>
-        <KindIcon size={13} />
-      </span>
-      <div className="mel-ledgerBody">
-        <div className="mel-ledgerTopLine">
-          <span className="mel-ledgerObj">{event.objectId ?? 'Gallery 4'}</span>
-          <span className="mel-ledgerKind">{meta.label}</span>
-          {event.grade != null ? <GradeBadge grade={event.grade} /> : null}
-          <span className="mel-ledgerDate">
-            {event.date} · {event.author}
-          </span>
-        </div>
-        {event.tags != null && event.tags.length > 0 ? (
-          <div className="mel-ledgerTags">
-            {event.tags.map(tag => (
-              <span key={tag} className="mel-ledgerTag">
-                {tag}
+    <section aria-label={`${climate.name} climate`} {...stylex.props(s.climate)}>
+      <Dial label="Humidity" value={climate.humidity[last]} unit="%" scale={[30, 70]} safe={[SAFE_LOW, SAFE_HIGH]} />
+      <Dial label={`Light, limit ${LUX_LIMIT} lux`} value={climate.lux} unit="" scale={[0, 100]} safe={[0, LUX_LIMIT]} />
+      <div {...stylex.props(s.chart)}>
+        <div {...stylex.props(s.chartHead)}>
+          <span {...stylex.props(s.chartTitle)}>
+            {climate.name}{' '}
+            {excursion ? (
+              <span {...stylex.props(!cause && s.chartOut)}>
+                {excursion.isHigh ? 'rose' : 'fell'} to {excursion.peak}% on {dayLabel(excursion.from)}
               </span>
-            ))}
-          </div>
-        ) : null}
-        <p className="mel-ledgerNote" style={{margin: 0}}>
-          {event.note}
+            ) : (
+              'held steady for two weeks'
+            )}
+          </span>
+          {excursion && (
+            <Selector
+              label="Cause"
+              isLabelHidden
+              size="sm"
+              width={168}
+              placeholder="Log the cause"
+              value={cause}
+              onChange={onCause}
+              options={CAUSES.map(item => ({value: item, label: item}))}
+            />
+          )}
+        </div>
+        <svg viewBox="0 0 100 56" preserveAspectRatio="none" aria-hidden="true" {...stylex.props(s.chartSvg)}>
+          <rect x="0" width="100" y={y(SAFE_HIGH)} height={y(SAFE_LOW) - y(SAFE_HIGH)} {...stylex.props(s.band)} />
+          {excursion && (
+            <rect
+              x={((excursion.from - 0.5) / last) * 100}
+              width={((excursion.to - excursion.from + 1) / last) * 100}
+              y={0}
+              height={56}
+              {...stylex.props(s.outBand, Boolean(cause) && s.outBandDone)}
+            />
+          )}
+          <path d={line} {...stylex.props(s.humidityLine)} />
+        </svg>
+        <div aria-hidden="true" {...stylex.props(s.axis)}>
+          <span>May 30</span>
+          <span>Safe from {SAFE_LOW} to {SAFE_HIGH}%</span>
+          <span>Today</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ============= LOG =============
+
+interface Draft {
+  x: number;
+  y: number;
+  kind: string;
+  note: string;
+}
+
+interface LogProps {
+  piece: Piece;
+  selected: string | null;
+  draft: Draft | null;
+  grade: Grade | null;
+  onSelect: (id: string) => void;
+  onFinding: (id: string, finding: Finding) => void;
+  onAdd: () => void;
+  onDraft: (draft: Draft | null) => void;
+  onSaveDraft: () => void;
+  onGrade: (grade: Grade) => void;
+  onSign: () => void;
+}
+
+function Log({piece, selected, draft, grade, onSelect, onFinding, onAdd, onDraft, onSaveDraft, onGrade, onSign}: LogProps) {
+  const unseen = piece.marks.filter(mark => mark.finding === 'unseen').length;
+  const isSigned = piece.daysSince === 0;
+  const blocker =
+    unseen > 0 ? `Look at ${unseen} more ${unseen === 1 ? 'mark' : 'marks'} to sign` : grade === null ? 'Choose a grade to sign' : '';
+  return (
+    <div {...stylex.props(s.log)}>
+      <div>
+        <h2 {...stylex.props(s.objectName)}>{piece.name}</h2>
+        <p {...stylex.props(s.note)}>
+          {piece.made}. No. {piece.accession}
         </p>
       </div>
-    </li>
-  );
-}
 
-// ---------------------------------------------------------------------------
-// CHECK COMPOSER — grade radiogroup (44×40 blocks), observation tag chips,
-// note input. Purely presentational: submission goes up to the owner. Keyed
-// by object id in the page so drafts reset per object.
-// ---------------------------------------------------------------------------
+      <section aria-label="Marks">
+        <div {...stylex.props(s.sectionHead)}>
+          <h3 {...stylex.props(s.sectionTitle)}>Marks</h3>
+          {!draft && <Button label="Add mark" size="sm" icon={<Icon icon={PlusIcon} size="xsm" color="inherit" />} onClick={onAdd} />}
+        </div>
+        {piece.marks.length === 0 && !draft && <p {...stylex.props(s.note)}>None yet. Click the piece where you see something.</p>}
+        <ul {...stylex.props(s.marks)}>
+          {piece.marks.map((mark, index) => (
+            <li key={mark.id} {...stylex.props(s.markRow, selected === mark.id && s.markRowOn)}>
+              <span aria-hidden="true" {...stylex.props(s.badge, mark.finding === 'same' && s.pinSeen, (mark.finding === 'worse' || mark.finding === 'new') && s.pinWorse)}>
+                {index + 1}
+              </span>
+              <div>
+                <button type="button" onClick={() => onSelect(mark.id)} {...stylex.props(s.markText)}>
+                  <span {...stylex.props(s.markKind)}>
+                    {mark.kind}
+                    {mark.finding === 'new' && <span {...stylex.props(s.isNew)}>New today</span>}
+                  </span>
+                  <span {...stylex.props(s.note)}>{mark.note}</span>
+                </button>
+                {mark.finding !== 'new' && (
+                  <div role="group" aria-label={`${mark.kind} since last check`} {...stylex.props(s.answers)}>
+                    <button
+                      type="button"
+                      aria-pressed={mark.finding === 'same'}
+                      onClick={() => onFinding(mark.id, 'same')}
+                      {...stylex.props(s.answer, mark.finding === 'same' && s.answerSame)}>
+                      {mark.finding === 'same' && <CheckIcon size={14} strokeWidth={3} aria-hidden="true" />}
+                      Same
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={mark.finding === 'worse'}
+                      onClick={() => onFinding(mark.id, 'worse')}
+                      {...stylex.props(s.answer, mark.finding === 'worse' && s.answerWorse)}>
+                      Worse
+                    </button>
+                  </div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+        {draft && (
+          <div {...stylex.props(s.draft)}>
+            <div role="group" aria-label="What is it?" {...stylex.props(s.kinds)}>
+              {KINDS.map(kind => (
+                <button
+                  key={kind}
+                  type="button"
+                  aria-pressed={draft.kind === kind}
+                  onClick={() => onDraft({...draft, kind})}
+                  {...stylex.props(s.answer, draft.kind === kind && s.kindOn)}>
+                  {kind}
+                </button>
+              ))}
+            </div>
+            <TextArea
+              label="Note"
+              isLabelHidden
+              rows={2}
+              width="100%"
+              placeholder="Size, where it is, what it looks like"
+              value={draft.note}
+              onChange={note => onDraft({...draft, note})}
+            />
+            <div {...stylex.props(s.buttons)}>
+              <Button label="Cancel" variant="ghost" onClick={() => onDraft(null)} />
+              <Button label="Save mark" variant="primary" isDisabled={draft.note.trim() === ''} onClick={onSaveDraft} />
+            </div>
+          </div>
+        )}
+      </section>
 
-interface CheckComposerProps {
-  object: ArtObject;
-  onLogCheck: (grade: Grade, tags: string[], note: string) => void;
-}
+      <section aria-label="Grade">
+        <h3 {...stylex.props(s.sectionTitle)}>Grade</h3>
+        <div role="radiogroup" aria-label="Grade" {...stylex.props(s.grades)}>
+          {GRADES.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              role="radio"
+              aria-checked={grade === item.id}
+              aria-label={`${item.id}. ${item.meaning}`}
+              onClick={() => onGrade(item.id)}
+              {...stylex.props(s.gradeButton, grade === item.id && s.gradeOn)}>
+              {item.id}
+            </button>
+          ))}
+        </div>
+        <p {...stylex.props(s.note)}>
+          {grade ? GRADES.find(item => item.id === grade)?.meaning : `Last time it was ${piece.checks[0].grade}.`}
+        </p>
+      </section>
 
-function CheckComposer({object, onLogCheck}: CheckComposerProps) {
-  const [draftGrade, setDraftGrade] = useState<Grade>(object.grade);
-  const [draftTags, setDraftTags] = useState<string[]>([]);
-  const [draftNote, setDraftNote] = useState('');
-
-  const toggleTag = (tag: string) => {
-    setDraftTags(prev => (prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]));
-  };
-
-  const submit = () => {
-    onLogCheck(draftGrade, draftTags, draftNote.trim());
-    setDraftTags([]);
-    setDraftNote('');
-  };
-
-  return (
-    <div className="mel-composer">
-      <span className="mel-overline">Log condition check — {TODAY_SHORT}</span>
-      <div className="mel-gradeRow" role="radiogroup" aria-label="Condition grade">
-        {GRADES.map(grade => (
-          <button
-            key={grade}
-            type="button"
-            role="radio"
-            aria-checked={draftGrade === grade}
-            aria-label={`${GRADE_META[grade].label}: ${GRADE_META[grade].desc}`}
-            className={`mel-gradeBlock mel-fade ${GRADE_META[grade].cls}`}
-            onClick={() => setDraftGrade(grade)}>
-            {grade}
-          </button>
-        ))}
-      </div>
-      <div className="mel-gradeDesc">{`${GRADE_META[draftGrade].label} — ${GRADE_META[draftGrade].desc}`}</div>
-      <div className="mel-tagRow" role="group" aria-label="Observations">
-        {OBSERVATION_TAGS.map(tag => (
-          <button
-            key={tag}
-            type="button"
-            className="mel-tagChip mel-fade"
-            aria-pressed={draftTags.includes(tag)}
-            onClick={() => toggleTag(tag)}>
-            {tag}
-          </button>
-        ))}
-      </div>
-      <TextInput
-        label="Check note"
-        isLabelHidden
-        size="sm"
-        placeholder="Note (optional) — e.g. raking-light result"
-        value={draftNote}
-        onChange={setDraftNote}
-        onEnter={submit}
-      />
-      <div className="mel-composeActions">
-        {draftGrade === 'D' ? (
-          <Text type="supporting" size="xsm" color="secondary">
-            Grade D blocks the movement gate
-          </Text>
-        ) : null}
+      <div {...stylex.props(s.sign)}>
         <Button
-          label={`Log check for ${object.id}`}
+          label={isSigned ? 'Signed today' : blocker || 'Sign this check'}
           variant="primary"
-          size="sm"
-          icon={<Icon icon={ClipboardCheckIcon} size="sm" />}
-          onClick={submit}>
-          Log check
-        </Button>
+          size="lg"
+          width="100%"
+          isDisabled={isSigned || blocker !== ''}
+          icon={isSigned ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : undefined}
+          onClick={onSign}
+        />
       </div>
+
+      <section aria-label="Past checks">
+        <h3 {...stylex.props(s.sectionTitle)} style={{marginBlockEnd: 8}}>
+          Past checks
+        </h3>
+        <ul {...stylex.props(s.history)}>
+          {piece.checks.map(check => (
+            <li key={check.date} {...stylex.props(s.past)}>
+              <span {...stylex.props(s.grade)}>{check.grade}</span>
+              <span>{check.by}</span>
+              <span {...stylex.props(s.note)}>{check.date}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE — single state owner. Every mutation (logCheck / acknowledge /
-// request) flows through the `gallery` store and re-derives the wall, the
-// chart, the gate, the header chips, and the ledger in the same render.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-interface GalleryStore {
-  objects: ArtObject[];
-  excursions: Excursion[];
-  ledger: LedgerEvent[]; // oldest → newest; UI renders reversed
-  approvalRequested: boolean;
-  nextEventNum: number;
+const POLICY_DAYS = 30;
+/** Changing a signed check makes it due again. */
+function reopened(piece: Piece): number {
+  return piece.daysSince === 0 ? POLICY_DAYS + 1 : piece.daysSince;
 }
 
-const INITIAL_STORE: GalleryStore = {
-  objects: INITIAL_OBJECTS,
-  excursions: INITIAL_EXCURSIONS,
-  ledger: INITIAL_LEDGER,
-  approvalRequested: false,
-  nextEventNum: NEXT_EVENT_NUM,
-};
+export default function MuseumExhibitConditionLog() {
+  const isNarrow = useMediaQuery('(max-width: 1199px)');
+  const [pieces, setPieces] = useState(PIECES);
+  const [pieceId, setPieceId] = useState('goblet');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [grades, setGrades] = useState<Record<string, Grade>>({});
+  const [causes, setCauses] = useState<Partial<Record<CaseId, string>>>({});
+  const [light, setLight] = useState('day');
+  const canvas = useRef<HTMLDivElement>(null);
 
-type GateStatus = 'locked' | 'ready' | 'requested' | 'hold';
+  const piece = pieces.find(item => item.id === pieceId) ?? pieces[0];
+  const current = pieces.filter(item => item.daysSince <= POLICY_DAYS).length;
+  const isUv = light === 'uv';
 
-export default function MuseumExhibitConditionLogTemplate() {
-  const [gallery, setGallery] = useState<GalleryStore>(INITIAL_STORE);
-  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
-  const [selectedExcursionId, setSelectedExcursionId] = useState<string | null>(null);
-  const [ledgerScopeAll, setLedgerScopeAll] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
-
-  // ---- Derived aggregates (always from the rows, never stored twice) ------
-  const {objects, excursions, ledger, approvalRequested} = gallery;
-  const checksCurrent = objects.filter(o => o.daysSinceCheck <= CHECK_POLICY_DAYS).length;
-  const openExcursions = excursions.filter(e => e.state === 'open');
-  const openExcursionCaseIds = new Set(openExcursions.flatMap(e => e.caseIds));
-  const gradeDObjects = objects.filter(o => o.grade === 'D');
-  const gateReady =
-    checksCurrent === objects.length && openExcursions.length === 0 && gradeDObjects.length === 0;
-  const requirementsMet =
-    (checksCurrent === objects.length ? 1 : 0) +
-    (openExcursions.length === 0 ? 1 : 0) +
-    (gradeDObjects.length === 0 ? 1 : 0);
-  const gateStatus: GateStatus = approvalRequested
-    ? gateReady
-      ? 'requested'
-      : 'hold'
-    : gateReady
-      ? 'ready'
-      : 'locked';
-  const rhNow = RH_SERIES[RH_SERIES.length - 1];
-
-  const selectedObject = objects.find(o => o.id === selectedObjectId) ?? null;
-  // Environment detail row: explicit selection wins; otherwise the first
-  // open excursion keeps the acknowledgement affordance visible.
-  const detailExcursion =
-    excursions.find(e => e.id === selectedExcursionId) ?? openExcursions[0] ?? null;
-
-  // ---- Mutations — one store, observable consequences everywhere ----------
-  const logCheck = (objectId: string, grade: Grade, tags: string[], note: string) => {
-    const eventId = `LE-${gallery.nextEventNum}`;
-    const nextObjects = gallery.objects.map(o =>
-      o.id === objectId ? {...o, grade, lastChecked: TODAY_SHORT, daysSinceCheck: 0} : o,
+  const change = (patch: (piece: Piece) => Piece) =>
+    setPieces(list => list.map(item => (item.id === piece.id ? patch(item) : item)));
+  const pick = (id: string) => {
+    setPieceId(id);
+    setSelected(null);
+    setDraft(null);
+  };
+  const startDraft = (x: number, y: number) => {
+    setSelected(null);
+    setDraft(old => ({x, y, kind: old?.kind ?? 'Chip', note: old?.note ?? ''}));
+  };
+  const dropMark = (event: MouseEvent<HTMLDivElement>) => {
+    const box = canvas.current?.getBoundingClientRect();
+    if (!box) return;
+    startDraft(
+      Math.round(((event.clientX - box.left) / box.width) * 400),
+      Math.round(((event.clientY - box.top) / box.height) * 480),
     );
-    const event: LedgerEvent = {
-      id: eventId,
-      kind: 'check',
-      objectId,
-      date: TODAY_SHORT,
-      author: CONSERVATOR,
-      grade,
-      tags: tags.length > 0 ? tags : undefined,
-      note:
-        note.length > 0
-          ? note
-          : `Routine pre-movement check ahead of ${LOAN.id}; graded ${grade}.`,
-    };
-    setGallery(prev => ({
-      ...prev,
-      objects: nextObjects,
-      ledger: [...prev.ledger, event],
-      nextEventNum: prev.nextEventNum + 1,
+  };
+  const nudge = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step = {ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, -6], ArrowDown: [0, 6]}[event.key];
+    if (!step || !draft) return;
+    event.preventDefault();
+    setDraft({
+      ...draft,
+      x: Math.min(390, Math.max(10, draft.x + step[0])),
+      y: Math.min(470, Math.max(10, draft.y + step[1])),
+    });
+  };
+  const saveDraft = () => {
+    if (!draft) return;
+    const id = `${piece.id}-${piece.marks.length + 1}`;
+    change(item => ({
+      ...item,
+      daysSince: reopened(item),
+      marks: [...item.marks, {id, x: draft.x, y: draft.y, kind: draft.kind, note: draft.note.trim(), finding: 'new'}],
     }));
-    const nextCurrent = nextObjects.filter(o => o.daysSinceCheck <= CHECK_POLICY_DAYS).length;
-    setAnnouncement(
-      `Check logged for ${objectId}, grade ${grade}. Checks current ${nextCurrent} of ${nextObjects.length}.` +
-        (grade === 'D' ? ' Grade D blocks the movement gate pending registrar review.' : ''),
-    );
+    setDraft(null);
+    setSelected(id);
+  };
+  const sign = () => {
+    const grade = grades[piece.id];
+    if (!grade) return;
+    change(item => ({...item, daysSince: 0, checks: [{date: 'Today', by: 'R. Tan', grade}, ...item.checks.filter(check => check.date !== 'Today')]}));
   };
 
-  const acknowledgeExcursion = (excursionId: string) => {
-    const exc = gallery.excursions.find(e => e.id === excursionId);
-    if (exc == null || exc.state !== 'open') return;
-    const eventId = `LE-${gallery.nextEventNum}`;
-    const event: LedgerEvent = {
-      id: eventId,
-      kind: 'excursion',
-      objectId: null,
-      date: TODAY_SHORT,
-      author: CONSERVATOR,
-      note:
-        `${exc.id} acknowledged: ${exc.peakLabel}, ${exc.durationLabel} on ` +
-        `${exc.dateLabel} (cases ${exc.caseIds.join(', ')}). ${exc.cause} ` +
-        'Case spot-check clean — no condition response observed.',
-    };
-    setGallery(prev => ({
-      ...prev,
-      excursions: prev.excursions.map(e =>
-        e.id === excursionId
-          ? {...e, state: 'acknowledged' as const, ackLine: `Acknowledged by M. Ellison — ${TODAY_SHORT}`}
-          : e,
-      ),
-      ledger: [...prev.ledger, event],
-      nextEventNum: prev.nextEventNum + 1,
-    }));
-    const remainingOpen = gallery.excursions.filter(
-      e => e.state === 'open' && e.id !== excursionId,
-    ).length;
-    setAnnouncement(
-      `Excursion ${excursionId} acknowledged. ${remainingOpen} open excursion${
-        remainingOpen === 1 ? '' : 's'
-      } remaining.`,
-    );
-  };
+  const list = (
+    <ul aria-label="Objects" {...stylex.props(s.pieces, isNarrow && s.strip)}>
+      {pieces.map(item => {
+        const isDue = item.daysSince > POLICY_DAYS;
+        return (
+          <li key={item.id}>
+            <button
+              type="button"
+              aria-current={item.id === piece.id}
+              onClick={() => pick(item.id)}
+              {...stylex.props(s.piece, isNarrow && s.pieceStrip, item.id === piece.id && s.pieceOn)}>
+              <span {...stylex.props(s.thumb)}>
+                <Glass piece={item} />
+              </span>
+              <span style={{minWidth: 0}}>
+                <span {...stylex.props(s.pieceName)}>{item.name}</span>
+                <span {...stylex.props(s.pieceNote, isDue && s.due, item.daysSince === 0 && s.done)}>
+                  {item.daysSince === 0 ? 'Checked today' : isDue ? 'Check due' : `${item.daysSince} days ago`}
+                </span>
+              </span>
+              <span aria-label={`Grade ${item.checks[0].grade}`} {...stylex.props(s.grade)}>
+                {item.checks[0].grade}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 
-  const requestApproval = () => {
-    if (!gateReady || gallery.approvalRequested) return;
-    const eventId = `LE-${gallery.nextEventNum}`;
-    const event: LedgerEvent = {
-      id: eventId,
-      kind: 'movement',
-      objectId: null,
-      date: TODAY_SHORT,
-      author: CONSERVATOR,
-      note:
-        `Movement approval requested for ${LOAN.id} (${gallery.objects.length} objects, ` +
-        `deinstall ${LOAN.deinstall}) — sent to ${REGISTRAR} for registrar countersign.`,
-    };
-    setGallery(prev => ({
-      ...prev,
-      approvalRequested: true,
-      ledger: [...prev.ledger, event],
-      nextEventNum: prev.nextEventNum + 1,
-    }));
-    setAnnouncement(`Movement approval requested for loan ${LOAN.id}.`);
-  };
-
-  // ---- Ledger view (newest first; scoped to the selection unless the
-  // conservator flips the All-gallery chip) --------------------------------
-  const scopedToObject = selectedObject != null && !ledgerScopeAll;
-  const visibleLedger = [...ledger]
-    .reverse()
-    .filter(event => (scopedToObject ? event.objectId === selectedObject.id : true));
-  // Session-created events highlight: seed ids stop below NEXT_EVENT_NUM.
-  const isSessionEvent = (id: string) => Number(id.slice(3)) >= NEXT_EVENT_NUM;
-
-  const selectObject = (id: string) => {
-    setSelectedObjectId(prev => (prev === id ? null : id));
-    setLedgerScopeAll(false);
-  };
-
-  // ---- Header chip -----------------------------------------------------
-  const gateChip =
-    gateStatus === 'locked' ? (
-      <span className="mel-headChip is-locked mel-fade">
-        <LockIcon size={12} aria-hidden />
-        Gate {requirementsMet}/3
-      </span>
-    ) : gateStatus === 'ready' ? (
-      <span className="mel-headChip is-ready mel-fade">
-        <LockOpenIcon size={12} aria-hidden />
-        Ready to request
-      </span>
-    ) : gateStatus === 'requested' ? (
-      <span className="mel-headChip is-requested mel-fade">
-        <CheckIcon size={12} aria-hidden />
-        Approval requested
-      </span>
-    ) : (
-      <span className="mel-headChip is-hold mel-fade">
-        <TriangleAlertIcon size={12} aria-hidden />
-        Approval on hold
-      </span>
-    );
+  const log = (
+    <Log
+      piece={piece}
+      selected={selected}
+      draft={draft}
+      grade={grades[piece.id] ?? null}
+      onSelect={setSelected}
+      onFinding={(id, finding) => {
+        change(item => ({...item, daysSince: reopened(item), marks: item.marks.map(mark => (mark.id === id ? {...mark, finding} : mark))}));
+        setSelected(id);
+      }}
+      onAdd={() => startDraft(200, 240)}
+      onDraft={setDraft}
+      onSaveDraft={saveDraft}
+      onGrade={grade => {
+        setGrades(old => ({...old, [piece.id]: grade}));
+        change(item => ({...item, daysSince: reopened(item)}));
+      }}
+      onSign={sign}
+    />
+  );
 
   return (
-    <div className={SCOPE}>
-      <style>{TEMPLATE_CSS}</style>
-      {/* Polite live region — every mutation announces its consequence. */}
-      <div className="mel-vh" aria-live="polite">
-        {announcement}
-      </div>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <div className="mel-headRow">
-              <VitrineMark />
-              <div className="mel-brandCol">
-                <div className="mel-brandLine">
-                  <span className="mel-brandName">Vitrine</span>
-                  <span className="mel-brandGallery">
-                    Halloran Museum · Gallery 4 — Fire &amp; Sand: Venetian Glass 1500–1700
-                  </span>
-                </div>
-                <span className="mel-brandSub">
-                  Loan {LOAN.id} → {LOAN.borrower} · deinstall {LOAN.deinstall} · today {TODAY_LABEL}
-                </span>
+            <div {...stylex.props(s.header)}>
+              <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+                <rect width="28" height="28" rx="8" fill="var(--mu-brand)" />
+                <path d="M9 7h10c0 5-2 8-5 8s-5-3-5-8zM14 15v5.5M10 21h8" fill="none" stroke="var(--mu-on-brand)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <div {...stylex.props(s.title)}>
+                <Heading level={4} accessibilityLevel={1} maxLines={1}>
+                  Venetian Glass
+                </Heading>
               </div>
-              <div className="mel-spring" />
-              {gateChip}
-              <Tooltip content="Gallery 4 relative humidity — latest 6-hour sample">
-                <span className="mel-rhChip">
-                  <DropletsIcon size={12} aria-hidden />
-                  {rhNow.toFixed(1)}% RH
-                </span>
-              </Tooltip>
-              <Avatar name={CONSERVATOR} size="md" />
+              <span role="status" {...stylex.props(s.headerNote)}>
+                {current === pieces.length ? 'All checks current' : `${current} of ${pieces.length} checks current`}
+              </span>
             </div>
           </LayoutHeader>
         }
+        start={
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={272} padding={0} role="navigation" label="Objects">
+              {list}
+            </LayoutPanel>
+          )
+        }
         content={
-          <LayoutContent padding={0}>
-            <div className="mel-frame">
-              <main className="mel-main">
-                <div className="mel-mainScroll">
-                  {/* ---- Object wall, grouped by case ---- */}
-                  {CASES.map(caseDef => {
-                    const caseObjects = objects.filter(o => o.caseId === caseDef.id);
-                    const caseCurrent = caseObjects.filter(
-                      o => o.daysSinceCheck <= CHECK_POLICY_DAYS,
-                    ).length;
-                    const caseOpenExc = openExcursions.find(e => e.caseIds.includes(caseDef.id));
-                    return (
-                      <section
-                        key={caseDef.id}
-                        className="mel-caseSection"
-                        aria-label={caseDef.label}>
-                        <div className="mel-caseHead">
-                          <h2 className="mel-caseName" style={{margin: 0}}>
-                            {caseDef.label}
-                          </h2>
-                          <span className="mel-caseRule" aria-hidden />
-                          {caseOpenExc != null ? (
-                            <span className="mel-caseMeta is-exc">
-                              <DropletsIcon size={11} aria-hidden />
-                              {caseOpenExc.id} open
-                            </span>
-                          ) : null}
-                          <span className="mel-caseMeta">
-                            {caseCurrent}/{caseObjects.length} checks current
-                          </span>
-                        </div>
-                        <div className="mel-wall">
-                          {caseObjects.map(object => (
-                            <ObjectTile
-                              key={object.id}
-                              object={object}
-                              isSelected={selectedObjectId === object.id}
-                              inOpenExcursion={openExcursionCaseIds.has(object.caseId)}
-                              onSelect={() => selectObject(object.id)}
-                            />
-                          ))}
-                        </div>
-                      </section>
-                    );
-                  })}
-                  {/* ---- Environment strip ---- */}
-                  <section className="mel-envCard" aria-label="Gallery 4 environment">
-                    <div className="mel-envHead">
-                      <DropletsIcon size={14} aria-hidden style={{flexShrink: 0}} />
-                      <span className="mel-envTitle">Relative humidity — 14 days, 6-hourly</span>
-                      <div className="mel-envLegend" aria-hidden>
-                        <span className="mel-legendKey">
-                          <span
-                            style={{
-                              width: 14,
-                              height: 8,
-                              background: BAND_TINT,
-                              border: 'var(--border-width) solid var(--color-border)',
-                            }}
-                          />
-                          45–55% safe band
-                        </span>
-                        <span className="mel-legendKey">
-                          <span
-                            style={{
-                              width: 14,
-                              height: 8,
-                              border: `1px solid ${RED}`,
-                              backgroundImage: `repeating-linear-gradient(45deg, ${HATCH_RED} 0 2px, transparent 2px 5px)`,
-                            }}
-                          />
-                          Open excursion
-                        </span>
-                        <span className="mel-legendKey">
-                          <span
-                            style={{
-                              width: 14,
-                              height: 8,
-                              border: '1px dashed var(--color-text-secondary)',
-                            }}
-                          />
-                          Acknowledged
-                        </span>
-                      </div>
-                    </div>
-                    <RhStripChart
-                      excursions={excursions}
-                      selectedExcursionId={detailExcursion?.id ?? null}
-                      onSelectExcursion={id =>
-                        setSelectedExcursionId(prev => (prev === id ? null : id))
-                      }
-                    />
-                    {detailExcursion != null ? (
-                      <div className="mel-excRow">
-                        <span
-                          className={`mel-excIcon ${
-                            detailExcursion.state === 'open' ? 'is-open' : 'is-acked'
-                          }`}
-                          aria-hidden>
-                          {detailExcursion.state === 'open' ? (
-                            <TriangleAlertIcon size={15} />
-                          ) : (
-                            <CheckIcon size={15} />
-                          )}
-                        </span>
-                        <div className="mel-excBody">
-                          <span className="mel-excTitle">
-                            {detailExcursion.id} —{' '}
-                            {detailExcursion.kind === 'high' ? 'High RH' : 'Low RH'} ·{' '}
-                            {detailExcursion.dateLabel}
-                          </span>
-                          <span className="mel-excMeta">
-                            {detailExcursion.peakLabel} · {detailExcursion.durationLabel} · Cases{' '}
-                            {detailExcursion.caseIds.join(', ')}
-                          </span>
-                          <span className="mel-excMeta">{detailExcursion.cause}</span>
-                        </div>
-                        {detailExcursion.state === 'open' ? (
-                          <Button
-                            label={`Acknowledge excursion ${detailExcursion.id}`}
-                            variant="secondary"
-                            size="sm"
-                            icon={<Icon icon={CheckIcon} size="sm" />}
-                            onClick={() => acknowledgeExcursion(detailExcursion.id)}>
-                            Acknowledge
-                          </Button>
-                        ) : (
-                          <span className="mel-excAck">
-                            <CheckIcon size={12} aria-hidden />
-                            {detailExcursion.ackLine}
-                          </span>
-                        )}
-                      </div>
-                    ) : null}
-                  </section>
+          <LayoutContent padding={0} role="main" label={piece.name}>
+            <div {...stylex.props(s.center)}>
+              {isNarrow && list}
+              <div {...stylex.props(s.stage, isUv && s.stageUv)}>
+                <div {...stylex.props(s.stageTop)}>
+                  <SegmentedControl value={light} onChange={setLight} label="Light" size="sm">
+                    <SegmentedControlItem value="day" label="Daylight" />
+                    <SegmentedControlItem value="uv" label="Ultraviolet" />
+                  </SegmentedControl>
                 </div>
-                {/* ---- Movement gate bar (bottom-left corner owner) ---- */}
-                <div className="mel-gateBar">
-                  {gateStatus === 'requested' ? (
-                    <LockOpenIcon size={16} aria-hidden style={{flexShrink: 0}} />
-                  ) : (
-                    <LockIcon size={16} aria-hidden style={{flexShrink: 0}} />
+                <div ref={canvas} onClick={dropMark} {...stylex.props(s.canvas)}>
+                  <div {...stylex.props(isUv && s.artUv)} style={{height: '100%'}}>
+                    <Glass piece={piece} />
+                  </div>
+                  {isUv && piece.repair && (
+                    <svg viewBox="0 0 400 480" aria-hidden="true" {...stylex.props(s.glow)}>
+                      <defs>
+                        <radialGradient id="mu-glow">
+                          <stop offset="0" stopColor="#E9FFB0" />
+                          <stop offset="0.45" stopColor="#9BF26B" stopOpacity="0.75" />
+                          <stop offset="1" stopColor="#5BE06A" stopOpacity="0" />
+                        </radialGradient>
+                      </defs>
+                      <ellipse cx={piece.repair[0]} cy={piece.repair[1]} rx={piece.repair[2] * 1.8} ry={piece.repair[3] * 1.8} fill="url(#mu-glow)" />
+                    </svg>
                   )}
-                  <div className="mel-gateTitle">
-                    <span className="mel-gateName">Movement gate — {LOAN.id}</span>
-                    <span className="mel-gateSub">
-                      Deinstall {LOAN.deinstall} · {LOAN.borrower}
-                    </span>
-                  </div>
-                  <span
-                    className={`mel-req mel-fade ${
-                      checksCurrent === objects.length ? 'is-pass' : 'is-fail'
-                    }`}>
-                    {checksCurrent === objects.length ? (
-                      <CheckIcon size={11} aria-hidden />
-                    ) : (
-                      <ClipboardCheckIcon size={11} aria-hidden />
-                    )}
-                    Checks ≤{CHECK_POLICY_DAYS}d · {checksCurrent}/{objects.length}
-                  </span>
-                  <span
-                    className={`mel-req mel-fade ${
-                      openExcursions.length === 0 ? 'is-pass' : 'is-fail'
-                    }`}>
-                    {openExcursions.length === 0 ? (
-                      <CheckIcon size={11} aria-hidden />
-                    ) : (
-                      <DropletsIcon size={11} aria-hidden />
-                    )}
-                    Open excursions · {openExcursions.length}
-                  </span>
-                  <span
-                    className={`mel-req mel-fade ${
-                      gradeDObjects.length === 0 ? 'is-pass' : 'is-block'
-                    }`}>
-                    {gradeDObjects.length === 0 ? (
-                      <CheckIcon size={11} aria-hidden />
-                    ) : (
-                      <TriangleAlertIcon size={11} aria-hidden />
-                    )}
-                    Grade D · {gradeDObjects.length}
-                    {gradeDObjects.length > 0 ? ` (${gradeDObjects.map(o => o.id).join(', ')})` : ''}
-                  </span>
-                  <div className="mel-gateAction">
-                    {gateStatus === 'requested' ? (
-                      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                        Requested {TODAY_SHORT} · awaiting registrar countersign ({REGISTRAR})
-                      </Text>
-                    ) : gateStatus === 'hold' ? (
-                      <Text type="supporting" size="xsm" color="secondary">
-                        Request on hold — clear the failed requirement to resume
-                      </Text>
-                    ) : (
-                      <Button
-                        label="Request movement approval"
-                        variant="primary"
-                        size="sm"
-                        icon={<Icon icon={TruckIcon} size="sm" />}
-                        isDisabled={!gateReady}
-                        onClick={requestApproval}
-                      />
-                    )}
-                  </div>
+                  {piece.marks.map((mark, index) => (
+                    <button
+                      key={mark.id}
+                      type="button"
+                      aria-label={`Mark ${index + 1}, ${mark.kind}`}
+                      aria-pressed={selected === mark.id}
+                      onClick={event => {
+                        event.stopPropagation();
+                        setDraft(null);
+                        setSelected(mark.id);
+                      }}
+                      style={{left: `${mark.x / 4}%`, top: `${mark.y / 4.8}%`}}
+                      {...stylex.props(
+                        s.pin,
+                        mark.finding === 'same' && s.pinSeen,
+                        (mark.finding === 'worse' || mark.finding === 'new') && s.pinWorse,
+                        selected === mark.id && s.pinOn,
+                      )}>
+                      {index + 1}
+                    </button>
+                  ))}
+                  {draft && (
+                    <button
+                      type="button"
+                      aria-label="New mark. Use the arrow keys to move it."
+                      onClick={event => event.stopPropagation()}
+                      onKeyDown={nudge}
+                      style={{left: `${draft.x / 4}%`, top: `${draft.y / 4.8}%`}}
+                      {...stylex.props(s.pin, s.pinDraft, s.pinOn)}>
+                      {piece.marks.length + 1}
+                    </button>
+                  )}
                 </div>
-              </main>
-              {/* ---- Rail: identity · composer · ledger ---- */}
-              <aside className="mel-rail" aria-label="Selected object and conservation ledger">
-                {selectedObject != null ? (
-                  <div className="mel-idBlock">
-                    <div className="mel-idTop">
-                      <span className="mel-idAcc">{selectedObject.id}</span>
-                      <GradeBadge grade={selectedObject.grade} />
-                      {selectedObject.daysSinceCheck > CHECK_POLICY_DAYS ? (
-                        <span className="mel-dueChip">
-                          check overdue · {selectedObject.daysSinceCheck}d
-                        </span>
-                      ) : null}
-                    </div>
-                    <Heading level={2} maxLines={2}>
-                      {selectedObject.title}
-                    </Heading>
-                    <div className="mel-idFacts">
-                      <span className="mel-idFactLabel">Maker</span>
-                      <span className="mel-idFactValue">
-                        {selectedObject.maker}, {selectedObject.dated}
-                      </span>
-                      <span className="mel-idFactLabel">Material</span>
-                      <span className="mel-idFactValue">{selectedObject.material}</span>
-                      <span className="mel-idFactLabel">Location</span>
-                      <span className="mel-idFactValue">
-                        {CASES.find(c => c.id === selectedObject.caseId)?.label ?? selectedObject.caseId}
-                      </span>
-                      <span className="mel-idFactLabel">Last check</span>
-                      <span className="mel-idFactValue">
-                        {selectedObject.lastChecked} · {selectedObject.daysSinceCheck}d ago ·{' '}
-                        {GRADE_META[selectedObject.grade].label}
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mel-emptyRail">
-                    <Heading level={2}>No object selected</Heading>
-                    <Text type="supporting" size="sm" color="secondary">
-                      Select a tile on the object wall to review its ledger and log a
-                      condition check. {objects.length - checksCurrent} of {objects.length}{' '}
-                      loan-listed objects still need a check inside the {CHECK_POLICY_DAYS}-day
-                      window.
-                    </Text>
-                  </div>
-                )}
-                {selectedObject != null ? (
-                  // Keyed so grade/tag drafts reset per object.
-                  <CheckComposer
-                    key={selectedObject.id}
-                    object={selectedObject}
-                    onLogCheck={(grade, tags, note) =>
-                      logCheck(selectedObject.id, grade, tags, note)
-                    }
-                  />
-                ) : (
-                  <div />
-                )}
-                <div className="mel-ledger">
-                  <div className="mel-ledgerHead">
-                    <span className="mel-overline">Conservation ledger</span>
-                    <span className="mel-caseMeta">{visibleLedger.length}</span>
-                    {selectedObject != null ? (
-                      <button
-                        type="button"
-                        className="mel-ledgerScope mel-fade"
-                        aria-pressed={ledgerScopeAll}
-                        onClick={() => setLedgerScopeAll(prev => !prev)}>
-                        {ledgerScopeAll ? 'All gallery' : `Only ${selectedObject.id}`}
-                      </button>
-                    ) : null}
-                  </div>
-                  <ul className="mel-ledgerList" aria-label="Conservation events, newest first">
-                    {visibleLedger.length === 0 ? (
-                      <li className="mel-ledgerRow">
-                        <div className="mel-ledgerBody">
-                          <span className="mel-ledgerKind">No events yet</span>
-                          <p className="mel-ledgerNote" style={{margin: 0}}>
-                            {selectedObject != null
-                              ? `No ledger events for ${selectedObject.id}. Log the first condition check above.`
-                              : 'No ledger events.'}
-                          </p>
-                        </div>
-                      </li>
-                    ) : (
-                      visibleLedger.map(event => (
-                        <LedgerRowView
-                          key={event.id}
-                          event={event}
-                          isNew={isSessionEvent(event.id)}
-                        />
-                      ))
-                    )}
-                  </ul>
-                </div>
-              </aside>
+              </div>
+              {isNarrow && log}
+              <Climate
+                caseId={piece.caseId}
+                cause={causes[piece.caseId]}
+                onCause={cause => setCauses(old => ({...old, [piece.caseId]: cause}))}
+              />
             </div>
           </LayoutContent>
+        }
+        end={
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={384} padding={0} role="complementary" label="Condition check">
+              {log}
+            </LayoutPanel>
+          )
         }
       />
     </div>

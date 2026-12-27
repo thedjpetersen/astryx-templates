@@ -1,23 +1,25 @@
+// Copyright (c) Meta Platforms, Inc. and affiliates.
+
 import type {AstryxPageTemplate} from '@astryxdesign/cli/template';
 
 const template = {
   type: 'page',
   name: 'Library Hold Fulfillment',
   description:
-    'Stacks pick-run console for library hold fulfillment: a run sheet of 56px item rows grouped under sticky stack-range headers with aisle-locator glyphs and a 14-cell walk-order run spine, beside a shelf-exception lane and a patron notice queue. Marking items pulled or not-on-shelf drives run progress, exception cards with found/transfer/cancel resolutions, and READY/TRANSIT/DELAY/CANCELLED notices sent in deterministic batches.',
+    'Morning round for library holds: a shelf map with the walking route and one dot per book, a picklist grouped by shelf range, a check-in desk that takes a barcode and prints a hold slip, and a queue of reader notices to send. Missing books can be found, borrowed from another branch, or cancelled. Choose it for pick, check in, and notify work. Built with Layout, SegmentedControl, TextInput, Button, and EmptyState around a custom map, book spines, and slip.',
   category: 'Tools - Library Pick-Run Console',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'LayoutPanel',
-    'Badge',
-    'Divider',
+    'Button',
     'EmptyState',
+    'Heading',
     'Icon',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
     'SegmentedControl',
-    'Text',
-    'Toast',
+    'SegmentedControlItem',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 

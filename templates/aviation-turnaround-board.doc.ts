@@ -1,21 +1,27 @@
+// Copyright (c) Meta Platforms, Inc. and affiliates.
+
 import type {AstryxPageTemplate} from '@astryxdesign/cli/template';
 
 const template = {
   type: 'page',
   name: 'Aviation Turnaround Board',
   description:
-    'Tarmac ramp-control Gantt for one concourse: a frozen stand column (flight pair, tail, aircraft glyph, pushback-risk chip) beside a 16:00–18:20 minute axis with a fixed now-line, four task lanes per stand (fuel, bags, catering, cabin) as clickable segments, a derived stat strip (OTP, late/tight counts, late minutes), and a detail bar whose Complete-now / Slip actions reflow downstream segments through the dependency graph and re-derive every chip and counter in the same render.',
+    'Gate timeline for one airport concourse: each aircraft is a bar with cabin work above and ramp work below, late departures push the next arrival at the same gate, and alerts offer a free gate to move to. The flight panel finishes or extends each phase and shows who is held up. Choose it for schedules where one delay causes another. Built with Layout, SegmentedControl, Selector, Drawer, BottomSheet, and Button around a custom timeline and phase pips.',
   category: 'Operations - Aviation Turnaround Board',
   componentsUsed: [
-    'Layout',
-    'LayoutHeader',
-    'LayoutContent',
-    'Heading',
-    'Text',
-    'Badge',
+    'BottomSheet',
     'Button',
+    'Drawer',
+    'Heading',
     'Icon',
-    'Tooltip',
+    'IconButton',
+    'Layout',
+    'LayoutContent',
+    'LayoutHeader',
+    'LayoutPanel',
+    'SegmentedControl',
+    'SegmentedControlItem',
+    'Selector',
   ],
 } satisfies AstryxPageTemplate;
 
