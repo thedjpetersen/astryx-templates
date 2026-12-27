@@ -4,18 +4,19 @@ const template = {
   type: 'page',
   name: 'Timeline',
   description:
-    'Service activity feed: chronological vertical timeline grouped under sticky date headers, icon markers on a connector rail, actor Avatars with Timestamps, detail Cards for deploys/alerts/comments, and a working event-type SegmentedControl filter.',
+    'Service audit timeline: newest-first events on a connector rail beside sticky date markers, under a six-day overview strip that plots every event by time and type. Type filter pills with live counts, person and text filters, value changes shown inline with a diff Popover, an alert chart, and an incident focus that isolates one incident and shows the time between its steps. A note field adds to the timeline. Choose it for audit logs, deploy histories and activity feeds where order and cause matter.',
   category: 'Content - Timeline',
   componentsUsed: [
-    'Avatar',
-    'Card',
+    'Button',
     'EmptyState',
+    'Heading',
     'Icon',
     'Layout',
-    'SegmentedControl',
-    'StatusDot',
-    'Timestamp',
-    'Token',
+    'LayoutContent',
+    'LayoutHeader',
+    'Popover',
+    'Selector',
+    'TextInput',
   ],
 } satisfies AstryxPageTemplate;
 
