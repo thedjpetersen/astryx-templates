@@ -3,915 +3,1204 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one album — 'Glass Harbor' by Novelle
- *   Arc, 2025: 11 tracks with fixed durations, fixed comma-formatted play
- *   counts, tracks 2 and 9 pre-liked, the artist blurb with a fixed
- *   2,318,004 monthly-listener stat; playback pinned to track 4 'Meridian
- *   Lights' at 1:47 of 4:23)
- * @output Music album page with a persistent now-playing dock: the scroll
- *   region opens with a gradient hero band (176px square cover-art
- *   placeholder with an inline-SVG monogram, 'Album' eyebrow, large title,
- *   artist Link, '2025 · 11 songs · 42 min' meta), an action row (large
- *   circular play/pause Button, ShuffleIcon + HeartIcon ToggleButtons, a
- *   MoreMenu), a track Table (# / title+artist / plays / heart / duration)
- *   where the playing row swaps its number for an AudioLinesIcon and gets a
- *   soft rounded cover-tinted highlight, and an 'About the artist' Card. A fixed 80px
- *   bottom dock shows the current track's thumb + title, a
- *   shuffle/skip/play-pause/skip/repeat transport, a scrub Slider between
- *   1:47 / 4:23 timecodes, and a mute-toggle volume Slider
- * @position Page template; emitted by `astryx template album-tracklist-player`
+ * Needle — an album page that keeps playing while you read it.
  *
- * Frame: Layout height="fill". No LayoutHeader — content scrolls under a
- * gradient hero band that carries a subtle back IconButton. The main column
- * caps at 960px and centers. LayoutFooter (80px, padding 0) is the
- * now-playing dock, outside the scroll region: left identity cluster 280px,
- * center transport + scrub flexible (max 640), right volume cluster 200px.
- * The unit here is a tracklist you click through — choose
- * podcast-episode-player when one long recording with chapters is the
- * subject, and a playlist/queue surface when the queue, not the catalog
- * page, is the hero.
+ * Frame: header 56 | album (fill) + now playing 380 (lyrics, queue) | player 88.
+ * One player state (track, position, queue) drives the moving level meter in
+ * the track row, the lyrics, the queue and the player. The colors of the page
+ * come from the cover; the now playing panel stays dark in both schemes, like
+ * the back of the sleeve.
  *
  * Responsive contract:
- * - >900px: dock shows all three clusters; the track table keeps all five
- *   columns; the hero lays cover art and titles side by side.
- * - <=900px: the dock's volume cluster hides; the left identity cluster
- *   relaxes from fixed 280px to a flexible min-width-0 column so titles
- *   truncate instead of clipping the transport.
- * - <=640px: the Plays column leaves the table (# / title / heart /
- *   duration remain) and the hero wraps the title block under the cover.
- *   The dock stacks — identity row, then the transport row centered, then
- *   the scrub row full-width — the footer height goes auto, and the
- *   shuffle/prev/next/repeat controls grow to 40px tap targets to match
- *   the play/pause button.
- * - Timecodes and play counts keep tabular numbers so scrubbing and the
- *   playing-row swap never jitter column widths.
+ *   >=1160px  album beside the now playing panel (which can be closed)
+ *   <1160px   the panel leaves the page; the player opens it full screen
+ *   <768px    rows drop plays; the player becomes a one-line mini player
  *
- * Container policy (media-catalog archetype): the page chrome is
- * frame-first — hero band, action row, and Table sit directly on the page;
- * the only Card is 'About the artist'. Cover art is a literal gradient with
- * an inline-SVG monogram (album art reads identically in both themes); no
- * <audio>, no network assets, no real playback — transport state is
- * useState-driven UI only.
- *
- * Color policy: the cover art (COVER_GRADIENT / COVER_LINE / COVER_TEXT) is
- * deliberately scheme-locked — album art is "ink" and must render the same
- * pixels in both themes, so it keeps raw literals and pins
- * colorScheme: 'dark' on its surface; the monogram/arc literals sit on that
- * locked surface and stay literal so they remain readable. Everything else
- * (the hero wash and the now-playing row tint) uses light-dark() pairs
- * derived from the cover palette so they track the active scheme.
+ * Fixture policy: fixed track times that add up to 42:00, original lyrics
+ * spread across each song, inline SVG covers, no audio.
  */
 
-import {useState, type CSSProperties} from 'react';
-
 import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import * as stylex from '@stylexjs/stylex';
+
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {Link} from '@astryxdesign/core/Link';
 import {MoreMenu} from '@astryxdesign/core/MoreMenu';
 import {Slider} from '@astryxdesign/core/Slider';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {
-  Table,
-  pixel,
-  proportional,
-  type TableColumn,
-  type TablePlugin,
-} from '@astryxdesign/core/Table';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowLeftIcon,
-  AudioLinesIcon,
-  BadgeCheckIcon,
-  ClockIcon,
+  CheckIcon,
+  ChevronDownIcon,
   HeartIcon,
+  ListMusicIcon,
+  MicVocalIcon,
   PauseIcon,
   PlayIcon,
+  PlusIcon,
+  Repeat1Icon,
   Repeat2Icon,
+  SearchIcon,
   ShuffleIcon,
   SkipBackIcon,
   SkipForwardIcon,
-  Volume1Icon,
   Volume2Icon,
   VolumeXIcon,
+  XIcon,
 } from 'lucide-react';
 
-// ============= COVER ART PAINT =============
-// Scheme-locked surface: the album cover is a literal gradient (album art
-// is "ink", like slide paper — identical pixels in both themes) with an
-// inline-SVG monogram. CoverArt pins colorScheme: 'dark' on this surface,
-// and the line/text literals below stay literal so they remain readable on
-// the locked paint. No image assets, no randomness.
+// ============= DATA =============
 
-const COVER_GRADIENT =
-  'linear-gradient(140deg, #10344F 0%, #1F5D7A 52%, #7FB6C9 100%)';
-const COVER_LINE = 'rgba(242, 247, 250, 0.4)';
-const COVER_TEXT = '#F2F7FA';
+interface Track {
+  id: string;
+  number: number;
+  title: string;
+  guest?: string;
+  seconds: number;
+  plays: number;
+  side: 'A' | 'B';
+  isInstrumental?: boolean;
+  verses?: string[][];
+}
 
-// Cover-derived tints at low alpha. These wash over token page surfaces, so
-// each stop is a light-dark() pair: light keeps the gradient's deep mid tone
-// (rgb 31 93 122), dark swaps to the gradient's bright end (rgb 127 182 201)
-// so the same cover hue stays visible over dark backgrounds.
-const HERO_TINT =
-  'linear-gradient(180deg, ' +
-  'light-dark(rgba(31, 93, 122, 0.16), rgba(127, 182, 201, 0.16)) 0%, ' +
-  'light-dark(rgba(31, 93, 122, 0.07), rgba(127, 182, 201, 0.07)) 55%, ' +
-  'light-dark(rgba(31, 93, 122, 0), rgba(127, 182, 201, 0)) 100%)';
-const NOW_PLAYING_TINT =
-  'light-dark(rgba(31, 93, 122, 0.09), rgba(127, 182, 201, 0.14))';
+const ALBUM = {title: 'Tidewater', artist: 'Halden Rey', year: 2025, genre: 'Dream pop', label: 'Second Harbor Records'};
+
+const TRACKS: Track[] = [
+  {id: 't1', number: 1, side: 'A', title: 'Low Water', seconds: 192, plays: 8_214_330, verses: [
+    ['The boats are lying on their sides', 'like dogs asleep in afternoon', 'You said the sea forgets its way', 'I said it will be back by noon'],
+    ['Low water, low water', 'everything we lost is showing', 'Low water, low water', 'and the wind has started going'],
+    ['A shoe, a bell, a garden chair', 'the things we never meant to keep', 'You wrote our names in standing sand', 'and I pretended not to read'],
+    ['Low water, low water', 'everything we lost is showing', 'Low water, low water', 'stay until the tide is going'],
+  ]},
+  {id: 't2', number: 2, side: 'A', title: 'Salt on the Glass', seconds: 263, plays: 21_940_118, verses: [
+    ['There is salt on the glass again', 'from a storm I did not hear', 'You were sleeping like a harbor', 'with the lights left on all year'],
+    ['I drew a door with one wet finger', 'and I drew a road outside', 'By the time you brought the coffee', 'it had run down on both sides'],
+    ['So hold the window, hold the frame', 'hold the weather by its name', 'What the sea wants, it can ask', 'We are only salt on glass'],
+    ['Now the neighbors leave in winter', 'and they board the summer rooms', 'You keep a jar of sand for somebody', 'who is coming home in June'],
+    ['So hold the window, hold the frame', 'hold the weather by its name', 'What the sea wants, it can ask', 'We are only salt on glass'],
+    ['And in the morning, when it clears', 'you can see for thirty years', 'You can see the whole way back', 'through a little salt on glass'],
+  ]},
+  {id: 't3', number: 3, side: 'A', title: 'Harbor Lights, Off', guest: 'Ines Mota', seconds: 228, plays: 6_507_882},
+  {id: 't4', number: 4, side: 'A', title: 'Slack Tide', seconds: 125, plays: 2_118_046, isInstrumental: true},
+  {id: 't5', number: 5, side: 'A', title: 'Every Map Is Old', seconds: 281, plays: 11_376_201, verses: [
+    ['They moved the river in the spring', 'and nobody has drawn it yet', 'You drive with one hand on the wheel', 'and one hand on the way I left'],
+    ['Every map is old', 'the day they fold it', 'Every road is told', 'by those who sold it'],
+    ['I know a town that is a name', 'above a field of yellow rape', 'You said, that is the way with us', 'We are the name, and not the place'],
+    ['Every map is old', 'the day they fold it', 'Every hand is cold', 'until you hold it'],
+  ]},
+  {id: 't6', number: 6, side: 'A', title: 'Kelp', seconds: 200, plays: 3_902_554},
+  {id: 't7', number: 7, side: 'B', title: 'The Ferry Doesn’t Wait', seconds: 236, plays: 14_083_667, verses: [
+    ['Run, you said, and so we ran', 'with one good suitcase and a fan', 'Your mother waving from the wall', 'as if she knew about it all'],
+    ['The ferry doesn’t wait for love', 'it hardly waits for me', 'It has a time, it has a rope', 'it has the open sea'],
+    ['We made it with a yard to spare', 'the engine shaking in our hair', 'And all the way you did not say', 'what you had left there on the quay'],
+    ['The ferry doesn’t wait for love', 'it hardly waits for me', 'It has a time, it has a rope', 'and you, and then the sea'],
+  ]},
+  {id: 't8', number: 8, side: 'B', title: 'Moonrise, Reversed', seconds: 302, plays: 5_266_940, isInstrumental: true},
+  {id: 't9', number: 9, side: 'B', title: 'Your Brother’s Coat', seconds: 214, plays: 9_730_415},
+  {id: 't10', number: 10, side: 'B', title: 'Undertow', guest: 'The Small Hours Choir', seconds: 257, plays: 17_455_093},
+  {id: 't11', number: 11, side: 'B', title: 'Low Water (Reprise)', seconds: 222, plays: 1_884_207},
+];
+const TRACK_BY_ID = new Map(TRACKS.map(t => [t.id, t]));
+const TOTAL_MINUTES = Math.round(TRACKS.reduce((sum, t) => sum + t.seconds, 0) / 60);
+
+interface LyricLine {
+  text: string;
+  start: number;
+  isVerseStart: boolean;
+}
+
+/** Spreads the lines over the song, with a rest between verses. */
+function lyricsFor(track: Track): LyricLine[] {
+  if (!track.verses) return [];
+  const intro = 14;
+  const rest = 8;
+  const count = track.verses.flat().length;
+  const step = (track.seconds - intro - 16 - rest * (track.verses.length - 1)) / count;
+  const lines: LyricLine[] = [];
+  let at = intro;
+  track.verses.forEach(verse => {
+    verse.forEach((text, i) => {
+      lines.push({text, start: at, isVerseStart: i === 0});
+      at += step;
+    });
+    at += rest;
+  });
+  return lines;
+}
+
+type ArtKind = 'tide' | 'window' | 'dune' | 'pines' | 'bloom' | 'rail';
+
+const MORE: Array<{id: string; title: string; year: number; kind: ArtKind; note: string}> = [
+  {id: 'a1', title: 'Rooms by the Road', year: 2023, kind: 'window', note: 'Album'},
+  {id: 'a2', title: 'Heat Index', year: 2021, kind: 'dune', note: 'Album'},
+  {id: 'a3', title: 'Needle Pines', year: 2020, kind: 'pines', note: 'EP'},
+  {id: 'a4', title: 'What the Garden Did', year: 2018, kind: 'bloom', note: 'Album'},
+  {id: 'a5', title: 'Night Train Demos', year: 2017, kind: 'rail', note: 'EP'},
+];
+
+const clock = (seconds: number) => {
+  const total = Math.max(0, Math.floor(seconds + 0.001));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+/** A fixed shuffle, so the demo always deals the same order. */
+function shuffled(ids: string[]): string[] {
+  const list = [...ids];
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.abs(Math.sin((i + 3) * 78.233) * 43758.5453) % (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Main column: max 960, centered; shared by the hero and the body.
-  column: {
-    width: '100%',
-    maxWidth: 960,
-    marginInline: 'auto',
-    paddingInline: 'var(--spacing-6)',
+/** Dusk rose from the cover. Inline because StyleX rewrites light-dark(). */
+const COVER_VARS = {
+  '--ne-ink': 'light-dark(#A1315B, #FF9CBB)',
+  '--ne-fill': 'light-dark(#A1315B, #FF9CBB)',
+  '--ne-on': 'light-dark(#FFFFFF, #3A0A1E)',
+  '--ne-soft': 'light-dark(rgba(161, 49, 91, 0.09), rgba(255, 156, 187, 0.14))',
+  '--ne-wash-1': 'light-dark(#F6D9DC, #4A2B4C)',
+  '--ne-wash-2': 'light-dark(#E6E0F2, #2A2850)',
+} as CSSProperties;
+
+const WIDE = '@media (min-width: 1160px)';
+const PHONE = '@media (max-width: 767px)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const HOVER = '@media (hover: hover)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const DARK_RING = {default: 'none', ':focus-visible': '2px solid #FFFFFF'};
+
+const bounce = stylex.keyframes({
+  '0%': {transform: 'scaleY(0.3)'},
+  '35%': {transform: 'scaleY(1)'},
+  '65%': {transform: 'scaleY(0.5)'},
+  '100%': {transform: 'scaleY(0.3)'},
+});
+
+const s = stylex.create({
+  root: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.875rem',
+    lineHeight: '20px',
   },
-  // Gradient hero band the content scrolls under: an even, full-width
-  // cover-derived wash that fades vertically into the page background.
-  heroBand: {
-    background: HERO_TINT,
-    paddingTop: 'var(--spacing-4)',
-    paddingBottom: 'var(--spacing-6)',
-  },
-  heroRow: {flexWrap: 'wrap'},
-  // <=640px: force the title block onto its own flex line under the cover
-  // (a fill item with minWidth 0 would shrink forever and never wrap).
-  heroTitleCompact: {minWidth: 0, flexBasis: '100%'},
-  heroTitle: {
-    fontSize: 44,
-    lineHeight: 1.1,
-    letterSpacing: '-0.02em',
-  },
-  eyebrow: {
-    textTransform: 'uppercase',
-    letterSpacing: '0.14em',
-  },
-  bodyColumn: {
-    paddingTop: 'var(--spacing-5)',
-    paddingBottom: 'var(--spacing-8)',
-  },
-  // Large circular play/pause in the action row.
-  heroPlayButton: {
-    width: 56,
-    height: 56,
-    borderRadius: '50%',
-  },
-  // ============= DOCK =============
-  dock: {
-    height: 80,
+  truncate: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  secondary: {color: 'var(--color-text-secondary)'},
+  tabular: {fontVariantNumeric: 'tabular-nums'},
+  grow: {flexGrow: 1, minWidth: 0},
+  strong: {fontWeight: 600},
+
+  header: {
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-4)',
-    paddingInline: 'var(--spacing-4)',
+    gap: 16,
+    height: 56,
+    flexShrink: 0,
+    paddingInline: {default: 24, [PHONE]: 16},
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
   },
-  dockIdentityWide: {width: 280, flexShrink: 0, minWidth: 0},
-  dockIdentityNarrow: {flex: '1 1 160px', minWidth: 0},
-  dockCenter: {
-    flex: '1 1 auto',
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontFamily: 'var(--font-family-heading)', fontWeight: 700, fontSize: '1.125rem', letterSpacing: '-0.02em'},
+  brandMark: {display: 'block', width: 28, height: 28, color: 'var(--ne-ink)'},
+  search: {flexGrow: 1, maxWidth: 320, marginInlineStart: 'auto'},
+
+  body: {position: 'relative', display: 'flex', flexGrow: 1, minHeight: 0},
+  page: {flexGrow: 1, minWidth: 0, overflowY: 'auto'},
+
+  // ---- hero ----
+  hero: {
+    display: 'grid',
+    gridTemplateColumns: {default: '248px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 32,
+    rowGap: 20,
+    alignItems: 'end',
+    justifyItems: {default: 'stretch', [PHONE]: 'center'},
+    textAlign: {default: 'start', [PHONE]: 'center'},
+    paddingInline: {default: 32, [PHONE]: 16},
+    paddingTop: {default: 32, [PHONE]: 24},
+    paddingBottom: 24,
+    backgroundImage: 'linear-gradient(to bottom, transparent, var(--color-background-surface)), linear-gradient(100deg, var(--ne-wash-1), var(--ne-wash-2))',
+  },
+  cover: {display: 'block', width: {default: '100%', [PHONE]: 208}, aspectRatio: '1', borderRadius: 'var(--radius-element)', boxShadow: '0 18px 40px -12px rgba(38, 20, 52, 0.55)'},
+  title: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: '3.5rem', [PHONE]: '2.125rem'},
+    lineHeight: {default: '60px', [PHONE]: '40px'},
+    fontWeight: 700,
+    letterSpacing: '-0.035em',
+  },
+  artist: {marginTop: 4, fontSize: {default: '1.375rem', [PHONE]: '1.125rem'}, lineHeight: '30px', fontWeight: 500, color: 'var(--ne-ink)'},
+  facts: {marginTop: 2, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  actions: {display: 'flex', alignItems: 'center', justifyContent: {default: 'flex-start', [PHONE]: 'center'}, gap: 8, marginTop: 20},
+  bigButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minWidth: 116,
+    height: 44,
+    paddingInline: 20,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--ne-fill)',
+    color: 'var(--ne-on)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '1rem',
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: 2,
+    filter: {default: 'none', ':hover': 'brightness(1.08)'},
+  },
+  bigButtonSoft: {backgroundColor: 'var(--ne-soft)', color: 'var(--ne-ink)'},
+
+  // ---- tracks ----
+  tracks: {paddingInline: {default: 20, [PHONE]: 4}, paddingBottom: 8},
+  sideName: {gridColumn: 'span 2'},
+  track: {
+    display: 'grid',
+    gridTemplateColumns: {default: '32px minmax(0, 1fr) 112px 32px 48px 32px', [PHONE]: '28px minmax(0, 1fr) 40px 36px'},
+    alignItems: 'center',
+    columnGap: {default: 12, [PHONE]: 8},
+    minHeight: {default: 48, [PHONE]: 56},
+    paddingInline: 12,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+  },
+  side: {minHeight: 36, paddingTop: 8, fontSize: '0.8125rem', fontWeight: 600, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums', backgroundColor: 'transparent'},
+  trackOn: {backgroundColor: {default: 'var(--ne-soft)', [HOVER]: {default: 'var(--ne-soft)', ':hover': 'var(--ne-soft)'}}},
+  rule: {height: 1, marginInlineStart: {default: 56, [PHONE]: 48}, marginInlineEnd: 12, backgroundColor: 'var(--color-border)'},
+  numberButton: {
+    position: 'relative',
+    display: 'grid',
+    placeItems: 'center',
+    width: 32,
+    height: 32,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.9375rem',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: RING,
+  },
+  restFace: {gridArea: '1 / 1', opacity: {default: 1, [stylex.when.ancestor(':hover')]: 0}},
+  hoverFace: {gridArea: '1 / 1', display: 'grid', color: 'var(--color-text-primary)', opacity: {default: 0, [stylex.when.ancestor(':hover')]: 1}},
+  trackTitle: {
+    display: 'block',
+    width: '100%',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.9375rem',
+    lineHeight: '20px',
+    fontWeight: 500,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: 2,
+    borderRadius: 4,
+  },
+  inkText: {color: 'var(--ne-ink)', fontWeight: 600},
+  guest: {fontSize: '0.8125rem', lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  number: {textAlign: 'end', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  offPhone: {display: {default: 'block', [PHONE]: 'none'}},
+  heart: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 32,
+    height: 32,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'transparent',
+    color: {default: 'var(--color-text-secondary)', ':hover': 'var(--ne-ink)'},
+    cursor: 'pointer',
+    outline: RING,
+  },
+  heartOn: {color: {default: 'var(--ne-ink)', ':hover': 'var(--ne-ink)'}},
+  meter: {display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: 2, width: 18, height: 16, color: 'var(--ne-ink)'},
+  meterBar: {
+    width: 3,
+    height: '100%',
+    borderRadius: 1,
+    backgroundColor: 'currentColor',
+    transformOrigin: 'bottom',
+    transform: 'scaleY(0.3)',
+    animationName: {default: bounce, [CALM]: 'none'},
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'ease-in-out',
+  },
+  meterStill: {animationPlayState: 'paused'},
+  beat: (seconds: number, delay: number) => ({animationDuration: `${seconds}s`, animationDelay: `${delay}s`}),
+
+  // ---- more albums ----
+  more: {paddingInline: {default: 32, [PHONE]: 16}, paddingTop: 28, paddingBottom: 40},
+  h2: {margin: 0, marginBottom: 16, fontFamily: 'var(--font-family-heading)', fontSize: '1.25rem', lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.01em'},
+  shelf: {display: 'grid', gridAutoFlow: 'column', gridAutoColumns: 'minmax(148px, 1fr)', gap: 20, overflowX: 'auto', paddingBottom: 8, scrollSnapType: 'x proximity'},
+  shelfItem: {scrollSnapAlign: 'start', minWidth: 0},
+  shelfArt: {display: 'block', width: '100%', aspectRatio: '1', borderRadius: 'var(--radius-element)', marginBottom: 8},
+  legal: {marginTop: 28, fontSize: '0.8125rem', color: 'var(--color-text-secondary)'},
+
+  // ---- now playing panel: dark in both schemes ----
+  panel: {
+    display: 'flex',
+    flexDirection: 'column',
+    width: 380,
+    flexShrink: 0,
+    minHeight: 0,
+    colorScheme: 'dark',
+    backgroundColor: '#2A2548',
+    backgroundImage: 'linear-gradient(170deg, #2C2C5E 0%, #3D2850 48%, #5A2A48 100%)',
+    color: '#FFFFFF',
+  },
+  panelFull: {position: 'fixed', inset: 0, width: '100%', zIndex: 20},
+  panelHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, height: 56, flexShrink: 0, paddingInline: 12},
+  panelScroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', paddingInline: 12, paddingBottom: 24},
+  // The words dissolve at both ends instead of being cut by the edge.
+  fadeEnds: {maskImage: 'linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 72px), transparent)'},
+  lyricBox: {paddingInline: 12, paddingTop: 28, paddingBottom: 240},
+  lyric: {
+    display: 'block',
+    width: '100%',
+    paddingInline: 0,
+    paddingBlock: 6,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: {default: 'rgba(255, 255, 255, 0.58)', [HOVER]: {default: 'rgba(255, 255, 255, 0.58)', ':hover': 'rgba(255, 255, 255, 0.86)'}},
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: '1.5rem',
+    lineHeight: '31px',
+    fontWeight: 700,
+    letterSpacing: '-0.015em',
+    textAlign: 'start',
+    textWrap: 'balance',
+    cursor: 'pointer',
+    outline: DARK_RING,
+    borderRadius: 6,
+    transformOrigin: 'left center',
+    transitionProperty: 'color, transform',
+    transitionDuration: {default: '260ms', [CALM]: '0ms'},
+  },
+  lyricOn: {color: {default: '#FFFFFF', [HOVER]: {default: '#FFFFFF', ':hover': '#FFFFFF'}}, transform: 'scale(1.03)'},
+  verseStart: {marginTop: 28},
+  rests: {display: 'flex', gap: 8, paddingBlock: 14},
+  restDot: {width: 9, height: 9, borderRadius: 'var(--radius-full)', backgroundColor: 'rgba(255, 255, 255, 0.3)'},
+  restDotOn: {backgroundColor: '#FFFFFF'},
+  queueHead: {paddingInline: 12, paddingTop: 12, paddingBottom: 6, fontSize: '0.8125rem', fontWeight: 600, color: 'rgba(255, 255, 255, 0.74)'},
+  queueRow: {display: 'grid', gridTemplateColumns: '40px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12, minHeight: 56, paddingInline: 12, borderRadius: 'var(--radius-element)', backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'rgba(255, 255, 255, 0.1)'}}},
+  queueArt: {display: 'block', width: 40, height: 40, borderRadius: 6},
+  queueTitle: {
+    display: 'block',
+    width: '100%',
     minWidth: 0,
-    maxWidth: 640,
-    marginInline: 'auto',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: '#FFFFFF',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.9375rem',
+    lineHeight: '20px',
+    fontWeight: 500,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: DARK_RING,
+    borderRadius: 4,
   },
-  dockVolume: {width: 200, flexShrink: 0},
-  // <=640px: the dock stacks (identity / transport / scrub) and the footer
-  // height goes auto; block padding replaces the fixed 80px row height.
-  dockCompact: {
-    paddingBlock: 'var(--spacing-3)',
-    paddingInline: 'var(--spacing-4)',
+  dim: {color: 'rgba(255, 255, 255, 0.74)'},
+  queueTools: {display: 'flex', alignItems: 'center', gap: 2},
+
+  // ---- phone now playing ----
+  sheetBody: {display: 'flex', flexDirection: 'column', flexShrink: 0, paddingInline: 24, paddingBottom: 'max(20px, env(safe-area-inset-bottom))', gap: 14},
+  sheetCoverWrap: {flexGrow: 1, minHeight: 0, display: 'grid', placeItems: 'center', padding: 24},
+  sheetCover: {display: 'block', width: 'min(100%, 46dvh)', aspectRatio: '1', borderRadius: 'var(--radius-element)', boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)'},
+  sheetTitle: {fontFamily: 'var(--font-family-heading)', fontSize: '1.375rem', lineHeight: '28px', fontWeight: 700},
+  sheetRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12},
+
+  // ---- player ----
+  player: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr)',
+    alignItems: 'center',
+    columnGap: 24,
+    height: 88,
+    flexShrink: 0,
+    paddingInline: 20,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
   },
-  dockPlayButton: {
-    width: 40,
-    height: 40,
-    borderRadius: '50%',
+  nowCell: {display: 'flex', alignItems: 'center', gap: 12, minWidth: 0},
+  thumb: {display: 'block', width: 56, height: 56, borderRadius: 'var(--radius-inner)', flexShrink: 0},
+  transport: {display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 2},
+  key: {
+    position: 'relative',
+    display: 'grid',
+    placeItems: 'center',
+    width: 36,
+    height: 36,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    cursor: 'pointer',
+    outline: RING,
   },
-  // <=640px: shuffle/prev/next/repeat grow from the 28px `sm` chrome to
-  // 40px tap targets (matching dockPlayButton) — the dock is the primary
-  // touch surface on phones.
-  dockTransportTouch: {width: 40, height: 40},
-  // Lucide's play triangle sits left-of-center in its viewBox; nudge it
-  // right so it looks optically centered inside the round buttons.
-  playGlyphNudge: {display: 'inline-flex', transform: 'translateX(1.5px)'},
-  truncate: {minWidth: 0},
-};
+  keyOn: {
+    color: 'var(--ne-ink)',
+    '::after': {content: '""', position: 'absolute', bottom: 2, left: '50%', width: 4, height: 4, marginInlineStart: -2, borderRadius: 2, backgroundColor: 'currentColor'},
+  },
+  keyDark: {color: '#FFFFFF', width: 48, height: 48, backgroundColor: {default: 'transparent', ':hover': 'rgba(255, 255, 255, 0.12)'}},
+  keyPlay: {width: 40, height: 40, backgroundColor: {default: 'var(--color-text-primary)', ':hover': 'var(--color-text-primary)'}, color: 'var(--color-background-surface)', outlineOffset: 2},
+  keyPlayBig: {width: 68, height: 68, backgroundColor: {default: '#FFFFFF', ':hover': '#FFFFFF'}, color: '#2A2548', outlineOffset: 2},
+  scrubRow: {display: 'grid', gridTemplateColumns: '36px minmax(0, 1fr) 36px', alignItems: 'center', columnGap: 10, fontSize: '0.75rem', lineHeight: '16px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  scrubRowDark: {color: 'rgba(255, 255, 255, 0.8)'},
+  end: {textAlign: 'end'},
+  scrub: {position: 'relative', height: 20, display: 'flex', alignItems: 'center', cursor: 'pointer', touchAction: 'none', outline: RING, borderRadius: 4},
+  scrubTrack: {position: 'relative', width: '100%', height: 5, borderRadius: 3, overflow: 'hidden', backgroundColor: 'var(--color-border-emphasized)'},
+  scrubTrackDark: {backgroundColor: 'rgba(255, 255, 255, 0.28)'},
+  scrubFill: {position: 'absolute', inset: 0, backgroundColor: 'var(--ne-ink)', transformOrigin: 'left center'},
+  scrubFillDark: {backgroundColor: '#FFFFFF'},
+  scaled: (n: number) => ({transform: `scaleX(${n})`}),
+  knob: {position: 'absolute', top: 4, width: 12, height: 12, marginInlineStart: -6, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--ne-ink)', boxShadow: '0 0 0 2px var(--color-background-surface)', pointerEvents: 'none'},
+  knobDark: {backgroundColor: '#FFFFFF', boxShadow: 'none'},
+  at: (pct: number) => ({left: `${pct}%`}),
+  extras: {display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4, minWidth: 0},
+  volume: {width: 96, flexShrink: 1},
 
-// ============= DATA =============
-// Deterministic fixtures: fixed durations, fixed play counts, fixed
-// listener stat. No clocks, no randomness, no network assets.
+  // ---- mini player ----
+  mini: {position: 'relative', display: 'flex', alignItems: 'center', gap: 4, height: 64, flexShrink: 0, paddingInlineStart: 8, paddingInlineEnd: 8, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', backgroundColor: 'var(--color-background-surface)'},
+  miniOpen: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    flexGrow: 1,
+    minWidth: 0,
+    padding: 4,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-element)',
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.9375rem',
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: RING,
+  },
+  miniArt: {display: 'block', width: 44, height: 44, borderRadius: 8, flexShrink: 0},
+  miniProgress: {position: 'absolute', top: -1, insetInline: 0, height: 2, backgroundColor: 'var(--ne-ink)', transformOrigin: 'left center'},
+  key44: {width: 44, height: 44},
+});
 
-const ALBUM_TITLE = 'Glass Harbor';
-const ARTIST_NAME = 'Novelle Arc';
-const ALBUM_META = '2025 · 11 songs · 42 min';
-const MONTHLY_LISTENERS = '2,318,004';
-const ARTIST_BLURB =
-  'Novelle Arc are a coastal ambient-pop duo from Kirkenes who record in a ' +
-  'converted ferry terminal at the edge of the harbor. Glass Harbor, their ' +
-  'third record, was tracked across a winter of night ferries and slack tides — ' +
-  'tape loops of hull resonance under close-mic vocals and glass percussion.';
+// ============= ARTWORK =============
 
-type TrackRow = {
-  id: string;
-  n: number;
-  title: string;
-  durationSec: number;
-  plays: string;
-};
-
-const TRACKS: TrackRow[] = [
-  {id: 'gh-01', n: 1, title: 'First Light', durationSec: 192, plays: '1,204,332'},
-  {id: 'gh-02', n: 2, title: 'Undertow', durationSec: 245, plays: '987,410'},
-  {id: 'gh-03', n: 3, title: 'Paper Compass', durationSec: 228, plays: '1,102,558'},
-  {id: 'gh-04', n: 4, title: 'Meridian Lights', durationSec: 263, plays: '1,318,927'},
-  {id: 'gh-05', n: 5, title: 'Salt & Static', durationSec: 211, plays: '864,201'},
-  {id: 'gh-06', n: 6, title: 'Harbor Glass', durationSec: 302, plays: '915,472'},
-  {id: 'gh-07', n: 7, title: 'Night Ferry', durationSec: 237, plays: '792,644'},
-  {id: 'gh-08', n: 8, title: 'Low Tide Letters', durationSec: 199, plays: '688,310'},
-  {id: 'gh-09', n: 9, title: 'Cassiopeia', durationSec: 281, plays: '1,046,205'},
-  {id: 'gh-10', n: 10, title: 'Driftworks', durationSec: 206, plays: '621,447'},
-  {id: 'gh-11', n: 11, title: 'The Long Calm', durationSec: 408, plays: '573,988'},
-];
-
-const TRACK_COUNT = TRACKS.length;
-
-// Fixture pins playback to track 4 "Meridian Lights" at 1:47 of 4:23.
-const INITIAL_TRACK_INDEX = 3;
-const INITIAL_ELAPSED_SEC = 107;
-// Tracks 2 and 9 arrive pre-liked.
-const INITIAL_LIKED_IDS = ['gh-02', 'gh-09'];
-
-/** 107 -> "1:47". Fixed fixture seconds only — never a clock. */
-function formatTime(totalSec: number): string {
-  const min = Math.floor(totalSec / 60);
-  const sec = totalSec % 60;
-  return `${min}:${String(sec).padStart(2, '0')}`;
+function Art({kind, label, xstyle, uid}: {kind: ArtKind; label?: string; xstyle?: stylex.StyleXStyles; uid: string}) {
+  const sky = `${uid}-sky`;
+  const palettes: Record<ArtKind, [string, string, string]> = {
+    tide: ['#23285C', '#8E3E6E', '#FFB48A'],
+    window: ['#0F3D3E', '#1F6B63', '#F4D58D'],
+    dune: ['#F7C873', '#EF7F4D', '#B3324A'],
+    pines: ['#DDE7E0', '#8FB6A4', '#2D5A4C'],
+    bloom: ['#FBE3E8', '#F2A7B8', '#D7577A'],
+    rail: ['#11131C', '#252B42', '#4B5785'],
+  };
+  const [a, b, c] = palettes[kind];
+  return (
+    <svg viewBox="0 0 300 300" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'} {...stylex.props(xstyle)}>
+      <defs>
+        <linearGradient id={sky} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={a} />
+          <stop offset="0.6" stopColor={b} />
+          <stop offset="1" stopColor={c} />
+        </linearGradient>
+        <linearGradient id={`${uid}-sea`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#3A2A5E" />
+          <stop offset="1" stopColor="#14153A" />
+        </linearGradient>
+        <clipPath id={`${uid}-clip`}>
+          <rect width="300" height="300" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${uid}-clip)`}>
+        {kind === 'tide' && (
+          <>
+            <rect width="300" height="176" fill={`url(#${sky})`} />
+            <circle cx="186" cy="112" r="52" fill="#FFE7CC" />
+            <circle cx="186" cy="112" r="52" fill="#FFB48A" opacity="0.25" />
+            <path d="M0 150C40 132 74 140 108 150S180 164 214 150 270 138 300 148V178H0Z" fill="#5B2F66" opacity="0.8" />
+            <rect y="172" width="300" height="128" fill={`url(#${uid}-sea)`} />
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => {
+              const y = 182 + i * 12.5;
+              const half = 50 - i * 1.5 + (i % 2 ? 12 : -6);
+              return <path key={i} d={`M${186 - half} ${y}Q${186 - half / 2} ${y - 4} 186 ${y}T${186 + half} ${y}`} stroke="#FFD0AC" strokeWidth={4.5 - i * 0.25} strokeLinecap="round" fill="none" opacity={0.95 - i * 0.08} />;
+            })}
+            {[0, 1, 2, 3, 4].map(i => (
+              <path key={i} d={`M${20 + i * 14} ${196 + i * 22}h${46 - i * 4}`} stroke="#8D7BC4" strokeWidth="2.5" strokeLinecap="round" opacity="0.5" />
+            ))}
+            <path d="M58 168L64 146L78 168ZM52 170H86L80 178H58Z" fill="#14153A" />
+          </>
+        )}
+        {kind === 'window' && (
+          <>
+            <rect width="300" height="300" fill={a} />
+            <rect x="62" y="52" width="176" height="196" rx="4" fill={c} />
+            <path d="M62 190C110 150 170 214 238 168V248H62Z" fill={b} />
+            <circle cx="186" cy="106" r="24" fill="#FFFDF2" />
+            <path d="M150 52V248M62 148H238" stroke={a} strokeWidth="9" />
+            <rect x="48" y="248" width="204" height="14" rx="3" fill="#F9EBC4" />
+          </>
+        )}
+        {kind === 'dune' && (
+          <>
+            <rect width="300" height="300" fill={a} />
+            <circle cx="96" cy="92" r="42" fill="#FFF4D6" />
+            <path d="M0 178C80 118 150 210 300 128V300H0Z" fill={b} />
+            <path d="M0 236C110 170 190 262 300 196V300H0Z" fill={c} />
+            <path d="M0 236C110 170 190 262 300 196" fill="none" stroke="#FFD49A" strokeWidth="4" />
+          </>
+        )}
+        {kind === 'pines' && (
+          <>
+            <rect width="300" height="300" fill={a} />
+            {[30, 78, 126, 174, 222, 270].map((x, i) => (
+              <path key={x} d={`M${x} ${70 + (i % 3) * 26}L${x + 34} 300H${x - 34}Z`} fill={i % 2 ? b : c} />
+            ))}
+            <circle cx="226" cy="62" r="20" fill="#F26B4E" />
+          </>
+        )}
+        {kind === 'bloom' && (
+          <>
+            <rect width="300" height="300" fill={a} />
+            {[0, 45, 90, 135, 180, 225, 270, 315].map((angle, i) => (
+              <ellipse key={angle} cx="150" cy="84" rx="34" ry="68" fill={i % 2 ? b : c} opacity="0.88" transform={`rotate(${angle} 150 150)`} />
+            ))}
+            <circle cx="150" cy="150" r="30" fill="#FFD166" />
+          </>
+        )}
+        {kind === 'rail' && (
+          <>
+            <rect width="300" height="300" fill={a} />
+            <path d="M150 96L-60 300H360Z" fill={b} />
+            <path d="M144 96L60 300M156 96L240 300" stroke="#C9D3F5" strokeWidth="5" />
+            {[0, 1, 2, 3, 4].map(i => (
+              <path key={i} d={`M${136 - i * 20} ${116 + i * i * 9}H${164 + i * 20}`} stroke={c} strokeWidth={4 + i * 2} />
+            ))}
+            <circle cx="150" cy="78" r="15" fill="#FFE08A" />
+          </>
+        )}
+      </g>
+    </svg>
+  );
 }
 
-// ============= COVER ART =============
-
-/**
- * Square cover-art placeholder: literal gradient with an inline-SVG "GH"
- * monogram over harbor-swell arcs. Renders at 176px in the hero and 48px
- * in the dock from the same deterministic paint.
- */
-function CoverArt({size}: {size: number}) {
+function NeedleMark() {
   return (
-    <div
-      aria-hidden
-      style={{
-        width: size,
-        height: size,
-        flexShrink: 0,
-        borderRadius: 'var(--radius-container)',
-        // Scheme-locked album art: same pixels in both themes (see header
-        // "Color policy"); literals only inside this surface.
-        colorScheme: 'dark',
-        background: COVER_GRADIENT,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        boxShadow: size >= 96 ? 'var(--shadow-high)' : undefined,
-      }}>
-      <svg
-        viewBox="0 0 96 96"
-        width={size * 0.62}
-        height={size * 0.62}
-        role="presentation">
-        <circle
-          cx="48"
-          cy="48"
-          r="36"
-          fill="none"
-          stroke={COVER_LINE}
-          strokeWidth="1.5"
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.brandMark)}>
+      <circle cx="12" cy="16" r="10.5" fill="currentColor" />
+      <circle cx="12" cy="16" r="3" fill="var(--color-background-surface)" />
+      <path d="M25 2.5v9.5l-7 6" fill="none" stroke="var(--color-background-surface)" strokeWidth="6" />
+      <path d="M25 2.5v9.5l-7 6" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const BEATS: Array<[number, number]> = [[0.9, -0.2], [0.7, -0.5], [1.1, -0.1], [0.8, -0.35]];
+
+function LevelMeter({isPlaying}: {isPlaying: boolean}) {
+  return (
+    <span aria-hidden="true" {...stylex.props(s.meter)}>
+      {BEATS.map(([seconds, delay]) => (
+        <span key={delay} {...stylex.props(s.meterBar, s.beat(seconds, delay), !isPlaying && s.meterStill)} />
+      ))}
+    </span>
+  );
+}
+
+// ============= PIECES =============
+
+interface PlayerState {
+  trackId: string;
+  pos: number;
+  isPlaying: boolean;
+  queue: string[];
+  isShuffled: boolean;
+  repeat: 'off' | 'all' | 'one';
+}
+
+interface Controls {
+  toggle: () => void;
+  seek: (t: number) => void;
+  next: () => void;
+  previous: () => void;
+  shuffle: () => void;
+  cycleRepeat: () => void;
+}
+
+function Scrubber({pos, total, onSeek, isDark = false}: {pos: number; total: number; onSeek: (t: number) => void; isDark?: boolean}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const share = clamp(pos / total, 0, 1);
+  const seekTo = (clientX: number) => {
+    const box = ref.current?.getBoundingClientRect();
+    if (box) onSeek(clamp((clientX - box.left) / box.width, 0, 1) * total);
+  };
+  const onMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.buttons === 1) seekTo(event.clientX);
+  };
+  const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step: Record<string, number> = {ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5};
+    if (event.key in step) onSeek(clamp(pos + step[event.key], 0, total));
+    else if (event.key === 'Home') onSeek(0);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  return (
+    <div {...stylex.props(s.scrubRow, isDark && s.scrubRowDark)}>
+      <span {...stylex.props(s.end)}>{clock(pos)}</span>
+      <div
+        ref={ref}
+        role="slider"
+        tabIndex={0}
+        aria-label="Seek in song"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={Math.round(pos)}
+        aria-valuetext={`${clock(pos)} of ${clock(total)}`}
+        onPointerDown={event => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          seekTo(event.clientX);
+        }}
+        onPointerMove={onMove}
+        onKeyDown={onKey}
+        {...stylex.props(s.scrub)}>
+        <span {...stylex.props(s.scrubTrack, isDark && s.scrubTrackDark)}>
+          <span {...stylex.props(s.scrubFill, isDark && s.scrubFillDark, s.scaled(share))} />
+        </span>
+        <span {...stylex.props(s.knob, isDark && s.knobDark, s.at(share * 100))} />
+      </div>
+      <span>{clock(total)}</span>
+    </div>
+  );
+}
+
+function Transport({state, controls, isDark = false}: {state: PlayerState; controls: Controls; isDark?: boolean}) {
+  const repeatLabel = {off: 'Repeat is off', all: 'Repeating the album', one: 'Repeating this song'}[state.repeat];
+  return (
+    <div {...stylex.props(s.transport)}>
+      <button type="button" aria-label="Shuffle" aria-pressed={state.isShuffled} onClick={controls.shuffle} {...stylex.props(s.key, isDark && s.keyDark, state.isShuffled && s.keyOn)}>
+        <Icon icon={ShuffleIcon} size="sm" color="inherit" />
+      </button>
+      <button type="button" aria-label="Previous song" onClick={controls.previous} {...stylex.props(s.key, isDark && s.keyDark)}>
+        <Icon icon={SkipBackIcon} size={isDark ? 'lg' : 'md'} color="inherit" fill="currentColor" />
+      </button>
+      <button type="button" aria-label={state.isPlaying ? 'Pause' : 'Play'} onClick={controls.toggle} {...stylex.props(s.key, s.keyPlay, isDark && s.keyPlayBig)}>
+        <Icon icon={state.isPlaying ? PauseIcon : PlayIcon} size={isDark ? 'lg' : 'sm'} color="inherit" fill="currentColor" />
+      </button>
+      <button type="button" aria-label="Next song" onClick={controls.next} {...stylex.props(s.key, isDark && s.keyDark)}>
+        <Icon icon={SkipForwardIcon} size={isDark ? 'lg' : 'md'} color="inherit" fill="currentColor" />
+      </button>
+      <button type="button" aria-label={repeatLabel} onClick={controls.cycleRepeat} {...stylex.props(s.key, isDark && s.keyDark, state.repeat !== 'off' && s.keyOn)}>
+        <Icon icon={state.repeat === 'one' ? Repeat1Icon : Repeat2Icon} size="sm" color="inherit" />
+      </button>
+    </div>
+  );
+}
+
+function Lyrics({track, pos, onSeek}: {track: Track; pos: number; onSeek: (t: number) => void}) {
+  const lines = lyricsFor(track);
+  const active = lines.reduce((found, line, i) => (pos >= line.start ? i : found), -1);
+  const scroller = useRef<HTMLDivElement>(null);
+  const isFirst = useRef(true);
+
+  useEffect(() => {
+    const box = scroller.current;
+    const row = box?.querySelector<HTMLElement>(`[data-line="${Math.max(0, active)}"]`);
+    if (!box || !row) return;
+    const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.clientHeight * 0.3;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.scrollTo({top, behavior: isFirst.current || calm ? 'auto' : 'smooth'});
+    isFirst.current = false;
+  }, [active, track.id]);
+
+  if (lines.length === 0) {
+    return (
+      <div {...stylex.props(s.panelScroll)}>
+        <EmptyState
+          icon={<Icon icon={MicVocalIcon} />}
+          title={track.isInstrumental ? 'This one has no words' : 'No lyrics yet'}
+          description={track.isInstrumental ? `“${track.title}” is instrumental.` : `We do not have the words to “${track.title}”.`}
         />
-        <path
-          d="M18 62 Q30 56 42 62 T66 62 T90 62"
-          fill="none"
-          stroke={COVER_LINE}
-          strokeWidth="1.5"
-        />
-        <path
-          d="M12 70 Q24 64 36 70 T60 70 T84 70"
-          fill="none"
-          stroke={COVER_LINE}
-          strokeWidth="1.5"
-        />
-        <text
-          x="48"
-          y="52"
-          textAnchor="middle"
-          fontSize="26"
-          fontWeight="600"
-          letterSpacing="2"
-          fill={COVER_TEXT}>
-          GH
-        </text>
-      </svg>
+      </div>
+    );
+  }
+  return (
+    <div ref={scroller} {...stylex.props(s.panelScroll, s.fadeEnds)}>
+      <div {...stylex.props(s.lyricBox)}>
+        {active === -1 && (
+          <div aria-hidden="true" {...stylex.props(s.rests)}>
+            {[0, 1, 2].map(i => (
+              <span key={i} {...stylex.props(s.restDot, pos / lines[0].start > (i + 1) / 4 && s.restDotOn)} />
+            ))}
+          </div>
+        )}
+        {lines.map((line, i) => (
+          <button
+            key={`${i}-${line.text}`}
+            type="button"
+            data-line={i}
+            aria-current={i === active ? 'true' : undefined}
+            onClick={() => onSeek(line.start)}
+            {...stylex.props(s.lyric, line.isVerseStart && i > 0 && s.verseStart, i === active && s.lyricOn)}>
+            {line.text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Queue({state, onPlay, onRemove, onRaise}: {state: PlayerState; onPlay: (id: string) => void; onRemove: (index: number) => void; onRaise: (index: number) => void}) {
+  const current = TRACK_BY_ID.get(state.trackId);
+  const upcoming = state.queue.map(id => TRACK_BY_ID.get(id)).filter(t => t !== undefined);
+  const minutes = Math.round(upcoming.reduce((sum, t) => sum + t.seconds, 0) / 60);
+  return (
+    <div {...stylex.props(s.panelScroll)}>
+      <div {...stylex.props(s.queueHead)}>Now playing</div>
+      {current && (
+        <div {...stylex.props(s.queueRow)}>
+          <Art kind="tide" xstyle={s.queueArt} uid="queue-now" />
+          <div style={{minWidth: 0}}>
+            <div {...stylex.props(s.truncate, s.strong)}>{current.title}</div>
+            <div {...stylex.props(s.truncate, s.dim)}>{ALBUM.artist}</div>
+          </div>
+          <span {...stylex.props(s.dim, s.tabular)}>{clock(current.seconds)}</span>
+        </div>
+      )}
+      <div {...stylex.props(s.queueHead)}>{upcoming.length > 0 ? `Next up, ${minutes} min` : 'Next up'}</div>
+      {upcoming.length === 0 && <EmptyState isCompact icon={<Icon icon={ListMusicIcon} />} title="Nothing in the queue" description="The music stops after this song. Add one from the track list." />}
+      {upcoming.map((track, i) => (
+        <div key={`${track.id}-${i}`} {...stylex.props(s.queueRow)}>
+          <Art kind="tide" xstyle={s.queueArt} uid={`queue-${i}`} />
+          <button type="button" onClick={() => onPlay(track.id)} {...stylex.props(s.queueTitle)}>
+            <span style={{display: 'block'}} {...stylex.props(s.truncate)}>
+              {track.title}
+            </span>
+            <span {...stylex.props(s.dim, s.tabular)}>{clock(track.seconds)}</span>
+          </button>
+          <span {...stylex.props(s.queueTools)}>
+            {i > 0 && <IconButton label={`Play ${track.title} next`} tooltip="Play next" variant="ghost" size="sm" icon={<Icon icon={ChevronDownIcon} size="sm" style={{transform: 'rotate(180deg)'}} />} onClick={() => onRaise(i)} />}
+            <IconButton label={`Remove ${track.title} from the queue`} tooltip="Remove" variant="ghost" size="sm" icon={<Icon icon={XIcon} size="sm" />} onClick={() => onRemove(i)} />
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function AlbumTracklistPlayerTemplate() {
-  // Which track owns the dock; clicking any table row moves it and
-  // resets the scrub position.
-  const [currentTrackIndex, setCurrentTrackIndex] =
-    useState(INITIAL_TRACK_INDEX);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [elapsedSec, setElapsedSec] = useState(INITIAL_ELAPSED_SEC);
-  const [isShuffling, setIsShuffling] = useState(false);
-  const [hasRepeat, setHasRepeat] = useState(false);
-  const [isAlbumLiked, setIsAlbumLiked] = useState(false);
-  const [likedIds, setLikedIds] = useState<ReadonlySet<string>>(
-    () => new Set(INITIAL_LIKED_IDS),
-  );
-  const [volume, setVolume] = useState(72);
+type PanelView = 'lyrics' | 'queue' | 'cover';
+
+function AlbumPage() {
+  const toast = useToast();
+  const isWide = useMediaQuery('(min-width: 1160px)');
+  const isPhone = useMediaQuery('(max-width: 767px)');
+  const [state, setState] = useState<PlayerState>({
+    trackId: 't2',
+    pos: 107,
+    isPlaying: false,
+    queue: TRACKS.slice(2).map(t => t.id),
+    isShuffled: false,
+    repeat: 'off',
+  });
+  const [liked, setLiked] = useState<string[]>(['t2', 't7']);
+  const [isInLibrary, setIsInLibrary] = useState(false);
+  const [volume, setVolume] = useState(64);
   const [isMuted, setIsMuted] = useState(false);
-  const [isFollowing, setIsFollowing] = useState(false);
+  const [view, setView] = useState<PanelView>('lyrics');
+  const [isPanelOpen, setIsPanelOpen] = useState(true);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const [query, setQuery] = useState('');
 
-  // Responsive contract: <=900px the dock drops its volume cluster and the
-  // identity cluster relaxes; <=640px the Plays column leaves the table and
-  // the dock stacks with 40px transport tap targets.
-  const isNarrow = useMediaQuery('(max-width: 900px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
+  const track = TRACK_BY_ID.get(state.trackId) ?? TRACKS[0];
 
-  const currentTrack = TRACKS[currentTrackIndex];
-  const scrubValue = Math.min(elapsedSec, currentTrack.durationSec);
-  const isAtStart = currentTrackIndex === 0;
-  const isAtEnd = currentTrackIndex === TRACK_COUNT - 1;
-  const effectiveVolume = isMuted ? 0 : volume;
-
-  const jumpToTrack = (index: number) => {
-    setCurrentTrackIndex(index);
-    setElapsedSec(0);
-    setIsPlaying(true);
-  };
-
-  /** Row click: replay the current track from 0, or start the clicked one. */
-  const handleRowClick = (track: TrackRow) => {
-    const index = TRACKS.findIndex(t => t.id === track.id);
-    if (index === currentTrackIndex) {
-      setElapsedSec(0);
-      setIsPlaying(true);
-      return;
-    }
-    jumpToTrack(index);
-  };
-
-  // Prev/next step through the tracklist; with repeat on they wrap,
-  // with repeat off they disable at the album ends.
-  const goPrev = () => {
-    if (isAtStart) {
-      if (hasRepeat) {
-        jumpToTrack(TRACK_COUNT - 1);
-      }
-      return;
-    }
-    jumpToTrack(currentTrackIndex - 1);
-  };
-  const goNext = () => {
-    if (isAtEnd) {
-      if (hasRepeat) {
-        jumpToTrack(0);
-      }
-      return;
-    }
-    jumpToTrack(currentTrackIndex + 1);
-  };
-
-  const toggleLiked = (id: string) => {
-    setLikedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
+  const playTrack = useCallback((id: string) => {
+    setState(st => {
+      if (st.trackId === id) return {...st, isPlaying: !st.isPlaying};
+      const after = TRACKS.slice(TRACKS.findIndex(t => t.id === id) + 1).map(t => t.id);
+      return {...st, trackId: id, pos: 0, isPlaying: true, queue: st.isShuffled ? shuffled(TRACKS.filter(t => t.id !== id).map(t => t.id)) : after};
     });
+  }, []);
+
+  /** Moves to the next song. `isAuto` is true when the song ran out by itself. */
+  const advance = useCallback((isAuto: boolean) => {
+    setState(st => {
+      if (isAuto && st.repeat === 'one') return {...st, pos: 0};
+      if (st.queue.length > 0) return {...st, trackId: st.queue[0], queue: st.queue.slice(1), pos: 0, isPlaying: isAuto || st.isPlaying};
+      if (st.repeat === 'all') return {...st, trackId: TRACKS[0].id, queue: TRACKS.slice(1).map(t => t.id), pos: 0};
+      return {...st, pos: 0, isPlaying: false};
+    });
+  }, []);
+
+  const controls: Controls = {
+    toggle: () => setState(st => ({...st, isPlaying: !st.isPlaying})),
+    seek: t => setState(st => ({...st, pos: t})),
+    next: () => advance(false),
+    previous: () =>
+      setState(st => {
+        const index = TRACKS.findIndex(t => t.id === st.trackId);
+        if (st.pos > 3 || index <= 0) return {...st, pos: 0};
+        return {...st, trackId: TRACKS[index - 1].id, queue: [st.trackId, ...st.queue], pos: 0};
+      }),
+    shuffle: () =>
+      setState(st => {
+        const rest = TRACKS.filter(t => t.id !== st.trackId).map(t => t.id);
+        const after = TRACKS.slice(TRACKS.findIndex(t => t.id === st.trackId) + 1).map(t => t.id);
+        return {...st, isShuffled: !st.isShuffled, queue: st.isShuffled ? after : shuffled(rest)};
+      }),
+    cycleRepeat: () => setState(st => ({...st, repeat: st.repeat === 'off' ? 'all' : st.repeat === 'all' ? 'one' : 'off'})),
   };
 
-  const heartFor = (track: TrackRow) => (
-    <ToggleButton
-      label={
-        likedIds.has(track.id)
-          ? `Remove ${track.title} from liked songs`
-          : `Add ${track.title} to liked songs`
-      }
-      isIconOnly
-      size="sm"
-      icon={<Icon icon={HeartIcon} size="sm" color="inherit" />}
-      pressedIcon={
-        <Icon icon={HeartIcon} size="sm" color="error" fill="currentColor" />
-      }
-      isPressed={likedIds.has(track.id)}
-      onPressedChange={(_pressed, event) => {
-        // Keep the heart independent of the row's play-on-click.
-        event.stopPropagation();
-        toggleLiked(track.id);
-      }}
-    />
-  );
+  const {isPlaying, pos} = state;
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = window.setInterval(() => setState(st => ({...st, pos: st.pos + 0.25})), 250);
+    return () => window.clearInterval(timer);
+  }, [isPlaying]);
+  useEffect(() => {
+    if (isPlaying && pos >= track.seconds) advance(true);
+  }, [advance, isPlaying, pos, track.seconds]);
 
-  // ============= TRACK TABLE =============
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const el = event.target as HTMLElement;
+      if (event.metaKey || event.ctrlKey || event.altKey || el.closest('input, textarea, [role="menu"]')) return;
+      if (event.key === 'Escape') setIsSheetOpen(false);
+      else if (event.key === ' ' && !el.closest('button, a')) {
+        event.preventDefault();
+        setState(st => ({...st, isPlaying: !st.isPlaying}));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
-  const numberCell = (track: TrackRow) => {
-    if (track.id === currentTrack.id) {
-      return (
-        <Tooltip content={isPlaying ? 'Now playing' : 'Paused'}>
-          <Icon
-            icon={AudioLinesIcon}
-            size="sm"
-            color="accent"
-            aria-label={isPlaying ? 'Now playing' : 'Paused'}
-          />
-        </Tooltip>
-      );
+  const toggleLike = (id: string) => setLiked(list => (list.includes(id) ? list.filter(x => x !== id) : [...list, id]));
+  const playNext = (t: Track) => {
+    setState(st => ({...st, queue: [t.id, ...st.queue]}));
+    toast({body: `“${t.title}” plays next`});
+  };
+  const addToQueue = (t: Track) => {
+    setState(st => ({...st, queue: [...st.queue, t.id]}));
+    toast({body: `“${t.title}” added to the queue`});
+  };
+
+  const q = query.trim().toLowerCase();
+  const visible = TRACKS.filter(t => `${t.title} ${t.guest ?? ''}`.toLowerCase().includes(q));
+
+  const showView = (next: PanelView) => {
+    if (isWide) {
+      setIsPanelOpen(!(isPanelOpen && view === next));
+      setView(next);
+    } else {
+      setView(next);
+      setIsSheetOpen(true);
     }
+  };
+
+  const panelContent =
+    view === 'queue' ? (
+      <Queue
+        state={state}
+        onPlay={playTrack}
+        onRemove={index => setState(st => ({...st, queue: st.queue.filter((_, i) => i !== index)}))}
+        onRaise={index => setState(st => ({...st, queue: [st.queue[index], ...st.queue.filter((_, i) => i !== index)]}))}
+      />
+    ) : (
+      <Lyrics key={track.id} track={track} pos={pos} onSeek={controls.seek} />
+    );
+
+  const likeButton = (id: string, title: string) => {
+    const isLiked = liked.includes(id);
     return (
-      <Text type="body" color="secondary" hasTabularNumbers>
-        {track.n}
-      </Text>
+      <button type="button" aria-label={`Like ${title}`} aria-pressed={isLiked} onClick={() => toggleLike(id)} {...stylex.props(s.heart, isLiked && s.heartOn)}>
+        <Icon icon={HeartIcon} size="sm" color="inherit" fill={isLiked ? 'currentColor' : 'none'} />
+      </button>
     );
   };
 
-  const columns: TableColumn<TrackRow>[] = [
-    {
-      key: 'n',
-      header: '#',
-      width: pixel(48),
-      align: 'center',
-      renderCell: numberCell,
-    },
-    {
-      key: 'title',
-      header: 'Title',
-      width: proportional(2),
-      renderCell: track => (
-        <VStack gap={0} style={styles.truncate}>
-          <Text
-            type="body"
-            weight="semibold"
-            color={track.id === currentTrack.id ? 'accent' : 'primary'}
-            maxLines={1}>
-            {track.title}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {ARTIST_NAME}
-          </Text>
-        </VStack>
-      ),
-    },
-    ...(isCompact
-      ? []
-      : [
-          {
-            key: 'plays',
-            header: 'Plays',
-            width: pixel(120),
-            align: 'end',
-            renderCell: (track: TrackRow) => (
-              <Text type="body" color="secondary" hasTabularNumbers>
-                {track.plays}
-              </Text>
-            ),
-          } satisfies TableColumn<TrackRow>,
-        ]),
-    {
-      key: 'liked',
-      header: '',
-      width: pixel(56),
-      align: 'center',
-      renderCell: track => heartFor(track),
-    },
-    {
-      key: 'durationSec',
-      header: (
-        <Icon icon={ClockIcon} size="sm" color="secondary" aria-label="Duration" />
-      ),
-      width: pixel(72),
-      align: 'end',
-      renderCell: track => (
-        <Text type="body" color="secondary" hasTabularNumbers>
-          {formatTime(track.durationSec)}
-        </Text>
-      ),
-    },
-  ];
+  return (
+    <div style={COVER_VARS} {...stylex.props(s.root)}>
+      <header {...stylex.props(s.header)}>
+        <div {...stylex.props(s.brand)}>
+          <NeedleMark />
+          Needle
+        </div>
+        <div {...stylex.props(s.search)}>
+          <TextInput label="Find a song on this album" isLabelHidden placeholder="Find a song" startIcon={SearchIcon} hasClear value={query} onChange={setQuery} />
+        </div>
+      </header>
 
-  // Row plugin: every row plays on click; the playing row gets a soft
-  // cover-tinted highlight to pair with its AudioLines number swap. The
-  // tint lives on the cells (a <tr> can't round its corners) so the
-  // highlight reads as a rounded pill, not a hard-edged slab.
-  const nowPlayingPlugin: TablePlugin<TrackRow> = {
-    transformBodyRow: (props, item) => ({
-      ...props,
-      htmlProps: {
-        ...props.htmlProps,
-        onClick: () => handleRowClick(item),
-        style: {...props.htmlProps.style, cursor: 'pointer'},
-      },
-    }),
-    transformBodyCell: (props, _column, item, columnIndex, allColumns) => {
-      if (item.id !== currentTrack.id) {
-        return props;
-      }
-      return {
-        ...props,
-        htmlProps: {
-          ...props.htmlProps,
-          style: {
-            ...props.htmlProps.style,
-            backgroundColor: NOW_PLAYING_TINT,
-            ...(columnIndex === 0
-              ? {
-                  borderTopLeftRadius: 'var(--radius-element)',
-                  borderBottomLeftRadius: 'var(--radius-element)',
-                }
-              : null),
-            ...(columnIndex === allColumns.length - 1
-              ? {
-                  borderTopRightRadius: 'var(--radius-element)',
-                  borderBottomRightRadius: 'var(--radius-element)',
-                }
-              : null),
-          },
-        },
-      };
-    },
-  };
+      <div {...stylex.props(s.body)}>
+        <main {...stylex.props(s.page)}>
+          <div {...stylex.props(s.hero)}>
+            <Art kind="tide" label="Tidewater cover: a low moon over a dark sea" xstyle={s.cover} uid="hero" />
+            <div>
+              <h1 {...stylex.props(s.title)}>{ALBUM.title}</h1>
+              <div {...stylex.props(s.artist)}>{ALBUM.artist}</div>
+              <div {...stylex.props(s.facts)}>
+                {ALBUM.genre}, {ALBUM.year}. {TRACKS.length} songs, {TOTAL_MINUTES} min
+              </div>
+              <div {...stylex.props(s.actions)}>
+                <button type="button" onClick={controls.toggle} {...stylex.props(s.bigButton)}>
+                  <Icon icon={isPlaying ? PauseIcon : PlayIcon} size="sm" color="inherit" fill="currentColor" />
+                  {isPlaying ? 'Pause' : 'Play'}
+                </button>
+                <button type="button" aria-pressed={state.isShuffled} onClick={controls.shuffle} {...stylex.props(s.bigButton, s.bigButtonSoft)}>
+                  <Icon icon={state.isShuffled ? CheckIcon : ShuffleIcon} size="sm" color="inherit" />
+                  Shuffle
+                </button>
+                <IconButton
+                  label={isInLibrary ? 'Remove from library' : 'Add to library'}
+                  tooltip={isInLibrary ? 'Remove from library' : 'Add to library'}
+                  variant="ghost"
+                  size="lg"
+                  icon={<Icon icon={isInLibrary ? CheckIcon : PlusIcon} />}
+                  onClick={() => {
+                    setIsInLibrary(v => !v);
+                    toast({body: isInLibrary ? 'Removed from your library' : 'Added to your library'});
+                  }}
+                />
+              </div>
+            </div>
+          </div>
 
-  // ============= HERO + BODY =============
+          <div {...stylex.props(s.tracks)}>
+            {visible.length === 0 && (
+              <EmptyState icon={<Icon icon={SearchIcon} />} title={`No song matches “${query.trim()}”`} actions={<Button label="Clear search" onClick={() => setQuery('')} />} />
+            )}
+            {(['A', 'B'] as const).map(side => {
+              const rows = visible.filter(t => t.side === side);
+              if (rows.length === 0) return null;
+              return (
+                <section key={side} aria-label={`Side ${side}`}>
+                  <div {...stylex.props(s.track, s.side)}>
+                    <span {...stylex.props(s.sideName)}>Side {side}</span>
+                    <span {...stylex.props(s.number, s.offPhone)}>Plays</span>
+                    <span {...stylex.props(s.offPhone)} />
+                    <span {...stylex.props(s.number)}>{q ? '' : clock(rows.reduce((sum, t) => sum + t.seconds, 0))}</span>
+                  </div>
+                  {rows.map((t, i) => {
+                    const isOn = t.id === state.trackId;
+                    const isNextOn = rows[i + 1]?.id === state.trackId;
+                    return (
+                      <div key={t.id}>
+                        <div onDoubleClick={() => !isOn && playTrack(t.id)} {...stylex.props(stylex.defaultMarker(), s.track, isOn && s.trackOn)}>
+                          <button type="button" aria-label={`${isOn && isPlaying ? 'Pause' : 'Play'} ${t.title}`} onClick={() => playTrack(t.id)} {...stylex.props(s.numberButton)}>
+                            <span {...stylex.props(s.restFace)}>{isOn ? <LevelMeter isPlaying={isPlaying} /> : t.number}</span>
+                            <span {...stylex.props(s.hoverFace)}>
+                              <Icon icon={isOn && isPlaying ? PauseIcon : PlayIcon} size="sm" color="inherit" fill="currentColor" />
+                            </span>
+                          </button>
+                          <div style={{minWidth: 0}}>
+                            <button type="button" onClick={() => playTrack(t.id)} {...stylex.props(s.trackTitle, s.truncate, isOn && s.inkText)}>
+                              {t.title}
+                            </button>
+                            {t.guest && <div {...stylex.props(s.guest, s.truncate)}>with {t.guest}</div>}
+                          </div>
+                          <span {...stylex.props(s.number, s.offPhone)}>{t.plays.toLocaleString('en-US')}</span>
+                          <span {...stylex.props(s.offPhone)}>{likeButton(t.id, t.title)}</span>
+                          <span {...stylex.props(s.number)}>{clock(t.seconds)}</span>
+                          <MoreMenu
+                            label={`More for ${t.title}`}
+                            size="sm"
+                            alignment="end"
+                            items={[
+                              {label: 'Play next', onClick: () => playNext(t)},
+                              {label: 'Add to queue', onClick: () => addToQueue(t)},
+                              {label: liked.includes(t.id) ? 'Remove like' : 'Like', onClick: () => toggleLike(t.id)},
+                            ]}
+                          />
+                        </div>
+                        {i < rows.length - 1 && <div style={{opacity: isOn || isNextOn ? 0 : 1}} {...stylex.props(s.rule)} />}
+                      </div>
+                    );
+                  })}
+                </section>
+              );
+            })}
+          </div>
 
-  const hero = (
-    <div style={styles.heroBand}>
-      <div style={styles.column}>
-        <VStack gap={5}>
-          <HStack>
-            <IconButton
-              label="Back to library"
-              tooltip="Back to library"
-              icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              onClick={() => {}}
-            />
-          </HStack>
-          <HStack gap={6} vAlign="end" style={styles.heroRow}>
-            <CoverArt size={176} />
-            <StackItem
-              size="fill"
-              style={isCompact ? styles.heroTitleCompact : styles.truncate}>
-              <VStack gap={2}>
-                <Text
-                  type="label"
-                  color="secondary"
-                  weight="semibold"
-                  style={styles.eyebrow}>
-                  Album
-                </Text>
-                <Heading level={1} style={styles.heroTitle}>
-                  {ALBUM_TITLE}
-                </Heading>
-                <HStack gap={2} vAlign="center">
-                  <Avatar name={ARTIST_NAME} size={24} />
-                  <Link onClick={() => {}}>{ARTIST_NAME}</Link>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    · {ALBUM_META}
-                  </Text>
-                </HStack>
-              </VStack>
-            </StackItem>
-          </HStack>
-        </VStack>
+          <section aria-label={`More by ${ALBUM.artist}`} {...stylex.props(s.more)}>
+            <h2 {...stylex.props(s.h2)}>More by {ALBUM.artist}</h2>
+            <div {...stylex.props(s.shelf)}>
+              {MORE.map(album => (
+                <div key={album.id} {...stylex.props(s.shelfItem)}>
+                  <Art kind={album.kind} label={`${album.title} cover`} xstyle={s.shelfArt} uid={album.id} />
+                  <div {...stylex.props(s.truncate, s.strong)}>{album.title}</div>
+                  <div {...stylex.props(s.secondary, s.tabular)}>
+                    {album.note}, {album.year}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div {...stylex.props(s.legal)}>
+              © {ALBUM.year} {ALBUM.label}
+            </div>
+          </section>
+        </main>
+
+        {isWide && isPanelOpen && (
+          <aside aria-label="Now playing" {...stylex.props(s.panel)}>
+            <div {...stylex.props(s.panelHead)}>
+              <TabList value={view === 'queue' ? 'queue' : 'lyrics'} onChange={value => setView(value as PanelView)} aria-label="Now playing">
+                <Tab value="lyrics" label="Lyrics" />
+                <Tab value="queue" label="Queue" />
+              </TabList>
+              <IconButton label="Close panel" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setIsPanelOpen(false)} />
+            </div>
+            {panelContent}
+          </aside>
+        )}
       </div>
-    </div>
-  );
 
-  const actionRow = (
-    <HStack gap={3} vAlign="center">
-      <Button
-        label={isPlaying ? `Pause ${ALBUM_TITLE}` : `Play ${ALBUM_TITLE}`}
-        variant="primary"
-        size="lg"
-        isIconOnly
-        icon={
-          isPlaying ? (
-            <Icon icon={PauseIcon} size="lg" color="inherit" />
-          ) : (
-            <span style={styles.playGlyphNudge}>
-              <Icon icon={PlayIcon} size="lg" color="inherit" />
+      {isPhone ? (
+        <footer aria-label="Player" {...stylex.props(s.mini)}>
+          <span aria-hidden="true" {...stylex.props(s.miniProgress, s.scaled(clamp(pos / track.seconds, 0, 1)))} />
+          <button
+            type="button"
+            aria-label={`Open player, ${track.title}`}
+            onClick={() => {
+              setView('cover');
+              setIsSheetOpen(true);
+            }}
+            {...stylex.props(s.miniOpen)}>
+            <Art kind="tide" xstyle={s.miniArt} uid="mini" />
+            <span style={{minWidth: 0, display: 'block'}}>
+              <span style={{display: 'block'}} {...stylex.props(s.truncate, s.strong)}>
+                {track.title}
+              </span>
+              <span style={{display: 'block'}} {...stylex.props(s.truncate, s.secondary)}>
+                {ALBUM.artist}
+              </span>
             </span>
-          )
-        }
-        style={styles.heroPlayButton}
-        onClick={() => setIsPlaying(prev => !prev)}
-      />
-      <ToggleButton
-        label="Shuffle"
-        isIconOnly
-        icon={<Icon icon={ShuffleIcon} size="sm" color="inherit" />}
-        isPressed={isShuffling}
-        onPressedChange={setIsShuffling}
-        tooltip={isShuffling ? 'Shuffle on' : 'Shuffle off'}
-      />
-      <ToggleButton
-        label={isAlbumLiked ? 'Remove album from library' : 'Save album to library'}
-        isIconOnly
-        icon={<Icon icon={HeartIcon} size="sm" color="inherit" />}
-        pressedIcon={
-          <Icon icon={HeartIcon} size="sm" color="error" fill="currentColor" />
-        }
-        isPressed={isAlbumLiked}
-        onPressedChange={setIsAlbumLiked}
-        tooltip={isAlbumLiked ? 'Saved to library' : 'Save to library'}
-      />
-      <MoreMenu
-        label="More album actions"
-        items={[
-          {label: 'Add to queue', onClick: () => {}},
-          {label: 'Add to playlist', onClick: () => {}},
-          {label: 'Go to artist', onClick: () => {}},
-          {label: 'View credits', onClick: () => {}},
-          {label: 'Share album', onClick: () => {}},
-        ]}
-      />
-      <StackItem size="fill">
-        <HStack hAlign="end">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {likedIds.size} of {TRACK_COUNT} songs liked
-          </Text>
-        </HStack>
-      </StackItem>
-    </HStack>
-  );
-
-  const aboutCard = (
-    <Card padding={5}>
-      <HStack gap={4} vAlign="start">
-        {!isCompact && <Avatar name={ARTIST_NAME} size={64} />}
-        <StackItem size="fill" style={styles.truncate}>
-          <VStack gap={2}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill">
-                <Heading level={2}>About the artist</Heading>
-              </StackItem>
-              <Badge
-                variant="info"
-                icon={<Icon icon={BadgeCheckIcon} size="sm" color="inherit" />}
-                label="Verified artist"
-              />
-            </HStack>
-            <Text type="body" weight="semibold" hasTabularNumbers>
-              {ARTIST_NAME} · {MONTHLY_LISTENERS} monthly listeners
-            </Text>
-            <Text type="body" color="secondary">
-              {ARTIST_BLURB}
-            </Text>
-            <HStack>
-              <Button
-                label={isFollowing ? 'Following' : 'Follow'}
-                variant="secondary"
-                size="sm"
-                onClick={() => setIsFollowing(prev => !prev)}
-              />
-            </HStack>
-          </VStack>
-        </StackItem>
-      </HStack>
-    </Card>
-  );
-
-  // ============= NOW-PLAYING DOCK =============
-
-  const volumeIcon = isMuted || volume === 0
-    ? VolumeXIcon
-    : volume < 50
-      ? Volume1Icon
-      : Volume2Icon;
-
-  // Current track identity: dock-left on desktop, top row when stacked.
-  const dockIdentity = (
-    <HStack gap={3} vAlign="center">
-      <CoverArt size={48} />
-      <StackItem size="fill" style={styles.truncate}>
-        <VStack gap={0}>
-          <Text type="body" weight="semibold" maxLines={1}>
-            {currentTrack.title}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {ARTIST_NAME}
-          </Text>
-        </VStack>
-      </StackItem>
-      {heartFor(currentTrack)}
-    </HStack>
-  );
-
-  // Transport row. <=640px the four `sm` controls take a 40px tap-target
-  // override so every dock control matches the play/pause button.
-  const transportTouch = isCompact ? styles.dockTransportTouch : undefined;
-  const dockTransport = (
-    <HStack gap={1} hAlign="center" vAlign="center">
-      <ToggleButton
-        label="Shuffle"
-        isIconOnly
-        size="sm"
-        icon={<Icon icon={ShuffleIcon} size="sm" color="inherit" />}
-        isPressed={isShuffling}
-        onPressedChange={setIsShuffling}
-        tooltip={isShuffling ? 'Shuffle on' : 'Shuffle off'}
-        style={transportTouch}
-      />
-      <IconButton
-        label="Previous track"
-        tooltip="Previous track"
-        icon={<Icon icon={SkipBackIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        isDisabled={isAtStart && !hasRepeat}
-        onClick={goPrev}
-        style={transportTouch}
-      />
-      <IconButton
-        label={isPlaying ? 'Pause' : 'Play'}
-        tooltip={
-          isPlaying
-            ? `Pause · ${currentTrack.title}`
-            : `Play · ${currentTrack.title}`
-        }
-        icon={
-          isPlaying ? (
-            <Icon icon={PauseIcon} size="sm" color="inherit" />
-          ) : (
-            <span style={styles.playGlyphNudge}>
-              <Icon icon={PlayIcon} size="sm" color="inherit" />
-            </span>
-          )
-        }
-        variant="primary"
-        style={styles.dockPlayButton}
-        onClick={() => setIsPlaying(prev => !prev)}
-      />
-      <IconButton
-        label="Next track"
-        tooltip="Next track"
-        icon={<Icon icon={SkipForwardIcon} size="sm" color="inherit" />}
-        variant="ghost"
-        size="sm"
-        isDisabled={isAtEnd && !hasRepeat}
-        onClick={goNext}
-        style={transportTouch}
-      />
-      <ToggleButton
-        label="Repeat album"
-        isIconOnly
-        size="sm"
-        icon={<Icon icon={Repeat2Icon} size="sm" color="inherit" />}
-        isPressed={hasRepeat}
-        onPressedChange={setHasRepeat}
-        tooltip={hasRepeat ? 'Repeat on' : 'Repeat off'}
-        style={transportTouch}
-      />
-    </HStack>
-  );
-
-  const dockScrub = (
-    <HStack gap={2} vAlign="center">
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {formatTime(scrubValue)}
-      </Text>
-      <StackItem size="fill">
-        <Slider
-          label={`Seek within ${currentTrack.title}`}
-          isLabelHidden
-          min={0}
-          max={currentTrack.durationSec}
-          step={1}
-          value={scrubValue}
-          onChange={setElapsedSec}
-          formatValue={formatTime}
-          width="100%"
-        />
-      </StackItem>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {formatTime(currentTrack.durationSec)}
-      </Text>
-    </HStack>
-  );
-
-  const dock = isCompact ? (
-    // <=640px: single-row can't hold identity plus five 40px transport
-    // controls, so the dock stacks and the footer height goes auto.
-    <div style={styles.dockCompact}>
-      <VStack gap={2}>
-        {dockIdentity}
-        {dockTransport}
-        {dockScrub}
-      </VStack>
-    </div>
-  ) : (
-    <div style={styles.dock}>
-      {/* Left cluster: current track identity (280px, relaxes <=900px). */}
-      <div style={isNarrow ? styles.dockIdentityNarrow : styles.dockIdentityWide}>
-        {dockIdentity}
-      </div>
-
-      {/* Center cluster: transport + scrub. */}
-      <div style={styles.dockCenter}>
-        <VStack gap={1}>
-          {dockTransport}
-          {dockScrub}
-        </VStack>
-      </div>
-
-      {/* Right cluster: volume (hides <=900px). */}
-      {!isNarrow && (
-        <div style={styles.dockVolume}>
-          <HStack gap={1} vAlign="center">
-            <IconButton
-              label={isMuted ? 'Unmute' : 'Mute'}
-              tooltip={isMuted ? 'Unmute' : 'Mute'}
-              icon={<Icon icon={volumeIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              onClick={() => setIsMuted(prev => !prev)}
-            />
-            <StackItem size="fill">
+          </button>
+          <button type="button" aria-label={isPlaying ? 'Pause' : 'Play'} onClick={controls.toggle} {...stylex.props(s.key, s.key44)}>
+            <Icon icon={isPlaying ? PauseIcon : PlayIcon} size="lg" color="inherit" fill="currentColor" />
+          </button>
+          <button type="button" aria-label="Next song" onClick={controls.next} {...stylex.props(s.key, s.key44)}>
+            <Icon icon={SkipForwardIcon} color="inherit" fill="currentColor" />
+          </button>
+        </footer>
+      ) : (
+        <footer aria-label="Player" {...stylex.props(s.player)}>
+          <div {...stylex.props(s.nowCell)}>
+            <Art kind="tide" xstyle={s.thumb} uid="dock" />
+            <div style={{minWidth: 0}}>
+              <div {...stylex.props(s.truncate, s.strong)}>{track.title}</div>
+              <div {...stylex.props(s.truncate, s.secondary)}>{ALBUM.artist}</div>
+            </div>
+            {likeButton(track.id, track.title)}
+          </div>
+          <div>
+            <Transport state={state} controls={controls} />
+            <Scrubber pos={pos} total={track.seconds} onSeek={controls.seek} />
+          </div>
+          <div {...stylex.props(s.extras)}>
+            <button type="button" aria-label="Lyrics" aria-pressed={isWide && isPanelOpen && view !== 'queue'} onClick={() => showView('lyrics')} {...stylex.props(s.key, isWide && isPanelOpen && view !== 'queue' && s.keyOn)}>
+              <Icon icon={MicVocalIcon} size="sm" color="inherit" />
+            </button>
+            <button type="button" aria-label="Queue" aria-pressed={isWide && isPanelOpen && view === 'queue'} onClick={() => showView('queue')} {...stylex.props(s.key, isWide && isPanelOpen && view === 'queue' && s.keyOn)}>
+              <Icon icon={ListMusicIcon} size="sm" color="inherit" />
+            </button>
+            <button type="button" aria-label={isMuted ? 'Unmute' : 'Mute'} onClick={() => setIsMuted(v => !v)} {...stylex.props(s.key)}>
+              <Icon icon={isMuted || volume === 0 ? VolumeXIcon : Volume2Icon} size="sm" color="inherit" />
+            </button>
+            <div {...stylex.props(s.volume)}>
               <Slider
                 label="Volume"
                 isLabelHidden
-                min={0}
-                max={100}
-                step={1}
-                value={effectiveVolume}
-                onChange={(next: number) => {
-                  setVolume(next);
-                  setIsMuted(next === 0);
+                valueDisplay="none"
+                value={isMuted ? 0 : volume}
+                onChange={(value: number) => {
+                  setVolume(value);
+                  setIsMuted(false);
                 }}
-                formatValue={value => `${value}%`}
-                width="100%"
               />
-            </StackItem>
-          </HStack>
+            </div>
+          </div>
+        </footer>
+      )}
+
+      {!isWide && isSheetOpen && (
+        <div role="dialog" aria-modal="true" aria-label="Now playing" {...stylex.props(s.panel, s.panelFull)}>
+          <div {...stylex.props(s.panelHead)}>
+            <IconButton label="Close player" variant="ghost" size="lg" icon={<Icon icon={ChevronDownIcon} />} onClick={() => setIsSheetOpen(false)} />
+            <TabList value={view} onChange={value => setView(value as PanelView)} aria-label="Now playing">
+              <Tab value="cover" label="Cover" />
+              <Tab value="lyrics" label="Lyrics" />
+              <Tab value="queue" label="Queue" />
+            </TabList>
+            <span style={{width: 36}} />
+          </div>
+          {view === 'cover' ? (
+            <div {...stylex.props(s.sheetCoverWrap)}>
+              <Art kind="tide" label="Tidewater cover" xstyle={s.sheetCover} uid="sheet" />
+            </div>
+          ) : (
+            panelContent
+          )}
+          <div {...stylex.props(s.sheetBody)}>
+            <div {...stylex.props(s.sheetRow)}>
+              <div style={{minWidth: 0}}>
+                <div {...stylex.props(s.sheetTitle, s.truncate)}>{track.title}</div>
+                <div {...stylex.props(s.dim)}>{ALBUM.artist}</div>
+              </div>
+              {likeButton(track.id, track.title)}
+            </div>
+            <Scrubber pos={pos} total={track.seconds} onSeek={controls.seek} isDark />
+            <Transport state={state} controls={controls} isDark />
+          </div>
         </div>
       )}
     </div>
   );
+}
 
+export default function AlbumTracklistPlayer() {
   return (
-    <Layout
-      height="fill"
-      content={
-        <LayoutContent padding={0}>
-          {hero}
-          <div style={{...styles.column, ...styles.bodyColumn}}>
-            <VStack gap={5}>
-              {actionRow}
-              <Divider />
-              <Table
-                data={TRACKS}
-                idKey="id"
-                columns={columns}
-                density="balanced"
-                hasHover
-                textOverflow="truncate"
-                plugins={{nowPlaying: nowPlayingPlugin}}
-              />
-              {aboutCard}
-            </VStack>
-          </div>
-        </LayoutContent>
-      }
-      footer={
-        <LayoutFooter
-          hasDivider
-          padding={0}
-          height={isCompact ? undefined : 80}
-          label="Now playing">
-          {dock}
-        </LayoutFooter>
-      }
-    />
+    <ToastViewport position="bottomStart" inset={{bottom: 104}}>
+      <AlbumPage />
+    </ToastViewport>
   );
 }

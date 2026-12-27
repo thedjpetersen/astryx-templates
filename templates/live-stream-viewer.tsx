@@ -3,869 +3,1184 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one live channel — 'orbitpilot',
- *   partner-verified, streaming 'Zero-G Racing League — Finals night!' in
- *   Sim Racing at 12,847 viewers with 3:42:18 uptime; a 24-line chat
- *   transcript with mod/sub role badges, two system lines, and a pinned
- *   message; four fixed quality options)
- * @output Live-stream viewing surface: a flexible left column with a 16:9
- *   AspectRatio stage (dark gradient frame with deterministic speed-line
- *   streaks, red 'LIVE' Badge + EyeIcon viewer chip pinned top-left, bottom
- *   chrome with mute toggle, '1080p60' quality DropdownMenu, theater
- *   ToggleButton, and a MaximizeIcon button), a streamer row beneath (Avatar
- *   with live ring, channel name + BadgeCheckIcon, stream title, 'Sim Racing'
- *   Token, Follow Button that flips to Following + a bell ToggleButton, and a
- *   disabled gift-a-sub affordance), and a stats strip (uptime, viewers,
- *   'Excellent · 6.2 Mbps' StatusDot health); the right 340px chat
- *   LayoutPanel stacks a pinned-message Banner, a scrolling chat List with
- *   role-colored usernames and mod ShieldIcon / sub StarIcon badges plus
- *   gifted-subs and slow-mode system lines, a 'Chat paused due to scroll'
- *   resume pill, and a bottom TextInput composer with SmileIcon and SendIcon
- * @position Page template; emitted by `astryx template live-stream-viewer`
+ * Slipstream — watch one live race with a few thousand other people.
  *
- * Frame: Layout height="fill", no page scroll. LayoutHeader (56px chrome
- * row) carries a back arrow, channel breadcrumb, LIVE Badge, and viewer
- * count. LayoutContent (padding 0) hosts the left column — stage + info —
- * which scrolls only when the viewport is short. LayoutPanel end 340 hosts
- * chat: pinned Banner on top, its own scrolling message body, fixed composer
- * at the bottom. Theater mode hides the info block and lets the stage fill.
- * Choose over video-watch-page when the rail is real-time chat rather than
- * up-next, and over messaging-shell when chat is an appendage to a live
- * stage rather than the product itself.
+ * Frame: header 56 | stage and channel (fill) | chat 360.
+ * One clock tick per second runs the show: laps, overtakes on the timing
+ * tower, viewers, uptime, poll votes and new chat lines all come from it, and
+ * the stage, the standings table and chat stay in step.
  *
  * Responsive contract:
- * - >1024px: header | stage column (fill, scrolls if short) | chat 340
- *   (fixed width; only the message list scrolls between pinned Banner and
- *   composer).
- * - <=1024px: the chat panel drops below the stage as a fixed-height Card
- *   inside the single scrolling column; the header hides the breadcrumb
- *   category and keeps the LIVE Badge + viewer count.
- * - The stage keeps 16:9 via AspectRatio at every width; its overlay chrome
- *   is colorScheme-locked dark so controls stay legible on the gradient in
- *   both themes.
- * - <=640px: the `sm` (28px) chrome grows to 40px tap targets — the stage
- *   transport controls (mute, quality, theater, fullscreen), the header
- *   back button, and the chat resume pill — while keeping the same `sm`
- *   type/icon scale. Desktop keeps the compact 28px chrome unchanged.
+ *   >=1024px  chat beside the stage; theater mode hides header and channel info
+ *   <1024px   stage on top, then Chat and Race tabs; the page itself never
+ *             scrolls, so the composer stays above the keyboard
+ *   <768px    the timing tower leaves the stage (it is in the Race tab)
  *
- * Container policy (media-stage archetype): frame-first rows and panels;
- * the only Card is the stacked chat container below 1024px. All media is
- * mocked — no <video>/<audio>/<iframe>, no network assets; the stage is a
- * CSS gradient with fixture-driven streak divs, and every counter (viewers,
- * uptime, bitrate, lap) is a fixed fixture value.
- *
- * Color policy: the 16:9 stage is "broadcast glass" — its gradient, caption
- * text, viewer chip, speed lines, and bottom scrim are literal dark colors
- * locked with colorScheme:'dark' on the stage frame so the video canvas
- * looks identical in both themes (STAGE_* / speedLine / stageChrome
- * literals stay literals on purpose). Everything outside the stage is
- * token-pure: chrome uses var(--color-*) tokens, the live avatar ring uses
- * var(--color-error), and the role-colored chat usernames are explicit
- * light-dark() pairs (dark shades on the light chat surface, lifted shades
- * of the same hue in dark mode).
+ * The stage is a dark surface in both color schemes; everything else flips.
+ * Fixture policy: scripted chat and race, inline SVG picture, no video.
  */
 
-import {useEffect, useRef, useState, type CSSProperties} from 'react';
+import {memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import * as stylex from '@stylexjs/stylex';
 
+import {Button} from '@astryxdesign/core/Button';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Popover} from '@astryxdesign/core/Popover';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
 import {
   ArrowDownIcon,
-  ArrowLeftIcon,
-  BadgeCheckIcon,
   BellIcon,
   BellRingIcon,
   CheckIcon,
-  ClockIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   EyeIcon,
   GiftIcon,
   HeartIcon,
   MaximizeIcon,
+  PauseIcon,
   PinIcon,
+  PlayIcon,
   RectangleHorizontalIcon,
-  SendIcon,
+  ScissorsIcon,
+  SendHorizontalIcon,
   SettingsIcon,
   ShieldIcon,
   SmileIcon,
   StarIcon,
-  TimerIcon,
   Volume2Icon,
   VolumeXIcon,
 } from 'lucide-react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {AspectRatio} from '@astryxdesign/core/AspectRatio';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
-import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+// ============= DATA =============
 
-// ============= STAGE PAINT CONSTANTS =============
-// The stage is "broadcast glass": literal dark colors locked with
-// colorScheme:'dark' so the frame looks identical in light mode.
+const CHANNEL = {
+  name: 'orbitpilot',
+  title: 'Zero-G finals night',
+  game: 'Zero-G Racing League',
+  followers: 412_300,
+  about: 'Former test pilot, current menace. Live every Friday from 19:00.',
+};
 
-const STAGE_GRADIENT =
-  'radial-gradient(120% 160% at 20% 0%, #2A1B52 0%, #141B3A 46%, #090D1E 100%)';
-const STAGE_TEXT = '#EEF1FA';
-const STAGE_MUTED = '#8B93B8';
-const STAGE_CHIP_BG = 'rgba(9, 12, 26, 0.72)';
+interface Racer {
+  id: string;
+  name: string;
+  code: string;
+  team: string;
+  color: string;
+}
 
-// Outside the locked stage: the live avatar ring rides the error token so
-// it tracks the theme like the LIVE Badge does.
-const LIVE_RING = 'var(--color-error)';
+const RACERS: Racer[] = [
+  {id: 'kestrel', name: 'Mara Kestrel', code: 'KES', team: 'Halo Works', color: '#FF5A4E'},
+  {id: 'tanaka', name: 'Yui Tanaka', code: 'TAN', team: 'Northstar', color: '#46B7FF'},
+  {id: 'orbit', name: 'orbitpilot', code: 'ORB', team: 'Slipstream GP', color: '#C6F24E'},
+  {id: 'voss', name: 'Emil Voss', code: 'VOS', team: 'Halo Works', color: '#FF9D3D'},
+  {id: 'adeyemi', name: 'Tola Adeyemi', code: 'ADE', team: 'Lagrange', color: '#C58BFF'},
+  {id: 'costa', name: 'Bia Costa', code: 'COS', team: 'Northstar', color: '#FF86C0'},
+];
+const RACER_BY_ID = new Map(RACERS.map(r => [r.id, r]));
+
+const LAPS = 20;
+const LAP_SECONDS = 24;
+const START_TICK = 14 * LAP_SECONDS + 9;
+const UPTIME_AT_START = 3 * 3600 + 42 * 60 + 18;
+
+/** Overtakes: at this second, the racer in this place (0-based) gains one. */
+const OVERTAKES: Array<{at: number; from: number}> = [
+  {at: START_TICK + 12, from: 4},
+  {at: START_TICK + 22, from: 2},
+  {at: START_TICK + 41, from: 5},
+  {at: START_TICK + 58, from: 1},
+  {at: START_TICK + 76, from: 3},
+  {at: START_TICK + 101, from: 1},
+  {at: START_TICK + 109, from: 1},
+];
+
+function orderAt(tick: number): string[] {
+  const order = RACERS.map(r => r.id);
+  for (const move of OVERTAKES) {
+    if (move.at > tick) break;
+    [order[move.from - 1], order[move.from]] = [order[move.from], order[move.from - 1]];
+  }
+  return order;
+}
+const gapAt = (place: number, tick: number) => {
+  const base = [0, 0.8, 1.9, 4.6, 6.2, 11.4][place];
+  return base === 0 ? 0 : Math.max(0.1, base + Math.sin(tick / 5 + place * 2) * 0.3);
+};
+
+type EmoteId = 'boost' | 'gg' | 'panic' | 'sleep' | 'flag' | 'love';
+type Role = 'mod' | 'sub' | 'host';
+
+interface ChatLine {
+  id: string;
+  user: string;
+  hue: number;
+  role?: Role;
+  text: string;
+  /** Highlighted lines, such as a gift of subscriptions. */
+  kind?: 'gift' | 'mine';
+}
+
+const line = (user: string, hue: number, text: string, role?: Role): Omit<ChatLine, 'id'> => ({user, hue, text, role});
+
+const HISTORY: Array<Omit<ChatLine, 'id'>> = [
+  line('late_apex_lou', 1, 'sound is great tonight, whatever you changed'),
+  line('nolan_v', 0, 'who else is here from the qualifiers'),
+  line('ada_loops', 4, 'me! have not slept since', 'sub'),
+  line('marsbar91', 3, 'first time watching this, why are there no wheels'),
+  line('safetycar', 0, 'Welcome! No gravity, so no wheels.', 'mod'),
+  line('marsbar91', 3, 'fair enough :love:'),
+  line('pixelmarge', 3, 'evening everyone, did I miss the start'),
+  line('drift_king_dan', 1, 'you missed the start, a crash and a restart'),
+  line('hollybytes', 4, 'orbit was ninth on lap one :panic:', 'sub'),
+  line('safetycar', 0, 'Reminder: no spoilers from the other stream, please.', 'mod'),
+  line('tunnelvision', 2, 'P9 to P3 in fourteen laps, that is absurd'),
+  line('quietgerald', 5, 'I came here to fall asleep and now my heart rate is 140', 'sub'),
+  {...line('mossandmilk', 3, 'gifted 5 subscriptions'), kind: 'gift'},
+  line('hollybytes', 4, 'thank you moss :love:', 'sub'),
+  line('ferrofluid', 1, 'Kestrel is so slow out of gate nine, he has to try it there'),
+  line('orbitpilot', 2, 'I can hear you all typing', 'host'),
+  line('drift_king_dan', 1, ':gg: :gg:'),
+];
+
+const SCRIPT: Array<Omit<ChatLine, 'id'>> = [
+  line('ferrofluid', 1, 'gate nine gate nine gate nine'),
+  line('nolan_v', 0, 'Tanaka is on old tires, look at the wobble'),
+  line('hollybytes', 4, ':boost: :boost: :boost:', 'sub'),
+  line('tunnelvision', 2, 'he has two boosts left, she has none'),
+  line('pixelmarge', 3, 'what does the green light on the ship mean?'),
+  line('safetycar', 0, 'Green light: boost is charged. Good question!', 'mod'),
+  line('quietgerald', 5, 'my cat is watching this', 'sub'),
+  line('marsbar91', 3, 'YESSS'),
+  line('drift_king_dan', 1, 'told you. TOLD YOU. :flag:'),
+  line('ada_loops', 4, 'that was one centimeter from the wall :panic:', 'sub'),
+  line('nolan_v', 0, 'replay please'),
+  line('orbitpilot', 2, 'one more', 'host'),
+  line('mossandmilk', 3, 'one more he says, so calm', 'sub'),
+  line('tunnelvision', 2, 'Kestrel lost four tenths in sector two'),
+  line('marsbar91', 3, ':boost: go go go'),
+  line('late_apex_lou', 1, 'just got home, what lap is it'),
+  line('hollybytes', 4, 'late but not too late :love:', 'sub'),
+  line('ferrofluid', 1, 'if he saves it for the last straight he wins this'),
+  line('ada_loops', 4, 'nobody breathe', 'sub'),
+  line('quietgerald', 5, 'cat has left. cat cannot take it', 'sub'),
+];
+
+const POLL = {
+  question: 'Who wins tonight?',
+  seconds: 95,
+  options: [
+    {id: 'orbit', label: 'orbitpilot', votes: 3120},
+    {id: 'kestrel', label: 'Mara Kestrel', votes: 1984},
+    {id: 'tanaka', label: 'Yui Tanaka', votes: 871},
+  ],
+};
+
+type ReactionId = 'boost' | 'love' | 'gg' | 'panic';
+const REACTIONS: Array<{id: ReactionId; label: string}> = [
+  {id: 'boost', label: 'Boost'},
+  {id: 'love', label: 'Love'},
+  {id: 'gg', label: 'Good game'},
+  {id: 'panic', label: 'Panic'},
+];
+
+interface Clip {
+  id: string;
+  title: string;
+  by: string;
+  views: number;
+  seconds: number;
+  /** Rotates the drawn scene, so each clip looks like its own moment. */
+  tilt: number;
+}
+const CLIPS: Clip[] = [
+  {id: 'k1', title: 'Three ships into gate four', by: 'tunnelvision', views: 9410, seconds: 28, tilt: -14},
+  {id: 'k2', title: 'The restart that nobody expected', by: 'hollybytes', views: 6022, seconds: 41, tilt: 18},
+  {id: 'k3', title: 'Orbit forgets he is live', by: 'quietgerald', views: 18_730, seconds: 16, tilt: 4},
+];
+
+const QUALITIES = ['1440p60', '1080p60', '720p60', 'Audio only'];
+
+const clock = (seconds: number) => {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const rest = String(Math.floor(seconds % 60)).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${rest}` : `${m}:${rest}`;
+};
+const viewersAt = (tick: number) => 12_847 + Math.round(Math.sin(tick / 7) * 90 + Math.sin(tick / 2.3) * 24 + (tick - START_TICK) * 2.6);
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Left column: scrolls only when the viewport is short.
-  stageScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  // The dark broadcast frame around the 16:9 canvas.
-  stageFrame: {
-    borderRadius: 'var(--radius-container)',
-    overflow: 'hidden',
-    colorScheme: 'dark',
-    boxShadow: 'var(--shadow-high)',
-  },
-  // Container for cqw type sizing: 1cqw = 1% of the rendered stage width,
-  // so the caption scales with the stage rather than the viewport.
-  stageCanvas: {
-    position: 'relative',
-    height: '100%',
-    width: '100%',
-    containerType: 'inline-size',
-    background: STAGE_GRADIENT,
-    color: STAGE_TEXT,
-  },
-  speedLine: {
-    position: 'absolute',
-    height: 2,
-    borderRadius: 1,
-    background: 'linear-gradient(90deg, transparent, #7BA8FF)',
-  },
-  stageCenter: {
-    position: 'absolute',
-    inset: 0,
+/** Racing lime. Chat name colors pass 4.5:1 on both schemes. */
+const BRAND_VARS = {
+  '--sl-ink': 'light-dark(#456500, #C6F24E)',
+  '--sl-fill': 'light-dark(#C0EA45, #C6F24E)',
+  '--sl-on': '#1A2600',
+  '--sl-soft': 'light-dark(#EFF7DA, #2B321C)',
+  '--sl-live': 'light-dark(#D3142F, #FF5468)',
+  '--sl-n0': 'light-dark(#0B6B3A, #6FDB9B)',
+  '--sl-n1': 'light-dark(#A8470A, #FFAE73)',
+  '--sl-n2': 'light-dark(#456500, #C6F24E)',
+  '--sl-n3': 'light-dark(#1F5FBF, #8CBCFF)',
+  '--sl-n4': 'light-dark(#A0247A, #FF9ADB)',
+  '--sl-n5': 'light-dark(#6B3FC4, #C3A6FF)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 1023px)';
+const PHONE = '@media (max-width: 767px)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const RING = {default: 'none', ':focus-visible': '2px solid var(--color-accent)'};
+const STAGE_RING = {default: 'none', ':focus-visible': '2px solid #FFFFFF'};
+
+const fly = stylex.keyframes({
+  from: {transform: 'scale(0.05) rotate(0deg)', opacity: 0},
+  '18%': {opacity: 1},
+  to: {transform: 'scale(5) rotate(26deg)', opacity: 1},
+});
+const sway = stylex.keyframes({
+  '0%': {transform: 'translate(-34px, 4px) rotate(-5deg)'},
+  '50%': {transform: 'translate(38px, -8px) rotate(6deg)'},
+  '100%': {transform: 'translate(-34px, 4px) rotate(-5deg)'},
+});
+const rush = stylex.keyframes({to: {strokeDashoffset: -900}});
+const rise = stylex.keyframes({
+  '0%': {transform: 'translate(0, 0) scale(0.4)', opacity: 0},
+  '15%': {transform: 'translate(-6px, -34px) scale(1.15)', opacity: 1},
+  '100%': {transform: 'translate(18px, -260px) scale(0.9)', opacity: 0},
+});
+const pulse = stylex.keyframes({'0%': {opacity: 1}, '50%': {opacity: 0.35}, '100%': {opacity: 1}});
+
+const s = stylex.create({
+  root: {
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-2)',
-    textAlign: 'center',
-    padding: 'var(--spacing-4)',
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.875rem',
+    lineHeight: '20px',
   },
-  stageTitle: {
-    fontSize: 'clamp(16px, 2.6cqw, 28px)',
-    fontWeight: 700,
-    letterSpacing: '0.12em',
+  truncate: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  secondary: {color: 'var(--color-text-secondary)'},
+  tabular: {fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
+  grow: {flexGrow: 1, minWidth: 0},
+
+  header: {display: 'flex', alignItems: 'center', gap: 16, height: 56, flexShrink: 0, paddingInline: {default: 20, [PHONE]: 12}, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontFamily: 'var(--font-family-heading)', fontWeight: 800, fontSize: '1.125rem', letterSpacing: '-0.03em'},
+  brandMark: {display: 'block', width: 30, height: 30},
+  headerFacts: {display: 'flex', alignItems: 'center', gap: 16, marginInlineStart: 'auto', color: 'var(--color-text-secondary)'},
+  fact: {display: 'inline-flex', alignItems: 'center', gap: 6},
+  liveInk: {display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--sl-live)', fontWeight: 700},
+  liveDot: {width: 8, height: 8, borderRadius: 4, backgroundColor: 'currentColor', animationName: {default: pulse, [CALM]: 'none'}, animationDuration: '1.8s', animationIterationCount: 'infinite'},
+
+  body: {display: 'flex', flexDirection: {default: 'row', [NARROW]: 'column'}, flexGrow: 1, minHeight: 0},
+  main: {flexGrow: {default: 1, [NARROW]: 0}, flexShrink: {default: 1, [NARROW]: 0}, minWidth: 0, overflowY: {default: 'auto', [NARROW]: 'visible'}},
+  mainTheater: {display: 'flex', flexDirection: 'column', overflowY: 'hidden', backgroundColor: '#05070A'},
+
+  // ---- stage ----
+  stage: {
+    position: 'relative',
+    width: '100%',
+    aspectRatio: '16 / 9',
+    maxHeight: {default: 'calc(100dvh - 190px)', [NARROW]: '46dvh'},
+    overflow: 'hidden',
+    backgroundColor: '#070A12',
+    color: '#FFFFFF',
+    colorScheme: 'dark',
+    userSelect: 'none',
   },
-  stageSub: {
-    fontSize: 13,
-    color: STAGE_MUTED,
-    fontVariantNumeric: 'tabular-nums',
-    letterSpacing: '0.22em',
+  stageTheater: {flexGrow: 1, aspectRatio: 'auto', maxHeight: 'none'},
+  picture: {position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block'},
+  gate: {
+    animationName: {default: fly, [CALM]: 'none'},
+    animationDuration: '4.2s',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'cubic-bezier(0.75, 0, 0.95, 0.5)',
   },
-  // Top-left overlay: LIVE badge + viewer chip.
-  stageTopLeft: {
+  gateAt: (scale: number, delay: number) => ({transform: `scale(${scale})`, animationDelay: `${delay}s`}),
+  ship: {animationName: {default: sway, [CALM]: 'none'}, animationIterationCount: 'infinite', animationTimingFunction: 'ease-in-out'},
+  shipPace: (seconds: number, delay: number) => ({animationDuration: `${seconds}s`, animationDelay: `${delay}s`}),
+  streak: {animationName: {default: rush, [CALM]: 'none'}, animationDuration: '0.9s', animationIterationCount: 'infinite', animationTimingFunction: 'linear'},
+  halted: {animationPlayState: 'paused'},
+
+  chips: {position: 'absolute', top: 16, insetInlineStart: 16, display: 'flex', alignItems: 'center', gap: 8},
+  liveChip: {display: 'inline-flex', alignItems: 'center', gap: 6, height: 26, paddingInline: 10, borderRadius: 6, backgroundColor: '#D3142F', fontSize: '0.8125rem', fontWeight: 700},
+  glassChip: {display: 'inline-flex', alignItems: 'center', gap: 6, height: 26, paddingInline: 10, borderRadius: 6, backgroundColor: 'rgba(5, 8, 14, 0.78)', fontSize: '0.8125rem', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  tower: {position: 'absolute', top: 54, insetInlineStart: 16, width: 176, borderRadius: 10, overflow: 'hidden', backgroundColor: 'rgba(5, 8, 14, 0.82)', display: {default: 'block', [PHONE]: 'none'}},
+  towerHead: {display: 'flex', justifyContent: 'space-between', paddingInline: 10, lineHeight: '30px', fontSize: '0.8125rem', fontWeight: 700, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'rgba(255, 255, 255, 0.16)', fontVariantNumeric: 'tabular-nums'},
+  towerList: {position: 'relative', height: 6 * 26},
+  towerRow: {
     position: 'absolute',
-    top: 'var(--spacing-3)',
-    left: 'var(--spacing-3)',
-    display: 'flex',
+    insetInline: 0,
+    top: 0,
+    display: 'grid',
+    gridTemplateColumns: '16px 4px 40px minmax(0, 1fr)',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-  },
-  viewerChip: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '2px 8px',
-    borderRadius: 999,
-    backgroundColor: STAGE_CHIP_BG,
-    fontSize: 12,
+    columnGap: 8,
+    height: 26,
+    paddingInline: 10,
+    fontSize: '0.8125rem',
+    fontWeight: 600,
     fontVariantNumeric: 'tabular-nums',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '500ms', [CALM]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.3, 0, 0.1, 1)',
   },
-  // <=640px: the `sm` (28px) controls grow to 40px tap targets — the stage
-  // transport, header back button, and resume pill are the primary touch
-  // surfaces on a phone. Square override for icon-only buttons; height-only
-  // for labeled ones so their text width is untouched.
-  controlTouch: {width: 40, height: 40},
-  controlTouchWide: {height: 40},
-  // Bottom chrome: gradient scrim + transport controls.
-  stageChrome: {
+  towerRowOn: {backgroundColor: 'rgba(198, 242, 78, 0.2)'},
+  towerAt: (y: number) => ({transform: `translateY(${y}px)`}),
+  teamBar: {height: 14, borderRadius: 2},
+  tint: (color: string) => ({backgroundColor: color}),
+  gap: {textAlign: 'end', fontWeight: 500, color: 'rgba(255, 255, 255, 0.84)'},
+  lapChip: {position: 'absolute', top: 16, insetInlineEnd: 16, display: {default: 'none', [PHONE]: 'inline-flex'}},
+  speed: {position: 'absolute', insetInlineEnd: 20, bottom: 68, width: 132, display: {default: 'block', [PHONE]: 'none'}},
+
+  stageBar: {
     position: 'absolute',
     insetInline: 0,
     bottom: 0,
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    background: 'linear-gradient(180deg, transparent, rgba(5, 7, 16, 0.85))',
-  },
-  liveAvatarRing: {
-    borderRadius: '50%',
-    padding: 2,
-    border: `1.5px solid ${LIVE_RING}`,
-    flexShrink: 0,
-  },
-  // Chat panel plumbing: pinned Banner / scrolling body / fixed composer.
-  chatRoot: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  chatBodyWrap: {
-    position: 'relative',
-    flex: 1,
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  chatScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-  },
-  chatLine: {overflowWrap: 'anywhere', padding: '2px 0'},
-  // Mod/sub badge sits inline before the username, centered at text size.
-  roleBadge: {
-    display: 'inline-flex',
-    verticalAlign: '-0.125em',
-    marginRight: 4,
-  },
-  // Gifted-subs / slow-mode lines: tinted system rows, not plain text.
-  systemLine: {
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-1-5)',
-    padding: 'var(--spacing-1) var(--spacing-2)',
-    margin: '2px 0',
-    borderRadius: 'var(--radius-element)',
-    backgroundColor: 'var(--color-background-muted)',
+    gap: {default: 4, [PHONE]: 0},
+    paddingInline: {default: 12, [PHONE]: 4},
+    paddingBottom: {default: 8, [PHONE]: 2},
+    paddingTop: 40,
+    backgroundImage: 'linear-gradient(to top, rgba(4, 6, 10, 0.9), rgba(4, 6, 10, 0))',
   },
-  resumeOverlay: {
-    position: 'absolute',
-    bottom: 'var(--spacing-2)',
-    left: 0,
-    right: 0,
+  stageButton: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 40,
+    height: 40,
+    flexShrink: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'transparent', ':hover': 'rgba(255, 255, 255, 0.16)'},
+    color: '#FFFFFF',
+    cursor: 'pointer',
+    outline: STAGE_RING,
+  },
+  stageText: {display: 'inline-flex', width: 'auto', alignItems: 'center', gap: 8, paddingInline: 12, fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', fontWeight: 600},
+  stageOn: {backgroundColor: {default: 'rgba(255, 255, 255, 0.2)', ':hover': 'rgba(255, 255, 255, 0.28)'}},
+  offPhone: {display: {default: 'grid', [NARROW]: 'none'}},
+  words: {display: {default: 'inline', [PHONE]: 'none'}},
+  pausedNote: {position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', backgroundColor: 'rgba(4, 6, 10, 0.55)', borderWidth: 0, color: '#FFFFFF', cursor: 'pointer', fontFamily: 'var(--font-family-body)', fontSize: '1rem', fontWeight: 600, outline: STAGE_RING, outlineOffset: -4},
+  pausedInner: {display: 'flex', alignItems: 'center', gap: 10, height: 48, paddingInline: 22, borderRadius: 24, backgroundColor: '#FFFFFF', color: '#0B0E13'},
+  floaters: {position: 'absolute', insetInlineEnd: 28, bottom: 70, width: 160, height: 1, pointerEvents: 'none'},
+  floater: {position: 'absolute', bottom: 0, width: 34, height: 34, animationName: rise, animationDuration: '2.4s', animationFillMode: 'both', animationTimingFunction: 'cubic-bezier(0.2, 0.6, 0.4, 1)'},
+  floaterAt: (x: number, delay: number) => ({left: x, animationDelay: `${delay}s`}),
+
+  // ---- channel ----
+  channel: {display: 'flex', alignItems: 'center', flexWrap: {default: 'wrap', [PHONE]: 'nowrap'}, columnGap: 14, rowGap: 12, paddingInline: {default: 20, [PHONE]: 12}, paddingTop: {default: 16, [PHONE]: 10}, paddingBottom: {default: 16, [PHONE]: 6}},
+  face: {position: 'relative', width: {default: 56, [PHONE]: 40}, height: {default: 56, [PHONE]: 40}, flexShrink: 0, borderRadius: 'var(--radius-full)', boxShadow: '0 0 0 2px var(--color-background-surface), 0 0 0 4px var(--sl-live)', overflow: 'hidden'},
+  channelTitle: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: '1.25rem', [PHONE]: '1rem'}, lineHeight: {default: '26px', [PHONE]: '20px'}, fontWeight: 700, letterSpacing: '-0.02em'},
+  channelActions: {display: 'flex', alignItems: 'center', gap: 8},
+  brandButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 8,
+    height: 36,
+    paddingInline: 18,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: 'var(--sl-fill)',
+    color: 'var(--sl-on)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.875rem',
+    fontWeight: 700,
+    cursor: 'pointer',
+    outline: RING,
+    outlineOffset: 2,
+    filter: {default: 'none', ':hover': 'brightness(1.05)'},
+  },
+  brandButtonOn: {backgroundColor: 'var(--sl-soft)', color: 'var(--sl-ink)'},
+  reactions: {display: 'flex', alignItems: 'center', gap: 6},
+  reaction: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingInlineStart: 8,
+    paddingInlineEnd: 12,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.8125rem',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: RING,
+    transform: {default: 'none', ':active': 'scale(0.94)'},
+  },
+  emote: {display: 'inline-block', width: 24, height: 24, verticalAlign: 'middle', flexShrink: 0},
+  emoteChat: {width: 22, height: 22, marginInline: 1, marginBlock: -3},
+
+  // ---- race section ----
+  race: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.1fr) minmax(0, 1fr)', '@media (max-width: 1279px)': 'minmax(0, 1fr)'}, columnGap: 32, rowGap: 24, paddingInline: {default: 20, [PHONE]: 12}, paddingBottom: 32, paddingTop: 8},
+  h2: {margin: 0, marginBottom: 8, fontFamily: 'var(--font-family-heading)', fontSize: '1.0625rem', lineHeight: '24px', fontWeight: 700},
+  standing: {display: 'grid', gridTemplateColumns: '24px 4px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 12, minHeight: 44, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', fontVariantNumeric: 'tabular-nums'},
+  goal: {marginTop: 20},
+  goalTrack: {height: 10, borderRadius: 5, overflow: 'hidden', marginTop: 8, backgroundColor: 'var(--color-background-muted)', boxShadow: 'inset 0 0 0 1px var(--color-border)'},
+  goalFill: {height: '100%', borderRadius: 5, backgroundColor: 'var(--sl-fill)', transformOrigin: 'left center', transitionProperty: 'transform', transitionDuration: {default: '400ms', [CALM]: '0ms'}},
+  scaled: (n: number) => ({transform: `scaleX(${n})`}),
+  spread: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12},
+  clip: {display: 'grid', gridTemplateColumns: '128px minmax(0, 1fr)', columnGap: 12, alignItems: 'center', marginBottom: 12},
+  clipArt: {position: 'relative', aspectRatio: '16 / 9', borderRadius: 'var(--radius-inner)', overflow: 'hidden', backgroundColor: '#070A12'},
+  clipLength: {position: 'absolute', insetInlineEnd: 6, bottom: 6, paddingInline: 5, borderRadius: 4, backgroundColor: 'rgba(4, 6, 10, 0.84)', color: '#FFFFFF', fontSize: '0.75rem', lineHeight: '18px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+
+  // ---- chat ----
+  side: {display: 'flex', flexDirection: 'column', width: {default: 360, [NARROW]: '100%'}, flexShrink: {default: 0, [NARROW]: 1}, flexGrow: {default: 0, [NARROW]: 1}, minHeight: 0, borderInlineStartWidth: {default: 1, [NARROW]: 0}, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border)'},
+  sideTabs: {flexShrink: 0, paddingInline: 4, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  sideScroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto', paddingTop: 12},
+  chat: {position: 'relative', display: 'flex', flexDirection: 'column', flexGrow: 1, minHeight: 0},
+  pinned: {display: 'grid', gridTemplateColumns: '16px minmax(0, 1fr)', columnGap: 10, flexShrink: 0, paddingInline: 16, paddingBlock: 10, borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', fontSize: '0.8125rem', lineHeight: '19px', color: 'var(--color-text-secondary)'},
+  poll: {flexShrink: 0, margin: 12, marginBottom: 4, padding: 12, borderRadius: 'var(--radius-element)', backgroundColor: 'var(--sl-soft)'},
+  pollHead: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: '0.875rem', lineHeight: '20px', fontWeight: 700, textAlign: 'start', cursor: 'pointer', outline: RING, borderRadius: 6},
+  option: {
+    position: 'relative',
     display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    width: '100%',
+    height: 36,
+    marginTop: 6,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: '0.875rem',
+    fontWeight: 500,
+    textAlign: 'start',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    outline: RING,
   },
-  resumePill: {pointerEvents: 'auto'},
-  composer: {padding: 'var(--spacing-2) var(--spacing-3) var(--spacing-3)'},
-  // <=1024px: chat becomes a fixed-height card below the stage.
-  stackedChat: {height: 420, display: 'flex', flexDirection: 'column'},
-};
+  optionMine: {boxShadow: 'inset 0 0 0 2px var(--sl-ink)', fontWeight: 700},
+  optionFill: {position: 'absolute', inset: 0, backgroundColor: 'var(--sl-fill)', opacity: 0.34, transformOrigin: 'left center', transitionProperty: 'transform', transitionDuration: {default: '500ms', [CALM]: '0ms'}},
+  above: {position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6},
+  lines: {flexGrow: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', paddingBlock: 8},
+  // Short chats sit at the bottom, next to the composer.
+  linesInner: {display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', minHeight: '100%'},
+  line: {paddingInline: 16, paddingBlock: 4, lineHeight: '21px', overflowWrap: 'anywhere', backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+  lineGift: {marginBlock: 4, paddingBlock: 8, backgroundColor: {default: 'var(--sl-soft)', ':hover': 'var(--sl-soft)'}, borderInlineStartWidth: 3, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--sl-ink)', paddingInlineStart: 13},
+  badge: {display: 'inline-grid', placeItems: 'center', width: 18, height: 18, marginInlineEnd: 5, borderRadius: 4, marginTop: -3, verticalAlign: 'middle', color: '#FFFFFF'},
+  badgeMod: {backgroundColor: '#0B7A43'},
+  badgeSub: {backgroundColor: '#6B3FC4'},
+  badgeHost: {backgroundColor: '#D3142F'},
+  name: {fontWeight: 700},
+  ink: (hue: number) => ({color: `var(--sl-n${hue})`}),
+  jump: {position: 'absolute', insetInline: 0, bottom: 76, display: 'flex', justifyContent: 'center', pointerEvents: 'none'},
+  jumpButton: {pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, height: 36, paddingInline: 16, borderWidth: 0, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', boxShadow: 'var(--shadow-med)', fontFamily: 'var(--font-family-body)', fontSize: '0.8125rem', fontWeight: 600, cursor: 'pointer', outline: RING, outlineOffset: 2},
+  composer: {display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, paddingInline: 12, paddingTop: 8, paddingBottom: 'max(12px, env(safe-area-inset-bottom))'},
+  emoteGrid: {display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4},
+  emotePick: {display: 'grid', justifyItems: 'center', gap: 4, padding: 10, borderWidth: 0, borderRadius: 'var(--radius-inner)', backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}, color: 'var(--color-text-secondary)', fontFamily: 'var(--font-family-body)', fontSize: '0.75rem', cursor: 'pointer', outline: RING},
+});
 
-// ============= DATA =============
-// Deterministic fixtures: fixed counters, no clocks, no randomness,
-// no network assets. Nothing here is a real credential or URL.
+// ============= DRAWINGS =============
 
-const CHANNEL_NAME = 'orbitpilot';
-const STREAM_TITLE = 'Zero-G Racing League — Finals night!';
-const CATEGORY = 'Sim Racing';
-const VIEWER_COUNT = '12,847';
-const UPTIME = '3:42:18';
-const HEALTH = 'Excellent · 6.2 Mbps';
-const LAP_COUNTER = 'LAP 34 / 50 · SECTOR 2';
-const PINNED_MESSAGE = 'Bracket + rules: fanhub.example/zgrl-finals';
-const SLOW_MODE_NOTE = '10s slow mode is on';
-
-const QUALITY_OPTIONS = ['1080p60', '720p60', '480p', '160p'] as const;
-type Quality = (typeof QUALITY_OPTIONS)[number];
-
-// Fixed streak geometry for the "motion" backdrop (percent coordinates).
-const SPEED_LINES = [
-  {top: 18, left: 6, width: 120, opacity: 0.35},
-  {top: 26, left: 58, width: 180, opacity: 0.5},
-  {top: 38, left: 22, width: 90, opacity: 0.25},
-  {top: 52, left: 64, width: 150, opacity: 0.45},
-  {top: 61, left: 10, width: 200, opacity: 0.3},
-  {top: 72, left: 44, width: 110, opacity: 0.4},
-  {top: 82, left: 70, width: 160, opacity: 0.28},
-  {top: 88, left: 18, width: 80, opacity: 0.2},
-];
-
-type ChatRole = 'mod' | 'sub' | 'viewer' | 'you';
-
-interface ChatAuthor {
-  color: string;
-  role: ChatRole;
-  /** Sub badge tenure, shown in the star-badge tooltip. */
-  months?: number;
-}
-
-// Role-colored usernames: mods green, subs purple-family, viewers a fixed
-// per-author palette, "you" the accent color. Explicit light-dark() pairs:
-// the light shades are darkened for AA-ish contrast against the light chat
-// surface; the dark shades lift the same hue for the dark surface.
-const AUTHORS: Record<string, ChatAuthor> = {
-  nova_kestrel: {color: 'light-dark(#1F8A4C, #4CC38A)', role: 'mod'},
-  gridline_sam: {color: 'light-dark(#7C3AED, #A78BFA)', role: 'sub', months: 14},
-  apex_andy: {color: 'light-dark(#9333EA, #C084FC)', role: 'sub', months: 3},
-  quasar_dot: {color: 'light-dark(#6D28D9, #B197FC)', role: 'sub', months: 7},
-  boost_bunny: {color: 'light-dark(#8250DF, #B392F0)', role: 'sub', months: 2},
-  pit_lane_pia: {color: 'light-dark(#0E7DB8, #4CB8E8)', role: 'viewer'},
-  turn9_tessa: {color: 'light-dark(#B45309, #E8A33D)', role: 'viewer'},
-  drs_dan: {color: 'light-dark(#D03C74, #F27DA6)', role: 'viewer'},
-  slipstream_ko: {color: 'light-dark(#4D7C0F, #9BC53D)', role: 'viewer'},
-  you: {color: 'var(--color-accent)', role: 'you'},
-};
-
-interface ChatMessage {
-  id: string;
-  kind: 'chat' | 'system';
-  author?: keyof typeof AUTHORS;
-  text: string;
-}
-
-// 22 chat lines + 2 system lines, in broadcast order.
-const CHAT_FIXTURE: ChatMessage[] = [
-  {id: 'm1', kind: 'chat', author: 'nova_kestrel', text: 'Welcome to finals night! Keep it clean in here.'},
-  {id: 'm2', kind: 'chat', author: 'pit_lane_pia', text: 'THIS IS IT. THE BIG ONE.'},
-  {id: 'm3', kind: 'chat', author: 'gridline_sam', text: 'been waiting 14 months for this bracket'},
-  {id: 'm4', kind: 'chat', author: 'drs_dan', text: 'orbitpilot qualified P2, right?'},
-  {id: 'm5', kind: 'chat', author: 'turn9_tessa', text: 'P2 with a 1:41.882, yes'},
-  {id: 'm6', kind: 'chat', author: 'apex_andy', text: 'that sector 2 line last lap was unreal'},
-  {id: 'm7', kind: 'system', text: 'quasar_dot gifted 5 subs to the community!'},
-  {id: 'm8', kind: 'chat', author: 'quasar_dot', text: 'finals night hype, enjoy the subs'},
-  {id: 'm9', kind: 'chat', author: 'boost_bunny', text: 'quasar_dot the legend'},
-  {id: 'm10', kind: 'chat', author: 'pit_lane_pia', text: 'ty for the sub!!'},
-  {id: 'm11', kind: 'chat', author: 'nova_kestrel', text: 'Bracket link is pinned above if you just got here.'},
-  {id: 'm12', kind: 'chat', author: 'slipstream_ko', text: 'who else is in the final heat?'},
-  {id: 'm13', kind: 'chat', author: 'gridline_sam', text: 'vega_rush, orbitpilot, k2_comet, and darklap'},
-  {id: 'm14', kind: 'chat', author: 'drs_dan', text: 'darklap on softs is going to be scary'},
-  {id: 'm15', kind: 'system', text: SLOW_MODE_NOTE},
-  {id: 'm16', kind: 'chat', author: 'turn9_tessa', text: 'slow mode makes sense, chat is FLYING'},
-  {id: 'm17', kind: 'chat', author: 'apex_andy', text: 'lap 34 already, pit window opens lap 36'},
-  {id: 'm18', kind: 'chat', author: 'pit_lane_pia', text: 'undercut incoming, calling it now'},
-  {id: 'm19', kind: 'chat', author: 'boost_bunny', text: 'the gap is 0.8s and closing'},
-  {id: 'm20', kind: 'chat', author: 'quasar_dot', text: 'orbit always saves the overtake for the last sector'},
-  {id: 'm21', kind: 'chat', author: 'slipstream_ko', text: 'stream quality is so crisp tonight'},
-  {id: 'm22', kind: 'chat', author: 'nova_kestrel', text: 'Health is Excellent on our end — enjoy the race.'},
-  {id: 'm23', kind: 'chat', author: 'gridline_sam', text: 'LAP 35 LETS GO'},
-  {id: 'm24', kind: 'chat', author: 'drs_dan', text: 'DRS ENABLED. here we go.'},
-];
-
-// ============= CHAT PIECES =============
-
-/**
- * Mod shield / sub star badge, colored to match the role. The inline-flex
- * span keeps the badge on the same line as the username (Tooltip's
- * display:contents wrapper would otherwise let the raw svg break the line)
- * and centers it at text size.
- */
-function RoleBadge({author}: {author: ChatAuthor}) {
-  if (author.role === 'mod') {
-    return (
-      <Tooltip content="Moderator">
-        <span style={styles.roleBadge}>
-          <Icon icon={ShieldIcon} size="xsm" color="success" />
-        </span>
-      </Tooltip>
-    );
-  }
-  if (author.role === 'sub' && author.months != null) {
-    return (
-      <Tooltip content={`Subscriber · ${author.months}-month badge`}>
-        <span style={styles.roleBadge}>
-          <Icon icon={StarIcon} size="xsm" color="secondary" />
-        </span>
-      </Tooltip>
-    );
-  }
-  return null;
-}
-
-/** One chat line: role badge, colored username, message text. */
-function ChatLine({message}: {message: ChatMessage}) {
-  if (message.kind === 'system' || message.author == null) {
-    const isGift = message.text.includes('gifted');
-    return (
-      <div style={styles.systemLine}>
-        <Icon icon={isGift ? GiftIcon : ClockIcon} size="xsm" color="secondary" />
-        <Text type="supporting" color="secondary" size="xsm">
-          {message.text}
-        </Text>
-      </div>
-    );
-  }
-  const author = AUTHORS[message.author];
+/** Channel emotes: small drawn faces and flags, used in chat and on the stage. */
+function Emote({id, xstyle}: {id: EmoteId; xstyle?: stylex.StyleXStyles}) {
+  const art: Record<EmoteId, ReactNode> = {
+    boost: (
+      <>
+        <path d="M12 1.5C15.5 6 19.5 9.5 19.5 14.5a7.5 7.5 0 0 1-15 0C4.5 10 9 8 12 1.5Z" fill="#FF6B2C" />
+        <path d="M12 9c2 2.6 4 4.2 4 7a4 4 0 0 1-8 0c0-2.6 2.4-4 4-7Z" fill="#FFD84A" />
+      </>
+    ),
+    gg: (
+      <>
+        <rect x="1.5" y="4" width="21" height="16" rx="8" fill="#2A6FE8" />
+        <text x="12" y="16.4" textAnchor="middle" fill="#FFFFFF" fontSize="11.5" fontWeight="900" letterSpacing="-0.6" fontFamily="var(--font-family-heading)">
+          GG
+        </text>
+      </>
+    ),
+    panic: (
+      <>
+        <circle cx="12" cy="12" r="10.5" fill="#FFCB3D" />
+        <circle cx="8" cy="10" r="2.9" fill="#FFFFFF" />
+        <circle cx="16" cy="10" r="2.9" fill="#FFFFFF" />
+        <circle cx="8" cy="10" r="1.1" fill="#2B1A00" />
+        <circle cx="16" cy="10" r="1.1" fill="#2B1A00" />
+        <path d="M7 17.5c1-2.2 2-2.2 2.7-.8.8 1.4 1.7 1.4 2.3 0 .7-1.4 1.6-1.4 2.3 0 .8 1.4 1.8 1.4 2.7-.8" fill="none" stroke="#2B1A00" strokeWidth="1.7" strokeLinecap="round" />
+      </>
+    ),
+    sleep: (
+      <>
+        <circle cx="12" cy="13" r="9.5" fill="#8FB7FF" />
+        <path d="M6 12.5c1 1.2 3 1.2 4 0M14 12.5c1 1.2 3 1.2 4 0" stroke="#12305F" strokeWidth="1.7" fill="none" strokeLinecap="round" />
+        <path d="M17 1.5h5l-5 5h5" stroke="#4778D9" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    ),
+    flag: (
+      <>
+        <path d="M4 2v20" stroke="#8A8F98" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M5 3h16v12H5z" fill="#FFFFFF" stroke="#8A8F98" strokeWidth="0.8" />
+        <path d="M5 3h4v4H5zM13 3h4v4h-4zM9 7h4v4H9zM17 7h4v4h-4zM5 11h4v4H5zM13 11h4v4h-4z" fill="#15181E" />
+      </>
+    ),
+    love: <path d="M12 21.5C5 16.5 1.5 12.7 1.5 8.3A5.6 5.6 0 0 1 12 5.6a5.6 5.6 0 0 1 10.5 2.7c0 4.4-3.5 8.2-10.5 13.2Z" fill="#F0386B" />,
+  };
   return (
-    <div style={styles.chatLine}>
-      <Text type="supporting">
-        <RoleBadge author={author} />
-        <span style={{color: author.color, fontWeight: 600}}>
-          {message.author === 'you' ? 'you' : message.author}
-        </span>
-        {': '}
-        {message.text}
-      </Text>
+    <svg viewBox="0 0 24 24" role="img" aria-label={id} {...stylex.props(s.emote, xstyle)}>
+      {art[id]}
+    </svg>
+  );
+}
+const EMOTE_IDS: EmoteId[] = ['boost', 'gg', 'panic', 'sleep', 'flag', 'love'];
+
+function Ship({color, size = 1}: {color: string; size?: number}) {
+  return (
+    <g transform={`scale(${size})`}>
+      <ellipse cx="0" cy="66" rx="150" ry="14" fill="#000000" opacity="0.35" />
+      <path d="M-168 30L-60 -6L-44 34L-150 50Z" fill="#D9E0EA" />
+      <path d="M168 30L60 -6L44 34L150 50Z" fill="#AEB8C7" />
+      <path d="M-168 30L-150 50L-150 -30L-162 -36ZM168 30L150 50L150 -30L162 -36Z" fill={color} />
+      <path d="M0 -66C40 -58 66 -16 62 36H-62C-66 -16 -40 -58 0 -66Z" fill="#EEF2F8" />
+      <path d="M0 -66C40 -58 66 -16 62 36H0Z" fill="#C3CCD9" />
+      <path d="M0 -56C18 -50 28 -34 28 -14H-28C-28 -34 -18 -50 0 -56Z" fill="#16202E" />
+      <path d="M-10 -66H10L8 36H-8Z" fill={color} opacity="0.9" />
+      <circle cx="-34" cy="26" r="24" fill="#1A2230" />
+      <circle cx="34" cy="26" r="24" fill="#1A2230" />
+      <circle cx="-34" cy="26" r="17" fill="#6FE9FF" />
+      <circle cx="34" cy="26" r="17" fill="#6FE9FF" />
+      <circle cx="-34" cy="26" r="9" fill="#FFFFFF" />
+      <circle cx="34" cy="26" r="9" fill="#FFFFFF" />
+      <rect x="-7" y="6" width="14" height="6" rx="3" fill="#8BFF6A" />
+    </g>
+  );
+}
+
+const GATE = 'M-150 -86L-86 -128H86L150 -86V86L86 128H-86L-150 86Z';
+const STREAKS = Array.from({length: 44}, (_, i) => {
+  const a = (i / 44) * Math.PI * 2 + Math.sin(i * 7.3) * 0.08;
+  const from = 90 + ((i * 47) % 70);
+  return {
+    d: `M${(Math.cos(a) * from).toFixed(0)} ${(Math.sin(a) * from * 0.72).toFixed(0)}L${(Math.cos(a) * 1050).toFixed(0)} ${(Math.sin(a) * 760).toFixed(0)}`,
+    dash: `${60 + ((i * 31) % 90)} ${240 + ((i * 67) % 260)}`,
+    shift: (i * 131) % 400,
+  };
+});
+
+/** The drawn broadcast: a tunnel of gates, two rivals ahead, our ship. */
+const RaceScene = memo(function RaceScene({isRunning, tilt = 0, uid}: {isRunning: boolean; tilt?: number; uid: string}) {
+  const hold = !isRunning && s.halted;
+  return (
+    <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(s.picture)}>
+      <defs>
+        <radialGradient id={`${uid}-far`} cx="0.5" cy="0.46" r="0.72">
+          <stop offset="0" stopColor="#3FA7C9" />
+          <stop offset="0.16" stopColor="#1D4F7C" />
+          <stop offset="0.5" stopColor="#101E44" />
+          <stop offset="1" stopColor="#060812" />
+        </radialGradient>
+      </defs>
+      <rect width="1600" height="900" fill={`url(#${uid}-far)`} />
+      <g transform={`translate(800 410) rotate(${tilt})`}>
+        {/* Track floor and roof, converging on the vanishing point. */}
+        <path d="M-60 26H60L1300 620H-1300Z" fill="#0B1330" opacity="0.92" />
+        <path d="M-60 26L-1300 620M60 26L1300 620" stroke="#C6F24E" strokeWidth="6" />
+        <path d="M-18 26L-330 620M18 26L330 620" stroke="#5FD6FF" strokeWidth="3" opacity="0.5" />
+        {STREAKS.map(streak => (
+          <path key={streak.d} d={streak.d} stroke="#BFEBFF" strokeWidth="2.5" strokeDasharray={streak.dash} strokeDashoffset={-streak.shift} opacity="0.5" {...stylex.props(s.streak, hold)} />
+        ))}
+        {[0, 1, 2, 3, 4, 5].map(i => (
+          <g key={i} {...stylex.props(s.gate, s.gateAt(0.16 * 1.9 ** i, -i * 0.7), hold)}>
+            <path d={GATE} fill="none" stroke="#0A1026" strokeWidth="22" vectorEffect="non-scaling-stroke" opacity="0.5" />
+            <path d={GATE} fill="none" stroke={i % 3 === 0 ? '#FF5A4E' : i % 3 === 1 ? '#5FD6FF' : '#C6F24E'} strokeWidth="9" vectorEffect="non-scaling-stroke" />
+          </g>
+        ))}
+        <g transform="translate(-96 44)">
+          <g {...stylex.props(s.ship, s.shipPace(5.4, -1.2), hold)}>
+            <Ship color="#FF5A4E" size={0.34} />
+          </g>
+        </g>
+        <g transform="translate(150 92)">
+          <g {...stylex.props(s.ship, s.shipPace(4.3, -2.6), hold)}>
+            <Ship color="#46B7FF" size={0.52} />
+          </g>
+        </g>
+        <g transform="translate(10 262)">
+          <g {...stylex.props(s.ship, s.shipPace(6.2, -0.4), hold)}>
+            <Ship color="#C6F24E" size={1.35} />
+          </g>
+        </g>
+      </g>
+    </svg>
+  );
+});
+
+function PilotFace() {
+  return (
+    <svg viewBox="0 0 56 56" role="img" aria-label="orbitpilot" width="100%" height="100%">
+      <rect width="56" height="56" fill="#24346B" />
+      <path d="M6 60C8 44 18 40 28 40s20 4 22 20Z" fill="#C6F24E" />
+      <circle cx="28" cy="25" r="16" fill="#EEF2F8" />
+      <path d="M15 23c4-5 22-5 26 0 1 9-5 14-13 14s-14-5-13-14Z" fill="#131B2C" />
+      <path d="M19 24c3-2.6 9-3 12-2.6" stroke="#6FE9FF" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+    </svg>
+  );
+}
+
+function SlipstreamMark() {
+  return (
+    <svg viewBox="0 0 30 30" aria-hidden="true" {...stylex.props(s.brandMark)}>
+      <rect width="30" height="30" rx="8" fill="#C6F24E" />
+      <path d="M6 19.5h9l3-9h6M9.5 14.5h4.5" stroke="#1A2600" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </svg>
+  );
+}
+
+function SpeedDial({tick}: {tick: number}) {
+  const speed = 1140 + Math.round(Math.sin(tick / 2) * 46 + Math.sin(tick / 5) * 60);
+  const share = (speed - 800) / 600;
+  const arc = 2 * Math.PI * 46 * 0.75;
+  return (
+    <div {...stylex.props(s.speed)}>
+      <svg viewBox="0 0 120 120" role="img" aria-label={`${speed} kilometers per hour`} width="100%">
+        <circle cx="60" cy="60" r="56" fill="#05080E" fillOpacity="0.72" />
+        <g transform="rotate(135 60 60)" fill="none" strokeWidth="8" strokeLinecap="round">
+          <circle cx="60" cy="60" r="46" stroke="#FFFFFF" strokeOpacity="0.2" strokeDasharray={`${arc} 400`} />
+          <circle cx="60" cy="60" r="46" stroke="#C6F24E" strokeDasharray={`${arc * share} 400`} />
+        </g>
+        <text x="60" y="66" textAnchor="middle" fill="#FFFFFF" fontSize="26" fontWeight="700" fontFamily="var(--font-family-heading)" style={{fontVariantNumeric: 'tabular-nums'}}>
+          {speed}
+        </text>
+        <text x="60" y="82" textAnchor="middle" fill="#FFFFFF" fillOpacity="0.8" fontSize="12" fontFamily="var(--font-family-body)">
+          km/h
+        </text>
+      </svg>
     </div>
   );
 }
 
-/**
- * The 340px chat rail (or the stacked card body below 1024px): pinned
- * Banner on top, scrolling message list in the middle, composer fixed at
- * the bottom. Scrolling away from the newest line pauses auto-scroll and
- * surfaces the "Chat paused due to scroll" resume pill.
- */
-function ChatPanel() {
-  const [messages, setMessages] = useState<ChatMessage[]>(CHAT_FIXTURE);
-  const [chatDraft, setChatDraft] = useState('');
-  const [chatPaused, setChatPaused] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  // <=640px: the resume pill takes the 40px tap-target override.
-  const isCompact = useMediaQuery('(max-width: 640px)');
+// ============= CHAT =============
 
-  // Auto-scroll pins the newest line unless the reader scrolled away.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el != null && !chatPaused) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [messages, chatPaused]);
+function rich(text: string): ReactNode {
+  return text.split(/(:[a-z]+:)/).map((part, i) => {
+    const id = part.slice(1, -1) as EmoteId;
+    return part.startsWith(':') && EMOTE_IDS.includes(id) ? <Emote key={i} id={id} xstyle={s.emoteChat} /> : part;
+  });
+}
 
-  const handleScroll = () => {
-    const el = scrollRef.current;
-    if (el == null) {
-      return;
-    }
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-    setChatPaused(!atBottom);
-  };
+const ROLE_META = {
+  mod: {icon: ShieldIcon, label: 'Moderator', style: s.badgeMod},
+  sub: {icon: StarIcon, label: 'Subscriber', style: s.badgeSub},
+  host: {icon: PlayIcon, label: 'Streamer', style: s.badgeHost},
+};
 
-  const resumeChat = () => {
-    setChatPaused(false);
-    const el = scrollRef.current;
-    if (el != null) {
-      el.scrollTop = el.scrollHeight;
-    }
-  };
+const ChatRow = memo(function ChatRow({entry}: {entry: ChatLine}) {
+  const role = entry.role ? ROLE_META[entry.role] : null;
+  return (
+    <div {...stylex.props(s.line, entry.kind === 'gift' && s.lineGift)}>
+      {role && (
+        <span title={role.label} {...stylex.props(s.badge, role.style)}>
+          <Icon icon={role.icon} size="xsm" color="inherit" fill="currentColor" label={role.label} />
+        </span>
+      )}
+      <span {...stylex.props(s.name, s.ink(entry.hue))}>{entry.user}</span> {rich(entry.text)}
+    </div>
+  );
+});
 
-  const sendMessage = () => {
-    const text = chatDraft.trim();
-    if (text.length === 0) {
-      return;
-    }
-    setMessages(prev => [
-      ...prev,
-      {id: `you-${prev.length + 1}`, kind: 'chat', author: 'you', text},
-    ]);
-    setChatDraft('');
-    setChatPaused(false);
+interface ChatProps {
+  lines: ChatLine[];
+  tick: number;
+  myVote: string | null;
+  onVote: (id: string) => void;
+  onSend: (text: string) => void;
+}
+
+function Chat({lines, tick, myVote, onVote, onSend}: ChatProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const isNarrow = useMediaQuery('(max-width: 1023px)');
+  const [isPinned, setIsPinned] = useState(true);
+  const [seen, setSeen] = useState(lines.length);
+  const [draft, setDraft] = useState('');
+  const [isPollOpen, setIsPollOpen] = useState(true);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && isPinned) el.scrollTop = el.scrollHeight;
+  }, [lines, isPinned, isPollOpen]);
+
+  const elapsed = tick - START_TICK;
+  const left = Math.max(0, POLL.seconds - elapsed);
+  const counts = POLL.options.map((o, i) => o.votes + Math.floor(Math.min(elapsed, POLL.seconds) * [6.1, 3.2, 1.4][i]) + (myVote === o.id ? 1 : 0));
+  const total = counts.reduce((a, b) => a + b, 0);
+  const best = Math.max(...counts);
+
+  const send = () => {
+    if (!draft.trim()) return;
+    onSend(draft.trim());
+    setDraft('');
+    setIsPinned(true);
   };
 
   return (
-    <div style={styles.chatRoot}>
-      {/* Pinned message: always visible above the scrolling body. */}
-      <Banner
-        status="info"
-        container="section"
-        icon={<Icon icon={PinIcon} size="sm" color="inherit" />}
-        title="Pinned by nova_kestrel"
-        description={PINNED_MESSAGE}
-      />
-      <div style={styles.chatBodyWrap}>
-        <div
-          ref={scrollRef}
-          onScroll={handleScroll}
-          style={styles.chatScroll}
-          aria-label="Stream chat messages">
-          <List density="compact">
-            {messages.map(message => (
-              <ListItem key={message.id} label={<ChatLine message={message} />} />
-            ))}
-          </List>
-        </div>
-        {chatPaused && (
-          <div style={styles.resumeOverlay}>
-            <div style={styles.resumePill}>
-              <Button
-                label="Chat paused due to scroll"
-                variant="secondary"
-                size="sm"
-                icon={<Icon icon={ArrowDownIcon} size="sm" color="inherit" />}
-                onClick={resumeChat}
-                style={isCompact ? styles.controlTouchWide : undefined}
-              />
+    <div {...stylex.props(s.chat)}>
+      <div {...stylex.props(s.pinned)}>
+        <Icon icon={PinIcon} size="sm" color="inherit" />
+        <span>
+          <span {...stylex.props(s.strong)}>safetycar</span> The final starts after lap 20.
+        </span>
+      </div>
+      <div {...stylex.props(s.poll)}>
+        <button type="button" aria-expanded={isPollOpen} onClick={() => setIsPollOpen(v => !v)} {...stylex.props(s.pollHead)}>
+          <span {...stylex.props(s.grow)}>{POLL.question}</span>
+          <span {...stylex.props(s.secondary, s.tabular)} style={{fontWeight: 500}}>
+            {left > 0 ? `${clock(left)} left` : 'Closed'}
+          </span>
+          <Icon icon={isPollOpen ? ChevronUpIcon : ChevronDownIcon} size="sm" color="inherit" />
+        </button>
+        {isPollOpen && (
+          <>
+            {POLL.options.map((o, i) => {
+              const share = counts[i] / total;
+              const isMine = myVote === o.id;
+              return (
+                <button key={o.id} type="button" disabled={left === 0} aria-pressed={isMine} onClick={() => {
+                    onVote(o.id);
+                    // On small screens the poll makes room for chat once you voted.
+                    if (isNarrow) setIsPollOpen(false);
+                  }} {...stylex.props(s.option, isMine && s.optionMine)}>
+                  <span aria-hidden="true" {...stylex.props(s.optionFill, s.scaled(share))} />
+                  <span {...stylex.props(s.above)}>
+                    {o.label}
+                    {(isMine || (left === 0 && counts[i] === best)) && <Icon icon={CheckIcon} size="sm" color="inherit" label={isMine ? 'Your vote' : 'Winner'} />}
+                  </span>
+                  <span {...stylex.props(s.above, s.tabular)}>{Math.round(share * 100)}%</span>
+                </button>
+              );
+            })}
+            <div {...stylex.props(s.secondary, s.tabular)} style={{marginTop: 8, fontSize: '0.8125rem'}}>
+              {total.toLocaleString('en-US')} votes
             </div>
-          </div>
+          </>
         )}
       </div>
-      <Divider />
-      <div style={styles.composer}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <TextInput
-                label="Send a message"
-                isLabelHidden
-                value={chatDraft}
-                onChange={setChatDraft}
-                onEnter={sendMessage}
-                placeholder="Send a message"
-                startIcon={<Icon icon={SmileIcon} size="sm" color="secondary" />}
-                size="md"
-              />
-            </StackItem>
-            <IconButton
-              label="Send message"
-              tooltip="Send message"
-              icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-              variant="primary"
-              size="md"
-              isDisabled={chatDraft.trim().length === 0}
-              onClick={sendMessage}
-            />
-          </HStack>
-          <Text type="supporting" color="secondary">
-            {SLOW_MODE_NOTE}
-          </Text>
-        </VStack>
+
+      <div
+        ref={box}
+        role="log"
+        aria-label="Chat"
+        tabIndex={0}
+        onScroll={event => {
+          const el = event.currentTarget;
+          const isAtEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          if (isAtEnd !== isPinned) {
+            setIsPinned(isAtEnd);
+            setSeen(lines.length);
+          }
+        }}
+        {...stylex.props(s.lines)}>
+        <div {...stylex.props(s.linesInner)}>
+          {lines.map(entry => (
+            <ChatRow key={entry.id} entry={entry} />
+          ))}
+        </div>
+      </div>
+      {!isPinned && (
+        <div {...stylex.props(s.jump)}>
+          <button type="button" onClick={() => setIsPinned(true)} {...stylex.props(s.jumpButton)}>
+            <Icon icon={ArrowDownIcon} size="sm" color="inherit" />
+            {lines.length > seen ? `${lines.length - seen} new messages` : 'Back to live chat'}
+          </button>
+        </div>
+      )}
+
+      <div {...stylex.props(s.composer)}>
+        <div {...stylex.props(s.grow)}>
+          <TextInput label="Say something" isLabelHidden placeholder="Say something" size="lg" value={draft} onChange={setDraft} onEnter={send} />
+        </div>
+        <Popover
+          label="Emotes"
+          placement="above"
+          alignment="end"
+          width={240}
+          isOpen={isPickerOpen}
+          onOpenChange={setIsPickerOpen}
+          content={
+            <div {...stylex.props(s.emoteGrid)}>
+              {EMOTE_IDS.map(id => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setDraft(text => `${text}${text && !text.endsWith(' ') ? ' ' : ''}:${id}: `);
+                    setIsPickerOpen(false);
+                  }}
+                  {...stylex.props(s.emotePick)}>
+                  <Emote id={id} />
+                  {id}
+                </button>
+              ))}
+            </div>
+          }>
+          <IconButton label="Add an emote" variant="ghost" size="lg" icon={<Icon icon={SmileIcon} />} />
+        </Popover>
+        <IconButton label="Send" variant="ghost" size="lg" isDisabled={!draft.trim()} icon={<Icon icon={SendHorizontalIcon} />} onClick={send} />
       </div>
     </div>
   );
 }
 
-// ============= STAGE =============
+// ============= RACE INFO =============
 
-/**
- * The mocked live stage: a dark 16:9 gradient canvas with fixture speed
- * lines, the LIVE badge + viewer chip pinned top-left, a centered race
- * caption, and the bottom chrome (mute, quality, theater, fullscreen).
- * No <video>/<iframe> — playback is UI state only.
- */
-function LiveStage({
-  muted,
-  onMutedChange,
-  quality,
-  onQualityChange,
-  theaterMode,
-  onTheaterChange,
-}: {
-  muted: boolean;
-  onMutedChange: (muted: boolean) => void;
-  quality: Quality;
-  onQualityChange: (quality: Quality) => void;
-  theaterMode: boolean;
-  onTheaterChange: (theaterMode: boolean) => void;
-}) {
-  // <=640px: transport controls take the 40px tap-target override.
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const touch = isCompact ? styles.controlTouch : undefined;
-  const wideTouch = isCompact ? styles.controlTouchWide : undefined;
+const GOAL = 2000;
+
+function RaceInfo({tick, subs, clips}: {tick: number; subs: number; clips: Clip[]}) {
+  const order = orderAt(tick);
   return (
-    <div style={styles.stageFrame}>
-      <AspectRatio ratio={16 / 9}>
-        <div style={styles.stageCanvas}>
-          {SPEED_LINES.map((line, index) => (
-            <div
-              key={`line-${index}`}
-              aria-hidden
-              style={{
-                ...styles.speedLine,
-                top: `${line.top}%`,
-                left: `${line.left}%`,
-                width: line.width,
-                opacity: line.opacity,
-              }}
-            />
-          ))}
-
-          <div style={styles.stageCenter}>
-            <span style={styles.stageTitle}>ZERO-G RACING LEAGUE</span>
-            <span style={styles.stageSub}>{LAP_COUNTER}</span>
-            {muted && (
-              <Token
-                label="Muted"
-                size="sm"
-                icon={<Icon icon={VolumeXIcon} size="xsm" color="inherit" />}
-              />
-            )}
+    <div {...stylex.props(s.race)}>
+      <section aria-label="Standings">
+        <div {...stylex.props(s.spread)}>
+          <h2 {...stylex.props(s.h2)}>Standings</h2>
+          <span {...stylex.props(s.secondary, s.tabular)}>Lap {Math.min(LAPS, Math.floor(tick / LAP_SECONDS) + 1)} of {LAPS}</span>
+        </div>
+        {order.map((id, place) => {
+          const racer = RACER_BY_ID.get(id);
+          if (!racer) return null;
+          return (
+            <div key={id} {...stylex.props(s.standing)}>
+              <span {...stylex.props(s.secondary, s.strong)}>{place + 1}</span>
+              <span {...stylex.props(s.teamBar, s.tint(racer.color))} />
+              <span {...stylex.props(s.truncate)}>
+                <span {...stylex.props(s.strong)}>{racer.name}</span> <span {...stylex.props(s.secondary)}>{racer.team}</span>
+              </span>
+              <span>{place === 0 ? 'Leader' : `+${gapAt(place, tick).toFixed(1)} s`}</span>
+            </div>
+          );
+        })}
+        <div {...stylex.props(s.goal)}>
+          <div {...stylex.props(s.spread)}>
+            <span {...stylex.props(s.strong)}>Goal: a 24-hour stream</span>
+            <span {...stylex.props(s.secondary, s.tabular)}>
+              {subs.toLocaleString('en-US')} of {GOAL.toLocaleString('en-US')} subscribers
+            </span>
           </div>
-
-          <div style={styles.stageTopLeft}>
-            <Badge label="LIVE" variant="error" />
-            <div style={styles.viewerChip}>
-              <Icon icon={EyeIcon} size="xsm" color="inherit" />
-              <span>{VIEWER_COUNT}</span>
+          <div role="progressbar" aria-label="Subscriber goal" aria-valuemin={0} aria-valuemax={GOAL} aria-valuenow={subs} {...stylex.props(s.goalTrack)}>
+            <div {...stylex.props(s.goalFill, s.scaled(Math.min(1, subs / GOAL)))} />
+          </div>
+        </div>
+      </section>
+      <section aria-label="Clips">
+        <h2 {...stylex.props(s.h2)}>Clips from tonight</h2>
+        {clips.map(clip => (
+          <div key={clip.id} {...stylex.props(s.clip)}>
+            <div {...stylex.props(s.clipArt)}>
+              <RaceScene isRunning={false} tilt={clip.tilt} uid={clip.id} />
+              <span {...stylex.props(s.clipLength)}>{clock(clip.seconds)}</span>
+            </div>
+            <div style={{minWidth: 0}}>
+              <div {...stylex.props(s.strong)}>{clip.title}</div>
+              <div {...stylex.props(s.secondary, s.tabular)}>
+                {clip.views > 0 ? `${clip.views.toLocaleString('en-US')} views, by ${clip.by}` : `Just now, by ${clip.by}`}
+              </div>
             </div>
           </div>
-
-          <div style={styles.stageChrome}>
-            <HStack gap={1} vAlign="center">
-              <IconButton
-                label={muted ? 'Unmute' : 'Mute'}
-                tooltip={muted ? 'Unmute' : 'Mute'}
-                icon={
-                  <Icon
-                    icon={muted ? VolumeXIcon : Volume2Icon}
-                    size="sm"
-                    color="inherit"
-                  />
-                }
-                variant="ghost"
-                size="sm"
-                onClick={() => onMutedChange(!muted)}
-                style={touch}
-              />
-              <DropdownMenu
-                button={{
-                  label: quality,
-                  variant: 'ghost',
-                  size: 'sm',
-                  icon: <Icon icon={SettingsIcon} size="sm" color="inherit" />,
-                  style: wideTouch,
-                }}
-                menuWidth={160}
-                items={QUALITY_OPTIONS.map(option => ({
-                  label: option === '1080p60' ? `${option} (Source)` : option,
-                  icon:
-                    option === quality ? (
-                      <Icon icon={CheckIcon} size="sm" color="inherit" />
-                    ) : undefined,
-                  onClick: () => onQualityChange(option),
-                }))}
-              />
-              <StackItem size="fill">
-                <span />
-              </StackItem>
-              <ToggleButton
-                label="Theater mode"
-                size="sm"
-                icon={
-                  <Icon icon={RectangleHorizontalIcon} size="sm" color="inherit" />
-                }
-                isPressed={theaterMode}
-                onPressedChange={onTheaterChange}
-                tooltip={theaterMode ? 'Exit theater mode' : 'Theater mode'}
-                style={wideTouch}
-              />
-              <IconButton
-                label="Fullscreen"
-                tooltip="Fullscreen"
-                icon={<Icon icon={MaximizeIcon} size="sm" color="inherit" />}
-                variant="ghost"
-                size="sm"
-                onClick={() => {}}
-                style={touch}
-              />
-            </HStack>
-          </div>
-        </div>
-      </AspectRatio>
+        ))}
+      </section>
     </div>
-  );
-}
-
-// ============= STREAMER INFO =============
-
-/**
- * Streamer row + stats strip below the stage; hidden entirely in theater
- * mode. Follow flips to Following and reveals the bell toggle; gifting is
- * a disabled Tooltip affordance in this demo.
- */
-function StreamerInfo({
-  following,
-  onFollowingChange,
-  notificationsOn,
-  onNotificationsChange,
-}: {
-  following: boolean;
-  onFollowingChange: (following: boolean) => void;
-  notificationsOn: boolean;
-  onNotificationsChange: (notificationsOn: boolean) => void;
-}) {
-  return (
-    <VStack gap={3}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <div style={styles.liveAvatarRing}>
-          <Avatar name="Orbit Pilot" size={72} />
-        </div>
-        <StackItem size="fill">
-          <VStack gap={0.5}>
-            <HStack gap={1} vAlign="center">
-              <Heading level={2}>{CHANNEL_NAME}</Heading>
-              <Tooltip content="Verified partner">
-                <Icon icon={BadgeCheckIcon} size="sm" color="accent" />
-              </Tooltip>
-            </HStack>
-            <Text type="body">{STREAM_TITLE}</Text>
-            <HStack gap={1} vAlign="center">
-              <Token label={CATEGORY} size="sm" color="purple" />
-            </HStack>
-          </VStack>
-        </StackItem>
-        <HStack gap={2} vAlign="center">
-          <Button
-            label={following ? 'Following' : 'Follow'}
-            variant={following ? 'secondary' : 'primary'}
-            icon={<Icon icon={HeartIcon} size="sm" color="inherit" />}
-            onClick={() => onFollowingChange(!following)}
-          />
-          {following && (
-            <ToggleButton
-              label="Live notifications"
-              icon={
-                <Icon
-                  icon={notificationsOn ? BellRingIcon : BellIcon}
-                  size="sm"
-                  color="inherit"
-                />
-              }
-              isPressed={notificationsOn}
-              onPressedChange={onNotificationsChange}
-              tooltip={
-                notificationsOn ? 'Notifications on' : 'Turn on notifications'
-              }
-            />
-          )}
-          <Tooltip content="Gifting is disabled in this demo">
-            <Button
-              label="Gift a sub"
-              variant="secondary"
-              icon={<Icon icon={GiftIcon} size="sm" color="inherit" />}
-              isDisabled
-            />
-          </Tooltip>
-        </HStack>
-      </HStack>
-
-      {/* Stats strip: uptime, viewers, stream health. */}
-      <HStack gap={4} vAlign="center" wrap="wrap">
-        <HStack gap={1} vAlign="center">
-          <Icon icon={TimerIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Live for {UPTIME}
-          </Text>
-        </HStack>
-        <HStack gap={1} vAlign="center">
-          <Icon icon={EyeIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {VIEWER_COUNT} watching
-          </Text>
-        </HStack>
-        <HStack gap={1} vAlign="center">
-          <StatusDot variant="success" label="Stream health excellent" />
-          <Text type="supporting" color="secondary">
-            {HEALTH}
-          </Text>
-        </HStack>
-      </HStack>
-    </VStack>
   );
 }
 
 // ============= PAGE =============
 
-export default function LiveStreamViewerTemplate() {
-  const [following, setFollowing] = useState(false);
-  const [notificationsOn, setNotificationsOn] = useState(false);
-  const [muted, setMuted] = useState(false);
-  const [quality, setQuality] = useState<Quality>('1080p60');
-  const [theaterMode, setTheaterMode] = useState(false);
+interface Floater {
+  id: number;
+  kind: ReactionId;
+  x: number;
+  delay: number;
+}
 
-  // Responsive contract: <=1024px the chat panel drops below the stage;
-  // <=640px the header back button takes the 40px tap-target override.
-  const isStacked = useMediaQuery('(max-width: 1024px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
+const TOWER_ROW = 26;
 
-  const stageColumn = (
-    <div style={styles.stageScroll}>
-      <VStack gap={4}>
-        <LiveStage
-          muted={muted}
-          onMutedChange={setMuted}
-          quality={quality}
-          onQualityChange={setQuality}
-          theaterMode={theaterMode}
-          onTheaterChange={setTheaterMode}
-        />
-        {/* Theater mode hides the info block so the stage fills. */}
-        {!theaterMode && (
-          <StreamerInfo
-            following={following}
-            onFollowingChange={setFollowing}
-            notificationsOn={notificationsOn}
-            onNotificationsChange={setNotificationsOn}
-          />
-        )}
-        {isStacked && (
-          <Card padding={0} style={styles.stackedChat}>
-            <ChatPanel />
-          </Card>
-        )}
-      </VStack>
-    </div>
+function Viewer() {
+  const toast = useToast();
+  const isNarrow = useMediaQuery('(max-width: 1023px)');
+  const stage = useRef<HTMLElement>(null);
+  const serial = useRef(0);
+  const [tick, setTick] = useState(START_TICK);
+  const [isRunning, setIsRunning] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isTheater, setIsTheater] = useState(false);
+  const [quality, setQuality] = useState('1080p60');
+  const [isFollowing, setIsFollowing] = useState(false);
+  const [hasAlerts, setHasAlerts] = useState(false);
+  const [subs, setSubs] = useState(1847);
+  const [myVote, setMyVote] = useState<string | null>(null);
+  const [clips, setClips] = useState(CLIPS);
+  const [tab, setTab] = useState('chat');
+  const [floaters, setFloaters] = useState<Floater[]>([]);
+  const [counts, setCounts] = useState<Record<ReactionId, number>>({boost: 4218, love: 2960, gg: 1377, panic: 902});
+  const [lines, setLines] = useState<ChatLine[]>(() => HISTORY.map((l, i) => ({...l, id: `h${i}`})));
+
+  // Pausing stops your picture, not the broadcast, so the clock always runs.
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick(t => t + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const push = useCallback((entry: Omit<ChatLine, 'id'>) => {
+    serial.current += 1;
+    const id = `l${serial.current}`;
+    setLines(list => [...list.slice(-119), {...entry, id}]);
+  }, []);
+
+  const burst = useCallback((kind: ReactionId, size: number) => {
+    serial.current += 1;
+    const base = serial.current * 100;
+    const fresh = Array.from({length: size}, (_, i) => ({id: base + i, kind, x: ((base + i) * 37) % 126, delay: i * 0.09}));
+    setFloaters(list => [...list, ...fresh]);
+    window.setTimeout(() => setFloaters(list => list.filter(f => f.id < base || f.id >= base + size)), 3400);
+  }, []);
+
+  useEffect(() => {
+    const at = tick - START_TICK;
+    if (at === 0) return;
+    if (at % 3 === 0) push(SCRIPT[(at / 3 - 1) % SCRIPT.length]);
+    if (OVERTAKES.some(o => o.at === tick)) {
+      burst('boost', 7);
+      setCounts(c => ({...c, boost: c.boost + 61}));
+    }
+  }, [burst, push, tick]);
+
+  const react = (kind: ReactionId) => {
+    burst(kind, 4);
+    setCounts(c => ({...c, [kind]: c[kind] + 1}));
+  };
+  const gift = () => {
+    setSubs(n => n + 1);
+    push({user: 'riley_q', hue: 3, text: 'gifted a subscription to pixelmarge', kind: 'gift'});
+    burst('love', 5);
+  };
+  const clipIt = () => {
+    const lap = Math.min(LAPS, Math.floor(tick / LAP_SECONDS) + 1);
+    setClips(list => [{id: `mine-${tick}`, title: `Lap ${lap}, my clip`, by: 'you', views: 0, seconds: 30, tilt: (tick * 7) % 40 - 20}, ...list]);
+    toast({body: 'Clipped the last 30 seconds'});
+  };
+
+  const order = orderAt(tick);
+  const lap = Math.min(LAPS, Math.floor(tick / LAP_SECONDS) + 1);
+  const viewers = viewersAt(tick).toLocaleString('en-US');
+
+  const chat = (
+    <Chat
+      lines={lines}
+      tick={tick}
+      myVote={myVote}
+      onVote={setMyVote}
+      onSend={text => push({user: 'riley_q', hue: 3, text, kind: 'mine'})}
+    />
   );
+  const race = <RaceInfo tick={tick} subs={subs} clips={clips} />;
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={2} vAlign="center">
-            <IconButton
-              label="Back to browse"
-              tooltip="Back to browse"
-              icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              onClick={() => {}}
-              style={isCompact ? styles.controlTouch : undefined}
-            />
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                {!isStacked && (
-                  <Text type="supporting" color="secondary">
-                    Browse / {CATEGORY} /
-                  </Text>
+    <div style={BRAND_VARS} {...stylex.props(s.root)}>
+      {!isTheater && (
+        <header {...stylex.props(s.header)}>
+          <div {...stylex.props(s.brand)}>
+            <SlipstreamMark />
+            Slipstream
+          </div>
+          <div {...stylex.props(s.headerFacts, s.tabular)}>
+            <span {...stylex.props(s.liveInk)}>
+              <span aria-hidden="true" {...stylex.props(s.liveDot)} />
+              Live
+            </span>
+            <span aria-label="Time on air">{clock(UPTIME_AT_START + tick - START_TICK)}</span>
+          </div>
+        </header>
+      )}
+
+      <div {...stylex.props(s.body)}>
+        <main {...stylex.props(s.main, isTheater && s.mainTheater)}>
+          <section ref={stage} aria-label="Live broadcast" {...stylex.props(s.stage, isTheater && s.stageTheater)}>
+            <RaceScene isRunning={isRunning} uid="stage" />
+            <div {...stylex.props(s.chips)}>
+              <span {...stylex.props(s.liveChip)}>Live</span>
+              <span {...stylex.props(s.glassChip)}>
+                <Icon icon={EyeIcon} size="sm" color="inherit" label="Viewers" />
+                {viewers}
+              </span>
+            </div>
+            <span {...stylex.props(s.glassChip, s.lapChip)}>
+              Lap {lap} of {LAPS}
+            </span>
+            <div aria-hidden="true" {...stylex.props(s.tower)}>
+              <div {...stylex.props(s.towerHead)}>
+                <span>Lap</span>
+                <span>
+                  {lap} / {LAPS}
+                </span>
+              </div>
+              <div {...stylex.props(s.towerList)}>
+                {/* Rows keep a fixed order in the DOM, so an overtake slides. */}
+                {RACERS.map(racer => {
+                  const place = order.indexOf(racer.id);
+                  return (
+                    <div key={racer.id} {...stylex.props(s.towerRow, racer.id === 'orbit' && s.towerRowOn, s.towerAt(place * TOWER_ROW))}>
+                      <span>{place + 1}</span>
+                      <span {...stylex.props(s.teamBar, s.tint(racer.color))} />
+                      <span>{racer.code}</span>
+                      <span {...stylex.props(s.gap)}>{place === 0 ? 'Leader' : `+${gapAt(place, tick).toFixed(1)}`}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <SpeedDial tick={isRunning ? tick : START_TICK} />
+            <div aria-hidden="true" {...stylex.props(s.floaters)}>
+              {floaters.map(f => (
+                <span key={f.id} {...stylex.props(s.floater, s.floaterAt(f.x, f.delay))}>
+                  <Emote id={f.kind} />
+                </span>
+              ))}
+            </div>
+            {!isRunning && (
+              <button type="button" onClick={() => setIsRunning(true)} {...stylex.props(s.pausedNote)}>
+                <span {...stylex.props(s.pausedInner)}>
+                  <Icon icon={PlayIcon} size="sm" color="inherit" fill="currentColor" />
+                  Return to live
+                </span>
+              </button>
+            )}
+            <div {...stylex.props(s.stageBar)}>
+              <button type="button" aria-label={isRunning ? 'Pause' : 'Play'} onClick={() => setIsRunning(v => !v)} {...stylex.props(s.stageButton)}>
+                <Icon icon={isRunning ? PauseIcon : PlayIcon} color="inherit" fill="currentColor" />
+              </button>
+              <button type="button" aria-label={isMuted ? 'Unmute' : 'Mute'} onClick={() => setIsMuted(v => !v)} {...stylex.props(s.stageButton)}>
+                <Icon icon={isMuted ? VolumeXIcon : Volume2Icon} color="inherit" />
+              </button>
+              <span {...stylex.props(s.grow)} />
+              <button type="button" aria-label="Clip the last 30 seconds" onClick={clipIt} {...stylex.props(s.stageButton, s.stageText)}>
+                <Icon icon={ScissorsIcon} size="sm" color="inherit" />
+                <span {...stylex.props(s.words)}>Clip</span>
+              </button>
+              <DropdownMenu
+                placement="above"
+                alignment="end"
+                items={[
+                  {
+                    type: 'section',
+                    title: 'Quality',
+                    items: QUALITIES.map(q => ({label: q, endContent: q === quality ? <Icon icon={CheckIcon} size="sm" /> : undefined, onClick: () => setQuality(q)})),
+                  },
+                ]}
+                renderTrigger={trigger => (
+                  <button type="button" aria-label={`Quality, ${quality}`} {...trigger} {...stylex.props(s.stageButton, s.stageText)}>
+                    <Icon icon={SettingsIcon} size="sm" color="inherit" />
+                    <span {...stylex.props(s.words)}>{quality}</span>
+                  </button>
                 )}
-                <Heading level={1}>{CHANNEL_NAME}</Heading>
-                <Badge label="LIVE" variant="error" />
-              </HStack>
-            </StackItem>
-            <HStack gap={1} vAlign="center">
-              <Icon icon={EyeIcon} size="sm" color="secondary" />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {VIEWER_COUNT}
-              </Text>
-            </HStack>
-          </HStack>
-        </LayoutHeader>
-      }
-      content={<LayoutContent padding={0}>{stageColumn}</LayoutContent>}
-      end={
-        isStacked ? undefined : (
-          <LayoutPanel width={340} padding={0} label="Stream chat">
-            <ChatPanel />
-          </LayoutPanel>
-        )
-      }
-    />
+              />
+              <button type="button" aria-label="Theater mode" aria-pressed={isTheater} onClick={() => setIsTheater(v => !v)} {...stylex.props(s.stageButton, s.offPhone, isTheater && s.stageOn)}>
+                <Icon icon={RectangleHorizontalIcon} color="inherit" />
+              </button>
+              <button
+                type="button"
+                aria-label="Full screen"
+                onClick={() => {
+                  if (document.fullscreenElement) void document.exitFullscreen();
+                  else void stage.current?.requestFullscreen?.();
+                }}
+                {...stylex.props(s.stageButton)}>
+                <Icon icon={MaximizeIcon} color="inherit" />
+              </button>
+            </div>
+          </section>
+
+          {!isTheater && (
+            <div {...stylex.props(s.channel)}>
+              <div {...stylex.props(s.face)}>
+                <PilotFace />
+              </div>
+              <div {...stylex.props(s.grow)}>
+                <h1 {...stylex.props(s.channelTitle, s.truncate)}>{CHANNEL.title}</h1>
+                <div {...stylex.props(s.secondary, s.truncate, s.tabular)}>
+                  <span {...stylex.props(s.strong)} style={{color: 'var(--color-text-primary)'}}>
+                    {CHANNEL.name}
+                  </span>{' '}
+                  {isNarrow ? `${Math.round(CHANNEL.followers / 1000)}K` : (CHANNEL.followers + (isFollowing ? 1 : 0)).toLocaleString('en-US')} followers
+                </div>
+              </div>
+              {!isNarrow && (
+                <div {...stylex.props(s.reactions)}>
+                  {REACTIONS.map(r => (
+                    <button key={r.id} type="button" aria-label={`${r.label}, ${counts[r.id]}`} onClick={() => react(r.id)} {...stylex.props(s.reaction)}>
+                      <Emote id={r.id} />
+                      {counts[r.id].toLocaleString('en-US')}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div {...stylex.props(s.channelActions)}>
+                {isFollowing && (
+                  <IconButton
+                    label={hasAlerts ? 'Turn off alerts' : 'Tell me when they go live'}
+                    tooltip={hasAlerts ? 'Turn off alerts' : 'Tell me when they go live'}
+                    variant="ghost"
+                    size="lg"
+                    icon={<Icon icon={hasAlerts ? BellRingIcon : BellIcon} size="sm" />}
+                    onClick={() => setHasAlerts(v => !v)}
+                  />
+                )}
+                <button type="button" aria-pressed={isFollowing} onClick={() => setIsFollowing(v => !v)} {...stylex.props(s.brandButton, isFollowing && s.brandButtonOn)}>
+                  {!isNarrow && <Icon icon={isFollowing ? CheckIcon : HeartIcon} size="sm" color="inherit" />}
+                  {isFollowing ? 'Following' : 'Follow'}
+                </button>
+                {isNarrow ? (
+                  <IconButton label="Gift a subscription" variant="secondary" size="lg" icon={<Icon icon={GiftIcon} size="sm" />} onClick={gift} />
+                ) : (
+                  <Button label="Gift a subscription" variant="secondary" size="lg" icon={<Icon icon={GiftIcon} size="sm" />} onClick={gift}>
+                    Gift a sub
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {!isTheater && !isNarrow && race}
+        </main>
+
+        <aside aria-label={isNarrow ? 'Chat and race' : 'Chat'} {...stylex.props(s.side)}>
+          {isNarrow && (
+            <div {...stylex.props(s.sideTabs)}>
+              <TabList value={tab} onChange={setTab} aria-label="Chat and race">
+                <Tab value="chat" label="Chat" />
+                <Tab value="race" label="Race" />
+              </TabList>
+            </div>
+          )}
+          {isNarrow && tab === 'race' ? <div {...stylex.props(s.sideScroll)}>{race}</div> : chat}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+export default function LiveStreamViewer() {
+  return (
+    <ToastViewport position="bottomStart" inset={{bottom: 76}}>
+      <Viewer />
+    </ToastViewport>
   );
 }
