@@ -4,19 +4,17 @@ const template = {
   type: 'page',
   name: 'Comparison Landing',
   description:
-    'Full "switch from" comparison landing page pitting the invented challenger Northbeam against the incumbent Gridware, staged with aurora-and-grain atmosphere. A transparent-to-tinted condensing navbar with scroll-spy anchors rides over a hero theater: a 76px gradient-ink versus headline, a tilting glass head-to-head scoreboard (tally derived from the data) with parallaxing satellite chips, and a switched-teams marquee. The centerpiece sticky-header comparison table (12 dimensions, check/cross/partial verdict chips with footnote jump markers, category filter chips that scroll-jump and highlight row groups, sticky first column when narrow) is followed by count-up switch-reason cards, a pinned scroll-story migration scene with clickable steps, a scripted terminal, and a copyable CLI command, a dark glass testimonial band with a pointer spotlight, an honest "when the incumbent wins" card overlapping the band boundary, offset pricing cards, a controlled FAQ accordion, a validating checklist email capture, footnotes, and a sitemap footer. Choose it over saas-landing-page when the page argues a head-to-head switch rather than introducing a product.',
+    '"Switch from" page that sets a challenger ("Northbeam") against the older product ("Gridware"). The hero is a race: pick a question and both products answer it live, each in its own window with its own clock, so you wait for the slow one. Then twelve ruled rows side by side with checkboxes, where the score counts only what you tick and also filters the rows; a cost calculator with two Sliders that tells you to stay when staying is cheaper; a weekend timeline that zooms into the two and a half hours of work, with a terminal for each step; an honest "stay if" band; questions; and a validating trial form. Choose it over saas-landing-page when readers already use a competitor.',
   category: 'Marketing - Comparison Landing',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Card',
+    'CheckboxInput',
     'Collapsible',
-    'Divider',
-    'Grid',
+    'DropdownMenu',
     'Icon',
     'Layout',
+    'Slider',
     'TextInput',
-    'Toast',
   ],
 } satisfies AstryxPageTemplate;
 

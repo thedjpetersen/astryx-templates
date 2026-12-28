@@ -4,20 +4,16 @@ const template = {
   type: 'page',
   name: 'Nonprofit Campaign Landing',
   description:
-    'Art-directed campaign landing page for a fictional river-restoration nonprofit: a condensing navbar over an aurora-lit hero with 62-78px gradient-ink display type, a floating progress card whose bar fills and totals roll up on reveal, and a staged river SVG that tilts toward the pointer while satellite donor/metric mini-cards bob around it and the stage bleeds into the next band. The centerpiece donation widget pairs a One-time/Monthly SegmentedControl with amount chips and a custom NumberInput that live-update an impact line, then fires an inline thank-you state (copyable share link + validating receipt-email capture) that honestly bumps the hero totals. Rounds out with a scheme-locked dark impact-stories band (glass quote cards, campaign-fact marquee, pointer spotlight), an interactive where-money-goes SVG donut with legend selection, a pinned scroll-story milestones scene with clickable phases, a transparency band with hover-raising report cards and a copyable EIN row, and a corporate-match employer lookup. Choose it over saas-landing-page when the vertical is fundraising rather than product marketing.',
+    'Campaign page for a river-restoration nonprofit ("Alder River Fund"). The hero is a map of one bend, seen from above: a Slider sets the gift and that many feet of bare bank turn green, while a joined desk shows trees, mud, and salmon for the amount, once or monthly. Then the same bank before and after eight years, a ledger that splits your gift and opens to receipts, an employer match lookup priced for your gift, downloadable papers, and a copyable tax number. Choose it over saas-landing-page when the page asks for a donation.',
   category: 'Marketing - Nonprofit Campaign Landing',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Carousel',
-    'Divider',
-    'Grid',
+    'DropdownMenu',
     'Icon',
     'Layout',
-    'NumberInput',
     'SegmentedControl',
+    'Slider',
     'TextInput',
-    'Toast',
   ],
 } satisfies AstryxPageTemplate;
 

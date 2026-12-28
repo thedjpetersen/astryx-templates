@@ -3,3380 +3,883 @@
 'use client';
 
 /**
- * @file security-trust-center.tsx
- * @input Deterministic fixtures only (the fictional "Vantage" data
- *   platform's trust center: a live-status row with a fixed 99.98% 90-day
- *   uptime figure and a 90-day per-day uptime history ending 2026-07-12
- *   with one maintenance window and one degraded day, four compliance
- *   frameworks (SOC 2 Type II / ISO 27001 / GDPR / HIPAA) each with seal
- *   monogram, auditor blurb, and artifact chip, twelve security-practice
- *   rows grouped into Encryption / Access / Infrastructure / People, a
- *   three-node client → edge → vault data-flow schematic with per-node
- *   detail copy, six subprocessors with region and DPA state, a
- *   security.txt body plus PGP fingerprint, and the last three security
- *   changelog entries)
- * @output Art-directed trust-center marketing page. A condensing sticky
- *   navbar (transparent at top, tinted hairline surface after 24px of
- *   scroll) carries five smooth-scrolling anchors and a sheen-sweep CTA.
- *   The hero pairs 78px display type with gradient-ink on the key phrase
- *   over a drifting aurora field and grain texture, and stages the
- *   90-day uptime snapshot card as a product theater: perspective tilt,
- *   floating satellite mini-cards (zero-exceptions chip, report-sent
- *   toast, auditor cluster) bobbing on independent keyframes with ±8px
- *   pointer parallax, and the card deliberately bleeding across the
- *   section boundary into the tinted compliance band below. Compliance
- *   is a staggered 4-up wall of hover-raising seal cards whose
- *   "Report available" chips open inline validating request-access
- *   email captures. Practices become an asymmetric split — sticky left
- *   rail with an oversized "12" numeral and category jump chips beside
- *   the twelve-row accordion. Architecture is the signature
- *   scheme-locked dark band and a pinned scroll story: a tall pinned
- *   container hosts a glass stage where scroll progress advances
- *   client → edge → vault, draws the connector strokes, and fills a
- *   clickable three-step rail, all under a pointer-tracked spotlight
- *   (reduced motion or compact widths render the static stacked
- *   sequence with hover/click node selection intact). Subprocessor
- *   Table (stacking to vendor cards), responsible-disclosure card with
- *   copyable security.txt CodeBlock and PGP fingerprint feedback, and
- *   the three-entry changelog sit under a second aurora before the
- *   footer. Reveals stagger 80ms, rise 16px with a 0.985 scale settle;
- *   count-ups run ~900ms decelerate; every motion path is gated by
- *   prefers-reduced-motion (reveals visible, counters final, auroras
- *   static, parallax off, story unpinned).
- * @position Page template; emitted by `astryx template security-trust-center`
+ * Trust Center — where Vantage, which stores other companies' records,
+ * explains how it keeps them.
  *
- * Frame: Layout height="fill" with LayoutContent padding 0 — the page
- * owns its own chrome. A measured wrapper div (ResizeObserver, width AND
- * height) hosts the scroll container; the navbar is position:sticky
- * top:0 inside it, and a centered 1100px column carries every section
- * while tinted bands, the dark architecture band, and the footer paint
- * full-bleed. The Toast sits fixed bottom-right.
+ * Frame: LayoutHeader (mark, links, report) | LayoutContent, one scrolling
+ * page: the vault, ninety days, papers, other companies, answers, bounty.
  *
- * Color policy: token-pure except ONE quarantined brand accent declared
- * as a light-dark() pair (plus its low-alpha soft tint of the same two
- * hexes) with contrast math documented at the declaration. The dark
- * architecture band is a scheme-locked art surface per repo convention
- * (colorScheme:'dark' + neutral DARK/GLASS literals and glows drawn
- * from the accent's own dark hex at low alpha — no new hues). All other
- * glows and auroras are color-mix() derivations of the accent and
- * status tokens. Status tints (success / warning / error) use
- * var(--color-*) tokens with explicit light-dark() fallbacks.
+ * The hero is a wall of safe deposit boxes and one of them is yours. Write in
+ * it, then see it as four different people would: you, someone who works
+ * here, a thief with the disk, the customer next door. The thief's view is
+ * the real thing. The note is locked with AES-256 in the browser and those
+ * are its bytes.
  *
- * Responsive contract (element width, not viewport — the inline demo
- * stage is ~1045px wide, so the page measures itself):
- * - Column: max-width 1100px, centered; bands and footer bleed.
- * - <=980px: hero type steps 78 → 64; compliance wall drops 4-up → 2-up
- *   (offsets flatten); the practices rail unsticks and stacks above the
- *   accordion.
- * - <=880px: nav anchors + CTA collapse behind a 40px menu button whose
- *   dropdown closes on Escape, outside pointerdown, or selection.
- * - <=760px: hero splits stack (satellites and parallax retire, the
- *   snapshot card stops bleeding across the boundary), the architecture
- *   story unpins into the static vertical schematic, and the
- *   disclosure / changelog pair stacks.
- * - <=640px: the subprocessor Table becomes stacked vendor cards.
- * - <=540px: compliance wall goes single column, headline steps to
- *   40px, band paddings tighten, and the request forms stack their
- *   buttons. Action rows wrap, so the page holds at 390px with no
- *   overflow-x.
+ * Responsive contract:
+ * - >=1040px: words beside the wall (yours moves to its edge below 1280px), papers four across, answers beside their
+ *   search.
+ * - 641-1039px: words above the wall, papers two by two.
+ * - <=640px: yours fills most of a five-box wall that sits above the choices,
+ *   rows stack, links move to a menu.
+ *
+ * Container policy: no cards. The boxes and the papers are pictures, and
+ * everything else is ruled rows.
+ *
+ * Fixture policy: ninety fixed days, six companies, twelve answers, one fixed
+ * demo key. No network, clocks, or randomness.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {CodeBlock} from '@astryxdesign/core/CodeBlock';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Switch} from '@astryxdesign/core/Switch';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Toast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
-import {
-  ActivityIcon,
-  ArrowRightIcon,
-  BugIcon,
-  CheckIcon,
-  CopyIcon,
-  ExternalLinkIcon,
-  FileTextIcon,
-  KeyRoundIcon,
-  LockKeyholeIcon,
-  MailCheckIcon,
-  MenuIcon,
-  SendIcon,
-  ServerIcon,
-  ShieldCheckIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-import type {ComponentType, SVGProps} from 'react';
+import {CheckIcon, CopyIcon, DownloadIcon, MenuIcon, SearchIcon} from 'lucide-react';
 
-type Glyph = ComponentType<SVGProps<SVGSVGElement>>;
+// ============= FIXTURES =============
 
-// ============= QUARANTINED ACCENT =============
-// The single sanctioned accent literal for the Vantage brand — a deep
-// "audited calm" teal. Contrast math: #0F766E on a white light-mode body
-// is 5.5:1 (AA for normal text and UI glyphs); #5EEAD4 on a ~#1E1E1E
-// dark surface is 11.2:1 (AAA). ACCENT_SOFT is the same two hexes at low
-// alpha, used only as a fill behind accent-colored glyphs/chips — never
-// as a text color. Everything else on the page is token-pure or a
-// color-mix() derivation of this accent and status tokens.
-const ACCENT = 'light-dark(#0F766E, #5EEAD4)';
-const ACCENT_SOFT =
-  'light-dark(rgba(15, 118, 110, 0.10), rgba(94, 234, 212, 0.13))';
+type Viewer = 'you' | 'us' | 'thief' | 'neighbor';
+const VIEWERS: {id: Viewer; label: string; says: string}[] = [
+  {id: 'you', label: 'You', says: 'Your key opens it. Change what it says and lock it again.'},
+  {id: 'us', label: 'Someone who works here', says: 'We do not have your key. Even to fix a jammed lock, two of us must agree, it lasts 42 minutes, and you get an email.'},
+  {id: 'thief', label: 'A thief with the disk', says: 'This is your note as it sits on our disk. Your browser just locked it with AES-256, the same way we do.'},
+  {id: 'neighbor', label: 'The customer next door', says: 'Every customer has a different key. Theirs opens their box and does nothing to yours.'},
+];
+const FIRST_NOTE = 'March payroll is $418,200. Dana gets a raise and does not know yet.';
+const NOTE_MAX = 90;
 
-// Status tints follow the repo convention: token first, explicit
-// light-dark() fallback second.
-const SUCCESS = 'var(--color-success, light-dark(#1E8E3E, #6DD58C))';
-const WARNING = 'var(--color-warning, light-dark(#B26A00, #FCD34D))';
-const ERROR = 'var(--color-error, light-dark(#B3261E, #F2B8B5))';
+/** Ninety days that end on December 22. */
+const MONTHS = [
+  {name: 'September', from: 24, days: 7},
+  {name: 'October', from: 1, days: 31},
+  {name: 'November', from: 1, days: 30},
+  {name: 'December', from: 1, days: 22},
+];
+const DAYS = MONTHS.flatMap(month => Array.from({length: month.days}, (_, i) => `${month.name} ${month.from + i}`));
+interface Trouble {
+  minutes: number;
+  lead: string;
+  log: {time: string; text: string}[];
+}
+const TROUBLE: Record<string, Trouble> = {
+  'October 17': {
+    minutes: 35,
+    lead: 'We planned this one and told you two weeks before.',
+    log: [
+      {time: '2:00 am', text: 'We stopped new writes in Virginia to move to larger disks.'},
+      {time: '2:21 am', text: 'Everything was copied and checked against the old disks.'},
+      {time: '2:35 am', text: 'Writes were back. Reading never stopped.'},
+    ],
+  },
+  'November 12': {
+    minutes: 41,
+    lead: 'We broke this. About one upload in nine failed and had to be sent again.',
+    log: [
+      {time: '2:06 pm', text: 'An update went out with a limit set too low.'},
+      {time: '2:09 pm', text: 'Our own checks called the engineer on duty.'},
+      {time: '2:47 pm', text: 'We put the old version back. No data was lost.'},
+      {time: 'Next day', text: 'Updates now go to one box in a hundred first.'},
+    ],
+  },
+};
+const LOST = Object.values(TROUBLE).reduce((sum, item) => sum + item.minutes, 0);
+const UPTIME = (100 - (LOST / (90 * 24 * 60)) * 100).toFixed(2);
 
-// Scheme-locked dark-band literals (repo convention for art surfaces —
-// see saas-landing-page / devtool-terminal-landing). Neutral slate text
-// ramps plus glass whites; the two glow colors are the accent's own
-// dark hex (#5EEAD4) at low alpha, so no new hue enters the page.
-// Contrast: DARK_TEXT #F1F5F9 on #071D1B is 16.5:1; DARK_TEXT_SOFT is
-// 11.8:1; DARK_TEXT_FAINT is 8.1:1 — all AA+ for their sizes.
-const DARK_BG = '#071D1B';
-const DARK_TEXT = '#F1F5F9';
-const DARK_TEXT_SOFT = 'rgba(226, 232, 240, 0.78)';
-const DARK_TEXT_FAINT = 'rgba(226, 232, 240, 0.55)';
-const GLASS_BG = 'rgba(255, 255, 255, 0.06)';
-const GLASS_STROKE = 'rgba(255, 255, 255, 0.14)';
-const DARK_GLOW = 'rgba(94, 234, 212, 0.14)';
-const DARK_GLOW_STRONG = 'rgba(94, 234, 212, 0.32)';
+interface Paper {
+  id: string;
+  code: string;
+  name: string;
+  about: string;
+  /** Papers that name our weak spots go out by email. The rest are open. */
+  isOpen: boolean;
+  file: string;
+  color: string;
+  petals: number;
+}
+const PAPERS: Paper[] = [
+  {id: 'soc2', code: 'SOC 2', name: 'SOC 2, Type II', about: 'Meridian Assurance watched us for a year, to October 2026, and wrote down no exceptions.', isOpen: false, file: 'SOC 2 report', color: 'var(--vt-c1)', petals: 12},
+  {id: 'iso', code: '27001', name: 'ISO 27001', about: 'Nordcert has certified us since 2023 and came back to check in May.', isOpen: true, file: 'ISO 27001 certificate', color: 'var(--vt-c2)', petals: 9},
+  {id: 'dpa', code: 'GDPR', name: 'Data agreement', about: 'Already signed by us. Add your name and it is in force.', isOpen: true, file: 'data agreement', color: 'var(--vt-c3)', petals: 16},
+  {id: 'baa', code: 'HIPAA', name: 'Health records', about: 'For hospitals and clinics. Your boxes sit on their own machines, with your own key.', isOpen: false, file: 'health records agreement', color: 'var(--vt-c4)', petals: 7},
+];
 
-// Depth tiers (contract-standard neutral shadows, used consistently).
-const SHADOW_RAISED =
-  '0 1px 2px rgba(0,0,0,.06), 0 8px 24px -12px rgba(0,0,0,.18)';
-const SHADOW_FLOATING =
-  '0 1px 2px rgba(0,0,0,.06), 0 8px 24px -12px rgba(0,0,0,.18), 0 24px 48px -24px rgba(0,0,0,.28)';
-const SHADOW_GLASS = `inset 0 0 0 1px ${GLASS_STROKE}, 0 24px 48px -24px rgba(0,0,0,.55)`;
+type Region = 'eu' | 'us';
+const COMPANIES: {id: string; name: string; does: string; sees: string; where: Record<Region, string>; canStop: boolean}[] = [
+  {id: 'helios', name: 'Helios Cloud', does: 'Owns the machines', sees: 'locked boxes, and no keys', where: {eu: 'Frankfurt', us: 'Virginia'}, canStop: false},
+  {id: 'stackwatch', name: 'Stackwatch', does: 'Tells us when something breaks', sees: 'error messages with your data taken out', where: {eu: 'Dublin', us: 'Oregon'}, canStop: false},
+  {id: 'bluepost', name: 'Bluepost', does: 'Sends our email', sees: 'your people’s email addresses', where: {eu: 'Dublin', us: 'Ohio'}, canStop: true},
+  {id: 'brightpay', name: 'Brightpay', does: 'Takes cards', sees: 'the name and number on your card', where: {eu: 'Amsterdam', us: 'San Francisco'}, canStop: true},
+  {id: 'lexicon', name: 'Lexicon', does: 'Runs search', sees: 'only the fields you make searchable', where: {eu: 'Frankfurt', us: 'Virginia'}, canStop: true},
+  {id: 'answerdesk', name: 'Answerdesk', does: 'Runs support chat', sees: 'what you type to support', where: {eu: 'Amsterdam', us: 'Austin'}, canStop: true},
+];
+const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
 
-// Grain texture: inline SVG feTurbulence, tiled at very low opacity.
-const GRAIN =
-  'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'160\' height=\'160\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.9\' numOctaves=\'2\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'160\' height=\'160\' filter=\'url(%23n)\'/%3E%3C/svg%3E")';
+const ANSWERS = [
+  {q: 'Is data encrypted on its way to you?', a: 'Yes, with TLS 1.3. Older versions are turned off. Our own services prove who they are to each other before they talk.'},
+  {q: 'Is data encrypted where it is stored?', a: 'Yes, with AES-256-GCM, on every disk, queue, and backup. Each customer has a separate key, and it changes every 90 days.'},
+  {q: 'Where are the keys kept?', a: 'In hardware modules validated to FIPS 140-2 Level 3. Two people are needed to use a root key. You can bring your own key and take it away again.'},
+  {q: 'How do your employees sign in?', a: 'Single sign-on with a hardware security key, for everyone. There are no shared accounts and no text message codes.'},
+  {q: 'Who can reach production?', a: 'Nobody by default. An engineer asks, a second one agrees, and access ends by itself. The usual visit lasts 42 minutes.'},
+  {q: 'How fast do you remove access when someone leaves?', a: 'Within 15 minutes. Every remaining permission is also reviewed four times a year.'},
+  {q: 'Are customers kept apart?', a: 'Yes. Each customer has their own storage and their own key, and storage only accepts traffic from our front door, never from the internet.'},
+  {q: 'How quickly do you fix serious holes?', a: 'Within 48 hours, and usually within 11. We scan every week and pay an outside firm to break in once a year.'},
+  {q: 'Do you have backups, and do you test them?', a: 'We keep three live copies and can go back to any minute of the last 35 days. We practice a full restore four times a year. The last one took 22 minutes.'},
+  {q: 'Do you check people before hiring them?', a: 'Yes, wherever the law allows it. People with more access are checked again every two years.'},
+  {q: 'Are employees trained?', a: 'All 312 of them, when they join and every year after. We send a fake phishing email every six weeks.'},
+  {q: 'How soon will you tell us about a breach?', a: 'Within 24 hours of knowing, by phone and by email, even if we do not have all the facts yet.'},
+];
 
-/** Sticky-nav height; smooth-scroll allows for it. */
-const NAV_ALLOWANCE = 64;
-
-// Keyframes + hover choreography. Class names are stc- prefixed to stay
-// page-local; a prefers-reduced-motion block hard-disables everything
-// the JS gates might miss.
-const PAGE_CSS = `
-@keyframes stc-drift-a {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(52px, -36px, 0) scale(1.1); }
-}
-@keyframes stc-drift-b {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(-44px, 30px, 0) scale(0.92); }
-}
-@keyframes stc-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-9px); }
-}
-.stc-card {
-  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.stc-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 0 0 1px color-mix(in srgb, ${ACCENT} 45%, transparent),
-    ${SHADOW_FLOATING};
-}
-.stc-cta {
-  position: relative;
-  display: inline-flex;
-  border-radius: 10px;
-  overflow: hidden;
-  isolation: isolate;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-.stc-cta:hover { transform: translateY(-1px); box-shadow: ${SHADOW_RAISED}; }
-.stc-cta:active { transform: scale(0.98); }
-.stc-cta::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: linear-gradient(115deg, transparent 34%,
-    color-mix(in srgb, var(--color-background-card) 55%, transparent) 48%,
-    transparent 62%);
-  transform: translateX(-140%);
-}
-.stc-cta:hover::after {
-  transform: translateX(140%);
-  transition: transform 0.7s ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .stc-anim { animation: none !important; }
-  .stc-cta, .stc-cta:hover, .stc-cta:active { transform: none; }
-  .stc-cta::after { display: none; }
-  .stc-card, .stc-card:hover { transform: none; }
-}
-`;
+const BOUNTY = [
+  {pay: '$12,000', what: 'You opened someone else’s box'},
+  {pay: '$5,000', what: 'You got past the front door'},
+  {pay: '$1,500', what: 'You made us send something we should not'},
+  {pay: '$250', what: 'It is small, but it worked'},
+];
+const MAIL = 'security@vantage.example';
+const FINGERPRINT = '7A31 9C4E 02BD 55F1 8E60 4D2A C9F3 1B77 D480 62E5';
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  page: {
-    position: 'relative',
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-body)',
-    color: 'var(--color-text-primary)',
-  },
-  column: {
-    position: 'relative',
-    width: '100%',
-    maxWidth: 1100,
-    marginInline: 'auto',
-    paddingInline: 'var(--spacing-6)',
-    paddingBlock: 112,
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-6)',
-  },
-  columnCompact: {
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 64,
-    gap: 'var(--spacing-5)',
-  },
-  bandTinted: {
-    position: 'relative',
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-muted)',
-    borderTop: '1px solid var(--color-border)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  // ---- atmosphere ----
-  atmoWrap: {
-    position: 'absolute',
-    inset: 0,
-    overflow: 'hidden',
-    pointerEvents: 'none',
-  },
-  blob: {
-    position: 'absolute',
-    borderRadius: '50%',
-    filter: 'blur(90px)',
-  },
-  grain: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage: GRAIN,
-    backgroundSize: '160px 160px',
-    opacity: 0.04,
-    pointerEvents: 'none',
-  },
-  dotGrid: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage: `radial-gradient(color-mix(in srgb, ${ACCENT} 22%, transparent) 1px, transparent 1.5px)`,
-    backgroundSize: '26px 26px',
-    maskImage:
-      'linear-gradient(180deg, transparent, black 30%, black 70%, transparent)',
-    WebkitMaskImage:
-      'linear-gradient(180deg, transparent, black 30%, black 70%, transparent)',
-    opacity: 0.5,
-    pointerEvents: 'none',
-  },
-  // ---- sticky navbar (transparent → condensed tinted surface) ----
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 30,
-    backgroundColor: 'transparent',
-    borderBottom: '1px solid transparent',
-    transition:
-      'background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease',
-  },
-  navBarScrolled: {
-    backgroundColor:
-      'color-mix(in srgb, var(--color-background-body) 92%, transparent)',
-    borderBottom: '1px solid var(--color-border)',
-    boxShadow: SHADOW_RAISED,
-  },
-  navInner: {
-    position: 'relative',
-    width: '100%',
-    maxWidth: 1100,
-    marginInline: 'auto',
-    boxSizing: 'border-box',
-    padding: 'var(--spacing-2) var(--spacing-4)',
+const theme = {
+  '--color-accent': 'light-dark(#A8123D, #FF93AB)',
+  '--color-text-accent': 'light-dark(#A8123D, #FFA3B7)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #36081A)',
+  '--color-accent-muted': 'light-dark(rgba(168, 18, 61, 0.1), rgba(255, 147, 171, 0.18))',
+  '--color-background-body': 'light-dark(#FFFBFA, #150D10)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #26181D)',
+  '--color-background-card': 'light-dark(#FFFFFF, #26181D)',
+  '--color-text-secondary': 'light-dark(#6B5259, #BFA8AF)',
+  '--vt-wall': 'light-dark(#F8BAC7, #3A1522)',
+  '--vt-ink': 'light-dark(#47091F, #FFE4EA)',
+  '--vt-door': 'light-dark(#F4A3B5, #6B2B40)',
+  '--vt-lit': 'light-dark(#FCCBD5, #864057)',
+  '--vt-edge': 'light-dark(#CF7189, #2A0D17)',
+  '--vt-brass': 'light-dark(#EDB23C, #D9A03A)',
+  '--vt-brass-edge': 'light-dark(#B77A12, #8A5E12)',
+  '--vt-hole': '#3A0A1A',
+  '--vt-deep': 'light-dark(#5C0F2A, #3A1522)',
+  '--vt-calm': 'light-dark(#F0C3CD, #55303C)',
+  '--vt-c1': 'light-dark(#A8123D, #FF93AB)',
+  '--vt-c2': 'light-dark(#A56A00, #F0B848)',
+  '--vt-c3': 'light-dark(#12686B, #66C9C4)',
+  '--vt-c4': 'light-dark(#3E57A8, #9DB2F5)',
+} as CSSProperties;
+
+/** Controls that sit on the pink wall. */
+const onWall = {'--color-text-primary': 'var(--vt-ink)', '--color-accent': 'var(--vt-ink)', '--color-on-accent': 'var(--vt-wall)'} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 1039px)';
+const STILL = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 16, lineHeight: '24px'},
+  wrap: {maxWidth: 1312, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}},
+  bar: {backgroundColor: 'var(--vt-wall)', color: 'var(--vt-ink)'},
+  header: {display: 'flex', alignItems: 'center', gap: 8, width: '100%', maxWidth: 1248, minHeight: 36, marginInline: 'auto'},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 20, fontWeight: 720, letterSpacing: '-0.04em', marginInlineEnd: 'auto'},
+  links: {display: {default: 'flex', [PHONE]: 'none'}, gap: 2, marginInlineEnd: 12},
+
+  // ---- the vault ----
+  vault: {position: 'relative', overflow: 'hidden', height: {default: 732, [STACK]: 'auto'}, backgroundColor: 'var(--vt-wall)', color: 'var(--vt-ink)'},
+  say: {position: 'relative', paddingBlockStart: {default: 32, [PHONE]: 10}},
+  sayIn: {maxWidth: {default: 432, [STACK]: 640}},
+  h1: {margin: 0, color: 'inherit', fontSize: {default: 84, [PHONE]: 53}, lineHeight: {default: '80px', [PHONE]: '51px'}, fontWeight: 740, letterSpacing: '-0.062em', textWrap: 'balance'},
+  ask: {margin: 0, marginBlockStart: {default: 28, [PHONE]: 18}, marginBlockEnd: 8, color: 'inherit', fontSize: 18, lineHeight: '26px', fontWeight: 660, letterSpacing: '-0.015em'},
+  viewers: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr)', [STACK]: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, gap: 4},
+  viewer: {
     display: 'flex',
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 64,
-  },
-  navInnerScrolled: {
-    minHeight: 52,
-  },
-  brandTile: {
-    width: 34,
-    height: 34,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 9,
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-  },
-  navLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    height: 40,
-    paddingInline: 11,
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 14,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  iconButton: {
-    width: 40,
-    height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    padding: 0,
-    flexShrink: 0,
-    color: 'var(--color-text-primary)',
-  },
-  menuPanel: {
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    right: 'var(--spacing-4)',
-    left: 'var(--spacing-4)',
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: SHADOW_FLOATING,
-    padding: 'var(--spacing-3)',
-    zIndex: 40,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-  },
-  menuLink: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    minHeight: 44,
-    paddingInline: 8,
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    fontSize: 15,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    textAlign: 'left',
-  },
-  // ---- hero ----
-  heroSection: {
-    position: 'relative',
-    zIndex: 2,
-  },
-  heroRow: {
-    display: 'flex',
-    gap: 'var(--spacing-8)',
-    alignItems: 'center',
-  },
-  heroRowStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-5)',
-  },
-  heroText: {
-    flex: '1.1 1 0',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  heroHeadline: {
-    fontWeight: 730,
-    lineHeight: 1.03,
-    letterSpacing: '-0.025em',
-    margin: 0,
-  },
-  gradientInk: {
-    backgroundImage: `linear-gradient(94deg, ${ACCENT} 10%, color-mix(in srgb, ${ACCENT} 45%, ${SUCCESS}) 90%)`,
-    WebkitBackgroundClip: 'text',
-    backgroundClip: 'text',
-    color: 'transparent',
-    WebkitTextFillColor: 'transparent',
-  },
-  heroSubcopy: {
+    gap: 12,
+    minHeight: 48,
+    paddingInline: 14,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {default: 'transparent', ':hover': {default: 'transparent', '@media (hover: hover)': 'var(--vt-door)'}},
+    color: 'inherit',
+    fontFamily: 'inherit',
     fontSize: 18,
-    lineHeight: 1.55,
-    color: 'var(--color-text-secondary)',
-    maxWidth: '52ch',
-    margin: 0,
+    letterSpacing: '-0.01em',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 3},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--vt-ink)',
+    outlineOffset: 2,
   },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    color: ACCENT,
-  },
-  eyebrowChip: {
-    alignSelf: 'flex-start',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '5px 12px',
-    borderRadius: 999,
-    backgroundColor: ACCENT_SOFT,
-    border: `1px solid color-mix(in srgb, ${ACCENT} 30%, transparent)`,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    color: ACCENT,
-    whiteSpace: 'nowrap',
-  },
-  statusChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 8,
-    height: 32,
-    paddingInline: 12,
-    borderRadius: 999,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_RAISED,
-    fontSize: 13,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  // ---- hero theater (snapshot card + satellites) ----
-  theater: {
+  viewerOn: {backgroundColor: {default: 'var(--vt-ink)', ':hover': 'var(--vt-ink)'}, color: 'var(--vt-wall)', fontWeight: 620},
+  says: {margin: 0, marginBlockStart: 18, color: 'inherit', fontSize: 17, lineHeight: '26px', textWrap: 'pretty', minHeight: {default: 104, [PHONE]: 104}},
+  wall: {position: {default: 'absolute', [STACK]: 'relative'}, insetBlockStart: 0, insetInlineStart: {default: 'max(556px, calc(50% - 164px))', [STACK]: 0}, marginBlockStart: {default: 0, [STACK]: 20}, marginInline: {default: 0, [STACK]: 'auto', [PHONE]: 'calc(50% - 195px)'}},
+  wallArt: {display: 'block', overflow: 'visible'},
+  sheet: {position: 'absolute', boxSizing: 'border-box', backgroundColor: '#FFF8EA', color: '#47091F', colorScheme: 'light', boxShadow: '0 10px 18px rgba(0, 0, 0, 0.34)', overflow: 'hidden'},
+  note: {display: 'block', width: '100%', height: '100%', boxSizing: 'border-box', padding: {default: 24, [PHONE]: 16}, margin: 0, borderWidth: 0, resize: 'none', backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: {default: 29, [PHONE]: 21}, lineHeight: {default: '38px', [PHONE]: '28px'}, fontWeight: 600, letterSpacing: '-0.03em', outlineWidth: {default: 0, ':focus-visible': 3}, outlineStyle: 'solid', outlineColor: '#A8123D', outlineOffset: -3},
+  cipher: {height: '100%', boxSizing: 'border-box', padding: {default: 24, [PHONE]: 16}, fontFamily: 'var(--font-family-code)', fontSize: {default: 17, [PHONE]: 13}, lineHeight: {default: '26px', [PHONE]: '19px'}, overflowWrap: 'anywhere', color: '#47091F'},
+
+  // ---- shared ----
+  section: {paddingBlockStart: {default: 120, [PHONE]: 76}},
+  h2: {margin: 0, color: 'inherit', fontSize: {default: 56, [PHONE]: 38}, lineHeight: {default: '56px', [PHONE]: '40px'}, fontWeight: 730, letterSpacing: '-0.052em', textWrap: 'balance', maxWidth: 940},
+  sub: {margin: 0, marginBlockStart: 14, fontSize: 17, lineHeight: '26px', color: 'var(--color-text-secondary)', maxWidth: 600, textWrap: 'pretty'},
+  headRow: {display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 20},
+  quiet: {color: 'var(--color-text-secondary)'},
+
+  // ---- ninety days ----
+  days: {display: 'flex', alignItems: 'flex-end', height: {default: 196, [PHONE]: 150}, marginBlockStart: 28, borderRadius: 4},
+  day: {
     position: 'relative',
-    flex: '1 1 0',
-    minWidth: 0,
-    perspective: 1400,
-  },
-  theaterParallax: {
-    transition: 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
-  },
-  snapshotCard: {
-    position: 'relative',
-    borderRadius: 18,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_FLOATING,
-    padding: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-    boxSizing: 'border-box',
-  },
-  satellite: {
-    position: 'absolute',
-    zIndex: 3,
-  },
-  satCard: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_FLOATING,
-    padding: '8px 12px',
-    whiteSpace: 'nowrap',
-  },
-  satDisc: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-  },
-  satTitle: {
-    fontSize: 12,
-    fontWeight: 700,
-    lineHeight: 1.2,
-  },
-  satCaption: {
-    fontSize: 11,
-    lineHeight: 1.2,
-    color: 'var(--color-text-secondary)',
-  },
-  auditorDisc: {
-    width: 24,
-    height: 24,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: 9,
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-    border: '2px solid var(--color-background-card)',
-    boxSizing: 'border-box',
-  },
-  tickStrip: {
     display: 'flex',
     alignItems: 'flex-end',
-    gap: 2,
-    height: 34,
-  },
-  tick: {
-    flex: '1 1 0',
+    flexGrow: 1,
+    flexBasis: 0,
     minWidth: 0,
     height: '100%',
-    borderRadius: 1.5,
-    transformOrigin: 'bottom',
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 2,
-    flexShrink: 0,
-  },
-  statValue: {
-    fontSize: 26,
-    fontWeight: 700,
-    lineHeight: 1.1,
-    letterSpacing: '-0.01em',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // ---- section headers ----
-  sectionHead: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    maxWidth: 620,
-  },
-  sectionTitle: {
-    fontSize: 38,
-    fontWeight: 700,
-    letterSpacing: '-0.02em',
-    lineHeight: 1.12,
-    margin: 0,
-  },
-  sectionTitleCompact: {
-    fontSize: 28,
-  },
-  // ---- compliance wall ----
-  complianceGrid: {
-    display: 'grid',
-    gap: 'var(--spacing-4)',
-    alignItems: 'start',
-  },
-  complianceCard: {
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_RAISED,
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    boxSizing: 'border-box',
-  },
-  requestForm: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-  },
-  requestFormStacked: {
-    flexDirection: 'column',
-    alignItems: 'stretch',
-  },
-  requestInput: {
-    flex: '1 1 0',
-    minWidth: 0,
-  },
-  errorText: {
-    fontSize: 13,
-    margin: 0,
-    color: ERROR,
-  },
-  successDisc: {
-    width: 36,
-    height: 36,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-  },
-  // ---- practices (sticky rail + accordion column) ----
-  practicesRow: {
-    display: 'flex',
-    gap: 'var(--spacing-8)',
-    alignItems: 'flex-start',
-  },
-  practicesRowStacked: {
-    flexDirection: 'column',
-    gap: 'var(--spacing-5)',
-  },
-  practicesRail: {
-    flex: '0 0 320px',
-    position: 'sticky',
-    top: NAV_ALLOWANCE + 16,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    minWidth: 0,
-  },
-  practicesRailStacked: {
-    position: 'static',
-    flex: '1 1 auto',
-  },
-  bigNumeral: {
-    fontSize: 128,
-    fontWeight: 750,
-    lineHeight: 0.9,
-    letterSpacing: '-0.05em',
-    fontVariantNumeric: 'tabular-nums',
-    color: `color-mix(in srgb, ${ACCENT} 30%, transparent)`,
-  },
-  bigNumeralCompact: {
-    fontSize: 72,
-  },
-  railJump: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    minHeight: 40,
-    paddingInline: 10,
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    cursor: 'pointer',
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-primary)',
-    textAlign: 'left',
-  },
-  practicesCol: {
-    flex: '1 1 0',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-6)',
-  },
-  categoryBlock: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    minWidth: 0,
-  },
-  categoryGlyph: {
-    width: 34,
-    height: 34,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 9,
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-  },
-  practiceCard: {
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_RAISED,
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-1)',
-  },
-  // ---- dark architecture band (scheme-locked art surface) ----
-  archBand: {
-    position: 'relative',
-    colorScheme: 'dark',
-    backgroundColor: DARK_BG,
-    color: DARK_TEXT,
-    borderTop: `1px solid ${GLASS_STROKE}`,
-    borderBottom: `1px solid ${GLASS_STROKE}`,
-  },
-  archStage: {
-    position: 'sticky',
-    top: 0,
-    overflow: 'hidden',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-  },
-  stageGlowA: {
-    position: 'absolute',
-    width: 620,
-    height: 520,
-    top: -180,
-    left: '-8%',
-    borderRadius: '50%',
-    filter: 'blur(100px)',
-    background: `radial-gradient(circle at 40% 40%, ${DARK_GLOW_STRONG}, transparent 70%)`,
-    opacity: 0.55,
-  },
-  stageGlowB: {
-    position: 'absolute',
-    width: 520,
-    height: 460,
-    bottom: -200,
-    right: '-6%',
-    borderRadius: '50%',
-    filter: 'blur(96px)',
-    background: `radial-gradient(circle at 60% 50%, color-mix(in srgb, ${SUCCESS} 40%, transparent), transparent 70%)`,
-    opacity: 0.4,
-  },
-  hairlineGrid: {
-    position: 'absolute',
-    inset: 0,
-    backgroundImage:
-      'repeating-linear-gradient(90deg, rgba(255,255,255,0.045) 0 1px, transparent 1px 90px)',
-    pointerEvents: 'none',
-  },
-  spotlight: {
-    position: 'absolute',
-    inset: 0,
-    background: `radial-gradient(480px circle at var(--mx, 62%) var(--my, 30%), ${DARK_GLOW}, transparent 68%)`,
-    pointerEvents: 'none',
-  },
-  darkEyebrow: {
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.1em',
-    textTransform: 'uppercase',
-    color: ACCENT,
-  },
-  darkTitle: {
-    fontSize: 38,
-    fontWeight: 700,
-    letterSpacing: '-0.02em',
-    lineHeight: 1.12,
-    margin: 0,
-    color: DARK_TEXT,
-  },
-  darkTitleCompact: {
-    fontSize: 28,
-  },
-  darkCopy: {
-    fontSize: 15,
-    lineHeight: 1.55,
-    color: DARK_TEXT_SOFT,
-    margin: 0,
-    maxWidth: '58ch',
-  },
-  stepRail: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-  },
-  stepBtn: {
-    flex: '1 1 160px',
-    minWidth: 150,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: 6,
-    padding: '10px 12px 12px',
-    borderRadius: 12,
-    border: `1px solid ${GLASS_STROKE}`,
-    backgroundColor: GLASS_BG,
-    cursor: 'pointer',
-    textAlign: 'left',
-  },
-  stepIndex: {
-    fontFamily: 'var(--font-family-mono, ui-monospace, monospace)',
-    fontSize: 11,
-    letterSpacing: '0.08em',
-    color: DARK_TEXT_FAINT,
-  },
-  stepTitle: {
-    fontSize: 14,
-    fontWeight: 700,
-    color: DARK_TEXT,
-  },
-  stepBarTrack: {
-    width: '100%',
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
-    overflow: 'hidden',
-  },
-  stepBarFill: {
-    display: 'block',
-    width: '100%',
-    height: '100%',
-    borderRadius: 2,
-    backgroundColor: ACCENT,
-    transformOrigin: 'left',
-  },
-  flowCard: {
-    position: 'relative',
-    borderRadius: 18,
-    backgroundColor: GLASS_BG,
-    boxShadow: SHADOW_GLASS,
-    padding: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-    boxSizing: 'border-box',
-  },
-  flowDetail: {
-    borderRadius: 12,
-    backgroundColor: GLASS_BG,
-    boxShadow: `inset 0 0 0 1px ${GLASS_STROKE}`,
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    minHeight: 96,
-    boxSizing: 'border-box',
-  },
-  flowDetailTitle: {
-    fontSize: 15,
-    fontWeight: 700,
-    color: DARK_TEXT,
-  },
-  flowDetailSub: {
-    fontSize: 12,
-    color: DARK_TEXT_FAINT,
-  },
-  flowDetailCopy: {
-    fontSize: 13,
-    lineHeight: 1.55,
-    color: DARK_TEXT_SOFT,
-    margin: 0,
-  },
-  // ---- subprocessors ----
-  vendorTile: {
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    backgroundColor: ACCENT_SOFT,
-    color: ACCENT,
-    fontSize: 12,
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-  },
-  vendorCard: {
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_RAISED,
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  tableFrame: {
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_RAISED,
-    overflow: 'hidden',
-  },
-  // ---- disclosure + changelog ----
-  duoRow: {
-    display: 'flex',
-    gap: 'var(--spacing-5)',
-    alignItems: 'stretch',
-  },
-  duoRowStacked: {
-    flexDirection: 'column',
-  },
-  disclosureCard: {
-    flex: '1.25 1 0',
-    minWidth: 0,
-    borderRadius: 16,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_RAISED,
-    padding: 'var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    boxSizing: 'border-box',
-  },
-  fingerprintRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    flexWrap: 'wrap',
-  },
-  mono: {
-    fontFamily: 'var(--font-family-mono, ui-monospace, monospace)',
-    fontSize: 12,
-    letterSpacing: '0.02em',
-    wordBreak: 'break-word',
-  },
-  changelogCol: {
-    flex: '1 1 0',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  changelogEntry: {
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    boxShadow: SHADOW_RAISED,
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  // ---- footer ----
-  footer: {
-    borderTop: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  footerLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    minHeight: 36,
-    paddingInline: 4,
-    border: 'none',
+    padding: 0,
+    paddingInline: {default: 1.5, [PHONE]: 0.5},
+    borderWidth: 0,
     backgroundColor: 'transparent',
     cursor: 'pointer',
-    fontSize: 14,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'left',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-text-primary)',
   },
-  // ---- toast ----
-  toastWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 352,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 60,
+  dayFill: {width: '100%', borderRadius: {default: 3, [PHONE]: 1.5}, backgroundColor: 'var(--vt-calm)'},
+  dayBad: {backgroundColor: 'var(--color-accent)'},
+  dayPlanned: {backgroundColor: 'var(--vt-brass)'},
+  dayOn: {backgroundColor: 'var(--color-text-primary)'},
+  axis: {display: 'flex', justifyContent: 'space-between', marginBlockStart: 10, paddingBlockEnd: 24, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)', color: 'var(--color-text-secondary)', fontSize: 15},
+  story: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 392px) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 16, marginBlockStart: 28, minHeight: {default: 176, [STACK]: 0}},
+  storyDay: {margin: 0, color: 'inherit', fontSize: {default: 32, [PHONE]: 27}, lineHeight: 1.15, fontWeight: 700, letterSpacing: '-0.042em'},
+  storyMinutes: {fontSize: 17, color: 'var(--color-text-secondary)', marginBlockStart: 4},
+  storyLead: {margin: 0, marginBlockEnd: 12, color: 'inherit', fontSize: 20, lineHeight: '28px', fontWeight: 620, letterSpacing: '-0.02em', textWrap: 'pretty'},
+  log: {margin: 0, padding: 0, listStyle: 'none'},
+  logLine: {display: 'grid', gridTemplateColumns: {default: '112px minmax(0, 1fr)', [PHONE]: '84px minmax(0, 1fr)'}, gap: 12, paddingBlock: 5, fontSize: 17, lineHeight: '26px', fontVariantNumeric: 'tabular-nums'},
+
+  // ---- papers ----
+  papers: {display: 'grid', gridTemplateColumns: {default: 'repeat(4, minmax(0, 1fr))', [STACK]: 'repeat(2, minmax(0, 1fr))', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 48, marginBlockStart: 44},
+  paper: {display: {default: 'grid', [PHONE]: 'grid'}, gridTemplateColumns: {default: 'minmax(0, 1fr)', [PHONE]: '104px minmax(0, 1fr)'}, gridTemplateRows: {default: 'auto 1fr', [PHONE]: 'auto'}, columnGap: 18, rowGap: 18, alignItems: 'start'},
+  seal: {display: 'block', width: {default: 'min(240px, 100%)', [PHONE]: 104}, height: 'auto', marginInlineStart: {default: -6, [PHONE]: -4}},
+  sealText: {fontFamily: 'var(--font-family-body)', fontWeight: 760, letterSpacing: '-0.04em', textAnchor: 'middle'},
+  paperText: {display: 'grid', gridTemplateRows: {default: 'auto 1fr auto', [PHONE]: 'auto'}, justifyItems: 'start', height: {default: '100%', [PHONE]: 'auto'}},
+  paperName: {margin: 0, color: 'inherit', fontSize: 24, lineHeight: '30px', fontWeight: 690, letterSpacing: '-0.036em'},
+  paperAbout: {margin: 0, marginBlockStart: 6, marginBlockEnd: 16, color: 'var(--color-text-secondary)', fontSize: 17, lineHeight: '25px', textWrap: 'pretty'},
+
+  // ---- other companies ----
+  companies: {margin: 0, marginBlockStart: 28, padding: 0, listStyle: 'none'},
+  company: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1.3fr) minmax(0, 1.5fr) minmax(0, 0.7fr) 132px', [STACK]: 'minmax(0, 1fr) minmax(0, 1.2fr) 132px', [PHONE]: 'minmax(0, 1fr) auto'},
+    alignItems: 'center',
+    columnGap: {default: 32, [PHONE]: 16},
+    rowGap: 4,
+    minHeight: 76,
+    paddingBlock: {default: 10, [PHONE]: 14},
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
   },
-};
+  companyName: {fontSize: 21, lineHeight: '28px', fontWeight: 670, letterSpacing: '-0.03em'},
+  companySees: {fontSize: 17, lineHeight: '25px', textWrap: 'pretty', gridRow: {default: 'auto', [PHONE]: 2}, gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  companyWhere: {fontSize: 17, display: {default: 'block', [STACK]: 'none'}},
+  whereInline: {display: {default: 'none', [STACK]: 'block'}},
+  companyOff: {opacity: 0.55},
+  struck: {textDecorationLine: 'line-through'},
+  companyEnd: {display: 'flex', justifyContent: 'flex-end'},
 
-// ============= DATA =============
-// Deterministic fixtures for the fictional Vantage data platform.
-// No Date.now, no randomness, no network assets, no real logos.
+  // ---- answers ----
+  answers: {display: 'grid', gridTemplateColumns: {default: '392px minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 28, alignItems: 'start'},
+  tools: {display: 'grid', gap: 14, justifyItems: 'start', marginBlockStart: 24},
+  answer: {borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', paddingBlock: 12},
+  q: {fontSize: {default: 20, [PHONE]: 18}, lineHeight: {default: '32px', [PHONE]: '26px'}, fontWeight: 620, letterSpacing: '-0.02em', textAlign: 'start'},
+  a: {margin: 0, paddingBlockStart: 4, paddingBlockEnd: 12, maxWidth: 680, fontSize: 17, lineHeight: '26px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  list: {minHeight: {default: 584, [STACK]: 0}},
+  none: {display: 'grid', justifyItems: 'start', gap: 14, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', paddingBlockStart: 20, fontSize: 18},
 
-const BRAND = {
-  name: 'Vantage',
-  suffix: 'Trust Center',
-  statusHost: 'status.vantagedata.io',
-};
+  // ---- bounty ----
+  foot: {marginBlockStart: {default: 120, [PHONE]: 76}, backgroundColor: 'var(--vt-deep)', color: '#FFDCE4', paddingBlockStart: {default: 80, [PHONE]: 52}, paddingBlockEnd: {default: 36, [PHONE]: 28}},
+  footLead: {margin: 0, color: 'inherit', fontSize: {default: 84, [STACK]: 60, [PHONE]: 46}, lineHeight: 0.98, fontWeight: 740, letterSpacing: '-0.06em', textWrap: 'balance'},
+  bounty: {margin: 0, marginBlockStart: {default: 44, [PHONE]: 28}, padding: 0, listStyle: 'none'},
+  prize: {display: 'grid', gridTemplateColumns: {default: '392px minmax(0, 1fr)', [STACK]: '240px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, alignItems: 'baseline', columnGap: 40, paddingBlock: {default: 12, [PHONE]: 12}, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'rgba(255, 220, 228, 0.28)'},
+  prizePay: {color: '#FFC75A', fontSize: {default: 46, [PHONE]: 36}, lineHeight: 1.1, fontWeight: 730, letterSpacing: '-0.055em'},
+  prizeWhat: {fontSize: {default: 22, [PHONE]: 18}, lineHeight: {default: '30px', [PHONE]: '25px'}, letterSpacing: '-0.018em'},
+  tell: {display: 'flex', flexWrap: 'wrap', gap: 10, marginBlockStart: 28},
+  tellNote: {marginBlockStart: 16, fontSize: 17, lineHeight: '26px', maxWidth: 560, textWrap: 'pretty'},
+  footEnd: {display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 24, rowGap: 8, marginBlockStart: {default: 64, [PHONE]: 40}},
+  footLinks: {display: 'flex', flexWrap: 'wrap', columnGap: 22},
+  footLink: {color: 'inherit', textDecorationLine: {default: 'none', ':hover': 'underline'}, textUnderlineOffset: 3},
 
-const HERO = {
-  eyebrow: 'Vantage Trust Center',
-  headline: 'Your data, provably safe',
-  subcopy:
-    'Vantage moves and stores your most sensitive records. This page is ' +
-    'the living inventory of how we protect them — the audits we pass, ' +
-    'the controls we run, and the people who answer when something looks ' +
-    'wrong.',
-  uptimePercent: 99.98,
-};
-
-type SectionId =
-  | 'compliance'
-  | 'practices'
-  | 'architecture'
-  | 'subprocessors'
-  | 'disclosure';
-
-const NAV_ANCHORS: readonly {id: SectionId; label: string}[] = [
-  {id: 'compliance', label: 'Compliance'},
-  {id: 'practices', label: 'Practices'},
-  {id: 'architecture', label: 'Architecture'},
-  {id: 'subprocessors', label: 'Subprocessors'},
-  {id: 'disclosure', label: 'Disclosure'},
-];
-
-/** 90-day uptime history ending 2026-07-12: 88 green, 1 amber, 1 red. */
-type DayStatus = 'operational' | 'maintenance' | 'degraded';
-
-interface UptimeDay {
-  iso: string;
-  status: DayStatus;
-  note: string;
-}
-
-const UPTIME_EPOCH_UTC = Date.UTC(2026, 3, 14); // 2026-04-14, fixed fixture
-const DAY_MS = 86_400_000;
-
-const UPTIME_DAYS: readonly UptimeDay[] = Array.from({length: 90}, (_, i) => {
-  const iso = new Date(UPTIME_EPOCH_UTC + i * DAY_MS)
-    .toISOString()
-    .slice(0, 10);
-  if (iso === '2026-05-14') {
-    return {
-      iso,
-      status: 'maintenance' as const,
-      note: 'Scheduled maintenance · 02:00–02:35 UTC',
-    };
-  }
-  if (iso === '2026-06-03') {
-    return {
-      iso,
-      status: 'degraded' as const,
-      note: 'Elevated ingest errors · 41 min · postmortem published',
-    };
-  }
-  return {iso, status: 'operational' as const, note: 'Operational'};
+  // ---- request ----
+  form: {display: 'grid', gap: 18, paddingBlockStart: 4, paddingInline: 16, paddingBlockEnd: 8},
+  formText: {margin: 0, color: 'inherit', fontSize: 17, lineHeight: '26px', textWrap: 'pretty'},
+  formEnd: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+  problem: {color: 'var(--color-text-error)', fontSize: 15, marginBlockStart: 4},
 });
 
-const TICK_COLOR: Record<DayStatus, string> = {
-  operational: SUCCESS,
-  maintenance: WARNING,
-  degraded: ERROR,
-};
+// ============= LOCKING =============
 
-/** Hero snapshot stats — all counted up on first view. */
-const SNAPSHOT_STATS: readonly {
-  id: string;
-  target: number;
-  suffix: string;
-  label: string;
-}[] = [
-  {id: 'controls', target: 247, suffix: '', label: 'automated controls monitored'},
-  {id: 'patch', target: 48, suffix: ' h', label: 'critical-patch SLA (median 11 h)'},
-  {id: 'frameworks', target: 4, suffix: '', label: 'frameworks audited annually'},
-];
+/** A demo key that never changes, so the same note always makes the same bytes. */
+const DEMO_KEY = Uint8Array.from({length: 32}, (_, i) => (i * 73 + 41) % 256);
+const DEMO_IV = Uint8Array.from({length: 12}, (_, i) => (i * 29 + 7) % 256);
 
-// ---- compliance wall ----
-
-interface Framework {
-  id: string;
-  seal: string;
-  name: string;
-  blurb: string;
-  chipLabel: string;
-  artifact: string;
+async function lock(note: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', DEMO_KEY, 'AES-GCM', false, ['encrypt']);
+  const bytes = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv: DEMO_IV}, key, new TextEncoder().encode(note)));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join(' ');
 }
 
-const FRAMEWORKS: readonly Framework[] = [
-  {
-    id: 'soc2',
-    seal: 'SOC 2',
-    name: 'SOC 2 Type II',
-    blurb:
-      'Audited annually by Meridian Assurance LLP against the Security, ' +
-      'Availability, and Confidentiality criteria. Latest period Nov 2024 ' +
-      '– Oct 2025: zero exceptions noted.',
-    chipLabel: 'Report available',
-    artifact: 'SOC 2 Type II report',
-  },
-  {
-    id: 'iso27001',
-    seal: '27001',
-    name: 'ISO/IEC 27001:2022',
-    blurb:
-      'Certified since 2023 by Nordcert. Scope covers the Vantage ' +
-      'platform, corporate IT, and the Frankfurt and Toronto regions; ' +
-      'surveillance audit passed May 2026.',
-    chipLabel: 'Certificate available',
-    artifact: 'ISO 27001 certificate',
-  },
-  {
-    id: 'gdpr',
-    seal: 'GDPR',
-    name: 'GDPR',
-    blurb:
-      'EU customer data stays in eu-central by default. Standard ' +
-      'Contractual Clauses ship in every DPA, and DSAR tooling closes ' +
-      'requests inside a 30-day SLA.',
-    chipLabel: 'DPA available',
-    artifact: 'Data Processing Addendum',
-  },
-  {
-    id: 'hipaa',
-    seal: 'HIPAA',
-    name: 'HIPAA',
-    blurb:
-      'Business Associate Agreements are available on the Scale plan. ' +
-      'PHI workloads run in dedicated cells with customer-managed keys ' +
-      'and separate audit trails.',
-    chipLabel: 'BAA on request',
-    artifact: 'Business Associate Agreement',
-  },
-];
-
-// ---- security practices (12 rows across 4 categories) ----
-
-interface Practice {
-  id: string;
-  title: string;
-  copy: string;
-}
-
-interface PracticeCategory {
-  id: string;
-  name: string;
-  icon: Glyph;
-  rows: readonly Practice[];
-}
-
-const PRACTICE_CATEGORIES: readonly PracticeCategory[] = [
-  {
-    id: 'encryption',
-    name: 'Encryption',
-    icon: LockKeyholeIcon,
-    rows: [
-      {
-        id: 'transit',
-        title: 'Encryption in transit',
-        copy:
-          'TLS 1.3 everywhere, HSTS preloaded, and internal service-to-' +
-          'service traffic authenticated over mTLS with SPIFFE identities. ' +
-          'TLS 1.0–1.2 are disabled at the edge.',
-      },
-      {
-        id: 'rest',
-        title: 'Encryption at rest',
-        copy:
-          'AES-256-GCM on every datastore, queue, and backup. Envelope ' +
-          'encryption issues a distinct data key per tenant, rotated every ' +
-          '90 days without downtime.',
-      },
-      {
-        id: 'keys',
-        title: 'Key management',
-        copy:
-          'Root keys live in cloud HSMs validated to FIPS 140-2 Level 3. ' +
-          'Scale customers can bring their own keys (BYOK); root-key ' +
-          'operations require dual control.',
-      },
-    ],
-  },
-  {
-    id: 'access',
-    name: 'Access',
-    icon: KeyRoundIcon,
-    rows: [
-      {
-        id: 'sso',
-        title: 'Single sign-on & MFA',
-        copy:
-          'SSO is enforced org-wide and every employee authenticates with ' +
-          'a hardware security key. No shared accounts, no SMS codes, no ' +
-          'password-only fallback.',
-      },
-      {
-        id: 'least-privilege',
-        title: 'Least-privilege production access',
-        copy:
-          'Production access is granted through short-lived, peer-approved ' +
-          'sessions — median grant length 42 minutes. Standing admin ' +
-          'credentials: zero.',
-      },
-      {
-        id: 'reviews',
-        title: 'Access reviews & offboarding',
-        copy:
-          'Every role and grant is re-certified quarterly and the review ' +
-          'is written to the audit trail. Offboarding revokes all access ' +
-          'within 15 minutes of HR trigger.',
-      },
-    ],
-  },
-  {
-    id: 'infrastructure',
-    name: 'Infrastructure',
-    icon: ServerIcon,
-    rows: [
-      {
-        id: 'isolation',
-        title: 'Network isolation',
-        copy:
-          'Tenants are logically isolated end to end. The vault tier ' +
-          'accepts traffic only from the edge tier over mTLS; nothing in ' +
-          'production is reachable from the public internet directly.',
-      },
-      {
-        id: 'vulns',
-        title: 'Vulnerability management',
-        copy:
-          'Authenticated scans run weekly; criticals carry a 48-hour patch ' +
-          'SLA (90-day median: 11 hours). An independent penetration test ' +
-          'runs annually with a published summary.',
-      },
-      {
-        id: 'backups',
-        title: 'Backups & resilience',
-        copy:
-          'Continuous replication across three availability zones, 35-day ' +
-          'point-in-time recovery, and quarterly restore drills averaging ' +
-          'a 22-minute recovery.',
-      },
-    ],
-  },
-  {
-    id: 'people',
-    name: 'People',
-    icon: UsersIcon,
-    rows: [
-      {
-        id: 'screening',
-        title: 'Background screening',
-        copy:
-          'Every employee is screened before start where legally ' +
-          'permitted; privileged roles are re-screened every two years.',
-      },
-      {
-        id: 'training',
-        title: 'Security training',
-        copy:
-          'Security onboarding plus annual refreshers, with phishing ' +
-          'simulations every six weeks. 2025 completion rate: 100% of 312 ' +
-          'employees.',
-      },
-      {
-        id: 'vendors',
-        title: 'Vendor review',
-        copy:
-          'Every subprocessor passes a security review and signs a DPA ' +
-          'before touching customer data; reviews are refreshed annually ' +
-          'and tracked below.',
-      },
-    ],
-  },
-];
-
-// ---- data-flow schematic ----
-
-type FlowNodeId = 'client' | 'edge' | 'vault';
-
-interface FlowNode {
-  id: FlowNodeId;
-  title: string;
-  subtitle: string;
-  detail: string;
-  chips: readonly string[];
-}
-
-const FLOW_NODES: readonly FlowNode[] = [
-  {
-    id: 'client',
-    title: 'Client',
-    subtitle: 'SDKs · browser · CLI',
-    detail:
-      'Your applications sign every request with a scoped API key. Keys ' +
-      'never grant more than one workspace, and browser sessions ride on ' +
-      'short-lived tokens refreshed every 15 minutes.',
-    chips: ['Scoped API keys', 'TLS 1.3', '15-min session tokens'],
-  },
-  {
-    id: 'edge',
-    title: 'Edge',
-    subtitle: 'AuthN · rate limits · WAF',
-    detail:
-      'The edge tier terminates TLS, verifies identity, applies per-tenant ' +
-      'rate limits, and strips anything malformed before it can reach ' +
-      'storage. It holds no customer data at rest.',
-    chips: ['WAF + anomaly rules', 'Per-tenant rate limits', 'Zero data at rest'],
-  },
-  {
-    id: 'vault',
-    title: 'Vault',
-    subtitle: 'Isolated storage cells',
-    detail:
-      'Records land in per-tenant storage cells encrypted with AES-256-GCM ' +
-      'under per-tenant data keys. The vault accepts connections only from ' +
-      'the edge tier over mTLS — never from the internet.',
-    chips: ['AES-256-GCM at rest', 'Per-tenant keys', 'mTLS-only ingress'],
-  },
-];
-
-// ---- subprocessors ----
-
-interface Subprocessor extends Record<string, unknown> {
-  id: string;
-  vendor: string;
-  monogram: string;
-  purpose: string;
-  region: string;
-  dpa: 'signed' | 'renewal';
-}
-
-const SUBPROCESSORS: readonly Subprocessor[] = [
-  {
-    id: 'helios',
-    vendor: 'Helios Cloud',
-    monogram: 'HC',
-    purpose: 'Infrastructure hosting',
-    region: 'EU (Frankfurt) · US (Virginia)',
-    dpa: 'signed',
-  },
-  {
-    id: 'stackwatch',
-    vendor: 'Stackwatch',
-    monogram: 'SW',
-    purpose: 'Logging & monitoring',
-    region: 'US (Oregon)',
-    dpa: 'signed',
-  },
-  {
-    id: 'relaypost',
-    vendor: 'Relay Post',
-    monogram: 'RP',
-    purpose: 'Transactional email',
-    region: 'EU (Dublin)',
-    dpa: 'signed',
-  },
-  {
-    id: 'brightpay',
-    vendor: 'Brightpay',
-    monogram: 'BP',
-    purpose: 'Payment processing',
-    region: 'US (San Francisco)',
-    dpa: 'signed',
-  },
-  {
-    id: 'answerdesk',
-    vendor: 'Answerdesk',
-    monogram: 'AD',
-    purpose: 'Customer support tooling',
-    region: 'EU (Amsterdam)',
-    dpa: 'renewal',
-  },
-  {
-    id: 'lexicon',
-    vendor: 'Lexicon Search',
-    monogram: 'LS',
-    purpose: 'In-product search index',
-    region: 'EU (Frankfurt)',
-    dpa: 'signed',
-  },
-];
-
-// ---- responsible disclosure ----
-
-const SECURITY_TXT = [
-  'Contact: mailto:security@vantagedata.io',
-  'Encryption: https://vantagedata.io/pgp.txt',
-  'Policy: https://vantagedata.io/security/disclosure',
-  'Preferred-Languages: en, pt',
-  'Expires: 2027-01-31T00:00:00Z',
-].join('\n');
-
-const PGP_FINGERPRINT = '7A31 9C4E 02BD 55F1 8E60  4D2A C9F3 1B77 D480 62E5';
-
-const DISCLOSURE = {
-  title: 'Responsible disclosure',
-  copy:
-    'Found something? Tell us first — we triage every report within 24 ' +
-    'hours and pay $250–$12,000 for qualifying findings. Anything under ' +
-    '*.vantagedata.io is in scope except the marketing site; no social ' +
-    'engineering, no customer data exfiltration.',
-};
-
-// ---- security changelog (last 3 updates) ----
-
-interface ChangelogEntry {
-  id: string;
-  date: string;
-  tag: string;
-  tagColor: 'blue' | 'orange' | 'green';
-  copy: string;
-  link?: string;
-}
-
-const CHANGELOG: readonly ChangelogEntry[] = [
-  {
-    id: 'byok',
-    date: 'Jun 27, 2026',
-    tag: 'Improved',
-    tagColor: 'blue',
-    copy: 'Customer-managed keys (BYOK) are now available in eu-central-1 for Scale plans.',
-  },
-  {
-    id: 'incident',
-    date: 'Jun 3, 2026',
-    tag: 'Incident',
-    tagColor: 'orange',
-    copy: '41 minutes of elevated error rates on the ingest API. No data loss; root cause was a connection-pool regression.',
-    link: 'Read the postmortem',
-  },
-  {
-    id: 'soc2',
-    date: 'May 12, 2026',
-    tag: 'Compliance',
-    tagColor: 'green',
-    copy: 'SOC 2 Type II report covering Nov 2024 – Oct 2025 is available under NDA — zero exceptions.',
-  },
-];
-
-const FOOTER_LINKS: readonly string[] = [
-  'Status',
-  'Privacy',
-  'Terms',
-  'DPA',
-  'security.txt',
-];
-
-// ============= HELPERS =============
-
-/**
- * Element-size hook — the inline demo stage is ~1045px wide inside a
- * 1440px window, so viewport media queries never fire there. The page
- * measures itself (width for breakpoints, height for the pinned story).
- */
-function useElementSize(ref: RefObject<HTMLDivElement | null>): {
-  width: number;
-  height: number;
-} {
-  const [size, setSize] = useState({width: 0, height: 0});
+function useLocked(note: string): string {
+  const [locked, setLocked] = useState('');
   useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setSize({width: rect.width, height: rect.height});
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return size;
-}
-
-/** prefers-reduced-motion gate: reveals render visible, counters final. */
-function usePrefersReducedMotion(): boolean {
-  const [prefersReduced, setPrefersReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setPrefersReduced(query.matches);
-    const onChange = (event: MediaQueryListEvent) =>
-      setPrefersReduced(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return prefersReduced;
-}
-
-/** Fire-once IntersectionObserver reveal. Disabled → always revealed. */
-function useRevealOnce(isDisabled: boolean): {
-  ref: RefObject<HTMLDivElement | null>;
-  isRevealed: boolean;
-} {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [isRevealed, setIsRevealed] = useState(false);
-  useEffect(() => {
-    if (isDisabled || isRevealed) {
-      return undefined;
-    }
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          setIsRevealed(true);
-          observer.disconnect();
-        }
-      },
-      {threshold: 0.12},
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [isDisabled, isRevealed]);
-  return {ref, isRevealed: isDisabled ? true : isRevealed};
-}
-
-/**
- * Reveal wrapper: rise 16px + 0.985 scale settle on a decelerate bezier,
- * staggered by `delay`; renders visible when motion is off.
- */
-function Reveal({
-  isMotionOff,
-  delay = 0,
-  children,
-}: {
-  isMotionOff: boolean;
-  delay?: number;
-  children: React.ReactNode;
-}) {
-  const {ref, isRevealed} = useRevealOnce(isMotionOff);
-  return (
-    <div
-      ref={ref}
-      style={{
-        opacity: isRevealed ? 1 : 0,
-        transform: isRevealed ? 'none' : 'translateY(16px) scale(0.985)',
-        transition: isMotionOff
-          ? 'none'
-          : `opacity 0.56s cubic-bezier(0.16, 1, 0.3, 1) ${delay}ms, transform 0.56s cubic-bezier(0.16, 1, 0.3, 1) ${delay}ms`,
-      }}>
-      {children}
-    </div>
-  );
-}
-
-/** rAF count-up toward a fixed target; motion-off renders the final value. */
-function useCountUp(
-  target: number,
-  isStarted: boolean,
-  isMotionOff: boolean,
-  durationMs = 900,
-): number {
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (!isStarted) {
-      return undefined;
-    }
-    if (isMotionOff) {
-      setValue(target);
-      return undefined;
-    }
-    let frame = 0;
-    let startedAt: number | null = null;
-    const tick = (now: number) => {
-      if (startedAt === null) {
-        startedAt = now;
-      }
-      const progress = Math.min(1, (now - startedAt) / durationMs);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setValue(target * eased);
-      if (progress < 1) {
-        frame = requestAnimationFrame(tick);
-      }
+    let isLive = true;
+    // Browsers only offer this on secure pages.
+    if (!window.crypto?.subtle) return;
+    void lock(note || ' ').then(text => isLive && setLocked(text));
+    return () => {
+      isLive = false;
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target, isStarted, isMotionOff, durationMs]);
-  return value;
+  }, [note]);
+  return locked;
 }
 
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
+function save(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], {type: 'text/plain'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function validateEmail(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return 'Enter your work email to receive the document.';
-  }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-    return "That doesn't look like an email address.";
-  }
-  return null;
+/** One clipboard, so only one thing is ever "Copied". */
+function useCopy(): [string, (id: string, text: string) => void] {
+  const [copied, setCopied] = useState('');
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(''), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  return [
+    copied,
+    (id, text) => {
+      void navigator.clipboard?.writeText(text).catch(() => {});
+      setCopied(id);
+    },
+  ];
 }
 
-// ============= SMALL PIECES =============
+// ============= THE VAULT =============
 
-/** Vantage brand mark: soft accent shield tile + wordmark. */
-function BrandMark() {
+function Mark() {
   return (
-    <HStack gap={2} vAlign="center">
-      <div style={styles.brandTile} aria-hidden="true">
-        <Icon icon={ShieldCheckIcon} size="sm" color="inherit" />
-      </div>
-      <VStack gap={0}>
-        <Text type="label">{BRAND.name}</Text>
-        <Text type="supporting" color="secondary">
-          {BRAND.suffix}
-        </Text>
-      </VStack>
-    </HStack>
+    <svg width="26" height="28" viewBox="0 0 26 28" aria-hidden>
+      <rect width="26" height="28" rx="6" fill="var(--vt-ink)" />
+      <path d="M13 6 a4.6 4.6 0 0 1 2.6 8.4 L17.4 22 H8.6 L10.4 14.4 A4.6 4.6 0 0 1 13 6 Z" fill="var(--vt-wall)" />
+    </svg>
   );
 }
 
-/**
- * Aurora field: 2-3 radial-gradient blobs (accent + success mixes),
- * heavily blurred, drifting on 34-44s transform keyframes. Static when
- * motion is off; always pointer-transparent and clipped by its wrapper.
- */
-function AuroraField({
-  isMotionOff,
-  variant,
-}: {
-  isMotionOff: boolean;
-  variant: 'hero' | 'band';
-}) {
-  const blobA: CSSProperties = {
-    ...styles.blob,
-    width: variant === 'hero' ? 560 : 460,
-    height: variant === 'hero' ? 460 : 380,
-    top: variant === 'hero' ? -140 : -160,
-    right: variant === 'hero' ? '-6%' : '4%',
-    opacity: 0.5,
-    background: `radial-gradient(circle at 42% 42%, color-mix(in srgb, ${ACCENT} 52%, transparent), transparent 70%)`,
-    animation: isMotionOff ? undefined : 'stc-drift-a 38s ease-in-out infinite',
-  };
-  const blobB: CSSProperties = {
-    ...styles.blob,
-    width: 420,
-    height: 360,
-    bottom: variant === 'hero' ? -120 : -140,
-    left: '-4%',
-    opacity: 0.4,
-    background: `radial-gradient(circle at 55% 50%, color-mix(in srgb, ${SUCCESS} 42%, transparent), transparent 70%)`,
-    animation: isMotionOff ? undefined : 'stc-drift-b 44s ease-in-out infinite',
-  };
-  const blobC: CSSProperties = {
-    ...styles.blob,
-    width: 340,
-    height: 300,
-    top: '30%',
-    left: '38%',
-    opacity: 0.35,
-    background: `radial-gradient(circle at 50% 50%, color-mix(in srgb, ${ACCENT} 34%, var(--color-background-body)), transparent 72%)`,
-    animation:
-      isMotionOff ? undefined : 'stc-drift-a 34s ease-in-out -12s infinite',
-  };
+interface Plan {
+  /** One box. */
+  w: number;
+  h: number;
+  cols: number;
+  rows: number;
+  /** Yours, in boxes: left, top, across, down. */
+  yours: [number, number, number, number];
+  next: [number, number];
+}
+const WIDE: Plan = {w: 152, h: 122, cols: 8, rows: 6, yours: [1, 1, 3, 3], next: [4, 2]};
+/** Small laptops have no room for the column on the left. */
+const MIDDLE: Plan = {w: 152, h: 122, cols: 6, rows: 6, yours: [0, 1, 3, 3], next: [1, 4]};
+const NARROW: Plan = {w: 78, h: 70, cols: 5, rows: 5, yours: [0, 1, 4, 4], next: [4, 2]};
+
+function Keyhole({x, y, r}: {x: number; y: number; r: number}) {
   return (
-    <div style={styles.atmoWrap} aria-hidden="true">
-      <div className="stc-anim" style={blobA} />
-      <div className="stc-anim" style={blobB} />
-      {variant === 'hero' && <div className="stc-anim" style={blobC} />}
-      {variant === 'hero' && <div style={styles.dotGrid} />}
-      <div style={styles.grain} />
+    <g transform={`translate(${x} ${y}) scale(${r / 12})`}>
+      <circle r="12" fill="var(--vt-brass)" stroke="var(--vt-brass-edge)" strokeWidth="2" />
+      <path d="M0 -6 a3.6 3.6 0 0 1 2 6.6 L3 7 H-3 L-2 0.6 A3.6 3.6 0 0 1 0 -6 Z" fill="var(--vt-hole)" />
+    </g>
+  );
+}
+
+function SmallBox({x, y, w, h, number, isOpen}: {x: number; y: number; w: number; h: number; number: number; isOpen: boolean}) {
+  const k = w / 152;
+  const inset = 4 * k;
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <rect x={inset} y={inset} width={w - inset * 2} height={h - inset * 2} rx={6 * k} fill={isOpen ? 'var(--vt-hole)' : 'var(--vt-door)'} stroke="var(--vt-edge)" strokeWidth={2 * k} />
+      {isOpen ? (
+        <g>
+          <rect x={w * 0.17} y={h * 0.2} width={w * 0.66} height={h * 0.6} fill="#FFF8EA" />
+          <path d={`M${w * 0.26} ${h * 0.36} H${w * 0.74} M${w * 0.26} ${h * 0.5} H${w * 0.68} M${w * 0.26} ${h * 0.64} H${w * 0.5}`} stroke="#CF7189" strokeWidth={5 * k} strokeLinecap="round" />
+        </g>
+      ) : (
+        <g>
+          <path d={`M${12 * k} ${h - 12 * k} V${12 * k} H${w - 12 * k}`} fill="none" stroke="var(--vt-lit)" strokeWidth={3 * k} strokeLinecap="round" strokeLinejoin="round" />
+          <text x={w / 2} y={h * 0.36} textAnchor="middle" fontSize={Math.max(12, 17 * k)} fontWeight="680" fill="var(--vt-ink)" opacity="0.78">
+            {number}
+          </text>
+          <Keyhole x={w / 2} y={h * 0.65} r={13 * Math.max(k, 0.68)} />
+        </g>
+      )}
+    </g>
+  );
+}
+
+function BigDoor({w, h, locks}: {w: number; h: number; locks: number}) {
+  const spread = locks === 2 ? w * 0.17 : 0;
+  return (
+    <g>
+      <rect x="5" y="5" width={w - 10} height={h - 10} rx="10" fill="var(--vt-door)" stroke="var(--vt-edge)" strokeWidth="3" />
+      <rect x="24" y="24" width={w - 48} height={h - 48} rx="6" fill="none" stroke="var(--vt-edge)" strokeWidth="3" />
+      <path d={`M29 ${h - 30} V29 H${w - 30}`} fill="none" stroke="var(--vt-lit)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      <text x={w / 2} y={h * 0.32} textAnchor="middle" fontSize={h * 0.15} fontWeight="730" letterSpacing="-0.04em" fill="var(--vt-ink)">
+        1210
+      </text>
+      {locks === 2 && <Keyhole x={w / 2 - spread} y={h * 0.62} r={h * 0.105} />}
+      <Keyhole x={w / 2 + spread} y={h * 0.62} r={h * 0.105} />
+    </g>
+  );
+}
+
+function Wall({viewer, note, locked, plan, onNote}: {viewer: Viewer; note: string; locked: string; plan: Plan; onNote: (note: string) => void}) {
+  const {w, h, cols, rows, yours, next} = plan;
+  const [left, top, across, down] = yours;
+  const bigW = across * w;
+  const bigH = down * h;
+  const isOpen = viewer === 'you' || viewer === 'thief';
+  const swing = Math.min(w * 0.82, 116);
+  const boxes = Array.from({length: cols * rows}, (_, i) => ({col: i % cols, row: Math.floor(i / cols)})).filter(({col, row}) => col < left || col >= left + across || row < top || row >= top + down);
+  const inset = w > 100 ? 26 : 16;
+  return (
+    <div style={{width: cols * w, height: rows * h}} {...stylex.props(s.wall)}>
+      <svg aria-hidden width={cols * w} height={rows * h} viewBox={`0 0 ${cols * w} ${rows * h}`} {...stylex.props(s.wallArt)}>
+        {boxes.map(({col, row}, i) => (
+          <SmallBox key={`${col}-${row}`} x={col * w} y={row * h} w={w} h={h} number={i < 9 ? 1201 + i : 1202 + i} isOpen={viewer === 'neighbor' && col === next[0] && row === next[1]} />
+        ))}
+        <g transform={`translate(${left * w} ${top * h})`}>
+          {isOpen ? (
+            <>
+              <rect x="5" y="5" width={bigW - 10} height={bigH - 10} rx="8" fill="var(--vt-hole)" stroke="var(--vt-edge)" strokeWidth="3" />
+              <g transform={viewer === 'thief' ? `rotate(9 ${bigW} ${bigH})` : undefined}>
+                <path d={`M${bigW - 2} 6 L${bigW + swing} 26 V${bigH - 14} L${bigW - 2} ${bigH - 6} Z`} fill="var(--vt-door)" stroke="var(--vt-edge)" strokeWidth="3" strokeLinejoin="round" />
+                <path d={`M${bigW + 9} 22 L${bigW + swing - 13} 39 V${bigH - 29} L${bigW + 9} ${bigH - 21} Z`} fill="none" stroke="var(--vt-lit)" strokeWidth="4" strokeLinejoin="round" />
+                <Keyhole x={bigW + swing * 0.62} y={bigH * 0.53} r={w > 100 ? 17 : 12} />
+              </g>
+            </>
+          ) : (
+            <BigDoor w={bigW} h={bigH} locks={viewer === 'us' ? 2 : 1} />
+          )}
+        </g>
+      </svg>
+      {isOpen && (
+        <div style={{left: left * w + inset, top: top * h + inset, width: bigW - inset * 2, height: bigH - inset * 2}} {...stylex.props(s.sheet)}>
+          {viewer === 'you' ? (
+            <textarea aria-label="Your note" value={note} maxLength={NOTE_MAX} spellCheck={false} onChange={event => onNote(event.target.value)} {...stylex.props(s.note)} />
+          ) : (
+            <div {...stylex.props(s.cipher)}>{locked || 'Your browser will not lock things on a page that is not secure.'}</div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-/** Schematic compliance seal: dashed audit ring + monogram disc. */
-function Seal({short}: {short: string}) {
+function Vault({vaultRef}: {vaultRef: RefObject<HTMLElement | null>}) {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const isMiddle = useMediaQuery('(min-width: 1040px) and (max-width: 1279px)');
+  const [viewer, setViewer] = useState<Viewer>('you');
+  const [note, setNote] = useState(FIRST_NOTE);
+  const locked = useLocked(note);
+  const says = VIEWERS.find(item => item.id === viewer)?.says;
+  // On a phone the box sits above the choices, so a press changes something you can see.
+  const wall = <Wall viewer={viewer} note={note} locked={locked} plan={isPhone ? NARROW : isMiddle ? MIDDLE : WIDE} onNote={setNote} />;
   return (
-    <svg
-      width={60}
-      height={60}
-      viewBox="0 0 60 60"
-      role="img"
-      aria-label={`${short} schematic seal`}>
-      <circle
-        cx={30}
-        cy={30}
-        r={27}
-        fill="none"
-        stroke={ACCENT}
-        strokeWidth={1.5}
-        strokeDasharray="3 4"
-      />
-      <circle
-        cx={30}
-        cy={30}
-        r={20}
-        fill={ACCENT_SOFT}
-        stroke={ACCENT}
-        strokeWidth={1}
-      />
-      <text
-        x={30}
-        y={33.5}
-        textAnchor="middle"
-        fontSize={short.length > 4 ? 8.5 : 10}
-        fontWeight={700}
-        letterSpacing="0.06em"
-        fill={ACCENT}>
-        {short}
+    <section ref={vaultRef} {...stylex.props(s.vault)}>
+      <div {...stylex.props(s.wrap, s.say)}>
+        <div {...stylex.props(s.sayIn)}>
+          <h1 {...stylex.props(s.h1)}>Everyone gets their own lock</h1>
+          {isPhone && wall}
+          <p id="vault-who" {...stylex.props(s.ask)}>
+            Who is trying to read your note?
+          </p>
+          <div role="group" aria-labelledby="vault-who" {...stylex.props(s.viewers)}>
+            {VIEWERS.map(item => (
+              <button key={item.id} type="button" aria-pressed={item.id === viewer} onClick={() => setViewer(item.id)} {...stylex.props(s.viewer, item.id === viewer && s.viewerOn)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <p role="status" {...stylex.props(s.says)}>
+            {says}
+          </p>
+        </div>
+      </div>
+      {!isPhone && wall}
+    </section>
+  );
+}
+
+// ============= NINETY DAYS =============
+
+function Ninety() {
+  const [open, setOpen] = useState('November 12');
+  const daysRef = useRef<HTMLDivElement>(null);
+  const trouble = TROUBLE[open];
+  const move = (event: KeyboardEvent) => {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const at = Math.max(0, Math.min(DAYS.length - 1, DAYS.indexOf(open) + step));
+    setOpen(DAYS[at]);
+    (daysRef.current?.children[at] as HTMLElement | undefined)?.focus();
+  };
+  return (
+    <>
+      <h2 {...stylex.props(s.h2)}>Ninety days, two of them bad</h2>
+      <p {...stylex.props(s.sub)}>We were up {UPTIME}% of the time. Press any day.</p>
+      <div ref={daysRef} role="group" aria-label="The last ninety days" onKeyDown={move} {...stylex.props(s.days)}>
+        {DAYS.map(day => {
+          const minutes = TROUBLE[day]?.minutes ?? 0;
+          const isOn = day === open;
+          return (
+            <button key={day} type="button" title={day} aria-label={minutes ? `${day}, ${minutes} minutes lost` : `${day}, no trouble`} aria-pressed={isOn} tabIndex={isOn ? 0 : -1} onClick={() => setOpen(day)} {...stylex.props(s.day)}>
+              <span style={{height: minutes ? `${(minutes / 41) * 100}%` : '18%'}} {...stylex.props(s.dayFill, minutes > 0 && (day === 'October 17' ? s.dayPlanned : s.dayBad), isOn && !minutes && s.dayOn)} />
+            </button>
+          );
+        })}
+      </div>
+      <div {...stylex.props(s.axis)}>
+        <span>{DAYS[0]}</span>
+        <span>{DAYS[DAYS.length - 1]}</span>
+      </div>
+      <div aria-live="polite" {...stylex.props(s.story)}>
+        <div>
+          <h3 {...stylex.props(s.storyDay)}>{open}</h3>
+          <div {...stylex.props(s.storyMinutes)}>{trouble ? `${trouble.minutes} minutes` : 'All 24 hours'}</div>
+        </div>
+        <div>
+          <p {...stylex.props(s.storyLead)}>{trouble ? trouble.lead : 'Nothing went wrong.'}</p>
+          {trouble && (
+            <ul {...stylex.props(s.log)}>
+              {trouble.log.map(line => (
+                <li key={line.time} {...stylex.props(s.logLine)}>
+                  <span {...stylex.props(s.quiet)}>{line.time}</span>
+                  <span>{line.text}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ============= PAPERS =============
+
+/** One closed line that waves around a circle, like the engraving on a banknote. */
+function wave(radius: number, depth: number, petals: number, turn: number): string {
+  const points = Array.from({length: 361}, (_, i) => {
+    const angle = (i / 360) * Math.PI * 2;
+    const r = radius + depth * Math.cos(petals * angle + turn);
+    return `${(100 + r * Math.cos(angle)).toFixed(1)} ${(100 + r * Math.sin(angle)).toFixed(1)}`;
+  });
+  return `M${points.join(' L')} Z`;
+}
+const TURNS = [0, 1, 2, 3, 4, 5].map(i => (i / 6) * Math.PI * 2);
+
+function Seal({paper}: {paper: Paper}) {
+  return (
+    <svg viewBox="0 0 200 200" role="img" aria-label={`${paper.code} seal`} {...stylex.props(s.seal)}>
+      <g fill="none" stroke={paper.color} strokeWidth="0.9">
+        {TURNS.map(turn => (
+          <path key={`o${turn}`} d={wave(80, 14, paper.petals, turn)} />
+        ))}
+        {TURNS.map(turn => (
+          <path key={`i${turn}`} d={wave(55, 11, paper.petals * 2, turn)} />
+        ))}
+        <circle cx="100" cy="100" r="96" strokeWidth="1.8" />
+      </g>
+      <circle cx="100" cy="100" r="41" fill={paper.color} />
+      <text x="100" y="107" fontSize="21" fill="var(--color-background-body)" {...stylex.props(s.sealText)}>
+        {paper.code}
       </text>
     </svg>
   );
 }
 
-/** Section header: uppercase accent eyebrow + display title + copy. */
-function SectionHead({
-  eyebrow,
-  title,
-  copy,
-  isCompact,
-}: {
-  eyebrow: string;
-  title: string;
-  copy: string;
-  isCompact: boolean;
-}) {
+function Papers({sent, onAsk}: {sent: Record<string, string>; onAsk: (id: string) => void}) {
+  const [saved, setSaved] = useState<string[]>([]);
   return (
-    <div style={styles.sectionHead}>
-      <span style={styles.eyebrow}>{eyebrow}</span>
-      <h2
-        style={{
-          ...styles.sectionTitle,
-          ...(isCompact ? styles.sectionTitleCompact : null),
-        }}>
-        {title}
-      </h2>
-      <Text type="supporting" color="secondary">
-        {copy}
-      </Text>
-    </div>
-  );
-}
-
-/** Counting stat used in the hero snapshot card (~900ms decelerate). */
-function SnapshotStat({
-  target,
-  suffix,
-  label,
-  isStarted,
-  isMotionOff,
-}: {
-  target: number;
-  suffix: string;
-  label: string;
-  isStarted: boolean;
-  isMotionOff: boolean;
-}) {
-  const value = useCountUp(target, isStarted, isMotionOff);
-  return (
-    <VStack gap={0}>
-      <span style={styles.statValue}>
-        {Math.round(value).toLocaleString('en-US')}
-        {suffix}
-      </span>
-      <Text type="supporting" color="secondary">
-        {label}
-      </Text>
-    </VStack>
-  );
-}
-
-// ============= DATA-FLOW SCHEMATIC =============
-
-const NODE_W = 190;
-const NODE_H = 118;
-
-/** Small glyphs drawn per node (monitor / hex shield / lock). */
-function nodeGlyphPath(id: FlowNodeId, x: number, y: number) {
-  const cx = x + 26;
-  const cy = y + 30;
-  if (id === 'client') {
-    return (
-      <g stroke={ACCENT} strokeWidth={1.6} fill="none" strokeLinecap="round">
-        <rect x={cx - 11} y={cy - 9} width={22} height={14} rx={2} />
-        <line x1={cx - 5} y1={cy + 9} x2={cx + 5} y2={cy + 9} />
-        <line x1={cx} y1={cy + 5} x2={cx} y2={cy + 9} />
-      </g>
-    );
-  }
-  if (id === 'edge') {
-    return (
-      <g stroke={ACCENT} strokeWidth={1.6} fill="none" strokeLinejoin="round">
-        <path
-          d={`M ${cx} ${cy - 11} L ${cx + 10} ${cy - 5} L ${cx + 10} ${cy + 6} L ${cx} ${cy + 12} L ${cx - 10} ${cy + 6} L ${cx - 10} ${cy - 5} Z`}
-        />
-        <path d={`M ${cx - 4} ${cy} l 3 3 l 6 -7`} strokeLinecap="round" />
-      </g>
-    );
-  }
-  return (
-    <g stroke={ACCENT} strokeWidth={1.6} fill="none" strokeLinecap="round">
-      <rect x={cx - 9} y={cy - 3} width={18} height={14} rx={2.5} />
-      <path d={`M ${cx - 5} ${cy - 3} v -4 a 5 5 0 0 1 10 0 v 4`} />
-    </g>
-  );
-}
-
-/**
- * Client → edge → vault schematic on the scheme-locked dark glass card.
- * Horizontal at wide widths, vertical when stacked. Nodes are focusable
- * buttons: `onActivate` fires on click/Enter/Space (in the pinned story
- * it scroll-jumps to the node's scene), while `onHover` (static mode
- * only) live-swaps the detail panel on hover/focus. `drawProgress`
- * binds the two connector strokes to scroll progress via
- * pathLength/stroke-dashoffset — [1, 1] renders them fully drawn.
- */
-function FlowDiagram({
-  isVertical,
-  activeId,
-  drawProgress,
-  onActivate,
-  onHover,
-}: {
-  isVertical: boolean;
-  activeId: FlowNodeId;
-  drawProgress: readonly [number, number];
-  onActivate: (id: FlowNodeId) => void;
-  onHover?: (id: FlowNodeId) => void;
-}) {
-  const positions: Record<FlowNodeId, {x: number; y: number}> = isVertical
-    ? {
-        client: {x: 60, y: 12},
-        edge: {x: 60, y: 206},
-        vault: {x: 60, y: 400},
-      }
-    : {
-        client: {x: 12, y: 36},
-        edge: {x: 295, y: 36},
-        vault: {x: 578, y: 36},
-      };
-  const viewBox = isVertical ? '0 0 320 530' : '0 0 780 190';
-
-  const lineProps = (segment: 0 | 1) => ({
-    pathLength: 1,
-    strokeDasharray: 1,
-    strokeDashoffset: 1 - clamp01(drawProgress[segment]),
-  });
-
-  const arrows = isVertical ? (
-    <g
-      stroke={DARK_TEXT_FAINT}
-      strokeWidth={1.4}
-      fill="none"
-      aria-hidden="true">
-      <line
-        x1={160}
-        y1={132}
-        x2={160}
-        y2={198}
-        markerEnd="url(#flow-arrow)"
-        {...lineProps(0)}
-      />
-      <line
-        x1={160}
-        y1={326}
-        x2={160}
-        y2={392}
-        markerEnd="url(#flow-arrow)"
-        {...lineProps(1)}
-      />
-      <text x={172} y={168} fontSize={10} fill={DARK_TEXT_FAINT} stroke="none">
-        TLS 1.3
-      </text>
-      <text x={172} y={356} fontSize={10} fill={DARK_TEXT_FAINT} stroke="none">
-        mTLS · tenant-scoped
-      </text>
-    </g>
-  ) : (
-    <g
-      stroke={DARK_TEXT_FAINT}
-      strokeWidth={1.4}
-      fill="none"
-      aria-hidden="true">
-      <line
-        x1={204}
-        y1={95}
-        x2={289}
-        y2={95}
-        markerEnd="url(#flow-arrow)"
-        {...lineProps(0)}
-      />
-      <line
-        x1={487}
-        y1={95}
-        x2={572}
-        y2={95}
-        markerEnd="url(#flow-arrow)"
-        {...lineProps(1)}
-      />
-      <text
-        x={246}
-        y={84}
-        fontSize={10}
-        textAnchor="middle"
-        fill={DARK_TEXT_FAINT}
-        stroke="none">
-        TLS 1.3
-      </text>
-      <text
-        x={529}
-        y={78}
-        fontSize={10}
-        textAnchor="middle"
-        fill={DARK_TEXT_FAINT}
-        stroke="none">
-        mTLS
-      </text>
-      <text
-        x={529}
-        y={90}
-        fontSize={10}
-        textAnchor="middle"
-        fill={DARK_TEXT_FAINT}
-        stroke="none">
-        tenant-scoped
-      </text>
-    </g>
-  );
-
-  return (
-    <svg
-      viewBox={viewBox}
-      width="100%"
-      role="group"
-      aria-label="Data flow: client to edge to vault"
-      style={{display: 'block', maxWidth: isVertical ? 340 : 780}}>
-      <defs>
-        <marker
-          id="flow-arrow"
-          viewBox="0 0 8 8"
-          refX={7}
-          refY={4}
-          markerWidth={7}
-          markerHeight={7}
-          orient="auto-start-reverse">
-          <path d="M 0 0 L 8 4 L 0 8 z" fill={DARK_TEXT_FAINT} />
-        </marker>
-      </defs>
-      {arrows}
-      {FLOW_NODES.map(node => {
-        const {x, y} = positions[node.id];
-        const isActive = node.id === activeId;
+    <div {...stylex.props(s.papers)}>
+      {PAPERS.map(paper => {
+        const isSaved = saved.includes(paper.id);
         return (
-          <g
-            key={node.id}
-            tabIndex={0}
-            role="button"
-            aria-pressed={isActive}
-            aria-label={`${node.title}: ${node.subtitle}`}
-            style={{
-              cursor: 'pointer',
-              outline: 'none',
-              opacity: isActive ? 1 : 0.72,
-              transition: 'opacity 0.3s ease',
-            }}
-            onMouseEnter={onHover == null ? undefined : () => onHover(node.id)}
-            onFocus={onHover == null ? undefined : () => onHover(node.id)}
-            onClick={() => onActivate(node.id)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                onActivate(node.id);
-              }
-            }}>
-            <rect
-              x={x}
-              y={y}
-              width={NODE_W}
-              height={NODE_H}
-              rx={14}
-              fill={isActive ? 'rgba(94, 234, 212, 0.12)' : GLASS_BG}
-              stroke={isActive ? ACCENT : GLASS_STROKE}
-              strokeWidth={isActive ? 2 : 1}
-            />
-            {nodeGlyphPath(node.id, x, y)}
-            <text
-              x={x + 52}
-              y={y + 30}
-              fontSize={14}
-              fontWeight={700}
-              fill={DARK_TEXT}>
-              {node.title}
-            </text>
-            <text x={x + 52} y={y + 46} fontSize={10.5} fill={DARK_TEXT_FAINT}>
-              {node.subtitle}
-            </text>
-            <text
-              x={x + 16}
-              y={y + 78}
-              fontSize={9.5}
-              fontFamily="var(--font-family-mono, ui-monospace, monospace)"
-              fill={DARK_TEXT_SOFT}>
-              {node.chips[0]}
-            </text>
-            <text
-              x={x + 16}
-              y={y + 94}
-              fontSize={9.5}
-              fontFamily="var(--font-family-mono, ui-monospace, monospace)"
-              fill={DARK_TEXT_SOFT}>
-              {node.chips[2]}
-            </text>
-          </g>
+          <div key={paper.id} {...stylex.props(s.paper)}>
+            <Seal paper={paper} />
+            <div {...stylex.props(s.paperText)}>
+              <h3 {...stylex.props(s.paperName)}>{paper.name}</h3>
+              <p {...stylex.props(s.paperAbout)}>{paper.about}</p>
+              {paper.isOpen ? (
+                <Button
+                  variant="secondary"
+                  label={isSaved ? 'Saved' : 'Download'}
+                  icon={<Icon icon={isSaved ? CheckIcon : DownloadIcon} size="sm" color="inherit" />}
+                  onClick={() => {
+                    save(`vantage-${paper.id}.txt`, `Vantage\n${paper.name}\n\n${paper.about}\n`);
+                    setSaved(now => [...now, paper.id]);
+                  }}
+                />
+              ) : (
+                <Button variant={sent[paper.id] ? 'secondary' : 'primary'} label={sent[paper.id] ? 'Sent' : 'Email it to me'} icon={sent[paper.id] ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : undefined} onClick={() => onAsk(paper.id)} />
+              )}
+            </div>
+          </div>
         );
       })}
-    </svg>
+    </div>
+  );
+}
+
+function Request({paper, sentTo, onSent, onClose}: {paper: Paper; sentTo: string; onSent: (email: string) => void; onClose: () => void}) {
+  const [email, setEmail] = useState('');
+  const [isAgreed, setIsAgreed] = useState(false);
+  const [problem, setProblem] = useState<'' | 'email' | 'agree'>('');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) setProblem('email');
+    else if (!isAgreed) setProblem('agree');
+    else onSent(email.trim());
+  };
+  return (
+    <>
+      <DialogHeader title={sentTo ? 'On its way' : `Get the ${paper.file}`} onOpenChange={onClose} />
+      {sentTo ? (
+        <div {...stylex.props(s.form)}>
+          <p role="status" {...stylex.props(s.formText)}>
+            We sent it to {sentTo}. The link works for seven days, and every page has your address on it.
+          </p>
+          <div {...stylex.props(s.formEnd)}>
+            <Button variant="primary" label="Done" onClick={onClose} />
+          </div>
+        </div>
+      ) : (
+        <form noValidate onSubmit={submit} {...stylex.props(s.form)}>
+          <p {...stylex.props(s.formText)}>It describes how we could be attacked, so we like to know who has a copy.</p>
+          <TextInput label="Work email" type="email" placeholder="you@company.com" value={email} onChange={value => (setEmail(value), setProblem(''))} status={problem === 'email' ? {type: 'error', message: 'We need a full email address.'} : undefined} autoComplete="email" size="lg" width="100%" />
+          <div>
+            <CheckboxInput label="I will not pass it on outside my company" value={isAgreed} onChange={value => (setIsAgreed(value), setProblem(''))} />
+            {problem === 'agree' && (
+              <div role="alert" {...stylex.props(s.problem)}>
+                Tick this and we will send it.
+              </div>
+            )}
+          </div>
+          <div {...stylex.props(s.formEnd)}>
+            <Button variant="ghost" label="Cancel" onClick={onClose} />
+            <Button type="submit" variant="primary" label="Email it to me" />
+          </div>
+        </form>
+      )}
+    </>
+  );
+}
+
+// ============= OTHER COMPANIES =============
+
+function Companies() {
+  const [region, setRegion] = useState<Region>('eu');
+  const [off, setOff] = useState<string[]>([]);
+  const count = COMPANIES.length - off.length;
+  return (
+    <>
+      <div {...stylex.props(s.headRow)}>
+        <div>
+          <h2 {...stylex.props(s.h2)}>{COUNT[count]} other companies help us</h2>
+          <p {...stylex.props(s.sub)}>Turn off what you do not use and they never see a thing.</p>
+        </div>
+        <SegmentedControl label="Where your data stays" value={region} onChange={value => setRegion(value as Region)}>
+          <SegmentedControlItem value="eu" label="Europe" />
+          <SegmentedControlItem value="us" label="United States" />
+        </SegmentedControl>
+      </div>
+      <ul {...stylex.props(s.companies)}>
+        {COMPANIES.map(company => {
+          const isOff = off.includes(company.id);
+          return (
+            <li key={company.id} {...stylex.props(s.company)}>
+              <div {...stylex.props(isOff && s.companyOff)}>
+                <div {...stylex.props(s.companyName, isOff && s.struck)}>{company.name}</div>
+                <div {...stylex.props(s.quiet)}>{company.does}</div>
+              </div>
+              <div {...stylex.props(s.companySees, isOff && s.companyOff)}>
+                {isOff ? 'Sees nothing' : `Sees ${company.sees}`}
+                {!isOff && <span {...stylex.props(s.whereInline, s.quiet)}>In {company.where[region]}</span>}
+              </div>
+              <div {...stylex.props(s.companyWhere, s.quiet)}>{isOff ? '' : company.where[region]}</div>
+              <div {...stylex.props(s.companyEnd)}>
+                {company.canStop ? (
+                  <Switch label={`Use ${company.name}`} isLabelHidden value={!isOff} onChange={isOn => setOff(now => (isOn ? now.filter(id => id !== company.id) : [...now, company.id]))} />
+                ) : (
+                  <span {...stylex.props(s.quiet)}>Always on</span>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+// ============= ANSWERS =============
+
+function Answers({copied, onCopy}: {copied: string; onCopy: (id: string, text: string) => void}) {
+  const [query, setQuery] = useState('');
+  const words = query.trim().toLowerCase();
+  const found = ANSWERS.filter(item => `${item.q} ${item.a}`.toLowerCase().includes(words));
+  return (
+    <div {...stylex.props(s.answers)}>
+      <div>
+        <h2 {...stylex.props(s.h2)}>Answers for your security form</h2>
+        <div {...stylex.props(s.tools)}>
+          <TextInput label="Search the answers" isLabelHidden placeholder="Try backups, or keys" startIcon={SearchIcon} size="lg" value={query} onChange={setQuery} hasClear width="100%" />
+          <Button
+            variant="primary"
+            label={copied === 'answers' ? 'Copied' : found.length === ANSWERS.length ? 'Copy all twelve' : `Copy ${found.length === 1 ? 'this one' : `these ${found.length}`}`}
+            icon={<Icon icon={copied === 'answers' ? CheckIcon : CopyIcon} size="sm" color="inherit" />}
+            isDisabled={!found.length}
+            onClick={() => onCopy('answers', found.map(item => `${item.q}\n${item.a}`).join('\n\n'))}
+          />
+        </div>
+      </div>
+      <div {...stylex.props(s.list)}>
+        {found.map((item, i) => (
+          <div key={`${item.q}-${words && 'found'}`} {...stylex.props(s.answer)}>
+            <Collapsible defaultIsOpen={i === 0 || (words.length > 0 && found.length < 4)} trigger={<span {...stylex.props(s.q)}>{item.q}</span>}>
+              <p {...stylex.props(s.a)}>{item.a}</p>
+            </Collapsible>
+          </div>
+        ))}
+        {!found.length && (
+          <div role="status" {...stylex.props(s.none)}>
+            We have not written that one down yet. Ask us and we will answer today.
+            <Button variant="secondary" label={copied === 'mail' ? 'Copied' : `Copy ${MAIL}`} icon={<Icon icon={copied === 'mail' ? CheckIcon : CopyIcon} size="sm" color="inherit" />} onClick={() => onCopy('mail', MAIL)} />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function SecurityTrustCenterTemplate() {
-  // ---- responsive: measure the page itself (demo-stage quirk) ----
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const {width: wrapWidth, height: wrapHeight} = useElementSize(wrapRef);
-  const isMid = wrapWidth > 0 && wrapWidth <= 980;
-  const isNavCompact = wrapWidth > 0 && wrapWidth <= 880;
-  const isStacked = wrapWidth > 0 && wrapWidth <= 760;
-  const isTableCards = wrapWidth > 0 && wrapWidth <= 640;
-  const isPhone = wrapWidth > 0 && wrapWidth <= 540;
-
-  const isMotionOff = usePrefersReducedMotion();
-
-  // Display type tiers by measured width (78 → 64 → 54 → 40).
-  const heroFontSize = isPhone ? 40 : isStacked ? 54 : isMid ? 64 : 78;
-
-  // ---- scroll plumbing ----
-  const pageRef = useRef<HTMLDivElement | null>(null);
-  const navRef = useRef<HTMLElement | null>(null);
-  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
-  const categoryRefs = useRef<Record<string, HTMLElement | null>>({});
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isScrolled, setIsScrolled] = useState(false);
-  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
-
-  // ---- pinned architecture story ----
-  const storyRef = useRef<HTMLDivElement | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const [storyProgress, setStoryProgress] = useState(0);
-  const [activeFlowNode, setActiveFlowNode] = useState<FlowNodeId>('client');
-  const isStoryPinned = !isMotionOff && !isStacked && wrapHeight > 420;
-  const storyHeight = Math.round(Math.max(1400, wrapHeight * 2.4));
-
-  // One passive, rAF-throttled scroll listener drives the condensing
-  // navbar and the story progress (which in turn advances the active
-  // node and the connector draw).
-  useEffect(() => {
-    const pageEl = pageRef.current;
-    if (pageEl == null) {
-      return undefined;
-    }
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      setIsScrolled(pageEl.scrollTop > 24);
-      const story = storyRef.current;
-      if (story != null) {
-        const pageRect = pageEl.getBoundingClientRect();
-        const rect = story.getBoundingClientRect();
-        const range = rect.height - pageEl.clientHeight;
-        if (range > 60) {
-          const progress = clamp01((pageRect.top - rect.top) / range);
-          setStoryProgress(progress);
-          setActiveFlowNode(
-            progress < 1 / 3 ? 'client' : progress < 2 / 3 ? 'edge' : 'vault',
-          );
-        }
-      }
-    };
-    const onScroll = () => {
-      if (frame === 0) {
-        frame = requestAnimationFrame(update);
-      }
-    };
-    pageEl.addEventListener('scroll', onScroll, {passive: true});
-    update();
-    return () => {
-      pageEl.removeEventListener('scroll', onScroll);
-      if (frame !== 0) {
-        cancelAnimationFrame(frame);
-      }
-    };
-  }, [isStoryPinned]);
-
-  // ---- hero: snapshot reveal starts the tick stagger + count-ups ----
-  const {ref: snapshotRef, isRevealed: isSnapshotRevealed} =
-    useRevealOnce(isMotionOff);
-  const uptimeValue = useCountUp(
-    HERO.uptimePercent,
-    isSnapshotRevealed,
-    isMotionOff,
-    1100,
-  );
-
-  // Hero pointer parallax: transient values live on CSS vars (no
-  // re-render); satellites and the snapshot card read them with
-  // opposing multipliers. Off under reduced motion and at touch widths.
-  const theaterRef = useRef<HTMLDivElement | null>(null);
-  const onHeroPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (isMotionOff || isStacked) {
-      return;
-    }
-    const theater = theaterRef.current;
-    if (theater == null) {
-      return;
-    }
-    const rect = theater.getBoundingClientRect();
-    const px = clamp01((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const py = clamp01((event.clientY - rect.top) / rect.height) * 2 - 1;
-    theater.style.setProperty('--px', px.toFixed(3));
-    theater.style.setProperty('--py', py.toFixed(3));
-  };
-  const onHeroPointerLeave = () => {
-    const theater = theaterRef.current;
-    if (theater != null) {
-      theater.style.setProperty('--px', '0');
-      theater.style.setProperty('--py', '0');
-    }
-  };
-
-  // Dark-stage pointer spotlight (--mx/--my consumed by the overlay).
-  const onStagePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (isMotionOff) {
-      return;
-    }
-    const stage = stageRef.current;
-    if (stage == null) {
-      return;
-    }
-    const rect = stage.getBoundingClientRect();
-    stage.style.setProperty(
-      '--mx',
-      `${(((event.clientX - rect.left) / rect.width) * 100).toFixed(1)}%`,
-    );
-    stage.style.setProperty(
-      '--my',
-      `${(((event.clientY - rect.top) / rect.height) * 100).toFixed(1)}%`,
-    );
-  };
-
-  // ---- compliance request-access forms (one open at a time) ----
-  const [openRequestId, setOpenRequestId] = useState<string | null>(null);
-  const [requestEmail, setRequestEmail] = useState('');
-  const [requestError, setRequestError] = useState<string | null>(null);
-  const [sentRequests, setSentRequests] = useState<Record<string, string>>({});
-
-  // ---- disclosure: PGP copy feedback ----
-  const [isFingerprintCopied, setIsFingerprintCopied] = useState(false);
-  useEffect(() => {
-    if (!isFingerprintCopied) {
-      return undefined;
-    }
-    const timer = setTimeout(() => setIsFingerprintCopied(false), 2000);
-    return () => clearTimeout(timer);
-  }, [isFingerprintCopied]);
-
-  // ---- toast (replaced/keyed so repeat clicks re-announce) ----
-  const [toast, setToast] = useState<{key: number; message: string} | null>(
-    null,
-  );
-  const fireToast = (message: string) => {
-    setToast(previous => ({key: (previous?.key ?? 0) + 1, message}));
-  };
-
-  // Compact menu dismisses on Escape (refocusing the trigger) and on any
-  // pointerdown outside the sticky navbar.
-  useEffect(() => {
-    if (!isMenuOpen) {
-      return undefined;
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsMenuOpen(false);
-        menuTriggerRef.current?.focus();
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      const nav = navRef.current;
-      if (
-        nav !== null &&
-        event.target instanceof Node &&
-        !nav.contains(event.target)
-      ) {
-        setIsMenuOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [isMenuOpen]);
-
-  const registerSection = (id: SectionId) => (node: HTMLElement | null) => {
-    sectionRefs.current[id] = node;
-  };
-
-  const scrollWithin = (top: number) => {
-    pageRef.current?.scrollTo({
-      top,
-      behavior: isMotionOff ? 'auto' : 'smooth',
-    });
-  };
-
-  const jumpToSection = (id: SectionId) => {
-    setIsMenuOpen(false);
-    const container = pageRef.current;
-    const section = sectionRefs.current[id];
-    if (container == null || section == null) {
-      return;
-    }
-    scrollWithin(section.offsetTop - NAV_ALLOWANCE);
-  };
-
-  /** Practices rail: jump a category block under the sticky nav. */
-  const jumpToCategory = (id: string) => {
-    const container = pageRef.current;
-    const target = categoryRefs.current[id];
-    if (container == null || target == null) {
-      return;
-    }
-    const containerRect = container.getBoundingClientRect();
-    const targetRect = target.getBoundingClientRect();
-    scrollWithin(
-      container.scrollTop + (targetRect.top - containerRect.top) -
-        NAV_ALLOWANCE -
-        12,
-    );
-  };
-
-  /**
-   * Story steps: in pinned mode a step (or node) click scroll-jumps to
-   * that scene's slice of the tall container; in static mode it simply
-   * selects the node.
-   */
-  const jumpToStoryStep = (index: number) => {
-    const container = pageRef.current;
-    const story = storyRef.current;
-    if (!isStoryPinned || container == null || story == null) {
-      setActiveFlowNode(FLOW_NODES[index].id);
-      return;
-    }
-    const containerRect = container.getBoundingClientRect();
-    const rect = story.getBoundingClientRect();
-    const range = Math.max(0, rect.height - container.clientHeight);
-    const storyTop = container.scrollTop + (rect.top - containerRect.top);
-    const fractions = [0.06, 0.5, 0.94];
-    scrollWithin(storyTop + fractions[index] * range);
-  };
-
-  const openRequestForm = (frameworkId: string) => {
-    setOpenRequestId(previous =>
-      previous === frameworkId ? null : frameworkId,
-    );
-    setRequestEmail('');
-    setRequestError(null);
-  };
-
-  const submitRequest = (framework: Framework) => {
-    const error = validateEmail(requestEmail);
-    if (error !== null) {
-      setRequestError(error);
-      return;
-    }
-    const trimmed = requestEmail.trim();
-    setSentRequests(previous => ({...previous, [framework.id]: trimmed}));
-    setOpenRequestId(null);
-    setRequestEmail('');
-    setRequestError(null);
-    fireToast(`${framework.artifact} — request sent for ${trimmed}.`);
-  };
-
-  const copyFingerprint = () => {
-    void navigator.clipboard?.writeText(PGP_FINGERPRINT).catch(() => {});
-    setIsFingerprintCopied(true);
-  };
-
-  const heroCtaToCompliance = () => {
-    setOpenRequestId('soc2');
-    setRequestEmail('');
-    setRequestError(null);
-    jumpToSection('compliance');
-  };
-
-  const uptimeSummary =
-    '90-day uptime history: 88 days operational, 1 scheduled maintenance window (May 14), 1 degraded day (Jun 3).';
-
-  // ============= NAVBAR =============
-
-  const navLinks = NAV_ANCHORS.map(anchor => (
-    <button
-      key={anchor.id}
-      type="button"
-      style={styles.navLink}
-      onClick={() => jumpToSection(anchor.id)}>
-      {anchor.label}
-    </button>
-  ));
-
-  const requestReportsCta = (
-    <span className="stc-cta">
-      <Button
-        label="Request reports"
-        variant="primary"
-        size="sm"
-        icon={<Icon icon={FileTextIcon} size="sm" color="inherit" />}
-        onClick={heroCtaToCompliance}
-      />
-    </span>
-  );
-
-  const navbar = (
-    <nav
-      ref={navRef}
-      style={{
-        ...styles.navBar,
-        ...(isScrolled ? styles.navBarScrolled : null),
-      }}
-      aria-label="Trust center">
-      <div
-        style={{
-          ...styles.navInner,
-          ...(isScrolled ? styles.navInnerScrolled : null),
-        }}>
-        <BrandMark />
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        {!isNavCompact && (
-          <>
-            {navLinks}
-            {requestReportsCta}
-          </>
-        )}
-        {isNavCompact && (
-          <button
-            ref={menuTriggerRef}
-            type="button"
-            aria-label={isMenuOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={isMenuOpen}
-            style={styles.iconButton}
-            onClick={() => setIsMenuOpen(open => !open)}>
-            <Icon
-              icon={isMenuOpen ? XIcon : MenuIcon}
-              size="sm"
-              color="inherit"
-            />
-          </button>
-        )}
-        {isNavCompact && isMenuOpen && (
-          <div style={styles.menuPanel} role="menu" aria-label="Sections">
-            {NAV_ANCHORS.map(anchor => (
-              <button
-                key={anchor.id}
-                type="button"
-                role="menuitem"
-                style={styles.menuLink}
-                onClick={() => jumpToSection(anchor.id)}>
-                <Icon icon={ArrowRightIcon} size="sm" color="inherit" />
-                {anchor.label}
-              </button>
-            ))}
-            <Divider />
-            <Button
-              label="Request reports"
-              variant="primary"
-              size="sm"
-              icon={<Icon icon={FileTextIcon} size="sm" color="inherit" />}
-              onClick={heroCtaToCompliance}
-            />
-          </div>
-        )}
-      </div>
-    </nav>
-  );
-
-  // ============= HERO =============
-
-  const [headlineLede, headlineKey] = HERO.headline.split(', ');
-
-  const statusRow = (
-    <HStack gap={2} vAlign="center" wrap="wrap">
-      <span style={styles.statusChip}>
-        <StatusDot
-          variant="success"
-          label="All systems operational"
-          isPulsing={!isMotionOff}
-        />
-        All systems operational
-      </span>
-      <span style={{...styles.statusChip, fontVariantNumeric: 'tabular-nums'}}>
-        <Icon icon={ActivityIcon} size="xsm" color="inherit" />
-        {uptimeValue.toFixed(2)}% uptime (90d)
-      </span>
-      <Token
-        label={BRAND.statusHost}
-        size="md"
-        icon={<Icon icon={ExternalLinkIcon} size="xsm" color="inherit" />}
-        onClick={() => fireToast(`Status page — ${BRAND.statusHost} opened.`)}
-      />
-    </HStack>
-  );
-
-  const tickStrip = (
-    <VStack gap={2}>
-      <div style={styles.tickStrip} role="img" aria-label={uptimeSummary}>
-        {UPTIME_DAYS.map((day, index) => (
-          <span
-            key={day.iso}
-            title={`${day.iso} — ${day.note}`}
-            style={{
-              ...styles.tick,
-              backgroundColor: TICK_COLOR[day.status],
-              opacity: day.status === 'operational' ? 0.75 : 1,
-              transform: isSnapshotRevealed ? 'scaleY(1)' : 'scaleY(0.06)',
-              transition: isMotionOff
-                ? 'none'
-                : `transform 0.4s ease ${index * 8}ms`,
-            }}
-          />
-        ))}
-      </div>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={1} vAlign="center">
-          <span
-            style={{...styles.legendDot, backgroundColor: SUCCESS}}
-            aria-hidden="true"
-          />
-          <Text type="supporting" color="secondary">
-            Operational
-          </Text>
-        </HStack>
-        <HStack gap={1} vAlign="center">
-          <span
-            style={{...styles.legendDot, backgroundColor: WARNING}}
-            aria-hidden="true"
-          />
-          <Text type="supporting" color="secondary">
-            Maintenance · May 14
-          </Text>
-        </HStack>
-        <HStack gap={1} vAlign="center">
-          <span
-            style={{...styles.legendDot, backgroundColor: ERROR}}
-            aria-hidden="true"
-          />
-          <Text type="supporting" color="secondary">
-            Degraded 41 min · Jun 3
-          </Text>
-        </HStack>
-      </HStack>
-    </VStack>
-  );
-
-  // Parallax multipliers: satellites drift toward the pointer, the
-  // snapshot card counters slightly. Values are CSS-var driven so
-  // pointer moves never re-render React.
-  const parallax = (mx: number, my: number): CSSProperties =>
-    isMotionOff || isStacked
-      ? {}
-      : {
-          ...styles.theaterParallax,
-          transform: `translate3d(calc(var(--px, 0) * ${mx}px), calc(var(--py, 0) * ${my}px), 0)`,
-        };
-
-  const satellites = !isStacked && (
-    <>
-      <div
-        style={{...styles.satellite, top: -20, right: -14, ...parallax(9, 7)}}>
-        <div
-          className="stc-anim"
-          style={{
-            ...styles.satCard,
-            animation: isMotionOff
-              ? undefined
-              : 'stc-bob 7s ease-in-out -2.4s infinite',
-          }}>
-          <StatusDot variant="success" label="Zero audit exceptions" />
-          <div>
-            <div style={styles.satTitle}>0 exceptions</div>
-            <div style={styles.satCaption}>SOC 2 Type II · FY25</div>
-          </div>
-        </div>
-      </div>
-      <div
-        style={{
-          ...styles.satellite,
-          bottom: 96,
-          left: -30,
-          ...parallax(7, 9),
-        }}>
-        <div
-          className="stc-anim"
-          style={{
-            ...styles.satCard,
-            animation: isMotionOff
-              ? undefined
-              : 'stc-bob 8.5s ease-in-out -5s infinite',
-          }}>
-          <span style={styles.satDisc} aria-hidden="true">
-            <Icon icon={MailCheckIcon} size="xsm" color="inherit" />
-          </span>
-          <div>
-            <div style={styles.satTitle}>Report sent</div>
-            <div style={styles.satCaption}>Secure link · 1 business day</div>
-          </div>
-        </div>
-      </div>
-      <div
-        style={{
-          ...styles.satellite,
-          bottom: -26,
-          right: 26,
-          ...parallax(6, 8),
-        }}>
-        <div
-          className="stc-anim"
-          style={{
-            ...styles.satCard,
-            animation: isMotionOff
-              ? undefined
-              : 'stc-bob 6.5s ease-in-out -1.2s infinite',
-          }}>
-          <span style={{display: 'flex'}} aria-hidden="true">
-            <span style={styles.auditorDisc}>MA</span>
-            <span style={{...styles.auditorDisc, marginLeft: -7}}>NC</span>
-            <span style={{...styles.auditorDisc, marginLeft: -7}}>VD</span>
-          </span>
-          <div>
-            <div style={styles.satTitle}>3 audit firms</div>
-            <div style={styles.satCaption}>Re-certified annually</div>
-          </div>
-        </div>
-      </div>
-    </>
-  );
-
-  const hero = (
-    <section
-      style={styles.heroSection}
-      onPointerMove={onHeroPointerMove}
-      onPointerLeave={onHeroPointerLeave}>
-      <AuroraField isMotionOff={isMotionOff} variant="hero" />
-      <div
-        style={{
-          ...styles.column,
-          ...(isPhone ? styles.columnCompact : null),
-          paddingBlock: isPhone ? '48px 72px' : '72px 128px',
-        }}>
-        <div
-          style={{
-            ...styles.heroRow,
-            ...(isStacked ? styles.heroRowStacked : null),
-          }}>
-          <div style={styles.heroText}>
-            <span style={styles.eyebrowChip}>
-              <Icon icon={ShieldCheckIcon} size="xsm" color="inherit" />
-              {HERO.eyebrow}
-            </span>
-            <h1 style={{...styles.heroHeadline, fontSize: heroFontSize}}>
-              {headlineLede},{' '}
-              <span style={styles.gradientInk}>{headlineKey}</span>
-            </h1>
-            <p style={styles.heroSubcopy}>{HERO.subcopy}</p>
-            {statusRow}
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <span className="stc-cta">
-                <Button
-                  label="Request reports"
-                  variant="primary"
-                  icon={<Icon icon={FileTextIcon} size="sm" color="inherit" />}
-                  onClick={heroCtaToCompliance}
-                />
-              </span>
-              <Button
-                label="Contact security"
-                variant="secondary"
-                icon={<Icon icon={BugIcon} size="sm" color="inherit" />}
-                onClick={() => jumpToSection('disclosure')}
-              />
-            </HStack>
-          </div>
-          <div
-            ref={theaterRef}
-            style={{
-              ...styles.theater,
-              // The staged card deliberately crosses the section
-              // boundary into the tinted compliance band below.
-              marginBottom: isStacked ? 0 : -72,
-            }}>
-            <div ref={snapshotRef} style={parallax(-5, -4)}>
-              <div
-                style={{
-                  ...styles.snapshotCard,
-                  transform:
-                    isMotionOff || isStacked
-                      ? undefined
-                      : 'rotateX(1.5deg) rotateY(-2.5deg)',
-                }}>
-                <HStack gap={2} vAlign="center">
-                  <StackItem size="fill">
-                    <Text type="label">Last 90 days</Text>
-                  </StackItem>
-                  <Text type="supporting" color="secondary">
-                    Apr 14 – Jul 12, 2026
-                  </Text>
-                </HStack>
-                {tickStrip}
-                <Divider />
-                <HStack gap={4} vAlign="start" wrap="wrap">
-                  {SNAPSHOT_STATS.map(stat => (
-                    <SnapshotStat
-                      key={stat.id}
-                      target={stat.target}
-                      suffix={stat.suffix}
-                      label={stat.label}
-                      isStarted={isSnapshotRevealed}
-                      isMotionOff={isMotionOff}
-                    />
-                  ))}
-                </HStack>
-              </div>
-            </div>
-            {satellites}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-
-  // ============= COMPLIANCE =============
-
-  const complianceColumns = isPhone ? 1 : isMid ? 2 : 4;
-
-  const compliance = (
-    <section ref={registerSection('compliance')} style={styles.bandTinted}>
-      <div
-        style={{
-          ...styles.column,
-          ...(isPhone ? styles.columnCompact : null),
-          ...(isStacked ? null : {paddingTop: 128}),
-        }}>
-        <Reveal isMotionOff={isMotionOff}>
-          <SectionHead
-            eyebrow="Compliance"
-            title="Audited by people we can't influence"
-            copy="Reports and certificates are shared under NDA. Request one and a secure link arrives from our compliance desk within one business day."
-            isCompact={isPhone}
-          />
-        </Reveal>
-        <div
-          style={{
-            ...styles.complianceGrid,
-            gridTemplateColumns: `repeat(${complianceColumns}, minmax(0, 1fr))`,
-          }}>
-          {FRAMEWORKS.map((framework, index) => {
-            const sentEmail = sentRequests[framework.id];
-            const isFormOpen = openRequestId === framework.id;
-            return (
-              <div
-                key={framework.id}
-                style={{
-                  // Alternate columns sit 36px lower at 4-up so the
-                  // wall reads as a staggered rhythm, not a flat grid.
-                  marginTop: !isMid && index % 2 === 1 ? 36 : 0,
-                }}>
-                <Reveal isMotionOff={isMotionOff} delay={index * 80}>
-                  <div className="stc-card" style={styles.complianceCard}>
-                    <HStack gap={3} vAlign="center">
-                      <Seal short={framework.seal} />
-                      <VStack gap={1}>
-                        <Text type="label">{framework.name}</Text>
-                        <Token
-                          label={framework.chipLabel}
-                          size="sm"
-                          color="green"
-                          icon={
-                            <Icon
-                              icon={FileTextIcon}
-                              size="xsm"
-                              color="inherit"
-                            />
-                          }
-                          onClick={() => openRequestForm(framework.id)}
-                        />
-                      </VStack>
-                    </HStack>
-                    <Text type="supporting" color="secondary">
-                      {framework.blurb}
-                    </Text>
-                    {sentEmail != null ? (
-                      <HStack gap={2} vAlign="center">
-                        <div style={styles.successDisc} aria-hidden="true">
-                          <Icon
-                            icon={MailCheckIcon}
-                            size="sm"
-                            color="inherit"
-                          />
-                        </div>
-                        <StackItem size="fill">
-                          <Text type="supporting" color="secondary">
-                            Request sent — secure link to {sentEmail} within 1
-                            business day.
-                          </Text>
-                        </StackItem>
-                      </HStack>
-                    ) : isFormOpen ? (
-                      <VStack gap={1}>
-                        <div
-                          style={{
-                            ...styles.requestForm,
-                            ...(isPhone ? styles.requestFormStacked : null),
-                          }}>
-                          <div style={styles.requestInput}>
-                            <TextInput
-                              label={`Email for the ${framework.artifact}`}
-                              isLabelHidden
-                              placeholder="you@company.com"
-                              value={requestEmail}
-                              onChange={value => {
-                                setRequestEmail(value);
-                                setRequestError(null);
-                              }}
-                            />
-                          </div>
-                          <Button
-                            label="Send request"
-                            variant="primary"
-                            icon={
-                              <Icon icon={SendIcon} size="sm" color="inherit" />
-                            }
-                            onClick={() => submitRequest(framework)}
-                          />
-                        </div>
-                        {requestError !== null && (
-                          <p style={styles.errorText}>{requestError}</p>
-                        )}
-                      </VStack>
-                    ) : (
-                      <div>
-                        <Button
-                          label="Request access"
-                          variant="ghost"
-                          size="sm"
-                          icon={
-                            <Icon
-                              icon={ArrowRightIcon}
-                              size="sm"
-                              color="inherit"
-                            />
-                          }
-                          onClick={() => openRequestForm(framework.id)}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </Reveal>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </section>
-  );
-
-  // ============= PRACTICES =============
-
-  const practices = (
-    <section ref={registerSection('practices')}>
-      <div
-        style={{
-          ...styles.column,
-          ...(isPhone ? styles.columnCompact : null),
-        }}>
-        <div
-          style={{
-            ...styles.practicesRow,
-            ...(isMid ? styles.practicesRowStacked : null),
-          }}>
-          <div
-            style={{
-              ...styles.practicesRail,
-              ...(isMid ? styles.practicesRailStacked : null),
-            }}>
-            <Reveal isMotionOff={isMotionOff}>
-              <VStack gap={3}>
-                <span
-                  style={{
-                    ...styles.bigNumeral,
-                    ...(isMid ? styles.bigNumeralCompact : null),
-                  }}
-                  aria-hidden="true">
-                  12
-                </span>
-                <SectionHead
-                  eyebrow="Security practices"
-                  title="Twelve controls, in plain language"
-                  copy="No 'bank-grade security' hand-waving. These are the controls we actually run, with the numbers our auditors verify."
-                  isCompact={isPhone}
-                />
-                <VStack gap={1}>
-                  {PRACTICE_CATEGORIES.map(category => (
-                    <button
-                      key={category.id}
-                      type="button"
-                      style={styles.railJump}
-                      onClick={() => jumpToCategory(category.id)}>
-                      <span
-                        style={{...styles.categoryGlyph, width: 26, height: 26}}
-                        aria-hidden="true">
-                        <Icon icon={category.icon} size="xsm" color="inherit" />
-                      </span>
-                      <span style={{flex: '1 1 auto'}}>{category.name}</span>
-                      <span
-                        style={{
-                          fontSize: 12,
-                          color: 'var(--color-text-secondary)',
-                          fontVariantNumeric: 'tabular-nums',
-                        }}>
-                        {category.rows.length} controls
-                      </span>
-                    </button>
-                  ))}
-                </VStack>
-              </VStack>
-            </Reveal>
-          </div>
-          <div style={styles.practicesCol}>
-            {PRACTICE_CATEGORIES.map((category, categoryIndex) => (
-              <Reveal
-                key={category.id}
-                isMotionOff={isMotionOff}
-                delay={categoryIndex * 80}>
-                <div
-                  ref={node => {
-                    categoryRefs.current[category.id] = node;
-                  }}
-                  style={styles.categoryBlock}>
-                  <HStack gap={2} vAlign="center">
-                    <div style={styles.categoryGlyph} aria-hidden="true">
-                      <Icon icon={category.icon} size="sm" color="inherit" />
-                    </div>
-                    <StackItem size="fill">
-                      <Text type="label">{category.name}</Text>
-                    </StackItem>
-                    <Text type="supporting" color="secondary">
-                      {category.rows.length} controls
-                    </Text>
-                  </HStack>
-                  <VStack gap={2}>
-                    {category.rows.map((practice, rowIndex) => (
-                      <div
-                        key={practice.id}
-                        className="stc-card"
-                        style={styles.practiceCard}>
-                        <Collapsible
-                          trigger={
-                            <Text size="sm" weight="semibold">
-                              {practice.title}
-                            </Text>
-                          }
-                          defaultIsOpen={categoryIndex === 0 && rowIndex === 0}>
-                          <Text type="supporting" color="secondary">
-                            {practice.copy}
-                          </Text>
-                        </Collapsible>
-                      </div>
-                    ))}
-                  </VStack>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-
-  // ============= ARCHITECTURE (dark pinned scroll story) =============
-
-  const activeNode =
-    FLOW_NODES.find(node => node.id === activeFlowNode) ?? FLOW_NODES[0];
-  const activeNodeIndex = FLOW_NODES.findIndex(
-    node => node.id === activeFlowNode,
-  );
-
-  // Connector strokes draw with scroll progress in pinned mode; the
-  // static sequence renders them complete.
-  const connectorDraw: readonly [number, number] = isStoryPinned
-    ? [
-        clamp01((storyProgress - 0.1) / 0.24),
-        clamp01((storyProgress - 0.44) / 0.24),
-      ]
-    : [1, 1];
-
-  const stepFill = (index: number): number =>
-    isStoryPinned
-      ? clamp01((storyProgress - index / 3) * 3)
-      : index <= activeNodeIndex
-        ? 1
-        : 0;
-
-  const stageContent = (
-    <div
-      style={{
-        ...styles.column,
-        ...(isPhone ? styles.columnCompact : null),
-        paddingBlock: isPhone ? 48 : 64,
-        gap: 'var(--spacing-5)',
-        zIndex: 1,
-      }}>
-      <div style={styles.sectionHead}>
-        <span style={styles.darkEyebrow}>Architecture</span>
-        <h2
-          style={{
-            ...styles.darkTitle,
-            ...(isPhone ? styles.darkTitleCompact : null),
-          }}>
-          Where your data actually goes
-        </h2>
-        <p style={styles.darkCopy}>
-          Three tiers, two encrypted hops, zero public paths to storage.
-          {isStoryPinned
-            ? ' Keep scrolling — or jump a step — to follow one record in.'
-            : ' Select a node for the details.'}
-        </p>
-      </div>
-      <div style={styles.stepRail} role="group" aria-label="Data flow steps">
-        {FLOW_NODES.map((node, index) => {
-          const isActiveStep = node.id === activeFlowNode;
-          return (
-            <button
-              key={node.id}
-              type="button"
-              aria-pressed={isActiveStep}
-              style={{
-                ...styles.stepBtn,
-                ...(isActiveStep
-                  ? {boxShadow: `inset 0 0 0 1px ${ACCENT}`}
-                  : null),
-              }}
-              onClick={() => jumpToStoryStep(index)}>
-              <span style={styles.stepIndex}>0{index + 1}</span>
-              <span
-                style={{
-                  ...styles.stepTitle,
-                  color: isActiveStep ? DARK_TEXT : DARK_TEXT_SOFT,
-                }}>
-                {node.title}
-              </span>
-              <span style={{fontSize: 11, color: DARK_TEXT_FAINT}}>
-                {node.subtitle}
-              </span>
-              <span style={styles.stepBarTrack} aria-hidden="true">
-                <span
-                  style={{
-                    ...styles.stepBarFill,
-                    transform: `scaleX(${stepFill(index)})`,
-                    transition: isStoryPinned ? 'none' : 'transform 0.3s ease',
-                  }}
-                />
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div style={styles.flowCard}>
-        <FlowDiagram
-          isVertical={isStacked}
-          activeId={activeFlowNode}
-          drawProgress={connectorDraw}
-          onActivate={id =>
-            jumpToStoryStep(FLOW_NODES.findIndex(node => node.id === id))
-          }
-          onHover={isStoryPinned ? undefined : setActiveFlowNode}
-        />
-        <div style={styles.flowDetail} aria-live="polite">
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <span style={styles.flowDetailTitle}>{activeNode.title}</span>
-            <span style={styles.flowDetailSub}>{activeNode.subtitle}</span>
-          </HStack>
-          <p style={styles.flowDetailCopy}>{activeNode.detail}</p>
-          <HStack gap={1} vAlign="center" wrap="wrap">
-            {activeNode.chips.map(chip => (
-              <Token key={chip} label={chip} size="sm" color="teal" />
-            ))}
-          </HStack>
-        </div>
-      </div>
-    </div>
-  );
-
-  const stageAtmosphere = (
-    <>
-      <div
-        className="stc-anim"
-        style={{
-          ...styles.stageGlowA,
-          animation: isMotionOff
-            ? undefined
-            : 'stc-drift-a 40s ease-in-out infinite',
-        }}
-        aria-hidden="true"
-      />
-      <div
-        className="stc-anim"
-        style={{
-          ...styles.stageGlowB,
-          animation: isMotionOff
-            ? undefined
-            : 'stc-drift-b 46s ease-in-out infinite',
-        }}
-        aria-hidden="true"
-      />
-      <div style={styles.hairlineGrid} aria-hidden="true" />
-      <div style={styles.grain} aria-hidden="true" />
-      <div style={styles.spotlight} aria-hidden="true" />
-    </>
-  );
-
-  const architecture = (
-    <section ref={registerSection('architecture')} style={styles.archBand}>
-      {isStoryPinned ? (
-        <div ref={storyRef} style={{height: storyHeight}}>
-          <div
-            ref={stageRef}
-            style={{
-              ...styles.archStage,
-              minHeight: Math.max(540, wrapHeight),
-            }}
-            onPointerMove={onStagePointerMove}>
-            {stageAtmosphere}
-            {stageContent}
-          </div>
-        </div>
-      ) : (
-        <div
-          ref={stageRef}
-          style={{position: 'relative', overflow: 'hidden'}}
-          onPointerMove={onStagePointerMove}>
-          {stageAtmosphere}
-          {stageContent}
-        </div>
-      )}
-    </section>
-  );
-
-  // ============= SUBPROCESSORS =============
-
-  const dpaChip = (row: Subprocessor) =>
-    row.dpa === 'signed' ? (
-      <Token label="DPA signed" size="sm" color="green" />
-    ) : (
-      <Token label="Renewal Aug 2026" size="sm" color="yellow" />
-    );
-
-  const subprocessorColumns: TableColumn<Subprocessor>[] = [
-    {
-      key: 'vendor',
-      header: 'Vendor',
-      width: proportional(1.3, {minWidth: 170}),
-      renderCell: row => (
-        <HStack gap={2} vAlign="center">
-          <span style={styles.vendorTile} aria-hidden="true">
-            {row.monogram}
-          </span>
-          <Text size="sm" weight="semibold">
-            {row.vendor}
-          </Text>
-        </HStack>
-      ),
-    },
-    {
-      key: 'purpose',
-      header: 'Purpose',
-      width: proportional(1.6, {minWidth: 180}),
-      renderCell: row => (
-        <Text type="supporting" color="secondary">
-          {row.purpose}
-        </Text>
-      ),
-    },
-    {
-      key: 'region',
-      header: 'Region',
-      width: proportional(1.4, {minWidth: 170}),
-      renderCell: row => (
-        <Text type="supporting" color="secondary">
-          {row.region}
-        </Text>
-      ),
-    },
-    {
-      key: 'dpa',
-      header: 'DPA',
-      width: pixel(150),
-      renderCell: row => dpaChip(row),
-    },
+export default function SecurityTrustCenter() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [asking, setAsking] = useState<string | null>(null);
+  const [sent, setSent] = useState<Record<string, string>>({});
+  const [copied, copy] = useCopy();
+  const vaultRef = useRef<HTMLElement>(null);
+  const daysRef = useRef<HTMLElement>(null);
+  const paperRef = useRef<HTMLElement>(null);
+  const companyRef = useRef<HTMLElement>(null);
+  const answerRef = useRef<HTMLElement>(null);
+  const go = (ref: RefObject<HTMLElement | null>) => ref.current?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  const links = [
+    {label: 'Uptime', onClick: () => go(daysRef)},
+    {label: 'Papers', onClick: () => go(paperRef)},
+    {label: 'Who sees it', onClick: () => go(companyRef)},
+    {label: 'Answers', onClick: () => go(answerRef)},
   ];
-
-  const subprocessors = (
-    <section ref={registerSection('subprocessors')}>
-      <div
-        style={{
-          ...styles.column,
-          ...(isPhone ? styles.columnCompact : null),
-        }}>
-        <Reveal isMotionOff={isMotionOff}>
-          <SectionHead
-            eyebrow="Subprocessors"
-            title="Everyone who touches your data"
-            copy="Six vendors, each behind a signed DPA and an annual security review. We announce additions 30 days before they process anything."
-            isCompact={isPhone}
-          />
-        </Reveal>
-        <Reveal isMotionOff={isMotionOff} delay={120}>
-          {isTableCards ? (
-            <VStack gap={2}>
-              {SUBPROCESSORS.map(row => (
-                <div key={row.id} style={styles.vendorCard}>
-                  <HStack gap={2} vAlign="center">
-                    <span style={styles.vendorTile} aria-hidden="true">
-                      {row.monogram}
-                    </span>
-                    <StackItem size="fill">
-                      <Text size="sm" weight="semibold">
-                        {row.vendor}
-                      </Text>
-                    </StackItem>
-                    {dpaChip(row)}
-                  </HStack>
-                  <Text type="supporting" color="secondary">
-                    {row.purpose} · {row.region}
-                  </Text>
-                </div>
-              ))}
-            </VStack>
-          ) : (
-            <div style={styles.tableFrame}>
-              <Table<Subprocessor>
-                data={[...SUBPROCESSORS]}
-                columns={subprocessorColumns}
-                idKey="id"
-                density="balanced"
-                dividers="rows"
-                hasHover
-              />
-            </div>
-          )}
-        </Reveal>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="supporting" color="secondary">
-            Last updated Jul 1, 2026
-          </Text>
-          <Token
-            label="Subscribe to subprocessor changes"
-            size="sm"
-            icon={<Icon icon={MailCheckIcon} size="xsm" color="inherit" />}
-            onClick={() =>
-              fireToast('Subprocessor list — change notifications subscribed.')
-            }
-          />
-        </HStack>
-      </div>
-    </section>
-  );
-
-  // ============= DISCLOSURE + CHANGELOG =============
-
-  const disclosure = (
-    <section ref={registerSection('disclosure')} style={styles.bandTinted}>
-      <AuroraField isMotionOff={isMotionOff} variant="band" />
-      <div
-        style={{
-          ...styles.column,
-          ...(isPhone ? styles.columnCompact : null),
-        }}>
-        <Reveal isMotionOff={isMotionOff}>
-          <SectionHead
-            eyebrow="Disclosure & updates"
-            title="Tell us before you tell anyone"
-            copy="Our disclosure program pays researchers, and this strip logs every security-relevant change we ship."
-            isCompact={isPhone}
-          />
-        </Reveal>
-        <div
-          style={{
-            ...styles.duoRow,
-            ...(isStacked ? styles.duoRowStacked : null),
-          }}>
-          <Reveal isMotionOff={isMotionOff} delay={80}>
-            <div style={styles.disclosureCard}>
-              <HStack gap={2} vAlign="center">
-                <div style={styles.categoryGlyph} aria-hidden="true">
-                  <Icon icon={BugIcon} size="sm" color="inherit" />
-                </div>
-                <Text type="label">{DISCLOSURE.title}</Text>
-              </HStack>
-              <Text type="supporting" color="secondary">
-                {DISCLOSURE.copy}
-              </Text>
-              <HStack gap={1} vAlign="center" wrap="wrap">
-                <Token label="24 h triage" size="sm" color="teal" />
-                <Token label="$250–$12,000 bounty" size="sm" color="teal" />
-                <Token label="Safe harbor" size="sm" color="teal" />
-              </HStack>
-              <CodeBlock
-                code={SECURITY_TXT}
-                language="text"
-                title="/.well-known/security.txt"
-                width="100%"
-                size="sm"
-                hasCopyButton
-                onCopy={() => fireToast('security.txt copied to clipboard.')}
-              />
-              <div style={styles.fingerprintRow}>
-                <Icon icon={KeyRoundIcon} size="xsm" color="secondary" />
-                <StackItem size="fill">
-                  <span style={styles.mono}>PGP {PGP_FINGERPRINT}</span>
-                </StackItem>
-                <button
-                  type="button"
-                  aria-label={
-                    isFingerprintCopied
-                      ? 'PGP fingerprint copied'
-                      : 'Copy PGP fingerprint'
-                  }
-                  style={{...styles.iconButton, width: 32, height: 32}}
-                  onClick={copyFingerprint}>
-                  <Icon
-                    icon={isFingerprintCopied ? CheckIcon : CopyIcon}
-                    size="xsm"
-                    color="inherit"
-                  />
-                </button>
-              </div>
-              {isFingerprintCopied && (
-                <Text type="supporting" color="secondary">
-                  Fingerprint copied.
-                </Text>
-              )}
-            </div>
-          </Reveal>
-          <Reveal isMotionOff={isMotionOff} delay={160}>
-            <div style={styles.changelogCol}>
-              <Text type="label">Latest security updates</Text>
-              {CHANGELOG.map(entry => (
-                <div
-                  key={entry.id}
-                  className="stc-card"
-                  style={styles.changelogEntry}>
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Token label={entry.tag} size="sm" color={entry.tagColor} />
-                    <Text type="supporting" color="secondary">
-                      {entry.date}
-                    </Text>
-                  </HStack>
-                  <Text type="supporting" color="secondary">
-                    {entry.copy}
-                  </Text>
-                  {entry.link != null && (
-                    <div>
-                      <Button
-                        label={entry.link}
-                        variant="ghost"
-                        size="sm"
-                        icon={
-                          <Icon
-                            icon={ExternalLinkIcon}
-                            size="sm"
-                            color="inherit"
-                          />
-                        }
-                        onClick={() =>
-                          fireToast('Postmortem — Jun 3 ingest incident opened.')
-                        }
-                      />
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </Reveal>
-        </div>
-      </div>
-    </section>
-  );
-
-  // ============= FOOTER =============
-
-  const footer = (
-    <footer style={styles.footer}>
-      <div
-        style={{
-          ...styles.column,
-          ...(isPhone ? styles.columnCompact : null),
-          paddingBlock: 'var(--spacing-6)',
-          gap: 'var(--spacing-4)',
-        }}>
-        <HStack gap={4} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <BrandMark />
-          </StackItem>
-          {FOOTER_LINKS.map(label => (
-            <button
-              key={label}
-              type="button"
-              style={styles.footerLink}
-              onClick={() => fireToast(`Footer — ${label} opened.`)}>
-              {label}
-            </button>
-          ))}
-        </HStack>
-        <Divider />
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <StackItem size="fill">
-            <Text type="supporting" color="secondary">
-              © 2026 Vantage Data, Inc. · security@vantagedata.io
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary">
-            Trust Center last reviewed Jul 1, 2026
-          </Text>
-        </HStack>
-      </div>
-    </footer>
-  );
-
-  // ============= RENDER =============
+  const paper = PAPERS.find(item => item.id === asking);
+  const onDeep = {colorScheme: 'dark', '--color-accent': '#FFC75A', '--color-on-accent': '#3A0A1A', '--color-text-primary': '#FFDCE4'} as CSSProperties;
 
   return (
-    <Layout height="fill">
-      <LayoutContent padding={0}>
-        <style>{PAGE_CSS}</style>
-        <div ref={wrapRef} style={{height: '100%'}}>
-          <div ref={pageRef} style={styles.page}>
-            {navbar}
-            {hero}
-            {compliance}
-            {practices}
-            {architecture}
-            {subprocessors}
-            {disclosure}
-            {footer}
-          </div>
-          {toast !== null && (
-            <div style={styles.toastWrap}>
-              <Toast
-                key={toast.key}
-                type="info"
-                isAutoHide
-                autoHideDuration={5000}
-                onDismiss={() => setToast(null)}
-                body={<Text weight="semibold">{toast.message}</Text>}
-              />
+    <div style={theme} {...stylex.props(s.root)}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader xstyle={s.bar}>
+            <div style={onWall} {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                Vantage
+              </div>
+              <nav aria-label="Main" {...stylex.props(s.links)}>
+                {links.map(link => (
+                  <Button key={link.label} variant="ghost" label={link.label} onClick={link.onClick} />
+                ))}
+              </nav>
+              <Button variant="primary" label="SOC 2 report" onClick={() => setAsking('soc2')} />
+              {isPhone && <DropdownMenu hasChevron={false} button={{label: 'Menu', isIconOnly: true, variant: 'ghost', icon: <Icon icon={MenuIcon} size="md" color="inherit" />}} items={links} />}
             </div>
-          )}
-        </div>
-      </LayoutContent>
-    </Layout>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0}>
+            <main>
+              <Vault vaultRef={vaultRef} />
+
+              <section ref={daysRef} {...stylex.props(s.wrap, s.section)}>
+                <Ninety />
+              </section>
+
+              <section ref={paperRef} {...stylex.props(s.wrap, s.section)}>
+                <h2 {...stylex.props(s.h2)}>Other people checked</h2>
+                <Papers sent={sent} onAsk={setAsking} />
+              </section>
+
+              <section ref={companyRef} {...stylex.props(s.wrap, s.section)}>
+                <Companies />
+              </section>
+
+              <section ref={answerRef} {...stylex.props(s.wrap, s.section)}>
+                <Answers copied={copied} onCopy={copy} />
+              </section>
+            </main>
+
+            <footer {...stylex.props(s.foot)}>
+              <div style={onDeep} {...stylex.props(s.wrap)}>
+                <h2 {...stylex.props(s.footLead)}>Break in and we pay you</h2>
+                <ul {...stylex.props(s.bounty)}>
+                  {BOUNTY.map(item => (
+                    <li key={item.pay} {...stylex.props(s.prize)}>
+                      <span {...stylex.props(s.prizePay)}>{item.pay}</span>
+                      <span {...stylex.props(s.prizeWhat)}>{item.what}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div {...stylex.props(s.tell)}>
+                  <Button variant="primary" label={copied === 'mail' ? 'Copied' : MAIL} icon={<Icon icon={copied === 'mail' ? CheckIcon : CopyIcon} size="sm" color="inherit" />} onClick={() => copy('mail', MAIL)} />
+                  <Button variant="secondary" label={copied === 'pgp' ? 'Copied' : 'PGP fingerprint'} icon={<Icon icon={copied === 'pgp' ? CheckIcon : CopyIcon} size="sm" color="inherit" />} onClick={() => copy('pgp', FINGERPRINT)} />
+                </div>
+                <p {...stylex.props(s.tellNote)}>We answer within a day. Use your own account, take only what you need to prove it, and we will thank you instead of calling a lawyer.</p>
+                <div {...stylex.props(s.footEnd)}>
+                  <span>Vantage keeps records for 2,300 companies.</span>
+                  <nav aria-label="Footer" {...stylex.props(s.footLinks)}>
+                    {['Main site', 'Status', 'Privacy', 'Terms'].map(link => (
+                      <a key={link} href="#security-trust-center" {...stylex.props(s.footLink)}>
+                        {link}
+                      </a>
+                    ))}
+                  </nav>
+                </div>
+              </div>
+            </footer>
+          </LayoutContent>
+        }
+      />
+      <Dialog isOpen={Boolean(paper)} onOpenChange={() => setAsking(null)} width={480} purpose="form" aria-label="Get a copy">
+        {paper && <Request key={paper.id} paper={paper} sentTo={sent[paper.id] ?? ''} onSent={email => setSent(now => ({...now, [paper.id]: email}))} onClose={() => setAsking(null)} />}
+      </Dialog>
+    </div>
   );
 }
