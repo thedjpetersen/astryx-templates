@@ -4,19 +4,15 @@ const template = {
   type: 'page',
   name: 'Join & Consent Cards',
   description:
-    'Centered auth-flow page with three sequential consent cards switched by a numbered stepper in page chrome: a workspace invite Card (workspace tile with mono hashtag, description, MEMBERS AvatarGroup with a crown-marked admin, Decline/Join — joining animates through staged Spinner text to a success check), an OAuth consent card (requesting-app tile, PERMISSIONS REQUESTED rows with check icons, Deny/Authorize with denied and granted end states), and a device-authorization card (giant tracked mono pairing code, requesting-CLI metadata, Cancel/Authorize with success and canceled states). Choose over auth-sign-in-showcase when the surface is post-sign-in consent — joining, granting, and pairing — not credential entry.',
+    'One invitation to a shared workspace called Low Tide, and a plain answer to what those people get to see. On the left is a beach: things on the sand stay yours, things in the water are shared with everyone. On the right, each switch (old chats, a photo folder, calendar) moves its thing across the waterline, and memory comes in three amounts, with a warning tone for all of it. Your name and new chats are always shared and say so. The people list opens to show who is there and what each one shares, and a short list says what the assistant can and cannot do. Join leads to a summary and first questions you can ask; Not now empties the water. Both can be undone, and you can switch accounts first. On small screens the beach is a short strip of icons above the choices. Choose over auth-sign-in-showcase when the subject is consent after signing in, not credentials.',
   category: 'AI Chat - Join & Consent',
   componentsUsed: [
-    'Avatar',
-    'AvatarGroup',
     'Button',
-    'Card',
-    'Divider',
-    'Heading',
+    'DropdownMenu',
     'Icon',
-    'Layout',
-    'Spinner',
-    'Text',
+    'SegmentedControl',
+    'SegmentedControlItem',
+    'Switch',
   ],
 } satisfies AstryxPageTemplate;
 

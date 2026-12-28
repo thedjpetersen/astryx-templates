@@ -3,695 +3,796 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (workspace invite with member roster,
- *   OAuth client permission list, device-authorization code and requesting
- *   CLI metadata; fixed dates around 2026-07)
- * @output Centered auth-flow page presenting three sequential consent cards
- *   switched by a numbered stepper in page chrome: a workspace INVITE card
- *   (workspace tile + mono hashtag, description, MEMBERS AvatarGroup with a
- *   crown-marked admin, Decline/Join — joining animates through staged
- *   Spinner text to a success check), an OAUTH consent card (requesting-app
- *   tile, PERMISSIONS REQUESTED rows with check icons, Deny/Authorize with
- *   denied and granted terminal states), and a DEVICE card (giant tracked
- *   mono pairing code, requesting-CLI metadata, Cancel/Authorize with
- *   success and canceled states). Completed flows tick their stepper step.
- * @position Page template; emitted by `astryx template workspace-join-consent`
+ * Join & Consent: one invitation to a shared workspace, and a plain answer to
+ * “what do these people get to see?” before you say yes.
  *
- * Frame: Layout height="fill". LayoutContent (padding 0) hosts a muted
- * backdrop that vertically centers a single ~460px column: brand row,
- * stepper, the active consent Card, and a signed-in footer caption. No
- * header chrome — these surfaces render outside the signed-in app shell.
+ * Frame: a beach on the left, the decision on the right. Things on the sand
+ * stay yours. Things in the water are shared with everyone in Low Tide. Every
+ * switch on the right moves its thing across the waterline on the left.
+ *
+ * Two things are always shared, and say so instead of showing a switch. Memory
+ * has three amounts. The people list opens to show who is there and what each
+ * of them shares. Join and Not now both lead somewhere, and both can be undone.
  *
  * Responsive contract:
- * - Mobile-first single centered column: the Card is width 100% with
- *   maxWidth 460, so no ResizeObserver is needed — the column simply
- *   narrows with the page.
- * - The stepper keeps short labels (Invite / OAuth / Device) so all three
- *   steps fit at 320px; connector lines flex-shrink.
- * - Action rows are right-aligned pairs that keep intrinsic width; the
- *   device code scales its tracking, not its glyph count, so it never
- *   wraps above ~300px.
+ * - >960px: beach and decision side by side; the decision scrolls.
+ * - <=960px: the beach becomes a short strip pinned above, with icons only.
+ * - The answer buttons stay at the bottom of the screen at every size.
+ *
+ * Theme: the beach is day in light and evening in dark.
+ *
+ * Fixture policy: one fixed invitation, seven people. No clocks or network.
  */
 
-import {useEffect, useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {AvatarGroup} from '@astryxdesign/core/AvatarGroup';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
 import {Icon} from '@astryxdesign/core/Icon';
-import {Spinner} from '@astryxdesign/core/Spinner';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Switch} from '@astryxdesign/core/Switch';
 import {
-  BotIcon,
-  Building2Icon,
-  CheckCircle2Icon,
+  BrainIcon,
+  CalendarIcon,
   CheckIcon,
-  CrownIcon,
-  FeatherIcon,
-  TerminalIcon,
+  ChevronDownIcon,
+  HistoryIcon,
+  ImageIcon,
+  MessageCircleIcon,
+  UserIcon,
+  XIcon,
 } from 'lucide-react';
+
+// ============= FIXTURES =============
+
+type ThingId = 'name' | 'chats' | 'memory' | 'before' | 'photos' | 'calendar';
+type Memory = 'none' | 'work' | 'all';
+
+const THINGS: {
+  id: ThingId;
+  name: string;
+  icon: typeof UserIcon;
+  x: number;
+  sand: number;
+  water: number;
+}[] = [
+  {id: 'name', name: 'Your name and photo', icon: UserIcon, x: 8, sand: 13, water: 62},
+  {id: 'chats', name: 'New chats', icon: MessageCircleIcon, x: 58, sand: 15, water: 59},
+  {id: 'memory', name: 'Memory', icon: BrainIcon, x: 12, sand: 23, water: 74},
+  {id: 'before', name: 'Old chats', icon: HistoryIcon, x: 54, sand: 25, water: 71},
+  {id: 'photos', name: 'Shore photos', icon: ImageIcon, x: 14, sand: 33, water: 86},
+  {id: 'calendar', name: 'Calendar', icon: CalendarIcon, x: 60, sand: 35, water: 83},
+];
+
+const PEOPLE: {name: string; role: string; shares: string; color: string}[] = [
+  {
+    name: 'Ren Okafor',
+    role: 'Runs it',
+    shares: 'Shares almost everything',
+    color: '#B4472F',
+  },
+  {name: 'Ada Lind', role: '', shares: 'Shares chats and a calendar', color: '#2C6E9B'},
+  {name: 'Jun Park', role: '', shares: 'Shares chats and 1 folder', color: '#6A4C93'},
+  {name: 'Sofia Reyes', role: '', shares: 'Shares chats', color: '#8A6D1B'},
+  {name: 'Tobi Mars', role: '', shares: 'Shares chats and memory', color: '#2E7D5B'},
+  {name: 'Wen Li', role: '', shares: 'Shares chats', color: '#A23B72'},
+  {name: 'Ivo Horak', role: 'Guest until August', shares: 'Shares chats', color: '#4A5568'},
+];
+
+const ACCOUNTS = [
+  {name: 'Maya Chen', mail: 'maya@fieldnotes.example'},
+  {name: 'Maya Chen', mail: 'maya.chen@home.example'},
+];
+
+const QUESTIONS = [
+  {
+    ask: 'What did the group find last weekend?',
+    from: 'Ada’s notes from Sunday are the newest.',
+    answer:
+      'Eleven species on Sunday, says Ada. The first ochre star since May was under the north rocks.',
+  },
+  {
+    ask: 'When is the next low tide?',
+    from: 'From the group’s tide tables.',
+    answer: 'Tomorrow at 6:42 AM, 0.2 feet. Ren and Tobi are already going.',
+  },
+];
+
+const MEMORY_TEXT: Record<Memory, string> = {
+  none: 'The assistant meets you as a stranger there.',
+  work: 'Tides, species and how you like your notes. Nothing personal.',
+  all: 'Everything it knows about you, including home and health.',
+};
 
 // ============= STYLES =============
 
-const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+const HOVER = '@media (hover: hover)';
+const NARROW = '@media (max-width: 960px)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
 
-const styles: Record<string, CSSProperties> = {
-  // Muted backdrop; the column is vertically centered but still scrolls
-  // when the viewport is shorter than the card (margin auto, not fixed).
-  backdrop: {
-    minHeight: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-6) var(--spacing-4)',
-  },
-  column: {
-    width: '100%',
-    maxWidth: 460,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-accent-muted)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  // Stepper: numbered circles joined by hairlines; completed steps tick.
-  stepButton: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    background: 'none',
-    border: 'none',
-    cursor: 'pointer',
-    padding: 'var(--spacing-1)',
-    borderRadius: 'var(--radius-container)',
-    font: 'inherit',
-  },
-  stepCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    border: 'var(--border-width) solid var(--color-border)',
-    fontSize: 12,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  stepCircleActive: {
-    borderColor: 'var(--color-accent)',
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-on-accent)',
-  },
-  stepCircleDone: {
-    borderColor: 'var(--color-success)',
-    color: 'var(--color-success)',
-  },
-  stepConnector: {
-    height: 1,
-    flex: '1 1 12px',
-    minWidth: 8,
-    maxWidth: 32,
-    backgroundColor: 'var(--color-border)',
-  },
-  // 11px uppercase tracked section eyebrows.
-  eyebrow: {
-    fontSize: 11,
-    textTransform: 'uppercase',
-    letterSpacing: '0.08em',
-  },
-  tile: {
-    width: 40,
-    height: 40,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-accent-muted)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  memberNames: {minWidth: 0},
-  // Giant tracked device code; trailing letter-spacing is trimmed via
-  // paddingLeft so the glyph run stays optically centered.
-  deviceCode: {
-    fontFamily: MONO_FONT,
-    fontSize: 38,
-    fontWeight: 600,
-    letterSpacing: '0.22em',
-    paddingLeft: '0.22em',
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#0D6476, #7FD3DF)',
+  '--color-text-accent': 'light-dark(#0D6476, #7FD3DF)',
+  '--color-icon-accent': 'light-dark(#0D6476, #7FD3DF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06262E)',
+  '--color-accent-muted': 'light-dark(#0D647618, #7FD3DF22)',
+  '--color-background-body': 'light-dark(#FFFFFF, #121618)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #121618)',
+  '--color-text-primary': 'light-dark(#14242A, #E9EFF1)',
+  '--color-text-secondary': 'light-dark(#56676E, #A3B1B7)',
+  '--color-border': 'light-dark(#E3E9EB, #283034)',
+  '--color-border-emphasized': 'light-dark(#C3CED2, #465157)',
+  '--color-background-gray': 'light-dark(#BFCACE, #4C585E)',
+  '--lt-sand': 'light-dark(#F2DFB8, #4A3F30)',
+  '--lt-sand-wet': 'light-dark(#DFC493, #3A3126)',
+  '--lt-sand-mark': 'light-dark(#D9BE8C, #5C4F3D)',
+  '--lt-sea-1': 'light-dark(#2C8C9D, #17596A)',
+  '--lt-sea-2': 'light-dark(#1B7386, #0F4353)',
+  '--lt-sea-3': 'light-dark(#0F5F74, #0A2F3C)',
+  '--lt-foam': 'light-dark(#FFFFFF, #B9DCE2)',
+  '--lt-sand-ink': 'light-dark(#4E3B17, #F0DFC0)',
+  '--lt-chip': 'light-dark(#FFFFFF, #EEF4F5)',
+  '--lt-warn': 'light-dark(#8A4B08, #F2BF7A)',
+} as CSSProperties;
+
+const bob = stylex.keyframes({
+  '0%': {transform: 'translateY(-3px) rotate(-0.8deg)'},
+  '100%': {transform: 'translateY(3px) rotate(0.8deg)'},
+});
+
+const drift = stylex.keyframes({
+  '0%': {transform: 'translateX(-24px)'},
+  '100%': {transform: 'translateX(24px)'},
+});
+
+const s = stylex.create({
+  page: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 44fr) minmax(0, 56fr)', [NARROW]: 'minmax(0, 1fr)'},
+    gridTemplateRows: {default: 'minmax(0, 1fr)', [NARROW]: '216px minmax(0, 1fr)'},
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
     color: 'var(--color-text-primary)',
-    textAlign: 'center',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 15,
+    lineHeight: '22px',
+  },
+
+  // ---- beach ----
+  beach: {position: 'relative', overflow: 'hidden', backgroundColor: 'var(--lt-sand)'},
+  view: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  pebbles: {display: {default: 'block', [NARROW]: 'none'}},
+  waves: {
+    animationName: {default: drift, [CALM]: 'none'},
+    animationDuration: '7s',
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+    animationDirection: 'alternate',
+  },
+  zone: {
+    position: 'absolute',
+    insetInlineStart: {default: 40, [NARROW]: 16},
+    margin: 0,
+    fontSize: {default: 20, [NARROW]: 14},
+    lineHeight: {default: '28px', [NARROW]: '18px'},
+    fontWeight: 650,
+    letterSpacing: '-0.01em',
+  },
+  zoneSand: {insetBlockStart: {default: 36, [NARROW]: 12}, color: 'var(--lt-sand-ink)'},
+  zoneSea: {insetBlockStart: {default: '51%', [NARROW]: '54%'}, color: '#FFFFFF'},
+  place: (x: number, y: number) => ({
+    insetInlineStart: {default: `${x}%`, [NARROW]: 'auto'},
+    insetBlockStart: {default: `${y}%`, [NARROW]: 'auto'},
+  }),
+  thing: {
+    position: {default: 'absolute', [NARROW]: 'relative'},
+    transitionProperty: 'inset-block-start, transform',
+    transitionDuration: {default: '700ms', [CALM]: '1ms'},
+    transitionTimingFunction: 'cubic-bezier(.3, 1.25, .5, 1)',
+  },
+  /** On a narrow beach the things stand in a row and only move up or down. */
+  thingSand: {transform: {default: 'none', [NARROW]: 'translateY(-110px)'}},
+  things: {
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    position: 'absolute',
+    inset: {default: 0, [NARROW]: 'auto 16px 16px'},
+    display: {default: 'block', [NARROW]: 'flex'},
+    justifyContent: 'space-between',
+  },
+  chip: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 9,
+    height: 44,
+    minWidth: 44,
+    boxSizing: 'border-box',
+    paddingInline: {default: 16, [NARROW]: 0},
+    borderRadius: 22,
+    backgroundColor: 'var(--lt-chip)',
+    color: '#14242A',
+    boxShadow: '0 3px 10px #00000026',
+    fontWeight: 600,
     whiteSpace: 'nowrap',
   },
-  deviceCodeBox: {
-    border: 'var(--border-width) dashed var(--color-border-emphasized)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    paddingBlock: 'var(--spacing-4)',
-    paddingInline: 'var(--spacing-3)',
+  floating: {
+    animationName: {default: bob, [CALM]: 'none'},
+    animationDuration: '2.6s',
+    animationTimingFunction: 'ease-in-out',
+    animationIterationCount: 'infinite',
+    animationDirection: 'alternate',
   },
-  monoText: {fontFamily: MONO_FONT},
-  outcomeRow: {paddingBlock: 'var(--spacing-1)'},
-};
+  late: (ms: number) => ({animationDelay: `-${ms}ms`}),
+  chipText: {display: {default: 'inline', [NARROW]: 'none'}},
 
-// ============= DATA =============
-// Deterministic fixtures: fixed dates, no clocks, no randomness.
+  // ---- decision ----
+  side: {display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0},
+  scroll: {flexGrow: 1, minHeight: 0, overflowY: 'auto'},
+  column: {
+    boxSizing: 'border-box',
+    width: '100%',
+    maxWidth: 640,
+    marginInline: 'auto',
+    paddingInline: {default: 40, [NARROW]: 16},
+    paddingTop: {default: 20, [NARROW]: 12},
+    paddingBottom: 32,
+  },
+  account: {
+    display: 'flex',
+    justifyContent: 'flex-end',
+    marginInlineEnd: -10,
+    marginBottom: {default: 12, [NARROW]: 0},
+  },
+  h1: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 34, [NARROW]: 26},
+    lineHeight: 1.18,
+    fontWeight: 700,
+    letterSpacing: '-0.025em',
+  },
+  lead: {margin: 0, marginTop: 8, fontSize: 16, lineHeight: '24px', textWrap: 'pretty'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  h2: {margin: 0, marginTop: 32, fontSize: 17, lineHeight: '24px', fontWeight: 650},
 
-const PLATFORM_NAME = 'Skylark';
-const SIGNED_IN_AS = 'maya.chen@skylark.dev';
+  // ---- people ----
+  who: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    width: '100%',
+    minHeight: 52,
+    marginTop: 14,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  whoText: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+    fontWeight: 600,
+    textDecorationLine: {default: 'none', ':hover': {default: 'none', [HOVER]: 'underline'}},
+    textUnderlineOffset: 3,
+  },
+  flip: {display: 'inline-flex', transitionProperty: 'transform', transitionDuration: '160ms'},
+  flipped: {transform: 'rotate(180deg)'},
+  faces: {display: 'flex', paddingInlineStart: 8},
+  face: (color: string) => ({
+    display: 'grid',
+    placeItems: 'center',
+    flexShrink: 0,
+    width: 36,
+    height: 36,
+    boxSizing: 'border-box',
+    borderRadius: 99,
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-background-body)',
+    backgroundColor: color,
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: 650,
+  }),
+  stacked: {marginInlineStart: -8},
+  people: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'repeat(2, minmax(0, 1fr))', [NARROW]: 'minmax(0, 1fr)'},
+    gap: '4px 20px',
+    margin: 0,
+    marginTop: 4,
+    padding: 0,
+    listStyle: 'none',
+  },
+  person: {
+    display: 'grid',
+    gridTemplateColumns: '36px minmax(0, 1fr)',
+    columnGap: 12,
+    alignItems: 'center',
+    paddingBlock: 6,
+  },
+  small: {fontSize: 14, lineHeight: '20px'},
+  block: {display: 'block'},
+  strong: {fontWeight: 600},
 
-type StepId = 'invite' | 'oauth' | 'device';
+  // ---- what you share ----
+  rows: {margin: 0, marginTop: 4, padding: 0, listStyle: 'none'},
+  row: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 16,
+    paddingBlock: 13,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  rowWrap: {flexWrap: 'wrap', rowGap: 10},
+  rowText: {flexGrow: 1, flexBasis: 220, minWidth: 0},
+  always: {flexShrink: 0, color: 'var(--color-text-secondary)', fontSize: 14},
+  careful: {color: 'var(--lt-warn)'},
 
-const STEPS: ReadonlyArray<{id: StepId; ordinal: number; label: string}> = [
-  {id: 'invite', ordinal: 1, label: 'Invite'},
-  {id: 'oauth', ordinal: 2, label: 'OAuth'},
-  {id: 'device', ordinal: 3, label: 'Device'},
-];
+  can: {
+    display: 'grid',
+    gridTemplateColumns: '22px minmax(0, 1fr)',
+    gap: '8px 10px',
+    alignItems: 'start',
+    marginTop: 10,
+  },
+  canIcon: {display: 'grid', placeItems: 'center', height: 22},
 
-const INVITE = {
-  workspaceName: 'Meridian Labs',
-  workspaceTag: '#meridian-labs',
-  invitedBy: 'Priya Raman',
-  expiresNote: 'expires Jul 20, 2026',
-  description:
-    'Shared agent workspace for the Meridian platform team — deploy ' +
-    'sessions, incident runbooks, and the shared skill set for the atlas ' +
-    'monorepo live here.',
-  members: [
-    {id: 'mb-1', name: 'Priya Raman', isAdmin: true},
-    {id: 'mb-2', name: 'Marcus Chen', isAdmin: false},
-    {id: 'mb-3', name: 'Sofia Alvarez', isAdmin: false},
-    {id: 'mb-4', name: 'Devon Park', isAdmin: false},
-  ],
-};
+  // ---- answer ----
+  foot: {
+    flexShrink: 0,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+  },
+  footIn: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '10px 12px',
+    boxSizing: 'border-box',
+    maxWidth: 640,
+    marginInline: 'auto',
+    paddingInline: {default: 40, [NARROW]: 16},
+    paddingBlock: {default: 16, [NARROW]: 12},
+  },
+  footText: {flexGrow: 1, flexBasis: 200, minWidth: 0},
+  answers: {display: 'flex', gap: 8, marginInlineStart: 'auto'},
 
-const OAUTH = {
-  appName: 'DeployBot',
-  appMeta: 'deploybot.example.com · first authorization',
-  permissions: [
-    {
-      id: 'perm-1',
-      label: 'Create and send messages to sessions',
-      detail: 'Post prompts and replies into sessions in your workspaces',
-    },
-    {
-      id: 'perm-2',
-      label: 'Access sandbox and skill APIs',
-      detail: 'Run commands in your sandboxes and invoke installed skills',
-    },
-  ],
-};
+  // ---- after ----
+  after: {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: {default: 'center', [NARROW]: 'flex-start'},
+    boxSizing: 'border-box',
+    width: '100%',
+    maxWidth: 640,
+    minHeight: '100%',
+    marginInline: 'auto',
+    paddingInline: {default: 40, [NARROW]: 16},
+    paddingBlock: 32,
+    outline: 'none',
+  },
+  afterButtons: {display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 28},
+});
 
-const DEVICE = {
-  code: 'WXK4-92LF',
-  client: 'skylark-cli v2.4.1',
-  host: 'mac-studio · 192.0.2.44',
-  requestedNote: 'requested Jul 12, 2026 at 09:41',
-};
+// ============= PIECES =============
 
-// Staged join animation timings (ms). Deterministic order, fixed delays.
-const JOIN_STAGE_MS = 1100;
-const SETUP_STAGE_MS = 1400;
-
-type InvitePhase = 'idle' | 'declined' | 'joining' | 'setting-up' | 'ready';
-type OauthPhase = 'idle' | 'denied' | 'authorized';
-type DevicePhase = 'idle' | 'canceled' | 'authorized';
-
-// ============= SHARED PIECES =============
-
-function Eyebrow({children}: {children: string}) {
-  return (
-    <Text type="label" size="sm" color="secondary" style={styles.eyebrow}>
-      {children}
-    </Text>
-  );
-}
-
-/** Terminal success line: green check + message (+ optional caption). */
-function SuccessRow({text, caption}: {text: string; caption?: string}) {
-  return (
-    <VStack gap={1} style={styles.outcomeRow}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={CheckCircle2Icon} size="md" color="success" />
-        <Text type="label">{text}</Text>
-      </HStack>
-      {caption != null && (
-        <Text type="supporting" color="secondary">
-          {caption}
-        </Text>
-      )}
-    </VStack>
-  );
-}
-
-/** In-flight line: Spinner + staged status text. */
-function PendingRow({text}: {text: string}) {
-  return (
-    <HStack gap={2} vAlign="center" style={styles.outcomeRow}>
-      <Spinner size="sm" aria-label={text} />
-      <Text type="label" color="secondary">
-        {text}
-      </Text>
-    </HStack>
-  );
-}
-
-// ============= INVITE CARD =============
-
-function InviteCard({
-  phase,
-  onJoin,
-  onDecline,
-  onReset,
+function Beach({
+  isShared,
+  memory,
+  hasLeft,
 }: {
-  phase: InvitePhase;
-  onJoin: () => void;
-  onDecline: () => void;
-  onReset: () => void;
+  isShared: Record<ThingId, boolean>;
+  memory: Memory;
+  /** The invitation was turned down, so nothing is in the water. */
+  hasLeft: boolean;
 }) {
-  const admin = INVITE.members.find(member => member.isAdmin);
-  const others = INVITE.members.filter(member => !member.isAdmin);
-
   return (
-    <Card padding={5}>
-      <VStack gap={4}>
-        <VStack gap={1}>
-          <Heading level={2}>You've been invited to join a workspace</Heading>
-          <Text type="supporting" color="secondary">
-            Invited by {INVITE.invitedBy} · {INVITE.expiresNote}
-          </Text>
-        </VStack>
-
-        <VStack gap={2}>
-          <Eyebrow>Workspace</Eyebrow>
-          <HStack gap={3} vAlign="center">
-            <div style={styles.tile}>
-              <Icon icon={Building2Icon} size="md" color="accent" />
-            </div>
-            <VStack gap={0}>
-              <Text type="label">{INVITE.workspaceName}</Text>
-              <Text
-                type="code"
-                size="sm"
-                color="secondary"
-                style={styles.monoText}>
-                {INVITE.workspaceTag}
-              </Text>
-            </VStack>
-          </HStack>
-        </VStack>
-
-        <VStack gap={2}>
-          <Eyebrow>Description</Eyebrow>
-          <Text type="body" color="secondary">
-            {INVITE.description}
-          </Text>
-        </VStack>
-
-        <VStack gap={2}>
-          <Eyebrow>{`Members (${INVITE.members.length})`}</Eyebrow>
-          <HStack gap={3} vAlign="center">
-            <AvatarGroup size="md" aria-label="Workspace members">
-              {INVITE.members.map(member => (
-                <Avatar key={member.id} name={member.name} />
-              ))}
-            </AvatarGroup>
-            <VStack gap={0} style={styles.memberNames}>
-              {admin != null && (
-                <HStack gap={1} vAlign="center">
-                  <Text type="supporting">{admin.name}</Text>
-                  <Icon icon={CrownIcon} size="sm" color="warning" />
-                  <Text type="supporting" color="secondary">
-                    (admin)
-                  </Text>
-                </HStack>
-              )}
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {others.map(member => member.name).join(' · ')}
-              </Text>
-            </VStack>
-          </HStack>
-        </VStack>
-
-        <Divider />
-
-        {phase === 'idle' && (
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill" />
-            <Button label="Decline" variant="ghost" onClick={onDecline} />
-            <Button label="Join Workspace" variant="primary" onClick={onJoin} />
-          </HStack>
-        )}
-        {phase === 'declined' && (
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                Invitation declined. You can still join until it expires.
-              </Text>
-            </StackItem>
-            <Button label="Reconsider" variant="secondary" onClick={onReset} />
-          </HStack>
-        )}
-        {phase === 'joining' && <PendingRow text="Joining workspace…" />}
-        {phase === 'setting-up' && <PendingRow text="Setting up workspace…" />}
-        {phase === 'ready' && (
-          <SuccessRow
-            text="Workspace ready — redirecting…"
-            caption={`You are now a member of ${INVITE.workspaceName}.`}
+    <section aria-label="What stays yours and what is shared" {...stylex.props(s.beach)}>
+      <svg
+        viewBox="0 0 640 900"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        {...stylex.props(s.view)}>
+        <path
+          d="M-60 410C80 372 190 442 330 414S560 372 700 420V470H-60Z"
+          style={{fill: 'var(--lt-sand-wet)'}}
+        />
+        <g {...stylex.props(s.waves)}>
+          <path
+            d="M-60 440C80 402 190 472 330 444S560 402 700 450V900H-60Z"
+            style={{fill: 'var(--lt-foam)'}}
           />
-        )}
-      </VStack>
-    </Card>
+          <path
+            d="M-60 452C80 414 190 484 330 456S560 414 700 462V900H-60Z"
+            style={{fill: 'var(--lt-sea-1)'}}
+          />
+        </g>
+        <path
+          d="M-60 600C90 566 230 636 380 604S600 570 700 606V900H-60Z"
+          style={{fill: 'var(--lt-sea-2)'}}
+        />
+        <path
+          d="M-60 768C110 736 240 796 400 768S600 742 700 774V900H-60Z"
+          style={{fill: 'var(--lt-sea-3)'}}
+        />
+      </svg>
+      <svg
+        viewBox="0 0 640 900"
+        preserveAspectRatio="xMidYMin slice"
+        aria-hidden="true"
+        {...stylex.props(s.view, s.pebbles)}>
+        <g style={{fill: 'var(--lt-sand-mark)'}}>
+          <path d="M560 62l7 17 18 2-13 13 4 18-16-9-16 9 4-18-13-13 18-2z" />
+          <ellipse cx="70" cy="338" rx="7" ry="4" />
+          <ellipse cx="94" cy="350" rx="4" ry="3" />
+          <ellipse cx="478" cy="352" rx="8" ry="5" />
+          <ellipse cx="330" cy="96" rx="5" ry="3" />
+          <ellipse cx="346" cy="104" rx="3" ry="2" />
+        </g>
+      </svg>
+      <h2 {...stylex.props(s.zone, s.zoneSand)}>Only you</h2>
+      <h2 {...stylex.props(s.zone, s.zoneSea)}>Everyone in Low Tide</h2>
+      <ul {...stylex.props(s.things)}>
+        {THINGS.map((thing, at) => {
+          const isIn = isShared[thing.id] && !hasLeft;
+          const y = isIn ? thing.water : thing.sand;
+          const name =
+            thing.id === 'memory' && isIn && memory === 'work' ? 'Field work memory' : thing.name;
+          return (
+            <li
+              key={thing.id}
+              {...stylex.props(s.thing, s.place(thing.x, y), !isIn && s.thingSand)}>
+              <span
+                title={name}
+                {...stylex.props(s.chip, isIn && s.floating, isIn && s.late(at * 430))}>
+                <Icon
+                  icon={thing.icon}
+                  size="sm"
+                  color="inherit"
+                  label={`${name}, ${isIn ? 'shared' : 'yours'}`}
+                />
+                <span aria-hidden="true" {...stylex.props(s.chipText)}>
+                  {name}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
-// ============= OAUTH CARD =============
-
-function OauthCard({
-  phase,
-  onAuthorize,
-  onDeny,
-  onReset,
+function Face({
+  name,
+  color,
+  isStacked = false,
 }: {
-  phase: OauthPhase;
-  onAuthorize: () => void;
-  onDeny: () => void;
-  onReset: () => void;
+  name: string;
+  color: string;
+  isStacked?: boolean;
 }) {
   return (
-    <Card padding={5}>
-      <VStack gap={4}>
-        <VStack gap={1}>
-          <Heading level={2}>Authorize Application</Heading>
-          <Text type="body" color="secondary">
-            <strong>{OAUTH.appName}</strong> is requesting access to your{' '}
-            {PLATFORM_NAME} account
-          </Text>
-        </VStack>
+    <span aria-hidden="true" {...stylex.props(s.face(color), isStacked && s.stacked)}>
+      {name[0]}
+    </span>
+  );
+}
 
-        <HStack gap={3} vAlign="center">
-          <div style={styles.tile}>
-            <Icon icon={BotIcon} size="md" color="accent" />
-          </div>
-          <VStack gap={0}>
-            <Text type="label">{OAUTH.appName}</Text>
-            <Text type="supporting" color="secondary">
-              {OAUTH.appMeta}
-            </Text>
-          </VStack>
-        </HStack>
-
-        <VStack gap={2}>
-          <Eyebrow>Permissions requested</Eyebrow>
-          <VStack gap={2}>
-            {OAUTH.permissions.map(permission => (
-              <HStack key={permission.id} gap={2} vAlign="start">
-                <Icon icon={CheckIcon} size="sm" color="success" />
-                <VStack gap={0}>
-                  <Text type="body">{permission.label}</Text>
-                  <Text type="supporting" color="secondary">
-                    {permission.detail}
-                  </Text>
-                </VStack>
-              </HStack>
+function People() {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+        {...stylex.props(s.who)}>
+        {!isOpen && (
+          <span {...stylex.props(s.faces)}>
+            {PEOPLE.map(person => (
+              <Face key={person.name} name={person.name} color={person.color} isStacked />
             ))}
-          </VStack>
-        </VStack>
-
-        <Text type="supporting" color="secondary">
-          {OAUTH.appName} will never see your {PLATFORM_NAME} credentials, and
-          you can revoke this access at any time from workspace settings.
-        </Text>
-
-        <Divider />
-
-        {phase === 'idle' && (
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill" />
-            <Button label="Deny" variant="ghost" onClick={onDeny} />
-            <Button label="Authorize" variant="primary" onClick={onAuthorize} />
-          </HStack>
+          </span>
         )}
-        {phase === 'denied' && (
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                Authorization denied. No access was granted.
-              </Text>
-            </StackItem>
-            <Button label="Start over" variant="secondary" onClick={onReset} />
-          </HStack>
-        )}
-        {phase === 'authorized' && (
-          <SuccessRow
-            text={`${OAUTH.appName} authorized`}
-            caption="Returning you to the application…"
-          />
-        )}
-      </VStack>
-    </Card>
+        <span {...stylex.props(s.whoText)}>
+          7 people
+          <span {...stylex.props(s.flip, isOpen && s.flipped)}>
+            <Icon icon={ChevronDownIcon} size="sm" />
+          </span>
+        </span>
+      </button>
+      {isOpen && (
+        <ul {...stylex.props(s.people)}>
+          {PEOPLE.map(person => (
+            <li key={person.name} {...stylex.props(s.person)}>
+              <Face name={person.name} color={person.color} />
+              <span>
+                <span {...stylex.props(s.block)}>
+                  <span {...stylex.props(s.strong)}>{person.name}</span>
+                  {person.role !== '' && (
+                    <span {...stylex.props(s.quiet)}>, {person.role.toLowerCase()}</span>
+                  )}
+                </span>
+                <span {...stylex.props(s.block, s.small, s.quiet)}>{person.shares}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
-// ============= DEVICE CARD =============
-
-function DeviceCard({
-  phase,
-  onAuthorize,
-  onCancel,
-  onReset,
+function Row({
+  name,
+  note,
+  isCareful = false,
+  isWide = false,
+  children,
 }: {
-  phase: DevicePhase;
-  onAuthorize: () => void;
-  onCancel: () => void;
-  onReset: () => void;
+  name: string;
+  note: string;
+  isCareful?: boolean;
+  /** The control is wide, so it drops to its own line when space is short. */
+  isWide?: boolean;
+  children: ReactNode;
 }) {
   return (
-    <Card padding={5}>
-      <VStack gap={4}>
-        <VStack gap={1}>
-          <Heading level={2}>Authorize CLI</Heading>
-          <Text type="body" color="secondary">
-            A command-line client is asking to sign in to your{' '}
-            {PLATFORM_NAME} account.
-          </Text>
-        </VStack>
+    <li {...stylex.props(s.row, isWide && s.rowWrap)}>
+      <div {...stylex.props(s.rowText)}>
+        <div {...stylex.props(s.strong)}>{name}</div>
+        <div {...stylex.props(s.small, s.quiet, isCareful && s.careful)}>{note}</div>
+      </div>
+      {children}
+    </li>
+  );
+}
 
-        <VStack gap={2} style={styles.deviceCodeBox}>
-          <div style={styles.deviceCode}>{DEVICE.code}</div>
-          <Text type="supporting" color="secondary" justify="center">
-            Verify the code matches what you see in your terminal
-          </Text>
-        </VStack>
-
-        <HStack gap={3} vAlign="center">
-          <div style={styles.tile}>
-            <Icon icon={TerminalIcon} size="md" color="accent" />
-          </div>
-          <VStack gap={0}>
-            <Text type="code" size="sm" style={styles.monoText}>
-              {DEVICE.client} · {DEVICE.host}
-            </Text>
-            <Text type="supporting" color="secondary">
-              {DEVICE.requestedNote}
-            </Text>
-          </VStack>
-        </HStack>
-
-        <Text type="supporting" color="secondary">
-          Only continue if you started this sign-in yourself. Anyone with
-          this code can act as your account from that terminal.
-        </Text>
-
-        <Divider />
-
-        {phase === 'idle' && (
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill" />
-            <Button label="Cancel" variant="ghost" onClick={onCancel} />
-            <Button label="Authorize" variant="primary" onClick={onAuthorize} />
-          </HStack>
-        )}
-        {phase === 'canceled' && (
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                Request canceled. Run{' '}
-                <span style={styles.monoText}>skylark login</span> to start
-                again.
-              </Text>
-            </StackItem>
-            <Button label="Start over" variant="secondary" onClick={onReset} />
-          </HStack>
-        )}
-        {phase === 'authorized' && (
-          <SuccessRow
-            text="CLI authorized successfully."
-            caption="You can return to your terminal — no further steps here."
-          />
-        )}
-      </VStack>
-    </Card>
+function Can({isAllowed, children}: {isAllowed: boolean; children: ReactNode}) {
+  return (
+    <>
+      <span {...stylex.props(s.canIcon)}>
+        <Icon
+          icon={isAllowed ? CheckIcon : XIcon}
+          size="sm"
+          color={isAllowed ? 'accent' : 'secondary'}
+          label={isAllowed ? 'Can' : 'Cannot'}
+        />
+      </span>
+      <span>{children}</span>
+    </>
   );
 }
 
 // ============= PAGE =============
 
-export default function WorkspaceJoinConsentTemplate() {
-  const [step, setStep] = useState<StepId>('invite');
-  const [invitePhase, setInvitePhase] = useState<InvitePhase>('idle');
-  const [oauthPhase, setOauthPhase] = useState<OauthPhase>('idle');
-  const [devicePhase, setDevicePhase] = useState<DevicePhase>('idle');
+type Answer = 'open' | 'joined' | 'declined';
 
-  // Staged join animation: joining → setting-up → ready on fixed delays.
-  useEffect(() => {
-    if (invitePhase === 'joining') {
-      const timer = setTimeout(
-        () => setInvitePhase('setting-up'),
-        JOIN_STAGE_MS,
-      );
-      return () => clearTimeout(timer);
-    }
-    if (invitePhase === 'setting-up') {
-      const timer = setTimeout(() => setInvitePhase('ready'), SETUP_STAGE_MS);
-      return () => clearTimeout(timer);
-    }
-    return undefined;
-  }, [invitePhase]);
+export default function WorkspaceJoinConsent() {
+  const [memory, setMemory] = useState<Memory>('work');
+  const [isOn, setIsOn] = useState({before: false, photos: true, calendar: false});
+  const [answer, setAnswer] = useState<Answer>('open');
+  const [asked, setAsked] = useState<string[]>([]);
+  const [account, setAccount] = useState(ACCOUNTS[0]);
 
-  const isStepDone: Record<StepId, boolean> = {
-    invite: invitePhase === 'ready',
-    oauth: oauthPhase === 'authorized',
-    device: devicePhase === 'authorized',
+  const isShared: Record<ThingId, boolean> = {
+    name: true,
+    chats: true,
+    memory: memory !== 'none',
+    before: isOn.before,
+    photos: isOn.photos,
+    calendar: isOn.calendar,
   };
+  const count = Object.values(isShared).filter(Boolean).length;
+  const shared = [
+    'your name',
+    'the chats you start there',
+    memory === 'work' && 'your field work memory',
+    memory === 'all' && 'all of your memory',
+    isOn.before && 'your old chats',
+    isOn.photos && 'the Shore photos folder',
+    isOn.calendar && 'when you are busy',
+  ].filter((item): item is string => typeof item === 'string');
+  const list = `${shared.slice(0, -1).join(', ')} and ${shared[shared.length - 1]}`;
 
   return (
-    <Layout
-      height="fill"
-      content={
-        <LayoutContent padding={0}>
-          <div style={styles.backdrop}>
-            <div style={styles.column}>
-              {/* Brand row */}
-              <HStack gap={2} vAlign="center" hAlign="center">
-                <div style={styles.brandMark}>
-                  <Icon icon={FeatherIcon} size="sm" color="accent" />
-                </div>
-                <Text type="label">{PLATFORM_NAME}</Text>
-                <Text type="supporting" color="secondary">
-                  · workspace access
-                </Text>
-              </HStack>
+    <main style={brandVars} {...stylex.props(s.page)}>
+      <Beach isShared={isShared} memory={memory} hasLeft={answer === 'declined'} />
 
-              {/* Stepper (page chrome): switches the visible consent card. */}
-              <nav aria-label="Consent flow steps">
-                <HStack gap={1} vAlign="center" hAlign="center">
-                  {STEPS.map((item, index) => {
-                    const isActive = step === item.id;
-                    const isDone = isStepDone[item.id];
-                    return (
-                      <HStack key={item.id} gap={1} vAlign="center">
-                        {index > 0 && (
-                          <div style={styles.stepConnector} aria-hidden />
-                        )}
-                        <button
-                          type="button"
-                          style={styles.stepButton}
-                          aria-current={isActive ? 'step' : undefined}
-                          onClick={() => setStep(item.id)}>
-                          <span
-                            style={{
-                              ...styles.stepCircle,
-                              ...(isActive ? styles.stepCircleActive : {}),
-                              ...(isDone && !isActive
-                                ? styles.stepCircleDone
-                                : {}),
-                            }}>
-                            {isDone && !isActive ? (
-                              <Icon
-                                icon={CheckIcon}
-                                size="sm"
-                                color="success"
-                              />
-                            ) : (
-                              item.ordinal
-                            )}
-                          </span>
-                          <Text
-                            type="label"
-                            size="sm"
-                            color={isActive ? 'primary' : 'secondary'}>
-                            {item.label}
-                          </Text>
-                        </button>
-                      </HStack>
-                    );
-                  })}
-                </HStack>
-              </nav>
+      {answer === 'open' && (
+        <div {...stylex.props(s.side)}>
+          <div {...stylex.props(s.scroll)}>
+            <div {...stylex.props(s.column)}>
+              <div {...stylex.props(s.account)}>
+                <DropdownMenu
+                  alignment="end"
+                  button={{label: account.mail, variant: 'ghost', size: 'sm'}}
+                  items={ACCOUNTS.map(item => ({
+                    label: item.mail,
+                    icon: item === account ? <Icon icon={CheckIcon} size="sm" /> : undefined,
+                    onClick: () => setAccount(item),
+                  }))}
+                />
+              </div>
+              <h1 {...stylex.props(s.h1)}>Join Low Tide?</h1>
+              <p {...stylex.props(s.lead)}>
+                Ren Okafor invited you. Low Tide counts what lives on the shore near Port Ansel, and
+                keeps one assistant for everybody.
+              </p>
+              <People />
 
-              {step === 'invite' && (
-                <InviteCard
-                  phase={invitePhase}
-                  onJoin={() => setInvitePhase('joining')}
-                  onDecline={() => setInvitePhase('declined')}
-                  onReset={() => setInvitePhase('idle')}
-                />
-              )}
-              {step === 'oauth' && (
-                <OauthCard
-                  phase={oauthPhase}
-                  onAuthorize={() => setOauthPhase('authorized')}
-                  onDeny={() => setOauthPhase('denied')}
-                  onReset={() => setOauthPhase('idle')}
-                />
-              )}
-              {step === 'device' && (
-                <DeviceCard
-                  phase={devicePhase}
-                  onAuthorize={() => setDevicePhase('authorized')}
-                  onCancel={() => setDevicePhase('canceled')}
-                  onReset={() => setDevicePhase('idle')}
-                />
-              )}
+              <h2 {...stylex.props(s.h2)}>What you share</h2>
+              <ul {...stylex.props(s.rows)}>
+                <Row name="Your name and photo" note="So people know who is talking.">
+                  <span {...stylex.props(s.always)}>Always</span>
+                </Row>
+                <Row name="Chats you start in Low Tide" note="Anyone there can read and join them.">
+                  <span {...stylex.props(s.always)}>Always</span>
+                </Row>
+                <Row
+                  isWide
+                  name="What the assistant remembers"
+                  note={MEMORY_TEXT[memory]}
+                  isCareful={memory === 'all'}>
+                  <SegmentedControl
+                    label="How much memory to share"
+                    size="sm"
+                    value={memory}
+                    onChange={value => setMemory(value as Memory)}>
+                    <SegmentedControlItem value="none" label="Nothing" />
+                    <SegmentedControlItem value="work" label="Field work" />
+                    <SegmentedControlItem value="all" label="All" />
+                  </SegmentedControl>
+                </Row>
+                <Row
+                  name="Chats from before today"
+                  note={
+                    isOn.before
+                      ? 'All 212 of them, from every topic.'
+                      : 'Your 212 old chats stay private.'
+                  }
+                  isCareful={isOn.before}>
+                  <Switch
+                    label="Share chats from before today"
+                    isLabelHidden
+                    value={isOn.before}
+                    onChange={before => setIsOn({...isOn, before})}
+                  />
+                </Row>
+                <Row
+                  name="Shore photos"
+                  note="One folder in your Drive. They can look, not change.">
+                  <Switch
+                    label="Share the Shore photos folder"
+                    isLabelHidden
+                    value={isOn.photos}
+                    onChange={photos => setIsOn({...isOn, photos})}
+                  />
+                </Row>
+                <Row name="Calendar" note="Only when you are busy, never with whom.">
+                  <Switch
+                    label="Share when you are busy"
+                    isLabelHidden
+                    value={isOn.calendar}
+                    onChange={calendar => setIsOn({...isOn, calendar})}
+                  />
+                </Row>
+              </ul>
 
-              {/* Signed-in footer */}
-              <HStack gap={1} vAlign="center" hAlign="center">
-                <Text type="supporting" color="secondary">
-                  Signed in as {SIGNED_IN_AS}
-                </Text>
-                <Button
-                  label="Switch account"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {}}
-                />
-              </HStack>
+              <h2 {...stylex.props(s.h2)}>What the assistant can do there</h2>
+              <div {...stylex.props(s.can)}>
+                <Can isAllowed>Read what people share, and answer from it</Can>
+                <Can isAllowed>Add sightings to the group’s map</Can>
+                <Can isAllowed>Use the group’s tide tables and species guide</Can>
+                <Can isAllowed={false}>Send anything in your name</Can>
+                <Can isAllowed={false}>Bring other people’s chats into your own</Can>
+              </div>
             </div>
           </div>
-        </LayoutContent>
-      }
-    />
+          <footer {...stylex.props(s.foot)}>
+            <div {...stylex.props(s.footIn)}>
+              <span aria-live="polite" {...stylex.props(s.footText, s.small)}>
+                You share {count} things. Change it any time.
+              </span>
+              <div {...stylex.props(s.answers)}>
+                <Button
+                  label="Not now"
+                  size="lg"
+                  variant="ghost"
+                  onClick={() => setAnswer('declined')}
+                />
+                <Button
+                  label="Join Low Tide"
+                  size="lg"
+                  variant="primary"
+                  onClick={() => setAnswer('joined')}
+                />
+              </div>
+            </div>
+          </footer>
+        </div>
+      )}
+
+      {answer === 'joined' && (
+        <div {...stylex.props(s.scroll)}>
+          <div role="status" {...stylex.props(s.after)}>
+            <h1 {...stylex.props(s.h1)}>You’re in, Maya</h1>
+            <p {...stylex.props(s.lead)}>
+              Low Tide can see {list}. Everything else stayed on the sand.
+            </p>
+            <h2 {...stylex.props(s.h2)}>Good first questions</h2>
+            <ul {...stylex.props(s.rows)}>
+              {QUESTIONS.map(item => (
+                <Row
+                  key={item.ask}
+                  name={item.ask}
+                  note={asked.includes(item.ask) ? item.answer : item.from}
+                  isWide>
+                  {!asked.includes(item.ask) && (
+                    <Button
+                      label="Ask"
+                      variant="secondary"
+                      onClick={() => setAsked([...asked, item.ask])}
+                    />
+                  )}
+                </Row>
+              ))}
+            </ul>
+            <div {...stylex.props(s.afterButtons)}>
+              <Button
+                label="Change what I share"
+                size="lg"
+                variant="secondary"
+                onClick={() => setAnswer('open')}
+              />
+              <Button
+                label="Leave"
+                size="lg"
+                variant="ghost"
+                onClick={() => setAnswer('declined')}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {answer === 'declined' && (
+        <div {...stylex.props(s.scroll)}>
+          <div role="status" {...stylex.props(s.after)}>
+            <h1 {...stylex.props(s.h1)}>Nothing is shared</h1>
+            <p {...stylex.props(s.lead)}>
+              You are not in Low Tide, and nobody there can see anything of yours. Ren is not told.
+              The invitation works until August 31.
+            </p>
+            <div {...stylex.props(s.afterButtons)}>
+              <Button
+                label="Look at it again"
+                size="lg"
+                variant="primary"
+                onClick={() => setAnswer('open')}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
   );
 }
