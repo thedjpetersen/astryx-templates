@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-XKyaHtl9.js";import{n as t}from"./jsx-runtime-C3cWAN_r.js";import{n}from"./layerScopedContext-CAagTJ18.js";var r=e(t(),1),i=n(null);i.displayName=`SizeContext`;function a(e,t=`md`){let n=(0,r.use)(i);return e??n??t}var o=i.Provider;export{a as n,o as t};

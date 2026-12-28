@@ -1,1 +1,0 @@
-import{k as e}from"./index-C186Wu06.js";var t={name:`rectangle-horizontal`,size:24,node:[[`rect`,{width:`20`,height:`12`,x:`2`,y:`6`,rx:`2`,key:`9lu3g6`}]]};t.node;var n=e(t);export{n as t};
