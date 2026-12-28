@@ -3,1777 +3,819 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — a fixed Kestrel Labs identity tenant
- *   (8 SSO connections with 7-day sign-in series, fixed cert/secret dates,
- *   the 140-person MFA ledger, password/session policy rules, SCIM sync
- *   state with 2 errors), relative ages measured from a frozen
- *   2026-07-03T16:00:00Z "now". No clocks, no randomness, no network media.
- * @output Identity & SSO Administration — the identity-admin surface of the
- *   Kestrel Labs workforce platform (140-person company, the platform is
- *   the IdP). Clickable posture chips (8 connections · 7 active · 1 cert
- *   expiring) and a SAML/OIDC filter scope a sortable connections table
- *   (status dots, labelled 7-day sign-in sparkbars, credential-expiry
- *   countdown with one amber SAML cert); a row's detail strip carries
- *   entity/client ID, ACS/redirect URI, cert serial with a working Rotate,
- *   provisioning + group tokens, and app owner. Below: a directory-sync
- *   panel (SCIM 2.0, 140 users · 12 groups · 6 push targets, 2 error rows
- *   tied to the in-flight hires with Retry), a password-policy card
- *   (per-rule met/attention org compliance) and a session-policy card. A
- *   340px enforcement rail carries the MFA meter (128 of 140 enrolled,
- *   method-split bar with legend), the 12 unenrolled employees with
- *   per-row and bulk Remind, and the break-glass admin-accounts note.
- * @position Page template; emitted by `astryx template it-identity-sso`
+ * Identity & SSO: how people sign in to each app, and whether it would work right now.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (brand, tenant, Sync directory, Add connection, rail toggle)
- *   | content (one scrolling column: connections section with chip toolbar,
- *   table, detail strip; then a 2-col grid — directory sync | password +
- *   session policy) | end panel 340 (MFA enforcement rail, scrolls).
- * Container policy: app-shell archetype — frame rows and styled section
- *   panels only; no Cards. The "policy cards", sync panel, detail strip,
- *   and break-glass note are bordered divs; the enforcement rail is a
- *   LayoutPanel.
- * Color policy: token-pure everywhere. The only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens used
- *   for app glyph tiles, sparkbars, and the MFA method-split bar (the demo
- *   does not inject `--color-data-categorical-*`); status colors ride
- *   `--color-success/-warning/-error`.
+ * Test sign-in plays the real exchange as a person you choose. It walks person, Kestrel, app,
+ * and stops where it breaks: no group rule lets them in, or the app expects replies at another
+ * address. Each failure carries its own fix, and running the test again passes.
+ *
+ * Frame: LayoutHeader (mark, title) | connections, soonest to expire first (LayoutPanel start,
+ * 340px) | one connection: test, certificate, group rules.
+ *
+ * Certificates change over without an outage: make the new one, both work side by side,
+ * then switch.
  *
  * Responsive contract:
- * - > 1180px: full header | content | enforcement-rail frame.
- * - <= 1180px: the rail is dropped and its content (MFA meter, unenrolled
- *   list, break-glass note) re-renders as a full-width section at the end
- *   of the scrolling column — MFA posture is primary content, never lost.
- * - <= 860px: the connections table drops the Assigned and Last sign-in
- *   columns so app/status/sparkbars/credential never crush; the policy
- *   grid stacks to one column; the header and chip rows wrap.
- * - The content column and the rail scroll independently (`minHeight: 0`
- *   down every flex chain); the table wrapper scrolls horizontally on
- *   narrow viewports instead of crushing cells.
+ * - >=900px: list and connection side by side.
+ * - <900px: the list fills the screen; a connection opens over it with a back button.
+ *
+ * Container policy: rows in the list, one panel per job in the connection.
+ * Fixture policy: fixed connections, dates counted from Fri, Jul 3 2026. No clocks, randomness,
+ * or network assets.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {Fragment, useEffect, useRef, useState, type CSSProperties} from 'react';
 
-import {
-  BellRingIcon,
-  CircleAlertIcon,
-  DownloadIcon,
-  EllipsisVerticalIcon,
-  FileKey2Icon,
-  FingerprintIcon,
-  FolderSyncIcon,
-  KeyRoundIcon,
-  LockKeyholeIcon,
-  PanelRightIcon,
-  PlusIcon,
-  PowerOffIcon,
-  RefreshCwIcon,
-  RotateCwIcon,
-  SearchXIcon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-  TimerIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {Selector} from '@astryxdesign/core/Selector';
 import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {
-  Table,
-  pixel,
-  proportional,
-  useTableSortable,
-  useTableSortableState,
-} from '@astryxdesign/core/Table';
-import type {TableColumn, TablePlugin} from '@astryxdesign/core/Table';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {ToggleButton} from '@astryxdesign/core/ToggleButton';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  CloudIcon,
+  GitBranchIcon,
+  HashIcon,
+  LandmarkIcon,
+  NotebookIcon,
+  PenToolIcon,
+  PlusIcon,
+  ServerIcon,
+  TriangleAlertIcon,
+  UserRoundIcon,
+  VideoIcon,
+  XIcon,
+  type LucideIcon,
+} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  pageScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
+/** Kestrel groups and how many people are in each. */
+const GROUPS: Record<string, number> = {
+  Engineering: 46,
+  Sales: 24,
+  Support: 22,
+  Finance: 14,
+  Design: 12,
+  People: 9,
+  Leadership: 6,
+  Contractors: 7,
+};
+const GROUP_NAMES = Object.keys(GROUPS);
+
+const TESTERS = [
+  {name: 'Leo Fontaine', group: 'Sales'},
+  {name: 'Priya Raman', group: 'Engineering'},
+  {name: 'Dana Whitfield', group: 'Finance'},
+  {name: 'Omar Haddad', group: 'Contractors'},
+];
+
+interface Rule {
+  group: string;
+  role: string;
+}
+interface Connection {
+  id: string;
+  name: string;
+  glyph: LucideIcon;
+  color: string;
+  kind: 'SAML' | 'OIDC';
+  /** Days until the certificate ends. */
+  days: number;
+  roles: string[];
+  rules: Rule[];
+  reply: string;
+  /** What the app is really listening on, when that differs. */
+  expects?: string;
+}
+
+const CONNECTIONS: Connection[] = [
+  {
+    id: 'salesforce',
+    name: 'Salesforce',
+    glyph: CloudIcon,
+    color: '#0B79B8',
+    kind: 'SAML',
+    days: 23,
+    roles: ['Admin', 'Edit', 'View only'],
+    rules: [
+      {group: 'Sales', role: 'Edit'},
+      {group: 'Support', role: 'Edit'},
+      {group: 'Leadership', role: 'View only'},
+    ],
+    reply: 'kestrel.my.salesforce.com/sso',
+  },
+  {
+    id: 'zoom',
+    name: 'Zoom',
+    glyph: VideoIcon,
+    color: '#2563C9',
+    kind: 'SAML',
+    days: 64,
+    roles: ['Admin', 'Host', 'Guest'],
+    rules: [
+      {group: 'Sales', role: 'Host'},
+      {group: 'Engineering', role: 'Host'},
+      {group: 'Contractors', role: 'Guest'},
+    ],
+    reply: 'kestrel.zoom.us/saml/reply',
+  },
+  {
+    id: 'aws',
+    name: 'AWS',
+    glyph: ServerIcon,
+    color: '#B4580F',
+    kind: 'SAML',
+    days: 96,
+    roles: ['Admin', 'Developer', 'Read logs'],
+    rules: [{group: 'Engineering', role: 'Developer'}],
+    reply: 'signin.aws.com/saml',
+  },
+  {
+    id: 'notion',
+    name: 'Notion',
+    glyph: NotebookIcon,
+    color: '#5B5147',
+    kind: 'OIDC',
+    days: 155,
+    roles: ['Owner', 'Member', 'Guest'],
+    rules: [
+      {group: 'Engineering', role: 'Member'},
+      {group: 'Sales', role: 'Member'},
+      {group: 'Finance', role: 'Member'},
+    ],
+    reply: 'notion.so/kestrel/callback',
+  },
+  {
+    id: 'figma',
+    name: 'Figma',
+    glyph: PenToolIcon,
+    color: '#B23A6B',
+    kind: 'SAML',
+    days: 188,
+    roles: ['Admin', 'Editor', 'Viewer'],
+    rules: [
+      {group: 'Design', role: 'Editor'},
+      {group: 'Engineering', role: 'Viewer'},
+    ],
+    reply: 'figma.com/saml/kestrel',
+  },
+  {
+    id: 'netsuite',
+    name: 'NetSuite',
+    glyph: LandmarkIcon,
+    color: '#4C5B73',
+    kind: 'SAML',
+    days: 212,
+    roles: ['Controller', 'Accountant', 'View only'],
+    rules: [
+      {group: 'Finance', role: 'Accountant'},
+      {group: 'Leadership', role: 'View only'},
+    ],
+    reply: 'system.netsuite.com/saml/old',
+    expects: 'kestrel.app.netsuite.com/saml',
+  },
+  {
+    id: 'github',
+    name: 'GitHub',
+    glyph: GitBranchIcon,
+    color: '#30363D',
+    kind: 'SAML',
+    days: 341,
+    roles: ['Owner', 'Member', 'Read only'],
+    rules: [{group: 'Engineering', role: 'Member'}],
+    reply: 'github.com/orgs/kestrel/saml',
+  },
+  {
+    id: 'slack',
+    name: 'Slack',
+    glyph: HashIcon,
+    color: '#7A3B7C',
+    kind: 'SAML',
+    days: 402,
+    roles: ['Admin', 'Member', 'Guest'],
+    rules: [
+      {group: 'Engineering', role: 'Member'},
+      {group: 'Sales', role: 'Member'},
+      {group: 'Finance', role: 'Member'},
+      {group: 'Contractors', role: 'Guest'},
+    ],
+    reply: 'kestrel.slack.com/sso/saml',
+  },
+];
+
+const NEW_DAYS = 730;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function dateIn(days: number): string {
+  const date = new Date(Date.UTC(2026, 6, 3) + days * 86400000);
+  const year = date.getUTCFullYear();
+  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}${year === 2026 ? '' : `, ${year}`}`;
+}
+
+type CertStage = 'old' | 'both' | 'new';
+
+interface TestResult {
+  /** The step that broke, 0 to 3, or 4 when all passed. */
+  end: number;
+  title: string;
+  detail: string;
+}
+
+function testOf(connection: Connection, rules: Rule[], reply: string, tester: (typeof TESTERS)[number]): TestResult {
+  const first = tester.name.split(' ')[0];
+  const rule = rules.find(item => item.group === tester.group);
+  if (rule == null) {
+    return {end: 1, title: `${first} can’t get in`, detail: `${first} is in ${tester.group}, and no rule lets ${tester.group} into ${connection.name}.`};
+  }
+  if (connection.expects != null && connection.expects !== reply) {
+    return {end: 3, title: `${connection.name} never got the answer`, detail: `We send it to ${reply}. ${connection.name} listens at ${connection.expects}.`};
+  }
+  return {end: 4, title: `${first} gets in`, detail: `${connection.name} opens with the ${rule.role} role.`};
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--it-brand': 'light-dark(#0F6E84, #5CC0D6)',
+  '--it-soft': 'light-dark(#DCEEF2, #15363F)',
+  '--it-ink': 'light-dark(#0A5263, #A4DEEB)',
+  '--it-on': 'light-dark(#FFFFFF, #06242C)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 560px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+
+const spin = stylex.keyframes({to: {strokeDashoffset: -18}});
+
+const s = stylex.create({
+  root: {height: '100dvh', overflow: 'hidden', position: 'relative'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, height: 56, paddingInline: {default: 20, [NARROW]: 16}},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  title: {fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  h2: {fontSize: 15, lineHeight: '20px'},
+  panel: {padding: {default: 20, [NARROW]: 16}, borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  tile: {display: 'grid', placeItems: 'center', flexShrink: 0, width: 36, height: 36, borderRadius: 10, color: '#FFFFFF'},
+
+  // ---- list ----
+  list: {height: '100%', overflowY: 'auto', boxSizing: 'border-box', margin: 0, padding: 8, listStyle: 'none', backgroundColor: 'var(--color-background-surface)'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '36px minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 64,
+    paddingInline: 12,
+    paddingBlock: 8,
+    border: 'none',
+    borderRadius: 12,
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: 'var(--it-soft)'},
+  rowName: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  rowSub: {display: 'block'},
+  left: {textAlign: 'end', fontSize: 14, lineHeight: '18px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  leftSub: {display: 'block', fontSize: 12, lineHeight: '16px', fontWeight: 400, color: 'var(--color-text-secondary)'},
+  soon: {color: 'var(--color-text-warning)'},
+  broken: {color: 'var(--color-text-error)'},
+
+  // ---- connection ----
+  page: {
+    maxWidth: 820,
+    boxSizing: 'border-box',
+    marginInline: 'auto',
+    paddingInline: {default: 32, [NARROW]: 16},
+    paddingBlock: {default: '32px 56px', [NARROW]: '16px 40px'},
     display: 'flex',
     flexDirection: 'column',
-    gap: 'var(--spacing-5)',
+    gap: 20,
   },
-  // Connections section ----------------------------------------------------
-  chipRow: {flexShrink: 0},
-  chipCountDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  chipCount: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  tableWrap: {
-    // Pixel columns keep a floor; narrow viewports scroll horizontally
-    // instead of crushing cells.
-    overflowX: 'auto',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-  },
-  appGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: 'var(--radius-control, 8px)',
-    fontSize: 12,
-    fontWeight: 600,
-    flexShrink: 0,
-  },
-  sparkRow: {
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 2,
-    height: 30,
-    flexShrink: 0,
-  },
-  sparkBar: {
-    width: 7,
-    borderRadius: 2,
-    backgroundColor: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  },
-  numericCell: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  endAlign: {textAlign: 'end'},
-  // URLs/IDs wrap at the <wbr> break points MonoUrl inserts after each
-  // slash; break-word only kicks in when a single segment overflows.
-  monoUrl: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    overflowWrap: 'break-word',
-  },
-  monoNowrap: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // Section panels (container policy: styled divs, no Cards) ---------------
-  sectionPanel: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-4)',
-    minWidth: 0,
-  },
-  detailStrip: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-4)',
-  },
-  policyGrid: {
+  back: {marginInlineStart: -8, alignSelf: 'flex-start'},
+  top: {display: 'flex', alignItems: 'center', gap: 14},
+  tileBig: {width: 48, height: 48, borderRadius: 13},
+  name: {fontSize: 26, lineHeight: '32px', letterSpacing: '-0.02em'},
+
+  // ---- test ----
+  testHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10},
+  testTitle: {marginInlineEnd: 'auto'},
+  who: {width: 196},
+  flow: {display: 'grid', gridTemplateColumns: '76px minmax(20px, 1fr) 76px minmax(20px, 1fr) 76px', alignItems: 'start', marginBlock: '24px 20px', maxWidth: 620, marginInline: 'auto'},
+  node: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, fontSize: 13, lineHeight: '18px', textAlign: 'center'},
+  disc: {position: 'relative', display: 'grid', placeItems: 'center', width: 56, height: 56, borderRadius: 18, backgroundColor: 'var(--color-background-muted)', color: 'var(--color-text-secondary)', transition: {default: 'box-shadow .25s', [CALM]: 'none'}},
+  discBrand: {backgroundColor: 'var(--it-brand)', color: 'var(--it-on)'},
+  discOk: {boxShadow: '0 0 0 3px var(--color-background-surface), 0 0 0 5px var(--color-success)'},
+  discBad: {boxShadow: '0 0 0 3px var(--color-background-surface), 0 0 0 5px var(--color-error)'},
+  wires: {display: 'flex', flexDirection: 'column', gap: 12, paddingBlockStart: 13},
+  wire: {position: 'relative', height: 10},
+  wireSvg: {display: 'block', width: '100%', height: 10, overflow: 'visible'},
+  wireLine: {stroke: 'var(--color-border-emphasized)', strokeWidth: 2, strokeDasharray: '2 7', strokeLinecap: 'round'},
+  wireOn: {stroke: 'var(--it-brand)', strokeDasharray: '9 9', animationName: {default: spin, [CALM]: 'none'}, animationDuration: '.5s', animationTimingFunction: 'linear', animationIterationCount: 'infinite'},
+  wireOk: {stroke: 'var(--color-success)', strokeDasharray: 'none'},
+  wireBad: {stroke: 'var(--color-error)', strokeDasharray: '2 7'},
+  tip: {position: 'absolute', insetBlockStart: 1, width: 8, height: 8, boxSizing: 'border-box', borderBlockStartWidth: 2, borderInlineEndWidth: 2, borderBlockEndWidth: 0, borderInlineStartWidth: 0, borderStyle: 'solid', borderColor: 'var(--color-border-emphasized)'},
+  tipEnd: {insetInlineEnd: 2, transform: 'rotate(45deg)'},
+  tipStart: {insetInlineStart: 2, transform: 'rotate(-135deg)'},
+  tipOn: {borderColor: 'var(--it-brand)'},
+  tipOk: {borderColor: 'var(--color-success)'},
+  tipBad: {borderColor: 'var(--color-error)'},
+  wireMark: {position: 'absolute', insetInlineStart: '50%', insetBlockStart: '50%', display: 'grid', placeItems: 'center', width: 20, height: 20, marginInlineStart: -10, marginBlockStart: -10, borderRadius: 10},
+  ok: {backgroundColor: 'var(--color-success-muted)', color: 'var(--color-text-success)'},
+  bad: {backgroundColor: 'var(--color-error-muted)', color: 'var(--color-text-error)'},
+  back2: {backgroundColor: 'var(--color-background-surface)', borderRadius: 10},
+
+  result: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, minHeight: 44, padding: 14, borderRadius: 12, backgroundColor: 'var(--color-background-muted)', fontSize: 14, lineHeight: '20px'},
+  resultText: {flex: '1 1 260px', minWidth: 0, overflowWrap: 'anywhere'},
+  strong: {fontWeight: 600},
+  resultOk: {color: 'var(--color-text-success)'},
+
+  // ---- certificate ----
+  cert: {display: 'grid', gridTemplateColumns: {default: 'auto minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 28, rowGap: 16, alignItems: 'center'},
+  dial: {position: 'relative', width: 112, height: 112},
+  dialSvg: {display: 'block', width: '100%', height: '100%', transform: 'rotate(-90deg)'},
+  dialArc: {transition: {default: 'stroke-dashoffset .6s cubic-bezier(.2,.7,.2,1)', [CALM]: 'none'}},
+  dialText: {position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  dialBig: {fontSize: 30, lineHeight: '34px', fontWeight: 600, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-heading)'},
+  certText: {display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start', minWidth: 0},
+  lanes: {display: 'flex', flexDirection: 'column', gap: 6, alignSelf: 'stretch', marginBlock: '6px 8px'},
+  lane: {display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', columnGap: 10, alignItems: 'center', fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  laneTrack: {height: 10, borderRadius: 5, backgroundColor: 'var(--color-background-muted)'},
+  laneFill: {display: 'block', height: '100%', minWidth: 10, borderRadius: 5, transition: {default: 'width .4s ease', [CALM]: 'none'}},
+
+  // ---- rules ----
+  rules: {margin: 0, marginBlockStart: 8, padding: 0, listStyle: 'none'},
+  rule: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-    gap: 'var(--spacing-4)',
-    alignItems: 'start',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 20px 180px 36px', [PHONE]: 'minmax(0, 1fr) 16px 128px 32px'},
+    columnGap: 12,
+    alignItems: 'center',
+    minHeight: 56,
+    borderBlockStartWidth: {default: 1, ':first-child': 0},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
   },
-  ruleRow: {display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start'},
-  ruleGlyph: {display: 'inline-flex', flexShrink: 0, paddingTop: 2},
-  errorRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  errorGlyph: {display: 'inline-flex', flexShrink: 0, color: 'var(--color-error)', paddingTop: 2},
-  // MFA enforcement rail ----------------------------------------------------
-  railScroll: {height: '100%', minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)'},
-  meterBar: {
-    display: 'flex',
-    height: 10,
-    borderRadius: 999,
-    overflow: 'hidden',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  meterSeg: {height: '100%'},
-  legendDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  // Text-optimized red (`--color-error` is a status hue and misses AA on
-  // dark surfaces at supporting-text size).
-  unenrolledOverdue: {color: 'var(--color-text-red)'},
-  breakGlass: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  breakGlassGlyph: {
-    display: 'inline-flex',
-    flexShrink: 0,
-    color: 'var(--color-warning)',
-    paddingTop: 2,
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
-};
+  ruleNew: {backgroundColor: 'var(--it-soft)', borderRadius: 10, marginInline: -10, paddingInline: 10},
+  arrow: {color: 'var(--color-text-secondary)'},
+  rulesEnd: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBlockStart: 12},
+  add: {width: 200},
+});
 
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const CATEGORICAL = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-} as const;
+// ============= PIECES =============
 
-type CategoricalKey = keyof typeof CATEGORICAL;
-
-// ---------------------------------------------------------------------------
-// DOMAIN CONSTANTS — Kestrel Labs identity tenant, July 2026.
-// Frozen "now" for countdowns and relative ages: 2026-07-03T16:00:00Z
-// (same frozen now as it-device-inventory).
-// ---------------------------------------------------------------------------
-
-const NOW_MS = Date.parse('2026-07-03T16:00:00Z');
-const DAY_MS = 86_400_000;
-
-/** The 7-day sign-in window every sparkbar cell shares (Sat Jun 27 → Fri Jul 3). */
-const WEEK_LABELS = [
-  'Sat Jun 27', 'Sun Jun 28', 'Mon Jun 29', 'Tue Jun 30', 'Wed Jul 1',
-  'Thu Jul 2', 'Fri Jul 3',
-];
-
-type Protocol = 'SAML' | 'OIDC';
-type ConnectionStatus = 'active' | 'disabled';
-type Provisioning = 'scim' | 'jit' | 'off';
-
-/** Credential posture derived from days-to-expiry vs the frozen now. */
-type CredPosture = 'ok' | 'expiring' | 'critical';
-
-const EXPIRING_WINDOW_DAYS = 45;
-const CRITICAL_WINDOW_DAYS = 14;
-
-// The Table generic requires rows assignable to Record<string, unknown>.
-interface Connection extends Record<string, unknown> {
-  id: string;
-  name: string;
-  protocol: Protocol;
-  status: ConnectionStatus;
-  color: CategoricalKey;
-  initials: string;
-  /** Sign-ins per day across WEEK_LABELS; all zeros while disabled. */
-  signIns: number[];
-  weekTotal: number;
-  /** Minutes since the last successful sign-in; null while disabled. */
-  lastSignInMins: number | null;
-  assignedCount: number;
-  assignedGroups: string[];
-  /** SAML: signing-cert dates. OIDC: client-secret dates. */
-  credIssued: string;
-  credExpires: string;
-  credSerial: string;
-  /** SAML entity ID / OIDC client ID. */
-  issuerId: string;
-  /** SAML ACS URL / OIDC redirect URI. */
-  callbackUrl: string;
-  provisioning: Provisioning;
-  owner: string;
-  ownerRole: string;
-  /** Set by the Rotate action; renders a "Rotated" token. */
-  isRotated?: boolean;
-}
-
-// Compact fixture tuples:
-// [id, name, protocol, status, color, initials, signIns, lastSignInMins,
-//  assignedCount, assignedGroups, credIssued, credExpires, credSerial,
-//  issuerId, callbackUrl, provisioning, owner, ownerRole]
-type ConnectionSpec = [
-  string, string, Protocol, ConnectionStatus, CategoricalKey, string,
-  number[], number | null, number, string[], string, string, string,
-  string, string, Provisioning, string, string,
-];
-
-// ---------------------------------------------------------------------------
-// DATA — 8 SSO connections. Posture chips are re-derived from this array so
-// the numbers can never drift: 8 connections · 7 active · 1 cert expiring
-// inside 45 days (Figma, Jul 26 → 23 days out; everything else clears the
-// window). SCIM push targets: Google, GitHub, Figma, Salesforce, Slack,
-// Datadog = the 6 the directory-sync panel reports. Assigned-seat counts
-// reconcile with the canonical department headcounts (Engineering 52,
-// Design 18, GTM 34, Ops 16, Finance 8, People 12 — 140 total): GitHub =
-// eng-all 52 (why Ava's seat push fails — seats are full), Figma =
-// design-all 18 + eng-frontend 16 = 34, Salesforce = gtm-all 34 +
-// finance-all 8 = 42, Datadog = eng-all 52 + ops-all 16 = 68.
-// ---------------------------------------------------------------------------
-
-const CONNECTION_SPECS: ConnectionSpec[] = [
-  ['c-google', 'Google Workspace', 'SAML', 'active', 'blue', 'GW',
-    [138, 96, 512, 534, 548, 561, 497], 2, 140, ['all-employees'],
-    '2024-03-14', '2027-03-14', '4F:2A:91:C3:0B:77:D4:1E',
-    'google.com/a/kestrellabs.com',
-    'https://www.google.com/a/kestrellabs.com/acs',
-    'scim', 'Tom Okonkwo', 'IT admin'],
-  ['c-slack', 'Slack', 'SAML', 'active', 'purple', 'SL',
-    [176, 158, 486, 470, 465, 452, 430], 1, 140, ['all-employees'],
-    '2025-08-02', '2027-08-02', '9C:E0:44:AB:52:38:F1:06',
-    'https://slack.com/kestrellabs',
-    'https://kestrellabs.slack.com/sso/saml',
-    'scim', 'Tom Okonkwo', 'IT admin'],
-  ['c-github', 'GitHub Cloud', 'OIDC', 'active', 'teal', 'GH',
-    [41, 36, 178, 190, 201, 188, 172], 7, 52, ['eng-all'],
-    '2025-11-30', '2026-11-30', 'Iv1.8a61f9b3a7aba766',
-    'Iv1.8a61f9b3a7aba766',
-    'https://github.com/login/oauth/callback',
-    'scim', 'Marcus Webb', 'Platform lead'],
-  ['c-notion', 'Notion', 'OIDC', 'active', 'orange', 'NO',
-    [64, 58, 232, 240, 251, 246, 210], 4, 140, [],
-    '2026-02-15', '2027-02-15', 'ntn_oidc_2fk9d81m4q',
-    'ntn_oidc_2fk9d81m4q',
-    'https://www.notion.so/sso/callback',
-    'jit', 'Tom Okonkwo', 'IT admin'],
-  ['c-datadog', 'Datadog', 'SAML', 'active', 'green', 'DD',
-    [52, 49, 168, 175, 171, 169, 158], 26, 68, ['eng-all', 'ops-all'],
-    '2025-10-21', '2027-10-21', '71:BD:03:9E:AA:14:C8:52',
-    'https://us5.datadoghq.com/account/saml/metadata.xml',
-    'https://us5.datadoghq.com/account/saml/assertion',
-    'scim', 'Marcus Webb', 'Platform lead'],
-  ['c-salesforce', 'Salesforce', 'SAML', 'active', 'blue', 'SF',
-    [8, 6, 130, 142, 151, 139, 120], 11, 42, ['gtm-all', 'finance-all'],
-    '2026-01-09', '2028-01-09', 'E2:57:1B:C9:60:8D:33:4A',
-    'https://kestrellabs.my.salesforce.com',
-    'https://kestrellabs.my.salesforce.com/services/saml2/acs',
-    'scim', 'Jonah Fields', 'GTM'],
-  // THE amber row — signing cert expires Jul 26, 23 days from the frozen
-  // now. The Rotate action re-issues it and clears the posture chip.
-  ['c-figma', 'Figma', 'SAML', 'active', 'purple', 'FG',
-    [12, 9, 96, 104, 99, 110, 88], 18, 34, ['design-all', 'eng-frontend'],
-    '2023-07-26', '2026-07-26', 'B8:40:F2:6D:19:E5:7C:03',
-    'https://www.figma.com/saml/kestrel-labs',
-    'https://www.figma.com/sso/saml/acs/kestrel-labs',
-    'scim', 'Sofia Ortiz', 'Design lead'],
-  // Disabled — Zendesk sunset after the GTM tooling consolidation; kept for
-  // status variety and a zero-volume sparkbar fallback.
-  ['c-zendesk', 'Zendesk', 'SAML', 'disabled', 'orange', 'ZD',
-    [0, 0, 0, 0, 0, 0, 0], null, 0, [],
-    '2024-09-30', '2026-09-30', '1A:C6:88:52:EF:20:9B:47',
-    'kestrellabs.zendesk.com',
-    'https://kestrellabs.zendesk.com/access/saml',
-    'off', 'Tom Okonkwo', 'IT admin'],
-];
-
-const INITIAL_CONNECTIONS: Connection[] = CONNECTION_SPECS.map(
-  ([id, name, protocol, status, color, initials, signIns, lastSignInMins,
-    assignedCount, assignedGroups, credIssued, credExpires, credSerial,
-    issuerId, callbackUrl, provisioning, owner, ownerRole]) => ({
-    id,
-    name,
-    protocol,
-    status,
-    color,
-    initials,
-    signIns,
-    weekTotal: signIns.reduce((sum, v) => sum + v, 0),
-    lastSignInMins,
-    assignedCount,
-    assignedGroups,
-    credIssued,
-    credExpires,
-    credSerial,
-    issuerId,
-    callbackUrl,
-    provisioning,
-    owner,
-    ownerRole,
-  }),
-);
-
-// ---------------------------------------------------------------------------
-// DATA — MFA enrollment ledger. 140 employees total (the canonical Kestrel
-// Labs headcount): 128 enrolled (74 passkeys + 41 authenticator app + 13
-// hardware keys) + the 12 unenrolled below. The unenrolled overlap is
-// deliberate cross-referencing: Ava Lindqvist and Ken Tanaka are the two
-// in-flight hires (accounts pre-provisioned, grace until after their Jul 13
-// start), and Ravi/Chloe/Grace/Leo/Sam/Ingrid/Mia are the same employees
-// flagged in it-device-inventory (non-compliant or laptop-in-transit) —
-// identity posture tracks device posture.
-// ---------------------------------------------------------------------------
-
-const HEADCOUNT = 140;
-
-interface MfaMethod {
-  id: string;
-  label: string;
-  count: number;
-  color: string;
-}
-
-const MFA_METHODS: MfaMethod[] = [
-  {id: 'passkey', label: 'Passkeys', count: 74, color: CATEGORICAL.blue},
-  {id: 'totp', label: 'Authenticator app', count: 41, color: CATEGORICAL.purple},
-  {id: 'key', label: 'Hardware keys', count: 13, color: CATEGORICAL.teal},
-];
-
-const ENROLLED_COUNT = MFA_METHODS.reduce((sum, m) => sum + m.count, 0); // 128
-
-type UnenrolledTone = 'grace' | 'due' | 'overdue';
-
-interface UnenrolledPerson {
-  id: string;
-  name: string;
-  dept: string;
-  office: string;
-  note: string;
-  tone: UnenrolledTone;
-}
-
-const UNENROLLED: UnenrolledPerson[] = [
-  {id: 'u-ava', name: 'Ava Lindqvist', dept: 'Engineering', office: 'SF HQ', note: 'Starts Jul 13 · grace ends Jul 27', tone: 'grace'},
-  {id: 'u-ken', name: 'Ken Tanaka', dept: 'GTM', office: 'Remote-US', note: 'Starts Jul 13 · grace ends Jul 27', tone: 'grace'},
-  {id: 'u-leo', name: 'Leo Martins', dept: 'Design', office: 'Lisbon', note: 'Overdue 12 days', tone: 'overdue'},
-  {id: 'u-ravi', name: 'Ravi Mehta', dept: 'Engineering', office: 'SF HQ', note: 'Overdue 9 days', tone: 'overdue'},
-  {id: 'u-chloe', name: 'Chloe Bernard', dept: 'GTM', office: 'Lisbon', note: 'Overdue 6 days', tone: 'overdue'},
-  {id: 'u-ingrid', name: 'Ingrid Hoffmann', dept: 'Ops', office: 'SF HQ', note: 'Overdue 3 days', tone: 'overdue'},
-  {id: 'u-grace', name: 'Grace Osei', dept: 'GTM', office: 'Remote-US', note: 'Due Jul 8', tone: 'due'},
-  {id: 'u-mia', name: 'Mia Chen', dept: 'Design', office: 'SF HQ', note: 'Due Jul 9 · replacement laptop in transit', tone: 'due'},
-  {id: 'u-salma', name: 'Salma Idris', dept: 'Design', office: 'SF HQ', note: 'Due Jul 9', tone: 'due'},
-  {id: 'u-sam', name: 'Sam Alvarez', dept: 'GTM', office: 'Remote-US', note: 'Due Jul 10', tone: 'due'},
-  {id: 'u-tomas', name: 'Tomas Keller', dept: 'Finance', office: 'Lisbon', note: 'Due Jul 11', tone: 'due'},
-  {id: 'u-nia', name: 'Nia Park', dept: 'GTM', office: 'Remote-US', note: 'Due Jul 12', tone: 'due'},
-];
-
-// 128 + 12 = 140 — the meter, the legend, and the list agree by construction.
-
-// ---------------------------------------------------------------------------
-// DATA — password policy, session policy, directory sync, break-glass.
-// ---------------------------------------------------------------------------
-
-type RuleState = 'met' | 'attention' | 'note';
-
-interface PasswordRule {
-  id: string;
-  label: string;
-  detail: string;
-  state: RuleState;
-  action?: string;
-}
-
-const PASSWORD_RULES: PasswordRule[] = [
-  {id: 'pw-length', label: 'Minimum length 14 characters', detail: '140 of 140 accounts compliant', state: 'met'},
-  {id: 'pw-breach', label: 'Breach-corpus screening at set & change', detail: '3 accounts flagged Jun 30 · reset required by Jul 7', state: 'attention', action: 'Force reset (3)'},
-  {id: 'pw-reuse', label: 'No reuse of last 10 passwords', detail: 'Enforced by the IdP at every change', state: 'met'},
-  {id: 'pw-rotation', label: 'No scheduled rotation (NIST 800-63B)', detail: 'Rotation forced only on compromise signals', state: 'note'},
-];
-
-interface SessionRule {
-  id: string;
-  label: string;
-  value: string;
-}
-
-const SESSION_RULES: SessionRule[] = [
-  {id: 'ss-web', label: 'Web session length', value: '12 hours — one IdP session across all SSO apps'},
-  {id: 'ss-idle', label: 'Idle timeout', value: '2 hours'},
-  {id: 'ss-admin', label: 'Admin surfaces', value: 'Fresh MFA every 4 hours'},
-  {id: 'ss-payroll', label: 'Payroll & banking changes', value: 'Step-up MFA on every change'},
-  {id: 'ss-remember', label: 'Remember device', value: '30 days · revoked if MDM posture fails'},
-  {id: 'ss-concurrent', label: 'Concurrent sessions', value: '5 per user'},
-];
-
-interface SyncError {
-  id: string;
-  app: string;
-  subject: string;
-  message: string;
-}
-
-// Both errors are the two in-flight hires — the same rows the onboarding
-// board and payroll pre-flight track.
-const SYNC_ERRORS: SyncError[] = [
-  {
-    id: 'se-ava',
-    app: 'GitHub Cloud',
-    subject: 'ava.lindqvist@kestrellabs.com',
-    message:
-      'Provisioning rejected — all 52 licensed seats are in use. Free a seat or expand the contract before Ava’s Jul 13 start.',
-  },
-  {
-    id: 'se-ken',
-    app: 'Salesforce',
-    subject: 'ken.tanaka@kestrellabs.com',
-    message:
-      'Attribute mapping failed — employeeNumber is still empty; payroll onboarding assigns it. Re-runs automatically once payroll pre-flight completes.',
-  },
-];
-
-const DIRECTORY_SYNC = {
-  source: 'Kestrel HRIS (authoritative)',
-  usersInScope: HEADCOUNT,
-  groups: 12,
-  pushTargets: 6, // = connections above with provisioning === 'scim'
-  lastSync: '2026-07-03T15:45:00Z',
-  nextSync: '2026-07-03T16:45:00Z',
-  cadence: 'Hourly',
-};
-
-const BREAK_GLASS = {
-  accounts: ['kl-breakglass-01', 'kl-breakglass-02'],
-  custody: 'Dual custody: Tom Okonkwo (IT admin) + Elena Voss (Finance lead)',
-  lastDrill: '2026-06-15',
-  nextDrill: '2026-09-15',
-};
-
-// ---------------------------------------------------------------------------
-// HELPERS
-// ---------------------------------------------------------------------------
-
-/** Whole days until an ISO date, measured from the frozen fixture now. */
-function daysUntil(isoDate: string): number {
-  return Math.ceil((Date.parse(isoDate) - NOW_MS) / DAY_MS);
-}
-
-function credPosture(connection: Connection): CredPosture {
-  const days = daysUntil(connection.credExpires);
-  if (days <= CRITICAL_WINDOW_DAYS) {
-    return 'critical';
-  }
-  return days <= EXPIRING_WINDOW_DAYS ? 'expiring' : 'ok';
-}
-
-/** Deterministic relative age from the frozen fixture "now". */
-function minutesAgoLabel(mins: number): string {
-  if (mins < 60) {
-    return `${mins}m ago`;
-  }
-  if (mins < 1440) {
-    return `${Math.round(mins / 60)}h ago`;
-  }
-  return `${Math.round(mins / 1440)}d ago`;
-}
-
-function formatCount(value: number): string {
-  return value.toLocaleString('en-US');
-}
-
-/** SAML connections carry a signing cert; OIDC ones a client secret. */
-function credNoun(protocol: Protocol): string {
-  return protocol === 'SAML' ? 'Signing cert' : 'Client secret';
-}
-
-/**
- * Mono URL/ID that prefers line breaks after slashes (via <wbr>) so wrapped
- * values read as path segments instead of severing words mid-token.
- */
-function MonoUrl({value}: {value: string}) {
-  const parts = value.split('/');
+function Mark() {
   return (
-    <Text type="body" style={styles.monoUrl}>
-      {parts.map((part, i) => (
-        // Segment order is stable for a fixed value — index keys are safe.
-        // eslint-disable-next-line react/no-array-index-key
-        <span key={i}>
-          {i > 0 ? '/' : null}
-          {i > 0 ? <wbr /> : null}
-          {part}
-        </span>
-      ))}
-    </Text>
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--it-brand)" />
+      <path d="M3.5 7.5c5.5-.4 9 1.6 10.5 5 1.5-3.4 5-5.4 10.5-5-.7 5.3-3.6 8.6-7.8 9.3L14 22.5l-2.7-5.7C7.1 16.1 4.2 12.8 3.5 7.5Z" fill="var(--it-on)" />
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// TABLE — cells and columns. Fixed-width columns use pixel() so the header
-// carries both width and minWidth (Table cells have max-width: 0). The
-// sparkbar cell is labelled (role="img" summary + per-bar day titles) and
-// the section caption names the shared Jun 27 – Jul 3 window — no
-// axis-less mystery charts.
-// ---------------------------------------------------------------------------
-
-const SPARK_MAX_HEIGHT = 28;
-
-function Sparkbars({connection}: {connection: Connection}) {
-  const peak = Math.max(1, ...connection.signIns);
+function AppTile({connection, isBig}: {connection: Connection; isBig?: boolean}) {
+  const Glyph = connection.glyph;
   return (
-    <div
-      role="img"
-      aria-label={`${formatCount(connection.weekTotal)} sign-ins Jun 27 to Jul 3, peak ${formatCount(peak)} in one day`}
-      style={styles.sparkRow}>
-      {connection.signIns.map((value, i) => (
-        <span
-          key={WEEK_LABELS[i]}
-          title={`${WEEK_LABELS[i]} · ${formatCount(value)} sign-ins`}
-          style={{
-            ...styles.sparkBar,
-            height: Math.max(3, Math.round((value / peak) * SPARK_MAX_HEIGHT)),
-            // Weekend bars read muted so the workweek shape pops.
-            opacity: i < 2 ? 0.45 : 1,
-          }}
+    <span {...stylex.props(s.tile, isBig && s.tileBig)} style={{backgroundColor: connection.color}}>
+      <Glyph size={isBig ? 24 : 18} strokeWidth={1.9} aria-hidden="true" />
+    </span>
+  );
+}
+
+type WireState = 'idle' | 'live' | 'ok' | 'bad';
+
+function Wire({state, isReply}: {state: WireState; isReply?: boolean}) {
+  return (
+    <div {...stylex.props(s.wire)}>
+      <svg aria-hidden="true" {...stylex.props(s.wireSvg)}>
+        <line
+          x1={isReply ? '96%' : '4%'}
+          x2={isReply ? '4%' : '96%'}
+          y1="5"
+          y2="5"
+          {...stylex.props(s.wireLine, state === 'live' && s.wireOn, state === 'ok' && s.wireOk, state === 'bad' && s.wireBad)}
         />
-      ))}
-    </div>
-  );
-}
-
-function AppCell({connection}: {connection: Connection}) {
-  const tint = CATEGORICAL[connection.color];
-  return (
-    <HStack gap={2} vAlign="center">
+      </svg>
       <span
-        aria-hidden
-        style={{
-          ...styles.appGlyph,
-          color: tint,
-          backgroundColor: `color-mix(in srgb, ${tint} 14%, transparent)`,
-        }}>
-        {connection.initials}
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={0}>
-          <Text type="label" maxLines={1}>
-            {connection.name}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {connection.protocol === 'SAML' ? 'SAML 2.0' : 'OIDC'} ·{' '}
-            {connection.provisioning === 'scim'
-              ? 'SCIM push'
-              : connection.provisioning === 'jit'
-                ? 'JIT provisioning'
-                : 'Provisioning off'}
-          </Text>
-        </VStack>
-      </StackItem>
-      {connection.isRotated === true ? (
-        <Token size="sm" color="green" label="Rotated" />
-      ) : null}
-    </HStack>
-  );
-}
-
-function StatusCell({connection}: {connection: Connection}) {
-  const isActive = connection.status === 'active';
-  return (
-    <HStack gap={2} vAlign="center">
-      <StatusDot
-        variant={isActive ? 'success' : 'neutral'}
-        label={isActive ? 'Connection active' : 'Connection disabled'}
+        aria-hidden="true"
+        {...stylex.props(
+          s.tip,
+          isReply ? s.tipStart : s.tipEnd,
+          state === 'live' && s.tipOn,
+          state === 'ok' && s.tipOk,
+          state === 'bad' && s.tipBad,
+        )}
       />
-      <Text type="body" color={isActive ? undefined : 'secondary'}>
-        {isActive ? 'Active' : 'Disabled'}
-      </Text>
-    </HStack>
-  );
-}
-
-function SignInsCell({connection}: {connection: Connection}) {
-  if (connection.status === 'disabled') {
-    return (
-      <Text type="body" color="secondary">
-        —
-      </Text>
-    );
-  }
-  return (
-    <HStack gap={3} vAlign="center">
-      <Sparkbars connection={connection} />
-      {/* Fill so the count column shares one right edge down the table. */}
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={0} style={styles.endAlign}>
-          <Text type="body" hasTabularNumbers style={styles.numericCell}>
-            {formatCount(connection.weekTotal)}
-          </Text>
-          <Text type="supporting" color="secondary">
-            7 days
-          </Text>
-        </VStack>
-      </StackItem>
-    </HStack>
-  );
-}
-
-function CredentialCell({connection}: {connection: Connection}) {
-  const days = daysUntil(connection.credExpires);
-  const posture = credPosture(connection);
-  if (connection.status === 'disabled') {
-    return (
-      <VStack gap={0}>
-        <Text type="body" color="secondary" style={styles.numericCell}>
-          <Timestamp value={connection.credExpires} format="date" />
-        </Text>
-        <Text type="supporting" color="secondary">
-          Not enforced
-        </Text>
-      </VStack>
-    );
-  }
-  return (
-    <VStack gap={1}>
-      <Text type="body" hasTabularNumbers style={styles.numericCell}>
-        <Timestamp value={connection.credExpires} format="date" />
-      </Text>
-      {posture === 'ok' ? (
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          in {formatCount(days)} days
-        </Text>
-      ) : (
-        <div>
-          <Badge
-            variant={posture === 'critical' ? 'error' : 'warning'}
-            label={`${credNoun(connection.protocol)} · ${days}d left`}
-          />
-        </div>
+      {(state === 'ok' || state === 'bad') && (
+        <span {...stylex.props(s.wireMark, s.back2)}>
+          <span {...stylex.props(s.wireMark, state === 'ok' ? s.ok : s.bad)}>
+            {state === 'ok' ? <CheckIcon size={12} strokeWidth={3} aria-hidden="true" /> : <XIcon size={12} strokeWidth={3} aria-hidden="true" />}
+          </span>
+        </span>
       )}
-    </VStack>
-  );
-}
-
-function AssignedCell({connection}: {connection: Connection}) {
-  if (connection.status === 'disabled') {
-    return <Text type="body" color="secondary">—</Text>;
-  }
-  return (
-    <VStack gap={0} style={styles.endAlign}>
-      <Text type="body" hasTabularNumbers style={styles.numericCell}>
-        {formatCount(connection.assignedCount)}
-      </Text>
-      <Text type="supporting" color="secondary">
-        {connection.assignedCount === HEADCOUNT ? 'everyone' : 'employees'}
-      </Text>
-    </VStack>
-  );
-}
-
-function LastSignInCell({connection}: {connection: Connection}) {
-  if (connection.lastSignInMins === null) {
-    return <Text type="body" color="secondary">—</Text>;
-  }
-  return (
-    <Text type="body" hasTabularNumbers style={styles.numericCell}>
-      {minutesAgoLabel(connection.lastSignInMins)}
-    </Text>
-  );
-}
-
-function RowMenu({
-  connection,
-  onRotate,
-}: {
-  connection: Connection;
-  onRotate: (id: string) => void;
-}) {
-  const canRotate = connection.protocol === 'SAML' && connection.status === 'active';
-  return (
-    <DropdownMenu
-      button={{
-        label: `Actions for ${connection.name}`,
-        variant: 'ghost',
-        size: 'sm',
-        isIconOnly: true,
-        icon: <Icon icon={EllipsisVerticalIcon} size="sm" />,
-      }}
-      hasChevron={false}
-      menuWidth={240}
-      items={[
-        {
-          label:
-            connection.protocol === 'SAML'
-              ? 'Download SP metadata'
-              : 'Download client config',
-          icon: <Icon icon={DownloadIcon} size="sm" color="inherit" />,
-          onClick: () => {},
-        },
-        ...(canRotate
-          ? [
-              {
-                label: 'Rotate signing certificate',
-                icon: <Icon icon={RotateCwIcon} size="sm" color="inherit" />,
-                onClick: () => onRotate(connection.id),
-              },
-            ]
-          : []),
-        {type: 'divider' as const},
-        {
-          label:
-            connection.status === 'active'
-              ? 'Disable connection'
-              : 'Re-enable connection',
-          icon: <Icon icon={PowerOffIcon} size="sm" color="inherit" />,
-          onClick: () => {},
-        },
-      ]}
-    />
-  );
-}
-
-function buildColumns(
-  isCompact: boolean,
-  onRotate: (id: string) => void,
-): TableColumn<Connection>[] {
-  const columns: TableColumn<Connection>[] = [
-    {
-      key: 'name',
-      header: 'Application',
-      width: proportional(2, {minWidth: 210}),
-      sortable: true,
-      renderCell: (connection: Connection) => <AppCell connection={connection} />,
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      width: pixel(110),
-      sortable: true,
-      renderCell: (connection: Connection) => <StatusCell connection={connection} />,
-    },
-    {
-      key: 'signins',
-      header: 'Sign-ins (7d)',
-      width: pixel(180),
-      sortable: {sortKey: 'weekTotal'},
-      renderCell: (connection: Connection) => <SignInsCell connection={connection} />,
-    },
-    {
-      key: 'credential',
-      header: 'Cert / secret expiry',
-      width: pixel(170),
-      sortable: {sortKey: 'credExpires'},
-      renderCell: (connection: Connection) => <CredentialCell connection={connection} />,
-    },
-  ];
-  if (!isCompact) {
-    columns.push(
-      {
-        key: 'assigned',
-        header: 'Assigned',
-        width: pixel(100),
-        align: 'end',
-        sortable: {sortKey: 'assignedCount'},
-        renderCell: (connection: Connection) => <AssignedCell connection={connection} />,
-      },
-      {
-        key: 'lastSignIn',
-        header: 'Last sign-in',
-        width: pixel(110),
-        sortable: {sortKey: 'lastSignInMins'},
-        renderCell: (connection: Connection) => <LastSignInCell connection={connection} />,
-      },
-    );
-  }
-  columns.push({
-    key: 'menu',
-    header: '',
-    width: pixel(56),
-    renderCell: (connection: Connection) => (
-      <RowMenu connection={connection} onRotate={onRotate} />
-    ),
-  });
-  return columns;
-}
-
-// ---------------------------------------------------------------------------
-// CONNECTION DETAIL STRIP — renders under the table for the active row:
-// entity/client ID, ACS or redirect URI, credential serial + validity with
-// a working Rotate for SAML rows, provisioning + group tokens, app owner.
-// ---------------------------------------------------------------------------
-
-function ConnectionDetail({
-  connection,
-  onRotate,
-  onClose,
-}: {
-  connection: Connection;
-  onRotate: (id: string) => void;
-  onClose: () => void;
-}) {
-  const isSaml = connection.protocol === 'SAML';
-  const days = daysUntil(connection.credExpires);
-  const posture = credPosture(connection);
-  return (
-    <div style={styles.detailStrip}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={FileKey2Icon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Heading level={3}>
-              {connection.name} — connection detail
-            </Heading>
-          </StackItem>
-          {isSaml && connection.status === 'active' ? (
-            <Button
-              label="Rotate certificate"
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={RotateCwIcon} size="sm" />}
-              isDisabled={connection.isRotated === true}
-              onClick={() => onRotate(connection.id)}
-            />
-          ) : null}
-          <IconButton
-            label="Close connection detail"
-            tooltip="Close"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={XIcon} size="sm" />}
-            onClick={onClose}
-          />
-        </HStack>
-        <MetadataList columns={2} label={{position: 'start', width: 120}}>
-          <MetadataListItem label={isSaml ? 'Entity ID' : 'Client ID'}>
-            <MonoUrl value={connection.issuerId} />
-          </MetadataListItem>
-          <MetadataListItem label={isSaml ? 'ACS URL' : 'Redirect URI'}>
-            <MonoUrl value={connection.callbackUrl} />
-          </MetadataListItem>
-          <MetadataListItem label={credNoun(connection.protocol)}>
-            <VStack gap={1}>
-              <Text type="body" style={styles.monoNowrap}>
-                {connection.credSerial}
-              </Text>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  Issued <Timestamp value={connection.credIssued} format="date" /> ·
-                  expires <Timestamp value={connection.credExpires} format="date" />
-                </Text>
-                {connection.status === 'active' && posture !== 'ok' ? (
-                  <Badge
-                    variant={posture === 'critical' ? 'error' : 'warning'}
-                    label={`${days} days left`}
-                  />
-                ) : null}
-                {connection.isRotated === true ? (
-                  <Badge variant="success" label="Rotated today" />
-                ) : null}
-              </HStack>
-            </VStack>
-          </MetadataListItem>
-          <MetadataListItem label="Provisioning">
-            {connection.provisioning === 'scim' ? (
-              <VStack gap={1}>
-                <Text type="body">SCIM push from Kestrel HRIS</Text>
-                <HStack gap={1} wrap="wrap">
-                  {connection.assignedGroups.map(group => (
-                    <Token key={group} size="sm" color="gray" label={group} />
-                  ))}
-                </HStack>
-              </VStack>
-            ) : (
-              <Text type="body">
-                {connection.provisioning === 'jit'
-                  ? 'Just-in-time on first sign-in (kestrellabs.com)'
-                  : 'Off — connection disabled'}
-              </Text>
-            )}
-          </MetadataListItem>
-          <MetadataListItem label="Assigned">
-            <Text type="body" hasTabularNumbers>
-              {connection.status === 'disabled'
-                ? 'No one — connection disabled'
-                : `${connection.assignedCount} of ${HEADCOUNT} employees`}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="App owner">
-            <HStack gap={2} vAlign="center">
-              <Avatar name={connection.owner} size="sm" />
-              <Text type="body" maxLines={1}>
-                {connection.owner}
-              </Text>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {connection.ownerRole}
-              </Text>
-            </HStack>
-          </MetadataListItem>
-        </MetadataList>
-      </VStack>
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// DIRECTORY SYNC — SCIM 2.0 status panel with the two error rows.
-// ---------------------------------------------------------------------------
-
-function DirectorySyncPanel({
-  retriedIds,
-  onRetry,
-  onSyncNow,
-}: {
-  retriedIds: Set<string>;
-  onRetry: (id: string) => void;
-  onSyncNow: () => void;
-}) {
+/** Days left on a circle. A full circle is a year. */
+function Dial({days, isSoon}: {days: number; isSoon: boolean}) {
+  const length = 2 * Math.PI * 50;
   return (
-    <section aria-label="Directory sync" style={styles.sectionPanel}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Icon icon={FolderSyncIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Heading level={2}>Directory sync</Heading>
-          </StackItem>
-          <HStack gap={2} vAlign="center">
-            <StatusDot variant="warning" label="Sync completing with errors" />
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {SYNC_ERRORS.length} errors
-            </Text>
-          </HStack>
-          <Button
-            label="Sync now"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={RefreshCwIcon} size="sm" />}
-            onClick={onSyncNow}
-          />
-        </HStack>
-        <MetadataList columns={2} label={{position: 'start', width: 104}}>
-          <MetadataListItem label="Source">
-            <Text type="body">{DIRECTORY_SYNC.source}</Text>
-          </MetadataListItem>
-          <MetadataListItem label="Protocol">
-            <Text type="body">SCIM 2.0 · {DIRECTORY_SYNC.cadence.toLowerCase()} push</Text>
-          </MetadataListItem>
-          <MetadataListItem label="In scope">
-            <Text type="body" hasTabularNumbers>
-              {DIRECTORY_SYNC.usersInScope} users · {DIRECTORY_SYNC.groups} groups ·{' '}
-              {DIRECTORY_SYNC.pushTargets} push targets
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Last sync">
-            <Text type="body" hasTabularNumbers>
-              <Timestamp value={DIRECTORY_SYNC.lastSync} format="date_time" /> · next{' '}
-              <Timestamp value={DIRECTORY_SYNC.nextSync} format="time" />
-            </Text>
-          </MetadataListItem>
-        </MetadataList>
-        <Divider />
-        <VStack gap={2}>
-          <Text type="label">Sync errors ({SYNC_ERRORS.length})</Text>
-          {SYNC_ERRORS.map(error => (
-            <div key={error.id} style={styles.errorRow}>
-              <span style={styles.errorGlyph}>
-                <Icon icon={CircleAlertIcon} size="sm" color="inherit" />
-              </span>
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <VStack gap={1}>
-                  <HStack gap={2} vAlign="center" wrap="wrap">
-                    <Text type="label" size="sm">
-                      {error.app}
-                    </Text>
-                    <Text type="supporting" color="secondary" style={styles.monoNowrap}>
-                      {error.subject}
-                    </Text>
-                  </HStack>
-                  <Text type="supporting" color="secondary">
-                    {error.message}
-                  </Text>
-                </VStack>
-              </StackItem>
-              {retriedIds.has(error.id) ? (
-                <Token size="sm" color="blue" label="Retry queued" />
-              ) : (
-                <Button
-                  label="Retry push"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onRetry(error.id)}
-                />
-              )}
-            </div>
-          ))}
-        </VStack>
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// POLICY CARDS — password policy (per-rule org compliance) and session
-// policy. Styled section panels per the container policy, not Cards.
-// ---------------------------------------------------------------------------
-
-const RULE_GLYPH: Record<RuleState, {icon: typeof ShieldCheckIcon; color: string; label: string}> = {
-  met: {icon: ShieldCheckIcon, color: 'var(--color-success)', label: 'Met'},
-  attention: {icon: ShieldAlertIcon, color: 'var(--color-warning)', label: 'Needs attention'},
-  note: {icon: LockKeyholeIcon, color: 'var(--color-text-secondary)', label: 'Policy note'},
-};
-
-function PasswordPolicyCard({onForceReset}: {onForceReset: () => void}) {
-  return (
-    <section aria-label="Password policy" style={styles.sectionPanel}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={LockKeyholeIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Heading level={2}>Password policy</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary">
-            IdP-enforced
-          </Text>
-        </HStack>
-        <VStack gap={3}>
-          {PASSWORD_RULES.map(rule => {
-            const glyph = RULE_GLYPH[rule.state];
-            return (
-              <div key={rule.id} style={styles.ruleRow}>
-                <span style={{...styles.ruleGlyph, color: glyph.color}}>
-                  <Icon icon={glyph.icon} size="sm" color="inherit" />
-                  <span style={styles.visuallyHidden}>{glyph.label}:</span>
-                </span>
-                <StackItem size="fill" style={{minWidth: 0}}>
-                  <VStack gap={0}>
-                    <Text type="label" size="sm">
-                      {rule.label}
-                    </Text>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      {rule.detail}
-                    </Text>
-                  </VStack>
-                </StackItem>
-                {rule.action !== undefined ? (
-                  <Button
-                    label={rule.action}
-                    variant="ghost"
-                    size="sm"
-                    onClick={onForceReset}
-                  />
-                ) : null}
-              </div>
-            );
-          })}
-        </VStack>
-      </VStack>
-    </section>
-  );
-}
-
-function SessionPolicyCard() {
-  return (
-    <section aria-label="Session policy" style={styles.sectionPanel}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={TimerIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Heading level={2}>Session policy</Heading>
-          </StackItem>
-          <Text type="supporting" color="secondary">
-            Applies via IdP session
-          </Text>
-        </HStack>
-        <MetadataList columns={1} label={{position: 'start', width: 168}}>
-          {SESSION_RULES.map(rule => (
-            <MetadataListItem key={rule.id} label={rule.label}>
-              <Text type="body" hasTabularNumbers>
-                {rule.value}
-              </Text>
-            </MetadataListItem>
-          ))}
-        </MetadataList>
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// MFA ENFORCEMENT — meter (method-split bar + legend), the 12 unenrolled
-// employees with per-row/bulk Remind, and the break-glass note. Rendered in
-// the 340px rail above 1180px and as a full-width content section below.
-// ---------------------------------------------------------------------------
-
-const ENROLLED_PCT = Math.round((ENROLLED_COUNT / HEADCOUNT) * 100); // 91
-
-const METER_LEGEND = [
-  ...MFA_METHODS.map(m => ({
-    id: m.id,
-    label: m.label,
-    count: m.count,
-    dotStyle: {backgroundColor: m.color} as CSSProperties,
-  })),
-  {
-    id: 'none',
-    label: 'Not enrolled',
-    count: UNENROLLED.length,
-    dotStyle: {
-      backgroundColor: 'var(--color-background-muted)',
-      border: 'var(--border-width) solid var(--color-border)',
-    } as CSSProperties,
-  },
-];
-
-function MfaMeter() {
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="end">
-        <Heading level={3}>
-          {ENROLLED_COUNT} of {HEADCOUNT} enrolled
-        </Heading>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {ENROLLED_PCT}%
-        </Text>
-      </HStack>
-      <div
-        role="img"
-        aria-label={`MFA enrollment by method: ${MFA_METHODS.map(m => `${m.label} ${m.count}`).join(', ')}, unenrolled ${UNENROLLED.length}`}
-        style={styles.meterBar}>
-        {MFA_METHODS.map(method => (
-          <span
-            key={method.id}
-            style={{
-              ...styles.meterSeg,
-              flexGrow: method.count,
-              backgroundColor: method.color,
-            }}
-          />
-        ))}
-        <span
-          style={{
-            ...styles.meterSeg,
-            flexGrow: UNENROLLED.length,
-            backgroundColor: 'var(--color-background-muted)',
-          }}
+    <div {...stylex.props(s.dial)}>
+      <svg viewBox="0 0 112 112" fill="none" strokeWidth="8" aria-hidden="true" {...stylex.props(s.dialSvg)}>
+        <circle cx="56" cy="56" r="50" stroke="var(--color-background-muted)" />
+        <circle
+          cx="56"
+          cy="56"
+          r="50"
+          stroke={isSoon ? 'var(--color-warning)' : 'var(--it-brand)'}
+          strokeLinecap="round"
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - Math.min(1, days / 365))}
+          {...stylex.props(s.dialArc)}
         />
+      </svg>
+      <div {...stylex.props(s.dialText)}>
+        <span {...stylex.props(s.dialBig)}>{days}</span>
+        days left
       </div>
-      <VStack gap={1}>
-        {METER_LEGEND.map(entry => (
-          <HStack key={entry.id} gap={2} vAlign="center">
-            <span aria-hidden style={{...styles.legendDot, ...entry.dotStyle}} />
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                {entry.label}
-              </Text>
-            </StackItem>
-            <Text type="supporting" hasTabularNumbers style={styles.numericCell}>
-              {entry.count}
-            </Text>
-          </HStack>
-        ))}
-      </VStack>
-    </VStack>
-  );
-}
-
-function UnenrolledList({
-  remindedIds,
-  onRemind,
-  onRemindAll,
-}: {
-  remindedIds: Set<string>;
-  onRemind: (id: string) => void;
-  onRemindAll: () => void;
-}) {
-  const remainingCount = UNENROLLED.filter(p => !remindedIds.has(p.id)).length;
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="label">Not yet enrolled ({UNENROLLED.length})</Text>
-        </StackItem>
-        <Button
-          label={`Remind all (${remainingCount})`}
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={BellRingIcon} size="sm" />}
-          isDisabled={remainingCount === 0}
-          onClick={onRemindAll}
-        />
-      </HStack>
-      <VStack gap={2}>
-        {UNENROLLED.map(person => (
-          <HStack key={person.id} gap={2} vAlign="center">
-            <Avatar name={person.name} size="sm" />
-            <StackItem size="fill" style={{minWidth: 0}}>
-              <VStack gap={0}>
-                <Text type="body" maxLines={1}>
-                  {person.name}
-                </Text>
-                <Text
-                  type="supporting"
-                  color={person.tone === 'overdue' ? undefined : 'secondary'}
-                  maxLines={2}
-                  style={person.tone === 'overdue' ? styles.unenrolledOverdue : undefined}>
-                  {person.dept} · {person.office} · {person.note}
-                </Text>
-              </VStack>
-            </StackItem>
-            {remindedIds.has(person.id) ? (
-              <Token size="sm" color="blue" label="Reminded" />
-            ) : (
-              <Button
-                label={`Remind ${person.name}`}
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                tooltip="Send enrollment reminder"
-                icon={<Icon icon={BellRingIcon} size="sm" />}
-                onClick={() => onRemind(person.id)}
-              />
-            )}
-          </HStack>
-        ))}
-      </VStack>
-    </VStack>
-  );
-}
-
-function BreakGlassNote() {
-  return (
-    <div style={styles.breakGlass}>
-      <span style={styles.breakGlassGlyph}>
-        <Icon icon={KeyRoundIcon} size="sm" color="inherit" />
-      </span>
-      <VStack gap={1} style={{minWidth: 0}}>
-        <Text type="label" size="sm">
-          Break-glass admin accounts
-        </Text>
-        <Text type="supporting" color="secondary">
-          {BREAK_GLASS.accounts.join(' and ')} bypass SSO and MFA by design
-          for IdP-outage recovery. Credentials sealed in the Ops vault.{' '}
-          {BREAK_GLASS.custody}. Any use pages #security and forces
-          rotation.
-        </Text>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          Last rotation drill <Timestamp value={BREAK_GLASS.lastDrill} format="date" /> ·
-          next due <Timestamp value={BREAK_GLASS.nextDrill} format="date" />
-        </Text>
-        <div>
-          <Button label="View procedure" variant="ghost" size="sm" onClick={() => {}} />
-        </div>
-      </VStack>
     </div>
   );
 }
 
-function MfaPanel({
-  remindedIds,
-  onRemind,
-  onRemindAll,
-}: {
-  remindedIds: Set<string>;
-  onRemind: (id: string) => void;
-  onRemindAll: () => void;
-}) {
-  return (
-    <VStack gap={4}>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={FingerprintIcon} size="sm" color="secondary" />
-          <Heading level={2}>MFA enforcement</Heading>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Required for all employees · passkey or authenticator · 14-day
-          grace for new hires
-        </Text>
-      </VStack>
-      <MfaMeter />
-      <Divider />
-      <UnenrolledList
-        remindedIds={remindedIds}
-        onRemind={onRemind}
-        onRemindAll={onRemindAll}
-      />
-      <Divider />
-      <BreakGlassNote />
-    </VStack>
-  );
-}
+// ============= PAGE =============
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+export default function ItIdentitySso() {
+  const isNarrow = useMediaQuery('(max-width: 899px)');
+  const [openId, setOpenId] = useState('salesforce');
+  const [isReading, setIsReading] = useState(false);
+  const [certs, setCerts] = useState<Record<string, CertStage>>({});
+  const [rules, setRules] = useState<Record<string, Rule[]>>({});
+  const [replies, setReplies] = useState<Record<string, string>>({});
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [who, setWho] = useState(TESTERS[0].name);
+  /** null before a test, 0 to 3 while it runs, 4 when it is over. */
+  const [step, setStep] = useState<number | null>(null);
+  const [result, setResult] = useState<TestResult | null>(null);
 
-type ScopeFilter = 'all' | 'active' | 'expiring';
-type ProtocolFilter = 'all' | Protocol;
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const stop = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+  };
+  useEffect(() => stop, []);
 
-const STATUS_RANK: Record<ConnectionStatus, number> = {active: 0, disabled: 1};
+  const daysOf = (connection: Connection) => (certs[connection.id] === 'new' ? NEW_DAYS : connection.days);
+  const list = [...CONNECTIONS].sort((a, b) => daysOf(a) - daysOf(b));
+  const open = CONNECTIONS.find(connection => connection.id === openId) ?? CONNECTIONS[0];
+  const openRules = rules[open.id] ?? open.rules;
+  const reply = replies[open.id] ?? open.reply;
+  const tester = TESTERS.find(item => item.name === who) ?? TESTERS[0];
+  const stage = certs[open.id] ?? 'old';
+  const days = daysOf(open);
+  const isSoon = days < 60;
+  const people = openRules.reduce((total, rule) => total + GROUPS[rule.group], 0);
+  const unused = GROUP_NAMES.filter(group => !openRules.some(rule => rule.group === group));
+  const word = open.kind === 'SAML' ? 'certificate' : 'key';
 
-export default function ItIdentitySsoTemplate() {
-  const [connections, setConnections] = useState<Connection[]>(INITIAL_CONNECTIONS);
-  const [scope, setScope] = useState<ScopeFilter>('all');
-  const [protocolFilter, setProtocolFilter] = useState<ProtocolFilter>('all');
-  // The amber Figma row starts active so the credential story is visible
-  // on first paint.
-  const [activeId, setActiveId] = useState<string | null>('c-figma');
-  const [remindedIds, setRemindedIds] = useState<Set<string>>(new Set());
-  const [retriedIds, setRetriedIds] = useState<Set<string>>(new Set());
-  const [isRailOpen, setIsRailOpen] = useState(true);
-  const [announcement, setAnnouncement] = useState('');
-
-  // Responsive contract: <=1180px folds the enforcement rail into the
-  // scrolling column; <=860px drops the Assigned / Last sign-in columns.
-  const isRailFolded = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
-
-  // Posture chips re-derive from state so Rotate updates them in one pass.
-  const summary = useMemo(
-    () => ({
-      total: connections.length,
-      active: connections.filter(c => c.status === 'active').length,
-      expiring: connections.filter(
-        c => c.status === 'active' && credPosture(c) !== 'ok',
-      ).length,
-    }),
-    [connections],
-  );
-
-  const visibleRows = useMemo(
-    () =>
-      connections.filter(connection => {
-        const inScope =
-          scope === 'all' ||
-          (scope === 'active' && connection.status === 'active') ||
-          (scope === 'expiring' &&
-            connection.status === 'active' &&
-            credPosture(connection) !== 'ok');
-        if (!inScope) {
-          return false;
-        }
-        return protocolFilter === 'all' || connection.protocol === protocolFilter;
-      }),
-    [connections, scope, protocolFilter],
-  );
-
-  // Sort plugin — default busiest-first so Google/Slack lead and the
-  // disabled Zendesk row sinks.
-  const {sortedData, sortConfig} = useTableSortableState<Connection>({
-    data: visibleRows,
-    defaultSort: [{sortKey: 'weekTotal', direction: 'descending'}],
-    comparators: {
-      name: (a, b) => a.name.localeCompare(b.name),
-      status: (a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status],
-      weekTotal: (a, b) => a.weekTotal - b.weekTotal,
-      credExpires: (a, b) => Date.parse(a.credExpires) - Date.parse(b.credExpires),
-      assignedCount: (a, b) => a.assignedCount - b.assignedCount,
-      lastSignInMins: (a, b) =>
-        (a.lastSignInMins ?? Number.MAX_SAFE_INTEGER) -
-        (b.lastSignInMins ?? Number.MAX_SAFE_INTEGER),
-    },
-  });
-  const sortPlugin = useTableSortable<Connection>(sortConfig);
-
-  // Row-click plugin: clicking a row opens the detail strip below the table.
-  const activePlugin = useMemo<TablePlugin<Connection>>(
-    () => ({
-      transformBodyRow: (props, item) => {
-        const prevOnClick = props.htmlProps.onClick;
-        const isActive = item.id === activeId;
-        return {
-          ...props,
-          htmlProps: {
-            ...props.htmlProps,
-            onClick: event => {
-              prevOnClick?.(event);
-              setActiveId(item.id);
-            },
-            'aria-selected': isActive || undefined,
-            style: {
-              ...props.htmlProps.style,
-              cursor: 'pointer',
-              // Inset outline so the active row never bleeds onto neighbors.
-              ...(isActive
-                ? {boxShadow: 'inset 2px 0 0 var(--color-accent)'}
-                : null),
-            },
-          },
-        };
-      },
-    }),
-    [activeId],
-  );
-
-  const activeConnection = connections.find(c => c.id === activeId) ?? null;
-
-  // ----- handlers ---------------------------------------------------------
-
-  const rotateCertificate = (id: string) => {
-    const target = connections.find(c => c.id === id);
-    if (target === undefined || target.protocol !== 'SAML') {
-      return;
-    }
-    setConnections(prev =>
-      prev.map(c =>
-        c.id === id
-          ? {
-              ...c,
-              credIssued: '2026-07-03',
-              credExpires: '2029-07-03',
-              credSerial: 'D4:0C:5E:97:21:6B:F8:3A',
-              isRotated: true,
-            }
-          : c,
+  const reset = () => {
+    stop();
+    setStep(null);
+    setResult(null);
+  };
+  const runTest = (nextRules = openRules, nextReply = reply) => {
+    stop();
+    setResult(null);
+    setStep(0);
+    const outcome = testOf(open, nextRules, nextReply, tester);
+    for (let i = 1; i <= Math.min(outcome.end, 3); i++) timers.current.push(setTimeout(() => setStep(i), i * 550));
+    timers.current.push(
+      setTimeout(
+        () => {
+          setStep(4);
+          setResult(outcome);
+        },
+        (Math.min(outcome.end, 3) + 1) * 550,
       ),
     );
-    setAnnouncement(
-      `Signing certificate rotated for ${target.name} — new certificate expires Jul 3, 2029. Upload the new metadata to the service provider.`,
-    );
   };
 
-  const remindOne = (id: string) => {
-    const person = UNENROLLED.find(p => p.id === id);
-    setRemindedIds(prev => new Set(prev).add(id));
-    setAnnouncement(
-      person === undefined
-        ? 'Enrollment reminder sent'
-        : `MFA enrollment reminder sent to ${person.name}`,
-    );
+  const wire = (at: number): WireState => {
+    if (step == null) return 'idle';
+    if (result != null) return at < result.end ? 'ok' : at === result.end ? 'bad' : 'idle';
+    return at < step ? 'ok' : at === step ? 'live' : 'idle';
   };
 
-  const remindAll = () => {
-    const remaining = UNENROLLED.filter(p => !remindedIds.has(p.id)).length;
-    setRemindedIds(new Set(UNENROLLED.map(p => p.id)));
-    setAnnouncement(
-      `MFA enrollment reminders sent to ${remaining} unenrolled ${remaining === 1 ? 'employee' : 'employees'}`,
-    );
+  const changeRules = (next: Rule[]) => {
+    setRules(current => ({...current, [open.id]: next}));
+    reset();
+  };
+  const addRule = (group: string) => {
+    const next = [...openRules, {group, role: open.roles[open.roles.length - 1]}];
+    changeRules(next);
+    setFresh(group);
+    return next;
   };
 
-  const retrySyncError = (id: string) => {
-    const error = SYNC_ERRORS.find(e => e.id === id);
-    setRetriedIds(prev => new Set(prev).add(id));
-    setAnnouncement(
-      error === undefined
-        ? 'Provisioning retry queued'
-        : `Provisioning retry queued for ${error.subject} on ${error.app}`,
-    );
-  };
-
-  const syncNow = () => {
-    setAnnouncement(
-      `Directory sync started — ${DIRECTORY_SYNC.usersInScope} users and ${DIRECTORY_SYNC.groups} groups across ${DIRECTORY_SYNC.pushTargets} push targets`,
-    );
-  };
-
-  const forcePasswordReset = () => {
-    setAnnouncement(
-      'Password reset forced for 3 flagged accounts — users will re-authenticate on next sign-in',
-    );
-  };
-
-  const columns = useMemo(
-    () => buildColumns(isCompact, rotateCertificate),
-    // rotateCertificate only closes over setState + connections lookup;
-    // rebuild alongside connections so menus see fresh rotation state.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isCompact, connections],
+  const connections = (
+    <ul {...stylex.props(s.list)}>
+      {list.map(connection => {
+        const isOn = !isNarrow && connection.id === open.id;
+        const left = daysOf(connection);
+        const isBroken = connection.expects != null && (replies[connection.id] ?? connection.reply) !== connection.expects;
+        return (
+          <li key={connection.id}>
+            <button
+              type="button"
+              aria-current={isOn ? 'true' : undefined}
+              onClick={() => {
+                reset();
+                setFresh(null);
+                setOpenId(connection.id);
+                setIsReading(true);
+              }}
+              {...stylex.props(s.row, isOn && s.rowOn)}>
+              <AppTile connection={connection} />
+              <span>
+                <span {...stylex.props(s.rowName)}>{connection.name}</span>
+                <span {...stylex.props(s.rowSub, s.quiet, isBroken && s.broken)}>{isBroken ? 'Sign-in is failing' : connection.kind}</span>
+              </span>
+              <span {...stylex.props(s.left, left < 60 && s.soon)}>
+                {left}
+                <span {...stylex.props(s.leftSub)}>days left</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 
-  // ----- header: brand, tenant, sync, add connection, rail toggle --------
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : 'nowrap'}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={FingerprintIcon} size="md" color="secondary" />
-          <Heading level={1}>Identity &amp; SSO</Heading>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs · IdP tenant
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          As of Jul 3, 2026 · 16:00 UTC
-        </Text>
+  const detail = (
+    <div {...stylex.props(s.page)}>
+      {isNarrow && (
         <Button
-          label="Sync directory"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={FolderSyncIcon} size="sm" />}
-          isIconOnly={isCompact}
-          tooltip={isCompact ? 'Sync directory' : 'Last sync 15:45 UTC'}
-          onClick={syncNow}
+          label="All apps"
+          variant="ghost"
+          xstyle={s.back}
+          icon={<Icon icon={ArrowLeftIcon} size="sm" />}
+          onClick={() => {
+            reset();
+            setIsReading(false);
+          }}
         />
-        <Button
-          label="Add connection"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" />}
-          isIconOnly={isCompact}
-          tooltip={isCompact ? 'Add connection' : undefined}
-          onClick={() => setAnnouncement('New SSO connection wizard is not part of this demo')}
-        />
-        {!isRailFolded && (
-          <IconButton
-            label={isRailOpen ? 'Hide enforcement rail' : 'Show enforcement rail'}
-            tooltip={isRailOpen ? 'Hide MFA rail' : 'Show MFA rail'}
-            size="sm"
-            variant={isRailOpen ? 'secondary' : 'ghost'}
-            icon={<Icon icon={PanelRightIcon} size="sm" />}
-            onClick={() => setIsRailOpen(open => !open)}
-          />
-        )}
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- connections section: chips, protocol filter, table, detail ------
-  const postureChips: Array<{
-    scope: ScopeFilter;
-    count: number;
-    text: string;
-    dot?: string;
-    icon?: typeof ShieldCheckIcon;
-  }> = [
-    {scope: 'all', count: summary.total, text: 'connections', icon: FileKey2Icon},
-    {scope: 'active', count: summary.active, text: 'active', dot: 'var(--color-success)'},
-    {scope: 'expiring', count: summary.expiring, text: 'cert expiring', dot: 'var(--color-warning)'},
-  ];
-
-  const connectionsSection = (
-    <section aria-label="SSO connections">
-      <VStack gap={3}>
-        <HStack gap={3} vAlign="center" wrap="wrap" style={styles.chipRow}>
-          <VStack gap={0}>
-            <Heading level={2}>SSO connections</Heading>
-            <Text type="supporting" color="secondary">
-              Sign-in volume Jun 27 – Jul 3, 2026 · weekend bars muted
-            </Text>
-          </VStack>
-          <StackItem size="fill" />
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            {postureChips.map(chip => (
-              <ToggleButton
-                key={chip.scope}
-                label={`${chip.count} ${chip.text}`}
-                size="sm"
-                isPressed={scope === chip.scope}
-                onPressedChange={isPressed =>
-                  setScope(isPressed ? chip.scope : 'all')
-                }>
-                <HStack gap={1} vAlign="center">
-                  {chip.dot !== undefined ? (
-                    <span
-                      style={{...styles.chipCountDot, backgroundColor: chip.dot}}
-                      aria-hidden
-                    />
-                  ) : chip.icon !== undefined ? (
-                    <Icon icon={chip.icon} size="xsm" color="inherit" />
-                  ) : null}
-                  <Text type="inherit" hasTabularNumbers style={styles.chipCount}>
-                    {chip.count}
-                  </Text>
-                  <Text type="inherit">{chip.text}</Text>
-                </HStack>
-              </ToggleButton>
-            ))}
-          </HStack>
-          <SegmentedControl
-            label="Protocol"
-            value={protocolFilter}
-            onChange={value => setProtocolFilter(value as ProtocolFilter)}
-            size="sm">
-            <SegmentedControlItem label="All" value="all" />
-            <SegmentedControlItem label="SAML" value="SAML" />
-            <SegmentedControlItem label="OIDC" value="OIDC" />
-          </SegmentedControl>
-        </HStack>
-        <div style={styles.tableWrap}>
-          <Table<Connection>
-            data={sortedData}
-            columns={columns}
-            idKey="id"
-            density="balanced"
-            dividers="rows"
-            hasHover
-            plugins={{sort: sortPlugin, active: activePlugin}}
-            emptyState={
-              <EmptyState
-                isCompact
-                icon={<Icon icon={SearchXIcon} size="lg" />}
-                title="No connections match"
-                description="Clear the posture chip or protocol filter to see all 8 connections."
-              />
-            }
-          />
+      )}
+      <div {...stylex.props(s.top)}>
+        <AppTile connection={open} isBig />
+        <div>
+          <Heading level={2} xstyle={s.name}>
+            {open.name}
+          </Heading>
+          <span {...stylex.props(s.quiet, s.num)}>
+            {people} people sign in with Kestrel
+          </span>
         </div>
-        {activeConnection !== null ? (
-          <ConnectionDetail
-            connection={activeConnection}
-            onRotate={rotateCertificate}
-            onClose={() => setActiveId(null)}
-          />
-        ) : null}
-      </VStack>
-    </section>
+      </div>
+
+      <section {...stylex.props(s.panel)}>
+        <div {...stylex.props(s.testHead)}>
+          <Heading level={3} xstyle={[s.h2, s.testTitle]}>
+            Would it work right now?
+          </Heading>
+          <div {...stylex.props(s.who)}>
+            <Selector
+              label="Sign in as"
+              isLabelHidden
+              width="100%"
+              options={TESTERS.map(item => ({value: item.name, label: item.name}))}
+              value={who}
+              onChange={value => {
+                reset();
+                setWho(value);
+              }}
+            />
+          </div>
+          <Button label={result == null ? 'Test sign-in' : 'Test again'} variant="primary" isLoading={step != null && result == null} onClick={() => runTest()} />
+        </div>
+
+        <div {...stylex.props(s.flow)}>
+          <div {...stylex.props(s.node)}>
+            <span {...stylex.props(s.disc, result?.end === 4 && s.discOk)}>
+              <UserRoundIcon size={24} strokeWidth={1.8} aria-hidden="true" />
+            </span>
+            {tester.name.split(' ')[0]}
+          </div>
+          <div {...stylex.props(s.wires)}>
+            <Wire state={wire(0)} />
+            <Wire state={wire(1)} isReply />
+          </div>
+          <div {...stylex.props(s.node)}>
+            <span {...stylex.props(s.disc, s.discBrand, result?.end === 1 && s.discBad)}>
+              <svg viewBox="0 0 28 28" width="34" height="34" aria-hidden="true">
+                <path d="M3.5 7.5c5.5-.4 9 1.6 10.5 5 1.5-3.4 5-5.4 10.5-5-.7 5.3-3.6 8.6-7.8 9.3L14 22.5l-2.7-5.7C7.1 16.1 4.2 12.8 3.5 7.5Z" fill="currentColor" />
+              </svg>
+            </span>
+            Kestrel
+          </div>
+          <div {...stylex.props(s.wires)}>
+            <Wire state={wire(2)} />
+            <Wire state={wire(3)} isReply />
+          </div>
+          <div {...stylex.props(s.node)}>
+            <span {...stylex.props(s.disc, result?.end === 3 && s.discBad, result?.end === 4 && s.discOk)} style={{backgroundColor: open.color, color: '#FFFFFF'}}>
+              <open.glyph size={26} strokeWidth={1.8} aria-hidden="true" />
+            </span>
+            {open.name}
+          </div>
+        </div>
+
+        <div role="status" {...stylex.props(s.result)}>
+          {result == null ? (
+            <span {...stylex.props(s.quiet)}>
+              {step == null
+                ? `We sign in as ${tester.name.split(' ')[0]} from start to finish. They won’t notice.`
+                : ['Asking for a passkey', 'Checking their groups', `Sending the signed answer to ${open.name}`, `Waiting for ${open.name}`][Math.min(step, 3)]}
+            </span>
+          ) : (
+            <>
+              <span {...stylex.props(s.resultText)}>
+                <span {...stylex.props(s.strong, result.end === 4 ? s.resultOk : s.broken)}>{result.title}.</span> {result.detail}
+              </span>
+              {result.end === 1 && (
+                <Button
+                  label={`Let ${tester.group} in`}
+                  size="sm"
+                  onClick={() => runTest(addRule(tester.group))}
+                />
+              )}
+              {result.end === 3 && open.expects != null && (
+                <Button
+                  label="Use their address"
+                  size="sm"
+                  onClick={() => {
+                    const next = open.expects ?? reply;
+                    setReplies(current => ({...current, [open.id]: next}));
+                    runTest(openRules, next);
+                  }}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
+      <section {...stylex.props(s.panel, s.cert)}>
+        <Dial days={days} isSoon={isSoon} />
+        <div {...stylex.props(s.certText)}>
+          <Heading level={3} xstyle={s.h2}>
+            {stage === 'both' ? `Two ${word}s work right now` : `The ${word} ends ${dateIn(days)}`}
+          </Heading>
+          {stage === 'both' ? (
+            <>
+              <div {...stylex.props(s.lanes)}>
+                <div {...stylex.props(s.lane)}>
+                  Old
+                  <span {...stylex.props(s.laneTrack)}>
+                    <span {...stylex.props(s.laneFill)} style={{width: `${(open.days / NEW_DAYS) * 100}%`, backgroundColor: isSoon ? 'var(--color-warning)' : 'var(--color-text-secondary)'}} />
+                  </span>
+                </div>
+                <div {...stylex.props(s.lane)}>
+                  New
+                  <span {...stylex.props(s.laneTrack)}>
+                    <span {...stylex.props(s.laneFill)} style={{width: '100%', backgroundColor: 'var(--it-brand)'}} />
+                  </span>
+                </div>
+              </div>
+              <span {...stylex.props(s.quiet)}>
+                Add the new one in {open.name}, then switch. The new one lasts until {dateIn(NEW_DAYS)}.
+              </span>
+              <Button
+                label={`Switch to the new ${word}`}
+                variant="primary"
+                onClick={() => {
+                  setCerts(current => ({...current, [open.id]: 'new'}));
+                  reset();
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <span {...stylex.props(s.quiet)}>
+                {stage === 'new' ? 'The old one is retired. No one was signed out.' : `After that, no one can sign in to ${open.name}.`}
+              </span>
+              {stage === 'old' && (
+                <Button
+                  label={`Make a new ${word}`}
+                  variant={isSoon ? 'primary' : 'secondary'}
+                  onClick={() => setCerts(current => ({...current, [open.id]: 'both'}))}
+                />
+              )}
+            </>
+          )}
+        </div>
+      </section>
+
+      <section {...stylex.props(s.panel)}>
+        <Heading level={3} xstyle={s.h2}>
+          Who gets in, and as what
+        </Heading>
+        <ul {...stylex.props(s.rules)}>
+          {openRules.map(rule => (
+            <li key={rule.group} {...stylex.props(s.rule, rule.group === fresh && s.ruleNew)}>
+              <span>
+                <span {...stylex.props(s.strong)}>{rule.group}</span>
+                <br />
+                <span {...stylex.props(s.quiet, s.num)}>{GROUPS[rule.group]} people</span>
+              </span>
+              <ArrowRightIcon size={16} aria-label="become" {...stylex.props(s.arrow)} />
+              <Selector
+                label={`Role for ${rule.group}`}
+                isLabelHidden
+                width="100%"
+                options={open.roles}
+                value={rule.role}
+                onChange={role => changeRules(openRules.map(item => (item.group === rule.group ? {...item, role} : item)))}
+              />
+              <IconButton
+                label={`Remove ${rule.group}`}
+                tooltip="Remove"
+                size="sm"
+                variant="ghost"
+                icon={<Icon icon={XIcon} size="sm" />}
+                onClick={() => changeRules(openRules.filter(item => item.group !== rule.group))}
+              />
+            </li>
+          ))}
+        </ul>
+        {openRules.length === 0 && (
+          <span {...stylex.props(s.testHead, s.soon, s.quiet)}>
+            <TriangleAlertIcon size={16} aria-hidden="true" />
+            No one can sign in until you add a group.
+          </span>
+        )}
+        {unused.length > 0 && (
+          <div {...stylex.props(s.rulesEnd)}>
+            <div {...stylex.props(s.add)}>
+              <Selector
+                key={openRules.length}
+                label="Add a group"
+                isLabelHidden
+                width="100%"
+                placeholder="Add a group"
+                startIcon={PlusIcon}
+                options={unused}
+                onChange={group => addRule(group)}
+              />
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
   );
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.root)} style={PALETTE}>
       <Layout
         height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
-              </div>
-              <div style={styles.pageScroll}>
-                {connectionsSection}
-                <div style={styles.policyGrid}>
-                  <DirectorySyncPanel
-                    retriedIds={retriedIds}
-                    onRetry={retrySyncError}
-                    onSyncNow={syncNow}
-                  />
-                  <VStack gap={4}>
-                    <PasswordPolicyCard onForceReset={forcePasswordReset} />
-                    <SessionPolicyCard />
-                  </VStack>
-                </div>
-                {/* <=1180px: the enforcement rail folds into the column so
-                    MFA posture is never lost. */}
-                {isRailFolded ? (
-                  <div style={styles.sectionPanel}>
-                    <MfaPanel
-                      remindedIds={remindedIds}
-                      onRemind={remindOne}
-                      onRemindAll={remindAll}
-                    />
-                  </div>
-                ) : null}
-              </div>
+        header={
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <Heading level={1} xstyle={s.title}>
+                Sign-in
+              </Heading>
+              <span {...stylex.props(s.gap)} />
+              <Avatar name="Tom Okonkwo" size={32} tooltip />
             </div>
-          </LayoutContent>
+          </LayoutHeader>
         }
-        end={
-          !isRailFolded && isRailOpen ? (
-            <LayoutPanel width={340} padding={0} hasDivider label="MFA enforcement">
-              <div style={styles.railScroll}>
-                <MfaPanel
-                  remindedIds={remindedIds}
-                  onRemind={remindOne}
-                  onRemindAll={remindAll}
-                />
-              </div>
+        start={
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={340} padding={0} isScrollable={false} label="Apps">
+              {connections}
             </LayoutPanel>
-          ) : undefined
+          )
+        }
+        content={
+          <LayoutContent padding={0} role="main">
+            <Fragment key={isNarrow && !isReading ? 'list' : open.id}>{isNarrow && !isReading ? connections : detail}</Fragment>
+          </LayoutContent>
         }
       />
     </div>

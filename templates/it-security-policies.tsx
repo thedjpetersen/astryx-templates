@@ -3,1600 +3,736 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs endpoint-policy
- *   catalog (5 policies, per-department flagged-device rows, exception
- *   grants, an 8-week enforcement trend, fixed ISO timestamps in July 2026).
- *   No clocks, no randomness, no network media.
- * @output Endpoint Security Policies — the IT-admin policy center of the
- *   Kestrel Labs workforce platform (142 managed devices, 137 in policy
- *   scope). Five policy cards (Disk Encryption, Screen Lock, OS Updates,
- *   EDR Required, USB Storage) with enforcement pills, coverage meters, and
- *   platform icons; a department x policy compliance matrix whose cells
- *   drill into the selected-policy panel; an exceptions table with one
- *   expired grant flagged red; a Screen Lock draft-change banner
- *   (10 min -> 5 min, 34 devices affected) with a schedule-rollout action;
- *   an enforcement-trend mini chart; and a 340px policy inspector with an
- *   enforcement SegmentedControl and the flagged-device list.
- * @position Page template; emitted by `astryx template it-security-policies`
+ * Endpoint Security Policies: what every laptop has to do, and who a stricter rule would hit.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (title + fleet chips + sync stamp)
- *   | content (draft banner, policy-card rack, matrix + trend row,
- *     exceptions table — one vertical scroller)
- *   | end panel 340 (policy inspector, scrolls independently).
- * Container policy: app-shell archetype — frame rows and panels only; the
- *   policy cards are styled clickable divs (selection state, aria-pressed),
- *   not Cards; matrix and chart are styled divs inside framed sections.
- * Color policy: token-pure everywhere; the only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens used
- *   for policy glyphs, matrix cell states, and the trend bars (the demo
- *   does not inject `--color-data-categorical-*`).
+ * All 137 laptops are on the page, grouped by team, one small laptop each. Dragging a rule
+ * recolors them as it moves, so the cost of a stricter setting is visible before it is
+ * published. Publishing pushes the change out and the laptops fix themselves in waves.
+ *
+ * Frame: LayoutHeader (mark, title) | five rules with fleet bars (LayoutPanel start, 360px) |
+ * one rule: setting and enforcement, the fleet, exceptions, over a pinned publish bar that
+ * appears only when something changed.
  *
  * Responsive contract:
- * - > 1180px: full frame with the 340px inspector panel.
- * - <= 1180px: the inspector is dropped — the cards, matrix, and
- *   exceptions table remain the source of truth.
- * - The card rack auto-fits (185px floor) and the trend chart wraps under
- *   the matrix whenever the matrix cannot keep all 5 policy columns —
- *   both are container-width driven, so the demo's narrow preview panel
- *   lays out correctly even though media queries see the full window.
- * - <= 900px: the card rack wraps 2-up, the matrix and exceptions table
- *   scroll horizontally inside their sections (deliberate), and the
- *   header chip row wraps.
- * - The content column is the single vertical scroller; the inspector
- *   scrolls independently (`minHeight: 0` down both flex chains).
+ * - >=900px: list and rule side by side.
+ * - <900px: the list fills the screen; a rule opens over it with a back button.
+ *
+ * Container policy: rows in the list, one panel each for setting, fleet, and exceptions.
+ * Fixture policy: laptops are built by fixed arithmetic, dates counted from Fri, Jul 3 2026.
+ * No clocks, randomness, or network assets.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {Fragment, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
 
-import {
-  CalendarClockIcon,
-  CheckCircle2Icon,
-  ChevronRightIcon,
-  ClockIcon,
-  HardDriveIcon,
-  HistoryIcon,
-  LaptopIcon,
-  LockIcon,
-  MonitorIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  ShieldCheckIcon,
-  ShieldIcon,
-  SmartphoneIcon,
-  UsbIcon,
-  XIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Slider} from '@astryxdesign/core/Slider';
+import {ArrowLeftIcon, HardDriveIcon, LockIcon, RefreshCwIcon, ShieldCheckIcon, UsbIcon, XIcon, type LucideIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  headerBar: {padding: 'var(--spacing-3) var(--spacing-4)'},
-  headerChips: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-2)', alignItems: 'center'},
-  fleetChip: {
-    display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 10px',
-    borderRadius: 999, border: 'var(--border-width) solid var(--color-border)',
-    fontSize: 12, fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)', whiteSpace: 'nowrap',
-  },
-  syncStamp: {display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap'},
-  // Content column --------------------------------------------------------
-  contentScroll: {
-    height: '100%', minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)',
-  },
-  sectionHead: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', flexWrap: 'wrap'},
-  // Policy card rack — auto-fit so cards wrap instead of crushing their
-  // labels when the content column narrows (5-up only when they all fit).
-  cardRack: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 'var(--spacing-3)'},
-  cardRackCompact: {gridTemplateColumns: 'repeat(2, minmax(0, 1fr))'},
-  policyCard: {
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3) 10px', borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    textAlign: 'start', cursor: 'pointer', font: 'inherit', color: 'inherit', minWidth: 0,
-  },
-  // Inset outline so selection never bleeds onto grid neighbors.
-  policyCardActive: {boxShadow: 'inset 0 0 0 2px var(--color-accent)', borderColor: 'transparent'},
-  policyGlyph: {
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    width: 24, height: 24, borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)', flexShrink: 0,
-  },
-  enforcePill: {
-    display: 'inline-flex', alignItems: 'center', gap: 5, padding: '1px 6px',
-    borderRadius: 999, fontSize: 10, fontWeight: 600, letterSpacing: '0.01em',
-    textTransform: 'uppercase', whiteSpace: 'nowrap', flexShrink: 0,
-  },
-  platformRow: {display: 'flex', alignItems: 'center', gap: 6, color: 'var(--color-text-secondary)'},
-  coverageNums: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  // Framed sections --------------------------------------------------------
-  section: {
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    display: 'flex', flexDirection: 'column', minWidth: 0,
-  },
-  sectionBar: {
-    padding: 'var(--spacing-2) var(--spacing-3)', display: 'flex',
-    alignItems: 'center', gap: 'var(--spacing-2)', flexWrap: 'wrap',
-  },
-  sectionBody: {padding: 'var(--spacing-3)', paddingTop: 0},
-  // Flex-wrap row: side-by-side only when the matrix keeps its full 620px
-  // (all 5 policy columns visible); otherwise the trend wraps below.
-  matrixTrendRow: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-4)', alignItems: 'stretch'},
-  matrixFlex: {flex: '99 1 620px', minWidth: 0},
-  trendFlex: {flex: '1 1 300px', minWidth: 280},
-  // Compliance matrix ------------------------------------------------------
-  matrixScroll: {overflowX: 'auto', padding: '0 var(--spacing-3) var(--spacing-3)'},
-  matrixGrid: {display: 'grid', minWidth: 620, alignItems: 'stretch'},
-  // Two-line policy header (icon + short name / pill) — never overlaps a
-  // neighbor even at the 94px column floor.
-  matrixHeadCell: {
-    padding: '6px 8px', borderBottom: 'var(--border-width) solid var(--color-border)',
-    display: 'flex', flexDirection: 'column', alignItems: 'center',
-    justifyContent: 'flex-end', gap: 3, minWidth: 0,
-  },
-  matrixHeadName: {display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%', minWidth: 0},
-  matrixHeadDept: {
-    padding: '6px 10px', borderBottom: 'var(--border-width) solid var(--color-border)',
-    display: 'flex', alignItems: 'flex-end',
-  },
-  matrixDeptCell: {
-    padding: '7px 10px', display: 'flex', alignItems: 'baseline', gap: 6,
-    whiteSpace: 'nowrap', borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  matrixCell: {
-    margin: 0, padding: '5px 10px', display: 'flex', flexDirection: 'column',
-    alignItems: 'center', justifyContent: 'center', gap: 1,
-    cursor: 'pointer', font: 'inherit', color: 'inherit', backgroundColor: 'transparent',
-    border: 'none', borderBottom: 'var(--border-width) solid var(--color-border)',
-    minWidth: 0,
-  },
-  matrixCellActive: {boxShadow: 'inset 0 0 0 2px var(--color-accent)', borderRadius: 6},
-  matrixPct: {fontVariantNumeric: 'tabular-nums', fontSize: 13, fontWeight: 600, lineHeight: 1.2},
-  matrixSub: {fontSize: 10.5, lineHeight: 1.2, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
-  matrixTotalCell: {padding: '7px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1},
-  // Enforcement trend chart ------------------------------------------------
-  chartArea: {display: 'flex', gap: 8, padding: '0 var(--spacing-3)'},
-  chartYAxis: {
-    display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-    alignItems: 'flex-end', width: 34, flexShrink: 0,
-    // Extend past the plot so the axis labels center on the gridlines.
-    margin: '-6px 0',
-  },
-  chartPlot: {position: 'relative', flex: 1, minWidth: 0, height: 120},
-  chartGridline: {position: 'absolute', insetInline: 0, borderTop: 'var(--border-width) dashed var(--color-border)'},
-  chartBars: {position: 'absolute', inset: 0, display: 'flex', alignItems: 'flex-end', gap: 6},
-  chartBarSlot: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', height: '100%'},
-  chartBar: {
-    width: '100%', maxWidth: 42, borderRadius: '3px 3px 0 0',
-    backgroundColor: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  },
-  chartBarEvent: {backgroundColor: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))'},
-  chartXAxis: {display: 'flex', gap: 6, padding: '4px var(--spacing-3) 0', marginInlineStart: 42},
-  chartXLabel: {
-    flex: 1, minWidth: 0, textAlign: 'center', fontSize: 10,
-    color: 'var(--color-text-secondary)', whiteSpace: 'nowrap',
-  },
-  eventRow: {display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0},
-  eventDot: {
-    width: 8, height: 8, borderRadius: '50%', flexShrink: 0, marginTop: 5,
-    backgroundColor: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  },
-  // Exceptions table -------------------------------------------------------
-  exceptionsScroll: {overflowX: 'auto', padding: '0 var(--spacing-3) var(--spacing-3)'},
-  expiredText: {color: 'light-dark(#DC2626, #F87171)', fontWeight: 600, whiteSpace: 'nowrap'},
-  monoText: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
-  },
-  // Inspector panel --------------------------------------------------------
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  panelScroll: {
-    flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)',
-  },
-  flaggedRow: {display: 'flex', alignItems: 'center', gap: 8, minWidth: 0},
-  deptChip: {
-    display: 'inline-flex', alignItems: 'center', padding: '0 7px',
-    borderRadius: 999, border: 'var(--border-width) solid var(--color-border)',
-    fontSize: 10.5, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap',
-  },
-};
+type RuleId = 'lock' | 'update' | 'disk' | 'agent' | 'usb';
+type Mode = 'off' | 'warn' | 'block';
 
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const PALETTE = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  red: 'light-dark(#DC2626, #F87171)',
-} as const;
-
-// ---------------------------------------------------------------------------
-// DATA — one shared fictional company: Kestrel Labs, a 140-person platform
-// company (Engineering 52, Design 18, GTM 34, Ops 16, Finance 8, People 12).
-// The MDM fleet matches `it-device-inventory`: 142 managed devices, 5 in
-// transit (incl. the Ava Lindqvist / Ken Tanaka new-hire laptops), so 137
-// active endpoints sit in policy scope. Encryption-off 6 and OS-out-of-
-// policy 3 reconcile with that template's violation pills. All timestamps
-// are fixed ISO strings in early July 2026.
-// ---------------------------------------------------------------------------
-
-type EnforcementLevel = 'enforce' | 'warn' | 'report';
-type PolicyId = 'encryption' | 'screenlock' | 'osupdate' | 'edr' | 'usb';
-type Dept = 'Engineering' | 'Design' | 'GTM' | 'Ops' | 'Finance' | 'People';
-type Platform = 'macos' | 'windows' | 'mobile';
-
-const FLEET = {
-  managed: 142,
-  inTransit: 5,
-  inScope: 137, // managed - inTransit; every policy denominator below.
-  lastSyncAt: '2026-07-02T16:40:00Z',
-} as const;
-
-const ENFORCEMENT_META: Record<
-  EnforcementLevel,
-  {label: string; color: string; bg: string; help: string}
-> = {
-  enforce: {
-    label: 'Enforce',
-    color: 'light-dark(#0B991F, #34C759)',
-    bg: 'light-dark(rgba(11,153,31,0.12), rgba(52,199,89,0.16))',
-    help: 'Non-compliant devices are blocked from company resources.',
-  },
-  warn: {
-    label: 'Warn',
-    color: 'light-dark(#B45309, #FBBF24)',
-    bg: 'light-dark(rgba(180,83,9,0.12), rgba(251,191,36,0.14))',
-    help: 'Owners get a nag with a remediation deadline; access stays on.',
-  },
-  report: {
-    label: 'Report',
-    color: 'light-dark(#475569, #94A3B8)',
-    bg: 'light-dark(rgba(71,85,105,0.10), rgba(148,163,184,0.14))',
-    help: 'Silent telemetry only — violations are logged, never surfaced.',
-  },
-};
-
-const PLATFORM_META: Record<Platform, {label: string; icon: typeof LaptopIcon}> = {
-  macos: {label: 'macOS', icon: LaptopIcon},
-  windows: {label: 'Windows', icon: MonitorIcon},
-  mobile: {label: 'iOS / Android', icon: SmartphoneIcon},
-};
-
-interface Policy {
-  id: PolicyId;
-  name: string;
-  /** Compact label for the matrix column headers (94px floor). */
-  shortName: string;
-  glyph: typeof LaptopIcon;
-  glyphColor: string;
-  level: EnforcementLevel;
-  platforms: Platform[];
-  summary: string;
-  rules: Array<{label: string; value: string}>;
-  lastChangedBy: string;
-  lastChangedAt: string;
-  note?: string;
+interface Laptop {
+  id: string;
+  person: string;
+  team: string;
+  /** What each rule sees on this laptop. Higher is looser. */
+  reads: Record<RuleId, number>;
+  isOffline: boolean;
 }
 
-const POLICIES: Policy[] = [
-  {
-    id: 'encryption',
-    name: 'Disk Encryption',
-    shortName: 'Encryption',
-    glyph: HardDriveIcon,
-    glyphColor: PALETTE.blue,
-    level: 'enforce',
-    platforms: ['macos', 'windows'],
-    summary:
-      'FileVault / BitLocker must be on with the recovery key escrowed to MDM.',
-    rules: [
-      {label: 'Requirement', value: 'Full-disk encryption on'},
-      {label: 'Recovery key', value: 'Escrowed to MDM'},
-      {label: 'Grace period', value: '24h after enrollment'},
-    ],
-    lastChangedBy: 'Tom Okonkwo',
-    lastChangedAt: '2026-04-14T09:20:00Z',
+const TEAMS: [string, number][] = [
+  ['Engineering', 46],
+  ['Sales', 24],
+  ['Support', 22],
+  ['Finance', 14],
+  ['Design', 12],
+  ['Leadership', 10],
+  ['People', 9],
+];
+const FIRST = 'Priya,Marcus,Leo,Hana,Omar,Grace,Elias,Nadia,Ken,Rosa,Ines,Dana,Sofia,Jonas,Mei,Aisha,Theo,Clara,Ravi,Ella,Mateo,Freya,Ivan,Lucia'.split(',');
+const LAST = 'Raman,Webb,Fontaine,Watanabe,Haddad,Okafor,Berg,Petrova,Tanaka,Delgado,Ferreira,Whitfield,Marchetti,Weber,Chen,Bello,Laurent,Nguyen,Shah,Novak,Silva,Holm,Kozlov'.split(',');
+
+const LOCK_READS = [2, 5, 5, 5, 10, 5, 10, 2, 5, 15, 5, 10, 5, 1, 5, 10, 5, 30, 2, 5];
+const UPDATE_READS = [3, 0, 11, 5, 0, 18, 2, 6, 0, 9, 1, 24, 4, 0, 6, 12, 2, 41, 0, 5, 7, 1, 3];
+
+const FLEET: Laptop[] = TEAMS.flatMap(([team, count]) => Array.from({length: count}, () => team)).map((team, i) => ({
+  id: `p${i}`,
+  team,
+  person: `${FIRST[i % 24]} ${LAST[(i * 5 + Math.floor(i / 24) * 3) % 23]}`,
+  reads: {
+    lock: LOCK_READS[(i * 7 + 3) % 20],
+    update: UPDATE_READS[(i * 5 + 2) % 23],
+    disk: i % 23 === 9 ? 1 : 0,
+    agent: i % 15 === 6 ? 1 : 0,
+    usb: i % 9 === 4 ? 2 : i % 7 === 2 ? 1 : 0,
   },
+  isOffline: i % 13 === 5,
+}));
+
+interface Rule {
+  id: RuleId;
+  name: string;
+  glyph: LucideIcon;
+  /** Slider stops from strict to loose. A single stop means there is nothing to set. */
+  stops: number[];
+  title: (stop: number) => string;
+  ends?: [string, string];
+  /** What a laptop that fails looks like. */
+  fail: (read: number) => string;
+  live: {stop: number; mode: Mode};
+  /** Whether laptops can fix this on their own once it is published. */
+  isPushed: boolean;
+}
+
+const plural = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
+
+const RULES: Rule[] = [
   {
-    id: 'screenlock',
-    name: 'Screen Lock',
-    shortName: 'Screen Lock',
+    id: 'lock',
+    name: 'Screen lock',
     glyph: LockIcon,
-    glyphColor: PALETTE.teal,
-    level: 'enforce',
-    platforms: ['macos', 'windows', 'mobile'],
-    summary:
-      'Idle screens must lock and require a password (or biometric) to resume.',
-    rules: [
-      {label: 'Max idle', value: '10 min (draft: 5 min)'},
-      {label: 'Re-auth', value: 'Immediately on wake'},
-      {label: 'Mobile', value: 'Passcode + Face/Touch ID'},
-    ],
-    lastChangedBy: 'Tom Okonkwo',
-    lastChangedAt: '2026-05-06T14:05:00Z',
+    stops: [1, 2, 5, 10, 15, 30],
+    title: stop => `Lock after ${plural(stop, 'minute')}`,
+    ends: ['1 minute', '30 minutes'],
+    fail: read => `locks after ${plural(read, 'minute')}`,
+    live: {stop: 3, mode: 'warn'},
+    isPushed: true,
   },
   {
-    id: 'osupdate',
-    name: 'OS Updates',
-    shortName: 'OS Updates',
+    id: 'update',
+    name: 'System updates',
     glyph: RefreshCwIcon,
-    glyphColor: PALETTE.green,
-    level: 'enforce',
-    platforms: ['macos', 'windows', 'mobile'],
-    summary:
-      'Devices must run an OS released or patched within the last 60 days.',
-    rules: [
-      {label: 'Max patch age', value: '60 days'},
-      {label: 'Deferral', value: 'Up to 14 days, then forced'},
-      {label: 'Install window', value: '02:00–05:00 local'},
-    ],
-    lastChangedBy: 'Tom Okonkwo',
-    lastChangedAt: '2026-06-03T10:12:00Z',
-    note: 'Moved from Warn to Enforce on Jun 3 after the deferral window closed.',
+    stops: [3, 7, 14, 30, 60],
+    title: stop => `Update within ${plural(stop, 'day')}`,
+    ends: ['3 days', '60 days'],
+    fail: read => `is ${plural(read, 'day')} behind`,
+    live: {stop: 2, mode: 'block'},
+    isPushed: true,
   },
   {
-    id: 'edr',
-    name: 'EDR Required',
-    shortName: 'EDR',
+    id: 'disk',
+    name: 'Disk encryption',
+    glyph: HardDriveIcon,
+    stops: [0],
+    title: () => 'Encrypt every disk',
+    fail: () => 'isn’t encrypted',
+    live: {stop: 0, mode: 'block'},
+    isPushed: false,
+  },
+  {
+    id: 'agent',
+    name: 'Security agent',
     glyph: ShieldCheckIcon,
-    glyphColor: PALETTE.purple,
-    level: 'warn',
-    platforms: ['macos', 'windows'],
-    summary:
-      'The CrowdStrike Falcon sensor must be installed, healthy, and phoning home.',
-    rules: [
-      {label: 'Sensor', value: 'Falcon ≥ 7.16'},
-      {label: 'Health check', value: 'Heartbeat < 24h old'},
-      {label: 'Tamper', value: 'Uninstall token required'},
-    ],
-    lastChangedBy: 'Tom Okonkwo',
-    lastChangedAt: '2026-06-17T11:30:00Z',
-    note: 'Pilot moved from Report to Warn on Jun 17; Enforce planned for Aug 1.',
+    stops: [0],
+    title: () => 'Run the security agent',
+    fail: () => 'runs an old version',
+    live: {stop: 0, mode: 'warn'},
+    isPushed: true,
   },
   {
     id: 'usb',
-    name: 'USB Storage',
-    shortName: 'USB',
+    name: 'USB drives',
     glyph: UsbIcon,
-    glyphColor: PALETTE.orange,
-    level: 'report',
-    platforms: ['macos', 'windows'],
-    summary:
-      'Mounting removable mass storage is logged; write access needs an exception.',
-    rules: [
-      {label: 'Mount events', value: 'Logged to MDM'},
-      {label: 'Write access', value: 'Exception required'},
-      {label: 'Mobile', value: 'Out of scope — counted compliant'},
-    ],
-    lastChangedBy: 'Tom Okonkwo',
-    lastChangedAt: '2026-05-20T15:45:00Z',
+    stops: [0, 1, 2],
+    title: stop => ['No USB drives at all', 'Read USB drives, never copy to them', 'Use USB drives freely'][stop],
+    ends: ['Blocked', 'Allowed'],
+    fail: read => (read === 2 ? 'copied files to a drive last month' : 'opened a drive last month'),
+    live: {stop: 2, mode: 'off'},
+    isPushed: false,
   },
 ];
 
-const POLICY_BY_ID = new Map(POLICIES.map(policy => [policy.id, policy]));
-
-// Canonical department headcounts sum to 140; device counts sum to the
-// 137 in-scope endpoints (the 5 in-transit units are unassigned to scope).
-const DEPARTMENTS: Array<{dept: Dept; headcount: number; devices: number}> = [
-  {dept: 'Engineering', headcount: 52, devices: 51},
-  {dept: 'Design', headcount: 18, devices: 18},
-  {dept: 'GTM', headcount: 34, devices: 33},
-  {dept: 'Ops', headcount: 16, devices: 15},
-  {dept: 'Finance', headcount: 8, devices: 8},
-  {dept: 'People', headcount: 12, devices: 12},
-];
-
-// Every flagged (non-compliant) device, one row each. The matrix, the
-// policy-card coverage meters, the header chips, and the inspector list are
-// all DERIVED from this single list, so the numbers reconcile by
-// construction: encryption 6 · screenlock 2 · osupdate 3 · edr 13 · usb 8.
-interface FlaggedDevice {
-  policy: PolicyId;
-  dept: Dept;
-  owner: string;
-  host: string;
-  detail: string;
+interface Exception {
+  laptop: string;
+  why: string;
+  /** Days left. Negative once it has run out. */
+  days: number;
 }
-
-const FLAGGED: FlaggedDevice[] = [
-  // Disk Encryption — 6 (matches the device-inventory "Encryption off 6").
-  {policy: 'encryption', dept: 'Engineering', owner: 'Rhea Solano', host: 'kl-rhea-s-mbp16', detail: 'FileVault off since re-image'},
-  {policy: 'encryption', dept: 'Engineering', owner: 'Dev Batra', host: 'kl-dev-b-mbp14', detail: 'Recovery key not escrowed'},
-  {policy: 'encryption', dept: 'GTM', owner: 'Jonah Fields', host: 'kl-jonah-f-mbp14', detail: 'Expired kiosk exception (KL-MBP-0104)'},
-  {policy: 'encryption', dept: 'GTM', owner: 'Carla Mendes', host: 'kl-carla-m-air13', detail: 'FileVault deferred 3×'},
-  {policy: 'encryption', dept: 'GTM', owner: 'Ben Ashworth', host: 'kl-ben-a-mbp14', detail: 'Recovery key not escrowed'},
-  {policy: 'encryption', dept: 'Ops', owner: 'Yusuf Adeyemi', host: 'kl-yusuf-a-mbp14', detail: 'FileVault off since re-image'},
-  // Screen Lock — 2.
-  {policy: 'screenlock', dept: 'Design', owner: 'Milo Grant', host: 'kl-milo-g-mbp16', detail: 'Idle lock set to 20 min'},
-  {policy: 'screenlock', dept: 'GTM', owner: 'Tessa Bright', host: 'kl-tessa-b-iph15', detail: 'No passcode on managed phone'},
-  // OS Updates — 3 (matches the device-inventory "OS out of policy 3").
-  {policy: 'osupdate', dept: 'Engineering', owner: 'Marcus Webb', host: 'kl-marcus-w-mbp16', detail: 'macOS 15.2 — 74 days stale'},
-  {policy: 'osupdate', dept: 'GTM', owner: 'Ines Duarte', host: 'kl-ines-d-air13', detail: 'Deferral window exhausted'},
-  {policy: 'osupdate', dept: 'People', owner: 'Grace Njeri', host: 'kl-grace-n-mbp14', detail: 'Pending 02:00 install window'},
-  // EDR Required — 13 (Warn pilot since Jun 17; Enforce planned Aug 1).
-  {policy: 'edr', dept: 'Engineering', owner: 'Petra Kovac', host: 'kl-petra-k-mbp16', detail: 'Sensor never installed'},
-  {policy: 'edr', dept: 'Engineering', owner: 'Sam Whitaker', host: 'kl-sam-w-mbp14', detail: 'Heartbeat 6 days stale'},
-  {policy: 'edr', dept: 'Engineering', owner: 'Lena Fischer', host: 'kl-lena-f-mbp16', detail: 'Falcon 7.12 — below floor'},
-  {policy: 'edr', dept: 'Engineering', owner: 'Owen Reyes', host: 'kl-owen-r-mbp14', detail: 'Sensor in reduced-functionality mode'},
-  {policy: 'edr', dept: 'Design', owner: 'Sofia Ortiz', host: 'kl-sofia-o-mbp16', detail: 'Sensor never installed'},
-  {policy: 'edr', dept: 'Design', owner: 'Nils Bergman', host: 'kl-nils-b-mbp14', detail: 'Falcon 7.14 — below floor'},
-  {policy: 'edr', dept: 'GTM', owner: 'Aisha Bello', host: 'kl-aisha-b-air13', detail: 'Sensor never installed'},
-  {policy: 'edr', dept: 'GTM', owner: 'Ravi Menon', host: 'kl-ravi-m-mbp14', detail: 'Sensor never installed'},
-  {policy: 'edr', dept: 'GTM', owner: 'Chloe Paquet', host: 'kl-chloe-p-air13', detail: 'Heartbeat 3 days stale'},
-  {policy: 'edr', dept: 'GTM', owner: 'Diego Salas', host: 'kl-diego-s-mbp14', detail: 'Sensor never installed'},
-  {policy: 'edr', dept: 'GTM', owner: 'Hana Yoshida', host: 'kl-hana-y-air13', detail: 'Falcon 7.15 — below floor'},
-  {policy: 'edr', dept: 'Ops', owner: 'Piotr Zielinski', host: 'kl-piotr-z-mbp14', detail: 'Sensor never installed'},
-  {policy: 'edr', dept: 'People', owner: 'Dana Whitfield', host: 'kl-dana-w-mbp14', detail: 'Heartbeat 2 days stale'},
-  // USB Storage — 8 devices with mount events in the last 30 days (Report).
-  {policy: 'usb', dept: 'Engineering', owner: 'Felix Marsh', host: 'kl-felix-m-mbp16', detail: '3 mounts — firmware flash drive'},
-  {policy: 'usb', dept: 'Engineering', owner: 'Ada Lindgren', host: 'kl-ada-l-mbp14', detail: '1 mount — conference USB-C hub'},
-  {policy: 'usb', dept: 'Engineering', owner: 'Tomas Ruiz', host: 'kl-tomas-r-mbp16', detail: '2 mounts — unlabeled drive'},
-  {policy: 'usb', dept: 'GTM', owner: 'Priya Nair', host: 'kl-priya-n-air13', detail: '4 mounts — booth media kit'},
-  {policy: 'usb', dept: 'GTM', owner: 'Mark Sillanpaa', host: 'kl-mark-s-mbp14', detail: '1 mount — customer handoff'},
-  {policy: 'usb', dept: 'Ops', owner: 'June Park', host: 'kl-june-p-mbp14', detail: '2 mounts — badge printer install'},
-  {policy: 'usb', dept: 'Ops', owner: 'Noor Haddad', host: 'kl-noor-h-mbp14', detail: '1 mount — AV closet console'},
-  {policy: 'usb', dept: 'Finance', owner: 'Elena Voss', host: 'kl-elena-v-mbp14', detail: '1 mount — auditor evidence drive'},
-];
-
-// Exception grants — devices excused from a policy check until expiry.
-// KL-MBP-0104 (Jonah Fields) expired Jun 28 and is now counted in the
-// encryption flagged list above — the red row below and the flagged row
-// are the same device.
-interface ExceptionRow extends Record<string, unknown> {
-  id: string;
-  assetTag: string;
-  host: string;
-  owner: string;
-  policy: PolicyId;
-  reason: string;
-  approvedBy: string;
-  expiresAt: string;
-  isExpired: boolean;
-}
-
-// Tuple order: [id, assetTag, host, owner, policy, reason, approvedBy,
-// expiresAt, isExpired].
-const EXCEPTION_ROWS: Array<
-  [string, string, string, string, PolicyId, string, string, string, boolean]
-> = [
-  ['exc-1', 'KL-MBP-0104', 'kl-jonah-f-mbp14', 'Jonah Fields', 'encryption',
-    'Trade-show kiosk build — FileVault breaks the demo display loop',
-    'Tom Okonkwo', '2026-06-28T00:00:00Z', true],
-  ['exc-2', 'KL-MBP-0076', 'kl-victor-h-mbp16', 'Victor Hale', 'edr',
-    'Perf-benchmark rig — Falcon sensor skews latency baselines',
-    'Priya Raman', '2026-07-21T00:00:00Z', false],
-  ['exc-3', 'KL-MBP-0087', 'kl-sofia-o-mbp16', 'Sofia Ortiz', 'usb',
-    'Print-vendor handoff — Q3 brand kit ships on vendor media',
-    'Tom Okonkwo', '2026-08-15T00:00:00Z', false],
-  ['exc-4', 'KL-TAB-0311', 'kl-lobby-sched-01', 'Ops shared', 'screenlock',
-    'Lobby room-scheduler tablet — kiosk mode, physically secured',
-    'Tom Okonkwo', '2026-09-30T00:00:00Z', false],
-  ['exc-5', 'KL-MBP-0150', 'kl-mira-c-mbp16', 'Mira Chen', 'osupdate',
-    'Audio-driver cert pinned to macOS 15.3 until vendor re-signs',
-    'Tom Okonkwo', '2026-07-12T00:00:00Z', false],
-];
-
-const EXCEPTIONS: ExceptionRow[] = EXCEPTION_ROWS.map(
-  ([id, assetTag, host, owner, policy, reason, approvedBy, expiresAt, isExpired]) => ({
-    id, assetTag, host, owner, policy, reason, approvedBy, expiresAt, isExpired,
-  }),
-);
-
-// Policy-change draft — authored but not yet rolled out.
-const DRAFT = {
-  policy: 'screenlock' as PolicyId,
-  change: 'Max idle 10 min → 5 min',
-  affected: 34,
-  author: 'Tom Okonkwo',
-  authoredAt: '2026-07-01T18:22:00Z',
-  rolloutAt: '2026-07-08T09:00:00Z', // Wed Jul 8, 02:00 PT maintenance window
-} as const;
-
-// Enforcement trend — % of the 685 weekly policy checks (137 devices × 5
-// policies) passing, Mondays May 11 → Jun 29. The Jun 1 and Jun 15 weeks
-// carry enforcement-change events (bars tinted purple, listed at right).
-const TREND_FLOOR = 80;
-const TREND_WEEKS: Array<{week: string; passing: number; hasEvent: boolean}> = [
-  {week: 'May 11', passing: 88, hasEvent: false},
-  {week: 'May 18', passing: 89, hasEvent: true}, // USB Storage report rollout
-  {week: 'May 25', passing: 89, hasEvent: false},
-  {week: 'Jun 1', passing: 91, hasEvent: true}, // OS Updates → Enforce
-  {week: 'Jun 8', passing: 93, hasEvent: false},
-  {week: 'Jun 15', passing: 92, hasEvent: true}, // EDR Report → Warn
-  {week: 'Jun 22', passing: 94, hasEvent: false},
-  {week: 'Jun 29', passing: 95, hasEvent: false}, // 653/685 checks = 95.3%
-];
-
-const TREND_EVENTS: Array<{date: string; text: string}> = [
-  {date: 'May 20', text: 'USB Storage — Report mode rolled out fleet-wide'},
-  {date: 'Jun 3', text: 'OS Updates — Warn → Enforce after deferral window'},
-  {date: 'Jun 17', text: 'EDR Required — Report → Warn (Enforce Aug 1)'},
-];
-
-// ---------------------------------------------------------------------------
-// DERIVED FIXTURES — computed once from FLAGGED so every panel that repeats
-// a number agrees by construction.
-// ---------------------------------------------------------------------------
-
-/** flaggedCount.get(policyId) → fleet-wide non-compliant devices. */
-const FLAGGED_BY_POLICY = new Map<PolicyId, FlaggedDevice[]>(
-  POLICIES.map(policy => [
-    policy.id,
-    FLAGGED.filter(device => device.policy === policy.id),
-  ]),
-);
-
-/** matrixFlagged.get(`${dept}|${policyId}`) → flagged rows for that cell. */
-const MATRIX_FLAGGED = new Map<string, FlaggedDevice[]>();
-for (const device of FLAGGED) {
-  const key = `${device.dept}|${device.policy}`;
-  const bucket = MATRIX_FLAGGED.get(key);
-  if (bucket) {
-    bucket.push(device);
-  } else {
-    MATRIX_FLAGGED.set(key, [device]);
-  }
-}
-
-const TOTAL_CHECKS = FLEET.inScope * POLICIES.length; // 685
-const TOTAL_FAILING = FLAGGED.length; // 32
-const CHECKS_PASSING_PCT = Math.round(
-  ((TOTAL_CHECKS - TOTAL_FAILING) / TOTAL_CHECKS) * 100,
-); // 95
-
-const ACTIVE_EXCEPTIONS = EXCEPTIONS.filter(row => !row.isExpired).length; // 4
-const EXPIRED_EXCEPTIONS = EXCEPTIONS.length - ACTIVE_EXCEPTIONS; // 1
-
-function compliantCount(policyId: PolicyId): number {
-  return FLEET.inScope - (FLAGGED_BY_POLICY.get(policyId)?.length ?? 0);
-}
-
-function cellStats(dept: Dept, policyId: PolicyId): {
-  devices: number;
-  flagged: number;
-  pct: number;
-} {
-  const deptRow = DEPARTMENTS.find(row => row.dept === dept);
-  const devices = deptRow ? deptRow.devices : 0;
-  const flagged = MATRIX_FLAGGED.get(`${dept}|${policyId}`)?.length ?? 0;
-  return {
-    devices,
-    flagged,
-    pct: devices === 0 ? 100 : Math.round(((devices - flagged) / devices) * 100),
-  };
-}
-
-/** Matrix cell text color by compliance band: ≥98 default, 94–97 orange, <94 red. */
-function pctColor(pct: number): string | undefined {
-  if (pct < 94) {
-    return PALETTE.red;
-  }
-  if (pct < 98) {
-    return PALETTE.orange;
-  }
-  return undefined;
-}
-
-function shortDate(iso: string): string {
-  const [, month, day] = iso.slice(0, 10).split('-');
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${months[Number(month) - 1]} ${Number(day)}, ${iso.slice(0, 4)}`;
-}
-
-// ---------------------------------------------------------------------------
-// HEADER — title, fleet chips (each number reconciles with a section below),
-// MDM sync stamp, and the New-policy action.
-// ---------------------------------------------------------------------------
-
-function FleetChip({icon, text}: {icon?: typeof ShieldIcon; text: string}) {
-  return (
-    <span style={styles.fleetChip}>
-      {icon ? <Icon icon={icon} size="xsm" color="inherit" /> : null}
-      {text}
-    </span>
-  );
-}
-
-function HeaderBar() {
-  return (
-    <VStack gap={2} style={styles.headerBar}>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ShieldIcon} size="md" color="secondary" />
-          <VStack gap={0}>
-            <Heading level={1}>Endpoint Security Policies</Heading>
-            <Text type="supporting" color="secondary">
-              Kestrel Labs · IT · MDM policy center
-            </Text>
-          </VStack>
-        </HStack>
-        <StackItem size="fill"><span /></StackItem>
-        <Text type="supporting" color="secondary" style={styles.syncStamp}>
-          <Icon icon={ClockIcon} size="xsm" color="inherit" />
-          MDM sync <Timestamp value={FLEET.lastSyncAt} format="relative" />
-        </Text>
-        <Button
-          label="New policy"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" />}
-        />
-      </HStack>
-      <div style={styles.headerChips}>
-        <FleetChip icon={LaptopIcon} text={`${FLEET.managed} managed devices`} />
-        <FleetChip
-          icon={ShieldCheckIcon}
-          text={`${FLEET.inScope} in policy scope · ${FLEET.inTransit} in transit`}
-        />
-        <FleetChip
-          icon={CheckCircle2Icon}
-          text={`${CHECKS_PASSING_PCT}% of ${TOTAL_CHECKS} checks passing`}
-        />
-        <FleetChip
-          icon={CalendarClockIcon}
-          text={`${ACTIVE_EXCEPTIONS} exceptions · ${EXPIRED_EXCEPTIONS} expired`}
-        />
-      </div>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// POLICY CARDS — one clickable card per policy: enforcement pill, coverage
-// meter (compliant / 137), and affected-platform icons. Selection drives
-// the inspector panel and the matrix column highlight.
-// ---------------------------------------------------------------------------
-
-function EnforcementPill({level}: {level: EnforcementLevel}) {
-  const meta = ENFORCEMENT_META[level];
-  return (
-    <span
-      style={{
-        ...styles.enforcePill,
-        color: meta.color,
-        backgroundColor: meta.bg,
-      }}>
-      {meta.label}
-    </span>
-  );
-}
-
-function PlatformIcons({platforms}: {platforms: Platform[]}) {
-  return (
-    <span
-      style={styles.platformRow}
-      title={platforms.map(platform => PLATFORM_META[platform].label).join(' · ')}>
-      {platforms.map(platform => (
-        <Icon
-          key={platform}
-          icon={PLATFORM_META[platform].icon}
-          size="xsm"
-          color="inherit"
-        />
-      ))}
-    </span>
-  );
-}
-
-function PolicyCard({
-  policy,
-  level,
-  isActive,
-  onSelect,
-}: {
-  policy: Policy;
-  level: EnforcementLevel;
-  isActive: boolean;
-  onSelect: (id: PolicyId) => void;
-}) {
-  const compliant = compliantCount(policy.id);
-  const flagged = FLEET.inScope - compliant;
-  return (
-    <button
-      type="button"
-      aria-pressed={isActive}
-      onClick={() => onSelect(policy.id)}
-      style={{
-        ...styles.policyCard,
-        ...(isActive ? styles.policyCardActive : null),
-      }}>
-      <HStack gap={1} vAlign="center">
-        <span style={{...styles.policyGlyph, color: policy.glyphColor}}>
-          <Icon icon={policy.glyph} size="sm" color="inherit" />
-        </span>
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <Text type="label" size="sm" maxLines={1}>
-            {policy.name}
-          </Text>
-        </StackItem>
-        <EnforcementPill level={level} />
-      </HStack>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill" style={{minWidth: 0}}>
-          {/* maxLines keeps the count from colliding with the flagged text
-              when the rack is at its 185px column floor. */}
-          <Text type="supporting" color="secondary" maxLines={1} style={{fontVariantNumeric: 'tabular-nums'}}>
-            {compliant} of {FLEET.inScope} compliant
-          </Text>
-        </StackItem>
-        <Text
-          type="supporting"
-          color={flagged === 0 ? 'secondary' : undefined}
-          style={{
-            ...styles.coverageNums,
-            ...(flagged > 0 ? {color: PALETTE.red, fontWeight: 600} : null),
-          }}>
-          {flagged === 0 ? 'Clear' : `${flagged} flagged`}
-        </Text>
-      </HStack>
-      {/* Footgun: ProgressBar enforces minWidth 48 — pin 0 for the card. */}
-      <ProgressBar
-        label={`${policy.name} coverage`}
-        isLabelHidden
-        value={compliant}
-        max={FLEET.inScope}
-        variant={flagged > 4 ? 'warning' : 'neutral'}
-        style={{minWidth: 0}}
-      />
-      <HStack gap={2} vAlign="center">
-        <PlatformIcons platforms={policy.platforms} />
-        <StackItem size="fill"><span /></StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {Math.round((compliant / FLEET.inScope) * 100)}%
-        </Text>
-      </HStack>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// COMPLIANCE MATRIX — departments × policies. Each cell shows the percent
-// compliant and the flagged count; clicking a cell selects the policy and
-// scopes the inspector's flagged list to that department (the drill).
-// ---------------------------------------------------------------------------
-
-function MatrixCell({
-  dept,
-  policyId,
-  isActive,
-  onDrill,
-}: {
-  dept: Dept;
-  policyId: PolicyId;
-  isActive: boolean;
-  onDrill: (policyId: PolicyId, dept: Dept) => void;
-}) {
-  const {devices, flagged, pct} = cellStats(dept, policyId);
-  const policy = POLICY_BY_ID.get(policyId);
-  return (
-    <button
-      type="button"
-      onClick={() => onDrill(policyId, dept)}
-      title={`${dept} · ${policy?.name ?? policyId} — view ${flagged === 0 ? `${devices} compliant devices` : `${flagged} flagged device${flagged === 1 ? '' : 's'}`}`}
-      aria-label={`${dept}, ${policy?.name ?? policyId}: ${pct}% compliant, ${flagged} flagged of ${devices} devices. Drill in.`}
-      style={{
-        ...styles.matrixCell,
-        ...(isActive ? styles.matrixCellActive : null),
-      }}>
-      <span style={{...styles.matrixPct, color: pctColor(pct)}}>{pct}%</span>
-      <span style={styles.matrixSub}>
-        {flagged === 0 ? `${devices} dev` : `${flagged} of ${devices}`}
-      </span>
-    </button>
-  );
-}
-
-function ComplianceMatrix({
-  levels,
-  selectedPolicy,
-  drillDept,
-  onDrill,
-}: {
-  levels: Record<PolicyId, EnforcementLevel>;
-  selectedPolicy: PolicyId;
-  drillDept: Dept | null;
-  onDrill: (policyId: PolicyId, dept: Dept) => void;
-}) {
-  return (
-    <section style={{...styles.section, ...styles.matrixFlex}} aria-label="Compliance by department">
-      <div style={styles.sectionBar}>
-        <Heading level={3}>Compliance by department</Heading>
-        <StackItem size="fill"><span /></StackItem>
-        <Text type="supporting" color="secondary">
-          Click a cell to drill into flagged devices
-        </Text>
-      </div>
-      <div style={styles.matrixScroll}>
-        <div
-          style={{
-            ...styles.matrixGrid,
-            gridTemplateColumns: `150px repeat(${POLICIES.length}, minmax(94px, 1fr))`,
-          }}>
-          {/* Header row */}
-          <div style={styles.matrixHeadDept}>
-            <Text type="label" size="sm" color="secondary">
-              Department
-            </Text>
-          </div>
-          {POLICIES.map(policy => (
-            <div key={policy.id} style={styles.matrixHeadCell}>
-              {/* No glyph here — 94px columns need the full width for the
-                  name; the pill carries the state, the cards carry color. */}
-              <span style={styles.matrixHeadName}>
-                <Text
-                  type="label"
-                  size="sm"
-                  maxLines={1}
-                  color={policy.id === selectedPolicy ? undefined : 'secondary'}>
-                  {policy.shortName}
-                </Text>
-              </span>
-              <EnforcementPill level={levels[policy.id]} />
-            </div>
-          ))}
-          {/* Department rows */}
-          {DEPARTMENTS.map(row => (
-            <div key={row.dept} style={{display: 'contents'}}>
-              <div style={styles.matrixDeptCell}>
-                <Text type="label" size="sm">
-                  {row.dept}
-                </Text>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {row.devices} dev · {row.headcount} ppl
-                </Text>
-              </div>
-              {POLICIES.map(policy => (
-                <MatrixCell
-                  key={policy.id}
-                  dept={row.dept}
-                  policyId={policy.id}
-                  isActive={selectedPolicy === policy.id && drillDept === row.dept}
-                  onDrill={onDrill}
-                />
-              ))}
-            </div>
-          ))}
-          {/* Fleet total row — column sums match the policy-card meters. */}
-          <div style={{...styles.matrixDeptCell, borderBottom: 'none'}}>
-            <Text type="label" size="sm">
-              All Kestrel
-            </Text>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {FLEET.inScope} dev · 140 ppl
-            </Text>
-          </div>
-          {POLICIES.map(policy => {
-            const compliant = compliantCount(policy.id);
-            const pct = Math.round((compliant / FLEET.inScope) * 100);
-            return (
-              <div key={policy.id} style={styles.matrixTotalCell}>
-                <span style={{...styles.matrixPct, color: pctColor(pct)}}>
-                  {pct}%
-                </span>
-                <span style={styles.matrixSub}>
-                  {compliant} of {FLEET.inScope}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ENFORCEMENT TREND — weekly % of policy checks passing (137 devices × 5
-// policies = 685 checks). Y axis 80–100%, gridlines every 5 pts; purple
-// bars mark weeks with an enforcement change, listed underneath.
-// ---------------------------------------------------------------------------
-
-const TREND_GRIDLINES = [100, 95, 90, 85, 80];
-
-function EnforcementTrend() {
-  return (
-    <section style={{...styles.section, ...styles.trendFlex}} aria-label="Enforcement trend">
-      <div style={styles.sectionBar}>
-        <Heading level={3}>Checks passing — 8 weeks</Heading>
-        <StackItem size="fill"><span /></StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {TOTAL_CHECKS - TOTAL_FAILING} / {TOTAL_CHECKS} this week
-        </Text>
-      </div>
-      <div style={styles.chartArea}>
-        <div style={styles.chartYAxis} aria-hidden>
-          {TREND_GRIDLINES.map(line => (
-            <span key={line} style={styles.matrixSub}>
-              {line}%
-            </span>
-          ))}
-        </div>
-        <div style={styles.chartPlot}>
-          {TREND_GRIDLINES.map(line => (
-            <div
-              key={line}
-              aria-hidden
-              style={{
-                ...styles.chartGridline,
-                top: `${((100 - line) / (100 - TREND_FLOOR)) * 100}%`,
-              }}
-            />
-          ))}
-          <div style={styles.chartBars}>
-            {TREND_WEEKS.map(week => (
-              <div key={week.week} style={styles.chartBarSlot}>
-                <div
-                  role="img"
-                  aria-label={`Week of ${week.week}: ${week.passing}% of checks passing${week.hasEvent ? ' (enforcement change)' : ''}`}
-                  title={`${week.week} — ${week.passing}%`}
-                  style={{
-                    ...styles.chartBar,
-                    ...(week.hasEvent ? styles.chartBarEvent : null),
-                    height: `${((week.passing - TREND_FLOOR) / (100 - TREND_FLOOR)) * 100}%`,
-                  }}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-      <div style={styles.chartXAxis} aria-hidden>
-        {/* Alternate labels — eight would collide when the chart shares a
-            row with the matrix. */}
-        {TREND_WEEKS.map((week, index) => (
-          <span key={week.week} style={styles.chartXLabel}>
-            {index % 2 === 0 ? week.week : ''}
-          </span>
-        ))}
-      </div>
-      <div style={{...styles.sectionBody, paddingTop: 'var(--spacing-2)'}}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={HistoryIcon} size="xsm" color="secondary" />
-            <Text type="label" size="sm" color="secondary">
-              Enforcement changes (purple weeks)
-            </Text>
-          </HStack>
-          {TREND_EVENTS.map(event => (
-            <div key={event.date} style={styles.eventRow}>
-              <span style={styles.eventDot} />
-              <Text type="supporting" color="secondary">
-                <strong>{event.date}</strong> — {event.text}
-              </Text>
-            </div>
-          ))}
-        </VStack>
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DRAFT BANNER — the pending Screen Lock tightening. Scheduling flips the
-// banner to its confirmed state; discarding removes it for the session.
-// ---------------------------------------------------------------------------
-
-function DraftBanner({
-  state,
-  onSchedule,
-  onDiscard,
-  onReview,
-}: {
-  state: 'draft' | 'scheduled';
-  onSchedule: () => void;
-  onDiscard: () => void;
-  onReview: () => void;
-}) {
-  const policy = POLICY_BY_ID.get(DRAFT.policy);
-  if (state === 'scheduled') {
-    return (
-      <Banner
-        status="success"
-        icon={<Icon icon={CalendarClockIcon} size="sm" color="inherit" />}
-        title={`Rollout scheduled — ${policy?.name ?? 'Screen Lock'}: ${DRAFT.change}`}
-        description={`Applies ${shortDate(DRAFT.rolloutAt)} in the 02:00–05:00 local maintenance window. The ${DRAFT.affected} devices with idle locks between 5 and 10 minutes will re-sync first; owners were notified.`}
-      />
-    );
-  }
-  return (
-    <Banner
-      status="info"
-      icon={<Icon icon={LockIcon} size="sm" color="inherit" />}
-      title={`Draft policy change — ${policy?.name ?? 'Screen Lock'}: ${DRAFT.change}`}
-      description={`${DRAFT.affected} of ${FLEET.inScope} devices currently lock between 5 and 10 minutes and would fall out of compliance until they re-sync. Drafted by ${DRAFT.author} · ${shortDate(DRAFT.authoredAt)}.`}
-      collapsible={{
-        defaultIsOpen: true
-      }}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Button
-          label="Schedule rollout"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={CalendarClockIcon} size="sm" />}
-          onClick={onSchedule}
-        />
-        <Button
-          label={`Review ${DRAFT.affected} devices`}
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={ChevronRightIcon} size="sm" />}
-          onClick={onReview}
-        />
-        <Button
-          label="Discard draft"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={XIcon} size="sm" />}
-          onClick={onDiscard}
-        />
-        <StackItem size="fill"><span /></StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          Proposed window: {shortDate(DRAFT.rolloutAt)} · 02:00–05:00 local
-        </Text>
-      </HStack>
-    </Banner>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// EXCEPTIONS TABLE — active grants excusing a device from one policy check.
-// The expired Jonah Fields row renders red and is the same device now
-// counted in the Disk Encryption flagged list (numbers agree).
-// ---------------------------------------------------------------------------
-
-function ExceptionDeviceCell({row}: {row: ExceptionRow}) {
-  // No avatar here — at the 160px column floor the mono hostname needs the
-  // full cell width; the inspector's flagged list carries the avatars.
-  return (
-    <VStack gap={0}>
-      <Text type="label" size="sm" maxLines={1} style={styles.monoText}>
-        {row.host}
-      </Text>
-      <Text type="supporting" color="secondary" maxLines={1}>
-        {row.owner}
-      </Text>
-    </VStack>
-  );
-}
-
-function ExceptionPolicyCell({row}: {row: ExceptionRow}) {
-  const policy = POLICY_BY_ID.get(row.policy);
-  if (!policy) {
-    return null;
-  }
-  return (
-    <HStack gap={2} vAlign="center">
-      <span style={{color: policy.glyphColor, display: 'inline-flex'}}>
-        <Icon icon={policy.glyph} size="xsm" color="inherit" />
-      </span>
-      {/* shortName — the 110px column keeps the Expires column on screen. */}
-      <Text type="body" maxLines={1}>
-        {policy.shortName}
-      </Text>
-    </HStack>
-  );
-}
-
-function ExceptionExpiryCell({row}: {row: ExceptionRow}) {
-  if (row.isExpired) {
-    return (
-      <VStack gap={0}>
-        <HStack gap={1} vAlign="center">
-          <Badge variant="error" label="Expired" />
-          <Text type="body" hasTabularNumbers style={styles.expiredText}>
-            {shortDate(row.expiresAt).replace(', 2026', '')}
-          </Text>
-        </HStack>
-        <Text type="supporting" color="secondary" maxLines={1}>
-          Now non-compliant
-        </Text>
-      </VStack>
-    );
-  }
-  return (
-    <VStack gap={0}>
-      <Text type="body" hasTabularNumbers style={{whiteSpace: 'nowrap'}}>
-        {shortDate(row.expiresAt)}
-      </Text>
-      <Text type="supporting" color="secondary" maxLines={1}>
-        by {row.approvedBy}
-      </Text>
-    </VStack>
-  );
-}
-
-function buildExceptionColumns(
-  onRevoke: (id: string) => void,
-): TableColumn<ExceptionRow>[] {
-  return [
-    {
-      key: 'device',
-      header: 'Device',
-      // Footgun: the Table's min width is pixelTotal + max over flexible
-      // columns of (minWidth × totalProportion / proportion) — these
-      // 2.4:2 proportions with 160/140 floors keep that at ~630px so every
-      // column (incl. the red Expired beat and the action button) fits the
-      // narrow demo preview without a horizontal scroll, and the mono
-      // hostnames render unclipped.
-      width: proportional(2.4, {minWidth: 160}),
-      renderCell: (row: ExceptionRow) => <ExceptionDeviceCell row={row} />,
-    },
-    {
-      key: 'policy',
-      header: 'Policy',
-      width: pixel(110),
-      renderCell: (row: ExceptionRow) => <ExceptionPolicyCell row={row} />,
-    },
-    {
-      key: 'reason',
-      header: 'Reason',
-      width: proportional(2, {minWidth: 140}),
-      renderCell: (row: ExceptionRow) => (
-        <Text type="body" color="secondary" maxLines={2}>
-          {row.reason}
-        </Text>
-      ),
-    },
-    {
-      key: 'expiry',
-      header: 'Expires',
-      width: pixel(128),
-      renderCell: (row: ExceptionRow) => <ExceptionExpiryCell row={row} />,
-    },
-    {
-      key: 'action',
-      header: '',
-      width: pixel(84),
-      align: 'end',
-      renderCell: (row: ExceptionRow) => (
-        <Button
-          label={row.isExpired ? 'Re-review' : 'Revoke'}
-          variant="ghost"
-          size="sm"
-          onClick={() => onRevoke(row.id)}
-        />
-      ),
-    },
-  ];
-}
-
-function ExceptionsSection({
-  exceptions,
-  onRevoke,
-}: {
-  exceptions: ExceptionRow[];
-  onRevoke: (id: string) => void;
-}) {
-  const columns = useMemo(() => buildExceptionColumns(onRevoke), [onRevoke]);
-  const expired = exceptions.filter(row => row.isExpired).length;
-  return (
-    <section style={styles.section} aria-label="Policy exceptions">
-      <div style={styles.sectionBar}>
-        <Heading level={3}>Exceptions</Heading>
-        <Token
-          size="sm"
-          color="gray"
-          label={`${exceptions.length - expired} active`}
-        />
-        {expired > 0 ? (
-          <Token size="sm" color="red" label={`${expired} expired`} />
-        ) : null}
-        <StackItem size="fill"><span /></StackItem>
-        <Text type="supporting" color="secondary">
-          Grants excuse one device from one policy check until expiry
-        </Text>
-      </div>
-      <div style={styles.exceptionsScroll}>
-        <Table<ExceptionRow>
-          data={exceptions}
-          columns={columns}
-          idKey="id"
-          density="compact"
-          dividers="rows"
-          hasHover
-        />
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// INSPECTOR PANEL — the selected policy: enforcement SegmentedControl,
-// coverage, platforms, rule parameters, flagged devices (optionally scoped
-// to the matrix-drilled department), exceptions count, and change stamp.
-// ---------------------------------------------------------------------------
-
-function FlaggedDeviceRow({device}: {device: FlaggedDevice}) {
-  return (
-    <div style={styles.flaggedRow}>
-      <Avatar name={device.owner} size="sm" />
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={0}>
-          <Text type="label" size="sm" maxLines={1} style={styles.monoText}>
-            {device.host}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {device.detail}
-          </Text>
-        </VStack>
-      </StackItem>
-      <span style={styles.deptChip}>{device.dept}</span>
-    </div>
-  );
-}
-
-function PolicyInspector({
-  policy,
-  level,
-  drillDept,
-  onLevelChange,
-  onClearDrill,
-}: {
-  policy: Policy;
-  level: EnforcementLevel;
-  drillDept: Dept | null;
-  onLevelChange: (id: PolicyId, level: EnforcementLevel) => void;
-  onClearDrill: () => void;
-}) {
-  const allFlagged = FLAGGED_BY_POLICY.get(policy.id) ?? [];
-  const flagged = drillDept
-    ? allFlagged.filter(device => device.dept === drillDept)
-    : allFlagged;
-  const compliant = FLEET.inScope - allFlagged.length;
-  const exceptionsForPolicy = EXCEPTIONS.filter(
-    row => row.policy === policy.id && !row.isExpired,
-  ).length;
-  const drillDevices = drillDept
-    ? DEPARTMENTS.find(row => row.dept === drillDept)?.devices ?? 0
-    : FLEET.inScope;
-  return (
-    <div style={styles.panelFill}>
-      <div style={styles.panelScroll}>
-        <HStack gap={2} vAlign="center">
-          <span style={{...styles.policyGlyph, color: policy.glyphColor}}>
-            <Icon icon={policy.glyph} size="sm" color="inherit" />
-          </span>
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <Heading level={3}>{policy.name}</Heading>
-          </StackItem>
-          {/* StatusDot's label is aria-only — pair it with visible text so
-              the dot never reads as a stray artifact. */}
-          <HStack gap={1} vAlign="center">
-            <StatusDot
-              variant={allFlagged.length === 0 ? 'success' : allFlagged.length > 4 ? 'error' : 'warning'}
-              label={`${allFlagged.length} devices flagged`}
-            />
-            <Text type="supporting" color="secondary" hasTabularNumbers style={{whiteSpace: 'nowrap'}}>
-              {allFlagged.length} flagged
-            </Text>
-          </HStack>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {policy.summary}
-        </Text>
-
-        <VStack gap={1}>
-          <Text type="label" size="sm" color="secondary">
-            Enforcement
-          </Text>
-          {/* One-word segments — fits the 340px panel on one line. */}
-          <SegmentedControl
-            label={`${policy.name} enforcement level`}
-            value={level}
-            onChange={value => onLevelChange(policy.id, value as EnforcementLevel)}
-            size="sm">
-            <SegmentedControlItem label="Enforce" value="enforce" />
-            <SegmentedControlItem label="Warn" value="warn" />
-            <SegmentedControlItem label="Report" value="report" />
-          </SegmentedControl>
-          <Text type="supporting" color="secondary">
-            {ENFORCEMENT_META[level].help}
-          </Text>
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label" size="sm" color="secondary">
-                Coverage
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {compliant} of {FLEET.inScope}
-            </Text>
-          </HStack>
-          <ProgressBar
-            label={`${policy.name} fleet coverage`}
-            isLabelHidden
-            value={compliant}
-            max={FLEET.inScope}
-            variant={allFlagged.length > 4 ? 'warning' : 'neutral'}
-            style={{minWidth: 0}}
-          />
-          <HStack gap={2} vAlign="center">
-            <Text type="supporting" color="secondary">
-              Platforms
-            </Text>
-            <StackItem size="fill"><span /></StackItem>
-            {policy.platforms.map(platform => (
-              <span key={platform} style={styles.platformRow}>
-                <Icon icon={PLATFORM_META[platform].icon} size="xsm" color="inherit" />
-                <Text type="supporting" color="secondary">
-                  {PLATFORM_META[platform].label}
-                </Text>
-              </span>
-            ))}
-          </HStack>
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={1}>
-          <Text type="label" size="sm" color="secondary">
-            Rule parameters
-          </Text>
-          <MetadataList columns={1} label={{position: 'start', width: 110}}>
-            {policy.rules.map(rule => (
-              <MetadataListItem key={rule.label} label={rule.label}>
-                <Text type="body" hasTabularNumbers>
-                  {rule.value}
-                </Text>
-              </MetadataListItem>
-            ))}
-          </MetadataList>
-          {policy.note ? (
-            <Text type="supporting" color="secondary">
-              {policy.note}
-            </Text>
-          ) : null}
-        </VStack>
-
-        <Divider />
-
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label" size="sm" color="secondary">
-                Flagged devices
-              </Text>
-            </StackItem>
-            {drillDept ? (
-              <Token
-                size="sm"
-                color="blue"
-                label={`${drillDept} · ${drillDevices} dev`}
-                onRemove={onClearDrill}
-              />
-            ) : (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {flagged.length} fleet-wide
-              </Text>
-            )}
-          </HStack>
-          {flagged.length === 0 ? (
-            <HStack gap={2} vAlign="center">
-              <Icon icon={CheckCircle2Icon} size="sm" color="secondary" />
-              <Text type="supporting" color="secondary">
-                {drillDept
-                  ? `All ${drillDevices} ${drillDept} devices pass this check.`
-                  : 'Every in-scope device passes this check.'}
-              </Text>
-            </HStack>
-          ) : (
-            <VStack gap={2}>
-              {flagged.map(device => (
-                <FlaggedDeviceRow key={device.host} device={device} />
-              ))}
-            </VStack>
-          )}
-          {flagged.length > 0 ? (
-            <Button
-              label={level === 'report' ? 'Export event log' : 'Notify owners'}
-              variant="secondary"
-              size="sm"
-            />
-          ) : null}
-        </VStack>
-
-        <Divider />
-
-        <MetadataList columns={1} label={{position: 'start', width: 110}}>
-          <MetadataListItem label="Exceptions">
-            <Text type="body" hasTabularNumbers>
-              {exceptionsForPolicy} active grant{exceptionsForPolicy === 1 ? '' : 's'}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Last changed">
-            <Text type="body">
-              <Timestamp value={policy.lastChangedAt} format="date" /> ·{' '}
-              {policy.lastChangedBy}
-            </Text>
-          </MetadataListItem>
-        </MetadataList>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE — state: selected policy (cards + matrix + inspector), per-policy
-// enforcement overrides, the matrix drill department, the draft-banner
-// lifecycle, and revoked exception ids.
-// ---------------------------------------------------------------------------
-
-const INITIAL_LEVELS: Record<PolicyId, EnforcementLevel> = {
-  encryption: 'enforce',
-  screenlock: 'enforce',
-  osupdate: 'enforce',
-  edr: 'warn',
-  usb: 'report',
+const EXCEPTIONS: Record<RuleId, Exception[]> = {
+  lock: [
+    {laptop: 'p47', why: 'Runs the lobby demo screen', days: 58},
+    {laptop: 'p2', why: 'Presents on stage in Berlin', days: -4},
+  ],
+  update: [{laptop: 'p13', why: 'Old build machine for the June release', days: 12}],
+  disk: [],
+  agent: [{laptop: 'p36', why: 'Agent crashes with the GPU driver', days: 21}],
+  usb: [],
 };
 
-export default function EndpointSecurityPoliciesTemplate() {
-  const [selectedPolicyId, setSelectedPolicyId] = useState<PolicyId>('encryption');
-  const [levels, setLevels] = useState<Record<PolicyId, EnforcementLevel>>(INITIAL_LEVELS);
-  const [drillDept, setDrillDept] = useState<Dept | null>(null);
-  const [draftState, setDraftState] = useState<'draft' | 'scheduled' | 'discarded'>('draft');
-  const [revokedIds, setRevokedIds] = useState<ReadonlySet<string>>(new Set());
+const MODES: Record<Mode, string> = {off: 'Off', warn: 'Remind', block: 'Block'};
 
-  // <=1180px drops the inspector; <=900px is the compact fallback (cards
-  // 2-up, matrix + exceptions scroll horizontally, trend stacks).
-  const showPanel = useMediaQuery('(min-width: 1181px)');
-  const isCompact = useMediaQuery('(max-width: 900px)');
+// ============= STYLES =============
 
-  const selectedPolicy = POLICY_BY_ID.get(selectedPolicyId) ?? POLICIES[0];
-  const exceptions = useMemo(
-    () => EXCEPTIONS.filter(row => !revokedIds.has(row.id)),
-    [revokedIds],
+const PALETTE = {
+  '--it-brand': 'light-dark(#0F6E84, #5CC0D6)',
+  '--it-soft': 'light-dark(#DCEEF2, #15363F)',
+  '--it-ink': 'light-dark(#0A5263, #A4DEEB)',
+  '--it-on': 'light-dark(#FFFFFF, #06242C)',
+  '--sp-fine': 'light-dark(#9CC7D2, #2F6877)',
+  '--sp-warn': 'light-dark(#DE8F2C, #E0A04A)',
+  '--sp-block': 'light-dark(#D92D43, #FF6B7C)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 560px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const arrive = stylex.keyframes({from: {opacity: 0, transform: 'translateY(8px)'}, to: {opacity: 1, transform: 'none'}});
+
+const s = stylex.create({
+  root: {height: '100dvh', overflow: 'hidden', position: 'relative'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, height: 56, paddingInline: {default: 20, [NARROW]: 16}},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  title: {fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  h2: {fontSize: 15, lineHeight: '20px'},
+  panel: {padding: {default: 20, [NARROW]: 16}, borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  strong: {fontWeight: 600},
+
+  // ---- rules ----
+  list: {height: '100%', overflowY: 'auto', boxSizing: 'border-box', margin: 0, padding: 8, listStyle: 'none', backgroundColor: 'var(--color-background-surface)'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '36px minmax(0, 1fr)',
+    columnGap: 12,
+    width: '100%',
+    padding: 12,
+    border: 'none',
+    borderRadius: 12,
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: 'var(--it-soft)'},
+  glyph: {display: 'grid', placeItems: 'center', width: 36, height: 36, borderRadius: 10, backgroundColor: 'var(--color-background-muted)', color: 'var(--color-text-secondary)'},
+  glyphOn: {backgroundColor: 'var(--it-brand)', color: 'var(--it-on)'},
+  rowTop: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, fontSize: 14, lineHeight: '20px'},
+  block: {display: 'block'},
+  bar: {display: 'flex', gap: 2, height: 6, marginBlock: '10px 6px'},
+  barPart: {display: 'block', borderRadius: 3, transition: {default: 'width .35s cubic-bezier(.2,.7,.2,1)', [CALM]: 'none'}},
+  fine: {backgroundColor: 'var(--sp-fine)'},
+  warned: {backgroundColor: 'var(--sp-warn)'},
+  blocked: {backgroundColor: 'var(--sp-block)'},
+  unchecked: {backgroundColor: 'var(--color-border-emphasized)'},
+
+  // ---- rule ----
+  pane: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  scroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
+  page: {
+    maxWidth: 900,
+    boxSizing: 'border-box',
+    marginInline: 'auto',
+    paddingInline: {default: 32, [NARROW]: 16},
+    paddingBlock: {default: '28px 48px', [NARROW]: '16px 40px'},
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 20,
+  },
+  back: {marginInlineStart: -8, alignSelf: 'flex-start'},
+  set: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 260px', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 24, alignItems: 'start'},
+  setTitle: {margin: 0, fontSize: {default: 26, [PHONE]: 24}, lineHeight: 1.2, letterSpacing: '-0.02em', textWrap: 'balance'},
+  slide: {marginBlockStart: 18},
+  ends: {display: 'flex', justifyContent: 'space-between', marginBlockStart: 4, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)'},
+  mode: {display: 'flex', flexDirection: 'column', gap: 10},
+  modeText: {margin: 0, fontSize: 14, lineHeight: '20px', textWrap: 'pretty', minHeight: {default: 60, [NARROW]: 0}},
+
+  // ---- fleet ----
+  fleetHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 20, rowGap: 6},
+  keys: {display: 'flex', flexWrap: 'wrap', columnGap: 14, rowGap: 4},
+  key: {display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  keyArt: {display: 'block', width: 16, height: 12},
+  teams: {display: 'flex', flexWrap: 'wrap', columnGap: 24, rowGap: 20, marginBlockStart: 18},
+  team: {display: 'flex', flexDirection: 'column', gap: 8},
+  teamName: {display: 'flex', gap: 6, fontSize: 13, lineHeight: '18px'},
+  cells: {display: 'grid', gap: 5, justifyContent: 'start'},
+  cell: {
+    display: 'block',
+    width: 24,
+    height: 18,
+    padding: 0,
+    border: 'none',
+    background: 'none',
+    borderRadius: 4,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+  },
+  cellOn: {outline: '2px solid var(--color-text-primary)', outlineOffset: 2},
+  art: {display: 'block', width: '100%', height: '100%', color: 'var(--sp-fine)', transition: {default: 'color .25s', [CALM]: 'none'}},
+  artWarn: {color: 'var(--sp-warn)'},
+  artBlock: {color: 'var(--sp-block)'},
+  artOff: {color: 'var(--color-border-emphasized)'},
+  about: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, minHeight: 56, boxSizing: 'border-box', marginBlockStart: 20, paddingBlock: 10, paddingInline: 14, borderRadius: 12, backgroundColor: 'var(--color-background-muted)', fontSize: 14, lineHeight: '20px'},
+  aboutText: {flex: '1 1 200px', minWidth: 0},
+
+  // ---- exceptions ----
+  rows: {margin: 0, marginBlockStart: 8, padding: 0, listStyle: 'none'},
+  pass: {
+    display: 'grid',
+    gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'center',
+    minHeight: 60,
+    paddingBlock: 8,
+    boxSizing: 'border-box',
+    borderBlockStartWidth: {default: 1, ':first-child': 0},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  passEnd: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, textAlign: 'end'},
+  small: {display: {default: 'none', [PHONE]: 'block'}},
+  wide: {display: {default: 'inline', [PHONE]: 'none'}},
+  over: {color: 'var(--color-text-error)', fontWeight: 600},
+
+  // ---- publish ----
+  foot: {
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-surface)',
+    animationName: {default: arrive, [CALM]: 'none'},
+    animationDuration: '.2s',
+  },
+  footIn: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, maxWidth: 900, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 32, [NARROW]: 16}, paddingBlock: 14, fontSize: 14, lineHeight: '20px'},
+  footText: {flex: {default: '1 1 200px', [PHONE]: '1 0 100%'}},
+  footAct: {flex: {default: 'none', [PHONE]: 1}},
+  toast: {position: 'absolute', zIndex: 5, insetInlineStart: '50%', insetBlockEnd: 24, transform: 'translateX(-50%)'},
+  toastIn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 14,
+    width: 'max-content',
+    maxWidth: 'calc(100vw - 32px)',
+    boxSizing: 'border-box',
+    paddingBlock: 8,
+    paddingInline: '16px 8px',
+    borderRadius: 14,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-high), 0 0 0 1px var(--color-border)',
+    animationName: {default: arrive, [CALM]: 'none'},
+    animationDuration: '.25s',
+  },
+  toastEnd: {display: 'flex', flexShrink: 0},
+});
+
+// ============= PIECES =============
+
+function Mark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--it-brand)" />
+      <path d="M3.5 7.5c5.5-.4 9 1.6 10.5 5 1.5-3.4 5-5.4 10.5-5-.7 5.3-3.6 8.6-7.8 9.3L14 22.5l-2.7-5.7C7.1 16.1 4.2 12.8 3.5 7.5Z" fill="var(--it-on)" />
+    </svg>
+  );
+}
+
+type Look = 'fine' | 'fail' | 'pass' | 'off';
+
+/** One laptop, 24 by 18. Hollow means it has an exception. */
+function LaptopArt({look, mode}: {look: Look; mode: Mode}) {
+  return (
+    <svg viewBox="0 0 24 18" aria-hidden="true" {...stylex.props(s.art, look === 'fail' && mode === 'warn' && s.artWarn, look === 'fail' && mode === 'block' && s.artBlock, look === 'off' && s.artOff)}>
+      {look === 'pass' ? (
+        <rect x="4.75" y="1.75" width="14.5" height="10.5" rx="1.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      ) : (
+        <rect x="4" y="1" width="16" height="12" rx="2.5" fill="currentColor" />
+      )}
+      <path d="M1.5 14.5h21l-1 2h-19Z" fill="currentColor" />
+    </svg>
+  );
+}
+
+// ============= PAGE =============
+
+export default function ItSecurityPolicies() {
+  const isNarrow = useMediaQuery('(max-width: 899px)');
+  const [openId, setOpenId] = useState<RuleId>('lock');
+  const [isReading, setIsReading] = useState(false);
+  const [live, setLive] = useState(() => Object.fromEntries(RULES.map(rule => [rule.id, rule.live])) as Record<RuleId, {stop: number; mode: Mode}>);
+  const [drafts, setDrafts] = useState<Partial<Record<RuleId, {stop: number; mode: Mode}>>>({lock: {stop: 2, mode: 'warn'}});
+  const [passes, setPasses] = useState(EXCEPTIONS);
+  /** Laptops that already followed a rule after it was published. */
+  const [fixed, setFixed] = useState<Record<RuleId, string[]>>({lock: [], update: [], disk: [], agent: [], usb: []});
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
+
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
+
+  const rule = RULES.find(item => item.id === openId) ?? RULES[0];
+  const now = drafts[openId] ?? live[openId];
+  const limit = rule.stops[now.stop];
+
+  const isFailing = (target: Rule, stop: number, laptop: Laptop) =>
+    laptop.reads[target.id] > target.stops[stop] && !fixed[target.id].includes(laptop.id) && !passes[target.id].some(pass => pass.laptop === laptop.id && pass.days >= 0);
+  const countOf = (target: Rule, stop: number) => FLEET.filter(laptop => isFailing(target, stop, laptop)).length;
+
+  const looks = useMemo(() => {
+    const map: Record<string, Look> = {};
+    for (const laptop of FLEET) {
+      const hasPass = passes[rule.id].some(pass => pass.laptop === laptop.id && pass.days >= 0);
+      const isLoose = laptop.reads[rule.id] > limit && !fixed[rule.id].includes(laptop.id);
+      map[laptop.id] = now.mode === 'off' ? 'off' : hasPass ? 'pass' : isLoose ? 'fail' : 'fine';
+    }
+    return map;
+  }, [rule, limit, now.mode, passes, fixed]);
+
+  const failing = countOf(rule, now.stop);
+  const before = countOf(rule, live[openId].stop);
+  const isChanged = now.stop !== live[openId].stop || now.mode !== live[openId].mode;
+  const pick = FLEET.find(laptop => laptop.id === chosen);
+  const pickLook = pick == null ? null : looks[pick.id];
+
+  const change = (next: Partial<{stop: number; mode: Mode}>) => setDrafts(current => ({...current, [openId]: {...now, ...next}}));
+
+  const publish = () => {
+    const target = rule;
+    const old = live[target.id];
+    setLive(current => ({...current, [target.id]: now}));
+    setDrafts(current => ({...current, [target.id]: undefined}));
+    if (!target.isPushed || now.mode === 'off') {
+      setToast({
+        text: now.mode === 'off' ? `${target.name} is off` : `${target.name} is on for everyone`,
+        undo: () => {
+          setLive(current => ({...current, [target.id]: old}));
+          setToast(null);
+        },
+      });
+      return;
+    }
+    const loose = FLEET.filter(laptop => isFailing(target, now.stop, laptop));
+    const ready = loose.filter(laptop => !laptop.isOffline).map(laptop => laptop.id);
+    const waves = 6;
+    setToast({text: 'Sending it to every laptop'});
+    for (let wave = 1; wave <= waves; wave++) {
+      timers.current.push(
+        setTimeout(() => {
+          const done = ready.slice(0, Math.ceil((ready.length * wave) / waves));
+          setFixed(current => ({...current, [target.id]: [...new Set([...current[target.id], ...done])]}));
+          if (wave === waves) {
+            const rest = loose.length - ready.length;
+            setToast({text: `${plural(ready.length, 'laptop')} fixed ${ready.length === 1 ? 'itself' : 'themselves'}${rest > 0 ? `. ${rest} will when they come online.` : ''}`});
+          }
+        }, wave * 320),
+      );
+    }
+  };
+
+  const give = (laptop: Laptop) => {
+    setPasses(current => ({...current, [openId]: [{laptop: laptop.id, why: 'Given by you', days: 14}, ...current[openId].filter(pass => pass.laptop !== laptop.id)]}));
+    setChosen(null);
+  };
+
+  const people = plural(failing, 'person').replace('persons', 'people');
+  const modeText =
+    now.mode === 'off'
+      ? 'We don’t check this. Nothing happens to anyone.'
+      : failing === 0
+        ? 'Everyone already follows this.'
+        : now.mode === 'warn'
+          ? `${people} ${failing === 1 ? 'gets' : 'get'} a reminder each morning until their laptop is fixed.`
+          : `${people} can’t open company apps until their laptop is fixed.`;
+
+  const list = (
+    <ul {...stylex.props(s.list)}>
+      {RULES.map(item => {
+        const state = live[item.id];
+        const loose = countOf(item, state.stop);
+        const fine = FLEET.length - loose;
+        const isOn = !isNarrow && item.id === openId;
+        const isDraft = drafts[item.id] != null && (drafts[item.id]?.stop !== state.stop || drafts[item.id]?.mode !== state.mode);
+        const Glyph = item.glyph;
+        return (
+          <li key={item.id}>
+            <button
+              type="button"
+              aria-current={isOn ? 'true' : undefined}
+              onClick={() => {
+                setOpenId(item.id);
+                setChosen(null);
+                setIsReading(true);
+              }}
+              {...stylex.props(s.row, isOn && s.rowOn)}>
+              <span {...stylex.props(s.glyph, state.mode !== 'off' && s.glyphOn)}>
+                <Glyph size={18} strokeWidth={1.9} aria-hidden="true" />
+              </span>
+              <span>
+                <span {...stylex.props(s.rowTop)}>
+                  <span {...stylex.props(s.strong)}>{item.name}</span>
+                  <span {...stylex.props(s.quiet)}>{isDraft ? 'Not published' : MODES[state.mode]}</span>
+                </span>
+                <span {...stylex.props(s.bar)}>
+                  {state.mode === 'off' ? (
+                    <span {...stylex.props(s.barPart, s.unchecked)} style={{width: '100%'}} />
+                  ) : (
+                    <>
+                      <span {...stylex.props(s.barPart, s.fine)} style={{width: `${(fine / FLEET.length) * 100}%`}} />
+                      {loose > 0 && <span {...stylex.props(s.barPart, state.mode === 'warn' ? s.warned : s.blocked)} style={{width: `${(loose / FLEET.length) * 100}%`}} />}
+                    </>
+                  )}
+                </span>
+                <span {...stylex.props(s.quiet, s.num, s.block)}>{state.mode === 'off' ? 'Not checked' : loose === 0 ? 'Every laptop follows it' : `${fine} of ${FLEET.length} follow it`}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 
-  const selectPolicy = (id: PolicyId) => {
-    setSelectedPolicyId(id);
-    setDrillDept(null);
-  };
+  const detail = (
+    <div {...stylex.props(s.pane)}>
+      <div {...stylex.props(s.scroll)}>
+        <div {...stylex.props(s.page)}>
+          {isNarrow && <Button label="All rules" variant="ghost" xstyle={s.back} icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={() => setIsReading(false)} />}
+          <section {...stylex.props(s.panel, s.set)}>
+            <div>
+              <span {...stylex.props(s.quiet)}>{rule.name}</span>
+              <Heading level={2} xstyle={s.setTitle}>
+                {rule.title(limit)}
+              </Heading>
+              {rule.ends != null && (
+                <div {...stylex.props(s.slide)}>
+                  <Slider
+                    label={rule.name}
+                    isLabelHidden
+                    width="100%"
+                    min={0}
+                    max={rule.stops.length - 1}
+                    value={now.stop}
+                    valueDisplay="none"
+                    formatValue={value => rule.title(rule.stops[value])}
+                    onChange={(stop: number) => change({stop})}
+                  />
+                  <div {...stylex.props(s.ends)}>
+                    <span>{rule.ends[0]}</span>
+                    <span>{rule.ends[1]}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div {...stylex.props(s.mode)}>
+              <SegmentedControl label="When someone breaks it" layout="fill" value={now.mode} onChange={value => change({mode: value as Mode})}>
+                {(Object.keys(MODES) as Mode[]).map(mode => (
+                  <SegmentedControlItem key={mode} value={mode} label={MODES[mode]} />
+                ))}
+              </SegmentedControl>
+              <p role="status" {...stylex.props(s.modeText)}>
+                {modeText}
+              </p>
+            </div>
+          </section>
 
-  const drillCell = (policyId: PolicyId, dept: Dept) => {
-    setSelectedPolicyId(policyId);
-    setDrillDept(prev => (prev === dept && policyId === selectedPolicyId ? null : dept));
-  };
+          <section {...stylex.props(s.panel)}>
+            <div {...stylex.props(s.fleetHead)}>
+              <Heading level={3} xstyle={s.h2}>
+                {now.mode === 'off' ? `${FLEET.length} laptops, not checked` : failing === 0 ? 'Every laptop follows this' : `${plural(failing, 'laptop')} ${failing === 1 ? 'breaks' : 'break'} this`}
+              </Heading>
+              {now.mode !== 'off' && (
+                <div {...stylex.props(s.keys)}>
+                  <span {...stylex.props(s.key)}>
+                    <span {...stylex.props(s.keyArt)}>
+                      <LaptopArt look="fine" mode={now.mode} />
+                    </span>
+                    Follows
+                  </span>
+                  <span {...stylex.props(s.key)}>
+                    <span {...stylex.props(s.keyArt)}>
+                      <LaptopArt look="fail" mode={now.mode} />
+                    </span>
+                    Breaks
+                  </span>
+                  <span {...stylex.props(s.key)}>
+                    <span {...stylex.props(s.keyArt)}>
+                      <LaptopArt look="pass" mode={now.mode} />
+                    </span>
+                    Exception
+                  </span>
+                </div>
+              )}
+            </div>
+            <div {...stylex.props(s.teams)}>
+              {TEAMS.map(([team, count]) => {
+                const members = FLEET.filter(laptop => laptop.team === team);
+                const loose = members.filter(laptop => looks[laptop.id] === 'fail').length;
+                const columns = isNarrow ? Math.min(count, 11) : Math.ceil(count / 3);
+                return (
+                  <div key={team} {...stylex.props(s.team)}>
+                    <span {...stylex.props(s.teamName)}>
+                      {team}
+                      <span {...stylex.props(s.quiet, s.num)}>{loose > 0 ? `${loose} of ${count}` : count}</span>
+                    </span>
+                    <span {...stylex.props(s.cells)} style={{gridTemplateColumns: `repeat(${columns}, 24px)`}}>
+                      {members.map(laptop => (
+                        <button
+                          key={laptop.id}
+                          type="button"
+                          title={laptop.person}
+                          aria-label={`${laptop.person}, ${looks[laptop.id] === 'fail' ? rule.fail(laptop.reads[rule.id]) : looks[laptop.id] === 'pass' ? 'has an exception' : 'fine'}`}
+                          aria-pressed={laptop.id === chosen}
+                          onClick={() => setChosen(laptop.id === chosen ? null : laptop.id)}
+                          {...stylex.props(s.cell, laptop.id === chosen && s.cellOn)}>
+                          <LaptopArt look={looks[laptop.id]} mode={now.mode} />
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div role="status" {...stylex.props(s.about)}>
+              {pick == null ? (
+                <span {...stylex.props(s.quiet)}>Pick a laptop to see whose it is.</span>
+              ) : (
+                <>
+                  <Avatar name={pick.person} size={32} />
+                  <span {...stylex.props(s.aboutText)}>
+                    <span {...stylex.props(s.strong)}>{pick.person}</span>, {pick.team}.{' '}
+                    {pickLook === 'fail'
+                      ? `The laptop ${rule.fail(pick.reads[rule.id])}${pick.isOffline ? ', and is offline' : ''}.`
+                      : pickLook === 'pass'
+                        ? 'Has an exception.'
+                        : pickLook === 'off'
+                          ? 'Not checked.'
+                          : 'All good.'}
+                  </span>
+                  {pickLook === 'fail' && <Button label="Allow for 14 days" size="sm" onClick={() => give(pick)} />}
+                </>
+              )}
+            </div>
+          </section>
 
-  const reviewDraft = () => {
-    // "Review 34 devices" jumps the inspector to Screen Lock fleet-wide.
-    setSelectedPolicyId(DRAFT.policy);
-    setDrillDept(null);
-  };
-
-  const revokeException = (id: string) => {
-    setRevokedIds(prev => {
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
-  };
-
-  const content = (
-    <div style={styles.contentScroll}>
-      {draftState === 'discarded' ? null : (
-        <DraftBanner
-          state={draftState}
-          onSchedule={() => setDraftState('scheduled')}
-          onDiscard={() => setDraftState('discarded')}
-          onReview={reviewDraft}
-        />
-      )}
-
-      <VStack gap={2}>
-        <div style={styles.sectionHead}>
-          <Heading level={3}>Policies</Heading>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            5 active · {FLEET.inScope} devices in scope
-          </Text>
+          <section {...stylex.props(s.panel)}>
+            <Heading level={3} xstyle={s.h2}>
+              {passes[openId].length === 0 ? 'No exceptions' : 'Exceptions'}
+            </Heading>
+            {passes[openId].length > 0 && (
+              <ul {...stylex.props(s.rows)}>
+                {passes[openId].map(pass => {
+                  const person = FLEET.find(laptop => laptop.id === pass.laptop)?.person ?? '';
+                  const isOver = pass.days < 0;
+                  const left = isOver ? `Ended ${-pass.days} days ago` : `${pass.days} days left`;
+                  return (
+                    <li key={pass.laptop} {...stylex.props(s.pass)}>
+                      <Avatar name={person} size={32} />
+                      <span>
+                        <span {...stylex.props(s.strong)}>{person}</span>
+                        <span {...stylex.props(s.quiet, s.block)}>{pass.why}</span>
+                        <span {...stylex.props(s.quiet, s.num, s.small, isOver && s.over)}>{left}</span>
+                      </span>
+                      <span {...stylex.props(s.passEnd)}>
+                        <span {...stylex.props(s.quiet, s.num, s.wide, isOver && s.over)}>{left}</span>
+                        {isOver && (
+                          <Button
+                            label="Renew"
+                            aria-label={`Renew for ${person}`}
+                            size="sm"
+                            onClick={() => setPasses(current => ({...current, [openId]: current[openId].map(item => (item.laptop === pass.laptop ? {...item, days: 14} : item))}))}
+                          />
+                        )}
+                        <IconButton
+                          label={`Remove ${person}`}
+                          tooltip="Remove"
+                          size="sm"
+                          variant="ghost"
+                          icon={<Icon icon={XIcon} size="sm" />}
+                          onClick={() => setPasses(current => ({...current, [openId]: current[openId].filter(item => item.laptop !== pass.laptop)}))}
+                        />
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         </div>
-        <div
-          style={{
-            ...styles.cardRack,
-            ...(isCompact ? styles.cardRackCompact : null),
-          }}>
-          {POLICIES.map(policy => (
-            <PolicyCard
-              key={policy.id}
-              policy={policy}
-              level={levels[policy.id]}
-              isActive={policy.id === selectedPolicyId}
-              onSelect={selectPolicy}
-            />
-          ))}
-        </div>
-      </VStack>
-
-      <div style={styles.matrixTrendRow}>
-        <ComplianceMatrix
-          levels={levels}
-          selectedPolicy={selectedPolicyId}
-          drillDept={drillDept}
-          onDrill={drillCell}
-        />
-        <EnforcementTrend />
       </div>
-
-      <ExceptionsSection exceptions={exceptions} onRevoke={revokeException} />
+      {isChanged && (
+        <div {...stylex.props(s.foot)}>
+          <div {...stylex.props(s.footIn)}>
+            <span {...stylex.props(s.footText)}>
+              {now.mode === 'off' || failing === before
+                ? 'Not published yet'
+                : failing > before
+                  ? `${failing - before} more ${failing - before === 1 ? 'laptop breaks' : 'laptops break'} this than today`
+                  : `${before - failing} fewer ${before - failing === 1 ? 'laptop breaks' : 'laptops break'} this than today`}
+            </span>
+            <div {...stylex.props(s.footAct)}>
+              <Button label="Discard" width="100%" onClick={() => setDrafts(current => ({...current, [openId]: undefined}))} />
+            </div>
+            <div {...stylex.props(s.footAct)}>
+              <Button label="Publish" variant="primary" width="100%" onClick={publish} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.root)} style={PALETTE}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider padding={0}>
-            <HeaderBar />
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <Heading level={1} xstyle={s.title}>
+                Laptop rules
+              </Heading>
+              <span {...stylex.props(s.gap)} />
+              <Avatar name="Tom Okonkwo" size={32} tooltip />
+            </div>
           </LayoutHeader>
         }
-        content={<LayoutContent padding={0}>{content}</LayoutContent>}
-        end={
-          showPanel ? (
-            <LayoutPanel
-              width={340}
-              padding={0}
-              hasDivider
-              label="Policy inspector">
-              <PolicyInspector
-                policy={selectedPolicy}
-                level={levels[selectedPolicyId]}
-                drillDept={drillDept}
-                onLevelChange={(id, level) =>
-                  setLevels(prev => ({...prev, [id]: level}))
-                }
-                onClearDrill={() => setDrillDept(null)}
-              />
+        start={
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={340} padding={0} isScrollable={false} label="Rules">
+              {list}
             </LayoutPanel>
-          ) : undefined
+          )
+        }
+        content={
+          <LayoutContent padding={0} role="main" isScrollable={false}>
+            <Fragment key={isNarrow && !isReading ? 'list' : openId}>{isNarrow && !isReading ? list : detail}</Fragment>
+          </LayoutContent>
         }
       />
+      {toast != null && (
+        <div role="status" {...stylex.props(s.toast)}>
+          <div {...stylex.props(s.toastIn)}>
+            {toast.text}
+            <span {...stylex.props(s.toastEnd)}>
+              {toast.undo != null && <Button label="Undo" size="sm" variant="ghost" onClick={toast.undo} />}
+              <IconButton label="Dismiss" size="sm" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setToast(null)} />
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

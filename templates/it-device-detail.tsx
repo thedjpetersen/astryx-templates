@@ -3,1497 +3,895 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — one Kestrel Labs endpoint record:
- *   asset KL-MBP-0147 (MacBook Pro 16" M4 Pro, SN C02XK9AKMD6R, 48 GB /
- *   1 TB, macOS 15.5) assigned to Marcus Webb (Platform Lead, Engineering,
- *   SF HQ) on 2025-10-20 — the same asset row the HR employee-profile
- *   surface links to. Storage segments sum to 612.4 GB used of 1 TB; a
- *   4-check compliance posture with exactly one failing check (EDR agent
- *   24.2.1 below the 25.1.0 minimum, flagged 2026-06-27); 12 installed
- *   apps (8 managed, 4 self-installed); a 5-event lifecycle timeline; and
- *   AppleCare+ coverage 2025-10-20 → 2028-10-20. Fixed ISO timestamps in
- *   July 2026; no clocks, randomness, or network media.
- * @output Device Detail & Remote Actions — the IT-admin drill-down for a
- *   single employee endpoint in the Kestrel Labs workforce platform. A
- *   breadcrumbed header (IT / Devices / KL-MBP-0147) with a sync action;
- *   an identity band (device glyph, model, managed/supervised Tokens,
- *   posture chips); a warning Banner for the one failing compliance check
- *   with a "Push agent update" remediation CTA that queues in place; a
- *   hardware spec MetadataList beside a segmented storage-usage bar with
- *   legend; a 4-row compliance checklist (FileVault, screen lock, OS
- *   version, EDR agent) with pass/fail StatusDots and per-check evidence;
- *   a filterable installed-apps Table (search + Managed/Self-installed
- *   SegmentedControl, version column with update chips, managed-source
- *   Badges); and a lifecycle timeline from PO receipt through the
- *   compliance flag. An end rail pins remote actions (Lock, Restart, and
- *   a destructive Wipe with confirm Dialog + required-reason field —
- *   every action queues with an aria-live announcement), the assigned-to
- *   card, attached peripherals, and an AppleCare warranty card with a
- *   coverage-elapsed meter.
- * @position Page template; emitted by `astryx template it-device-detail`
+ * Device Detail & Remote Actions: one person's laptop, what is wrong with it, and what IT can
+ * do to it from here.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (breadcrumbs + sync/actions) | content (identity band, warning
- *   banner, four sections in one scroll column, maxWidth 880) | end panel
- *   320 (remote actions, assignee, peripherals, warranty; sticky, scrolls
- *   independently).
- * Container policy: record-detail archetype — page chrome and the four
- *   content sections are frame-first rows; Cards only for the bounded
- *   rail widgets (remote actions, assignee, peripherals, warranty), per
- *   hr-employee-profile. Checklist rows, spec grid, storage bar, and
- *   timeline entries are styled divs so the record reads as one document.
- * Color policy: token-pure everywhere except the repo-standard
- *   `light-dark()` fallback pairs on data-viz categorical tokens (storage
- *   segments, timeline markers) and the failing-check tint, which uses an
- *   explicit light-dark pair so the row reads as a warning wash in both
- *   schemes.
+ * The drawn laptop is the status display. Locking it puts your message on its screen,
+ * restarting it goes dark and comes back, erasing it fills a bar and ends at the setup screen.
+ * A laptop that is asleep queues the order instead, and says so.
+ *
+ * Frame: LayoutHeader (mark, title) | stage with the laptop and four remote actions |
+ * details (LayoutPanel end, 460px): health checks, storage, about, history.
+ *
+ * Erasing asks for the asset tag. Locking asks what the screen should say.
  *
  * Responsive contract:
- * - > 1100px: content column + end rail 320; rail is sticky and scrolls
- *   independently.
- * - <= 1100px: the rail drops and its four cards re-render at the bottom
- *   of the content column (remote actions stay reachable; nothing is
- *   lost silently).
- * - <= 760px: identity band wraps under the device glyph; the apps table
- *   drops the Last-updated column; spec grid and storage legend stack to
- *   one column; timeline dates move above each entry.
- * - The content column is the only vertical scroller besides the rail
- *   (`minHeight: 0` down the flex chain).
+ * - >=1000px: stage and details side by side, details scroll on their own.
+ * - <1000px: one scrolling column, laptop first, details below.
+ *
+ * Container policy: hairline rows under plain section headings, no cards.
+ * Fixture policy: two fixed laptops, clock frozen at Fri, Jul 3 2026, 9:30 AM. The laptops are
+ * drawn in SVG. No randomness or network assets.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {Avatar} from '@astryxdesign/core/Avatar';
+import {Button} from '@astryxdesign/core/Button';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {
-  AppWindowIcon,
-  BatteryChargingIcon,
   CheckIcon,
-  ClockIcon,
-  DownloadIcon,
-  KeyRoundIcon,
-  LaptopIcon,
   LockIcon,
-  MonitorIcon,
-  PowerIcon,
-  RefreshCwIcon,
-  SearchIcon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-  TimerIcon,
+  LockOpenIcon,
+  RotateCwIcon,
   Trash2Icon,
-  UsbIcon,
-  WifiIcon,
+  TriangleAlertIcon,
+  Volume2Icon,
+  XIcon,
+  type LucideIcon,
 } from 'lucide-react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {AlertDialog} from '@astryxdesign/core/AlertDialog';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
-import {BreadcrumbItem, Breadcrumbs} from '@astryxdesign/core/Breadcrumbs';
-import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
-import {DropdownMenu} from '@astryxdesign/core/DropdownMenu';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Link} from '@astryxdesign/core/Link';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {TextArea} from '@astryxdesign/core/TextArea';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+// ============= FIXTURES =============
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+type DeviceId = 'mac' | 'thinkpad';
 
-const styles: Record<string, CSSProperties> = {
-  root: {height: '100dvh', width: '100%'},
-  headerBar: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)',
-    flexWrap: 'wrap', width: '100%',
-  },
-  contentScroll: {
-    height: '100%', overflowY: 'auto', minHeight: 0,
-    padding: 'var(--spacing-5) var(--spacing-6)',
-  },
-  contentColumn: {
-    maxWidth: 880, marginInline: 'auto', display: 'flex',
-    flexDirection: 'column', gap: 'var(--spacing-6)',
-  },
-  // Identity band -----------------------------------------------------------
-  deviceGlyph: {
-    width: 64, height: 64, borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    flexShrink: 0,
-  },
-  chip: {
-    display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 9px',
-    borderRadius: 999, border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)', fontSize: 12, whiteSpace: 'nowrap',
-  },
-  chipRow: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-2)'},
-  // Sections ----------------------------------------------------------------
-  section: {display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)'},
-  sectionHead: {
-    display: 'flex', alignItems: 'baseline', gap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-  },
-  // Spec grid + storage -----------------------------------------------------
-  specGrid: {
-    display: 'grid', gridTemplateColumns: 'minmax(0, 1.3fr) minmax(0, 1fr)',
-    gap: 'var(--spacing-5)', alignItems: 'start',
-  },
-  specGridCompact: {gridTemplateColumns: 'minmax(0, 1fr)'},
-  storageBar: {
-    display: 'flex', height: 12, borderRadius: 999, overflow: 'hidden',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  storageSegment: {height: '100%'},
-  storageFree: {backgroundColor: 'var(--color-background-muted)'},
-  legendRow: {
-    display: 'flex', alignItems: 'center', gap: 8, minWidth: 0,
-  },
-  legendSwatch: {
-    width: 10, height: 10, borderRadius: 3, flexShrink: 0,
-  },
-  legendGrid: {
-    display: 'grid', gridTemplateColumns: '1fr', gap: 6,
-  },
-  // Compliance checklist ----------------------------------------------------
-  checkRow: {
-    display: 'flex', gap: 'var(--spacing-3)', alignItems: 'flex-start',
-    padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-  },
-  checkRowFailing: {
-    borderColor: 'light-dark(#E8A13C, #B97F2A)',
-    backgroundColor: 'light-dark(#FDF6EA, rgba(185, 127, 42, 0.12))',
-  },
-  checkIconWell: {
-    width: 32, height: 32, borderRadius: 8, flexShrink: 0,
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Apps table --------------------------------------------------------------
-  appsToolbar: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-  },
-  appMonogram: {
-    width: 26, height: 26, borderRadius: 7, flexShrink: 0,
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    fontSize: 11, fontWeight: 700, color: '#FFFFFF',
-  },
-  versionText: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', fontSize: 12,
-  },
-  tableEmpty: {padding: 'var(--spacing-6)'},
-  // Timeline ----------------------------------------------------------------
-  timelineRow: {display: 'flex', gap: 'var(--spacing-3)', alignItems: 'stretch'},
-  timelineDate: {width: 92, flexShrink: 0, paddingTop: 2, textAlign: 'end'},
-  timelineSpine: {
-    display: 'flex', flexDirection: 'column', alignItems: 'center',
-    width: 16, flexShrink: 0,
-  },
-  timelineDot: {
-    width: 10, height: 10, borderRadius: 999, marginTop: 5, flexShrink: 0,
-    backgroundColor: 'var(--color-border)',
-  },
-  timelineLine: {
-    width: 2, flex: 1, backgroundColor: 'var(--color-border)', marginTop: 4,
-  },
-  timelineBody: {flex: 1, minWidth: 0, paddingBottom: 'var(--spacing-4)'},
-  // End rail ----------------------------------------------------------------
-  railScroll: {
-    position: 'sticky', insetBlockStart: 0, maxHeight: '100%',
-    overflowY: 'auto', padding: 'var(--spacing-4) var(--spacing-3)',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-3)',
-  },
-  inlineRailGrid: {
-    display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-    gap: 'var(--spacing-3)',
-  },
-  queuedNote: {
-    display: 'flex', alignItems: 'center', gap: 8,
-    padding: '6px 10px', borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  visuallyHidden: {
-    position: 'absolute', width: 1, height: 1, margin: -1, padding: 0,
-    overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap',
-    border: 0,
-  },
-  wipeSummary: {
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  dialogBody: {padding: 'var(--spacing-1)'},
-};
-
-// ---------------------------------------------------------------------------
-// TOKENS — repo-standard data-viz categorical fallbacks (calendar-month-grid)
-// ---------------------------------------------------------------------------
-
-const CAT_BLUE = 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))';
-const CAT_PURPLE = 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))';
-const CAT_GREEN = 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))';
-const CAT_ORANGE = 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))';
-const CAT_TEAL = 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))';
-
-// ---------------------------------------------------------------------------
-// FIXTURES — asset KL-MBP-0147, the same row hr-employee-profile links to.
-// All timestamps fixed ISO; "today" for the demo narrative is 2026-07-03.
-// ---------------------------------------------------------------------------
-
-const DEVICE = {
-  assetTag: 'KL-MBP-0147',
-  model: 'MacBook Pro 16" (2025)',
-  modelId: 'Mac16,7',
-  chip: 'Apple M4 Pro (14-core CPU, 20-core GPU)',
-  ram: '48 GB unified memory',
-  serial: 'C02XK9AKMD6R',
-  os: 'macOS 15.5 (24F74)',
-  hostname: 'kl-mbp-0147.corp.kestrel.dev',
-  lastIp: '10.24.8.117 (SF HQ — Wi-Fi)',
-  batteryCycles: 118,
-  batteryHealth: 94,
-  enrolledVia: 'Apple Business Manager — zero-touch',
-  mdmProfile: 'Kestrel Endpoint Baseline v3.2',
-  supervision: 'Supervised · Activation Lock on',
-  lastCheckIn: '2026-07-03T07:42:00Z',
-  assignedAt: '2025-10-20',
-  assignee: {
-    name: 'Marcus Webb',
-    role: 'Platform Lead',
-    department: 'Engineering',
-    office: 'SF HQ',
-    employeeId: 'KL-0034',
-  },
-};
-
-// Storage — segments sum to 612.4 GB used of a 1 TB (1000 GB) drive.
-const STORAGE = {
-  totalGb: 1000,
-  segments: [
-    {id: 'system', label: 'System & macOS', gb: 31.2, color: CAT_TEAL},
-    {id: 'apps', label: 'Applications', gb: 84.6, color: CAT_PURPLE},
-    {id: 'user', label: 'User data', gb: 466.1, color: CAT_BLUE},
-    {id: 'other', label: 'Other & caches', gb: 30.5, color: CAT_ORANGE},
-  ],
-};
-const STORAGE_USED_GB = STORAGE.segments.reduce((sum, s) => sum + s.gb, 0);
-
-interface ComplianceCheck {
-  id: string;
-  label: string;
-  icon: typeof LockIcon;
-  status: 'pass' | 'fail';
-  value: string;
-  requirement: string;
-  detail: string;
-  flaggedAt?: string;
-  remediationLabel?: string;
-}
-
-// Exactly one failing check. FileVault/OS values match the posture chips on
-// the hr-employee-profile laptop card (FileVault on, macOS 15.5 compliant).
-const COMPLIANCE_CHECKS: ComplianceCheck[] = [
-  {
-    id: 'filevault',
-    label: 'FileVault disk encryption',
-    icon: LockIcon,
-    status: 'pass',
-    value: 'On — XTS-AES-128',
-    requirement: 'Required on all laptops',
-    detail: 'Enabled at enrollment on Oct 20, 2025. Recovery key escrowed to MDM.',
-  },
-  {
-    id: 'screenlock',
-    label: 'Screen lock',
-    icon: TimerIcon,
-    status: 'pass',
-    value: 'Locks after 2 min idle',
-    requirement: 'Must lock within 5 min',
-    detail: 'Password + Touch ID required immediately after sleep or screen saver.',
-  },
-  {
-    id: 'os',
-    label: 'OS version',
-    icon: CheckIcon,
-    status: 'pass',
-    value: 'macOS 15.5 (24F74)',
-    requirement: 'Minimum macOS 15.4',
-    detail: 'Updated 15.4 → 15.5 via MDM on May 14, 2026. Deferral window: 14 days.',
-  },
-  {
-    id: 'edr',
-    label: 'EDR agent',
-    icon: ShieldAlertIcon,
-    status: 'fail',
-    value: 'SentinelOne 24.2.1',
-    requirement: 'Minimum 25.1.0',
-    detail:
-      'Agent is running and reporting, but the installed build predates the 25.1.0 sensor baseline. Push the managed update to clear the flag.',
-    flaggedAt: '2026-06-27T14:05:00Z',
-    remediationLabel: 'Push agent update',
-  },
-];
-const PASSING_CHECKS = COMPLIANCE_CHECKS.filter(c => c.status === 'pass').length;
-const FAILING_CHECK = COMPLIANCE_CHECKS.find(c => c.status === 'fail');
-
-interface InstalledApp extends Record<string, unknown> {
+interface Check {
   id: string;
   name: string;
-  monogram: string;
-  tint: string;
-  version: string;
-  managed: boolean;
-  source: string;
-  updatedAt: string;
-  updateAvailable?: string;
-  belowMinimum?: boolean;
+  good: string;
+  /** Present when the check fails right now. */
+  bad?: string;
+}
+interface Slice {
+  name: string;
+  gb: number;
+  color: string;
+}
+interface Event {
+  when: string;
+  text: string;
+}
+interface Device {
+  id: DeviceId;
+  name: string;
+  tag: string;
+  isAwake: boolean;
+  seen: string;
+  checks: Check[];
+  disk: number;
+  slices: Slice[];
+  facts: [string, string][];
+  warranty: {left: string; until: string; used: number};
+  events: Event[];
 }
 
-// 12 installed apps — 8 managed (MDM-pushed), 4 self-installed.
-const INSTALLED_APPS: InstalledApp[] = [
-  {id: 'chrome', name: 'Google Chrome', monogram: 'GC', tint: 'light-dark(#0171E3, #4C9EFF)',
-    version: '138.0.7204.93', managed: true, source: 'MDM · Browsers', updatedAt: '2026-06-30T03:12:00Z'},
-  {id: 'slack', name: 'Slack', monogram: 'Sl', tint: 'light-dark(#6B1EFD, #9D6BFF)',
-    version: '4.44.65', managed: true, source: 'MDM · Collaboration', updatedAt: '2026-06-24T02:40:00Z',
-    updateAvailable: '4.45.60'},
-  {id: 'zoom', name: 'Zoom Workplace', monogram: 'Zm', tint: 'light-dark(#0171E3, #4C9EFF)',
-    version: '6.5.3', managed: true, source: 'MDM · Collaboration', updatedAt: '2026-06-18T02:05:00Z'},
-  {id: 'onepw', name: '1Password', monogram: '1P', tint: 'light-dark(#0E7E8B, #33B8C7)',
-    version: '8.10.82', managed: true, source: 'MDM · Security', updatedAt: '2026-06-26T01:58:00Z'},
-  {id: 's1', name: 'SentinelOne Agent', monogram: 'S1', tint: 'light-dark(#EB6E00, #FF9330)',
-    version: '24.2.1', managed: true, source: 'MDM · Security', updatedAt: '2026-02-11T04:20:00Z',
-    updateAvailable: '25.1.2', belowMinimum: true},
-  {id: 'figma', name: 'Figma', monogram: 'Fg', tint: 'light-dark(#6B1EFD, #9D6BFF)',
-    version: '125.6.5', managed: true, source: 'MDM · Design', updatedAt: '2026-06-29T02:22:00Z'},
-  {id: 'notion', name: 'Notion', monogram: 'No', tint: 'light-dark(#333333, #B8B8B8)',
-    version: '4.12.0', managed: true, source: 'MDM · Collaboration', updatedAt: '2026-06-21T02:15:00Z'},
-  {id: 'tailscale', name: 'Tailscale', monogram: 'Ts', tint: 'light-dark(#0B991F, #34C759)',
-    version: '1.86.2', managed: true, source: 'MDM · Networking', updatedAt: '2026-06-15T01:47:00Z'},
-  {id: 'vscode', name: 'Visual Studio Code', monogram: 'VS', tint: 'light-dark(#0171E3, #4C9EFF)',
-    version: '1.101.2', managed: false, source: 'Self-installed', updatedAt: '2026-06-27T18:31:00Z'},
-  {id: 'docker', name: 'Docker Desktop', monogram: 'Dk', tint: 'light-dark(#0E7E8B, #33B8C7)',
-    version: '4.42.1', managed: false, source: 'Self-installed', updatedAt: '2026-06-12T20:04:00Z',
-    updateAvailable: '4.43.0'},
-  {id: 'iterm', name: 'iTerm2', monogram: 'iT', tint: 'light-dark(#333333, #B8B8B8)',
-    version: '3.5.14', managed: false, source: 'Self-installed', updatedAt: '2026-05-30T16:52:00Z'},
-  {id: 'postman', name: 'Postman', monogram: 'Pm', tint: 'light-dark(#EB6E00, #FF9330)',
-    version: '11.42.3', managed: false, source: 'Self-installed', updatedAt: '2026-06-08T15:26:00Z'},
-];
-const MANAGED_COUNT = INSTALLED_APPS.filter(a => a.managed).length;
-
-interface TimelineEvent {
-  id: string;
-  date: string;
-  title: string;
-  detail: string;
-  actor: string;
-  kind: 'receive' | 'enroll' | 'assign' | 'update' | 'flag';
-}
-
-// Lifecycle — matches the hr-employee-profile record (assigned 2025-10-20)
-// and the Jun 27 EDR flag surfaced in the compliance checklist above.
-const TIMELINE: TimelineEvent[] = [
-  {
-    id: 'ev-flag',
-    date: '2026-06-27',
-    title: 'Compliance flag raised — EDR agent below minimum',
-    detail: 'Nightly posture scan found SentinelOne 24.2.1 < required 25.1.0. Device moved to "1 failing check".',
-    actor: 'Posture scan (automated)',
-    kind: 'flag',
+const DEVICES: Record<DeviceId, Device> = {
+  mac: {
+    id: 'mac',
+    name: 'MacBook Pro 16',
+    tag: 'KL-0147',
+    isAwake: true,
+    seen: 'Online now, San Francisco office',
+    checks: [
+      {id: 'agent', name: 'Security agent', good: 'Version 25.1, up to date', bad: 'Version 24.2. The oldest we allow is 25.1.'},
+      {id: 'disk', name: 'Disk encryption', good: 'On. We hold the recovery key.'},
+      {id: 'os', name: 'macOS', good: '15.5, the newest version'},
+      {id: 'mdm', name: 'Managed by Kestrel', good: 'Checked in 4 minutes ago'},
+      {id: 'screen', name: 'Screen lock', good: 'After 5 minutes'},
+      {id: 'wall', name: 'Firewall', good: 'On'},
+    ],
+    disk: 1000,
+    slices: [
+      {name: 'Code', gb: 284, color: 'var(--dd-a)'},
+      {name: 'Apps', gb: 146, color: 'var(--dd-b)'},
+      {name: 'Files', gb: 121, color: 'var(--dd-c)'},
+      {name: 'System', gb: 61, color: 'var(--dd-d)'},
+    ],
+    facts: [
+      ['Chip', 'Apple M4 Pro'],
+      ['Memory', '48 GB'],
+      ['Serial number', 'C02XK9AKMD6R'],
+      ['Asset tag', 'KL-0147'],
+      ['Battery', '96% health, 118 cycles'],
+    ],
+    warranty: {left: '2 years, 3 months left', until: 'October 20, 2028', used: 0.24},
+    events: [
+      {when: 'Jun 27', text: 'Security agent fell behind'},
+      {when: 'May 14', text: 'Updated to macOS 15.5'},
+      {when: 'Oct 20, 2025', text: 'Given to Marcus Webb'},
+      {when: 'Oct 16, 2025', text: 'Arrived from Apple'},
+    ],
   },
-  {
-    id: 'ev-os',
-    date: '2026-05-14',
-    title: 'OS updated — macOS 15.4 → 15.5',
-    detail: 'Managed software update completed inside the 14-day deferral window; restart confirmed 07:12 PT.',
-    actor: 'Kestrel MDM',
-    kind: 'update',
+  thinkpad: {
+    id: 'thinkpad',
+    name: 'ThinkPad X1',
+    tag: 'KL-0093',
+    isAwake: false,
+    seen: 'Asleep, last seen 9 days ago',
+    checks: [
+      {id: 'os', name: 'Windows', good: '11, version 25H2', bad: 'Two security updates behind'},
+      {id: 'mdm', name: 'Managed by Kestrel', good: 'Checked in just now', bad: 'No check-in for 9 days'},
+      {id: 'disk', name: 'Disk encryption', good: 'On. We hold the recovery key.'},
+      {id: 'agent', name: 'Security agent', good: 'Version 25.1, up to date'},
+      {id: 'screen', name: 'Screen lock', good: 'After 5 minutes'},
+      {id: 'wall', name: 'Firewall', good: 'On'},
+    ],
+    disk: 512,
+    slices: [
+      {name: 'Code', gb: 92, color: 'var(--dd-a)'},
+      {name: 'Apps', gb: 74, color: 'var(--dd-b)'},
+      {name: 'Files', gb: 18, color: 'var(--dd-c)'},
+      {name: 'System', gb: 48, color: 'var(--dd-d)'},
+    ],
+    facts: [
+      ['Chip', 'Intel Core Ultra 7'],
+      ['Memory', '32 GB'],
+      ['Serial number', 'PF4K82QX'],
+      ['Asset tag', 'KL-0093'],
+      ['Battery', '81% health, 402 cycles'],
+    ],
+    warranty: {left: '2 months left', until: 'September 8, 2026', used: 0.94},
+    events: [
+      {when: 'Jun 24', text: 'Last seen on the office network'},
+      {when: 'Mar 2', text: 'Battery health dropped below 85%'},
+      {when: 'Sep 12, 2023', text: 'Given to Marcus Webb for Windows testing'},
+      {when: 'Sep 8, 2023', text: 'Arrived from Lenovo'},
+    ],
   },
-  {
-    id: 'ev-assign',
-    date: '2025-10-20',
-    title: 'Assigned to Marcus Webb',
-    detail: 'Handed off at SF HQ IT bar. Replaced KL-MBP-0089 (returned to loaner pool same day).',
-    actor: 'Tom Okonkwo (IT admin)',
-    kind: 'assign',
-  },
-  {
-    id: 'ev-enroll',
-    date: '2025-10-17',
-    title: 'Enrolled via Apple Business Manager',
-    detail: 'Zero-touch enrollment applied "Kestrel Endpoint Baseline v3.2"; FileVault enforced, recovery key escrowed.',
-    actor: 'Tom Okonkwo (IT admin)',
-    kind: 'enroll',
-  },
-  {
-    id: 'ev-receive',
-    date: '2025-10-14',
-    title: 'Received at SF HQ',
-    detail: 'PO KL-PO-2025-0288, ordered under the FY26 Engineering refresh batch (4 units).',
-    actor: 'Receiving — Ops',
-    kind: 'receive',
-  },
-];
-
-const TIMELINE_DOT_COLOR: Record<TimelineEvent['kind'], string> = {
-  receive: 'var(--color-border)',
-  enroll: CAT_TEAL,
-  assign: CAT_BLUE,
-  update: CAT_GREEN,
-  flag: CAT_ORANGE,
 };
 
-const PERIPHERALS = [
-  {id: 'per-mon', icon: MonitorIcon, name: 'LG UltraFine 27" 5K', assetTag: 'KL-MON-0312', assignedAt: '2025-10-20'},
-  {id: 'per-key', icon: UsbIcon, name: 'YubiKey 5C NFC', assetTag: 'KL-KEY-0089', assignedAt: '2024-02-06'},
-];
+type Screen = 'desktop' | 'locked' | 'restarting' | 'erasing' | 'erased';
+type Order = 'lock' | 'restart' | 'ring' | 'erase';
 
-// Coverage runs 2025-10-20 → 2028-10-20 (1096 days). As of 2026-07-03,
-// 256 days have elapsed — the meter below shows 256/1096.
-const WARRANTY = {
-  plan: 'AppleCare+ for Business',
-  contract: 'AC2-8842-1907',
-  purchasedAt: '2025-10-20',
-  expiresAt: '2028-10-20',
-  daysTotal: 1096,
-  daysElapsed: 256,
-  coverage: ['Hardware repairs', 'Battery service (< 80%)', '2 accidental-damage incidents / yr'],
-  incidentsUsed: 0,
+const ORDER_TEXT: Record<Order, string> = {
+  lock: 'It will lock',
+  restart: 'It will restart',
+  ring: 'It will play a sound',
+  erase: 'It will be erased',
 };
 
-type RemoteActionId = 'lock' | 'restart' | 'wipe';
+const DEFAULT_MESSAGE = 'Please call IT at 555-0142';
 
-const REMOTE_ACTION_META: Record<RemoteActionId, {queuedLabel: string}> = {
-  lock: {queuedLabel: 'Lock command queued — waiting for MDM ack'},
-  restart: {queuedLabel: 'Restart command queued — waiting for MDM ack'},
-  wipe: {queuedLabel: 'Wipe requested — pending security approval'},
-};
+// ============= STYLES =============
 
-// ---------------------------------------------------------------------------
-// HELPERS
-// ---------------------------------------------------------------------------
+const PALETTE = {
+  '--it-brand': 'light-dark(#0F6E84, #5CC0D6)',
+  '--it-soft': 'light-dark(#DCEEF2, #15363F)',
+  '--it-ink': 'light-dark(#0A5263, #A4DEEB)',
+  '--it-on': 'light-dark(#FFFFFF, #06242C)',
+  '--dd-stage': 'light-dark(#DDE8EE, #16191B)',
+  '--dd-floor': 'light-dark(#BFD0D9, #050607)',
+  '--dd-a': 'light-dark(#0F6E84, #4FB3C9)',
+  '--dd-b': 'light-dark(#5B8DD6, #6C9BE0)',
+  '--dd-c': 'light-dark(#D79A3C, #D9A24C)',
+  '--dd-d': 'light-dark(#98A5AE, #6F7B84)',
+} as CSSProperties;
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const NARROW = '@media (max-width: 999px)';
+const PHONE = '@media (max-width: 560px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const arrive = stylex.keyframes({from: {opacity: 0, transform: 'translateY(8px)'}, to: {opacity: 1, transform: 'none'}});
+const ring = stylex.keyframes({from: {opacity: 0.8, transform: 'scale(.9)'}, to: {opacity: 0, transform: 'scale(1.5)'}});
 
-/** "2025-10-20" → "Oct 20, 2025" without touching Date/locale. */
-function monthDayYear(iso: string): string {
-  const [y, m, d] = iso.slice(0, 10).split('-');
-  return `${MONTHS[Number(m) - 1]} ${Number(d)}, ${y}`;
+const s = stylex.create({
+  root: {height: '100dvh', overflow: 'hidden', position: 'relative'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, height: 56, paddingInline: {default: 20, [NARROW]: 16}},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  title: {fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  h2: {fontSize: 15, lineHeight: '20px'},
+
+  // ---- stage ----
+  frame: {height: {default: '100%', [NARROW]: 'auto'}},
+  stage: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    minHeight: {default: '100%', [NARROW]: 0},
+    boxSizing: 'border-box',
+    padding: {default: 32, [NARROW]: 24, [PHONE]: 16},
+    backgroundColor: 'var(--dd-stage)',
+  },
+  person: {display: 'flex', alignItems: 'center', gap: 12, alignSelf: 'stretch', flexWrap: 'wrap', rowGap: 14},
+  personText: {minWidth: 0, flex: 1},
+  personName: {fontSize: 15, lineHeight: '20px', fontWeight: 600},
+  shot: {flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: '100%', maxWidth: 620, paddingBlock: {default: 24, [NARROW]: 28}},
+  laptop: {display: 'block', width: '100%', height: 'auto', overflow: 'visible'},
+  name: {margin: 0, marginBlockStart: 28, fontSize: {default: 28, [PHONE]: 24}, lineHeight: 1.2, letterSpacing: '-0.02em', textAlign: 'center'},
+  seen: {display: 'flex', alignItems: 'center', gap: 7, marginBlockStart: 6, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textAlign: 'center'},
+  dot: {width: 8, height: 8, borderRadius: 4, flexShrink: 0, backgroundColor: 'var(--color-success)'},
+  dotOff: {backgroundColor: 'var(--color-text-secondary)'},
+
+  acts: {display: 'flex', gap: {default: 28, [PHONE]: 18}},
+  act: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 8,
+    width: 68,
+    padding: 0,
+    border: 'none',
+    background: 'none',
+    font: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-primary)',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    opacity: {default: 1, ':disabled': 0.45},
+    borderRadius: 14,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 4,
+  },
+  actIcon: {
+    position: 'relative',
+    display: 'grid',
+    placeItems: 'center',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: {default: 'var(--color-background-surface)', [HOVER]: {default: 'var(--color-background-surface)', ':hover': 'var(--color-background-popover)'}},
+    boxShadow: 'var(--shadow-low), 0 0 0 1px var(--color-border)',
+  },
+  actBad: {color: 'var(--color-text-error)'},
+  actOn: {backgroundColor: 'var(--it-brand)', color: 'var(--it-on)'},
+  wave: {position: 'absolute', inset: 0, borderRadius: 26, boxShadow: 'inset 0 0 0 2px var(--it-brand)', animationName: {default: ring, [CALM]: 'none'}, animationDuration: '1s', animationIterationCount: 'infinite'},
+
+  queued: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    marginBlockEnd: 20,
+    paddingBlock: 6,
+    paddingInline: '16px 6px',
+    borderRadius: 20,
+    fontSize: 13,
+    lineHeight: '18px',
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: '0 0 0 1px var(--color-border)',
+  },
+
+  // ---- details ----
+  side: {display: 'flex', flexDirection: 'column', gap: 32, padding: {default: 28, [PHONE]: 16}, paddingBlock: {default: 28, [PHONE]: 24}, minHeight: '100%', boxSizing: 'border-box', backgroundColor: 'var(--color-background-surface)'},
+  verdict: {margin: 0, fontSize: 22, lineHeight: '28px', letterSpacing: '-0.01em'},
+  checks: {margin: 0, marginBlockStart: 10, padding: 0, listStyle: 'none'},
+  check: {
+    display: 'grid',
+    gridTemplateColumns: '22px minmax(0, 1fr) auto',
+    columnGap: 12,
+    alignItems: 'center',
+    minHeight: 56,
+    paddingBlock: 8,
+    boxSizing: 'border-box',
+    borderBlockStartWidth: {default: 1, ':first-child': 0},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  checkName: {fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  badge: {display: 'grid', placeItems: 'center', width: 22, height: 22, borderRadius: 11},
+  good: {backgroundColor: 'var(--color-success-muted)', color: 'var(--color-text-success)'},
+  bad: {backgroundColor: 'var(--color-warning-muted)', color: 'var(--color-text-warning)'},
+  badText: {color: 'var(--color-text-warning)'},
+
+  lineHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12},
+  track: {display: 'flex', gap: 2, height: 14, marginBlockStart: 12, borderRadius: 5, overflow: 'hidden', backgroundColor: 'var(--color-background-muted)'},
+  part: {display: 'block', height: '100%'},
+  keys: {display: 'flex', flexWrap: 'wrap', columnGap: 16, rowGap: 6, marginBlockStart: 10},
+  key: {display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  swatch: {width: 10, height: 10, borderRadius: 3},
+
+  facts: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 24, rowGap: 10, margin: 0, marginBlockStart: 12, fontSize: 14, lineHeight: '20px'},
+  factKey: {color: 'var(--color-text-secondary)'},
+  factValue: {margin: 0, textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
+  mono: {fontFamily: 'var(--font-family-code)', fontSize: 13},
+  cover: {height: 6, marginBlockStart: 12, borderRadius: 3, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden'},
+  coverLeft: {display: 'block', height: '100%', borderRadius: 3, backgroundColor: 'var(--it-brand)'},
+  coverLow: {backgroundColor: 'var(--color-warning)'},
+
+  events: {margin: 0, marginBlockStart: 12, padding: 0, listStyle: 'none'},
+  event: {position: 'relative', display: 'grid', gridTemplateColumns: '9px minmax(0, 1fr)', columnGap: 14, paddingBlockEnd: 16, fontSize: 14, lineHeight: '20px'},
+  eventDot: {width: 9, height: 9, marginBlockStart: 6, borderRadius: 5, backgroundColor: 'var(--color-border-emphasized)'},
+  eventNew: {backgroundColor: 'var(--it-brand)'},
+  eventLine: {position: 'absolute', insetInlineStart: 4, insetBlockStart: 19, insetBlockEnd: -2, width: 1, backgroundColor: 'var(--color-border)'},
+
+  form: {display: 'flex', flexDirection: 'column', gap: 16},
+  text: {margin: 0, fontSize: 14, lineHeight: '21px', color: 'var(--color-text-secondary)'},
+  formEnd: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+  toast: {position: 'absolute', zIndex: 5, insetInlineStart: '50%', insetBlockEnd: 24, transform: 'translateX(-50%)'},
+  toastIn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 14,
+    width: 'max-content',
+    maxWidth: 'calc(100vw - 32px)',
+    boxSizing: 'border-box',
+    paddingBlock: 8,
+    paddingInline: '16px 8px',
+    borderRadius: 14,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-high), 0 0 0 1px var(--color-border)',
+    animationName: {default: arrive, [CALM]: 'none'},
+    animationDuration: '.25s',
+  },
+  toastEnd: {display: 'flex', flexShrink: 0},
+});
+
+// ============= THE LAPTOP =============
+
+const DECK = {top: 344, bottom: 408, inTop: 74, inBottom: 22};
+
+/** A point on the keyboard deck, which leans toward the viewer. u and v run 0 to 1. */
+function at(u: number, v: number): string {
+  const inset = DECK.inTop + (DECK.inBottom - DECK.inTop) * v;
+  const y = DECK.top + (DECK.bottom - DECK.top) * v ** 1.15;
+  return `${(inset + u * (640 - inset * 2)).toFixed(1)},${y.toFixed(1)}`;
 }
-
-/** "2025-10-20" → "Oct 20" for tight timeline gutters. */
-function monthDay(iso: string): string {
-  const [, m, d] = iso.slice(0, 10).split('-');
-  return `${MONTHS[Number(m) - 1]} ${Number(d)}`;
+function patch(u0: number, v0: number, u1: number, v1: number): string {
+  return `M${at(u0, v0)}L${at(u1, v0)}L${at(u1, v1)}L${at(u0, v1)}Z`;
 }
-
-function formatGb(gb: number): string {
-  return gb >= 100 ? `${Math.round(gb)} GB` : `${gb.toFixed(1)} GB`;
-}
-
-// ---------------------------------------------------------------------------
-// SECTION SCAFFOLD + IDENTITY BAND
-// ---------------------------------------------------------------------------
-
-function SectionHeader({title, meta}: {title: string; meta?: ReactNode}) {
-  return (
-    <div style={styles.sectionHead}>
-      <Heading level={2}>{title}</Heading>
-      {meta != null ? (
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {meta}
-          </Text>
-        </StackItem>
-      ) : null}
-    </div>
-  );
-}
-
-function IdentityBand({isCompact}: {isCompact: boolean}) {
-  return (
-    <HStack gap={4} vAlign="start" wrap={isCompact ? 'wrap' : undefined}>
-      <div style={styles.deviceGlyph} aria-hidden>
-        <Icon icon={LaptopIcon} size="lg" color="secondary" />
-      </div>
-      <StackItem size="fill" style={{minWidth: 240}}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={1}>{DEVICE.model}</Heading>
-            <Token size="sm" color="blue" label="Managed" />
-            <Token size="sm" color="teal" label="Supervised" />
-          </HStack>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {DEVICE.assetTag} · SN {DEVICE.serial} · {DEVICE.modelId} · assigned
-            to {DEVICE.assignee.name} since {monthDayYear(DEVICE.assignedAt)}
-          </Text>
-          <div style={styles.chipRow}>
-            <span style={styles.chip}>
-              <StatusDot variant="success" label="Online" />
-              Checked in <Timestamp value={DEVICE.lastCheckIn} format="relative" color="secondary" />
-            </span>
-            <span style={styles.chip}>
-              <Icon icon={ShieldCheckIcon} size="xsm" color="inherit" />
-              {PASSING_CHECKS} of {COMPLIANCE_CHECKS.length} checks passing
-            </span>
-            <span style={styles.chip}>
-              <Icon icon={WifiIcon} size="xsm" color="inherit" />
-              {DEVICE.lastIp}
-            </span>
-            <span style={styles.chip}>
-              <Icon icon={KeyRoundIcon} size="xsm" color="inherit" />
-              {DEVICE.supervision}
-            </span>
-          </div>
-        </VStack>
-      </StackItem>
-    </HStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// HARDWARE & STORAGE — spec MetadataList beside the segmented usage bar.
-// ---------------------------------------------------------------------------
-
-function SpecList() {
-  return (
-    <MetadataList columns={1} label={{position: 'start', width: 96}}>
-      <MetadataListItem label="Serial">
-        <Text type="body" hasTabularNumbers>{DEVICE.serial}</Text>
-      </MetadataListItem>
-      <MetadataListItem label="Chip">
-        <Text type="body">{DEVICE.chip}</Text>
-      </MetadataListItem>
-      <MetadataListItem label="Memory">
-        <Text type="body">{DEVICE.ram}</Text>
-      </MetadataListItem>
-      <MetadataListItem label="OS">
-        <Text type="body" hasTabularNumbers>{DEVICE.os}</Text>
-      </MetadataListItem>
-      <MetadataListItem label="Hostname">
-        <Text type="body" hasTabularNumbers>{DEVICE.hostname}</Text>
-      </MetadataListItem>
-      <MetadataListItem label="Battery">
-        <HStack gap={1} vAlign="center">
-          <Icon icon={BatteryChargingIcon} size="xsm" color="secondary" />
-          <Text type="body" hasTabularNumbers>
-            {DEVICE.batteryHealth}% health · {DEVICE.batteryCycles} cycles
-          </Text>
-        </HStack>
-      </MetadataListItem>
-      <MetadataListItem label="Enrollment">
-        <Text type="body">{DEVICE.enrolledVia}</Text>
-      </MetadataListItem>
-      <MetadataListItem label="MDM profile">
-        <Text type="body">{DEVICE.mdmProfile}</Text>
-      </MetadataListItem>
-    </MetadataList>
-  );
-}
-
-function StorageMeter() {
-  const freeGb = STORAGE.totalGb - STORAGE_USED_GB;
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <Text type="label">Storage</Text>
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {formatGb(STORAGE_USED_GB)} used of 1 TB
-          </Text>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {formatGb(freeGb)} free
-        </Text>
-      </HStack>
-      <div
-        style={styles.storageBar}
-        role="img"
-        aria-label={`Storage: ${formatGb(STORAGE_USED_GB)} used of 1 terabyte`}>
-        {STORAGE.segments.map(segment => (
-          <div
-            key={segment.id}
-            style={{
-              ...styles.storageSegment,
-              width: `${(segment.gb / STORAGE.totalGb) * 100}%`,
-              backgroundColor: segment.color,
-            }}
-          />
-        ))}
-        <div style={{...styles.storageSegment, ...styles.storageFree, flex: 1}} />
-      </div>
-      <div style={styles.legendGrid}>
-        {STORAGE.segments.map(segment => (
-          <div key={segment.id} style={styles.legendRow}>
-            <span
-              style={{...styles.legendSwatch, backgroundColor: segment.color}}
-              aria-hidden
-            />
-            <StackItem size="fill" style={{minWidth: 0}}>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {segment.label}
-              </Text>
-            </StackItem>
-            <span style={{whiteSpace: 'nowrap', flexShrink: 0}}>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {formatGb(segment.gb)}
-              </Text>
-            </span>
-          </div>
-        ))}
-      </div>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// COMPLIANCE CHECKLIST — 4 rows, one failing with an in-place remediation
-// CTA. Once pushed, the CTA swaps to a queued chip (no fake progress).
-// ---------------------------------------------------------------------------
-
-function ComplianceRow({
-  check,
-  isRemediationQueued,
-  onRemediate,
-}: {
-  check: ComplianceCheck;
-  isRemediationQueued: boolean;
-  onRemediate: () => void;
-}) {
-  const isFailing = check.status === 'fail';
-  return (
-    <div
-      style={
-        isFailing
-          ? {...styles.checkRow, ...styles.checkRowFailing}
-          : styles.checkRow
-      }>
-      <div style={styles.checkIconWell} aria-hidden>
-        <Icon icon={check.icon} size="sm" color="secondary" />
-      </div>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Text type="label">{check.label}</Text>
-            {isFailing ? (
-              <Badge variant="warning" label="Failing" />
-            ) : (
-              <HStack gap={1} vAlign="center">
-                <StatusDot variant="success" label="Passing" />
-                <Text type="supporting" color="secondary">
-                  Passing
-                </Text>
-              </HStack>
-            )}
-            <StackItem size="fill" />
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {check.requirement}
-            </Text>
-          </HStack>
-          <Text type="body" hasTabularNumbers>
-            {check.value}
-          </Text>
-          <Text type="supporting" color="secondary">
-            {check.detail}
-          </Text>
-          {isFailing ? (
-            <HStack gap={2} vAlign="center" wrap="wrap" style={{marginTop: 4}}>
-              {isRemediationQueued ? (
-                <span style={styles.queuedNote}>
-                  <Icon icon={ClockIcon} size="xsm" color="secondary" />
-                  <Text type="supporting" color="secondary">
-                    Update queued — installs at next check-in (~15 min)
-                  </Text>
-                </span>
-              ) : (
-                <Button
-                  label={check.remediationLabel ?? 'Remediate'}
-                  variant="primary"
-                  size="sm"
-                  icon={<Icon icon={DownloadIcon} size="sm" color="inherit" />}
-                  onClick={onRemediate}
-                />
-              )}
-              {check.flaggedAt != null ? (
-                <Text type="supporting" color="secondary">
-                  Flagged <Timestamp value={check.flaggedAt} format="relative" color="secondary" />
-                </Text>
-              ) : null}
-            </HStack>
-          ) : null}
-        </VStack>
-      </StackItem>
-    </div>
-  );
-}
-
-function ComplianceSection({
-  isRemediationQueued,
-  onRemediate,
-}: {
-  isRemediationQueued: boolean;
-  onRemediate: () => void;
-}) {
-  return (
-    <section style={styles.section} aria-label="Compliance checklist">
-      <SectionHeader
-        title="Compliance"
-        meta={`${PASSING_CHECKS} of ${COMPLIANCE_CHECKS.length} checks passing · scanned nightly by Kestrel MDM`}
-      />
-      <VStack gap={2}>
-        {COMPLIANCE_CHECKS.map(check => (
-          <ComplianceRow
-            key={check.id}
-            check={check}
-            isRemediationQueued={isRemediationQueued}
-            onRemediate={onRemediate}
-          />
-        ))}
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// INSTALLED APPS — filterable table with managed/self-installed Badges and a
-// mono version column that surfaces available updates.
-// ---------------------------------------------------------------------------
-
-type AppScope = 'all' | 'managed' | 'unmanaged';
-
-function AppNameCell({app}: {app: InstalledApp}) {
-  return (
-    <HStack gap={2} vAlign="center">
-      <span
-        style={{...styles.appMonogram, backgroundColor: app.tint}}
-        aria-hidden>
-        {app.monogram}
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <Text type="body" maxLines={1}>
-          {app.name}
-        </Text>
-      </StackItem>
-    </HStack>
-  );
-}
-
-function AppVersionCell({app}: {app: InstalledApp}) {
-  return (
-    <VStack gap={0}>
-      <span style={styles.versionText}>{app.version}</span>
-      {app.belowMinimum ? (
-        <Text type="supporting" color="secondary">
-          below minimum — {app.updateAvailable} required
-        </Text>
-      ) : app.updateAvailable != null ? (
-        <Text type="supporting" color="secondary">
-          {app.updateAvailable} available
-        </Text>
-      ) : null}
-    </VStack>
-  );
-}
-
-function AppManagedCell({app}: {app: InstalledApp}) {
-  return (
-    <VStack gap={0}>
-      <div>
-        {app.belowMinimum ? (
-          <Badge variant="warning" label="Managed" />
-        ) : app.managed ? (
-          <Badge variant="neutral" label="Managed" />
-        ) : (
-          <Badge variant="orange" label="Self-installed" />
-        )}
-      </div>
-      {app.managed ? (
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {app.source}
-        </Text>
-      ) : null}
-    </VStack>
-  );
-}
-
-function buildAppColumns(isCompact: boolean): TableColumn<InstalledApp>[] {
-  const columns: TableColumn<InstalledApp>[] = [
-    {
-      key: 'name',
-      header: 'Application',
-      width: proportional(2, {minWidth: 180}),
-      renderCell: (app: InstalledApp) => <AppNameCell app={app} />,
-    },
-    {
-      key: 'version',
-      header: 'Version',
-      width: proportional(1, {minWidth: 130}),
-      renderCell: (app: InstalledApp) => <AppVersionCell app={app} />,
-    },
-    {
-      key: 'managed',
-      header: 'Management',
-      width: pixel(150),
-      renderCell: (app: InstalledApp) => <AppManagedCell app={app} />,
-    },
-  ];
-  if (!isCompact) {
-    columns.push({
-      key: 'updated',
-      header: 'Last updated',
-      align: 'end',
-      width: pixel(130),
-      renderCell: (app: InstalledApp) => (
-        <Timestamp value={app.updatedAt} format="relative" color="secondary" />
-      ),
-    });
+function keyRows(cols: number): string {
+  let d = '';
+  for (let row = 0; row < 5; row++) {
+    const v = 0.1 + row * 0.105;
+    for (let col = 0; col < cols; col++) {
+      if (row === 4 && col > 3 && col < 9) continue;
+      const u = 0.09 + (col / cols) * 0.82;
+      d += patch(u, v, u + 0.82 / cols - 0.007, v + 0.082);
+    }
+    if (row === 4) d += patch(0.09 + (4 / cols) * 0.82, v, 0.09 + (9 / cols) * 0.82 - 0.007, v + 0.082);
   }
-  return columns;
+  return d;
 }
 
-function InstalledAppsSection({isCompact}: {isCompact: boolean}) {
-  const [scope, setScope] = useState<AppScope>('all');
-  const [query, setQuery] = useState('');
+const SCREEN = {x: 84, y: 24, w: 472, h: 296};
 
-  const trimmed = query.trim().toLowerCase();
-  const filtered = INSTALLED_APPS.filter(app => {
-    if (scope === 'managed' && !app.managed) return false;
-    if (scope === 'unmanaged' && app.managed) return false;
-    return trimmed === '' || app.name.toLowerCase().includes(trimmed);
-  });
-
-  return (
-    <section style={styles.section} aria-label="Installed applications">
-      <SectionHeader
-        title="Installed apps"
-        meta={`${INSTALLED_APPS.length} apps · ${MANAGED_COUNT} managed by MDM · ${INSTALLED_APPS.length - MANAGED_COUNT} self-installed · inventoried at last check-in`}
-      />
-      <div style={styles.appsToolbar}>
-        <div style={{width: isCompact ? '100%' : 240}}>
-          <TextInput
-            label="Search installed apps"
-            isLabelHidden
-            placeholder="Search apps…"
-            size="sm"
-            width="100%"
-            value={query}
-            onChange={setQuery}
-            startIcon={SearchIcon}
-          />
-        </div>
-        <SegmentedControl
-          label="Filter by management"
-          value={scope}
-          onChange={value => setScope(value as AppScope)}
-          size="sm">
-          <SegmentedControlItem label={`All ${INSTALLED_APPS.length}`} value="all" />
-          <SegmentedControlItem label={`Managed ${MANAGED_COUNT}`} value="managed" />
-          <SegmentedControlItem
-            label={`Self ${INSTALLED_APPS.length - MANAGED_COUNT}`}
-            value="unmanaged"
-          />
-        </SegmentedControl>
-      </div>
-      <Table<InstalledApp>
-        data={filtered}
-        columns={buildAppColumns(isCompact)}
-        idKey="id"
-        density="compact"
-        dividers="rows"
-        hasHover
-        emptyState={
-          <div style={styles.tableEmpty}>
-            <EmptyState
-              isCompact
-              title="No apps match"
-              description="Clear the search or switch the management filter."
-              icon={<Icon icon={AppWindowIcon} size="lg" />}
-            />
-          </div>
-        }
-      />
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// LIFECYCLE TIMELINE — PO receipt → enrollment → assignment → OS update →
-// compliance flag. Dates in a fixed gutter; dots colored by event kind.
-// ---------------------------------------------------------------------------
-
-function TimelineSection({isCompact}: {isCompact: boolean}) {
-  return (
-    <section style={styles.section} aria-label="Assignment history">
-      <SectionHeader
-        title="Assignment history"
-        meta={`${TIMELINE.length} lifecycle events since ${monthDayYear(TIMELINE[TIMELINE.length - 1].date)}`}
-      />
-      <VStack gap={0}>
-        {TIMELINE.map((event, index) => (
-          <div
-            key={event.id}
-            style={
-              isCompact
-                ? {...styles.timelineRow, flexDirection: 'column', gap: 4}
-                : styles.timelineRow
-            }>
-            {isCompact ? (
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {monthDayYear(event.date)}
-              </Text>
-            ) : (
-              <div style={styles.timelineDate}>
-                <VStack gap={0}>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {monthDay(event.date)}
-                  </Text>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {event.date.slice(0, 4)}
-                  </Text>
-                </VStack>
-              </div>
-            )}
-            {isCompact ? null : (
-              <div style={styles.timelineSpine} aria-hidden>
-                <div
-                  style={{
-                    ...styles.timelineDot,
-                    backgroundColor: TIMELINE_DOT_COLOR[event.kind],
-                  }}
-                />
-                {index < TIMELINE.length - 1 ? (
-                  <div style={styles.timelineLine} />
-                ) : null}
-              </div>
-            )}
-            <div style={styles.timelineBody}>
-              <VStack gap={1}>
-                <Text type="label">{event.title}</Text>
-                <Text type="supporting" color="secondary">
-                  {event.detail}
-                </Text>
-                <Text type="supporting" color="secondary">
-                  {event.actor}
-                </Text>
-              </VStack>
-            </div>
-          </div>
-        ))}
-      </VStack>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RAIL CARDS — remote actions, assignee, peripherals, warranty. Cards are
-// reserved for these bounded rail widgets per the container policy.
-// ---------------------------------------------------------------------------
-
-function RemoteActionsCard({
-  queuedActions,
-  onRequestAction,
-}: {
-  queuedActions: RemoteActionId[];
-  onRequestAction: (action: RemoteActionId) => void;
-}) {
-  const isWipeQueued = queuedActions.includes('wipe');
-  return (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <Heading level={2}>Remote actions</Heading>
-        <Text type="supporting" color="secondary">
-          Commands are delivered at the next MDM check-in (device polls every
-          15 minutes; currently online).
-        </Text>
-        <VStack gap={2}>
-          <Button
-            label="Lock device"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={LockIcon} size="sm" color="inherit" />}
-            isDisabled={queuedActions.includes('lock') || isWipeQueued}
-            onClick={() => onRequestAction('lock')}
-          />
-          <Button
-            label="Restart"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={PowerIcon} size="sm" color="inherit" />}
-            isDisabled={queuedActions.includes('restart') || isWipeQueued}
-            onClick={() => onRequestAction('restart')}
-          />
-          <Divider />
-          <Button
-            label="Wipe device…"
-            variant="destructive"
-            size="sm"
-            icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-            isDisabled={isWipeQueued}
-            onClick={() => onRequestAction('wipe')}
-          />
-        </VStack>
-        {queuedActions.length > 0 ? (
-          <VStack gap={1}>
-            {queuedActions.map(action => (
-              <span key={action} style={styles.queuedNote}>
-                <Icon icon={ClockIcon} size="xsm" color="secondary" />
-                <Text type="supporting" color="secondary">
-                  {REMOTE_ACTION_META[action].queuedLabel}
-                </Text>
-              </span>
-            ))}
-          </VStack>
-        ) : null}
-      </VStack>
-    </Card>
-  );
-}
-
-function AssigneeCard() {
-  const {assignee} = DEVICE;
-  return (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <Heading level={2}>Assigned to</Heading>
-        <HStack gap={2} vAlign="center">
-          <Avatar name={assignee.name} size="md" />
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VStack gap={0}>
-              <Text type="label" maxLines={1}>
-                {assignee.name}
-              </Text>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {assignee.role} · {assignee.department}
-              </Text>
-            </VStack>
-          </StackItem>
-        </HStack>
-        <MetadataList columns={1} label={{position: 'start', width: 96}}>
-          <MetadataListItem label="Employee ID">
-            <Text type="body" hasTabularNumbers>{assignee.employeeId}</Text>
-          </MetadataListItem>
-          <MetadataListItem label="Office">
-            <Text type="body">{assignee.office}</Text>
-          </MetadataListItem>
-          <MetadataListItem label="Assigned">
-            <Text type="body" hasTabularNumbers>
-              {monthDayYear(DEVICE.assignedAt)}
-            </Text>
-          </MetadataListItem>
-        </MetadataList>
-        <Link onClick={() => {}}>View employee record</Link>
-      </VStack>
-    </Card>
-  );
-}
-
-function PeripheralsCard() {
-  return (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <Heading level={2}>Peripherals</Heading>
-        <VStack gap={2}>
-          {PERIPHERALS.map(item => (
-            <HStack key={item.id} gap={2} vAlign="start">
-              <span style={{display: 'inline-flex', paddingTop: 2}}>
-                <Icon icon={item.icon} size="sm" color="secondary" />
-              </span>
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <VStack gap={0}>
-                  <Text type="body" maxLines={1}>
-                    {item.name}
-                  </Text>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {item.assetTag} · assigned {monthDayYear(item.assignedAt)}
-                  </Text>
-                </VStack>
-              </StackItem>
-            </HStack>
-          ))}
-        </VStack>
-      </VStack>
-    </Card>
-  );
-}
-
-function WarrantyCard() {
-  const coveragePct = Math.round(
-    (WARRANTY.daysElapsed / WARRANTY.daysTotal) * 100,
-  );
-  return (
-    <Card padding={4}>
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ShieldCheckIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Heading level={2}>Warranty</Heading>
-          </StackItem>
-          <Badge variant="success" label="Active" />
-        </HStack>
-        <VStack gap={0}>
-          <Text type="label">{WARRANTY.plan}</Text>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Contract {WARRANTY.contract}
-          </Text>
-        </VStack>
-        <VStack gap={1}>
-          <ProgressBar
-            label="Coverage elapsed"
-            value={WARRANTY.daysElapsed}
-            max={WARRANTY.daysTotal}
-            variant="accent"
-            hasValueLabel
-            formatValueLabel={() => `${coveragePct}% elapsed`}
-          />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {monthDayYear(WARRANTY.purchasedAt)} → {monthDayYear(WARRANTY.expiresAt)}
-          </Text>
-        </VStack>
-        <VStack gap={1}>
-          {WARRANTY.coverage.map(item => (
-            <HStack key={item} gap={1} vAlign="center">
-              <Icon icon={CheckIcon} size="xsm" color="secondary" />
-              <Text type="supporting" color="secondary">
-                {item}
-              </Text>
-            </HStack>
-          ))}
-        </VStack>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {WARRANTY.incidentsUsed} of 2 accidental-damage incidents used this
-          year.
-        </Text>
-        <Link onClick={() => {}}>File a claim with Apple</Link>
-      </VStack>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// REMOTE-ACTION DIALOGS — Lock/Restart use AlertDialog confirms; Wipe is a
-// destructive Dialog with a required-reason field gating the confirm.
-// ---------------------------------------------------------------------------
-
-function WipeDialog({
-  isOpen,
-  onCancel,
-  onConfirm,
-}: {
-  isOpen: boolean;
-  onCancel: () => void;
-  onConfirm: (reason: string) => void;
-}) {
-  const [reason, setReason] = useState('');
-  const trimmedReason = reason.trim();
-
-  return (
-    <Dialog
-      isOpen={isOpen}
-      onOpenChange={open => {
-        if (!open) {
-          setReason('');
-          onCancel();
-        }
-      }}
-      purpose="form"
-      width="min(480px, 94vw)">
-      <VStack gap={3} style={styles.dialogBody}>
-        <DialogHeader
-          title="Wipe this device?"
-          subtitle={`${DEVICE.model} · ${DEVICE.assetTag}`}
-          onOpenChange={open => {
-            if (!open) {
-              setReason('');
-              onCancel();
-            }
-          }}
-        />
-        <Banner
-          status="error"
-          icon={<Icon icon={ShieldAlertIcon} size="sm" color="inherit" />}
-          title="This erases all data at the next check-in"
-          description="macOS is reinstalled and the APFS data volume is destroyed. FileVault recovery keys stop working. This cannot be undone once the device acknowledges the command."
-        />
-        <div style={styles.wipeSummary}>
-          <VStack gap={1}>
-            <Text type="supporting" color="secondary">
-              Assigned to {DEVICE.assignee.name} ({DEVICE.assignee.employeeId})
-              — no offboarding run is in flight for this employee.
-            </Text>
-            <Text type="supporting" color="secondary">
-              Activation Lock stays on, so the hardware remains tied to the
-              Kestrel ABM org after the wipe.
-            </Text>
-          </VStack>
-        </div>
-        <TextArea
-          label="Reason (required — logged to the device audit trail)"
-          placeholder="e.g. Device reported stolen from SF HQ on Jul 2; SEC-2026-0119"
-          rows={3}
-          width="100%"
-          value={reason}
-          onChange={setReason}
-        />
-        <HStack gap={2} hAlign="end">
-          <Button
-            label="Cancel"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setReason('');
-              onCancel();
-            }}
-          />
-          <Button
-            label="Wipe device"
-            variant="destructive"
-            size="sm"
-            icon={<Icon icon={Trash2Icon} size="sm" color="inherit" />}
-            isDisabled={trimmedReason.length === 0}
-            onClick={() => {
-              onConfirm(trimmedReason);
-              setReason('');
-            }}
-          />
-        </HStack>
-      </VStack>
-    </Dialog>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function ItDeviceDetailTemplate() {
-  const isRailDocked = useMediaQuery('(max-width: 1100px)');
-  const isCompact = useMediaQuery('(max-width: 760px)');
-
-  // Remediation CTA on the failing EDR check queues in place.
-  const [isRemediationQueued, setIsRemediationQueued] = useState(false);
-  // Remote actions: which commands have been queued, plus the open confirm.
-  const [queuedActions, setQueuedActions] = useState<RemoteActionId[]>([]);
-  const [pendingConfirm, setPendingConfirm] = useState<RemoteActionId | null>(null);
-  // aria-live announcement for queued commands.
-  const [announcement, setAnnouncement] = useState('');
-  const [isSyncQueued, setIsSyncQueued] = useState(false);
-
-  const queueAction = (action: RemoteActionId) => {
-    setQueuedActions(prev => (prev.includes(action) ? prev : [...prev, action]));
-    setAnnouncement(REMOTE_ACTION_META[action].queuedLabel);
-    setPendingConfirm(null);
-  };
-
-  const railCards = (
+function Wallpaper({id}: {id: DeviceId}) {
+  return id === 'mac' ? (
     <>
-      <RemoteActionsCard
-        queuedActions={queuedActions}
-        onRequestAction={setPendingConfirm}
-      />
-      <AssigneeCard />
-      <PeripheralsCard />
-      <WarrantyCard />
+      <rect x={SCREEN.x} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} fill="url(#dd-sky)" />
+      <circle cx="430" cy="120" r="34" fill="#FFE1A8" />
+      <path d="M84 230c70-60 130-66 200-20s150 30 272-52v162H84Z" fill="#3F8FA3" />
+      <path d="M84 270c90-50 170-30 240-4s150 10 232-34v88H84Z" fill="#22667C" />
+      <path d="M84 300c110-32 200-18 300-6 70 8 120-4 172-20v46H84Z" fill="#123E52" />
+    </>
+  ) : (
+    <>
+      <rect x={SCREEN.x} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} fill="#0D2740" />
+      <g fill="none" strokeWidth="26" strokeLinecap="round">
+        <path d="M150 340C170 210 250 130 380 120" stroke="#1C5C94" />
+        <path d="M196 340c18-96 84-158 200-172" stroke="#2F83C5" />
+        <path d="M244 340c14-66 66-112 170-124" stroke="#6BB4E8" />
+        <path d="M292 340c10-38 50-66 140-76" stroke="#B9DFF7" />
+      </g>
     </>
   );
+}
 
-  const header = (
-    <LayoutHeader hasDivider>
-      <div style={styles.headerBar}>
-        <StackItem size="fill" style={{minWidth: 200}}>
-          <Breadcrumbs variant="supporting" label="IT navigation">
-            <BreadcrumbItem onClick={() => {}}>IT</BreadcrumbItem>
-            <BreadcrumbItem onClick={() => {}}>Devices</BreadcrumbItem>
-            <BreadcrumbItem isCurrent>{DEVICE.assetTag}</BreadcrumbItem>
-          </Breadcrumbs>
-        </StackItem>
-        {isSyncQueued ? (
-          <Text type="supporting" color="secondary">
-            Sync requested — device polls every 15 min
-          </Text>
-        ) : null}
-        <Button
-          label="Sync now"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={RefreshCwIcon} size="sm" color="inherit" />}
-          isDisabled={isSyncQueued}
-          onClick={() => {
-            setIsSyncQueued(true);
-            setAnnouncement('MDM sync requested for KL-MBP-0147.');
-          }}
-        />
-        <DropdownMenu
-          button={{label: 'More', variant: 'secondary', size: 'sm'}}
-          menuWidth={230}
-          items={[
-            {label: 'Reassign device…', onClick: () => {}},
-            {label: 'Move to loaner pool…', onClick: () => {}},
-            {label: 'Export device report (CSV)', onClick: () => {}},
-            {type: 'divider' as const},
-            {label: 'Retire asset…', onClick: () => {}},
-          ]}
-        />
-      </div>
-    </LayoutHeader>
+function DesktopChrome({id}: {id: DeviceId}) {
+  const dock = ['#F3F6F8', '#3A7BD5', '#E2A03A', '#2BA36B', '#B23A6B', '#30363D', '#4A55B8'];
+  return id === 'mac' ? (
+    <>
+      <rect x="84" y="24" width="472" height="14" fill="#0B2A38" opacity=".35" />
+      <text x="548" y="34" textAnchor="end" fontSize="8.5" fill="#FFFFFF">9:30</text>
+      <rect x="214" y="290" width="212" height="24" rx="8" fill="#FFFFFF" opacity=".28" />
+      {dock.map((color, i) => (
+        <rect key={color} x={223 + i * 28.5} y="294" width="16" height="16" rx="4" fill={color} />
+      ))}
+    </>
+  ) : (
+    <>
+      <rect x="84" y="298" width="472" height="22" fill="#08182A" opacity=".8" />
+      {dock.slice(0, 5).map((color, i) => (
+        <rect key={color} x={269 + i * 21} y="302" width="14" height="14" rx="3" fill={color} />
+      ))}
+      <text x="546" y="312" textAnchor="end" fontSize="8.5" fill="#FFFFFF">9:30</text>
+    </>
   );
+}
 
-  const complianceBanner =
-    FAILING_CHECK != null && !isRemediationQueued ? (
-      <Banner
-        status="warning"
-        icon={<Icon icon={ShieldAlertIcon} size="sm" color="inherit" />}
-        title="1 failing compliance check"
-        description={`${FAILING_CHECK.label}: ${FAILING_CHECK.value} — requirement is ${FAILING_CHECK.requirement.toLowerCase()}. Flagged ${monthDayYear(FAILING_CHECK.flaggedAt ?? '')} by the nightly posture scan.`}
-        endContent={
-          <Button
-            label={FAILING_CHECK.remediationLabel ?? 'Remediate'}
-            variant="primary"
-            size="sm"
-            icon={<Icon icon={DownloadIcon} size="sm" color="inherit" />}
-            onClick={() => {
-              setIsRemediationQueued(true);
-              setAnnouncement(
-                'EDR agent update queued; installs at next check-in.',
-              );
-            }}
-          />
-        }
-      />
-    ) : FAILING_CHECK != null ? (
-      <Banner
-        status="info"
-        icon={<Icon icon={ClockIcon} size="sm" color="inherit" />}
-        title="Remediation queued"
-        description="SentinelOne 25.1.2 will install at the next MDM check-in (~15 min). The compliance flag clears after the nightly posture scan."
-      />
-    ) : null;
+function Laptop({id, screen, message, progress, isAwake}: {id: DeviceId; screen: Screen; message: string; progress: number; isAwake: boolean}) {
+  const isMac = id === 'mac';
+  const isLit = isAwake && (screen === 'desktop' || screen === 'locked');
+  const label = !isAwake && screen === 'desktop' ? 'asleep' : screen === 'desktop' ? 'awake' : screen;
+  return (
+    <svg viewBox="0 0 640 432" role="img" aria-label={`${DEVICES[id].name}, ${label}`} {...stylex.props(s.laptop)}>
+      <defs>
+        <linearGradient id="dd-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#F7B98B" />
+          <stop offset=".6" stopColor="#F3D3B4" />
+          <stop offset="1" stopColor="#CFE3E2" />
+        </linearGradient>
+        <linearGradient id="dd-metal" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={isMac ? '#9EA3A8' : '#26282B'} />
+          <stop offset="1" stopColor={isMac ? '#D3D6D9' : '#3A3D41'} />
+        </linearGradient>
+        <radialGradient id="dd-shade">
+          <stop offset="0" stopColor="var(--dd-floor)" />
+          <stop offset="1" stopColor="var(--dd-floor)" stopOpacity="0" />
+        </radialGradient>
+        <clipPath id="dd-screen">
+          <rect x={SCREEN.x} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} rx={isMac ? 8 : 2} />
+        </clipPath>
+      </defs>
+      <ellipse cx="320" cy="414" rx="330" ry="18" fill="url(#dd-shade)" />
 
-  const content = (
-    <LayoutContent>
-      <div style={styles.contentScroll}>
-        <div style={styles.contentColumn}>
-          <IdentityBand isCompact={isCompact} />
-          {complianceBanner}
-          <Divider />
-          <section style={styles.section} aria-label="Hardware and storage">
-            <SectionHeader
-              title="Hardware"
-              meta={`Inventoried at last check-in · ${DEVICE.mdmProfile}`}
-            />
-            <div
-              style={
-                isCompact
-                  ? {...styles.specGrid, ...styles.specGridCompact}
-                  : styles.specGrid
-              }>
-              <SpecList />
-              <StorageMeter />
-            </div>
-          </section>
-          <Divider />
-          <ComplianceSection
-            isRemediationQueued={isRemediationQueued}
-            onRemediate={() => {
-              setIsRemediationQueued(true);
-              setAnnouncement(
-                'EDR agent update queued; installs at next check-in.',
-              );
-            }}
-          />
-          <Divider />
-          <InstalledAppsSection isCompact={isCompact} />
-          <Divider />
-          <TimelineSection isCompact={isCompact} />
-          {isRailDocked ? (
-            <>
-              <Divider />
-              <section style={styles.section} aria-label="Device actions and coverage">
-                <SectionHeader title="Actions & coverage" />
-                <div style={styles.inlineRailGrid}>{railCards}</div>
-              </section>
-            </>
-          ) : null}
+      <rect x="70" y="8" width="500" height="334" rx={isMac ? 20 : 9} fill={isMac ? '#C4C8CC' : '#3B3E42'} />
+      <rect x="73" y="11" width="494" height="329" rx={isMac ? 17 : 7} fill="#0A0B0C" />
+      <g clipPath="url(#dd-screen)">
+        <rect x={SCREEN.x} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} fill="#050607" />
+        {isLit && <Wallpaper id={id} />}
+        {isLit && screen === 'desktop' && <DesktopChrome id={id} />}
+        {isLit && screen === 'locked' && (
+          <g fill="#FFFFFF" textAnchor="middle">
+            <rect x={SCREEN.x} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} fill="#06141B" opacity=".55" />
+            <text x="320" y="112" fontSize="52" fontWeight="600" letterSpacing="-2">9:30</text>
+            <g transform="translate(300 150)" fill="none" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round">
+              <rect x="6" y="17" width="28" height="21" rx="5" />
+              <path d="M12 17v-5a8 8 0 0116 0v5" />
+            </g>
+            <text x="320" y="220" fontSize="17" fontWeight="600">Locked by Kestrel IT</text>
+            <text x="320" y="244" fontSize="15" opacity=".9">{message}</text>
+          </g>
+        )}
+        {(screen === 'restarting' || screen === 'erasing') && (
+          <g textAnchor="middle" fill="#FFFFFF">
+            <path transform="translate(292 118) scale(2)" d="M3.5 7.5c5.5-.4 9 1.6 10.5 5 1.5-3.4 5-5.4 10.5-5-.7 5.3-3.6 8.6-7.8 9.3L14 22.5l-2.7-5.7C7.1 16.1 4.2 12.8 3.5 7.5Z" />
+            <rect x="240" y="206" width="160" height="5" rx="2.5" opacity=".25" />
+            <rect x="240" y="206" width={Math.max(5, progress * 1.6)} height="5" rx="2.5" />
+            <text x="320" y="238" fontSize="15" opacity=".85">{screen === 'erasing' ? 'Erasing everything' : 'Restarting'}</text>
+          </g>
+        )}
+        {screen === 'erased' && (
+          <g textAnchor="middle">
+            <rect x={SCREEN.x} y={SCREEN.y} width={SCREEN.w} height={SCREEN.h} fill="#E9F1F3" />
+            <text x="320" y="170" fontSize="46" fontWeight="600" letterSpacing="-1.5" fill="#0F6E84">Hello</text>
+            <text x="320" y="200" fontSize="15" fill="#3C5058">Ready for its next owner</text>
+          </g>
+        )}
+      </g>
+      {isMac ? (
+        <path d="M284 22h72v6a6 6 0 01-6 6h-60a6 6 0 01-6-6Z" fill="#0A0B0C" />
+      ) : (
+        <text x="540" y="334" textAnchor="end" fontSize="9" fontWeight="600" fill="#9BA0A5">ThinkPad</text>
+      )}
+
+      <path d={patch(0, 0, 1, 1)} fill="url(#dd-metal)" />
+      <path d={keyRows(14)} fill={isMac ? '#17191B' : '#0C0D0E'} />
+      <path d={isMac ? patch(0.32, 0.67, 0.68, 0.96) : patch(0.38, 0.74, 0.62, 0.96)} fill={isMac ? '#BCC0C4' : '#1B1D1F'} stroke={isMac ? '#A6ABB0' : '#4A4E53'} />
+      {!isMac && (
+        <>
+          <path d={patch(0.38, 0.66, 0.62, 0.715)} fill="#1B1D1F" stroke="#C8102E" />
+          <circle cx="314" cy="364" r="4" fill="#E0203C" />
+        </>
+      )}
+      <path d="M22 408h596v5a8 8 0 01-8 7H30a8 8 0 01-8-7Z" fill={isMac ? '#A9AEB3' : '#1C1E20'} />
+      <path d="M22 408h596v1.5H22Z" fill={isMac ? '#EEF0F1' : '#565B60'} />
+    </svg>
+  );
+}
+
+// ============= PIECES =============
+
+function Mark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--it-brand)" />
+      <path d="M3.5 7.5c5.5-.4 9 1.6 10.5 5 1.5-3.4 5-5.4 10.5-5-.7 5.3-3.6 8.6-7.8 9.3L14 22.5l-2.7-5.7C7.1 16.1 4.2 12.8 3.5 7.5Z" fill="var(--it-on)" />
+    </svg>
+  );
+}
+
+function Act({icon: Glyph, label, isBad, isOn, isDisabled, children, onClick}: {icon: LucideIcon; label: string; isBad?: boolean; isOn?: boolean; isDisabled?: boolean; children?: ReactNode; onClick: () => void}) {
+  return (
+    <button type="button" disabled={isDisabled} onClick={onClick} {...stylex.props(s.act, isBad && s.actBad)}>
+      <span {...stylex.props(s.actIcon, isOn && s.actOn)}>
+        {children}
+        <Glyph size={21} strokeWidth={1.9} aria-hidden="true" />
+      </span>
+      {label}
+    </button>
+  );
+}
+
+// ============= PAGE =============
+
+interface Live {
+  screen: Screen;
+  progress: number;
+  fixed: string[];
+  fixing: string | null;
+  queue: Order | null;
+  extra: Event[];
+}
+const FRESH: Live = {screen: 'desktop', progress: 0, fixed: [], fixing: null, queue: null, extra: []};
+
+export default function ItDeviceDetail() {
+  const isWide = useMediaQuery('(min-width: 1000px)', true);
+  const [id, setId] = useState<DeviceId>('mac');
+  const [live, setLive] = useState<Record<DeviceId, Live>>({mac: FRESH, thinkpad: FRESH});
+  const [message, setMessage] = useState(DEFAULT_MESSAGE);
+  const [isRinging, setIsRinging] = useState(false);
+  const [asking, setAsking] = useState<'lock' | 'erase' | null>(null);
+  const [typed, setTyped] = useState('');
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
+
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
+  const later = (ms: number, run: () => void) => timers.current.push(setTimeout(run, ms));
+
+  const device = DEVICES[id];
+  const now = live[id];
+  const patchLive = (target: DeviceId, change: (current: Live) => Partial<Live>) =>
+    setLive(all => ({...all, [target]: {...all[target], ...change(all[target])}}));
+  const note = (target: DeviceId, text: string) => patchLive(target, current => ({extra: [{when: 'Just now', text}, ...current.extra]}));
+
+  const failing = device.checks.filter(check => check.bad != null && !now.fixed.includes(check.id));
+  const isBusy = now.screen === 'restarting' || now.screen === 'erasing';
+  const isErased = now.screen === 'erased';
+  const used = device.slices.reduce((total, slice) => total + slice.gb, 0);
+  const isLow = device.warranty.used > 0.9;
+
+  const run = (target: DeviceId, screen: 'restarting' | 'erasing', end: Screen, done: string) => {
+    patchLive(target, () => ({screen, progress: 0}));
+    for (let step = 1; step <= 10; step++) later(step * 240, () => patchLive(target, () => ({progress: step * 10})));
+    later(2700, () => {
+      patchLive(target, () => ({screen: end}));
+      note(target, done);
+    });
+  };
+
+  const send = (order: Order) => {
+    if (!device.isAwake) {
+      patchLive(id, () => ({queue: order}));
+      return;
+    }
+    if (order === 'lock') {
+      patchLive(id, () => ({screen: 'locked'}));
+      note(id, 'Locked by you');
+    } else if (order === 'restart') {
+      run(id, 'restarting', 'desktop', 'Restarted by you');
+    } else if (order === 'erase') {
+      run(id, 'erasing', 'erased', 'Erased by you');
+    } else {
+      setIsRinging(true);
+      later(4000, () => setIsRinging(false));
+    }
+  };
+
+  const fix = (check: Check) => {
+    const target = id;
+    patchLive(target, () => ({fixing: check.id}));
+    later(1600, () => {
+      patchLive(target, current => ({fixing: null, fixed: [...current.fixed, check.id]}));
+      note(target, `${check.name} updated`);
+      setToast({text: `${check.name} is up to date`});
+    });
+  };
+
+  const verdict = isBusy
+    ? now.screen === 'erasing'
+      ? 'Erasing now'
+      : 'Restarting now'
+    : isErased
+    ? 'Erased and ready to hand on'
+    : now.screen === 'locked'
+      ? 'Locked. No one can use it.'
+      : failing.length === 0
+        ? 'Nothing to fix'
+        : failing.length === 1
+          ? 'One thing to fix'
+          : `${failing.length === 2 ? 'Two' : failing.length} things to fix`;
+
+  const stage = (
+    <div {...stylex.props(s.stage)}>
+      <div {...stylex.props(s.person)}>
+        <Avatar name="Marcus Webb" size={40} />
+        <div {...stylex.props(s.personText)}>
+          <div {...stylex.props(s.personName)}>Marcus Webb</div>
+          <div {...stylex.props(s.quiet)}>Platform engineering</div>
+        </div>
+        <SegmentedControl label="Laptop" value={id} onChange={value => setId(value as DeviceId)}>
+          <SegmentedControlItem value="mac" label="MacBook" />
+          <SegmentedControlItem value="thinkpad" label="ThinkPad" />
+        </SegmentedControl>
+      </div>
+
+      <div {...stylex.props(s.shot)}>
+        <Laptop id={id} screen={now.screen} message={message} progress={now.progress} isAwake={device.isAwake} />
+        <Heading level={2} xstyle={s.name}>
+          {device.name}
+        </Heading>
+        <div {...stylex.props(s.seen)}>
+          <span {...stylex.props(s.dot, !device.isAwake && s.dotOff)} />
+          {device.seen}
         </div>
       </div>
-    </LayoutContent>
+
+      {now.queue != null && (
+        <div role="status" {...stylex.props(s.queued)}>
+          {ORDER_TEXT[now.queue]} when it wakes up
+          <Button label="Cancel" size="sm" variant="ghost" onClick={() => patchLive(id, () => ({queue: null}))} />
+        </div>
+      )}
+      <div {...stylex.props(s.acts)}>
+        {now.screen === 'locked' ? (
+          <Act
+            icon={LockOpenIcon}
+            label="Unlock"
+            isOn
+            onClick={() => {
+              patchLive(id, () => ({screen: 'desktop'}));
+              note(id, 'Unlocked by you');
+            }}
+          />
+        ) : (
+          <Act icon={LockIcon} label="Lock" isDisabled={isBusy || isErased} onClick={() => setAsking('lock')} />
+        )}
+        <Act icon={RotateCwIcon} label="Restart" isDisabled={isBusy || isErased} onClick={() => send('restart')} />
+        <Act icon={Volume2Icon} label={isRinging ? 'Ringing' : 'Ring'} isOn={isRinging} isDisabled={isBusy || isErased} onClick={() => send('ring')}>
+          {isRinging && <span {...stylex.props(s.wave)} />}
+        </Act>
+        <Act
+          icon={Trash2Icon}
+          label="Erase"
+          isBad
+          isDisabled={isBusy || isErased}
+          onClick={() => {
+            setTyped('');
+            setAsking('erase');
+          }}
+        />
+      </div>
+    </div>
+  );
+
+  const events = [...now.extra, ...device.events];
+  const side = (
+    <div {...stylex.props(s.side)}>
+      <section>
+        <Heading level={2} xstyle={s.verdict}>
+          {verdict}
+        </Heading>
+        {!isErased && (
+          <ul {...stylex.props(s.checks)}>
+            {device.checks.map(check => {
+              const isBad = failing.includes(check);
+              return (
+                <li key={check.id} {...stylex.props(s.check)}>
+                  <span {...stylex.props(s.badge, isBad ? s.bad : s.good)}>
+                    {isBad ? <TriangleAlertIcon size={13} strokeWidth={2.4} aria-label="Needs fixing" /> : <CheckIcon size={13} strokeWidth={3} aria-label="Good" />}
+                  </span>
+                  <div>
+                    <div {...stylex.props(s.checkName)}>{check.name}</div>
+                    <div {...stylex.props(s.quiet, s.num, isBad && s.badText)}>{isBad ? check.bad : check.good}</div>
+                  </div>
+                  {isBad && device.isAwake && (
+                    <Button
+                      label="Update"
+                      aria-label={`Update ${check.name}`}
+                      size="sm"
+                      variant="primary"
+                      isLoading={now.fixing === check.id}
+                      isDisabled={now.screen !== 'desktop'}
+                      onClick={() => fix(check)}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section>
+        <div {...stylex.props(s.lineHead)}>
+          <Heading level={2} xstyle={s.h2}>
+            Storage
+          </Heading>
+          <span {...stylex.props(s.quiet, s.num)}>
+            {isErased ? 0 : used} of {device.disk === 1000 ? '1,000' : device.disk} GB
+          </span>
+        </div>
+        <div {...stylex.props(s.track)}>
+          {!isErased &&
+            device.slices.map(slice => (
+              <span key={slice.name} {...stylex.props(s.part)} style={{width: `${(slice.gb / device.disk) * 100}%`, backgroundColor: slice.color}} />
+            ))}
+        </div>
+        {!isErased && (
+          <div {...stylex.props(s.keys)}>
+            {device.slices.map(slice => (
+              <span key={slice.name} {...stylex.props(s.key)}>
+                <span {...stylex.props(s.swatch)} style={{backgroundColor: slice.color}} />
+                {slice.name} {slice.gb}
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <div {...stylex.props(s.lineHead)}>
+          <Heading level={2} xstyle={s.h2}>
+            Warranty
+          </Heading>
+          <span {...stylex.props(s.quiet, isLow && s.badText)}>{device.warranty.left}</span>
+        </div>
+        <div {...stylex.props(s.cover)}>
+          <span {...stylex.props(s.coverLeft, isLow && s.coverLow)} style={{width: `${(1 - device.warranty.used) * 100}%`}} />
+        </div>
+        <dl {...stylex.props(s.facts)}>
+          <dt {...stylex.props(s.factKey)}>Covered until</dt>
+          <dd {...stylex.props(s.factValue)}>{device.warranty.until}</dd>
+          {device.facts.map(([key, value]) => (
+            <Fact key={key} name={key} value={value} />
+          ))}
+        </dl>
+      </section>
+
+      <section>
+        <Heading level={2} xstyle={s.h2}>
+          History
+        </Heading>
+        <ol {...stylex.props(s.events)}>
+          {events.map((event, i) => (
+            <li key={`${events.length - i}`} {...stylex.props(s.event)}>
+              <span {...stylex.props(s.eventDot, event.when === 'Just now' && s.eventNew)} />
+              {i < events.length - 1 && <span {...stylex.props(s.eventLine)} />}
+              <div>
+                {event.text}
+                <div {...stylex.props(s.quiet, s.num)}>{event.when}</div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
   );
 
   return (
-    <div style={styles.root}>
-      <div aria-live="polite" style={styles.visuallyHidden}>
-        {announcement}
-      </div>
+    <div {...stylex.props(s.root)} style={PALETTE}>
       <Layout
         height="fill"
-        header={header}
-        content={content}
+        header={
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <Heading level={1} xstyle={s.title}>
+                Marcus’s laptops
+              </Heading>
+              <span {...stylex.props(s.gap)} />
+              <Avatar name="Tom Okonkwo" size={32} tooltip />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main">
+            <div {...stylex.props(s.frame)}>
+              {stage}
+              {!isWide && side}
+            </div>
+          </LayoutContent>
+        }
         end={
-          isRailDocked ? undefined : (
-            <LayoutPanel width={320} hasDivider>
-              <div style={styles.railScroll}>{railCards}</div>
+          isWide ? (
+            <LayoutPanel hasDivider width={460} padding={0} role="complementary" label="Details">
+              {side}
             </LayoutPanel>
-          )
+          ) : undefined
         }
       />
-      <AlertDialog
-        isOpen={pendingConfirm === 'lock'}
-        onOpenChange={open => {
-          if (!open) setPendingConfirm(null);
-        }}
-        title="Lock this device?"
-        description={`${DEVICE.model} (${DEVICE.assetTag}) locks at the next check-in and shows the IT recovery message. ${DEVICE.assignee.name} will need the 6-digit PIN from IT to unlock.`}
-        actionLabel="Lock device"
-        cancelLabel="Cancel"
-        onAction={() => queueAction('lock')}
-      />
-      <AlertDialog
-        isOpen={pendingConfirm === 'restart'}
-        onOpenChange={open => {
-          if (!open) setPendingConfirm(null);
-        }}
-        title="Restart this device?"
-        description={`${DEVICE.assignee.name} gets a 60-second warning to save work, then ${DEVICE.assetTag} restarts. Unsaved changes may be lost.`}
-        actionLabel="Restart"
-        cancelLabel="Cancel"
-        onAction={() => queueAction('restart')}
-      />
-      <WipeDialog
-        isOpen={pendingConfirm === 'wipe'}
-        onCancel={() => setPendingConfirm(null)}
-        onConfirm={() => queueAction('wipe')}
-      />
+
+      <Dialog isOpen={asking === 'lock'} onOpenChange={isOpen => !isOpen && setAsking(null)} width="min(420px, 92vw)">
+        <Layout
+          height="auto"
+          header={<DialogHeader title={`Lock this ${id === 'mac' ? 'MacBook' : 'ThinkPad'}`} onOpenChange={() => setAsking(null)} />}
+          content={
+            <LayoutContent>
+              <div {...stylex.props(s.form)}>
+                <p {...stylex.props(s.text)}>Marcus is signed out right away. Unsaved work stays on the laptop.</p>
+                <TextInput label="Show on the screen" width="100%" value={message} onChange={value => setMessage(value.slice(0, 44))} />
+              </div>
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter>
+              <div {...stylex.props(s.formEnd)}>
+                <Button label="Cancel" variant="ghost" onClick={() => setAsking(null)} />
+                <Button
+                  label={device.isAwake ? 'Lock now' : 'Lock when it wakes up'}
+                  variant="primary"
+                  onClick={() => {
+                    setAsking(null);
+                    send('lock');
+                  }}
+                />
+              </div>
+            </LayoutFooter>
+          }
+        />
+      </Dialog>
+
+      <Dialog isOpen={asking === 'erase'} onOpenChange={isOpen => !isOpen && setAsking(null)} width="min(420px, 92vw)">
+        <Layout
+          height="auto"
+          header={<DialogHeader title="Erase everything" onOpenChange={() => setAsking(null)} />}
+          content={
+            <LayoutContent>
+              <div {...stylex.props(s.form)}>
+                <p {...stylex.props(s.text)}>
+                  This deletes {used} GB from Marcus’s {id === 'mac' ? 'MacBook' : 'ThinkPad'} and can’t be undone.
+                </p>
+                <TextInput label={`Type ${device.tag} to confirm`} width="100%" autoComplete="off" value={typed} onChange={setTyped} />
+              </div>
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter>
+              <div {...stylex.props(s.formEnd)}>
+                <Button label="Cancel" variant="ghost" onClick={() => setAsking(null)} />
+                <Button
+                  label="Erase"
+                  variant="destructive"
+                  isDisabled={typed.trim().toUpperCase() !== device.tag}
+                  onClick={() => {
+                    setAsking(null);
+                    send('erase');
+                  }}
+                />
+              </div>
+            </LayoutFooter>
+          }
+        />
+      </Dialog>
+      {toast != null && (
+        <div role="status" {...stylex.props(s.toast)}>
+          <div {...stylex.props(s.toastIn)}>
+            {toast.text}
+            <span {...stylex.props(s.toastEnd)}>
+              {toast.undo != null && <Button label="Undo" size="sm" variant="ghost" onClick={toast.undo} />}
+              <IconButton label="Dismiss" size="sm" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setToast(null)} />
+            </span>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function Fact({name, value}: {name: string; value: string}) {
+  const isCode = name === 'Serial number' || name === 'Asset tag';
+  return (
+    <>
+      <dt {...stylex.props(s.factKey)}>{name}</dt>
+      <dd {...stylex.props(s.factValue, isCode && s.mono)}>{value}</dd>
+    </>
   );
 }

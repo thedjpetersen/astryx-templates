@@ -3,1997 +3,719 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (three Kestrel Labs provisioning runs
- *   frozen at Fri, Jul 3 2026 09:30 PT — Ava Lindqvist complete 9/9, Ken
- *   Tanaka running 6/9, Ines Ferreira pre-start with one failed GitHub
- *   seat step — plus three upcoming starts, three kit templates, and a
- *   trailing-90-day SLA block; no clocks, no randomness, no network).
- * @output IT-side Day-1 Provisioning status console for the Kestrel Labs
- *   workforce platform: a run rail with per-run step progress and a pinned
- *   SLA strip (98% day-1 ready, median ready-by 18h before start), a
- *   selected-run detail with a 9-step chip pipeline (account, email, SSO
- *   groups, Slack, seat grant, laptop imaged, shipped, MDM, day-1 check),
- *   a failed-step error card (GitHub seat pool exhausted) with working
- *   Retry/Skip actions, an upcoming-starts list with kit-readiness pills,
- *   and a kit-template chip row diffing the Engineering vs GTM kits.
- * @position Page template; emitted by `astryx template it-onboarding-provisioning`
+ * Zero-Touch Onboarding: will each new hire have a working laptop and accounts on day one?
  *
- * Frame: root 100dvh div > Layout height="fill". Header toolbar; start
- *   rail 300px (active runs, upcoming starts, pinned SLA strip); content
- *   column (run header, step-chip pipeline, failed-step card, step rows,
- *   kit-template section); end panel 340px with a Step / Run log toggle.
- * Responsive contract: <=1180px drops the end panel and renders the
- *   selected step's detail inline below the step rows; <=860px swaps the
- *   rail for a run Selector and appends upcoming starts + SLA stats to
- *   the content column. Step chips wrap; nothing horizontally clips.
- * Container policy: frame-first rows and panels only — no Cards. The
- *   failed-step error block is a tinted, bordered region, not a Card.
- * Color policy: token-pure; status literals use light-dark() pairs and
- *   data-viz categorical tokens carry the repo-standard fallbacks.
+ * One timeline per person lines up three kinds of work, laptop, accounts, and apps, against
+ * today and the first day. Steps run on their own. When one fails, or a laptop will land late,
+ * the page opens on it with the one action that fixes it, and the timeline moves.
+ *
+ * Frame: LayoutHeader (mark, title) | people by start date (LayoutPanel start, 320px) |
+ * one person: verdict, timeline, the chosen step.
+ *
+ * Responsive contract:
+ * - >=900px: list and person side by side.
+ * - <900px: the list fills the screen; a person opens over it with a back button.
+ * - <=720px: the timeline becomes a list of steps with their dates, and the chosen step
+ *   opens in place under its row.
+ *
+ * Container policy: rows in the list, one panel for the timeline, one for the step.
+ * Fixture policy: days are counted from Fri, Jul 3 2026, 9:30 AM. No clocks, randomness, or
+ * network assets.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
-import {
-  ActivityIcon,
-  AlertTriangleIcon,
-  BriefcaseIcon,
-  CalendarClockIcon,
-  CheckIcon,
-  ClipboardCheckIcon,
-  ClockIcon,
-  GitBranchIcon,
-  HardDriveDownloadIcon,
-  KeyRoundIcon,
-  ListChecksIcon,
-  LoaderCircleIcon,
-  MailIcon,
-  MessageSquareIcon,
-  PanelRightIcon,
-  PenToolIcon,
-  RotateCcwIcon,
-  ShieldCheckIcon,
-  SkipForwardIcon,
-  TruckIcon,
-  UserRoundPlusIcon,
-  ZapIcon,
-} from 'lucide-react';
+import {Fragment, useEffect, useRef, useState, type CSSProperties} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Token} from '@astryxdesign/core/Token';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {ArrowLeftIcon, CheckIcon, FlagIcon, KeyRoundIcon, LaptopIcon, LayoutGridIcon, TriangleAlertIcon, type LucideIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    padding: 0,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-    border: 0,
+type Lane = 'laptop' | 'accounts' | 'apps';
+type State = 'done' | 'running' | 'planned' | 'failed' | 'ask';
+
+interface Fix {
+  label: string;
+  /** The step after the fix has gone through. */
+  to: Partial<Step>;
+  /** Fixing this one also moves the steps that wait for it. */
+  then?: Record<string, Partial<Step>>;
+}
+interface Step {
+  id: string;
+  lane: Lane;
+  name: string;
+  /** Days from today at midnight. 0.4 is this morning. */
+  from: number;
+  to: number;
+  state: State;
+  text: string;
+  log: [string, string][];
+  fixes?: Fix[];
+}
+interface Hire {
+  id: string;
+  name: string;
+  job: string;
+  place: string;
+  /** First day, counted from today. */
+  start: number;
+  steps: Step[];
+}
+
+const NOW = 0.4;
+
+const HIRES: Hire[] = [
+  {
+    id: 'ken',
+    name: 'Ken Tanaka',
+    job: 'Platform engineer',
+    place: 'Austin',
+    start: 3,
+    steps: [
+      {id: 'build', lane: 'laptop', name: 'Set up laptop', from: -3, to: -2.2, state: 'done', text: 'MacBook Pro 14 from the shelf, tagged KL-0183.', log: [['Tue 9:12 AM', 'Assigned to Ken'], ['Tue 3:40 PM', 'Boxed with a dock and charger']]},
+      {
+        id: 'ship',
+        lane: 'laptop',
+        name: 'Ship to Austin',
+        from: -1.4,
+        to: 4.6,
+        state: 'running',
+        text: 'Ground shipping missed the holiday cutoff. It arrives on Tuesday, a day after Ken starts.',
+        log: [['Wed 2:05 PM', 'Picked up in San Francisco'], ['Today 6:18 AM', 'Delayed in Phoenix, July 4 holiday']],
+        fixes: [{label: 'Switch to Monday 8 AM, $42', to: {to: 3.33, text: 'The box moves to a Monday morning truck. It is there before Ken starts at 9.', log: [['Wed 2:05 PM', 'Picked up in San Francisco'], ['Today 6:18 AM', 'Delayed in Phoenix, July 4 holiday'], ['Just now', 'Moved to Monday 8 AM delivery']]}, then: {boot: {from: 3.38, to: 3.7}}}],
+      },
+      {id: 'boot', lane: 'laptop', name: 'First sign-in', from: 4.62, to: 4.95, state: 'planned', text: 'Ken opens the box and signs in. The laptop sets itself up in about 20 minutes.', log: []},
+      {id: 'account', lane: 'accounts', name: 'Kestrel account', from: -7, to: -6.75, state: 'done', text: 'Made when Ken signed the offer.', log: [['Jun 26, 10:02 AM', 'Account made'], ['Jun 26, 10:03 AM', 'Passkey invite sent to Ken']]},
+      {id: 'mail', lane: 'accounts', name: 'Email and calendar', from: -6.75, to: -6.5, state: 'done', text: 'ken.tanaka@kestrel.example is ready. His first week is on the calendar.', log: [['Jun 26, 10:09 AM', 'Mailbox ready'], ['Jun 26, 10:10 AM', '6 meetings added']]},
+      {id: 'groups', lane: 'accounts', name: 'Teams and groups', from: -6.5, to: -6.25, state: 'done', text: 'Added to Engineering, Platform, and Austin.', log: [['Jun 26, 10:12 AM', 'Added to 3 groups']]},
+      {id: 'slack', lane: 'apps', name: 'Slack', from: -6.25, to: -6.04, state: 'done', text: 'In 9 channels.', log: [['Jun 26, 10:15 AM', 'Seat given'], ['Jun 26, 10:15 AM', 'Added to 9 channels']]},
+      {id: 'github', lane: 'apps', name: 'GitHub', from: -6.25, to: -6.02, state: 'done', text: 'Can push to 4 repositories.', log: [['Jun 26, 10:16 AM', 'Seat given'], ['Jun 26, 10:31 AM', 'Ken accepted the invite']]},
+      {id: 'aws', lane: 'apps', name: 'AWS', from: 0.2, to: 0.9, state: 'running', text: 'Making a sandbox for Ken. This one takes most of the day.', log: [['Today 5:00 AM', 'Started'], ['Today 9:21 AM', 'Network ready, 2 of 3 regions']]},
+    ],
   },
-  panelFill: {
-    height: '100%',
-    minHeight: 0,
+  {
+    id: 'ines',
+    name: 'Ines Ferreira',
+    job: 'Product designer',
+    place: 'San Francisco',
+    start: 6,
+    steps: [
+      {id: 'build', lane: 'laptop', name: 'Set up laptop', from: -3.7, to: -3.1, state: 'done', text: 'MacBook Pro 16 from the shelf, tagged KL-0185.', log: [['Mon 11:20 AM', 'Assigned to Ines'], ['Mon 4:02 PM', 'Boxed with a monitor']]},
+      {id: 'ship', lane: 'laptop', name: 'Put on their desk', from: -1, to: -0.6, state: 'done', text: 'On desk 4-118, third floor.', log: [['Thu 9:30 AM', 'Placed by Tom']]},
+      {id: 'boot', lane: 'laptop', name: 'First sign-in', from: 6.38, to: 6.7, state: 'planned', text: 'Ines signs in and the laptop sets itself up in about 20 minutes.', log: []},
+      {id: 'account', lane: 'accounts', name: 'Kestrel account', from: -4, to: -3.75, state: 'done', text: 'Made when Ines signed the offer.', log: [['Mon 9:01 AM', 'Account made']]},
+      {id: 'mail', lane: 'accounts', name: 'Email and calendar', from: -3.75, to: -3.5, state: 'done', text: 'The mailbox is ready and her first week is on the calendar.', log: [['Mon 9:08 AM', 'Mailbox ready']]},
+      {id: 'groups', lane: 'accounts', name: 'Teams and groups', from: -3.5, to: -3.25, state: 'done', text: 'Added to Design and San Francisco.', log: [['Mon 9:11 AM', 'Added to 2 groups']]},
+      {id: 'slack', lane: 'apps', name: 'Slack', from: -3.25, to: -3.04, state: 'done', text: 'In 7 channels.', log: [['Mon 9:14 AM', 'Seat given']]},
+      {
+        id: 'figma',
+        lane: 'apps',
+        name: 'Figma',
+        from: -3.25,
+        to: 0.4,
+        state: 'failed',
+        text: 'All 40 seats are taken, so Ines can’t open a single file.',
+        log: [['Mon 9:14 AM', 'No seat free'], ['Wed 9:14 AM', 'Tried again, no seat free'], ['Today 9:14 AM', 'Tried again, no seat free']],
+        fixes: [
+          {label: 'Buy a seat, $45 a month', to: {state: 'done', to: 0.6, text: 'Seat 41 is hers. She can edit the brand library.', log: [['Mon 9:14 AM', 'No seat free'], ['Just now', 'Bought a seat'], ['Just now', 'Seat given']]}},
+          {label: 'Take back an unused one', to: {state: 'done', to: 0.6, text: 'Priya Raman had not opened Figma for 144 days. Ines has that seat now.', log: [['Mon 9:14 AM', 'No seat free'], ['Just now', 'Took back Priya’s seat'], ['Just now', 'Seat given']]}},
+        ],
+      },
+      {id: 'notion', lane: 'apps', name: 'Notion', from: -3.25, to: -3.02, state: 'done', text: 'Can edit the Design space.', log: [['Mon 9:15 AM', 'Seat given']]},
+    ],
+  },
+  {
+    id: 'jonas',
+    name: 'Jonas Weber',
+    job: 'Account executive',
+    place: 'Berlin',
+    start: 10,
+    steps: [
+      {id: 'build', lane: 'laptop', name: 'Set up laptop', from: 0.1, to: 0.8, state: 'running', text: 'MacBook Air 13 is on the bench, installing macOS 15.5.', log: [['Today 8:05 AM', 'Assigned to Jonas'], ['Today 9:10 AM', 'Installing, 62%']]},
+      {id: 'ship', lane: 'laptop', name: 'Ship to Berlin', from: 3.4, to: 8.5, state: 'planned', text: 'Leaves on Monday and clears customs with two days to spare.', log: []},
+      {id: 'boot', lane: 'laptop', name: 'First sign-in', from: 10.35, to: 10.7, state: 'planned', text: 'Jonas signs in and the laptop sets itself up in about 20 minutes.', log: []},
+      {id: 'account', lane: 'accounts', name: 'Kestrel account', from: -1, to: -0.6, state: 'done', text: 'Made when Jonas signed the offer.', log: [['Thu 4:40 PM', 'Account made']]},
+      {id: 'mail', lane: 'accounts', name: 'Email and calendar', from: -0.6, to: -0.2, state: 'done', text: 'The mailbox is ready.', log: [['Thu 4:47 PM', 'Mailbox ready']]},
+      {id: 'groups', lane: 'accounts', name: 'Teams and groups', from: 3.3, to: 3.7, state: 'planned', text: 'Waiting for the new sales territories on Monday.', log: []},
+      {id: 'slack', lane: 'apps', name: 'Slack', from: 3.7, to: 4.1, state: 'planned', text: 'Starts once Jonas is in his groups.', log: []},
+      {id: 'salesforce', lane: 'apps', name: 'Salesforce', from: 3.7, to: 4.4, state: 'planned', text: 'A seat is set aside for him.', log: []},
+    ],
+  },
+  {
+    id: 'mei',
+    name: 'Mei Chen',
+    job: 'Financial analyst',
+    place: 'New York',
+    start: 17,
+    steps: [
+      {
+        id: 'build',
+        lane: 'laptop',
+        name: 'Pick a laptop',
+        from: 0.1,
+        to: 4,
+        state: 'ask',
+        text: 'Finance can use either one. Pick by Tuesday to ship in time.',
+        log: [['Yesterday 5:15 PM', 'Mei said she has no preference']],
+        fixes: [
+          {label: 'MacBook Air', to: {name: 'Set up laptop', from: 3.3, to: 4, state: 'planned', text: 'MacBook Air 13. Setup starts on Monday.', log: [['Just now', 'You picked the MacBook Air']]}},
+          {label: 'ThinkPad', to: {name: 'Set up laptop', from: 3.3, to: 4, state: 'planned', text: 'ThinkPad X1. Setup starts on Monday.', log: [['Just now', 'You picked the ThinkPad']]}},
+        ],
+      },
+      {id: 'ship', lane: 'laptop', name: 'Ship to New York', from: 5.4, to: 9.6, state: 'planned', text: 'Leaves the day after setup.', log: []},
+      {id: 'boot', lane: 'laptop', name: 'First sign-in', from: 17.35, to: 17.8, state: 'planned', text: 'Mei signs in and the laptop sets itself up in about 20 minutes.', log: []},
+      {id: 'account', lane: 'accounts', name: 'Kestrel account', from: 3.3, to: 3.8, state: 'planned', text: 'Made two weeks before the first day.', log: []},
+      {id: 'mail', lane: 'accounts', name: 'Email and calendar', from: 3.8, to: 4.3, state: 'planned', text: 'Starts once the account is ready.', log: []},
+      {id: 'slack', lane: 'apps', name: 'Slack', from: 4.3, to: 4.8, state: 'planned', text: 'Starts once the account is ready.', log: []},
+      {id: 'netsuite', lane: 'apps', name: 'NetSuite', from: 4.3, to: 5.4, state: 'planned', text: 'View only for the first month.', log: []},
+    ],
+  },
+  {
+    id: 'ava',
+    name: 'Ava Lindqvist',
+    job: 'Web engineer',
+    place: 'San Francisco',
+    start: -4,
+    steps: [
+      {id: 'build', lane: 'laptop', name: 'Set up laptop', from: -10, to: -9.3, state: 'done', text: 'MacBook Pro 14, tagged KL-0179.', log: [['Jun 23, 2:00 PM', 'Boxed']]},
+      {id: 'ship', lane: 'laptop', name: 'Put on their desk', from: -7, to: -6.6, state: 'done', text: 'On desk 3-042.', log: [['Jun 26, 11:00 AM', 'Placed by Tom']]},
+      {id: 'boot', lane: 'laptop', name: 'First sign-in', from: -3.62, to: -3.3, state: 'done', text: 'Ava was working 22 minutes after opening the lid.', log: [['Mon 9:04 AM', 'Signed in with a passkey'], ['Mon 9:26 AM', 'Everything installed']]},
+      {id: 'account', lane: 'accounts', name: 'Kestrel account', from: -10, to: -9.75, state: 'done', text: 'Made when Ava signed the offer.', log: [['Jun 23, 9:00 AM', 'Account made']]},
+      {id: 'mail', lane: 'accounts', name: 'Email and calendar', from: -9.75, to: -9.5, state: 'done', text: 'The mailbox is ready.', log: [['Jun 23, 9:07 AM', 'Mailbox ready']]},
+      {id: 'groups', lane: 'accounts', name: 'Teams and groups', from: -9.5, to: -9.25, state: 'done', text: 'Added to Engineering and Web.', log: [['Jun 23, 9:10 AM', 'Added to 2 groups']]},
+      {id: 'slack', lane: 'apps', name: 'Slack', from: -9.25, to: -9.04, state: 'done', text: 'In 8 channels.', log: [['Jun 23, 9:12 AM', 'Seat given']]},
+      {id: 'github', lane: 'apps', name: 'GitHub', from: -9.25, to: -9.02, state: 'done', text: 'Can push to web-app.', log: [['Jun 23, 9:13 AM', 'Seat given']]},
+    ],
+  },
+];
+
+const LANES: Record<Lane, {name: string; glyph: LucideIcon}> = {
+  laptop: {name: 'Laptop', glyph: LaptopIcon},
+  accounts: {name: 'Accounts', glyph: KeyRoundIcon},
+  apps: {name: 'Apps', glyph: LayoutGridIcon},
+};
+
+// ============= TIME AND VERDICTS =============
+
+const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const dayAt = (day: number) => new Date(Date.UTC(2026, 6, 3) + Math.floor(day) * 86400000);
+const dateOf = (day: number) => `${dayAt(day).getUTCMonth() === 5 ? 'Jun' : 'Jul'} ${dayAt(day).getUTCDate()}`;
+const shortDay = (day: number) => (Math.floor(day) === 0 ? 'Today' : `${WEEK[dayAt(day).getUTCDay()]}, ${dateOf(day)}`);
+
+/** People start at nine. */
+const startLine = (hire: Hire) => hire.start + 0.375;
+const lateShip = (hire: Hire, steps: Step[]) => steps.find(step => step.id === 'ship' && step.state !== 'done' && step.to > startLine(hire));
+
+type Tone = 'good' | 'fine' | 'late' | 'bad';
+function verdictOf(hire: Hire, steps: Step[]): {tone: Tone; text: string; step: string} {
+  const failed = steps.find(step => step.state === 'failed');
+  if (failed != null) return {tone: 'bad', text: `${failed.name} is stuck`, step: failed.id};
+  const late = lateShip(hire, steps);
+  if (late != null) return {tone: 'late', text: 'The laptop will be late', step: late.id};
+  const ask = steps.find(step => step.state === 'ask');
+  if (ask != null) return {tone: 'late', text: 'Needs a laptop picked', step: ask.id};
+  if (steps.every(step => step.state === 'done')) return {tone: 'good', text: 'Up and running', step: 'boot'};
+  if (hire.start <= 7) return {tone: 'good', text: `Ready for ${LONG[dayAt(hire.start).getUTCDay()]}`, step: 'boot'};
+  return {tone: 'fine', text: 'On track', step: steps.find(step => step.state === 'running')?.id ?? 'build'};
+}
+
+function startText(hire: Hire): string {
+  if (hire.start < 0) return `Started ${LONG[dayAt(hire.start).getUTCDay()]}`;
+  return `Starts ${LONG[dayAt(hire.start).getUTCDay()]}, ${dateOf(hire.start)}`;
+}
+
+function whenOf(step: Step): string {
+  if (step.state === 'done') return `Done ${shortDay(step.to).toLowerCase() === 'today' ? 'today' : dateOf(step.to)}`;
+  if (step.state === 'failed') return 'Stuck';
+  if (step.state === 'ask') return `Pick by ${WEEK[dayAt(step.to).getUTCDay()]}`;
+  if (step.id === 'ship') return `Arrives ${shortDay(step.to)}`;
+  if (step.state === 'running') return `Finishes ${shortDay(step.to).toLowerCase()}`;
+  return shortDay(step.from);
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--it-brand': 'light-dark(#0F6E84, #5CC0D6)',
+  '--it-soft': 'light-dark(#DCEEF2, #15363F)',
+  '--it-ink': 'light-dark(#0A5263, #A4DEEB)',
+  '--it-on': 'light-dark(#FFFFFF, #06242C)',
+  '--on-late': 'light-dark(#DE8F2C, #E0A04A)',
+  '--on-weekend': 'light-dark(#EFF3F5, #252628)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 720px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+
+const slide = stylex.keyframes({to: {backgroundPositionX: '17px'}});
+
+const s = stylex.create({
+  root: {height: '100dvh', overflow: 'hidden', position: 'relative'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, height: 56, paddingInline: {default: 20, [NARROW]: 16}},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  title: {fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  h2: {fontSize: 15, lineHeight: '20px'},
+  panel: {padding: {default: 20, [NARROW]: 16}, borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  strong: {fontWeight: 600},
+
+  // ---- people ----
+  list: {height: '100%', overflowY: 'auto', boxSizing: 'border-box', margin: 0, padding: 8, listStyle: 'none', backgroundColor: 'var(--color-background-surface)'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '44px minmax(0, 1fr)',
+    columnGap: 12,
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 76,
+    paddingInline: 12,
+    paddingBlock: 10,
+    border: 'none',
+    borderRadius: 12,
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: 'var(--it-soft)'},
+  ringBox: {position: 'relative', width: 44, height: 44},
+  ringSvg: {position: 'absolute', inset: 0, transform: 'rotate(-90deg)'},
+  ringArc: {transition: {default: 'stroke-dashoffset .5s ease', [CALM]: 'none'}},
+  ringIn: {position: 'absolute', insetInlineStart: 6, insetBlockStart: 6},
+  rowName: {display: 'block', fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  block: {display: 'block'},
+  verdict: {display: 'block', fontSize: 13, lineHeight: '18px', fontWeight: 500},
+  good: {color: 'var(--color-text-success)'},
+  late: {color: 'var(--color-text-warning)'},
+  bad: {color: 'var(--color-text-error)'},
+
+  // ---- person ----
+  page: {
+    maxWidth: 1000,
+    boxSizing: 'border-box',
+    marginInline: 'auto',
+    paddingInline: {default: 32, [NARROW]: 16},
+    paddingBlock: {default: '28px 56px', [NARROW]: '16px 40px'},
     display: 'flex',
     flexDirection: 'column',
+    gap: 20,
   },
-  railScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  railPinned: {
-    flexShrink: 0,
-    padding: 'var(--spacing-3)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  contentScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  detailSticky: {
-    position: 'sticky',
-    insetBlockStart: 0,
-    maxHeight: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
+  back: {marginInlineStart: -8, alignSelf: 'flex-start'},
+  big: {margin: 0, fontSize: {default: 28, [PHONE]: 24}, lineHeight: 1.2, letterSpacing: '-0.02em', textWrap: 'balance'},
+  top: {display: 'flex', flexDirection: 'column', gap: 4},
 
-  // --- rail -----------------------------------------------------------------
-  railSectionLabel: {
-    padding: 'var(--spacing-1) var(--spacing-1) 0',
-  },
-  runRow: {
-    display: 'block',
-    width: '100%',
+  // ---- timeline ----
+  chart: {display: 'grid', gridTemplateColumns: '176px minmax(0, 1fr)', columnGap: 12},
+  axis: {position: 'relative', height: 60, gridColumn: 2},
+  day: {position: 'absolute', insetBlockEnd: 6, textAlign: 'center', fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  body: {position: 'relative', gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'subgrid'},
+  under: {position: 'absolute', insetBlock: 0, insetInlineStart: 188, insetInlineEnd: 0, pointerEvents: 'none'},
+  weekend: {position: 'absolute', insetBlock: 0, backgroundColor: 'var(--on-weekend)'},
+  first: {position: 'absolute', insetBlock: 0, backgroundColor: 'var(--it-soft)'},
+  today: {position: 'absolute', insetBlock: 0, width: 2, marginInlineStart: -1, borderRadius: 1, backgroundColor: 'var(--color-text-primary)'},
+  topTag: {position: 'absolute', insetBlockStart: 0, transform: 'translateX(-50%)', display: 'inline-flex', alignItems: 'center', gap: 4, height: 20, paddingInline: 8, borderRadius: 10, fontSize: 12, lineHeight: '16px', fontWeight: 600, whiteSpace: 'nowrap'},
+  tagToday: {backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-surface)'},
+  tagFirst: {backgroundColor: 'var(--it-soft)', color: 'var(--it-ink)'},
+  laneName: {gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8, position: 'relative', height: 32, marginBlockStart: 6, fontSize: 13, color: 'var(--color-text-secondary)'},
+  step: {
+    gridColumn: '1 / -1',
+    display: 'grid',
+    gridTemplateColumns: 'subgrid',
+    alignItems: 'center',
+    position: 'relative',
+    height: 36,
+    padding: 0,
+    paddingInlineStart: 24,
+    border: 'none',
+    borderRadius: 8,
+    font: 'inherit',
+    fontSize: 14,
+    color: 'inherit',
     textAlign: 'start',
-    padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid transparent',
-    backgroundColor: 'transparent',
     cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  runRowActive: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderColor: 'var(--color-border)',
-  },
-  runProgressTrack: {
-    display: 'flex',
-    gap: 2,
-    width: '100%',
-  },
-  runProgressSeg: {
-    flex: 1,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  upcomingRow: {
-    display: 'block',
-    width: '100%',
-    textAlign: 'start',
-    padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid transparent',
-    backgroundColor: 'transparent',
-    cursor: 'default',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  slaValue: {
-    fontVariantNumeric: 'tabular-nums',
-  },
-
-  // --- run header + pipeline --------------------------------------------------
-  runHeaderMeta: {
-    minWidth: 0,
-  },
-  pipelineWrap: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-  },
-  stepChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    padding: '4px 10px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-    whiteSpace: 'nowrap',
-  },
-  stepChipSelected: {
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    borderColor: 'var(--color-accent)',
-  },
-  stepChipDone: {
-    backgroundColor: 'light-dark(#F0FDF4, rgba(52,199,89,0.12))',
-    borderColor: 'light-dark(#BBF7D0, rgba(52,199,89,0.35))',
-  },
-  stepChipRunning: {
-    backgroundColor: 'light-dark(#EFF6FF, rgba(76,158,255,0.12))',
-    borderColor: 'light-dark(#BFDBFE, rgba(76,158,255,0.4))',
-  },
-  stepChipFailed: {
-    backgroundColor: 'light-dark(#FEF2F2, rgba(248,113,113,0.12))',
-    borderColor: 'light-dark(#FECACA, rgba(248,113,113,0.4))',
-  },
-  stepChipQueued: {
-    backgroundColor: 'light-dark(#FFFBEB, rgba(255,147,48,0.12))',
-    borderColor: 'light-dark(#FDE68A, rgba(255,147,48,0.4))',
-  },
-  chipTime: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-  },
-
-  // --- failed-step region -------------------------------------------------
-  errorRegion: {
-    border: 'var(--border-width) solid light-dark(#FECACA, rgba(248,113,113,0.4))',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'light-dark(#FEF2F2, rgba(248,113,113,0.08))',
-    padding: 'var(--spacing-3)',
-  },
-  errorCode: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 12,
-    padding: '2px 6px',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'light-dark(rgba(220,38,38,0.08), rgba(248,113,113,0.16))',
-    color: 'light-dark(#B91C1C, #FCA5A5)',
-    whiteSpace: 'nowrap',
-  },
-
-  // --- step rows ------------------------------------------------------------
-  stepRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    width: '100%',
-    textAlign: 'start',
-    padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid transparent',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-  },
-  stepRowSelected: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderColor: 'var(--color-border)',
-  },
-  stepRowTime: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    textAlign: 'end',
-    width: 96,
-    flexShrink: 0,
-    paddingTop: 2,
-  },
-
-  // --- kit templates ----------------------------------------------------------
-  kitChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    padding: '5px 12px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    cursor: 'pointer',
-    font: 'inherit',
-    color: 'inherit',
-    whiteSpace: 'nowrap',
-  },
-  kitChipSelected: {
-    boxShadow: 'inset 0 0 0 1px var(--color-accent)',
-    borderColor: 'var(--color-accent)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  kitStepToken: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    padding: '3px 8px',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontSize: 12,
-    whiteSpace: 'nowrap',
-  },
-  kitStepTokenUnique: {
-    borderColor:
-      'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-    backgroundColor: 'light-dark(rgba(107,30,253,0.06), rgba(157,107,255,0.14))',
-  },
-  kitGrid: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-1)',
-  },
-
-  // --- end panel -------------------------------------------------------------
-  outputBlock: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 12,
-    lineHeight: 1.6,
-    padding: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Hanging indent so long output lines wrap under the value column instead
-  // of clipping at the narrow end panel's right edge.
-  outputLine: {
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
-    paddingLeft: '13ch',
-    textIndent: '-13ch',
-  },
-  logRow: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-  },
-  logTime: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    width: 92,
-    flexShrink: 0,
-    paddingTop: 2,
-  },
-  inlineTwoUp: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-4)',
-  },
-  inlineCol: {
-    flex: '1 1 320px',
-    minWidth: 0,
-  },
-};
-
-// ---------------------------------------------------------------------------
-// TYPES
-// ---------------------------------------------------------------------------
-
-type StepStatus = 'done' | 'running' | 'failed' | 'pending' | 'queued' | 'skipped';
-
-type KitId = 'eng' | 'gtm' | 'design';
-
-/** One of the nine canonical provisioning steps in a kit template. */
-interface KitStep {
-  id: string;
-  label: string;
-  /** What the step provisions, shown in the kit diff and step rows. */
-  detail: string;
-  icon: typeof MailIcon;
-  /** Set when the step differs from the other kits (highlighted in diffs). */
-  isKitSpecific?: boolean;
-}
-
-interface Kit {
-  id: KitId;
-  name: string;
-  version: string;
-  /** Count shown on the chip; active runs + queued upcoming starts. */
-  usedByLine: string;
-  /** One-line diff vs the Engineering baseline (or vs GTM for Engineering). */
-  diffLine: string;
-  steps: KitStep[];
-}
-
-interface RunStep {
-  /** Matches the kit step id. */
-  id: string;
-  status: StepStatus;
-  /** Pre-formatted deterministic display time, e.g. 'Jul 2 · 09:41'. */
-  at?: string;
-  /** Wall-clock duration of the step once finished. */
-  duration?: string;
-  /** 'System · run-book v4' or a named IT admin. */
-  actor: string;
-  /** One-line outcome note under the step row. */
-  note?: string;
-  /** Mono output lines for the end-panel step detail. */
-  output: string[];
-}
-
-interface ProvisioningError {
-  title: string;
-  code: string;
-  detail: string;
-  hint: string;
-  escalation: string;
-}
-
-interface Run {
-  id: string;
-  hire: string;
-  role: string;
-  department: 'Engineering' | 'GTM' | 'Design';
-  office: 'SF HQ' | 'Lisbon' | 'Remote-US';
-  manager: string;
-  startsOn: string;
-  startLabel: string;
-  kitId: KitId;
-  kickedOffAt: string;
-  statusLine: string;
-  slaBadge?: {variant: 'warning' | 'success'; label: string};
-  /** Failed-step error rendered in the content column; keyed by step id. */
-  error?: {stepId: string} & ProvisioningError;
-  steps: RunStep[];
-  log: Array<{at: string; text: string}>;
-}
-
-interface UpcomingStart {
-  id: string;
-  name: string;
-  role: string;
-  department: string;
-  office: string;
-  startLabel: string;
-  kitId: KitId;
-  pill: {variant: 'error' | 'success' | 'neutral' | 'warning'; label: string};
-  note: string;
-  /** Set when the hire already has an active run to jump to. */
-  runId?: string;
-}
-
-// ---------------------------------------------------------------------------
-// FIXTURES — Kestrel Labs (140 people), frozen at Fri, Jul 3 2026 09:30 PT.
-// Three runs: Ava Lindqvist (Engineering kit, complete 9/9, missed the
-// day-1 SLA when the GitHub seat pool blocked her on Jul 1 — she is the
-// single miss in the trailing-90-day 47-of-48 stat), Ken Tanaka (GTM kit,
-// 6 of 9, Salesforce seat running ahead of his Mon Jul 6 start), and Ines
-// Ferreira (Engineering kit pre-start for Wed Jul 8, 4 of 9 with the
-// GitHub step failed — Copilot Business pool 52/52). Laptops KL-MBP-1042
-// and KL-MBP-1057 and carriers match the onboarding board's equipment
-// tracks; step chips, rail counts, and the run log all derive from the
-// same step arrays so every number reconciles.
-// ---------------------------------------------------------------------------
-
-const SHARED_STEPS: {[id: string]: Omit<KitStep, 'isKitSpecific'>} = {
-  account: {
-    id: 'account',
-    label: 'Account created',
-    detail: 'Google Workspace account + HRIS link',
-    icon: UserRoundPlusIcon,
-  },
-  email: {
-    id: 'email',
-    label: 'Email + lists',
-    detail: 'Mailbox live, dept lists + aliases',
-    icon: MailIcon,
-  },
-  slack: {
-    id: 'slack',
-    label: 'Slack',
-    detail: 'Workspace invite + default channels',
-    icon: MessageSquareIcon,
-  },
-  image: {
-    id: 'image',
-    label: 'Laptop imaged',
-    detail: 'MacBook Pro 14" imaged + configured',
-    icon: HardDriveDownloadIcon,
-  },
-  ship: {
-    id: 'ship',
-    label: 'Shipped',
-    detail: 'Handed to carrier, tracking on file',
-    icon: TruckIcon,
-  },
-  mdm: {
-    id: 'mdm',
-    label: 'MDM enrolled',
-    detail: 'Device enrolled, FileVault verified',
-    icon: ShieldCheckIcon,
-  },
-  day1: {
-    id: 'day1',
-    label: 'Day-1 check',
-    detail: 'Sign-in sweep across all granted apps',
-    icon: ClipboardCheckIcon,
-  },
-};
-
-const KITS: Kit[] = [
-  {
-    id: 'eng',
-    name: 'Engineering kit',
-    version: 'v4',
-    usedByLine: '2 active runs · 1 queued start',
-    diffLine:
-      'vs GTM kit — GitHub org + Copilot instead of a Salesforce seat; SSO groups eng-all + github-eng; dev image (Xcode, Docker) instead of the standard image.',
-    steps: [
-      SHARED_STEPS.account,
-      SHARED_STEPS.email,
-      {
-        id: 'sso',
-        label: 'SSO groups',
-        detail: 'eng-all · github-eng · vpn-users',
-        icon: KeyRoundIcon,
-        isKitSpecific: true,
-      },
-      SHARED_STEPS.slack,
-      {
-        id: 'seat',
-        label: 'GitHub seat',
-        detail: 'GitHub org Member + Copilot Business',
-        icon: GitBranchIcon,
-        isKitSpecific: true,
-      },
-      {...SHARED_STEPS.image, detail: 'eng-dev image 14.2 (Xcode, Docker)', isKitSpecific: true},
-      SHARED_STEPS.ship,
-      SHARED_STEPS.mdm,
-      SHARED_STEPS.day1,
-    ],
-  },
-  {
-    id: 'gtm',
-    name: 'GTM kit',
-    version: 'v2',
-    usedByLine: '1 active run · 1 queued start',
-    diffLine:
-      'vs Engineering kit — Salesforce seat + territory instead of GitHub + Copilot; SSO groups gtm-all + crm-users; standard image instead of the dev image.',
-    steps: [
-      SHARED_STEPS.account,
-      SHARED_STEPS.email,
-      {
-        id: 'sso',
-        label: 'SSO groups',
-        detail: 'gtm-all · crm-users · vpn-users',
-        icon: KeyRoundIcon,
-        isKitSpecific: true,
-      },
-      SHARED_STEPS.slack,
-      {
-        id: 'seat',
-        label: 'Salesforce seat',
-        detail: 'Sales Cloud seat + territory assignment',
-        icon: BriefcaseIcon,
-        isKitSpecific: true,
-      },
-      {...SHARED_STEPS.image, detail: 'standard image 14.2', isKitSpecific: true},
-      SHARED_STEPS.ship,
-      SHARED_STEPS.mdm,
-      SHARED_STEPS.day1,
-    ],
-  },
-  {
-    id: 'design',
-    name: 'Design kit',
-    version: 'v3',
-    usedByLine: 'No runs this cycle',
-    diffLine:
-      'vs Engineering kit — Figma editor seat instead of GitHub + Copilot; SSO groups design-all; standard image with the Adobe bundle.',
-    steps: [
-      SHARED_STEPS.account,
-      SHARED_STEPS.email,
-      {
-        id: 'sso',
-        label: 'SSO groups',
-        detail: 'design-all · vpn-users',
-        icon: KeyRoundIcon,
-        isKitSpecific: true,
-      },
-      SHARED_STEPS.slack,
-      {
-        id: 'seat',
-        label: 'Figma seat',
-        detail: 'Figma editor seat + team libraries',
-        icon: PenToolIcon,
-        isKitSpecific: true,
-      },
-      {...SHARED_STEPS.image, detail: 'standard image 14.2 + Adobe bundle', isKitSpecific: true},
-      SHARED_STEPS.ship,
-      SHARED_STEPS.mdm,
-      SHARED_STEPS.day1,
-    ],
-  },
-];
-
-const AVA_RUN: Run = {
-  id: 'ava',
-  hire: 'Ava Lindqvist',
-  role: 'Product Engineer',
-  department: 'Engineering',
-  office: 'SF HQ',
-  manager: 'Marcus Webb',
-  startsOn: 'Wed, Jul 1',
-  startLabel: 'Started Jul 1 · day 3',
-  kitId: 'eng',
-  kickedOffAt: 'Jun 25 · 10:12',
-  statusLine: 'Complete · ready Jul 3 09:02, two days after start',
-  slaBadge: {variant: 'warning', label: 'Missed day-1 SLA'},
-  steps: [
-    {
-      id: 'account',
-      status: 'done',
-      at: 'Jun 30 · 09:12',
-      duration: '38s',
-      actor: 'System · run-book v4',
-      note: 'ava.lindqvist@kestrellabs.com',
-      output: [
-        'create_user  ava.lindqvist@kestrellabs.com',
-        'org_unit     /Engineering/Platform',
-        'hris_link    EMP-0141 → workspace OK',
-      ],
-    },
-    {
-      id: 'email',
-      status: 'done',
-      at: 'Jun 30 · 09:13',
-      duration: '11s',
-      actor: 'System · run-book v4',
-      note: 'eng@ · platform@ · sf-hq@',
-      output: [
-        'mailbox      provisioned (region us-west1)',
-        'lists        eng@, platform@, sf-hq@',
-        'alias        alindqvist@ → primary',
-      ],
-    },
-    {
-      id: 'sso',
-      status: 'done',
-      at: 'Jul 2 · 17:20',
-      duration: '52s',
-      actor: 'Tom Okonkwo',
-      note: 'eng-all · github-eng · vpn-users — ran late, see GitHub seat',
-      output: [
-        'idp_groups   +eng-all +github-eng +vpn-users',
-        'scim_push    GitHub, Figma, Slack queued',
-        'note         held Jul 1–2 behind the seat-pool failure',
-      ],
-    },
-    {
-      id: 'slack',
-      status: 'done',
-      at: 'Jul 1 · 09:02',
-      duration: '9s',
-      actor: 'System · run-book v4',
-      note: '#eng-platform · #announce · #sf-hq',
-      output: [
-        'invite       accepted Jul 1 09:14',
-        'channels     #eng-platform, #announce, #sf-hq',
-        'profile      title + manager synced from HRIS',
-      ],
-    },
-    {
-      id: 'seat',
-      status: 'done',
-      at: 'Jul 2 · 17:24',
-      duration: '2m 04s',
-      actor: 'Tom Okonkwo',
-      note: 'Retried ×1 — pool was 80/80 on Jul 1; 7 seats reclaimed Jul 2',
-      output: [
-        'grant_seat   FAILED Jul 1 08:41 — seat_limit_reached (80/80)',
-        'reclaim      7 inactive seats freed Jul 2 (quarterly cleanup)',
-        'retry        OK Jul 2 17:24 — Member + Copilot Business',
-        'teams        kestrel/platform, kestrel/eng-all',
-      ],
-    },
-    {
-      id: 'image',
-      status: 'done',
-      at: 'Jun 26 · 16:40',
-      duration: '1h 12m',
-      actor: 'System · SF depot',
-      note: 'KL-MBP-1042 · eng-dev image 14.2',
-      output: [
-        'asset        KL-MBP-1042 (serial FVFHK204Q6L7)',
-        'image        eng-dev 14.2 — Xcode 17.4, Docker, dotfiles',
-        'firmware     verified, FileVault pre-staged',
-      ],
-    },
-    {
-      id: 'ship',
-      status: 'done',
-      at: 'Jun 27 · 18:05',
-      duration: '—',
-      actor: 'System · SF depot',
-      note: 'UPS 1Z 999 AA1 01 2345 6784 · delivered Jun 30',
-      output: [
-        'carrier      UPS ground — SF HQ front desk',
-        'tracking     1Z 999 AA1 01 2345 6784',
-        'delivered    Jun 30 09:41, signed D. Whitfield',
-      ],
-    },
-    {
-      id: 'mdm',
-      status: 'done',
-      at: 'Jul 2 · 18:03',
-      duration: '6m 18s',
-      actor: 'Tom Okonkwo',
-      note: 'Enrolled at the IT bar once SSO groups landed',
-      output: [
-        'enrolled     KL-MBP-1042 → Kestrel MDM',
-        'filevault    enabled, key escrowed',
-        'baseline     os 15.5 current, 14 profiles applied',
-      ],
-    },
-    {
-      id: 'day1',
-      status: 'done',
-      at: 'Jul 3 · 09:02',
-      duration: '3m 40s',
-      actor: 'System · run-book v4',
-      note: 'All 9 grants verified — run closed',
-      output: [
-        'signin_sweep 9/9 apps OK (last: GitHub Jul 3 08:58)',
-        'sla          day-1 ready MISSED — ready T+2d',
-        'ticket       IT-4821 closed, linked to seat-pool RCA',
-      ],
-    },
-  ],
-  log: [
-    {at: 'Jun 25 · 10:12', text: 'Run kicked off from the hire record (T-4 business days).'},
-    {at: 'Jun 26 · 16:40', text: 'KL-MBP-1042 imaged at the SF depot (eng-dev 14.2).'},
-    {at: 'Jun 27 · 18:05', text: 'Laptop handed to UPS — SF HQ front desk.'},
-    {at: 'Jun 30 · 09:12', text: 'Workspace account + mailbox created.'},
-    {at: 'Jul 1 · 08:41', text: 'GitHub seat grant failed — seat pool 80/80.'},
-    {at: 'Jul 2 · 17:24', text: 'GitHub retry OK after 7 seats reclaimed; SSO groups + MDM completed.'},
-    {at: 'Jul 3 · 09:02', text: 'Day-1 check passed 9/9 — run complete, day-1 SLA missed.'},
-  ],
-};
-
-const KEN_RUN: Run = {
-  id: 'ken',
-  hire: 'Ken Tanaka',
-  role: 'Account Executive',
-  department: 'GTM',
-  office: 'Remote-US',
-  manager: 'Jonah Fields',
-  startsOn: 'Mon, Jul 6',
-  startLabel: 'Starts Mon, Jul 6',
-  kitId: 'gtm',
-  kickedOffAt: 'Jun 27 · 09:20',
-  statusLine: 'In progress · on track for day-1 ready',
-  steps: [
-    {
-      id: 'account',
-      status: 'done',
-      at: 'Jul 2 · 09:05',
-      duration: '35s',
-      actor: 'System · run-book v2',
-      note: 'ken.tanaka@kestrellabs.com',
-      output: [
-        'create_user  ken.tanaka@kestrellabs.com',
-        'org_unit     /GTM/Sales',
-        'hris_link    EMP-0142 → workspace OK',
-      ],
-    },
-    {
-      id: 'email',
-      status: 'done',
-      at: 'Jul 2 · 09:06',
-      duration: '10s',
-      actor: 'System · run-book v2',
-      note: 'gtm@ · sales@ · remote-us@',
-      output: [
-        'mailbox      provisioned (region us-east1)',
-        'lists        gtm@, sales@, remote-us@',
-        'alias        ktanaka@ → primary',
-      ],
-    },
-    {
-      id: 'sso',
-      status: 'done',
-      at: 'Jul 2 · 09:40',
-      duration: '47s',
-      actor: 'System · run-book v2',
-      note: 'gtm-all · crm-users · vpn-users',
-      output: [
-        'idp_groups   +gtm-all +crm-users +vpn-users',
-        'scim_push    Salesforce, Slack, Notion queued',
-      ],
-    },
-    {
-      id: 'slack',
-      status: 'done',
-      at: 'Jul 2 · 09:41',
-      duration: '8s',
-      actor: 'System · run-book v2',
-      note: '#gtm · #announce · #remote-us',
-      output: [
-        'invite       sent — accepts on day 1',
-        'channels     #gtm, #announce, #remote-us',
-        'profile      title + manager synced from HRIS',
-      ],
-    },
-    {
-      id: 'seat',
-      status: 'running',
-      at: 'Jul 3 · 09:05',
-      actor: 'System · run-book v2',
-      note: 'Waiting on territory assignment from Jonah Fields',
-      output: [
-        'grant_seat   Sales Cloud seat reserved',
-        'territory    awaiting input — request sent to J. Fields Jul 3 09:05',
-        'eta          auto-completes once territory is set',
-      ],
-    },
-    {
-      id: 'image',
-      status: 'done',
-      at: 'Jun 30 · 15:10',
-      duration: '58m',
-      actor: 'System · SF depot',
-      note: 'KL-MBP-1057 · standard image 14.2',
-      output: [
-        'asset        KL-MBP-1057 (serial FVFHK311T8M2)',
-        'image        standard 14.2 — Chrome, Zoom, Salesforce desktop',
-        'firmware     verified, FileVault pre-staged',
-      ],
-    },
-    {
-      id: 'ship',
-      status: 'done',
-      at: 'Jul 1 · 10:32',
-      duration: '—',
-      actor: 'System · SF depot',
-      note: 'FedEx 7489 0155 2201 · in transit, arrives Jul 3',
-      output: [
-        'carrier      FedEx 2-day — home address (Remote-US)',
-        'tracking     7489 0155 2201',
-        'eta          Fri, Jul 3 — before the Mon Jul 6 start',
-      ],
-    },
-    {
-      id: 'mdm',
-      status: 'pending',
-      actor: 'Tom Okonkwo',
-      note: 'Remote enrollment on the day-1 IT call · Jul 6 09:45',
-      output: [
-        'scheduled    day-1 IT call, Jul 6 09:45 PT',
-        'prereq       laptop delivered (ETA Jul 3)',
-      ],
-    },
-    {
-      id: 'day1',
-      status: 'pending',
-      actor: 'System · run-book v2',
-      note: 'Runs automatically after MDM enrollment on Jul 6',
-      output: ['scheduled    sign-in sweep after MDM enrollment, Jul 6'],
-    },
-  ],
-  log: [
-    {at: 'Jun 27 · 09:20', text: 'Run kicked off from the hire record (T-5 business days).'},
-    {at: 'Jun 30 · 15:10', text: 'KL-MBP-1057 imaged at the SF depot (standard 14.2).'},
-    {at: 'Jul 1 · 10:32', text: 'Laptop handed to FedEx — home address, ETA Jul 3.'},
-    {at: 'Jul 2 · 09:05', text: 'Workspace account, mailbox, SSO groups, and Slack completed.'},
-    {at: 'Jul 3 · 09:05', text: 'Salesforce seat reserved — waiting on territory from J. Fields.'},
-  ],
-};
-
-const INES_RUN: Run = {
-  id: 'ines',
-  hire: 'Ines Ferreira',
-  role: 'Data Platform Engineer',
-  department: 'Engineering',
-  office: 'Lisbon',
-  manager: 'Marcus Webb',
-  startsOn: 'Wed, Jul 8',
-  startLabel: 'Starts Wed, Jul 8',
-  kitId: 'eng',
-  kickedOffAt: 'Jul 1 · 10:04',
-  statusLine: 'Pre-start · blocked on the GitHub seat step',
-  error: {
-    stepId: 'seat',
-    title: 'GitHub seat pool exhausted',
-    code: 'seat_limit_reached · HTTP 422',
-    detail:
-      'grant_seat(copilot_business) was rejected — 52 of 52 Copilot Business add-on seats are assigned. The base Enterprise seat was reserved, but the Copilot add-on required by the Engineering kit could not be granted.',
-    hint:
-      'A contractor seat releases at term end on Sun, Jul 5. Retry queues the grant to run as soon as a seat frees; Skip grants the base seat only and files the Copilot add-on to the IT backlog.',
-    escalation:
-      'Second seat-pool failure in 30 days (A. Lindqvist, Jul 1). Consider raising the pool with GitHub before the Jul 13–16 starts.',
-  },
-  steps: [
-    {
-      id: 'account',
-      status: 'done',
-      at: 'Jul 1 · 10:04',
-      duration: '36s',
-      actor: 'System · run-book v4',
-      note: 'ines.ferreira@kestrellabs.com',
-      output: [
-        'create_user  ines.ferreira@kestrellabs.com',
-        'org_unit     /Engineering/Data Platform',
-        'hris_link    EMP-0143 → workspace OK',
-      ],
-    },
-    {
-      id: 'email',
-      status: 'done',
-      at: 'Jul 1 · 10:05',
-      duration: '12s',
-      actor: 'System · run-book v4',
-      note: 'eng@ · data-platform@ · lisbon@',
-      output: [
-        'mailbox      provisioned (region europe-west1)',
-        'lists        eng@, data-platform@, lisbon@',
-        'alias        iferreira@ → primary',
-      ],
-    },
-    {
-      id: 'sso',
-      status: 'done',
-      at: 'Jul 1 · 10:31',
-      duration: '49s',
-      actor: 'System · run-book v4',
-      note: 'eng-all · github-eng · vpn-users',
-      output: [
-        'idp_groups   +eng-all +github-eng +vpn-users',
-        'scim_push    GitHub, Figma, Slack queued',
-      ],
-    },
-    {
-      id: 'slack',
-      status: 'done',
-      at: 'Jul 1 · 10:32',
-      duration: '8s',
-      actor: 'System · run-book v4',
-      note: '#eng-data · #announce · #lisbon',
-      output: [
-        'invite       sent — accepts on day 1',
-        'channels     #eng-data, #announce, #lisbon',
-        'profile      title + manager synced from HRIS',
-      ],
-    },
-    {
-      id: 'seat',
-      status: 'failed',
-      at: 'Jul 3 · 08:14',
-      actor: 'System · run-book v4',
-      note: 'seat_limit_reached — Copilot Business pool 52/52',
-      output: [
-        'grant_seat   member OK — base Enterprise seat reserved',
-        'grant_seat   copilot_business FAILED — 52/52 assigned',
-        'response     HTTP 422 seat_limit_reached',
-        'next_free    contractor seat releases Sun, Jul 5',
-      ],
-    },
-    {
-      id: 'image',
-      status: 'running',
-      at: 'Jul 3 · 07:50',
-      actor: 'System · Lisbon depot',
-      note: 'KL-MBP-1063 imaging at the Lisbon depot',
-      output: [
-        'asset        KL-MBP-1063 (serial FVFHK338R2P9)',
-        'image        eng-dev 14.2 — 72% (Xcode payload)',
-        'eta          ~35 min remaining',
-      ],
-    },
-    {
-      id: 'ship',
-      status: 'pending',
-      actor: 'System · Lisbon depot',
-      note: 'Courier pickup booked Mon, Jul 6',
-      output: ['scheduled    DHL pickup Jul 6 — Lisbon office, desk 2F-14'],
-    },
-    {
-      id: 'mdm',
-      status: 'pending',
-      actor: 'Tom Okonkwo',
-      note: 'Enrolls at first boot after delivery',
-      output: ['scheduled    automated enrollment at first boot'],
-    },
-    {
-      id: 'day1',
-      status: 'pending',
-      actor: 'System · run-book v4',
-      note: 'Runs automatically on Wed, Jul 8',
-      output: ['scheduled    sign-in sweep on start date, Jul 8'],
-    },
-  ],
-  log: [
-    {at: 'Jul 1 · 10:04', text: 'Run kicked off early for Lisbon shipping lead time (T-5 business days).'},
-    {at: 'Jul 1 · 10:32', text: 'Account, mailbox, SSO groups, and Slack completed.'},
-    {at: 'Jul 3 · 07:50', text: 'KL-MBP-1063 imaging started at the Lisbon depot.'},
-    {at: 'Jul 3 · 08:14', text: 'GitHub seat grant failed — Copilot Business pool 52/52.'},
-    {at: 'Jul 3 · 08:15', text: 'Failure paged #it-oncall; Tom Okonkwo acknowledged.'},
-  ],
-};
-
-const RUNS: Run[] = [INES_RUN, KEN_RUN, AVA_RUN];
-
-const UPCOMING: UpcomingStart[] = [
-  {
-    id: 'up-ines',
-    name: 'Ines Ferreira',
-    role: 'Data Platform Engineer',
-    department: 'Engineering',
-    office: 'Lisbon',
-    startLabel: 'Wed, Jul 8',
-    kitId: 'eng',
-    pill: {variant: 'error', label: 'Blocked · 1 step failed'},
-    note: 'Run in flight — GitHub seat pool exhausted',
-    runId: 'ines',
-  },
-  {
-    id: 'up-noor',
-    name: 'Noor Haddad',
-    role: 'Account Manager',
-    department: 'GTM',
-    office: 'Remote-US',
-    startLabel: 'Mon, Jul 13',
-    kitId: 'gtm',
-    pill: {variant: 'success', label: 'On track · laptop ordered'},
-    note: 'Run kicks off Mon, Jul 6 (T-5 business days)',
-  },
-  {
-    id: 'up-felix',
-    name: 'Felix Baumann',
-    role: 'Security Engineer',
-    department: 'Engineering',
-    office: 'SF HQ',
-    startLabel: 'Thu, Jul 16',
-    kitId: 'eng',
-    pill: {variant: 'neutral', label: 'Queued · kicks off Jul 9'},
-    note: 'Hardware reserved at the SF depot',
-  },
-];
-
-/** Trailing-90-day SLA block — the single miss is Ava's GitHub-blocked run. */
-const SLA = {
-  day1ReadyPct: '98%',
-  day1ReadyDetail: '47 of 48 runs · trailing 90 days',
-  medianReadyBy: '18h before start',
-  medianDuration: '3d 4h',
-  missNote: '1 miss — A. Lindqvist (GitHub seat pool, Jul 1)',
-};
-
-const STATUS_META: Record<
-  StepStatus,
-  {
-    label: string;
-    icon: typeof CheckIcon;
-    chip?: CSSProperties;
-    tokenColor: 'green' | 'blue' | 'red' | 'gray' | 'orange';
-    glyphColor: string;
-  }
-> = {
-  done: {
-    label: 'Done',
-    icon: CheckIcon,
-    chip: styles.stepChipDone,
-    tokenColor: 'green',
-    glyphColor: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  },
+  stepOn: {backgroundColor: 'var(--color-overlay-hover)', fontWeight: 600},
+  track: {position: 'relative', height: 20},
+  bar: {position: 'absolute', insetBlock: 0, boxSizing: 'border-box', minWidth: 12, borderRadius: 6, transition: {default: 'left .45s cubic-bezier(.2,.7,.2,1), width .45s cubic-bezier(.2,.7,.2,1)', [CALM]: 'none'}},
+  done: {backgroundColor: 'var(--it-brand)'},
   running: {
-    label: 'Running',
-    icon: LoaderCircleIcon,
-    chip: styles.stepChipRunning,
-    tokenColor: 'blue',
-    glyphColor: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
+    backgroundColor: 'var(--it-brand)',
+    backgroundImage: 'linear-gradient(120deg, transparent 35%, rgba(255,255,255,.28) 35% 65%, transparent 65%)',
+    backgroundSize: '17px 100%',
+    animationName: {default: slide, [CALM]: 'none'},
+    animationDuration: '1.1s',
+    animationTimingFunction: 'linear',
+    animationIterationCount: 'infinite',
   },
-  failed: {
-    label: 'Failed',
-    icon: AlertTriangleIcon,
-    chip: styles.stepChipFailed,
-    tokenColor: 'red',
-    glyphColor: 'light-dark(#DC2626, #F87171)',
-  },
-  pending: {
-    label: 'Pending',
-    icon: ClockIcon,
-    tokenColor: 'gray',
-    glyphColor: 'var(--color-text-secondary)',
-  },
-  queued: {
-    label: 'Queued',
-    icon: RotateCcwIcon,
-    chip: styles.stepChipQueued,
-    tokenColor: 'orange',
-    glyphColor: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  },
-  skipped: {
-    label: 'Skipped',
-    icon: SkipForwardIcon,
-    chip: styles.stepChipQueued,
-    tokenColor: 'orange',
-    glyphColor: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  },
-};
+  planned: {borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'var(--it-brand)', backgroundColor: 'var(--color-background-surface)'},
+  lateBar: {backgroundColor: 'var(--on-late)'},
+  failed: {backgroundColor: 'var(--color-error)'},
+  ask: {borderWidth: 1.5, borderStyle: 'dashed', borderColor: 'var(--on-late)', backgroundColor: 'var(--color-warning-muted)'},
+  tip: {position: 'absolute', insetBlockStart: 1, fontSize: 12, lineHeight: '18px', fontWeight: 600, whiteSpace: 'nowrap', paddingInline: 6, borderRadius: 5, backgroundColor: 'var(--color-background-surface)'},
 
-const SEG_COLOR: Record<StepStatus, string | undefined> = {
-  done: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  running: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  failed: 'light-dark(#DC2626, #F87171)',
-  queued: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  skipped: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  pending: undefined,
-};
+  // ---- phone steps ----
+  steps: {margin: 0, padding: 0, listStyle: 'none'},
+  pLane: {display: 'flex', alignItems: 'center', gap: 8, paddingBlock: '12px 4px', fontSize: 13, color: 'var(--color-text-secondary)'},
+  pStep: {display: 'grid', gridTemplateColumns: '22px minmax(0, 1fr) auto', columnGap: 12, alignItems: 'center', width: '100%', minHeight: 44, padding: 0, border: 'none', background: 'none', font: 'inherit', fontSize: 14, color: 'inherit', textAlign: 'start', cursor: 'pointer', borderRadius: 8, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  dot: {display: 'grid', placeItems: 'center', width: 20, height: 20, boxSizing: 'border-box', borderRadius: 10, color: 'var(--it-on)'},
+  inline: {marginBlock: '4px 12px', padding: 14, borderRadius: 12, backgroundColor: 'var(--color-background-muted)'},
 
-const RUN_OPTIONS = RUNS.map(run => ({label: run.hire, value: run.id}));
+  // ---- chosen step ----
+  detail: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 40, rowGap: 16},
+  detailText: {margin: 0, marginBlockStart: 4, fontSize: 14, lineHeight: '21px', textWrap: 'pretty'},
+  acts: {display: 'flex', flexWrap: 'wrap', gap: 8, marginBlockStart: 14},
+  log: {margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, lineHeight: '18px'},
+  logRow: {display: 'grid', gridTemplateColumns: '116px minmax(0, 1fr)', columnGap: 12},
+});
 
-const KIT_BY_ID: Record<KitId, Kit> = {
-  eng: KITS[0],
-  gtm: KITS[1],
-  design: KITS[2],
-};
+// ============= PIECES =============
 
-/**
- * Retry/Skip act on the one failed step; overrides are keyed
- * `${runId}:${stepId}` so state stays serializable and deterministic.
- */
-type StepOverride = 'queued' | 'skipped';
-
-interface RunView {
-  run: Run;
-  kit: Kit;
-  steps: Array<{def: KitStep; step: RunStep; status: StepStatus}>;
-  doneCount: number;
-  failedCount: number;
-  skippedCount: number;
-  totalCount: number;
-  progressLine: string;
-}
-
-function buildRunView(run: Run, overrides: Record<string, StepOverride>): RunView {
-  const kit = KIT_BY_ID[run.kitId];
-  const steps = kit.steps.map((def, index) => {
-    const step = run.steps[index];
-    const override = overrides[`${run.id}:${step.id}`];
-    const status: StepStatus =
-      override !== undefined && step.status === 'failed' ? override : step.status;
-    return {def, step, status};
-  });
-  const doneCount = steps.filter(entry => entry.status === 'done').length;
-  const failedCount = steps.filter(entry => entry.status === 'failed').length;
-  const skippedCount = steps.filter(entry => entry.status === 'skipped').length;
-  const totalCount = steps.length;
-  const parts = [`${doneCount} of ${totalCount} done`];
-  if (failedCount > 0) parts.push(`${failedCount} failed`);
-  if (skippedCount > 0) parts.push(`${skippedCount} skipped`);
-  return {
-    run,
-    kit,
-    steps,
-    doneCount,
-    failedCount,
-    skippedCount,
-    totalCount,
-    progressLine: parts.join(' · '),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// RAIL — active runs, upcoming starts, pinned SLA strip
-// ---------------------------------------------------------------------------
-
-function RunProgressTrack({view}: {view: RunView}) {
+function Mark() {
   return (
-    <div style={styles.runProgressTrack} aria-hidden>
-      {view.steps.map(entry => (
-        <div
-          key={entry.def.id}
-          style={{
-            ...styles.runProgressSeg,
-            ...(SEG_COLOR[entry.status] !== undefined
-              ? {backgroundColor: SEG_COLOR[entry.status]}
-              : null),
-          }}
-        />
-      ))}
-    </div>
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--it-brand)" />
+      <path d="M3.5 7.5c5.5-.4 9 1.6 10.5 5 1.5-3.4 5-5.4 10.5-5-.7 5.3-3.6 8.6-7.8 9.3L14 22.5l-2.7-5.7C7.1 16.1 4.2 12.8 3.5 7.5Z" fill="var(--it-on)" />
+    </svg>
   );
 }
 
-function RunRow({
-  view,
-  isActive,
-  onSelect,
-}: {
-  view: RunView;
-  isActive: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const {run} = view;
+function Ring({hire, steps, tone}: {hire: Hire; steps: Step[]; tone: Tone}) {
+  const part = steps.filter(step => step.state === 'done').length / steps.length;
+  const length = 2 * Math.PI * 20.5;
+  const color = tone === 'bad' ? 'var(--color-error)' : tone === 'late' ? 'var(--on-late)' : 'var(--it-brand)';
   return (
-    <button
-      type="button"
-      style={{...styles.runRow, ...(isActive ? styles.runRowActive : null)}}
-      aria-pressed={isActive}
-      onClick={() => onSelect(run.id)}>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <Avatar name={run.hire} size="md" />
-          <StackItem size="fill">
-            <Text type="label" maxLines={1}>
-              {run.hire}
-            </Text>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {run.role} · {run.department}
-            </Text>
-          </StackItem>
-          {view.failedCount > 0 ? (
-            <StatusDot variant="error" label="Run has a failed step" />
-          ) : view.doneCount === view.totalCount ? (
-            <StatusDot variant="success" label="Run complete" />
-          ) : (
-            <StatusDot variant="accent" label="Run in progress" />
-          )}
-        </HStack>
-        <RunProgressTrack view={view} />
-        <HStack gap={2} vAlign="center">
-          <Text type="supporting" color="secondary" hasTabularNumbers maxLines={1}>
-            {view.progressLine}
-          </Text>
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {run.startLabel}
-          </Text>
-        </HStack>
-      </VStack>
-    </button>
-  );
-}
-
-function UpcomingRow({
-  entry,
-  onJump,
-}: {
-  entry: UpcomingStart;
-  onJump: (runId: string) => void;
-}) {
-  const kit = KIT_BY_ID[entry.kitId];
-  const body = (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center">
-        <Avatar name={entry.name} size="md" />
-        <StackItem size="fill">
-          <Text type="label" maxLines={1}>
-            {entry.name}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {entry.role} · {entry.office}
-          </Text>
-        </StackItem>
-        <span style={{flexShrink: 0}}>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {entry.startLabel}
-          </Text>
-        </span>
-      </HStack>
-      <HStack gap={1} vAlign="center" wrap="wrap">
-        <Badge variant={entry.pill.variant} label={entry.pill.label} />
-        <Token size="sm" color="gray" label={`${kit.name} ${kit.version}`} />
-      </HStack>
-      <Text type="supporting" color="secondary" maxLines={1}>
-        {entry.note}
-      </Text>
-    </VStack>
-  );
-  if (entry.runId !== undefined) {
-    const runId = entry.runId;
-    return (
-      <button
-        type="button"
-        style={{...styles.upcomingRow, cursor: 'pointer'}}
-        onClick={() => onJump(runId)}>
-        {body}
-      </button>
-    );
-  }
-  return <div style={styles.upcomingRow}>{body}</div>;
-}
-
-function SlaStrip() {
-  return (
-    <div style={styles.railPinned}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ActivityIcon} size="xsm" color="secondary" />
-          <Text type="label">Provisioning SLA</Text>
-        </HStack>
-        <HStack gap={4} vAlign="start">
-          <VStack gap={0}>
-            <Text type="supporting" color="secondary">
-              Day-1 ready
-            </Text>
-            <span style={styles.slaValue}>
-              <Text type="label" hasTabularNumbers>
-                {SLA.day1ReadyPct}
-              </Text>
-            </span>
-          </VStack>
-          <VStack gap={0}>
-            <Text type="supporting" color="secondary">
-              Median ready-by
-            </Text>
-            <Text type="label" hasTabularNumbers>
-              {SLA.medianReadyBy}
-            </Text>
-          </VStack>
-          <VStack gap={0}>
-            <Text type="supporting" color="secondary">
-              Median run
-            </Text>
-            <Text type="label" hasTabularNumbers>
-              {SLA.medianDuration}
-            </Text>
-          </VStack>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {SLA.day1ReadyDetail}
-        </Text>
-        <Text type="supporting" color="secondary">
-          {SLA.missNote}
-        </Text>
-      </VStack>
-    </div>
-  );
-}
-
-function RunRail({
-  views,
-  activeId,
-  onSelect,
-}: {
-  views: RunView[];
-  activeId: string;
-  onSelect: (id: string) => void;
-}) {
-  return (
-    <div style={styles.panelFill}>
-      <div style={styles.railScroll}>
-        <VStack gap={2}>
-          <div style={styles.railSectionLabel}>
-            <HStack gap={2} vAlign="center">
-              <Text type="label">Active runs</Text>
-              <StackItem size="fill" />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {views.length}
-              </Text>
-            </HStack>
-          </div>
-          {views.map(view => (
-            <RunRow
-              key={view.run.id}
-              view={view}
-              isActive={view.run.id === activeId}
-              onSelect={onSelect}
-            />
-          ))}
-          <Divider />
-          <div style={styles.railSectionLabel}>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={CalendarClockIcon} size="xsm" color="secondary" />
-              <Text type="label">Upcoming starts</Text>
-              <StackItem size="fill" />
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                Next 2 weeks · {UPCOMING.length}
-              </Text>
-            </HStack>
-          </div>
-          {UPCOMING.map(entry => (
-            <UpcomingRow key={entry.id} entry={entry} onJump={onSelect} />
-          ))}
-        </VStack>
-      </div>
-      <SlaStrip />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CONTENT — run header, step-chip pipeline, error region, step rows, kits
-// ---------------------------------------------------------------------------
-
-function RunHeader({view}: {view: RunView}) {
-  const {run, kit} = view;
-  return (
-    <HStack gap={3} vAlign="center" wrap="wrap">
-      <Avatar name={run.hire} size="lg" />
-      <StackItem size="fill">
-        <div style={styles.runHeaderMeta}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={2}>{run.hire}</Heading>
-            <Token size="sm" color="gray" label={run.department} />
-            <Token size="sm" color="default" label={`${kit.name} ${kit.version}`} />
-            {run.slaBadge !== undefined ? (
-              <Badge variant={run.slaBadge.variant} label={run.slaBadge.label} />
-            ) : null}
-          </HStack>
-          <Text type="supporting" color="secondary">
-            {run.role} · {run.office} · Manager {run.manager} · Starts {run.startsOn}
-          </Text>
-        </div>
-      </StackItem>
-      <VStack gap={0}>
-        <Text type="supporting" color="secondary">
-          Kicked off {run.kickedOffAt}
-        </Text>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {run.statusLine}
-        </Text>
-      </VStack>
-    </HStack>
-  );
-}
-
-function StepChip({
-  entry,
-  isSelected,
-  onSelect,
-}: {
-  entry: RunView['steps'][number];
-  isSelected: boolean;
-  onSelect: (stepId: string) => void;
-}) {
-  const meta = STATUS_META[entry.status];
-  return (
-    <button
-      type="button"
-      style={{
-        ...styles.stepChip,
-        ...meta.chip,
-        ...(isSelected ? styles.stepChipSelected : null),
-      }}
-      aria-pressed={isSelected}
-      aria-label={`${entry.def.label} — ${meta.label}${
-        entry.step.at !== undefined ? `, ${entry.step.at}` : ''
-      }`}
-      onClick={() => onSelect(entry.def.id)}>
-      <span style={{display: 'inline-flex', color: meta.glyphColor}}>
-        <Icon icon={meta.icon} size="xsm" color="inherit" />
+    <span {...stylex.props(s.ringBox)}>
+      <svg viewBox="0 0 44 44" fill="none" strokeWidth="3" aria-hidden="true" {...stylex.props(s.ringSvg)}>
+        <circle cx="22" cy="22" r="20.5" stroke="var(--color-border)" />
+        <circle cx="22" cy="22" r="20.5" stroke={color} strokeLinecap="round" strokeDasharray={length} strokeDashoffset={length * (1 - part)} {...stylex.props(s.ringArc)} />
+      </svg>
+      <span {...stylex.props(s.ringIn)}>
+        <Avatar name={hire.name} size={32} />
       </span>
-      <Text type="supporting">{entry.def.label}</Text>
-      {entry.step.at !== undefined && entry.status !== 'queued' ? (
-        <span style={styles.chipTime}>{entry.step.at}</span>
-      ) : null}
-    </button>
+    </span>
   );
 }
 
-function StepPipeline({
-  view,
-  selectedStepId,
-  onSelect,
-}: {
-  view: RunView;
-  selectedStepId: string;
-  onSelect: (stepId: string) => void;
-}) {
+function StepDetail({step, isUntitled, busy, onFix}: {step: Step; isUntitled?: boolean; busy: string | null; onFix: (fix: Fix) => void}) {
   return (
-    <div style={styles.pipelineWrap} role="list" aria-label="Provisioning steps">
-      {view.steps.map(entry => (
-        <div key={entry.def.id} role="listitem">
-          <StepChip
-            entry={entry}
-            isSelected={entry.def.id === selectedStepId}
-            onSelect={onSelect}
-          />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function FailedStepRegion({
-  view,
-  override,
-  onRetry,
-  onSkip,
-}: {
-  view: RunView;
-  override: StepOverride | undefined;
-  onRetry: () => void;
-  onSkip: () => void;
-}) {
-  const error = view.run.error;
-  if (error === undefined) {
-    return null;
-  }
-  if (override === 'queued') {
-    return (
-      <Banner
-        status="info"
-        icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-        title="Retry queued — GitHub seat grant"
-        description="Runs as soon as a Copilot Business seat frees (contractor seat releases Sun, Jul 5). The run stays blocked until the grant lands."
-      />
-    );
-  }
-  if (override === 'skipped') {
-    return (
-      <Banner
-        status="warning"
-        icon={<Icon icon={SkipForwardIcon} size="sm" color="inherit" />}
-        title="Step skipped — base seat only"
-        description="Base Enterprise seat granted; the Copilot Business add-on moved to the IT backlog (IT-4837). The run continues without it."
-      />
-    );
-  }
-  const stepDef = view.kit.steps.find(step => step.id === error.stepId);
-  return (
-    <div style={styles.errorRegion} role="group" aria-label="Failed step detail">
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <span
-            style={{display: 'inline-flex', color: 'light-dark(#DC2626, #F87171)'}}>
-            <Icon icon={AlertTriangleIcon} size="sm" color="inherit" />
-          </span>
-          <Text type="label">
-            {stepDef !== undefined ? `${stepDef.label} — ` : ''}
-            {error.title}
-          </Text>
-          <span style={styles.errorCode}>{error.code}</span>
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Failed Jul 3 · 08:14
-          </Text>
-        </HStack>
-        <Text type="body">{error.detail}</Text>
-        <Text type="supporting" color="secondary">
-          {error.hint}
-        </Text>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Button
-            label="Retry step"
-            variant="primary"
-            size="sm"
-            icon={<Icon icon={RotateCcwIcon} size="sm" color="inherit" />}
-            onClick={onRetry}
-          />
-          <Button
-            label="Skip · base seat only"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={SkipForwardIcon} size="sm" color="inherit" />}
-            onClick={onSkip}
-          />
-          <StackItem size="fill" />
-          <Text type="supporting" color="secondary">
-            {error.escalation}
-          </Text>
-        </HStack>
-      </VStack>
-    </div>
-  );
-}
-
-function StepRow({
-  entry,
-  isSelected,
-  onSelect,
-}: {
-  entry: RunView['steps'][number];
-  isSelected: boolean;
-  onSelect: (stepId: string) => void;
-}) {
-  const meta = STATUS_META[entry.status];
-  return (
-    <button
-      type="button"
-      style={{...styles.stepRow, ...(isSelected ? styles.stepRowSelected : null)}}
-      aria-pressed={isSelected}
-      onClick={() => onSelect(entry.def.id)}>
-      <span style={{display: 'inline-flex', color: meta.glyphColor, paddingTop: 2}}>
-        <Icon icon={entry.def.icon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill">
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Text type="label">{entry.def.label}</Text>
-          <Token size="sm" color={meta.tokenColor} label={meta.label} />
-          {entry.step.duration !== undefined && entry.step.duration !== '—' ? (
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {entry.step.duration}
-            </Text>
-          ) : null}
-        </HStack>
-        <Text type="supporting" color="secondary" maxLines={2}>
-          {entry.step.note ?? entry.def.detail}
-        </Text>
-      </StackItem>
-      <span style={styles.stepRowTime}>{entry.step.at ?? '—'}</span>
-    </button>
-  );
-}
-
-function KitTemplatesSection({
-  selectedKitId,
-  onSelectKit,
-}: {
-  selectedKitId: KitId;
-  onSelectKit: (id: KitId) => void;
-}) {
-  const kit = KIT_BY_ID[selectedKitId];
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={ListChecksIcon} size="xsm" color="secondary" />
-        <Text type="label">Kit templates</Text>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary">
-          9 steps per kit · kit-specific steps highlighted
-        </Text>
-      </HStack>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        {KITS.map(entry => (
-          <button
-            key={entry.id}
-            type="button"
-            style={{
-              ...styles.kitChip,
-              ...(entry.id === selectedKitId ? styles.kitChipSelected : null),
-            }}
-            aria-pressed={entry.id === selectedKitId}
-            onClick={() => onSelectKit(entry.id)}>
-            <Text type="supporting">{`${entry.name} ${entry.version}`}</Text>
-            <Text type="supporting" color="secondary">
-              · {entry.usedByLine}
-            </Text>
-          </button>
-        ))}
-      </HStack>
-      <div style={styles.kitGrid}>
-        {kit.steps.map(step => (
-          <span
-            key={step.id}
-            style={{
-              ...styles.kitStepToken,
-              ...(step.isKitSpecific === true ? styles.kitStepTokenUnique : null),
-            }}>
-            <Icon icon={step.icon} size="xsm" color="secondary" />
-            {step.label}
-            <Text type="supporting" color="secondary">
-              — {step.detail}
-            </Text>
-          </span>
-        ))}
-      </div>
-      <Text type="supporting" color="secondary">
-        {kit.diffLine}
-      </Text>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// END PANEL — selected step detail / run log toggle
-// ---------------------------------------------------------------------------
-
-function StepDetail({entry, run}: {entry: RunView['steps'][number]; run: Run}) {
-  const meta = STATUS_META[entry.status];
-  return (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <span style={{display: 'inline-flex', color: meta.glyphColor}}>
-          <Icon icon={entry.def.icon} size="sm" color="inherit" />
-        </span>
-        <Text type="label">{entry.def.label}</Text>
-        <Token size="sm" color={meta.tokenColor} label={meta.label} />
-      </HStack>
-      <MetadataList>
-        <MetadataListItem label="Run">
-          <Text type="body">{run.hire}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Timestamp">
-          <Text type="body" hasTabularNumbers>
-            {entry.step.at ?? 'Not started'}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Duration">
-          <Text type="body" hasTabularNumbers>
-            {entry.step.duration ?? '—'}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Actor">
-          <Text type="body">{entry.step.actor}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Provisions">
-          <Text type="body">{entry.def.detail}</Text>
-        </MetadataListItem>
-      </MetadataList>
-      <VStack gap={1}>
-        <Text type="label">Step output</Text>
-        <div style={styles.outputBlock} tabIndex={0} aria-label="Step output log">
-          {entry.step.output.map((line, index) => (
-            <div key={index} style={styles.outputLine}>
-              {line}
-            </div>
-          ))}
-        </div>
-      </VStack>
-      {entry.step.note !== undefined ? (
-        <Text type="supporting" color="secondary">
-          {entry.step.note}
-        </Text>
-      ) : null}
-    </VStack>
-  );
-}
-
-function RunLog({run}: {run: Run}) {
-  return (
-    <VStack gap={2}>
-      {run.log.map(event => (
-        <div key={`${event.at}-${event.text}`} style={styles.logRow}>
-          <span style={styles.logTime}>{event.at}</span>
-          <Text type="supporting">{event.text}</Text>
-        </div>
-      ))}
-      <Divider />
-      <Text type="supporting" color="secondary">
-        Full audit trail lives on the hire record; this log covers this
-        provisioning run only.
-      </Text>
-    </VStack>
-  );
-}
-
-function DetailPanel({
-  view,
-  selectedStepId,
-  tab,
-  onTabChange,
-}: {
-  view: RunView;
-  selectedStepId: string;
-  tab: string;
-  onTabChange: (tab: string) => void;
-}) {
-  const entry =
-    view.steps.find(step => step.def.id === selectedStepId) ?? view.steps[0];
-  return (
-    <div style={styles.detailSticky}>
-      <VStack gap={3}>
-        <SegmentedControl
-          label="Detail panel view"
-          value={tab}
-          onChange={onTabChange}
-          size="sm">
-          <SegmentedControlItem label="Step" value="step" />
-          <SegmentedControlItem label="Run log" value="log" />
-        </SegmentedControl>
-        {tab === 'step' ? (
-          <StepDetail entry={entry} run={view.run} />
-        ) : (
-          <RunLog run={view.run} />
+    <div {...stylex.props(s.detail)}>
+      <div>
+        {!isUntitled && (
+          <Heading level={3} xstyle={s.h2}>
+            {step.name}
+          </Heading>
         )}
-      </VStack>
+        <p {...stylex.props(s.detailText)}>{step.text}</p>
+        {step.fixes != null && (
+          <div {...stylex.props(s.acts)}>
+            {step.fixes.map((fix, i) => (
+              <Button key={fix.label} label={fix.label} variant={i === 0 && step.state !== 'ask' ? 'primary' : 'secondary'} isLoading={busy === fix.label} isDisabled={busy != null && busy !== fix.label} onClick={() => onFix(fix)} />
+            ))}
+          </div>
+        )}
+      </div>
+      {step.log.length > 0 && (
+        <ol aria-label="What happened" {...stylex.props(s.log)}>
+          {step.log.map(([when, text], i) => (
+            <li key={i} {...stylex.props(s.logRow)}>
+              <span {...stylex.props(s.quiet, s.num)}>{when}</span>
+              <span>{text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-export default function ItOnboardingProvisioningTemplate() {
-  const [activeRunId, setActiveRunId] = useState<string>('ines');
-  const [selectedStepIds, setSelectedStepIds] = useState<Record<string, string>>({
-    ines: 'seat',
-    ken: 'seat',
-    ava: 'day1',
-  });
-  const [overrides, setOverrides] = useState<Record<string, StepOverride>>({});
-  const [detailTab, setDetailTab] = useState('step');
-  const [selectedKitId, setSelectedKitId] = useState<KitId>('eng');
-  const [isPanelOpen, setIsPanelOpen] = useState(true);
-  const [announcement, setAnnouncement] = useState('');
+export default function ItOnboardingProvisioning() {
+  const isNarrow = useMediaQuery('(max-width: 899px)');
+  const isPhone = useMediaQuery('(max-width: 720px)');
+  const [openId, setOpenId] = useState('ken');
+  const [isReading, setIsReading] = useState(false);
+  const [changes, setChanges] = useState<Record<string, Partial<Step>>>({});
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current != null) clearTimeout(timer.current);
+  }, []);
 
-  const isPanelHidden = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
+  const stepsOf = (hire: Hire): Step[] => hire.steps.map(step => ({...step, ...changes[`${hire.id}.${step.id}`]}));
+  const people = [...HIRES].sort((a, b) => (a.start < 0 ? 99 : a.start) - (b.start < 0 ? 99 : b.start));
+  const open = HIRES.find(hire => hire.id === openId) ?? HIRES[0];
+  const steps = stepsOf(open);
+  const verdict = verdictOf(open, steps);
+  const first = open.name.split(' ')[0];
+  const step = steps.find(item => item.id === (chosen ?? verdict.step)) ?? steps[0];
+  const late = lateShip(open, steps);
 
-  const views = useMemo(
-    () => RUNS.map(run => buildRunView(run, overrides)),
-    [overrides],
-  );
-  const activeView = views.find(view => view.run.id === activeRunId) ?? views[0];
-  const activeRun = activeView.run;
-  const selectedStepId =
-    selectedStepIds[activeRun.id] ?? activeView.steps[0].def.id;
-  const failedOverride =
-    activeRun.error !== undefined
-      ? overrides[`${activeRun.id}:${activeRun.error.stepId}`]
-      : undefined;
-
-  const selectRun = (id: string) => {
-    setActiveRunId(id);
+  const applyFix = (fix: Fix) => {
+    const target = open.id;
+    const id = step.id;
+    setChosen(id);
+    setBusy(fix.label);
+    timer.current = setTimeout(() => {
+      setBusy(null);
+      setChanges(current => {
+        const next = {...current, [`${target}.${id}`]: {...fix.to, fixes: undefined}};
+        for (const [other, change] of Object.entries(fix.then ?? {})) next[`${target}.${other}`] = change;
+        return next;
+      });
+    }, 900);
   };
 
-  const selectStep = (stepId: string) => {
-    setSelectedStepIds(prev => ({...prev, [activeRun.id]: stepId}));
-    setDetailTab('step');
-  };
+  const headline =
+    verdict.tone === 'bad'
+      ? `${first} can’t open ${steps.find(item => item.state === 'failed')?.name} yet`
+      : late != null
+        ? `${first} will start without a laptop`
+        : steps.some(item => item.state === 'ask')
+          ? `${first} needs a laptop picked`
+          : steps.every(item => item.state === 'done')
+            ? `${first} is up and running`
+            : open.start <= 7
+              ? `${first} is ready for ${LONG[dayAt(open.start).getUTCDay()]}`
+              : `${first} is on track`;
 
-  const retryFailedStep = () => {
-    const error = activeRun.error;
-    if (error === undefined) return;
-    setOverrides(prev => ({...prev, [`${activeRun.id}:${error.stepId}`]: 'queued'}));
-    setAnnouncement(
-      `Retry queued for ${activeRun.hire}'s GitHub seat grant — runs when a Copilot seat frees on Jul 5.`,
-    );
-  };
+  // The window runs from the earliest step to two days past the first day.
+  const from = Math.floor(Math.min(0, ...steps.map(item => item.from)));
+  const to = Math.ceil(Math.max(open.start + 1, 1, ...steps.map(item => item.to))) + 1;
+  const span = to - from;
+  const left = (day: number) => `${((day - from) / span) * 100}%`;
+  const width = (days: number) => `${(days / span) * 100}%`;
+  const dayList = Array.from({length: span}, (_, i) => from + i);
+  const isTight = span > 16;
 
-  const skipFailedStep = () => {
-    const error = activeRun.error;
-    if (error === undefined) return;
-    setOverrides(prev => ({...prev, [`${activeRun.id}:${error.stepId}`]: 'skipped'}));
-    setAnnouncement(
-      `GitHub seat step skipped for ${activeRun.hire} — base seat granted, Copilot add-on filed to the IT backlog.`,
-    );
-  };
-
-  const failedStepTotal = views.reduce(
-    (total, view) => total + view.failedCount,
-    0,
-  );
-
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : 'nowrap'}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ZapIcon} size="md" color="secondary" />
-          <Heading level={1}>Day-1 Provisioning</Heading>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs · IT
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {views.length} active runs
-          {failedStepTotal > 0 ? ` · ${failedStepTotal} failed step` : ''} · next
-          start Mon, Jul 6
-        </Text>
-        <Button
-          label="New run"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={UserRoundPlusIcon} size="sm" color="inherit" />}
-        />
-        {!isPanelHidden ? (
-          <IconButton
-            label={isPanelOpen ? 'Hide detail panel' : 'Show detail panel'}
-            tooltip={isPanelOpen ? 'Hide step detail' : 'Show step detail'}
-            size="sm"
-            variant={isPanelOpen ? 'secondary' : 'ghost'}
-            icon={<Icon icon={PanelRightIcon} size="sm" />}
-            onClick={() => setIsPanelOpen(open => !open)}
-          />
-        ) : null}
-      </HStack>
-    </LayoutHeader>
+  const list = (
+    <ul {...stylex.props(s.list)}>
+      {people.map(hire => {
+        const own = stepsOf(hire);
+        const own2 = verdictOf(hire, own);
+        const isOn = !isNarrow && hire.id === open.id;
+        return (
+          <li key={hire.id}>
+            <button
+              type="button"
+              aria-current={isOn ? 'true' : undefined}
+              onClick={() => {
+                setOpenId(hire.id);
+                setChosen(null);
+                setIsReading(true);
+              }}
+              {...stylex.props(s.row, isOn && s.rowOn)}>
+              <Ring hire={hire} steps={own} tone={own2.tone} />
+              <span>
+                <span {...stylex.props(s.rowName)}>{hire.name}</span>
+                <span {...stylex.props(s.quiet, s.num, s.block)}>{startText(hire)}</span>
+                <span {...stylex.props(s.verdict, own2.tone === 'good' && s.good, own2.tone === 'late' && s.late, own2.tone === 'bad' && s.bad)}>{own2.text}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 
-  const selectedEntry =
-    activeView.steps.find(step => step.def.id === selectedStepId) ??
-    activeView.steps[0];
-
-  const content = (
-    <LayoutContent padding={0}>
-      <div style={styles.panelFill}>
-        <div aria-live="polite" style={styles.visuallyHidden}>
-          {announcement}
+  const timeline = (
+    <div {...stylex.props(s.chart)}>
+      <div {...stylex.props(s.axis)}>
+        {dayList.map(day => {
+          const weekday = dayAt(day).getUTCDay();
+          if (isTight && weekday !== 1 && day !== from) return null;
+          return (
+            <span key={day} {...stylex.props(s.day)} style={{left: left(day), width: isTight ? undefined : width(1)}}>
+              {isTight ? dateOf(day) : WEEK[weekday]}
+              {!isTight && (
+                <>
+                  <br />
+                  {dayAt(day).getUTCDate()}
+                </>
+              )}
+            </span>
+          );
+        })}
+        <span {...stylex.props(s.topTag, s.tagToday)} style={{left: left(NOW)}}>
+          Today
+        </span>
+        <span {...stylex.props(s.topTag, s.tagFirst)} style={{left: left(open.start + 0.5)}}>
+          <FlagIcon size={12} aria-hidden="true" />
+          First day
+        </span>
+      </div>
+      <div {...stylex.props(s.body)}>
+        <div aria-hidden="true" {...stylex.props(s.under)}>
+          {dayList
+            .filter(day => [0, 6].includes(dayAt(day).getUTCDay()))
+            .map(day => (
+              <span key={day} {...stylex.props(s.weekend)} style={{left: left(day), width: width(1)}} />
+            ))}
+          <span {...stylex.props(s.first)} style={{left: left(open.start), width: width(1)}} />
         </div>
-        <div style={styles.contentScroll}>
-          <VStack gap={4}>
-            {isCompact ? (
-              <Selector
-                label="Provisioning run"
-                isLabelHidden
-                options={RUN_OPTIONS}
-                value={activeRunId}
-                onChange={value => selectRun(value)}
-                size="sm"
-                width={220}
-              />
-            ) : null}
-            <RunHeader view={activeView} />
-            <StepPipeline
-              view={activeView}
-              selectedStepId={selectedStepId}
-              onSelect={selectStep}
-            />
-            <FailedStepRegion
-              view={activeView}
-              override={failedOverride}
-              onRetry={retryFailedStep}
-              onSkip={skipFailedStep}
-            />
-            <Divider />
-            <VStack gap={1}>
-              <HStack gap={2} vAlign="center">
-                <Text type="label">Steps</Text>
-                <StackItem size="fill" />
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {activeView.progressLine}
-                </Text>
-              </HStack>
-              {activeView.steps.map(entry => (
-                <StepRow
-                  key={entry.def.id}
-                  entry={entry}
-                  isSelected={entry.def.id === selectedStepId}
-                  onSelect={selectStep}
-                />
-              ))}
-            </VStack>
-            {isPanelHidden ? (
-              <>
-                <Divider />
-                <div style={styles.inlineTwoUp}>
-                  <div style={styles.inlineCol}>
-                    <StepDetail entry={selectedEntry} run={activeRun} />
-                  </div>
-                  <div style={styles.inlineCol}>
-                    <VStack gap={2}>
-                      <Text type="label">Run log</Text>
-                      <RunLog run={activeRun} />
-                    </VStack>
-                  </div>
-                </div>
-              </>
-            ) : null}
-            <Divider />
-            <KitTemplatesSection
-              selectedKitId={selectedKitId}
-              onSelectKit={setSelectedKitId}
-            />
-            {isCompact ? (
-              <>
-                <Divider />
-                <VStack gap={2}>
-                  <Text type="label">Upcoming starts · next 2 weeks</Text>
-                  {UPCOMING.map(entry => (
-                    <UpcomingRow key={entry.id} entry={entry} onJump={selectRun} />
-                  ))}
-                </VStack>
-                <SlaStrip />
-              </>
-            ) : null}
-          </VStack>
+        {(Object.keys(LANES) as Lane[]).map(lane => {
+          const Glyph = LANES[lane].glyph;
+          return (
+            <Fragment key={lane}>
+              <div {...stylex.props(s.laneName)}>
+                <Glyph size={16} strokeWidth={1.8} aria-hidden="true" />
+                {LANES[lane].name}
+              </div>
+              {steps
+                .filter(item => item.lane === lane)
+                .map(item => {
+                  const isLate = item === late;
+                  const hasTip = item.state !== 'done' && (item.state !== 'planned' || item.id === 'ship');
+                  return (
+                    <button key={item.id} type="button" aria-pressed={item.id === step.id} aria-label={`${item.name}, ${whenOf(item)}`} onClick={() => setChosen(item.id)} {...stylex.props(s.step, item.id === step.id && s.stepOn)}>
+                      <span>{item.name}</span>
+                      <span {...stylex.props(s.track)}>
+                        <span
+                          {...stylex.props(
+                            s.bar,
+                            item.state === 'done' && s.done,
+                            item.state === 'running' && s.running,
+                            isLate && s.lateBar,
+                            item.state === 'planned' && s.planned,
+                            item.state === 'failed' && s.failed,
+                            item.state === 'ask' && s.ask,
+                          )}
+                          style={{left: left(item.from), width: width(item.to - item.from)}}
+                        />
+                        {hasTip && (
+                          <span {...stylex.props(s.tip, isLate && s.late, item.state === 'ask' && s.late, item.state === 'failed' && s.bad)} style={(item.to - from) / span > 0.82 ? {right: `calc(${width(to - item.from)} + 4px)`} : {left: `calc(${left(item.to)} + 4px)`}}>
+                            {whenOf(item)}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+            </Fragment>
+          );
+        })}
+        <div aria-hidden="true" {...stylex.props(s.under)}>
+          <span {...stylex.props(s.today)} style={{left: left(NOW)}} />
         </div>
       </div>
-    </LayoutContent>
+    </div>
+  );
+
+  const phoneSteps = (
+    <ul {...stylex.props(s.steps)}>
+      {(Object.keys(LANES) as Lane[]).map(lane => {
+        const Glyph = LANES[lane].glyph;
+        return (
+          <Fragment key={lane}>
+            <li {...stylex.props(s.pLane)}>
+              <Glyph size={16} strokeWidth={1.8} aria-hidden="true" />
+              {LANES[lane].name}
+            </li>
+            {steps
+              .filter(item => item.lane === lane)
+              .map(item => {
+                const isLate = item === late;
+                const isBad = item.state === 'failed';
+                return (
+                  <li key={item.id}>
+                    <button type="button" aria-expanded={item.id === step.id} onClick={() => setChosen(item.id)} {...stylex.props(s.pStep)}>
+                      <span
+                        {...stylex.props(
+                          s.dot,
+                          item.state === 'done' && s.done,
+                          item.state === 'running' && s.running,
+                          isLate && s.lateBar,
+                          item.state === 'planned' && s.planned,
+                          isBad && s.failed,
+                          item.state === 'ask' && s.ask,
+                        )}>
+                        {item.state === 'done' && <CheckIcon size={12} strokeWidth={3} aria-hidden="true" />}
+                        {isBad && <TriangleAlertIcon size={11} strokeWidth={2.5} aria-hidden="true" color="#FFFFFF" />}
+                      </span>
+                      <span {...stylex.props(item.id === step.id && s.strong)}>{item.name}</span>
+                      <span {...stylex.props(s.quiet, s.num, (isLate || item.state === 'ask') && s.late, isBad && s.bad)}>{whenOf(item)}</span>
+                    </button>
+                    {item.id === step.id && (
+                      <div {...stylex.props(s.inline)}>
+                        <StepDetail isUntitled step={item} busy={busy} onFix={applyFix} />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+          </Fragment>
+        );
+      })}
+    </ul>
+  );
+
+  const person = (
+    <div {...stylex.props(s.page)}>
+      {isNarrow && <Button label="Everyone" variant="ghost" xstyle={s.back} icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={() => setIsReading(false)} />}
+      <div {...stylex.props(s.top)}>
+        <Heading level={2} xstyle={s.big}>
+          {headline}
+        </Heading>
+        <span {...stylex.props(s.quiet, s.num)}>
+          {open.job}, {open.place}. {startText(open)}.
+        </span>
+      </div>
+      <section aria-label="Timeline" {...stylex.props(s.panel)}>
+        {isPhone ? phoneSteps : timeline}
+      </section>
+      {!isPhone && (
+        <section aria-label={step.name} role="status" {...stylex.props(s.panel)}>
+          <StepDetail step={step} busy={busy} onFix={applyFix} />
+        </section>
+      )}
+    </div>
   );
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.root)} style={PALETTE}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <Heading level={1} xstyle={s.title}>
+                New hires
+              </Heading>
+              <span {...stylex.props(s.gap)} />
+              <Avatar name="Tom Okonkwo" size={32} tooltip />
+            </div>
+          </LayoutHeader>
+        }
         start={
-          isCompact ? undefined : (
-            <LayoutPanel width={300} padding={0} hasDivider label="Provisioning runs">
-              <RunRail views={views} activeId={activeRun.id} onSelect={selectRun} />
+          isNarrow ? undefined : (
+            <LayoutPanel hasDivider width={320} padding={0} isScrollable={false} label="People">
+              {list}
             </LayoutPanel>
           )
         }
-        content={content}
-        end={
-          !isPanelHidden && isPanelOpen ? (
-            <LayoutPanel width={340} padding={0} hasDivider label="Run details">
-              <DetailPanel
-                view={activeView}
-                selectedStepId={selectedStepId}
-                tab={detailTab}
-                onTabChange={setDetailTab}
-              />
-            </LayoutPanel>
-          ) : undefined
+        content={
+          <LayoutContent padding={0} role="main">
+            <Fragment key={isNarrow && !isReading ? 'list' : open.id}>{isNarrow && !isReading ? list : person}</Fragment>
+          </LayoutContent>
         }
       />
     </div>

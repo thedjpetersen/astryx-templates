@@ -3,1453 +3,641 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs (140-person)
- *   managed-SaaS catalog: six apps (Slack, GitHub, Figma, Notion,
- *   Salesforce, Zoom) with seat counts, per-seat pricing, group-based
- *   assignment rules, SSO posture, renewal dates, and the two in-flight
- *   hires' queued grants. Renewal countdowns are fixed day counts relative
- *   to the fixture "today" (Fri, Jul 3 2026). No clocks, no randomness,
- *   no network media.
- * @output SaaS App Catalog & Provisioning — the IT-admin surface of a
- *   workforce platform. A KPI strip (managed apps, seat utilization,
- *   monthly spend, reclaimable spend, queued grants) above a filterable,
- *   sortable grid of app cards (brand monogram tile, SSO badge, seat
- *   usage with utilization bar, monthly cost, provisioning-rule chip);
- *   a 380px selected-app panel with seat usage + queued onboarding
- *   grants, license-renewal countdown, a group-based assignment-rules
- *   table, an inactive-seat reclaim suggestion (12 idle Salesforce seats
- *   with a savings estimate and a working Reclaim action), and a
- *   deprovisioning-policy note.
- * @position Page template; emitted by `astryx template it-app-provisioning`
+ * App Seats & Provisioning: what the company pays for, and the seats no one uses.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (brand, search, Add app)
- *   | content (KPI strip, filter/sort toolbar, card grid scrolling)
- *   | end panel 380 (selected-app inspector, scrolls independently).
- * Container policy: catalog archetype — the card grid is the one place
- *   Cards are earned: each app is a ClickableCard tile (per the
- *   settings-extension-catalog precedent). Everything else — KPI strip,
- *   toolbar, the entire selected-app panel — is frame rows and styled
- *   divs, no Cards.
- * Color policy: token-pure everywhere except (a) the app monogram tiles,
- *   which pin real vendor brand colors as `light-dark()` literals with
- *   fixed white glyphs (they are brand marks, not themed surfaces), and
- *   (b) the repo-standard `light-dark()` fallback pairs on data-viz
- *   categorical tokens (the demo does not inject them).
+ * One question runs the page: how long does a seat sit untouched before it counts as unused?
+ * Changing 30, 60, or 90 days re-counts every app, the monthly waste, and the seat map.
+ * Taking seats back lowers the bill straight away, with undo.
+ *
+ * Frame: LayoutHeader (mark, title, search) | apps (waste summary over a seat list) |
+ * the chosen app (LayoutPanel end, 400px): seat map, unused people, who gets a seat.
  *
  * Responsive contract:
- * - > 1180px: full frame — grid auto-fills 320px-min columns + 380px panel.
- * - <= 1180px: the selected-app panel is dropped; cards keep SSO, seats,
- *   cost, and rule chips so the grid stays the source of truth.
- * - <= 860px: the header wraps; the KPI strip and toolbar wrap; the grid
- *   floor relaxes to 260px so two columns survive to phone-landscape.
- * - The card grid and the panel each scroll independently (`minHeight: 0`
- *   down the flex chains); the KPI strip and toolbar are pinned.
+ * - >=1100px: the app panel is docked at the end edge.
+ * - <1100px: choosing an app opens the same panel in a Drawer.
+ * - <=720px: the seat bar moves under the app name, search takes the header row.
+ *
+ * Container policy: one bordered list for apps, plain sections in the panel.
+ * Fixture policy: people and idle days come from fixed arithmetic. No clocks, randomness,
+ * or network assets.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {Avatar} from '@astryxdesign/core/Avatar';
+import {Button} from '@astryxdesign/core/Button';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Switch} from '@astryxdesign/core/Switch';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {
-  ArrowDownCircleIcon,
-  CalendarClockIcon,
-  CheckCircle2Icon,
-  ClockIcon,
-  DownloadIcon,
-  LayoutGridIcon,
-  PlusIcon,
+  CheckIcon,
+  CloudIcon,
+  GitBranchIcon,
+  HashIcon,
+  KeyRoundIcon,
+  ListChecksIcon,
+  NotebookIcon,
+  PenToolIcon,
   SearchIcon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-  ShieldIcon,
-  UsersIcon,
-  UserXIcon,
-  WorkflowIcon,
-  ZapIcon,
+  SearchXIcon,
+  VideoIcon,
+  XIcon,
+  type LucideIcon,
 } from 'lucide-react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
-import {Button} from '@astryxdesign/core/Button';
-import {ClickableCard} from '@astryxdesign/core/ClickableCard';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+// ============= FIXTURES =============
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentFill: {
-    height: '100%',
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  // KPI strip — pinned above the grid; wraps instead of clipping.
-  kpiStrip: {
-    flexShrink: 0,
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'stretch',
-    gap: 'var(--spacing-4)',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    rowGap: 'var(--spacing-2)',
-  },
-  kpiBlock: {minWidth: 132},
-  kpiDivider: {
-    width: 'var(--border-width)',
-    alignSelf: 'stretch',
-    backgroundColor: 'var(--color-border)',
-    flexShrink: 0,
-  },
-  toolbarRow: {
-    flexShrink: 0,
-    padding: 'var(--spacing-2) var(--spacing-4)',
-  },
-  gridScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: '0 var(--spacing-4) var(--spacing-4)',
-  },
-  cardGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-    gap: 'var(--spacing-3)',
-    alignItems: 'stretch',
-  },
-  cardGridCompact: {
-    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-  },
-  // Inset ring so the selected card never bleeds onto grid neighbors.
-  cardSelected: {boxShadow: 'inset 0 0 0 2px var(--color-accent)'},
-  // App monogram tiles pin real vendor brand colors (light-dark literals,
-  // fixed near-white glyph) — brand marks, not themed surfaces; see the
-  // header Color policy block.
-  monogram: {
-    width: 40,
-    height: 40,
-    borderRadius: 'var(--radius-container)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-    flexShrink: 0,
-    userSelect: 'none',
-  },
-  monogramLg: {width: 48, height: 48, fontSize: 18},
-  seatBar: {minWidth: 0, width: '100%'},
-  numeric: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  costLine: {fontVariantNumeric: 'tabular-nums'},
-  inactiveFlag: {
-    color: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  },
-  // Selected-app panel ----------------------------------------------------
-  panelScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  seatFigures: {alignItems: 'baseline'},
-  pendingBox: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  deprovNote: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  inactiveList: {
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    overflow: 'hidden',
-  },
-  inactiveRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  rowDivider: {
-    borderTop: 'var(--border-width) solid var(--color-border)',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
+type Team = 'Engineering' | 'Sales' | 'Support' | 'Finance' | 'Design' | 'People';
+/** People starting in the next 30 days. */
+const STARTING: Record<Team, number> = {
+  Engineering: 3,
+  Sales: 2,
+  Support: 2,
+  Finance: 0,
+  Design: 1,
+  People: 0,
 };
+const TEAMS = Object.keys(STARTING) as Team[];
 
-// ---------------------------------------------------------------------------
-// DATA — Kestrel Labs (140-person platform company) managed-SaaS catalog.
-// Fixture "today" is Fri, Jul 3 2026; every renewal countdown below is a
-// fixed day count relative to that date. Department headcounts are the
-// canonical suite numbers: Engineering 52, Design 18, GTM 34, Ops 16,
-// Finance 8, People 12 (= 140). Seat math reconciles everywhere:
-//   assigned per app = sum of its assignment-rule seat counts;
-//   monthly cost = assigned seats x per-seat price;
-//   KPI totals = sums across the six apps (519 of 563 seats, $13,668/mo);
-//   the 12 idle Salesforce seats x $165 = $1,980/mo ($23,760/yr) savings;
-//   the 6 queued grants belong to the two in-flight hires from the
-//   onboarding board (Ava Lindqvist: Slack/GitHub/Figma, overdue Jul 2;
-//   Ken Tanaka: Slack/Notion/Salesforce, due Jul 3).
-// ---------------------------------------------------------------------------
-
-const AS_OF_LABEL = 'Fri, Jul 3 2026';
-const IT_ADMIN = 'Tom Okonkwo';
-
-type SsoStatus = 'enforced' | 'configured' | 'optional';
-type RuleKind = 'auto' | 'manual';
-
-/** One group-based assignment rule; a row of the panel rules table. */
-interface AssignmentRule extends Record<string, unknown> {
-  id: string;
-  /** Okta-style group the rule targets. */
-  group: string;
-  /** Department(s) the group draws from — supporting line in the table. */
-  scope: string;
-  kind: RuleKind;
-  /** Seat tier/role the rule grants. */
-  role: string;
-  seats: number;
-  /** Seats in this rule with no sign-in for 90+ days (reclaim candidates). */
-  inactive: number;
-}
-
-/** A seat queued by the onboarding workflow for an in-flight hire. */
-interface PendingGrant {
-  hire: string;
-  dept: string;
-  /** ISO date the grant is due (onboarding-board task due date). */
-  dueOn: string;
-  isOverdue: boolean;
-}
-
-interface SaasApp {
+interface App {
   id: string;
   name: string;
-  vendor: string;
-  plan: string;
-  monogram: string;
-  /** Brand tile color — light-dark literal (see Color policy). */
-  tileBg: string;
-  sso: SsoStatus;
-  /** Provisioning-rule chip label + kind for filtering. */
-  chip: {kind: RuleKind | 'mixed'; label: string};
-  assigned: number;
-  purchased: number;
-  /** USD per seat per month; monthly cost = assigned x seatPrice. */
-  seatPrice: number;
-  renewsOn: string;
-  /** Fixed fixture countdown relative to Jul 3 2026. */
-  daysToRenewal: number;
-  term: string;
-  autoRenews: boolean;
-  rules: AssignmentRule[];
-  pending: PendingGrant[];
-  deprovision: string;
-  /** Where the deprovision trigger comes from (cross-pillar join). */
-  deprovisionTrigger: string;
+  glyph: LucideIcon;
+  color: string;
+  /** Dollars per seat, per month. */
+  price: number;
+  busy: number;
+  idle: number;
+  empty: number;
+  renews: string;
+  teams: Team[];
+  isSso: boolean;
 }
 
-const AVA: Omit<PendingGrant, 'dueOn' | 'isOverdue'> = {
-  hire: 'Ava Lindqvist',
-  dept: 'Engineering',
-};
-const KEN: Omit<PendingGrant, 'dueOn' | 'isOverdue'> = {
-  hire: 'Ken Tanaka',
-  dept: 'GTM',
-};
-
-// Ava's grants were due Jul 2 with her onboarding "Provision Okta SSO +
-// app grants" task and are overdue; Ken's are due Jul 3.
-const AVA_GRANT: PendingGrant = {...AVA, dueOn: '2026-07-02', isOverdue: true};
-const KEN_GRANT: PendingGrant = {...KEN, dueOn: '2026-07-03', isOverdue: false};
-
-const APPS: SaasApp[] = [
-  {
-    id: 'slack',
-    name: 'Slack',
-    vendor: 'Salesforce Inc.',
-    plan: 'Business+',
-    monogram: 'Sl',
-    tileBg: 'light-dark(#4A154B, #7C3085)',
-    sso: 'enforced',
-    chip: {kind: 'auto', label: 'Auto · all employees'},
-    assigned: 140,
-    purchased: 150,
-    seatPrice: 8.75,
-    renewsOn: '2027-02-28',
-    daysToRenewal: 240,
-    term: 'Annual · Mar 2026 – Feb 2027',
-    autoRenews: true,
-    rules: [
-      {
-        id: 'slack-all',
-        group: 'kestrel-everyone',
-        scope: 'All departments · 140 people',
-        kind: 'auto',
-        role: 'Member',
-        seats: 140,
-        inactive: 0,
-      },
-    ],
-    pending: [AVA_GRANT, KEN_GRANT],
-    deprovision:
-      'Deactivate the account and sign out all sessions within 1 hour of ' +
-      'termination; the seat returns to the pool immediately.',
-    deprovisionTrigger: 'Runs automatically when People Ops records a termination in the HRIS.',
-  },
-  {
-    id: 'github',
-    name: 'GitHub',
-    vendor: 'GitHub Inc.',
-    plan: 'Enterprise Cloud',
-    monogram: 'GH',
-    tileBg: 'light-dark(#24292F, #57606A)',
-    sso: 'enforced',
-    chip: {kind: 'auto', label: 'Auto · by department'},
-    assigned: 73,
-    purchased: 80,
-    seatPrice: 21,
-    renewsOn: '2027-01-31',
-    daysToRenewal: 212,
-    term: 'Annual · Feb 2026 – Jan 2027',
-    autoRenews: true,
-    rules: [
-      {
-        id: 'gh-eng',
-        group: 'eng-all',
-        scope: 'Engineering · 52 people',
-        kind: 'auto',
-        role: 'Member',
-        seats: 52,
-        inactive: 0,
-      },
-      {
-        id: 'gh-design',
-        group: 'design-all',
-        scope: 'Design · 18 people',
-        kind: 'auto',
-        role: 'Member',
-        seats: 18,
-        inactive: 0,
-      },
-      {
-        id: 'gh-itops',
-        group: 'it-admins',
-        scope: 'Ops (IT) · request + approval',
-        kind: 'manual',
-        role: 'Owner',
-        seats: 3,
-        inactive: 0,
-      },
-    ],
-    pending: [AVA_GRANT],
-    deprovision:
-      'Remove from the Kestrel org same-day; revoke PATs and SSH keys. ' +
-      'Org-owned repos are unaffected.',
-    deprovisionTrigger: 'Runs automatically when People Ops records a termination in the HRIS.',
-  },
-
-  {
-    id: 'figma',
-    name: 'Figma',
-    vendor: 'Figma Inc.',
-    plan: 'Organization',
-    monogram: 'Fg',
-    tileBg: 'light-dark(#D6431A, #F24E1E)',
-    sso: 'enforced',
-    chip: {kind: 'mixed', label: 'Auto · Design + requests'},
-    assigned: 34,
-    purchased: 40,
-    seatPrice: 45,
-    renewsOn: '2026-11-30',
-    daysToRenewal: 150,
-    term: 'Annual · Dec 2025 – Nov 2026',
-    autoRenews: true,
-    rules: [
-      {
-        id: 'fig-design',
-        group: 'design-all',
-        scope: 'Design · 18 people',
-        kind: 'auto',
-        role: 'Editor',
-        seats: 18,
-        inactive: 0,
-      },
-      {
-        id: 'fig-eng',
-        group: 'fig-eng-editors',
-        scope: 'Engineering · request + approval',
-        kind: 'manual',
-        role: 'Editor',
-        seats: 11,
-        inactive: 0,
-      },
-      {
-        id: 'fig-gtm',
-        group: 'fig-gtm-editors',
-        scope: 'GTM · request + approval',
-        kind: 'manual',
-        role: 'Editor',
-        seats: 5,
-        inactive: 0,
-      },
-    ],
-    pending: [AVA_GRANT],
-    deprovision:
-      'Downgrade to viewer at termination; transfer owned files to the ' +
-      'team lead within 7 days, then release the editor seat.',
-    deprovisionTrigger: 'Runs automatically when People Ops records a termination in the HRIS.',
-  },
-  {
-    id: 'notion',
-    name: 'Notion',
-    vendor: 'Notion Labs Inc.',
-    plan: 'Business',
-    monogram: 'No',
-    tileBg: 'light-dark(#191919, #4D4D4D)',
-    sso: 'configured',
-    chip: {kind: 'auto', label: 'Auto · all employees'},
-    assigned: 140,
-    purchased: 145,
-    seatPrice: 10,
-    renewsOn: '2026-10-31',
-    daysToRenewal: 120,
-    term: 'Annual · Nov 2025 – Oct 2026',
-    autoRenews: true,
-    rules: [
-      {
-        id: 'no-all',
-        group: 'kestrel-everyone',
-        scope: 'All departments · 140 people',
-        kind: 'auto',
-        role: 'Member',
-        seats: 140,
-        inactive: 0,
-      },
-    ],
-    pending: [KEN_GRANT],
-    deprovision:
-      'Remove workspace access within 1 hour of termination; private ' +
-      'pages transfer to the manager before the seat is released.',
-    deprovisionTrigger: 'Runs automatically when People Ops records a termination in the HRIS.',
-  },
-  {
-    id: 'salesforce',
-    name: 'Salesforce',
-    vendor: 'Salesforce Inc.',
-    plan: 'Sales Cloud Enterprise',
-    monogram: 'Sf',
-    tileBg: 'light-dark(#0176D3, #1B96FF)',
-    sso: 'optional',
-    chip: {kind: 'mixed', label: 'Auto · Sales + requests'},
-    assigned: 40,
-    purchased: 48,
-    seatPrice: 165,
-    renewsOn: '2026-08-14',
-    daysToRenewal: 42,
-    term: 'Annual · Aug 2025 – Aug 2026',
-    autoRenews: true,
-    rules: [
-      {
-        id: 'sf-sales',
-        group: 'sf-sales-am',
-        scope: 'GTM (Sales & AM) · 22 people',
-        kind: 'auto',
-        role: 'Sales User',
-        seats: 22,
-        inactive: 0,
-      },
-      {
-        id: 'sf-mktg',
-        group: 'sf-marketing',
-        scope: 'GTM (Marketing ops) · request',
-        kind: 'manual',
-        role: 'Sales User',
-        seats: 12,
-        inactive: 8,
-      },
-      {
-        id: 'sf-fin',
-        group: 'sf-finance',
-        scope: 'Finance · request + approval',
-        kind: 'manual',
-        role: 'Read-write',
-        seats: 4,
-        inactive: 2,
-      },
-      {
-        id: 'sf-revops',
-        group: 'sf-revops',
-        scope: 'Ops (RevOps) · request',
-        kind: 'manual',
-        role: 'Admin',
-        seats: 2,
-        inactive: 2,
-      },
-    ],
-    pending: [KEN_GRANT],
-    deprovision:
-      'Freeze the user at termination; transfer owned accounts and open ' +
-      'opportunities to the manager within 7 days, then reclaim the seat.',
-    deprovisionTrigger: 'Runs automatically when People Ops records a termination in the HRIS.',
-  },
-  {
-    id: 'zoom',
-    name: 'Zoom',
-    vendor: 'Zoom Video Communications',
-    plan: 'Business',
-    monogram: 'Zm',
-    tileBg: 'light-dark(#0B5CFF, #4C8CFF)',
-    sso: 'configured',
-    chip: {kind: 'manual', label: 'Manual request'},
-    assigned: 92,
-    purchased: 100,
-    seatPrice: 15,
-    renewsOn: '2027-03-31',
-    daysToRenewal: 271,
-    term: 'Annual · Apr 2026 – Mar 2027',
-    autoRenews: false,
-    rules: [
-      {
-        id: 'zm-req',
-        group: 'zoom-licensed',
-        scope: 'Any department · auto-approved',
-        kind: 'manual',
-        role: 'Licensed',
-        seats: 92,
-        inactive: 0,
-      },
-    ],
-    pending: [],
-    deprovision:
-      'Move to Basic at termination; cloud recordings transfer to the ' +
-      'manager after 14 days, then the licensed seat is released.',
-    deprovisionTrigger: 'Runs automatically when People Ops records a termination in the HRIS.',
-  },
+const APPS: App[] = [
+  {id: 'salesforce', name: 'Salesforce', glyph: CloudIcon, color: '#0B79B8', price: 165, busy: 41, idle: 12, empty: 1, renews: 'Aug 14', teams: ['Sales'], isSso: true},
+  {id: 'figma', name: 'Figma', glyph: PenToolIcon, color: '#B23A6B', price: 45, busy: 23, idle: 14, empty: 3, renews: 'Sep 2', teams: ['Design'], isSso: true},
+  {id: 'github', name: 'GitHub', glyph: GitBranchIcon, color: '#30363D', price: 39, busy: 57, idle: 8, empty: 2, renews: 'Nov 30', teams: ['Engineering'], isSso: true},
+  {id: 'zoom', name: 'Zoom', glyph: VideoIcon, color: '#2563C9', price: 16, busy: 84, idle: 17, empty: 4, renews: 'Jul 21', teams: ['Sales', 'Support', 'People'], isSso: false},
+  {id: 'notion', name: 'Notion', glyph: NotebookIcon, color: '#5B5147', price: 15, busy: 108, idle: 15, empty: 6, renews: 'Jan 8', teams: ['Engineering', 'Sales', 'Support', 'Finance', 'Design', 'People'], isSso: true},
+  {id: 'slack', name: 'Slack', glyph: HashIcon, color: '#7A3B7C', price: 13, busy: 131, idle: 6, empty: 5, renews: 'Dec 1', teams: ['Engineering', 'Sales', 'Support', 'Finance', 'Design', 'People'], isSso: true},
+  {id: 'linear', name: 'Linear', glyph: ListChecksIcon, color: '#4A55B8', price: 10, busy: 52, idle: 5, empty: 3, renews: 'Oct 19', teams: ['Engineering', 'Design'], isSso: true},
 ];
 
-// Sample rows for the Salesforce reclaim suggestion — 3 of the 12 idle
-// seats, named to match the rule groups they sit in (8 Marketing ops,
-// 2 Finance, 2 RevOps). Last sign-ins are all 90+ days before Jul 3.
-interface InactiveSeat {
+const PEOPLE =
+  'Priya Raman,Marcus Webb,Leo Fontaine,Hana Watanabe,Omar Haddad,Grace Okafor,Elias Berg,Nadia Petrova,Ken Tanaka,Rosa Delgado,Ines Ferreira,Dana Whitfield,Sofia Marchetti,Jonas Weber,Mei Chen,Aisha Bello,Theo Laurent,Clara Nguyen,Ravi Shah,Ella Novak,Mateo Silva,Freya Holm,Ivan Kozlov,Lucia Romano,Sam Whitaker,Noor Aziz,Hugo Martin,Yuki Sato,Amara Diallo,Finn Murphy,Lena Fischer,Diego Ramos,Tara Singh,Oskar Lind,Maya Cohen,Paul Adeyemi,Zoe Harris'.split(',');
+
+interface Seat {
+  id: string;
   person: string;
-  group: string;
-  lastSeenOn: string;
+  days: number;
 }
 
-const SALESFORCE_INACTIVE_SAMPLE: InactiveSeat[] = [
-  {person: 'Rosa Vidal', group: 'Marketing ops', lastSeenOn: '2026-03-19'},
-  {person: 'Miles Archer', group: 'Marketing ops', lastSeenOn: '2026-02-27'},
-  {person: 'Hana Sato', group: 'Finance', lastSeenOn: '2026-03-30'},
-];
+/** Everyone who has gone 30 days or more without opening the app, longest first. */
+const QUIET: Record<string, Seat[]> = Object.fromEntries(
+  APPS.map((app, i) => [
+    app.id,
+    Array.from({length: app.idle}, (_, j) => ({
+      id: `${app.id}-${j}`,
+      person: PEOPLE[(i * 11 + j * 5 + 3) % PEOPLE.length],
+      days: 31 + ((j * 37 + i * 23) % 118),
+    })).sort((a, b) => b.days - a.days),
+  ]),
+);
 
-const SSO_META: Record<
-  SsoStatus,
-  {label: string; variant: 'success' | 'neutral' | 'warning'; icon: typeof ShieldIcon; note: string}
-> = {
-  enforced: {
-    label: 'SSO enforced',
-    variant: 'success',
-    icon: ShieldCheckIcon,
-    note: 'SAML via Okta — password sign-in disabled.',
+const usd = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
+const seats = (n: number) => (n === 1 ? '1 seat' : `${n} seats`);
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--it-brand': 'light-dark(#0F6E84, #5CC0D6)',
+  '--it-soft': 'light-dark(#DCEEF2, #15363F)',
+  '--it-ink': 'light-dark(#0A5263, #A4DEEB)',
+  '--it-on': 'light-dark(#FFFFFF, #06242C)',
+  '--it-idle': 'light-dark(#E2A03A, #D9973A)',
+  '--it-idle-ink': 'light-dark(#7A4A00, #F3C26B)',
+  '--it-used': 'light-dark(#7FB4C2, #3E7C8C)',
+} as CSSProperties;
+
+const NARROW = '@media (max-width: 720px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const arrive = stylex.keyframes({from: {opacity: 0, transform: 'translateY(8px)'}, to: {opacity: 1, transform: 'none'}});
+
+const s = stylex.create({
+  root: {height: '100dvh', overflow: 'hidden', position: 'relative'},
+  head: {display: 'flex', alignItems: 'center', gap: 10, height: 56, paddingInline: {default: 20, [NARROW]: 16}},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  title: {fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  h2: {fontSize: 15, lineHeight: '20px'},
+  tile: {display: 'grid', placeItems: 'center', flexShrink: 0, width: 36, height: 36, borderRadius: 10, color: '#FFFFFF'},
+  search: {width: 240, flexShrink: 1, minWidth: 0},
+
+  page: {
+    maxWidth: 920,
+    boxSizing: 'border-box',
+    marginInline: 'auto',
+    paddingInline: {default: 32, [NARROW]: 16},
+    paddingBlock: {default: '32px 96px', [NARROW]: '20px 96px'},
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 28,
   },
-  configured: {
-    label: 'SSO configured',
-    variant: 'neutral',
-    icon: ShieldIcon,
-    note: 'SAML via Okta available; password sign-in still allowed.',
+
+  // ---- waste ----
+  waste: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) auto', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 24, rowGap: 16, alignItems: 'end'},
+  big: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 52, [NARROW]: 44}, lineHeight: 1.1, fontWeight: 600, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums'},
+  bigText: {fontSize: 15, lineHeight: '22px', color: 'var(--color-text-primary)'},
+  spend: {display: 'flex', gap: 2, height: 14, gridColumn: '1 / -1'},
+  spendPart: {display: 'block', minWidth: 3, borderRadius: 4, transition: {default: 'width .35s cubic-bezier(.2,.7,.2,1)', [CALM]: 'none'}},
+  under: {gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 20, rowGap: 12, marginBlockStart: -4},
+  key: {display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  swatch: {width: 10, height: 10, borderRadius: 3, flexShrink: 0},
+  used: {backgroundColor: 'var(--it-used)'},
+  idle: {backgroundColor: 'var(--it-idle)'},
+  empty: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)'},
+  days: {display: 'flex', alignItems: 'center', gap: 10, marginInlineStart: {default: 'auto', [NARROW]: 0}, flexWrap: 'wrap'},
+
+  // ---- apps ----
+  apps: {margin: 0, padding: 0, listStyle: 'none', borderRadius: 16, overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  app: {
+    display: 'grid',
+    gridTemplateColumns: {default: '36px 132px minmax(0, 1fr) 116px', [NARROW]: '36px minmax(0, 1fr) auto'},
+    columnGap: 14,
+    rowGap: 10,
+    alignItems: 'center',
+    width: '100%',
+    minHeight: 68,
+    boxSizing: 'border-box',
+    paddingInline: 16,
+    paddingBlock: 12,
+    border: 'none',
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  optional: {
-    label: 'SSO optional',
-    variant: 'warning',
-    icon: ShieldAlertIcon,
-    note: 'SAML connected but not enforced — flagged by the access review.',
+  appLine: {borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  appOn: {backgroundColor: 'var(--it-soft)'},
+  appName: {display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, lineHeight: '20px', fontWeight: 600},
+  bar: {gridColumn: {default: 'auto', [NARROW]: '1 / -1'}, gridRow: {default: 'auto', [NARROW]: 2}, minWidth: 0},
+  barTrack: {display: 'flex', gap: 2, height: 10},
+  barText: {display: 'flex', gap: 10, marginBlockStart: 6, fontSize: 12, lineHeight: '16px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  idleText: {color: 'var(--it-idle-ink)', fontWeight: 600},
+  cost: {textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
+  line: {display: 'block'},
+  costBig: {fontSize: 14, lineHeight: '20px', fontWeight: 600},
+
+  // ---- app panel ----
+  side: {display: 'flex', flexDirection: 'column', gap: 28, padding: 24, minHeight: '100%', boxSizing: 'border-box', backgroundColor: 'var(--color-background-surface)'},
+  sideHead: {display: 'flex', alignItems: 'center', gap: 12},
+  sideName: {fontSize: 18, lineHeight: '24px'},
+  map: {display: 'grid', gridTemplateColumns: 'repeat(auto-fill, 14px)', gap: 5, justifyContent: 'space-between', marginBlock: '12px 10px'},
+  seat: {position: 'relative', width: 14, height: 14, padding: 0, border: 'none', borderRadius: '4px 4px 6px 6px'},
+  seatIdle: {cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 2, transition: {default: 'transform .15s', [CALM]: 'none'}},
+  seatKept: {opacity: 0.35},
+  keys: {display: 'flex', flexWrap: 'wrap', columnGap: 16, rowGap: 4},
+  rowHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 28},
+  people: {margin: 0, marginBlockStart: 8, padding: 0, listStyle: 'none'},
+  person: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 14, lineHeight: '20px'},
+  personName: {flex: 1, minWidth: 0},
+  take: {position: 'sticky', insetBlockEnd: 0, marginInline: -24, paddingInline: 24, paddingBlock: 12, backgroundColor: 'var(--color-background-surface)'},
+  teams: {display: 'flex', flexWrap: 'wrap', gap: 8, marginBlockStart: 12},
+  team: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 32,
+    paddingInline: 12,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 16,
+    font: 'inherit',
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
   },
-};
-
-const RULE_TOKEN: Record<RuleKind | 'mixed', {color: 'blue' | 'gray' | 'purple'; icon: typeof ZapIcon}> = {
-  auto: {color: 'blue', icon: ZapIcon},
-  manual: {color: 'gray', icon: UsersIcon},
-  mixed: {color: 'purple', icon: WorkflowIcon},
-};
-
-// ---------------------------------------------------------------------------
-// HELPERS
-// ---------------------------------------------------------------------------
-
-function usd(amount: number, opts?: {cents?: boolean}): string {
-  return amount.toLocaleString('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: opts?.cents === true ? 2 : 0,
-    maximumFractionDigits: opts?.cents === true ? 2 : 0,
-  });
-}
-
-function monthlyCost(app: SaasApp): number {
-  return app.assigned * app.seatPrice;
-}
-
-function utilizationPct(app: SaasApp): number {
-  return Math.round((app.assigned / app.purchased) * 100);
-}
-
-function inactiveSeats(app: SaasApp): number {
-  return app.rules.reduce((sum, rule) => sum + rule.inactive, 0);
-}
-
-/** Potential monthly savings from reclaiming every idle seat on the app. */
-function reclaimableMonthly(app: SaasApp): number {
-  return inactiveSeats(app) * app.seatPrice;
-}
-
-function firstName(person: string): string {
-  return person.split(' ')[0];
-}
-
-function shortDate(iso: string): string {
-  const [, month, day] = iso.split('-');
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${months[Number(month) - 1]} ${Number(day)}`;
-}
-
-/**
- * Full fixture date, formatted without a Date object — `Timestamp` parses
- * ISO midnight-UTC strings into local time and renders renewal dates a day
- * early west of UTC.
- */
-function fullDate(iso: string): string {
-  const [year] = iso.split('-');
-  return `${shortDate(iso)}, ${year}`;
-}
-
-// ---------------------------------------------------------------------------
-// SMALL PIECES — monogram tile, SSO badge, rule chip, KPI block.
-// ---------------------------------------------------------------------------
-
-function MonogramTile({app, size = 'md'}: {app: SaasApp; size?: 'md' | 'lg'}) {
-  return (
-    <div
-      aria-hidden
-      style={{
-        ...styles.monogram,
-        ...(size === 'lg' ? styles.monogramLg : null),
-        backgroundColor: app.tileBg,
-      }}>
-      {app.monogram}
-    </div>
-  );
-}
-
-function SsoBadge({sso}: {sso: SsoStatus}) {
-  const meta = SSO_META[sso];
-  return (
-    <Badge
-      variant={meta.variant}
-      label={meta.label}
-      icon={<Icon icon={meta.icon} size="xsm" color="inherit" />}
-    />
-  );
-}
-
-function RuleChip({chip}: {chip: SaasApp['chip']}) {
-  const meta = RULE_TOKEN[chip.kind];
-  return (
-    <Token
-      size="sm"
-      color={meta.color}
-      label={chip.label}
-      icon={<Icon icon={meta.icon} size="xsm" color="inherit" />}
-    />
-  );
-}
-
-function KpiBlock({
-  label,
-  value,
-  detail,
-  valueStyle,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  valueStyle?: CSSProperties;
-}) {
-  return (
-    <VStack gap={0} style={styles.kpiBlock}>
-      <Text type="supporting" color="secondary">
-        {label}
-      </Text>
-      <Heading level={3} style={{...styles.numeric, ...valueStyle}}>
-        {value}
-      </Heading>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {detail}
-      </Text>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// APP CARD — one catalog tile. ClickableCard so the whole tile is a single
-// action target (select for the inspector panel); the tile carries SSO
-// posture, seat usage + utilization bar, monthly cost, and the
-// provisioning-rule chip so the grid stays useful when the panel is
-// dropped below 1180px.
-// ---------------------------------------------------------------------------
-
-function AppCard({
-  app,
-  isSelected,
-  onSelect,
-}: {
-  app: SaasApp;
-  isSelected: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const pct = utilizationPct(app);
-  const idle = inactiveSeats(app);
-  return (
-    <ClickableCard
-      label={`${app.name} — ${app.assigned} of ${app.purchased} seats, ${usd(monthlyCost(app))} per month`}
-      onClick={() => onSelect(app.id)}
-      width="100%"
-      padding={4}
-      style={isSelected ? styles.cardSelected : undefined}>
-      <VStack gap={3}>
-        <HStack gap={3} vAlign="start">
-          <MonogramTile app={app} />
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VStack gap={0}>
-              <Text type="label" maxLines={1}>
-                {app.name}
-              </Text>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {app.plan}
-              </Text>
-            </VStack>
-          </StackItem>
-          <SsoBadge sso={app.sso} />
-        </HStack>
-
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                Seats
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {app.assigned} / {app.purchased} · {pct}%
-            </Text>
-          </HStack>
-          {/* Footgun: ProgressBar enforces minWidth 48 — pin minWidth 0 so
-              the bar can never blow out a narrow grid cell. */}
-          <ProgressBar
-            label={`${app.name} seat utilization`}
-            isLabelHidden
-            value={app.assigned}
-            max={app.purchased}
-            variant={pct >= 95 ? 'warning' : 'neutral'}
-            style={styles.seatBar}
-          />
-        </VStack>
-
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <RuleChip chip={app.chip} />
-          {app.pending.length > 0 ? (
-            <Token
-              size="sm"
-              color={app.pending.some(grant => grant.isOverdue) ? 'orange' : 'teal'}
-              label={`${app.pending.length} provisioning`}
-              icon={<Icon icon={ClockIcon} size="xsm" color="inherit" />}
-            />
-          ) : null}
-          {idle > 0 ? (
-            <Token
-              size="sm"
-              color="orange"
-              label={`${idle} inactive`}
-              icon={<Icon icon={UserXIcon} size="xsm" color="inherit" />}
-            />
-          ) : null}
-          <StackItem size="fill" />
-          <VStack gap={0} hAlign="end">
-            <Text type="label" hasTabularNumbers style={styles.costLine}>
-              {usd(monthlyCost(app))}/mo
-            </Text>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {usd(app.seatPrice, {cents: app.seatPrice % 1 !== 0})}/seat
-            </Text>
-          </VStack>
-        </HStack>
-      </VStack>
-    </ClickableCard>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SELECTED-APP PANEL SECTIONS — seat usage + queued onboarding grants,
-// renewal countdown, assignment-rules table, reclaim suggestion,
-// deprovisioning-policy note.
-// ---------------------------------------------------------------------------
-
-function SeatUsageBlock({app}: {app: SaasApp}) {
-  const pct = utilizationPct(app);
-  return (
-    <VStack gap={2}>
-      <Text type="label">Seat usage</Text>
-      <HStack gap={2} style={styles.seatFigures}>
-        <Heading level={2} style={styles.numeric}>
-          {app.assigned}
-        </Heading>
-        <Text type="body" color="secondary" hasTabularNumbers>
-          of {app.purchased} purchased · {pct}%
-        </Text>
-      </HStack>
-      <ProgressBar
-        label={`${app.name} seats assigned`}
-        isLabelHidden
-        value={app.assigned}
-        max={app.purchased}
-        variant={pct >= 95 ? 'warning' : 'neutral'}
-        style={styles.seatBar}
-      />
-      <HStack gap={2} vAlign="center">
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {app.purchased - app.assigned} seats free ·{' '}
-          {usd(monthlyCost(app))}/mo at{' '}
-          {usd(app.seatPrice, {cents: app.seatPrice % 1 !== 0})}/seat
-        </Text>
-      </HStack>
-      {app.pending.length > 0 ? (
-        <VStack gap={2} style={styles.pendingBox}>
-          <Text type="label" size="sm">
-            Queued by onboarding
-          </Text>
-          {app.pending.map(grant => (
-            <HStack key={grant.hire} gap={2} vAlign="center">
-              <Avatar name={grant.hire} size="sm" />
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <Text type="supporting" maxLines={1}>
-                  {grant.hire} · {grant.dept}
-                </Text>
-              </StackItem>
-              {grant.isOverdue ? (
-                <Badge variant="error" label={`Due ${shortDate(grant.dueOn)} · overdue`} />
-              ) : (
-                <Badge variant="neutral" label={`Due ${shortDate(grant.dueOn)}`} />
-              )}
-            </HStack>
-          ))}
-          <Text type="supporting" color="secondary">
-            Grants land with the hire&rsquo;s &ldquo;Provision Okta SSO&rdquo;
-            onboarding task — seats are not billed until activation.
-          </Text>
-        </VStack>
-      ) : null}
-    </VStack>
-  );
-}
-
-function RenewalBlock({app}: {app: SaasApp}) {
-  const isSoon = app.daysToRenewal <= 60;
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="label">License renewal</Text>
-        </StackItem>
-        <Badge
-          variant={isSoon ? 'warning' : 'neutral'}
-          label={`${app.daysToRenewal} days`}
-          icon={<Icon icon={CalendarClockIcon} size="xsm" color="inherit" />}
-        />
-      </HStack>
-      <MetadataList columns={1} label={{position: 'start', width: 104}}>
-        <MetadataListItem label="Renews on">
-          <Text type="body" hasTabularNumbers>
-            {fullDate(app.renewsOn)}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Term">
-          <Text type="body">{app.term}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Auto-renew">
-          <Text type="body">{app.autoRenews ? 'On — 30-day notice to cancel' : 'Off — PO required'}</Text>
-        </MetadataListItem>
-        <MetadataListItem label="Annual value">
-          <Text type="body" hasTabularNumbers>
-            {usd(monthlyCost(app) * 12)} at current seats
-          </Text>
-        </MetadataListItem>
-      </MetadataList>
-      {isSoon && inactiveSeats(app) > 0 ? (
-        <Text type="supporting" color="secondary">
-          Seat changes made before {shortDate(app.renewsOn)} apply to the
-          renewal order form.
-        </Text>
-      ) : null}
-    </VStack>
-  );
-}
-
-// Assignment-rules table. Footgun: Table cells carry max-width: 0, so the
-// fixed columns use pixel() (width + minWidth on the header cell).
-const RULE_COLUMNS: TableColumn<AssignmentRule>[] = [
-  {
-    key: 'group',
-    header: 'Group',
-    width: proportional(1, {minWidth: 120}),
-    renderCell: (rule: AssignmentRule) => (
-      <VStack gap={0}>
-        <Text type="label" size="sm" maxLines={1}>
-          {rule.group}
-        </Text>
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {rule.scope}
-        </Text>
-      </VStack>
-    ),
+  teamOn: {borderColor: 'transparent', backgroundColor: 'var(--it-soft)', color: 'var(--it-ink)', fontWeight: 600},
+  need: {margin: 0, marginBlockStart: 12, fontSize: 13, lineHeight: '19px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  toast: {position: 'absolute', zIndex: 5, insetInlineStart: '50%', insetBlockEnd: 24, transform: 'translateX(-50%)'},
+  toastIn: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 14,
+    width: 'max-content',
+    maxWidth: 'calc(100vw - 32px)',
+    boxSizing: 'border-box',
+    paddingBlock: 8,
+    paddingInline: '16px 8px',
+    borderRadius: 14,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-primary)',
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: 'var(--shadow-high), 0 0 0 1px var(--color-border)',
+    animationName: {default: arrive, [CALM]: 'none'},
+    animationDuration: '.25s',
   },
-  {
-    key: 'kind',
-    header: 'Rule',
-    width: pixel(86),
-    renderCell: (rule: AssignmentRule) => (
-      <Token
-        size="sm"
-        color={rule.kind === 'auto' ? 'blue' : 'gray'}
-        label={rule.kind === 'auto' ? 'Auto' : 'Manual'}
-      />
-    ),
-  },
-  {
-    key: 'seats',
-    header: 'Seats',
-    align: 'end',
-    width: pixel(72),
-    renderCell: (rule: AssignmentRule) => (
-      <VStack gap={0} hAlign="end">
-        <Text type="body" hasTabularNumbers style={styles.numeric}>
-          {rule.seats}
-        </Text>
-        {rule.inactive > 0 ? (
-          <Text type="supporting" hasTabularNumbers style={styles.inactiveFlag}>
-            {rule.inactive} idle
-          </Text>
-        ) : null}
-      </VStack>
-    ),
-  },
-];
+  toastEnd: {display: 'flex', flexShrink: 0},
+});
 
-function RulesTable({app}: {app: SaasApp}) {
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="label">Assignment rules</Text>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {app.rules.length} {app.rules.length === 1 ? 'rule' : 'rules'} ·{' '}
-          {app.assigned} seats
-        </Text>
-      </HStack>
-      <Table<AssignmentRule>
-        data={app.rules}
-        columns={RULE_COLUMNS}
-        idKey="id"
-        density="compact"
-        dividers="rows"
-      />
-      <Text type="supporting" color="secondary">
-        Auto rules grant on start date from HRIS group membership; manual
-        seats need an IT approval in the request queue.
-      </Text>
-    </VStack>
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--it-brand)" />
+      <path d="M3.5 7.5c5.5-.4 9 1.6 10.5 5 1.5-3.4 5-5.4 10.5-5-.7 5.3-3.6 8.6-7.8 9.3L14 22.5l-2.7-5.7C7.1 16.1 4.2 12.8 3.5 7.5Z" fill="var(--it-on)" />
+    </svg>
   );
 }
 
-function ReclaimSuggestion({
-  app,
-  isReclaimed,
-  onReclaim,
-}: {
-  app: SaasApp;
-  isReclaimed: boolean;
-  onReclaim: (appId: string) => void;
-}) {
-  const idle = inactiveSeats(app);
-  if (isReclaimed) {
-    return (
-      <Banner
-        status="success"
-        icon={<Icon icon={CheckCircle2Icon} size="sm" color="inherit" />}
-        title="12 idle seats reclaimed"
-        description={`$1,980/mo returned to the pool — the ${shortDate(app.renewsOn)} renewal order form drops to ${app.assigned} seats.`}
-      />
-    );
-  }
-  if (idle === 0) {
-    return null;
-  }
-  const monthly = reclaimableMonthly(app);
+function AppTile({app}: {app: App}) {
+  const Glyph = app.glyph;
   return (
-    <Banner
-      status="warning"
-      icon={<Icon icon={UserXIcon} size="sm" color="inherit" />}
-      title={`${idle} inactive seats flagged`}
-      description={`No ${app.name} sign-in for 90+ days. Reclaiming before the ${shortDate(app.renewsOn)} renewal saves ${usd(monthly)}/mo (${usd(monthly * 12)}/yr).`}
-      collapsible={{
-        defaultIsOpen: true
-      }}>
-      <VStack gap={3}>
-        <div style={styles.inactiveList}>
-          {SALESFORCE_INACTIVE_SAMPLE.map((seat, index) => (
-            <div
-              key={seat.person}
-              style={{
-                ...styles.inactiveRow,
-                ...(index > 0 ? styles.rowDivider : null),
-              }}>
-              <Avatar name={seat.person} size="sm" />
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <Text type="supporting" maxLines={1}>
-                  {seat.person} · {seat.group}
-                </Text>
-              </StackItem>
-              <Text
-                type="supporting"
-                color="secondary"
-                hasTabularNumbers
-                style={styles.numeric}>
-                Last seen {shortDate(seat.lastSeenOn)}
-              </Text>
-            </div>
-          ))}
-          <div style={{...styles.inactiveRow, ...styles.rowDivider}}>
-            <Text type="supporting" color="secondary">
-              + {idle - SALESFORCE_INACTIVE_SAMPLE.length} more flagged by the
-              access review
-            </Text>
-          </div>
-        </div>
-        <HStack gap={2} vAlign="center">
-          <Button
-            label={`Reclaim ${idle} seats`}
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={ArrowDownCircleIcon} size="sm" />}
-            onClick={() => onReclaim(app.id)}
-          />
-          <Button
-            label="Export list"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={DownloadIcon} size="sm" />}
-          />
-        </HStack>
-      </VStack>
-    </Banner>
+    <span {...stylex.props(s.tile)} style={{backgroundColor: app.color}}>
+      <Glyph size={18} strokeWidth={1.9} aria-hidden="true" />
+    </span>
   );
 }
 
-function DeprovisionNote({app}: {app: SaasApp}) {
+interface Tally {
+  used: number;
+  idle: Seat[];
+  empty: number;
+  total: number;
+}
+
+function SeatBar({tally, widest}: {tally: Tally; widest: number}) {
+  const width = (n: number) => `${(n / widest) * 100}%`;
   return (
-    <div style={styles.deprovNote}>
-      <Icon icon={UserXIcon} size="sm" color="secondary" />
-      <StackItem size="fill">
-        <VStack gap={1}>
-          <Text type="label" size="sm">
-            Deprovisioning policy
-          </Text>
-          <Text type="supporting" color="secondary">
-            {app.deprovision}
-          </Text>
-          <Text type="supporting" color="secondary">
-            {app.deprovisionTrigger}
-          </Text>
-        </VStack>
-      </StackItem>
-    </div>
+    <span {...stylex.props(s.bar)}>
+      <span {...stylex.props(s.barTrack)}>
+        <span {...stylex.props(s.spendPart, s.used)} style={{width: width(tally.used)}} />
+        {tally.idle.length > 0 && <span {...stylex.props(s.spendPart, s.idle)} style={{width: width(tally.idle.length)}} />}
+        {tally.empty > 0 && <span {...stylex.props(s.spendPart, s.empty)} style={{width: width(tally.empty)}} />}
+      </span>
+      <span {...stylex.props(s.barText)}>
+        <span>{tally.used} used</span>
+        {tally.idle.length > 0 && <span {...stylex.props(s.idleText)}>{tally.idle.length} unused</span>}
+        {tally.empty > 0 && <span>{tally.empty} empty</span>}
+      </span>
+    </span>
   );
 }
 
-function AppDetailPanel({
-  app,
-  isReclaimed,
-  onReclaim,
-}: {
-  app: SaasApp | null;
-  isReclaimed: boolean;
-  onReclaim: (appId: string) => void;
-}) {
-  if (app === null) {
-    return (
-      <div style={styles.panelScroll}>
-        <EmptyState
-          isCompact
-          icon={<Icon icon={LayoutGridIcon} size="lg" />}
-          title="No app selected"
-          description="Select an app card to see seats, rules, renewal, and deprovisioning."
-        />
-      </div>
-    );
-  }
-  const meta = SSO_META[app.sso];
-  return (
-    <div style={styles.panelScroll}>
-      <VStack gap={4}>
-        <HStack gap={3} vAlign="center">
-          <MonogramTile app={app} size="lg" />
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VStack gap={0}>
-              <Heading level={3}>{app.name}</Heading>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {app.vendor} · {app.plan}
-              </Text>
-            </VStack>
-          </StackItem>
-        </HStack>
+// ============= PAGE =============
 
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <SsoBadge sso={app.sso} />
-          <RuleChip chip={app.chip} />
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {meta.note} App owner: {IT_ADMIN} (IT).
-        </Text>
-
-        <Divider />
-        <SeatUsageBlock app={app} />
-        <Divider />
-        <RenewalBlock app={app} />
-        <ReclaimSuggestion app={app} isReclaimed={isReclaimed} onReclaim={onReclaim} />
-        <Divider />
-        <RulesTable app={app} />
-        <Divider />
-        <DeprovisionNote app={app} />
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-type RuleFilter = 'all' | 'auto' | 'manual';
-type SortKey = 'cost' | 'name' | 'utilization';
-
-const SORT_OPTIONS = [
-  {value: 'cost', label: 'Sort: Monthly cost'},
-  {value: 'name', label: 'Sort: Name'},
-  {value: 'utilization', label: 'Sort: Utilization'},
-];
-
-/** `mixed` apps carry both auto and manual rules, so they match either filter. */
-function matchesRuleFilter(app: SaasApp, filter: RuleFilter): boolean {
-  if (filter === 'all') {
-    return true;
-  }
-  return app.chip.kind === filter || app.chip.kind === 'mixed';
-}
-
-export default function ItAppProvisioningTemplate() {
-  const [apps, setApps] = useState<SaasApp[]>(APPS);
-  const [selectedId, setSelectedId] = useState<string | null>('salesforce');
+export default function ItAppProvisioning() {
+  const isDocked = useMediaQuery('(min-width: 1100px)', true);
+  const isNarrow = useMediaQuery('(max-width: 720px)');
+  const [after, setAfter] = useState(30);
   const [query, setQuery] = useState('');
-  const [ruleFilter, setRuleFilter] = useState<RuleFilter>('all');
-  const [sortKey, setSortKey] = useState<SortKey>('cost');
-  const [reclaimedIds, setReclaimedIds] = useState<Set<string>>(new Set());
-  const [announcement, setAnnouncement] = useState('');
+  const [openId, setOpenId] = useState('salesforce');
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [taken, setTaken] = useState<string[]>([]);
+  const [kept, setKept] = useState<string[]>([]);
+  const [teams, setTeams] = useState<Record<string, Team[]>>({});
+  const [sso, setSso] = useState<Record<string, boolean>>({});
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
 
-  // Responsive contract: <=1180px drops the selected-app panel (the grid
-  // keeps SSO/seats/cost/rule chips); <=860px wraps the header and KPI
-  // strip and relaxes the grid floor to 260px.
-  const isPanelHidden = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
-
-  // Filter + sort, derived during render.
-  const visibleApps = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const filtered = apps.filter(app => {
-      if (!matchesRuleFilter(app, ruleFilter)) {
-        return false;
-      }
-      if (needle.length === 0) {
-        return true;
-      }
-      return `${app.name} ${app.vendor} ${app.plan}`.toLowerCase().includes(needle);
-    });
-    return [...filtered].sort((a, b) => {
-      if (sortKey === 'name') {
-        return a.name.localeCompare(b.name);
-      }
-      if (sortKey === 'utilization') {
-        return utilizationPct(b) - utilizationPct(a);
-      }
-      return monthlyCost(b) - monthlyCost(a);
-    });
-  }, [apps, query, ruleFilter, sortKey]);
-
-  // KPI totals — live sums so the reclaim action moves every number that
-  // repeats it: 6 apps, 519/563 seats (92%), $13,668/mo, $1,980/mo
-  // reclaimable, 6 queued grants.
-  const totals = useMemo(() => {
-    const assigned = apps.reduce((sum, app) => sum + app.assigned, 0);
-    const purchased = apps.reduce((sum, app) => sum + app.purchased, 0);
-    const monthly = apps.reduce((sum, app) => sum + monthlyCost(app), 0);
-    const reclaimable = apps.reduce((sum, app) => sum + reclaimableMonthly(app), 0);
-    const queued = apps.reduce((sum, app) => sum + app.pending.length, 0);
-    return {assigned, purchased, monthly, reclaimable, queued};
-  }, [apps]);
-
-  const selectedApp = apps.find(app => app.id === selectedId) ?? null;
-
-  const reclaimSeats = (appId: string) => {
-    const target = apps.find(app => app.id === appId);
-    if (target === undefined) {
-      return;
-    }
-    const idle = inactiveSeats(target);
-    const saved = reclaimableMonthly(target);
-    setApps(prev =>
-      prev.map(app =>
-        app.id === appId
-          ? {
-              ...app,
-              assigned: app.assigned - idle,
-              rules: app.rules.map(rule => ({
-                ...rule,
-                seats: rule.seats - rule.inactive,
-                inactive: 0,
-              })),
-            }
-          : app,
-      ),
-    );
-    setReclaimedIds(prev => new Set(prev).add(appId));
-    setAnnouncement(
-      `Reclaimed ${idle} ${target.name} seats — ${usd(saved)} per month returned to the pool`,
-    );
+  const tallyOf = (app: App): Tally => {
+    const left = QUIET[app.id].filter(seat => !taken.includes(seat.id));
+    const idle = left.filter(seat => seat.days >= after);
+    const used = app.busy + left.length - idle.length;
+    return {used, idle, empty: app.empty, total: used + idle.length + app.empty};
   };
 
-  // ----- header: brand, search, Add app -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : 'nowrap'}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={LayoutGridIcon} size="md" color="secondary" />
-          <Heading level={1}>App Catalog</Heading>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs · IT
-          </Text>
-        </HStack>
-        <StackItem size="fill">
-          <TextInput
-            label="Search apps"
-            isLabelHidden
-            size="sm"
-            width="100%"
-            controlStyle={{maxWidth: 480}}
-            placeholder="Search apps, vendors, plans…"
-            startIcon={<Icon icon={SearchIcon} size="sm" />}
-            value={query}
-            onChange={setQuery}
-            hasClear
-          />
-        </StackItem>
-        <Button
-          label="Add app"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-        />
-      </HStack>
-    </LayoutHeader>
-  );
+  const tallies = APPS.map(app => ({app, tally: tallyOf(app)}));
+  const sum = (pick: (app: App, tally: Tally) => number) => tallies.reduce((total, item) => total + pick(item.app, item.tally), 0);
+  const waste = sum((app, tally) => app.price * tally.idle.length);
+  const idleCount = sum((_, tally) => tally.idle.length);
+  const emptyCost = sum((app, tally) => app.price * tally.empty);
+  const bill = sum((app, tally) => app.price * tally.total);
+  const widest = Math.max(...APPS.map(app => app.busy + app.idle + app.empty));
+  const saved = APPS.reduce((total, app) => total + app.price * QUIET[app.id].filter(seat => taken.includes(seat.id)).length, 0);
 
-  // ----- KPI strip: totals that reconcile with the cards below -----
-  const kpiStrip = (
-    <div style={styles.kpiStrip}>
-      <KpiBlock
-        label="Managed apps"
-        value={String(apps.length)}
-        detail="SSO via Okta on all 6"
+  const shown = tallies
+    .filter(item => item.app.name.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => b.app.price * QUIET[b.app.id].length - a.app.price * QUIET[a.app.id].length);
+
+  const open = APPS.find(app => app.id === openId) ?? APPS[0];
+  const tally = tallyOf(open);
+  const picked = tally.idle.filter(seat => !kept.includes(seat.id));
+  const openTeams = teams[open.id] ?? open.teams;
+  const isSso = sso[open.id] ?? open.isSso;
+  const starting = openTeams.reduce((total, team) => total + STARTING[team], 0);
+  const toBuy = Math.max(0, starting - tally.empty);
+
+  const take = (list: Seat[], price: (seat: Seat) => number) => {
+    const ids = list.map(seat => seat.id);
+    const amount = list.reduce((total, seat) => total + price(seat), 0);
+    setTaken(current => [...current, ...ids]);
+    setToast({
+      text: `Took back ${seats(ids.length)}. ${usd(amount)} less a month.`,
+      undo: () => {
+        setTaken(current => current.filter(id => !ids.includes(id)));
+        setToast(null);
+      },
+    });
+  };
+  const priceOf = (seat: Seat) => APPS.find(app => seat.id.startsWith(app.id))?.price ?? 0;
+  const toggleSeat = (id: string) => setKept(current => (current.includes(id) ? current.filter(item => item !== id) : [...current, id]));
+
+  const side = (
+    <div {...stylex.props(s.side)}>
+      <div {...stylex.props(s.sideHead)}>
+        <AppTile app={open} />
+        <div>
+          <Heading level={2} xstyle={s.sideName}>
+            {open.name}
+          </Heading>
+          <div {...stylex.props(s.quiet, s.num)}>
+            {usd(open.price)} a seat, renews {open.renews}
+          </div>
+        </div>
+        <span {...stylex.props(s.gap)} />
+        {!isDocked && <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setIsDrawerOpen(false)} />}
+      </div>
+
+      <section>
+        <div {...stylex.props(s.rowHead)}>
+          <Heading level={3} xstyle={s.h2}>
+            {seats(tally.total)}
+          </Heading>
+          <span {...stylex.props(s.quiet, s.num)}>{usd(tally.total * open.price)} a month</span>
+        </div>
+        <div {...stylex.props(s.map)}>
+          {Array.from({length: tally.used}, (_, i) => (
+            <span key={`u${i}`} {...stylex.props(s.seat, s.used)} />
+          ))}
+          {tally.idle.map(seat => (
+            <button
+              key={seat.id}
+              type="button"
+              title={`${seat.person}, ${seat.days} days`}
+              aria-label={`${seat.person}, unused for ${seat.days} days`}
+              aria-pressed={!kept.includes(seat.id)}
+              onClick={() => toggleSeat(seat.id)}
+              {...stylex.props(s.seat, s.idle, s.seatIdle, kept.includes(seat.id) && s.seatKept)}
+            />
+          ))}
+          {Array.from({length: tally.empty}, (_, i) => (
+            <span key={`e${i}`} {...stylex.props(s.seat, s.empty)} />
+          ))}
+        </div>
+        <div {...stylex.props(s.keys)}>
+          <span {...stylex.props(s.key)}>
+            <span {...stylex.props(s.swatch, s.used)} />
+            {tally.used} used
+          </span>
+          <span {...stylex.props(s.key)}>
+            <span {...stylex.props(s.swatch, s.idle)} />
+            {tally.idle.length} unused
+          </span>
+          <span {...stylex.props(s.key)}>
+            <span {...stylex.props(s.swatch, s.empty)} />
+            {tally.empty} empty
+          </span>
+        </div>
+      </section>
+
+      <section>
+        <div {...stylex.props(s.rowHead)}>
+          <Heading level={3} xstyle={s.h2}>
+            Unused for {after} days or more
+          </Heading>
+        </div>
+        {tally.idle.length === 0 ? (
+          <p {...stylex.props(s.need)}>Everyone with a seat is using it.</p>
+        ) : (
+          <>
+            <ul {...stylex.props(s.people)}>
+              {tally.idle.map(seat => (
+                <li key={seat.id} {...stylex.props(s.person)}>
+                  <CheckboxInput
+                    label={`Take back ${seat.person}’s seat`}
+                    isLabelHidden
+                    value={!kept.includes(seat.id)}
+                    onChange={() => toggleSeat(seat.id)}
+                  />
+                  <Avatar name={seat.person} size={32} />
+                  <span {...stylex.props(s.personName)}>{seat.person}</span>
+                  <span {...stylex.props(s.quiet, s.num)}>{seat.days} days</span>
+                </li>
+              ))}
+            </ul>
+            <div {...stylex.props(s.take)}>
+              <Button
+                label={picked.length === 0 ? 'Pick a seat to take back' : `Take back ${seats(picked.length)}, save ${usd(picked.length * open.price)}`}
+                variant="primary"
+                width="100%"
+                size="lg"
+                isDisabled={picked.length === 0}
+                onClick={() => take(picked, () => open.price)}
+              />
+            </div>
+          </>
+        )}
+      </section>
+
+      <section>
+        <Heading level={3} xstyle={s.h2}>
+          Given on day one to
+        </Heading>
+        <div {...stylex.props(s.teams)}>
+          {TEAMS.map(team => {
+            const isOn = openTeams.includes(team);
+            return (
+              <button
+                key={team}
+                type="button"
+                aria-pressed={isOn}
+                onClick={() => setTeams(current => ({...current, [open.id]: isOn ? openTeams.filter(item => item !== team) : [...openTeams, team]}))}
+                {...stylex.props(s.team, isOn && s.teamOn)}>
+                {isOn && <CheckIcon size={13} strokeWidth={2.5} aria-hidden="true" />}
+                {team}
+              </button>
+            );
+          })}
+        </div>
+        <p role="status" {...stylex.props(s.need)}>
+          {starting === 0
+            ? 'No one on these teams starts this month.'
+            : `${starting === 1 ? '1 person starts' : `${starting} people start`} this month. ${
+                toBuy === 0 ? 'The empty seats cover them.' : `You need to buy ${seats(toBuy)}, ${usd(toBuy * open.price)} a month.`
+              }`}
+        </p>
+      </section>
+
+      <Switch
+        label="Only sign in with Kestrel"
+        description={isSso ? 'Leaving the company closes this account.' : 'People can still use a password here.'}
+        labelPosition="start"
+        labelSpacing="spread"
+        width="100%"
+        value={isSso}
+        onChange={isOn => setSso(current => ({...current, [open.id]: isOn}))}
       />
-      <div style={styles.kpiDivider} aria-hidden />
-      <KpiBlock
-        label="Seats assigned"
-        value={`${totals.assigned} / ${totals.purchased}`}
-        detail={`${Math.round((totals.assigned / totals.purchased) * 100)}% utilization`}
-      />
-      <div style={styles.kpiDivider} aria-hidden />
-      <KpiBlock
-        label="Monthly spend"
-        value={usd(totals.monthly)}
-        detail={`${usd(totals.monthly * 12)} annualized`}
-      />
-      <div style={styles.kpiDivider} aria-hidden />
-      <KpiBlock
-        label="Reclaimable"
-        value={`${usd(totals.reclaimable)}/mo`}
-        detail={
-          totals.reclaimable > 0
-            ? '12 idle Salesforce seats'
-            : 'No idle seats flagged'
-        }
-        valueStyle={totals.reclaimable > 0 ? styles.inactiveFlag : undefined}
-      />
-      <div style={styles.kpiDivider} aria-hidden />
-      <KpiBlock
-        label="Queued grants"
-        value={String(totals.queued)}
-        detail="2 in-flight hires"
-      />
-      {!isCompact ? (
-        <>
-          <StackItem size="fill" />
-          <VStack gap={0} hAlign="end">
-            <Text type="supporting" color="secondary">
-              As of {AS_OF_LABEL}
-            </Text>
-            <Text type="supporting" color="secondary">
-              Admin: {IT_ADMIN}
-            </Text>
-          </VStack>
-        </>
-      ) : null}
     </div>
   );
 
-  // ----- toolbar: provisioning-rule filter, count, sort -----
-  const toolbar = (
-    <HStack gap={3} vAlign="center" wrap="wrap" style={styles.toolbarRow}>
-      <SegmentedControl
-        label="Provisioning rule filter"
-        value={ruleFilter}
-        onChange={value => setRuleFilter(value as RuleFilter)}
-        size="sm">
-        <SegmentedControlItem label="All" value="all" />
-        <SegmentedControlItem label="Auto" value="auto" />
-        <SegmentedControlItem label="Manual" value="manual" />
-      </SegmentedControl>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {visibleApps.length} of {apps.length} apps
-      </Text>
-      <StackItem size="fill" />
-      <Selector
-        label="Sort apps"
-        isLabelHidden
-        options={SORT_OPTIONS}
-        value={sortKey}
-        onChange={value => setSortKey(value as SortKey)}
-        size="sm"
-        width={188}
-      />
-    </HStack>
-  );
-
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.root)} style={PALETTE}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader hasDivider padding={0}>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <Heading level={1} xstyle={s.title}>
+                App seats
+              </Heading>
+              <span {...stylex.props(s.gap)} />
+              <div {...stylex.props(s.search)}>
+                <TextInput label="Find an app" isLabelHidden placeholder="Find an app" width="100%" startIcon={SearchIcon} hasClear value={query} onChange={setQuery} />
+              </div>
+              {!isNarrow && <Avatar name="Tom Okonkwo" size={32} tooltip />}
+            </div>
+          </LayoutHeader>
+        }
         content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
-              </div>
-              {kpiStrip}
-              <Divider />
-              {toolbar}
-              <div style={styles.gridScroll}>
-                {visibleApps.length === 0 ? (
-                  <EmptyState
-                    isCompact
-                    icon={<Icon icon={SearchIcon} size="lg" />}
-                    title="No matching apps"
-                    description="Try a different name, vendor, or provisioning filter."
-                  />
-                ) : (
-                  <div
-                    style={{
-                      ...styles.cardGrid,
-                      ...(isCompact ? styles.cardGridCompact : null),
-                    }}>
-                    {visibleApps.map(app => (
-                      <AppCard
-                        key={app.id}
-                        app={app}
-                        isSelected={app.id === selectedId}
-                        onSelect={setSelectedId}
-                      />
-                    ))}
+          <LayoutContent padding={0} role="main">
+            <div {...stylex.props(s.page)}>
+              <section {...stylex.props(s.waste)}>
+                <div>
+                  <p {...stylex.props(s.big)}>{usd(waste)}</p>
+                  <div {...stylex.props(s.bigText)}>
+                    {waste === 0 ? 'wasted. Every seat is in use.' : `a month on ${seats(idleCount)} no one uses`}
+                    {saved > 0 && waste > 0 && `. You saved ${usd(saved)}.`}
                   </div>
+                </div>
+                {idleCount > 0 && (
+                  <Button
+                    label={`Take back all ${idleCount}`}
+                    size="lg"
+                    onClick={() =>
+                      take(
+                        tallies.flatMap(item => item.tally.idle),
+                        priceOf,
+                      )
+                    }
+                  />
                 )}
-              </div>
+                <div role="img" aria-label={`${usd(bill)} a month, ${usd(waste)} of it unused`} {...stylex.props(s.spend)}>
+                  <span {...stylex.props(s.spendPart, s.used)} style={{width: `${((bill - waste - emptyCost) / bill) * 100}%`}} />
+                  {waste > 0 && <span {...stylex.props(s.spendPart, s.idle)} style={{width: `${(waste / bill) * 100}%`}} />}
+                  <span {...stylex.props(s.spendPart, s.empty)} style={{width: `${(emptyCost / bill) * 100}%`}} />
+                </div>
+                <div {...stylex.props(s.under)}>
+                  <span {...stylex.props(s.key)}>
+                    <span {...stylex.props(s.swatch, s.used)} />
+                    Used {usd(bill - waste - emptyCost)}
+                  </span>
+                  <span {...stylex.props(s.key)}>
+                    <span {...stylex.props(s.swatch, s.idle)} />
+                    Unused {usd(waste)}
+                  </span>
+                  <span {...stylex.props(s.key)}>
+                    <span {...stylex.props(s.swatch, s.empty)} />
+                    Empty {usd(emptyCost)}
+                  </span>
+                  <div {...stylex.props(s.days)}>
+                    <span {...stylex.props(s.quiet)}>Unused after</span>
+                    <SegmentedControl label="Unused after" size="sm" value={String(after)} onChange={value => setAfter(Number(value))}>
+                      <SegmentedControlItem value="30" label="30 days" />
+                      <SegmentedControlItem value="60" label="60" />
+                      <SegmentedControlItem value="90" label="90" />
+                    </SegmentedControl>
+                  </div>
+                </div>
+              </section>
+
+              {shown.length === 0 ? (
+                <EmptyState
+                  icon={<Icon icon={SearchXIcon} size="lg" />}
+                  title={`No app called “${query}”`}
+                  actions={<Button label="Clear search" onClick={() => setQuery('')} />}
+                />
+              ) : (
+                <ul {...stylex.props(s.apps)}>
+                  {shown.map((item, i) => {
+                    const isOn = isDocked && item.app.id === open.id;
+                    const cost = item.app.price * item.tally.idle.length;
+                    return (
+                      <li key={item.app.id} {...stylex.props(i > 0 && s.appLine)}>
+                        <button
+                          type="button"
+                          aria-current={isOn ? 'true' : undefined}
+                          onClick={() => {
+                            setOpenId(item.app.id);
+                            setIsDrawerOpen(true);
+                          }}
+                          {...stylex.props(s.app, isOn && s.appOn)}>
+                          <AppTile app={item.app} />
+                          <span>
+                            <span {...stylex.props(s.appName)}>
+                              {item.app.name}
+                              {!(sso[item.app.id] ?? item.app.isSso) && <KeyRoundIcon size={13} aria-label="Passwords still work here" />}
+                            </span>
+                            <span {...stylex.props(s.quiet, s.num, s.line)}>Renews {item.app.renews}</span>
+                          </span>
+                          <SeatBar tally={item.tally} widest={widest} />
+                          <span {...stylex.props(s.cost)}>
+                            <span {...stylex.props(s.costBig, s.line, cost > 0 && s.idleText)}>{cost > 0 ? usd(cost) : 'None'}</span>
+                            <span {...stylex.props(s.quiet, s.line)}>unused of {usd(item.app.price * item.tally.total)}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           </LayoutContent>
         }
         end={
-          !isPanelHidden ? (
-            <LayoutPanel width={380} padding={0} hasDivider label="App details">
-              <AppDetailPanel
-                app={selectedApp}
-                isReclaimed={selectedApp !== null && reclaimedIds.has(selectedApp.id)}
-                onReclaim={reclaimSeats}
-              />
+          isDocked ? (
+            <LayoutPanel hasDivider width={400} padding={0} role="complementary" label={open.name}>
+              {side}
             </LayoutPanel>
           ) : undefined
         }
       />
+      <Drawer isOpen={isDrawerOpen && !isDocked} onOpenChange={setIsDrawerOpen} width="min(420px, 100vw)" padding={0} label={open.name}>
+        {side}
+      </Drawer>
+      {toast != null && (
+        <div role="status" {...stylex.props(s.toast)}>
+          <div {...stylex.props(s.toastIn)}>
+            {toast.text}
+            <span {...stylex.props(s.toastEnd)}>
+              {toast.undo != null && <Button label="Undo" size="sm" variant="ghost" onClick={toast.undo} />}
+              <IconButton label="Dismiss" size="sm" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={() => setToast(null)} />
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
