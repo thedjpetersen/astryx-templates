@@ -3,722 +3,819 @@
 'use client';
 
 /**
- * @file tipping-terminal-screen.tsx
- * @input Deterministic fixtures only: one order for fictional café
- *   "Marigold & Rye" running the fictional Counterpoint POS — three line
- *   items (6.10 + 9.75 + 5.25 = 21.10 subtotal) plus 2.30 tax = $23.40
- *   total; three tip presets whose amounts derive from cents math
- *   (18% → $4.21, 20% → $4.68, 25% → $5.85); a fixed custom-tip entry of
- *   "500" keyed digits ($5.00 → $28.40 new total); a fixed placeholder
- *   signature squiggle path. No clocks, no randomness, no network assets.
- * @output Tipping Terminal Screen — a counter-facing POS tip prompt for
- *   the fictional Counterpoint point-of-sale, presented as two portrait
- *   tablet specimens on a warm cream stage. Specimen 01 (tip select):
- *   merchant name + $23.40 order-total hero, three big tip tiles
- *   (18% / 20% / 25% with computed dollar amounts; the selected tile
- *   fills with the ink accent), No tip and Custom secondary tiles, a
- *   live new-total preview bar, a split-payment link, a signature strip
- *   with placeholder squiggle and Clear link, and a "looking away is
- *   okay" privacy hint chip. Specimen 02 (custom amount): the same
- *   terminal in its custom-tip numpad state — cents-style amount entry,
- *   3×4 keypad with backspace, live new total, and Apply/Back actions.
- * @position Block template; emitted by `astryx template tipping-terminal-screen`
+ * Tipping Terminal Screen: the card reader a cafe turns around at the counter,
+ * from the tip to the receipt.
  *
- * Frame: no app shell — this is an INDIVIDUAL SMALL EXPERIENCE. A full-bleed
- * stage div (minHeight 100dvh, warm cream wash) centers a small caption
- * header and a wrapping specimen row; each specimen is a mono-caption label
- * above a 390px-wide portrait device card (rounded 28, brand screen surface,
- * shadow-high). All geometry inside the device derives from the same
- * spacing tokens so the two specimens stay registered side by side.
+ * Frame: a drawn card reader with a live screen, and the paper receipt beside
+ * it. No app shell.
+ *
+ * The screen asks one thing at a time: the tip, an amount of your own, the card,
+ * the receipt. Every amount is kept in cents and the paper receipt is written
+ * from the same numbers, so both always agree. Splitting gives each person an
+ * equal share, and the last one pays any odd cent.
  *
  * Responsive contract:
- * - >=880px: the two device specimens sit side by side, top-aligned,
- *   centered on the stage.
- * - <880px: the specimen row flex-wraps to a single stacked column; each
- *   device keeps its natural width via width:min(390px, 100%) so nothing
- *   clips at 375px.
- * - Every control (tip tiles, numpad keys, No tip / Custom, links) is a
- *   real button with a >=44px hit target; no hover-only affordances.
+ * - >=900px: reader beside the receipt.
+ * - <900px: one column, receipt under the reader.
+ * - <480px: the reader's body goes away and the screen fills the phone.
  *
- * Container policy (device-specimen archetype): the device frame, tip
- * tiles, numpad keys, and signature strip are hand-rolled buttons/divs in
- * the repo style-object idiom because they are brand hardware chrome, not
- * app panels — no Cards. Astryx supplies text primitives (Heading, Text),
- * stacks, and Icon.
+ * Color: cream hardware and ink. The one color is the bakery's own terracotta.
  *
- * Color policy: ONE brand accent — Counterpoint ink,
- * light-dark(#211E1C, #E8E3DB) — used for the selected tip tile, the
- * primary charge button, the wordmark, and the signature squiggle; text on
- * accent uses the paired ON_INK literal (AA in both schemes). The warm
- * cream device/stage surfaces are explicit light-dark() neutral literals
- * (cream in light, warm charcoal in dark) because they are the product's
- * hardware identity; secondary text on those surfaces uses matched warm-ink
- * literals verified AA. Everything outside the brand surfaces stays
- * token-pure.
+ * Fixture policy: order 142 at Marlow Bakery, Saturday, July 18, 2026. The only
+ * timer is the short wait while a card is read.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useState, type CSSProperties, type FormEvent, type ReactNode} from 'react';
 
-import {HStack, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
 import {Icon} from '@astryxdesign/core/Icon';
-import {
-  CheckIcon,
-  DeleteIcon,
-  EyeOffIcon,
-  PenLineIcon,
-  UsersIcon,
-} from 'lucide-react';
-
-// ============= BRAND CONSTANTS =============
-// Counterpoint POS: warm cream hardware surfaces + a single ink accent.
-
-const INK = 'light-dark(#211E1C, #E8E3DB)';
-const ON_INK = 'light-dark(#FBF7EE, #211E1C)';
-const INK_SOFT = 'light-dark(rgba(33,30,28,0.08), rgba(232,227,219,0.10))';
-
-const STAGE_BG = 'light-dark(#F1EAE0, #191713)';
-const SCREEN_BG = 'light-dark(#FBF7EE, #211E19)';
-const SCREEN_RAISED = 'light-dark(#F5EFE3, #2A261F)';
-const SCREEN_BORDER = 'light-dark(#E2D9C8, #3B362C)';
-const TEXT_PRIMARY = 'light-dark(#26221C, #EDE7DB)';
-const TEXT_SECONDARY = 'light-dark(#6E6455, #ABA091)';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Spinner} from '@astryxdesign/core/Spinner';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ArrowLeftIcon, CheckIcon, DeleteIcon, MinusIcon, PlusIcon} from 'lucide-react';
 
 // ============= FIXTURES =============
-// Order math in integer cents so every displayed number reconciles:
-// 610 + 975 + 525 = 2110 subtotal; + 230 tax = 2340 total.
 
-const MERCHANT_NAME = 'Marigold & Rye';
-const TERMINAL_LABEL = 'Counterpoint · Counter 2';
-const ORDER_TOTAL_CENTS = 2340;
-const ORDER_META = '3 items · incl. $2.30 tax';
+const ITEMS = [
+  {name: 'Flat white', count: 2, cents: 1050},
+  {name: 'Almond croissant', count: 1, cents: 500},
+  {name: 'Cardamom bun', count: 1, cents: 600},
+];
+const TAX = 190;
+const ORDER = ITEMS.reduce((sum, item) => sum + item.cents, 0) + TAX;
+const RATES = [18, 20, 25];
+const MOST_PEOPLE = 6;
+const MOST_TIP = 99999;
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'back'];
 
-const TIP_PRESETS = [18, 20, 25] as const;
-const DEFAULT_TIP_PCT = 20;
+type Choice = number | 'custom' | 'none' | null;
+type Step = 'tip' | 'custom' | 'card' | 'reading' | 'receipt' | 'email' | 'done';
 
-// Custom-tip specimen: keyed digits "500" = $5.00 → $28.40 new total.
-const CUSTOM_ENTRY_DIGITS = '500';
-
-function tipCentsFor(pct: number): number {
-  return Math.round((ORDER_TOTAL_CENTS * pct) / 100);
+function money(cents: number): string {
+  return `$${Math.floor(cents / 100).toLocaleString('en-US')}.${String(cents % 100).padStart(2, '0')}`;
 }
 
-function formatCents(cents: number): string {
-  const dollars = Math.floor(cents / 100);
-  const rem = cents % 100;
-  return `$${dollars}.${String(rem).padStart(2, '0')}`;
+function tipFor(choice: Choice, custom: number): number {
+  if (choice === 'custom') return custom;
+  if (typeof choice === 'number') return Math.round((ORDER * choice) / 100);
+  return 0;
 }
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Warm cream stage; centers the caption header + specimen row.
+const STACK = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 480px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#241C14, #F6EDDD)',
+  '--color-text-accent': 'light-dark(#241C14, #F6EDDD)',
+  '--color-icon-accent': 'light-dark(#241C14, #F6EDDD)',
+  '--color-on-accent': 'light-dark(#FFFBF3, #1D1710)',
+  '--color-background-body': 'light-dark(#E9DCC6, #17130E)',
+  '--color-background-surface': 'light-dark(#FFFCF6, #211B14)',
+  '--color-text-primary': 'light-dark(#241C14, #F6EDDD)',
+  '--color-text-secondary': 'light-dark(#6B5D4B, #BDAF9A)',
+  '--color-border': 'light-dark(#E8DECD, #3A3126)',
+  '--color-border-emphasized': 'light-dark(#C9BBA4, #5C5040)',
+  '--color-neutral': 'light-dark(#F3EADB, #30281E)',
+  '--cp-press': 'light-dark(#E9DDC8, #3D3428)',
+  '--cp-body': 'light-dark(#FBF6EC, #3A322A)',
+  '--cp-body-low': 'light-dark(#DCCFB9, #241E18)',
+  '--cp-edge': 'light-dark(#FFFFFF, #564B3F)',
+  '--cp-bezel': 'light-dark(#241C14, #0C0A07)',
+  '--cp-brand': 'light-dark(#B5482A, #F08A66)',
+  '--cp-shadow': 'light-dark(rgba(74, 50, 18, 0.34), rgba(0, 0, 0, 0.65))',
+  '--cp-counter': 'light-dark(#DCCCB1, #1F1912)',
+  '--cp-paper': 'light-dark(#FFFFFF, #EFE7D8)',
+} as CSSProperties;
+
+const wave = stylex.keyframes({
+  '0%': {opacity: 0.15},
+  '40%': {opacity: 1},
+  '100%': {opacity: 0.15},
+});
+const print = stylex.keyframes({
+  from: {clipPath: 'inset(0 0 100% 0)', transform: 'translateY(-10px)'},
+  to: {clipPath: 'inset(0 0 0 0)', transform: 'none'},
+});
+const appear = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(8px)'},
+  to: {opacity: 1, transform: 'none'},
+});
+
+const s = stylex.create({
   stage: {
     minHeight: '100dvh',
     width: '100%',
-    backgroundColor: STAGE_BG,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 'var(--spacing-6)',
-    paddingBlock: 'var(--spacing-8)',
-    paddingInline: 'var(--spacing-4)',
     boxSizing: 'border-box',
-  },
-  stageHeader: {textAlign: 'center'},
-  specimenRow: {
     display: 'flex',
-    flexWrap: 'wrap',
+    alignItems: {default: 'center', [STACK]: 'flex-start'},
     justifyContent: 'center',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-6)',
+    paddingBlock: {default: 36, [PHONE]: '0 40px'},
+    paddingInline: {default: 32, [PHONE]: 0},
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
   },
-  specimen: {width: 'min(390px, 100%)'},
-  captionId: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 12,
-    color: TEXT_SECONDARY,
-    backgroundColor: INK_SOFT,
-    borderRadius: 6,
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 2,
-    whiteSpace: 'nowrap',
+  layout: {
+    display: 'grid',
+    gridTemplateColumns: {default: '444px 300px', [STACK]: 'minmax(0, 1fr)'},
+    justifyItems: {default: 'start', [STACK]: 'center'},
+    alignItems: 'center',
+    columnGap: 104,
+    rowGap: 40,
+    width: {default: 'auto', [PHONE]: '100%'},
   },
-  // Portrait tablet device card.
-  device: {
-    width: '100%',
+
+  // ---- hardware ----
+  reader: {
+    position: 'relative',
+    width: {default: 444, [PHONE]: '100%'},
     boxSizing: 'border-box',
-    backgroundColor: SCREEN_BG,
-    border: `var(--border-width) solid ${SCREEN_BORDER}`,
-    borderRadius: 28,
-    boxShadow: 'var(--shadow-high)',
-    padding: 'var(--spacing-4)',
+    paddingInline: {default: 20, [PHONE]: 0},
+    paddingBlock: {default: '20px 46px', [PHONE]: 0},
+    borderRadius: {default: 46, [PHONE]: 0},
+    backgroundImage: {
+      default: 'linear-gradient(var(--cp-body) 70%, var(--cp-body-low))',
+      [PHONE]: 'none',
+    },
+    boxShadow: {
+      default:
+        'inset 0 2px 0 var(--cp-edge), inset 0 -8px 0 -2px var(--cp-body-low), 0 44px 70px -26px var(--cp-shadow), 0 12px 24px -12px var(--cp-shadow)',
+      [PHONE]: 'none',
+    },
+  },
+  slot: {
+    display: {default: 'block', [PHONE]: 'none'},
+    position: 'absolute',
+    insetBlockEnd: 19,
+    insetInline: 130,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: 'var(--cp-bezel)',
+  },
+  bezel: {
+    padding: {default: 10, [PHONE]: 0},
+    borderRadius: {default: 30, [PHONE]: 0},
+    backgroundColor: {default: 'var(--cp-bezel)', [PHONE]: 'transparent'},
+  },
+  screen: {
     display: 'flex',
     flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    color: TEXT_PRIMARY,
+    height: {default: 660, [PHONE]: 'auto'},
+    minHeight: {default: 0, [PHONE]: '100dvh'},
+    boxSizing: 'border-box',
+    paddingInline: 22,
+    paddingBlock: 22,
+    borderRadius: {default: 21, [PHONE]: 0},
+    backgroundColor: 'var(--color-background-surface)',
   },
-  statusBar: {
+  view: {
+    display: 'flex',
+    flexDirection: 'column',
+    flexGrow: 1,
+    animationName: {default: appear, [REDUCED]: 'none'},
+    animationDuration: '260ms',
+    animationTimingFunction: 'ease-out',
+  },
+  top: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 'var(--spacing-2)',
+    minHeight: 40,
   },
-  wordmark: {
-    fontWeight: 700,
-    fontSize: 13,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: INK,
+  shop: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 17, lineHeight: '24px', fontWeight: 680},
+  round: {width: 44, height: 44, borderRadius: 999, marginInlineStart: -8},
+
+  // ---- tip ----
+  h1: {
+    margin: 0,
+    marginBlockStart: 26,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 40,
+    lineHeight: '46px',
+    fontWeight: 720,
+    letterSpacing: '-0.03em',
   },
-  metaText: {fontSize: 12, color: TEXT_SECONDARY},
-  hero: {textAlign: 'center', paddingBlock: 'var(--spacing-2)'},
-  heroMerchant: {fontSize: 15, fontWeight: 600, color: TEXT_PRIMARY},
-  heroAmount: {
-    fontSize: 44,
-    fontWeight: 700,
-    lineHeight: 1.1,
-    color: TEXT_PRIMARY,
+  lead: {
+    margin: 0,
+    marginBlockStart: 4,
+    fontSize: 17,
+    lineHeight: '26px',
+    color: 'var(--color-text-secondary)',
     fontVariantNumeric: 'tabular-nums',
   },
-  sectionLabel: {
-    fontSize: 12,
-    fontWeight: 600,
-    letterSpacing: '0.04em',
-    textTransform: 'uppercase',
-    color: TEXT_SECONDARY,
-  },
-  // Tip preset tiles: 3-up grid of big tap targets.
-  tileGrid: {
+  tiles: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(3, 1fr)',
-    gap: 'var(--spacing-2)',
+    gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+    gap: 10,
+    marginBlockStart: 24,
   },
   tile: {
-    appearance: 'none',
-    font: 'inherit',
-    cursor: 'pointer',
+    gridColumnEnd: 'span 2',
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 2,
-    paddingBlock: 'var(--spacing-3)',
-    paddingInline: 'var(--spacing-1)',
-    minHeight: 72,
-    borderRadius: 16,
-    border: `var(--border-width) solid ${SCREEN_BORDER}`,
-    backgroundColor: SCREEN_RAISED,
-    color: TEXT_PRIMARY,
-  },
-  tileSelected: {
-    backgroundColor: INK,
-    borderColor: INK,
-    color: ON_INK,
-  },
-  tilePct: {fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
-  tileAmt: {fontSize: 13, opacity: 0.85, fontVariantNumeric: 'tabular-nums'},
-  secondaryGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(2, 1fr)',
-    gap: 'var(--spacing-2)',
-  },
-  ghostTile: {
-    appearance: 'none',
-    font: 'inherit',
+    minHeight: 150,
+    paddingInline: 4,
+    borderWidth: 0,
+    borderRadius: 22,
+    backgroundColor: {default: 'var(--color-neutral)', ':hover': 'var(--cp-press)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
     cursor: 'pointer',
-    minHeight: 44,
-    borderRadius: 14,
-    border: `var(--border-width) solid ${SCREEN_BORDER}`,
-    backgroundColor: 'transparent',
-    color: TEXT_PRIMARY,
-    fontSize: 14,
-    fontWeight: 600,
+    transform: {default: 'none', ':active': 'scale(0.97)'},
+    transitionProperty: 'transform',
+    transitionDuration: '100ms',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+    outlineOffset: 3,
   },
-  // New-total preview bar (ink-soft wash).
-  newTotalBar: {
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 'var(--spacing-2)',
-    backgroundColor: INK_SOFT,
-    borderRadius: 12,
-    paddingBlock: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-3)',
+  tileHalf: {gridColumnEnd: 'span 3', minHeight: 76},
+  tileOn: {
+    backgroundColor: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'},
+    color: 'var(--color-on-accent)',
   },
-  newTotalLabel: {fontSize: 13, color: TEXT_SECONDARY},
-  newTotalAmount: {
-    fontSize: 18,
-    fontWeight: 700,
-    color: TEXT_PRIMARY,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  linkButton: {
-    appearance: 'none',
-    font: 'inherit',
-    cursor: 'pointer',
-    border: 'none',
-    backgroundColor: 'transparent',
-    color: TEXT_SECONDARY,
-    fontSize: 13,
-    fontWeight: 600,
-    textDecoration: 'underline',
-    textUnderlineOffset: 3,
-    minHeight: 44,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    paddingInline: 'var(--spacing-2)',
-  },
-  linkRow: {display: 'flex', justifyContent: 'center'},
-  // Signature strip: raised well with baseline rule + placeholder squiggle.
-  sigStrip: {
-    position: 'relative',
-    backgroundColor: SCREEN_RAISED,
-    border: `var(--border-width) solid ${SCREEN_BORDER}`,
-    borderRadius: 14,
-    height: 116,
-    overflow: 'hidden',
-  },
-  sigHeader: {
-    position: 'absolute',
-    insetBlockStart: 6,
-    insetInline: 6,
+  rate: {fontSize: 32, lineHeight: '38px', fontWeight: 720, letterSpacing: '-0.03em'},
+  rateMoney: {fontSize: 16, lineHeight: '22px', fontVariantNumeric: 'tabular-nums'},
+  half: {fontSize: 18, lineHeight: '24px', fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
+
+  split: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 'var(--spacing-2)',
+    marginBlockStart: 'auto',
+    paddingBlock: 14,
   },
-  sigLabel: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    fontSize: 12,
-    color: TEXT_SECONDARY,
-    paddingInline: 'var(--spacing-1)',
-  },
-  sigClear: {minHeight: 32, paddingInline: 'var(--spacing-2)'},
-  sigSvg: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
-  // Privacy hint chip, centered under the tiles.
-  privacyChip: {
-    alignSelf: 'center',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    borderRadius: 999,
-    border: `var(--border-width) solid ${SCREEN_BORDER}`,
-    paddingBlock: 4,
-    paddingInline: 'var(--spacing-2)',
-    fontSize: 12,
-    color: TEXT_SECONDARY,
-  },
-  // Primary charge button (ink accent).
-  ctaButton: {
-    appearance: 'none',
-    font: 'inherit',
-    cursor: 'pointer',
-    border: 'none',
-    borderRadius: 14,
-    minHeight: 52,
-    backgroundColor: INK,
-    color: ON_INK,
-    fontSize: 17,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    width: '100%',
-  },
-  // Custom-amount entry + numpad.
-  entryBlock: {textAlign: 'center', paddingBlock: 'var(--spacing-2)'},
-  entryAmount: {
-    fontSize: 40,
+  splitText: {fontSize: 17, lineHeight: '24px', fontWeight: 600},
+  stepper: {display: 'flex', alignItems: 'center', gap: 6},
+  count: {
+    minWidth: 26,
+    textAlign: 'center',
+    fontSize: 19,
     fontWeight: 700,
-    lineHeight: 1.1,
-    color: TEXT_PRIMARY,
     fontVariantNumeric: 'tabular-nums',
-    borderBottom: `2px solid ${INK}`,
-    display: 'inline-block',
-    paddingInline: 'var(--spacing-3)',
-    paddingBottom: 2,
   },
-  entryHint: {fontSize: 12, color: TEXT_SECONDARY, marginTop: 6},
-  numpad: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, 1fr)',
-    gap: 'var(--spacing-2)',
-  },
-  numKey: {
-    appearance: 'none',
-    font: 'inherit',
-    cursor: 'pointer',
-    minHeight: 56,
-    borderRadius: 14,
-    border: `var(--border-width) solid ${SCREEN_BORDER}`,
-    backgroundColor: SCREEN_RAISED,
-    color: TEXT_PRIMARY,
-    fontSize: 20,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    display: 'inline-flex',
+  stepButton: {width: 44, height: 44, borderRadius: 999},
+  cta: {
+    display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+    minHeight: 64,
+    borderWidth: 0,
+    borderRadius: 20,
+    backgroundColor: 'var(--color-accent)',
+    color: 'var(--color-on-accent)',
+    fontFamily: 'inherit',
+    fontSize: 21,
+    lineHeight: '28px',
+    fontWeight: 720,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: {default: 'pointer', ':disabled': 'default'},
+    opacity: {default: 1, ':disabled': 0.35},
+    transform: {default: 'none', ':active:not(:disabled)': 'scale(0.985)'},
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+    outlineOffset: 3,
   },
-  numKeyBlank: {visibility: 'hidden'},
-};
 
-// ============= SHARED DEVICE BITS =============
+  // ---- own amount ----
+  entry: {
+    marginBlock: 'auto',
+    textAlign: 'center',
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 68,
+    lineHeight: '74px',
+    fontWeight: 700,
+    letterSpacing: '-0.04em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  entryEmpty: {color: 'var(--color-text-secondary)', opacity: 0.55},
+  entryNote: {
+    display: 'block',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 16,
+    lineHeight: '24px',
+    fontWeight: 400,
+    letterSpacing: 0,
+    color: 'var(--color-text-secondary)',
+  },
+  pad: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginBlockEnd: 14},
+  key: {
+    display: 'grid',
+    placeItems: 'center',
+    minHeight: 66,
+    borderWidth: 0,
+    borderRadius: 18,
+    backgroundColor: {
+      default: 'var(--color-neutral)',
+      ':hover': 'var(--cp-press)',
+      ':active': 'var(--color-border-emphasized)',
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 27,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
 
-/**
- * Specimen wrapper: mono state-id caption + one-line note above the device.
- */
-function Specimen({
-  stateId,
-  note,
-  children,
-}: {
-  stateId: string;
-  note: string;
-  children: ReactNode;
-}) {
+  // ---- card, receipt, done ----
+  center: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexGrow: 1,
+    textAlign: 'center',
+  },
+  due: {
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 60,
+    lineHeight: '66px',
+    fontWeight: 720,
+    letterSpacing: '-0.04em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  target: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 22,
+    width: '100%',
+    height: 300,
+    marginBlockStart: 26,
+    borderWidth: 0,
+    borderRadius: 28,
+    backgroundColor: {default: 'var(--color-neutral)', ':hover': 'var(--cp-press)'},
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 20,
+    lineHeight: '28px',
+    fontWeight: 680,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  tapPicture: {width: 176, height: 116},
+  arc: {
+    animationName: {default: wave, [REDUCED]: 'none'},
+    animationDuration: '1.5s',
+    animationIterationCount: 'infinite',
+  },
+  arcLate: (delay: number) => ({animationDelay: `${delay}ms`}),
+  seal: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 88,
+    height: 88,
+    borderRadius: '50%',
+    backgroundColor: 'var(--cp-brand)',
+    color: 'var(--color-background-surface)',
+  },
+  sealTick: {width: 46, height: 46},
+  bottom: {marginBlockStart: 'auto'},
+  choices: {display: 'flex', flexDirection: 'column', gap: 10, width: '100%'},
+  choice: {
+    width: '100%',
+    minHeight: 64,
+    borderWidth: 0,
+    borderRadius: 20,
+    backgroundColor: {default: 'var(--color-neutral)', ':hover': 'var(--cp-press)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 19,
+    fontWeight: 660,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+  form: {display: 'flex', flexDirection: 'column', gap: 14, flexGrow: 1},
+
+  // ---- paper ----
+  paper: {
+    width: 300,
+    boxSizing: 'border-box',
+    paddingInline: 26,
+    paddingBlock: '30px 40px',
+    backgroundColor: 'var(--cp-paper)',
+    color: '#241C14',
+    fontSize: 15,
+    lineHeight: '22px',
+    fontVariantNumeric: 'tabular-nums',
+    filter: 'drop-shadow(0 18px 22px var(--cp-shadow))',
+    mask: 'linear-gradient(#000, #000) 0 0 / 100% calc(100% - 6px) no-repeat, conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) 0 100% / 12px 6px repeat-x',
+  },
+  printing: {
+    animationName: {default: print, [REDUCED]: 'none'},
+    animationDuration: '1300ms',
+    animationTimingFunction: 'steps(14, end)',
+  },
+  paperTop: {display: 'grid', justifyItems: 'center', marginBlockEnd: 20},
+  paperName: {display: 'block', marginBlockStart: 8, fontSize: 18, lineHeight: '24px', fontWeight: 720},
+  paperQuiet: {color: '#6B5D4B'},
+  line: {display: 'flex', justifyContent: 'space-between', gap: 16, paddingBlock: 3},
+  rule: {
+    height: 1,
+    marginBlock: 12,
+    backgroundImage: 'repeating-linear-gradient(90deg, #A89880 0 5px, transparent 5px 10px)',
+  },
+  total: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    fontSize: 21,
+    lineHeight: '30px',
+    fontWeight: 740,
+    letterSpacing: '-0.01em',
+  },
+  strong: {fontWeight: 680},
+});
+
+// ============= PIECES =============
+
+function BakeryMark({size, isOnPaper = false}: {size: number; isOnPaper?: boolean}) {
+  const ink = isOnPaper ? '#B5482A' : 'var(--cp-brand)';
+  const gap = isOnPaper ? 'var(--cp-paper)' : 'var(--color-background-surface)';
   return (
-    <div style={styles.specimen}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <span style={styles.captionId}>{stateId}</span>
-          <Text type="supporting" color="secondary">
-            {note}
-          </Text>
-        </HStack>
-        {children}
-      </VStack>
-    </div>
+    <svg viewBox="0 0 40 28" width={size} height={size * 0.7} aria-hidden="true">
+      <path d="M2 21C3 9 11 2 20 2s17 7 18 19c.2 3-3 5-6 3-3-1.8-7-3-12-3s-9 1.2-12 3c-3 2-6.2 0-6-3Z" fill={ink} />
+      <path d="m14 3.5 2.5 17M26 3.5 23.5 20.5M7 9l4 13M33 9l-4 13" stroke={gap} strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
   );
 }
 
-/**
- * Portrait terminal shell: Counterpoint wordmark status bar up top, then
- * whatever screen state the specimen freezes.
- */
-function DeviceFrame({children}: {children: ReactNode}) {
+function TapPicture() {
   return (
-    <div style={styles.device}>
-      <div style={styles.statusBar}>
-        <span style={styles.wordmark}>Counterpoint</span>
-        <span style={styles.metaText}>{TERMINAL_LABEL}</span>
+    <svg viewBox="0 0 176 116" {...stylex.props(s.tapPicture)} aria-hidden="true">
+      <g transform="rotate(-8 60 66)">
+        <rect x="4" y="32" width="112" height="72" rx="11" fill="var(--color-accent)" />
+        <rect x="18" y="52" width="20" height="16" rx="4" fill="var(--cp-brand)" />
+        <path d="M18 86h34M60 86h16" stroke="var(--color-on-accent)" strokeWidth="5" strokeLinecap="round" />
+      </g>
+      <g fill="none" stroke="var(--color-accent)" strokeWidth="6" strokeLinecap="round">
+        <path d="M128 42c6 9 6 21 0 30" {...stylex.props(s.arc)} />
+        <path d="M142 32c10 15 10 35 0 50" {...stylex.props(s.arc, s.arcLate(180))} />
+        <path d="M156 22c14 21 14 49 0 70" {...stylex.props(s.arc, s.arcLate(360))} />
+      </g>
+    </svg>
+  );
+}
+
+interface ReceiptProps {
+  tip: number;
+  people: number;
+  paid: number;
+  isPrinting: boolean;
+}
+
+function Receipt({tip, people, paid, isPrinting}: ReceiptProps) {
+  const total = ORDER + tip;
+  return (
+    <aside aria-label="Receipt" {...stylex.props(s.paper, isPrinting && s.printing)}>
+      <div {...stylex.props(s.paperTop)}>
+        <BakeryMark size={44} isOnPaper />
+        <span {...stylex.props(s.paperName)}>Marlow Bakery</span>
+        <span {...stylex.props(s.paperQuiet)}>Order 142, July 18, 9:24 AM</span>
       </div>
-      {children}
-    </div>
-  );
-}
-
-/** Merchant + order-total hero shared by both screen states. */
-function OrderHero() {
-  return (
-    <div style={styles.hero}>
-      <VStack gap={1} hAlign="center">
-        <span style={styles.heroMerchant}>{MERCHANT_NAME}</span>
-        <span style={styles.heroAmount}>
-          {formatCents(ORDER_TOTAL_CENTS)}
-        </span>
-        <span style={styles.metaText}>{ORDER_META}</span>
-      </VStack>
-    </div>
-  );
-}
-
-/** "Looking away is okay" privacy hint chip. */
-function PrivacyChip() {
-  return (
-    <span style={styles.privacyChip}>
-      <Icon icon={EyeOffIcon} size="sm" color="inherit" />
-      Your server looks away while you choose
-    </span>
-  );
-}
-
-// Fixed placeholder squiggle: one deterministic path over a 340x116 box.
-const SIGNATURE_PATH =
-  'M28 78 C 46 44, 62 44, 74 66 C 84 84, 96 86, 108 64 ' +
-  'C 122 40, 138 40, 150 62 C 160 80, 174 82, 188 60 ' +
-  'C 200 42, 216 46, 224 64 C 232 80, 248 78, 262 58 L 300 46';
-
-/**
- * Signature strip: baseline rule + X mark + placeholder squiggle, with the
- * Sign-here label and a Clear link pinned to the top edge.
- */
-function SignatureStrip({
-  hasSignature,
-  onClear,
-}: {
-  hasSignature: boolean;
-  onClear: () => void;
-}) {
-  return (
-    <div style={styles.sigStrip}>
-      <svg
-        style={styles.sigSvg}
-        viewBox="0 0 340 116"
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={
-          hasSignature ? 'Signature captured' : 'Empty signature area'
-        }>
-        <line
-          x1={24}
-          y1={92}
-          x2={316}
-          y2={92}
-          stroke={SCREEN_BORDER}
-          strokeWidth={1.5}
-        />
-        <text
-          x={24}
-          y={86}
-          fill={TEXT_SECONDARY}
-          fontSize={14}
-          fontFamily="inherit">
-          ×
-        </text>
-        {hasSignature ? (
-          <path
-            d={SIGNATURE_PATH}
-            fill="none"
-            stroke={INK}
-            strokeWidth={2.25}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ) : null}
-      </svg>
-      <div style={styles.sigHeader}>
-        <span style={styles.sigLabel}>
-          <Icon icon={PenLineIcon} size="sm" color="inherit" />
-          Sign here
-        </span>
-        {hasSignature ? (
-          <button
-            type="button"
-            style={{...styles.linkButton, ...styles.sigClear}}
-            onClick={onClear}>
-            Clear
-          </button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-// ============= SPECIMEN 01 · TIP SELECT =============
-
-type TipChoice = number | 'none' | null;
-
-function TipTile({
-  pct,
-  isSelected,
-  onSelect,
-}: {
-  pct: number;
-  isSelected: boolean;
-  onSelect: (pct: number) => void;
-}) {
-  const tileStyle = isSelected
-    ? {...styles.tile, ...styles.tileSelected}
-    : styles.tile;
-  return (
-    <button
-      type="button"
-      style={tileStyle}
-      aria-pressed={isSelected}
-      onClick={() => onSelect(pct)}>
-      <HStack gap={1} vAlign="center">
-        {isSelected ? (
-          <Icon icon={CheckIcon} size="sm" color="inherit" />
-        ) : null}
-        <span style={styles.tilePct}>{pct}%</span>
-      </HStack>
-      <span style={styles.tileAmt}>{formatCents(tipCentsFor(pct))}</span>
-    </button>
-  );
-}
-
-function TipSelectScreen() {
-  // Frozen default: 20% selected → $4.68 tip → $28.08 new total.
-  const [choice, setChoice] = useState<TipChoice>(DEFAULT_TIP_PCT);
-  const [hasSignature, setHasSignature] = useState(true);
-
-  const tipCents =
-    typeof choice === 'number' ? tipCentsFor(choice) : 0;
-  const newTotalCents = ORDER_TOTAL_CENTS + tipCents;
-
-  return (
-    <DeviceFrame>
-      <OrderHero />
-      <span style={styles.sectionLabel}>Add a tip?</span>
-      <div style={styles.tileGrid}>
-        {TIP_PRESETS.map(pct => (
-          <TipTile
-            key={pct}
-            pct={pct}
-            isSelected={choice === pct}
-            onSelect={setChoice}
-          />
-        ))}
-      </div>
-      <div style={styles.secondaryGrid}>
-        <button
-          type="button"
-          style={
-            choice === 'none'
-              ? {...styles.ghostTile, ...styles.tileSelected}
-              : styles.ghostTile
-          }
-          aria-pressed={choice === 'none'}
-          onClick={() => setChoice('none')}>
-          No tip
-        </button>
-        <button type="button" style={styles.ghostTile}>
-          Custom
-        </button>
-      </div>
-      <div style={styles.newTotalBar}>
-        <span style={styles.newTotalLabel}>
-          {typeof choice === 'number'
-            ? `New total with ${choice}% tip`
-            : 'New total'}
-        </span>
-        <span style={styles.newTotalAmount}>
-          {formatCents(newTotalCents)}
-        </span>
-      </div>
-      <PrivacyChip />
-      <SignatureStrip
-        hasSignature={hasSignature}
-        onClear={() => setHasSignature(false)}
-      />
-      <button type="button" style={styles.ctaButton}>
-        Charge {formatCents(newTotalCents)}
-      </button>
-      <div style={styles.linkRow}>
-        <button type="button" style={styles.linkButton}>
-          <Icon icon={UsersIcon} size="sm" color="inherit" />
-          Split this payment
-        </button>
-      </div>
-    </DeviceFrame>
-  );
-}
-
-// ============= SPECIMEN 02 · CUSTOM AMOUNT (NUMPAD) =============
-
-const NUMPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
-const MAX_ENTRY_DIGITS = 5; // caps custom tips at $999.99
-
-/** Cents-style entry: keyed digits fill from the right ("500" → $5.00). */
-function entryToCents(digits: string): number {
-  return digits.length === 0 ? 0 : parseInt(digits, 10);
-}
-
-function CustomTipScreen() {
-  // Frozen default: "500" keyed → $5.00 tip → $28.40 new total.
-  const [digits, setDigits] = useState(CUSTOM_ENTRY_DIGITS);
-
-  const tipCents = entryToCents(digits);
-  const newTotalCents = ORDER_TOTAL_CENTS + tipCents;
-
-  const pressDigit = (digit: string) => {
-    setDigits(prev => {
-      if (prev.length >= MAX_ENTRY_DIGITS) {
-        return prev;
-      }
-      const next = prev + digit;
-      // Strip a leading zero so "0" then "5" reads $0.05, not $00.5.
-      return next.replace(/^0+(?=\d)/, '');
-    });
-  };
-  const pressBackspace = () => {
-    setDigits(prev => prev.slice(0, -1));
-  };
-
-  return (
-    <DeviceFrame>
-      <OrderHero />
-      <span style={styles.sectionLabel}>Custom tip</span>
-      <div style={styles.entryBlock}>
-        <span style={styles.entryAmount} aria-live="polite">
-          {formatCents(tipCents)}
-        </span>
-        <div style={styles.entryHint}>
-          Keyed in cents — press 5 · 0 · 0 for $5.00
+      {ITEMS.map(item => (
+        <div key={item.name} {...stylex.props(s.line)}>
+          <span>{item.count > 1 ? `${item.count} × ${item.name}` : item.name}</span>
+          <span>{money(item.cents)}</span>
         </div>
+      ))}
+      <div {...stylex.props(s.rule)} />
+      <div {...stylex.props(s.line, s.paperQuiet)}>
+        <span>Tax</span>
+        <span>{money(TAX)}</span>
       </div>
-      <div style={styles.numpad}>
-        {NUMPAD_DIGITS.map(digit => (
-          <button
-            key={digit}
-            type="button"
-            style={styles.numKey}
-            onClick={() => pressDigit(digit)}>
-            {digit}
-          </button>
-        ))}
-        <span style={{...styles.numKey, ...styles.numKeyBlank}} />
-        <button
-          type="button"
-          style={styles.numKey}
-          onClick={() => pressDigit('0')}>
-          0
-        </button>
-        <button
-          type="button"
-          style={styles.numKey}
-          aria-label="Delete last digit"
-          onClick={pressBackspace}>
-          <Icon icon={DeleteIcon} size="md" color="inherit" />
-        </button>
+      <div {...stylex.props(s.line, tip > 0 ? s.strong : s.paperQuiet)}>
+        <span>Tip</span>
+        <span>{money(tip)}</span>
       </div>
-      <div style={styles.newTotalBar}>
-        <span style={styles.newTotalLabel}>New total with custom tip</span>
-        <span style={styles.newTotalAmount}>
-          {formatCents(newTotalCents)}
-        </span>
+      <div {...stylex.props(s.rule)} />
+      <div {...stylex.props(s.total)}>
+        <span>Total</span>
+        <span>{money(total)}</span>
       </div>
-      <PrivacyChip />
-      <button type="button" style={styles.ctaButton}>
-        {tipCents > 0
-          ? `Apply ${formatCents(tipCents)} tip`
-          : 'Continue without tip'}
-      </button>
-      <div style={styles.linkRow}>
-        <button type="button" style={styles.linkButton}>
-          Back to preset tips
-        </button>
-      </div>
-    </DeviceFrame>
+      {people > 1 && (
+        <div {...stylex.props(s.line, s.paperQuiet)}>
+          <span>Split {people} ways</span>
+          <span>{`${paid} of ${people} paid`}</span>
+        </div>
+      )}
+      {paid === people && (
+        <div {...stylex.props(s.line, s.paperQuiet)}>
+          <span>Paid with</span>
+          <span>{people > 1 ? `${people} cards` : 'Visa 4821'}</span>
+        </div>
+      )}
+    </aside>
   );
 }
 
 // ============= PAGE =============
 
-export default function TippingTerminalScreenTemplate() {
+export default function TippingTerminalScreen() {
+  const [step, setStep] = useState<Step>('tip');
+  const [choice, setChoice] = useState<Choice>(20);
+  const [custom, setCustom] = useState(0);
+  const [entry, setEntry] = useState(0);
+  const [people, setPeople] = useState(1);
+  const [paid, setPaid] = useState(0);
+  const [email, setEmail] = useState('');
+  const [problem, setProblem] = useState('');
+  const [thanks, setThanks] = useState('');
+  const [isPrinting, setIsPrinting] = useState(false);
+
+  const tip = tipFor(choice, custom);
+  const total = ORDER + tip;
+  const share = Math.floor(total / people);
+  const due = paid === people - 1 ? total - share * (people - 1) : share;
+
+  useEffect(() => {
+    if (step !== 'reading') return undefined;
+    const timer = window.setTimeout(() => {
+      setPaid(paid + 1);
+      setStep(paid + 1 < people ? 'card' : 'receipt');
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [step, paid, people]);
+
+  const press = (key: string) => {
+    if (key === 'back') setEntry(Math.floor(entry / 10));
+    else if (key === '00') setEntry(Math.min(MOST_TIP, entry * 100));
+    else setEntry(Math.min(MOST_TIP, entry * 10 + Number(key)));
+  };
+  const finish = (message: string, prints = false) => {
+    setThanks(message);
+    setIsPrinting(prints);
+    setStep('done');
+  };
+  const sendEmail = (event: FormEvent) => {
+    event.preventDefault();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) finish(`We sent it to ${email.trim()}.`);
+    else setProblem('Enter a full email address.');
+  };
+  const startOver = () => {
+    setStep('tip');
+    setChoice(20);
+    setCustom(0);
+    setEntry(0);
+    setPeople(1);
+    setPaid(0);
+    setEmail('');
+    setIsPrinting(false);
+  };
+
+  const shopName = (
+    <span {...stylex.props(s.shop)}>
+      <BakeryMark size={34} />
+      Marlow Bakery
+    </span>
+  );
+  const back = (to: Step) => (
+    <IconButton
+      label="Back"
+      icon={<Icon icon={ArrowLeftIcon} size="lg" color="inherit" />}
+      variant="ghost"
+      xstyle={s.round}
+      onClick={() => setStep(to)}
+    />
+  );
+
+  let view: ReactNode = null;
+  if (step === 'tip') {
+    view = (
+      <>
+        <div {...stylex.props(s.top)}>{shopName}</div>
+        <h1 {...stylex.props(s.h1)}>Add a tip?</h1>
+        <p {...stylex.props(s.lead)}>Your order is {money(ORDER)}.</p>
+        <div role="group" aria-label="Tip" {...stylex.props(s.tiles)}>
+          {RATES.map(rate => {
+            const isOn = choice === rate;
+            return (
+              <button
+                key={rate}
+                type="button"
+                aria-pressed={isOn}
+                onClick={() => setChoice(rate)}
+                {...stylex.props(s.tile, isOn && s.tileOn)}>
+                <span {...stylex.props(s.rate)}>{rate}%</span>
+                <span {...stylex.props(s.rateMoney)}>{money(tipFor(rate, 0))}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            aria-pressed={choice === 'custom'}
+            onClick={() => {
+              setEntry(custom);
+              setStep('custom');
+            }}
+            {...stylex.props(s.tile, s.tileHalf, choice === 'custom' && s.tileOn)}>
+            <span {...stylex.props(s.half)}>
+              {choice === 'custom' ? money(custom) : 'Other amount'}
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={choice === 'none'}
+            onClick={() => setChoice('none')}
+            {...stylex.props(s.tile, s.tileHalf, choice === 'none' && s.tileOn)}>
+            <span {...stylex.props(s.half)}>No tip</span>
+          </button>
+        </div>
+        <div {...stylex.props(s.split)}>
+          <span {...stylex.props(s.splitText)}>
+            {people === 1 ? 'Split the bill' : `Split ${people} ways`}
+          </span>
+          <span {...stylex.props(s.stepper)}>
+            <IconButton
+              label="Fewer people"
+              icon={<Icon icon={MinusIcon} size="md" color="inherit" />}
+              variant="secondary"
+              xstyle={s.stepButton}
+              isDisabled={people === 1}
+              onClick={() => setPeople(people - 1)}
+            />
+            <span aria-live="polite" {...stylex.props(s.count)}>
+              {people}
+            </span>
+            <IconButton
+              label="More people"
+              icon={<Icon icon={PlusIcon} size="md" color="inherit" />}
+              variant="secondary"
+              xstyle={s.stepButton}
+              isDisabled={people === MOST_PEOPLE}
+              onClick={() => setPeople(people + 1)}
+            />
+          </span>
+        </div>
+        <button type="button" onClick={() => setStep('card')} {...stylex.props(s.cta)}>
+          {people === 1 ? `Pay ${money(total)}` : `Pay ${money(share)} each`}
+        </button>
+      </>
+    );
+  }
+  if (step === 'custom') {
+    view = (
+      <>
+        <div {...stylex.props(s.top)}>{back('tip')}</div>
+        <div role="status" {...stylex.props(s.entry, entry === 0 && s.entryEmpty)}>
+          {money(entry)}
+          <span {...stylex.props(s.entryNote)}>
+            {entry > 0 ? `Makes the total ${money(ORDER + entry)}` : 'Type a tip'}
+          </span>
+        </div>
+        <div {...stylex.props(s.pad)}>
+          {KEYS.map(key => (
+            <button
+              key={key}
+              type="button"
+              aria-label={key === 'back' ? 'Delete' : key}
+              onClick={() => press(key)}
+              {...stylex.props(s.key)}>
+              {key === 'back' ? <Icon icon={DeleteIcon} size="lg" color="inherit" /> : key}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={entry === 0}
+          onClick={() => {
+            setCustom(entry);
+            setChoice('custom');
+            setStep('tip');
+          }}
+          {...stylex.props(s.cta)}>
+          Add tip
+        </button>
+      </>
+    );
+  }
+  if (step === 'card' || step === 'reading') {
+    const isReading = step === 'reading';
+    view = (
+      <>
+        <div {...stylex.props(s.top)}>{paid === 0 && !isReading ? back('tip') : shopName}</div>
+        <div {...stylex.props(s.center)}>
+          <span {...stylex.props(s.due)}>{money(due)}</span>
+          <p {...stylex.props(s.lead)}>
+            {people > 1 ? `Person ${Math.min(paid + 1, people)} of ${people}` : `With a ${money(tip)} tip`}
+          </p>
+          <button
+            type="button"
+            disabled={isReading}
+            onClick={() => setStep('reading')}
+            {...stylex.props(s.target)}>
+            {isReading ? <Spinner size="lg" aria-label="Reading card" /> : <TapPicture />}
+            {isReading ? 'Hold it there' : 'Tap or insert your card'}
+          </button>
+        </div>
+      </>
+    );
+  }
+  if (step === 'receipt') {
+    view = (
+      <>
+        <div {...stylex.props(s.center)}>
+          <span {...stylex.props(s.seal)}>
+            <CheckIcon {...stylex.props(s.sealTick)} strokeWidth={3} aria-hidden="true" />
+          </span>
+          <h1 {...stylex.props(s.h1)}>Paid {money(total)}</h1>
+          <p {...stylex.props(s.lead)}>How do you want your receipt?</p>
+        </div>
+        <div {...stylex.props(s.choices)}>
+          <button
+            type="button"
+            onClick={() => finish('Your receipt is printing.', true)}
+            {...stylex.props(s.choice)}>
+            Print it
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setProblem('');
+              setStep('email');
+            }}
+            {...stylex.props(s.choice)}>
+            Email it
+          </button>
+          <button
+            type="button"
+            onClick={() => finish('Your order will be up in a minute.')}
+            {...stylex.props(s.choice)}>
+            No receipt
+          </button>
+        </div>
+      </>
+    );
+  }
+  if (step === 'email') {
+    view = (
+      <>
+        <div {...stylex.props(s.top)}>{back('receipt')}</div>
+        <h1 {...stylex.props(s.h1)}>Where should we send it?</h1>
+        <form noValidate onSubmit={sendEmail} {...stylex.props(s.form)}>
+          <div style={{marginBlockStart: 24}}>
+            <TextInput
+              label="Email"
+              type="email"
+              size="lg"
+              hasAutoFocus
+              value={email}
+              placeholder="you@example.com"
+              onChange={value => {
+                setEmail(value);
+                setProblem('');
+              }}
+              status={problem ? {type: 'error', message: problem} : undefined}
+              controlStyle={{height: 56}}
+            />
+          </div>
+          <button type="submit" {...stylex.props(s.cta, s.bottom)}>
+            Send
+          </button>
+        </form>
+      </>
+    );
+  }
+  if (step === 'done') {
+    view = (
+      <>
+        <div {...stylex.props(s.center)}>
+          <BakeryMark size={120} />
+          <h1 {...stylex.props(s.h1)}>Thank you</h1>
+          <p {...stylex.props(s.lead)}>{thanks}</p>
+        </div>
+        <Button label="Next customer" variant="secondary" xstyle={s.choice} onClick={startOver} />
+      </>
+    );
+  }
+
   return (
-    <div style={styles.stage}>
-      <VStack gap={2} hAlign="center" style={styles.stageHeader}>
-        <Heading level={1}>Counterpoint — tipping terminal</Heading>
-        <Text type="supporting" color="secondary">
-          Counter-facing tip prompt · two frozen states · deterministic
-          fixtures
-        </Text>
-      </VStack>
-      <div style={styles.specimenRow}>
-        <Specimen
-          stateId="01 · tip-select"
-          note="Preset tiles; 20% selected with live new-total preview.">
-          <TipSelectScreen />
-        </Specimen>
-        <Specimen
-          stateId="02 · custom-amount"
-          note="Custom tip numpad; $5.00 keyed in cents-style entry.">
-          <CustomTipScreen />
-        </Specimen>
+    <main style={brandVars} {...stylex.props(s.stage)}>
+      <div {...stylex.props(s.layout)}>
+        <section aria-label="Card reader" {...stylex.props(s.reader)}>
+          <div {...stylex.props(s.bezel)}>
+            <div {...stylex.props(s.screen)}>
+              <div key={step === 'reading' ? 'card' : step} {...stylex.props(s.view)}>
+                {view}
+              </div>
+            </div>
+          </div>
+          <span {...stylex.props(s.slot)} />
+        </section>
+        <Receipt tip={step === 'custom' && entry > 0 ? entry : tip} people={people} paid={paid} isPrinting={isPrinting} />
       </div>
-    </div>
+    </main>
   );
 }

@@ -3,1661 +3,1154 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Clearway support workspace on the
- *   morning of Jul 2, 2026: seven conversations (five open, two closed with
- *   CSAT ratings), fixed SLA countdown labels, per-conversation chat threads
- *   with fixed ISO timestamps, a copilot payload per conversation (suggested
- *   reply + confidence, summary bullets, help-article matches), and a
- *   customer-context record whose seat counts and LTV math reconcile with the
- *   thread they annotate. In-session sends stamp one fixed SESSION_TIME — no
- *   Date.now(), no Math.random(), no network assets.
- * @output Support Inbox with AI Copilot — an Intercom-style live-support
- *   surface for the fictional startup Clearway. Left 320px conversation rail
- *   (All/Assigned/Unassigned SegmentedControl, per-row SLA StatusDot, CSAT
- *   emoji on closed rows); center chat thread (customer bubbles left, brand
- *   blue agent bubbles right, amber internal notes, pulsing typing indicator,
- *   macro quick-row above a Reply/Internal-note composer); right 340px AI
- *   copilot rail (suggested-reply Card with an Insert-to-composer button,
- *   rendered conversation-summary Card, help-article suggestions with
- *   confidence pills, and a customer-context Card with plan, MRR, LTV math,
- *   and a recent-events timeline). Every control is live: rail selection
- *   drives the thread and copilot, Insert and macros fill the composer,
- *   sending appends a brand-blue bubble, and Close flips the row to
- *   awaiting-CSAT.
- * @position Page template; emitted by `astryx template support-chat-copilot`
+ * Support Chat Copilot: a live support inbox where the reply is already
+ * written, and every claim in it can be checked.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header | start rail 320 (conversation list) | content (thread pane)
- *   | end panel 340 (copilot rail, scrolls).
- * Container policy: app-shell archetype — the rail and thread are dense rows
- *   and panels, no Cards. The only Cards are the copilot rail's genuine
- *   summary widgets (suggested reply, conversation summary, customer
- *   context), which are inspector-style surfaces by design.
- * Color policy: ONE brand accent — Clearway blue
- *   `light-dark(#2563EB, #60A5FA)` — on the brand mark, the copilot
- *   identity, high-confidence emphasis, and the primary send CTA. Agent
- *   bubbles are a scheme-stable brand surface `light-dark(#2563EB, #1D4ED8)`
- *   with explicit white text literals (both sides clear AA at >= 5.2:1);
- *   this is the documented exception. Internal notes ride the token amber
- *   surfaces; everything else is token-pure so both schemes work.
+ * Frame: three panes. Conversations at 312px, the chat, and Copilot at 392px.
+ *
+ * Copilot reads the chat, checks the account, and writes a reply with numbered
+ * sources. A number opens the help article with the exact line it came from.
+ * Using the reply puts it in the message box to edit, and nothing goes out until
+ * the person sends it. Questions typed to Copilot are answered from the same
+ * help articles, or it says it found nothing.
  *
  * Responsive contract:
- * - > 1240px: full three-region frame.
- * - <= 1240px: the copilot rail collapses behind a Sparkles IconButton in
- *   the page header; toggling docks the 340px end panel back.
- * - <= 860px: single-pane — the conversation rail collapses behind a back
- *   IconButton in the thread header, and the copilot toggle swaps the
- *   content region wholesale (rail, thread, or copilot always fills the
- *   width). The macro quick-row scrolls horizontally at every width.
- * - The rail list, message stream, and copilot rail scroll independently
- *   (`minHeight: 0` down every flex chain); the page header, thread header,
- *   macro row, and composer stay pinned.
+ * - >=1180px: all three panes.
+ * - 760 to 1179px: the chat with Copilot, or with the list after pressing back.
+ * - <760px: one pane at a time, with a button above the message box for Copilot.
+ *
+ * Color: Clearway blue for the person's own messages. Notes are yellow.
+ *
+ * Fixture policy: five conversations on Tuesday, July 14, 2026. The only timers
+ * are the customer typing and answering after a reply is sent.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode} from 'react';
 
-import {
-  ArrowLeftIcon,
-  BookOpenIcon,
-  CheckIcon,
-  ClockIcon,
-  CompassIcon,
-  HistoryIcon,
-  MailIcon,
-  MessageCircleIcon,
-  PaperclipIcon,
-  RefreshCwIcon,
-  ReplyIcon,
-  SearchIcon,
-  SendIcon,
-  SparklesIcon,
-  StickyNoteIcon,
-  ZapIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  Stack,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {
-  MetadataList,
-  MetadataListItem,
-} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Tab, TabList} from '@astryxdesign/core/TabList';
-import {TextArea} from '@astryxdesign/core/TextArea';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ArrowLeftIcon, ArrowUpIcon, CheckIcon, SearchIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// BRAND — Clearway blue, the single accent (see Color policy above).
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const BRAND_ACCENT = 'light-dark(#2563EB, #60A5FA)';
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(37, 99, 235, 0.10), rgba(96, 165, 250, 0.16))';
-// Agent bubbles: scheme-stable brand surface; white text clears AA on both
-// sides (#2563EB 5.2:1, #1D4ED8 6.3:1 against #FFFFFF).
-const BUBBLE_AGENT_BG = 'light-dark(#2563EB, #1D4ED8)';
-const BUBBLE_AGENT_TEXT = '#FFFFFF';
-const BUBBLE_AGENT_META = 'rgba(255, 255, 255, 0.78)';
+type ArticleId =
+  | 'hold'
+  | 'form'
+  | 'refund'
+  | 'cancel'
+  | 'address'
+  | 'fee'
+  | 'import'
+  | 'twice'
+  | 'weight';
+type Tone = 'plain' | 'short' | 'warm';
+type Pane = 'list' | 'chat' | 'copilot';
 
-// ---------------------------------------------------------------------------
-// STYLES — one typed inline record; tokens everywhere, brand literals only.
-// ---------------------------------------------------------------------------
+/** Help articles. The line in `key` is what an answer is based on. */
+const ARTICLES: Record<ArticleId, {title: string; before: string; key: string; after: string}> = {
+  hold: {
+    title: 'Why customs holds a parcel',
+    before: 'Canada checks the form on every parcel it receives.',
+    key: 'A parcel is held when the form does not say what the item is made of.',
+    after: 'It moves again about two business days after a corrected form arrives.',
+  },
+  form: {
+    title: 'Fix a customs form after shipping',
+    before: 'Open the parcel and choose Edit customs form.',
+    key: 'We send the new form to the carrier right away, and there is no charge.',
+    after: 'You have ten days before the parcel is sent back.',
+  },
+  refund: {
+    title: 'Refunds for unused labels',
+    before: 'Labels are paid for when you print them.',
+    key: 'You can get your money back for 30 days if the label was never scanned.',
+    after: 'It returns to your balance within 14 days.',
+  },
+  cancel: {
+    title: 'Cancel a label',
+    before: 'Open the label and choose Cancel.',
+    key: 'If the button is gray, the carrier has already scanned the label.',
+    after: 'Contact us if you think that is wrong.',
+  },
+  address: {
+    title: 'Change a pickup address',
+    before: 'Pickups are planned the night before.',
+    key: 'You can change the address until 8 PM the night before.',
+    after: 'After that, cancel the pickup and book a new one.',
+  },
+  fee: {
+    title: 'What a pickup costs',
+    before: 'A pickup is free with five parcels or more.',
+    key: 'Canceling is free until the driver is on the way.',
+    after: 'After that the fee is $6.',
+  },
+  import: {
+    title: 'Orders stopped importing',
+    before: 'We check your store for new orders every five minutes.',
+    key: 'Imports stop when the store password changes, until you connect it again.',
+    after: 'Missing orders arrive within five minutes of connecting.',
+  },
+  twice: {
+    title: 'Can an order import twice?',
+    before: 'Each order keeps the number your store gave it.',
+    key: 'We match on that number, so an order is never imported twice.',
+    after: 'It is safe to connect a store again at any time.',
+  },
+  weight: {
+    title: 'When a parcel weighs more than the label',
+    before: 'Carriers weigh every parcel.',
+    key: 'If a parcel is heavier than its label, the carrier bills the difference a week later.',
+    after: 'You can see each charge under Billing.',
+  },
+};
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  headerTitle: {minWidth: 0},
-  brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
+interface Message {
+  from: 'them' | 'me' | 'note';
+  text: string;
+  when: string;
+}
+
+interface Chat {
+  id: string;
+  name: string;
+  shop: string;
+  about: string;
+  wait: string;
+  isLate?: boolean;
+  isClosed?: boolean;
+  messages: Message[];
+  /** What Copilot looked up in the account. */
+  checked: {label: string; value: string}[];
+  /** Replies cite sources as [1] and [2], in the order of `sources`. */
+  draft: Record<Tone, string>;
+  sources: ArticleId[];
+  answer: string;
+}
+
+const CHATS: Chat[] = [
+  {
+    id: 'nadia',
+    name: 'Nadia Rahman',
+    shop: 'Rahman Ceramics',
+    about: 'Studio plan, 214 parcels this month',
+    wait: '4 min',
+    messages: [
+      {from: 'them', text: 'Hi! My parcel to Toronto has said “held by customs” since yesterday.', when: '2:02 PM'},
+      {from: 'them', text: 'It’s a wedding gift and the wedding is Saturday. Is there anything I can do?', when: '2:03 PM'},
+      {from: 'me', text: 'That’s stressful timing, I’m sorry. Let me look at the parcel.', when: '2:05 PM'},
+      {from: 'them', text: 'Thank you. It’s a stoneware serving bowl, if that helps.', when: '2:06 PM'},
+    ],
+    checked: [
+      {label: 'Parcel', value: 'CW 4471 9032'},
+      {label: 'Held in', value: 'Mississauga, since July 13'},
+      {label: 'Customs form', value: 'Says “gift”, no material'},
+    ],
+    draft: {
+      plain:
+        'I found it. The customs form says “gift” but not what it’s made of, and that is why it’s being held [1]. Open the parcel, choose Edit customs form, and write “stoneware serving bowl”. We send it to the carrier right away, at no charge [2]. It usually moves again in two business days, so Thursday, in time for Saturday.',
+      short:
+        'The form is missing what the item is made of [1]. Choose Edit customs form, write “stoneware serving bowl”, and we send it on for free [2]. It should move by Thursday.',
+      warm:
+        'Good news, this one is easy to fix, and there is still time before Saturday. The form says “gift” but not what it’s made of, so customs is holding it [1]. Choose Edit customs form and write “stoneware serving bowl”. We send it on right away, at no charge [2]. Parcels usually move again in two business days. I’ll keep an eye on it for you.',
+    },
+    sources: ['hold', 'form'],
+    answer: 'Done! I just saved the new form. Thank you so much, you saved the gift.',
+  },
+  {
+    id: 'kenji',
+    name: 'Kenji Mori',
+    shop: 'Mori Paper Goods',
+    about: 'Pro plan, 1,060 parcels this month',
+    wait: '18 min',
+    isLate: true,
+    messages: [
+      {from: 'them', text: 'No new orders have come in since this morning. My store has 23 that aren’t showing up here.', when: '1:48 PM'},
+      {from: 'them', text: 'I don’t want to end up with doubles if I reconnect it.', when: '1:52 PM'},
+    ],
+    checked: [
+      {label: 'Last import', value: 'Today, 8:55 AM'},
+      {label: 'Store connection', value: 'Password not accepted'},
+      {label: 'Orders waiting', value: '23'},
+    ],
+    draft: {
+      plain:
+        'Your store stopped accepting our password at 8:55 this morning, which usually means the password was changed [1]. Go to Settings, choose your store, and connect it again. All 23 orders should be here within five minutes. You won’t get doubles, because we match on the order number [2].',
+      short:
+        'Your store password changed this morning, so imports stopped [1]. Connect the store again in Settings and all 23 come in, with no doubles [2].',
+      warm:
+        'Thanks for telling us, and sorry about the wait. Your store stopped accepting our password at 8:55 this morning, usually because it was changed [1]. Connect it again in Settings and all 23 orders should arrive within five minutes. It’s completely safe. We match on the order number, so you won’t get doubles [2].',
+    },
+    sources: ['import', 'twice'],
+    answer: 'You’re right, my partner changed the password. All 23 just came in.',
+  },
+  {
+    id: 'owen',
+    name: 'Owen Pike',
+    shop: 'Pike & Daughters',
+    about: 'Starter plan, 31 parcels this month',
+    wait: '9 min',
+    messages: [
+      {from: 'them', text: 'I printed a label for the wrong size box. Can I get the $14.20 back?', when: '1:57 PM'},
+    ],
+    checked: [
+      {label: 'Label', value: 'Printed July 11, $14.20'},
+      {label: 'Scanned', value: 'Never'},
+      {label: 'Refund ends', value: 'August 10'},
+    ],
+    draft: {
+      plain:
+        'Yes. That label was never scanned, so you can get the full $14.20 back until August 10 [1]. Open the label and choose Cancel [2]. The money returns to your balance within 14 days.',
+      short: 'Yes, all $14.20. Open the label and choose Cancel [2]. It was never scanned, so it qualifies [1].',
+      warm:
+        'Yes, you can, and it only takes a moment. The label was never scanned, so the full $14.20 is yours until August 10 [1]. Open it and choose Cancel [2], and the money returns to your balance within 14 days.',
+    },
+    sources: ['refund', 'cancel'],
+    answer: 'Canceled it. Easy, thanks.',
+  },
+  {
+    id: 'lucia',
+    name: 'Lucia Ferro',
+    shop: 'Ferro Olive Oil',
+    about: 'Studio plan, 96 parcels this month',
+    wait: '2 min',
+    messages: [
+      {from: 'them', text: 'Can tomorrow’s pickup come to the warehouse and not the shop? 88 Dock Road.', when: '2:08 PM'},
+    ],
+    checked: [
+      {label: 'Pickup', value: 'July 15, 9 AM to noon'},
+      {label: 'Address', value: '12 Vine Street'},
+      {label: 'Can change until', value: 'Tonight, 8 PM'},
+    ],
+    draft: {
+      plain:
+        'Yes, you have until 8 PM tonight to change it [1]. Open the pickup, choose Edit address, and enter 88 Dock Road. The time stays the same, 9 AM to noon.',
+      short: 'Yes. Open the pickup, choose Edit address, and enter 88 Dock Road before 8 PM tonight [1].',
+      warm:
+        'Of course. You have until 8 PM tonight to change it [1]. Open the pickup, choose Edit address, and enter 88 Dock Road. The driver will still come between 9 AM and noon.',
+    },
+    sources: ['address'],
+    answer: 'Changed it. Grazie!',
+  },
+  {
+    id: 'grace',
+    name: 'Grace Obi',
+    shop: 'Obi Textiles',
+    about: 'Studio plan, 140 parcels this month',
+    wait: 'Yesterday',
+    isClosed: true,
+    messages: [
+      {from: 'them', text: 'I was charged $3.10 a week after I sent a parcel. Why?', when: '4:20 PM'},
+      {from: 'me', text: 'The parcel weighed a little more than the label said, so the carrier billed the difference. You can see it under Billing.', when: '4:26 PM'},
+      {from: 'them', text: 'Ah, that makes sense. Thanks!', when: '4:29 PM'},
+    ],
+    checked: [],
+    draft: {plain: '', short: '', warm: ''},
+    sources: ['weight'],
+    answer: '',
+  },
+];
+
+const COMMON = new Set(['what', 'when', 'does', 'have', 'they', 'their', 'with', 'this', 'that', 'long', 'much', 'about', 'your', 'will', 'from', 'after', 'were', 'there']);
+
+/** Finds the help article that shares the most words with a question. */
+function findArticle(question: string): ArticleId | null {
+  const words = question
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(word => word.length > 3 && !COMMON.has(word))
+    .map(word => word.slice(0, 5));
+  let best: ArticleId | null = null;
+  let most = 0;
+  for (const id of Object.keys(ARTICLES) as ArticleId[]) {
+    const article = ARTICLES[id];
+    const title = article.title.toLowerCase();
+    const text = `${article.before} ${article.key} ${article.after}`.toLowerCase();
+    const score = words.reduce(
+      (sum, word) => sum + (title.includes(word) ? 3 : 0) + (text.includes(word) ? 1 : 0),
+      0,
+    );
+    if (score > most) {
+      most = score;
+      best = id;
+    }
+  }
+  return best;
+}
+
+function withoutCitations(text: string): string {
+  return text.replace(/ \[\d\]/g, '');
+}
+
+// ============= STYLES =============
+
+const MID = '@media (max-width: 1179px)';
+const PHONE = '@media (max-width: 759px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#1F5BE0, #86ACFF)',
+  '--color-text-accent': 'light-dark(#1A4FC6, #9DBCFF)',
+  '--color-icon-accent': 'light-dark(#1A4FC6, #9DBCFF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #071C4D)',
+  '--color-accent-muted': 'light-dark(#E3EBFD, #1C2C50)',
+  '--color-background-body': 'light-dark(#F0F3F9, #0E1119)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #161A24)',
+  '--color-text-primary': 'light-dark(#141B2B, #EBEFF7)',
+  '--color-text-secondary': 'light-dark(#525D73, #A7B1C5)',
+  '--color-border': 'light-dark(#DFE5F0, #293041)',
+  '--color-border-emphasized': 'light-dark(#BDC8DC, #465069)',
+  '--color-neutral': 'light-dark(rgba(24, 52, 110, 0.08), rgba(208, 222, 255, 0.12))',
+  '--cw-mine': 'light-dark(#1F5BE0, #2E5FC9)',
+  '--cw-theirs': 'light-dark(#EEF1F7, #232938)',
+  '--cw-note': 'light-dark(#FFF1C9, #3D331A)',
+  '--cw-on-note': 'light-dark(#4F3B00, #F6E3AC)',
+  '--cw-mark': 'light-dark(#FFE58A, #6B5514)',
+  '--cw-late': 'light-dark(#A83A12, #FFA988)',
+  '--cw-panel': 'light-dark(#F4F7FE, #131826)',
+} as CSSProperties;
+
+const bounce = stylex.keyframes({
+  '0%, 60%, 100%': {transform: 'none', opacity: 0.45},
+  '30%': {transform: 'translateY(-4px)', opacity: 1},
+});
+const rise = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(8px)'},
+  to: {opacity: 1, transform: 'none'},
+});
+
+const s = stylex.create({
+  root: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '312px minmax(0, 1fr) 392px',
+      [MID]: 'minmax(0, 1fr) 372px',
+      [PHONE]: 'minmax(0, 1fr)',
+    },
+    height: '100dvh',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    overflow: 'hidden',
+  },
+  rootList: {
+    gridTemplateColumns: {
+      default: '312px minmax(0, 1fr) 392px',
+      [MID]: '312px minmax(0, 1fr)',
+      [PHONE]: 'minmax(0, 1fr)',
+    },
+  },
+  h2: {margin: 0, fontSize: 18, lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.015em'},
+
+  // ---- list ----
+  list: {
+    display: {default: 'flex', [MID]: 'none'},
+    flexDirection: 'column',
+    minHeight: 0,
+    paddingBlockStart: 18,
+  },
+  listShown: {display: 'flex'},
+  listHead: {display: 'flex', flexDirection: 'column', gap: 14, paddingInline: 20, paddingBlockEnd: 12},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 17, lineHeight: '26px', fontWeight: 700},
+  rows: {margin: 0, padding: 0, paddingInline: 10, paddingBlockEnd: 16, listStyleType: 'none', overflowY: 'auto'},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr)',
+    columnGap: 12,
+    width: '100%',
+    paddingBlock: 12,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {
+    backgroundColor: {
+      default: 'var(--color-background-surface)',
+      ':hover': 'var(--color-background-surface)',
+    },
+    boxShadow: '0 1px 3px var(--color-shadow)',
+  },
+  rowTop: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8},
+  name: {
+    fontSize: 15,
+    lineHeight: '21px',
+    fontWeight: 650,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  wait: {
+    flexShrink: 0,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  late: {color: 'var(--cw-late)', fontWeight: 650},
+  snippet: {
+    display: '-webkit-box',
+    WebkitBoxOrient: 'vertical',
+    WebkitLineClamp: 2,
+    overflow: 'hidden',
+    fontSize: 14,
+    lineHeight: '19px',
+    color: 'var(--color-text-secondary)',
+  },
+
+  // ---- chat ----
+  chat: {
+    display: {default: 'flex', [PHONE]: 'none'},
+    flexDirection: 'column',
+    minWidth: 0,
+    minHeight: 0,
+    backgroundColor: 'var(--color-background-surface)',
+    borderInlineStartWidth: {default: 1, [PHONE]: 0},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+  },
+  chatShown: {display: 'flex'},
+  chatHead: {
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
+    gap: 12,
+    minHeight: 68,
+    paddingInline: {default: 24, [PHONE]: 14},
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
   },
-  // ---- conversation rail ----
-  railColumn: {height: '100%', minHeight: 0},
-  railControls: {paddingInline: 'var(--spacing-3)', paddingBlock: 'var(--spacing-2)'},
-  railCounts: {paddingInline: 'var(--spacing-1)'},
-  railScroll: {
-    minHeight: 0,
-    overflowY: 'auto',
-    paddingInline: 'var(--spacing-2)',
-    paddingBottom: 'var(--spacing-3)',
+  back: {display: {default: 'none', [MID]: 'block'}, marginInlineStart: -6},
+  touch: {width: 40, height: 40, borderRadius: 999},
+  fixed: {flexShrink: 0},
+  who: {flexGrow: 1, minWidth: 0},
+  h1: {
+    margin: 0,
+    fontSize: 17,
+    lineHeight: '23px',
+    fontWeight: 700,
+    letterSpacing: '-0.01em',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   },
-  railEmpty: {paddingInline: 'var(--spacing-3)', paddingTop: 'var(--spacing-4)'},
-  // CSAT emoji sized to the row without inflating line height.
-  csatEmoji: {fontSize: 16, lineHeight: '16px', flexShrink: 0},
-  slaDotSlot: {display: 'inline-flex', alignItems: 'center', height: 16},
-  // ---- thread pane ----
-  threadColumn: {height: '100%', minHeight: 0},
-  threadHeader: {paddingInline: 'var(--spacing-4)', paddingBlock: 'var(--spacing-3)'},
-  // Status badges live on their own row — the title row's fixed content
-  // (avatar + Close) must never squeeze the customer name into ellipsis at
-  // narrow thread widths.
-  badgeRow: {paddingTop: 'var(--spacing-2)'},
-  // height 0 + flexGrow keeps long threads from pushing the pinned composer
-  // below the fold; the viewport floor keeps the frame tall in an
-  // auto-sized container (560px ≈ headers + macro row + composer chrome).
-  messageScroll: {
-    height: 0,
-    minHeight: 'max(300px, calc(100dvh - 560px))',
-    flexGrow: 1,
-    overflowY: 'auto',
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-4)',
+  quiet: {
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   },
-  messageStream: {maxWidth: 760, marginInline: 'auto', width: '100%'},
-  bubbleRowCustomer: {justifyContent: 'flex-start'},
-  bubbleRowAgent: {justifyContent: 'flex-end'},
-  bubbleCustomer: {
-    maxWidth: 520,
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 16,
-    borderStartStartRadius: 4,
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
+  thread: {flexGrow: 1, minHeight: 0, overflowY: 'auto'},
+  threadInner: {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'flex-end',
+    gap: 6,
+    minHeight: '100%',
+    maxWidth: 720,
+    marginInline: 'auto',
+    boxSizing: 'border-box',
+    paddingInline: {default: 24, [PHONE]: 14},
+    paddingBlock: 20,
   },
-  bubbleAgent: {
-    maxWidth: 520,
-    backgroundColor: BUBBLE_AGENT_BG,
-    color: BUBBLE_AGENT_TEXT,
-    borderRadius: 16,
-    borderEndEndRadius: 4,
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
+  message: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    maxWidth: '78%',
+    animationName: {default: rise, [REDUCED]: 'none'},
+    animationDuration: '260ms',
   },
-  bubbleAgentMeta: {color: BUBBLE_AGENT_META},
-  bubbleMetaRow: {paddingInline: 'var(--spacing-1)'},
-  // Amber "team eyes only" surface — internal notes must read as a
-  // different material than customer-visible bubbles.
-  noteBlock: {
-    backgroundColor: 'var(--color-background-yellow)',
-    border: 'var(--border-width) solid var(--color-border-yellow)',
-    borderRadius: 'var(--radius-container)',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
+  messageMine: {alignSelf: 'flex-end', alignItems: 'flex-end'},
+  bubble: {
+    paddingBlock: 10,
+    paddingInline: 15,
+    borderRadius: 20,
+    borderEndStartRadius: 6,
+    backgroundColor: 'var(--cw-theirs)',
+    fontSize: 15,
+    lineHeight: '22px',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
   },
-  typingBubble: {
-    backgroundColor: 'var(--color-background-muted)',
-    borderRadius: 16,
-    borderStartStartRadius: 4,
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-    display: 'inline-flex',
+  bubbleMine: {
+    borderEndStartRadius: 20,
+    borderEndEndRadius: 6,
+    backgroundColor: 'var(--cw-mine)',
+    color: '#FFFFFF',
+  },
+  bubbleNote: {backgroundColor: 'var(--cw-note)', color: 'var(--cw-on-note)'},
+  when: {
+    marginBlock: '3px 8px',
+    marginInline: 6,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  typing: {display: 'flex', gap: 5, paddingBlock: 15},
+  typingDot: {
+    width: 7,
+    height: 7,
+    borderRadius: '50%',
+    backgroundColor: 'var(--color-text-secondary)',
+    animationName: {default: bounce, [REDUCED]: 'none'},
+    animationDuration: '1.1s',
+    animationIterationCount: 'infinite',
+  },
+  typingLate: (delay: number) => ({animationDelay: `${delay}ms`}),
+
+  composerArea: {
+    width: '100%',
+    maxWidth: 720,
+    boxSizing: 'border-box',
+    marginInline: 'auto',
+    paddingInline: {default: 24, [PHONE]: 12},
+    paddingBlockEnd: {default: 20, [PHONE]: 12},
+  },
+  callCopilot: {
+    display: {default: 'none', [PHONE]: 'flex'},
     alignItems: 'center',
-    gap: 'var(--spacing-2)',
+    gap: 9,
+    width: '100%',
+    minHeight: 46,
+    marginBlockEnd: 8,
+    paddingInline: 14,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: 'var(--color-accent-muted)',
+    color: 'var(--color-text-accent)',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    fontWeight: 650,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  dayDivider: {paddingBlock: 'var(--spacing-1)'},
-  // ---- macro quick-row + composer ----
-  macroRow: {
-    paddingInline: 'var(--spacing-4)',
-    paddingBlock: 'var(--spacing-2)',
-    overflowX: 'auto',
-    flexShrink: 0,
+  composer: {
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderStyle: 'solid',
+    borderColor: {default: 'var(--color-border-emphasized)', ':focus-within': 'var(--color-accent)'},
+    padding: 8,
   },
-  macroTrack: {display: 'flex', gap: 'var(--spacing-2)', width: 'max-content'},
-  composer: {paddingInline: 'var(--spacing-4)', paddingBlock: 'var(--spacing-3)'},
-  composerNoteTint: {backgroundColor: 'var(--color-background-yellow)'},
-  // ---- copilot rail ----
-  copilotColumn: {height: '100%', minHeight: 0},
-  copilotScroll: {
+  composerNote: {backgroundColor: 'var(--cw-note)', borderColor: 'transparent', color: 'var(--cw-on-note)'},
+  area: {
+    display: 'block',
+    width: '100%',
+    boxSizing: 'border-box',
+    minHeight: 46,
+    maxHeight: 220,
+    paddingBlock: 8,
+    paddingInline: 10,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: {default: 15, [PHONE]: 16},
+    lineHeight: '22px',
+    resize: 'none',
+    outline: 'none',
+    fieldSizing: 'content',
+    '::placeholder': {color: 'var(--color-text-secondary)', opacity: 1},
+  },
+  composerFoot: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8},
+  send: {width: 40, height: 40, borderRadius: 999},
+  closed: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingBlock: 12,
+    paddingInline: 18,
+    borderRadius: 18,
+    backgroundColor: 'var(--color-neutral)',
+    fontSize: 15,
+    lineHeight: '22px',
+  },
+
+  // ---- copilot ----
+  copilot: {
+    display: {default: 'flex', [PHONE]: 'none'},
+    flexDirection: 'column',
+    minHeight: 0,
+    backgroundColor: 'var(--cw-panel)',
+    borderInlineStartWidth: {default: 1, [PHONE]: 0},
+    borderInlineStartStyle: 'solid',
+    borderInlineStartColor: 'var(--color-border)',
+  },
+  copilotShown: {display: 'flex'},
+  copilotAway: {display: {default: 'flex', [MID]: 'none'}},
+  copilotHead: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 68, paddingInline: {default: 22, [PHONE]: 14}},
+  phoneBack: {display: {default: 'none', [PHONE]: 'block'}},
+  copilotBody: {
+    flexGrow: 1,
     minHeight: 0,
     overflowY: 'auto',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-3)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 22,
+    paddingInline: {default: 22, [PHONE]: 14},
+    paddingBlockEnd: 20,
   },
-  copilotIdentity: {color: BRAND_ACCENT},
-  suggestedCard: {borderColor: BRAND_ACCENT, boxShadow: `inset 0 0 0 1px ${BRAND_ACCENT}`},
-  suggestedQuote: {
-    borderInlineStart: `2px solid ${BRAND_ACCENT}`,
-    paddingInlineStart: 'var(--spacing-3)',
+  facts: {margin: 0, display: 'grid', gap: 5, fontSize: 14, lineHeight: '20px'},
+  fact: {display: 'grid', gridTemplateColumns: '122px minmax(0, 1fr)', columnGap: 10},
+  factLabel: {color: 'var(--color-text-secondary)'},
+  factValue: {margin: 0, fontWeight: 600},
+  draft: {
+    borderRadius: 22,
+    padding: 18,
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: '0 1px 3px var(--color-shadow), 0 14px 32px -20px var(--color-shadow)',
   },
-  articleRow: {alignItems: 'flex-start'},
-  articleConfidence: {flexShrink: 0},
-  eventRow: {alignItems: 'baseline'},
-  healthRow: {display: 'inline-flex', alignItems: 'center', gap: 6},
-  ltvMath: {fontFamily: 'var(--font-family-code, monospace)', fontVariantNumeric: 'tabular-nums'},
-  // ~40px touch targets in single-pane mode (size="sm" renders 28px).
-  buttonTapTarget: {height: 40},
-  iconTapTarget: {width: 40, height: 40},
-};
+  draftText: {margin: 0, marginBlockStart: 14, fontSize: 15, lineHeight: '24px', textWrap: 'pretty'},
+  cite: {
+    display: 'inline-grid',
+    placeItems: 'center',
+    minWidth: 20,
+    height: 20,
+    marginInline: 1,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 7,
+    backgroundColor: 'var(--color-accent-muted)',
+    color: 'var(--color-text-accent)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '20px',
+    fontWeight: 700,
+    verticalAlign: 'baseline',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  citeOn: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
+  use: {width: '100%', height: 44, marginBlockStart: 16, borderRadius: 14, fontSize: 15, fontWeight: 650},
+  sources: {display: 'flex', flexDirection: 'column', gap: 8},
+  source: {borderRadius: 16, backgroundColor: 'var(--color-neutral)', overflow: 'hidden'},
+  sourceButton: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    minHeight: 46,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 600,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  passage: {
+    margin: 0,
+    paddingInline: 14,
+    paddingBlockEnd: 14,
+    fontSize: 14,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+  },
+  key: {
+    backgroundColor: 'var(--cw-mark)',
+    color: 'var(--color-text-primary)',
+    borderRadius: 4,
+    paddingInline: 2,
+    boxDecorationBreak: 'clone',
+  },
+  question: {margin: 0, marginBlockEnd: 6, fontSize: 15, lineHeight: '22px', fontWeight: 650},
+  answer: {margin: 0, marginBlockEnd: 10, fontSize: 15, lineHeight: '23px'},
+  ask: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    paddingInline: {default: 22, [PHONE]: 14},
+    paddingBlock: '10px 20px',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+  solved: {margin: 0, fontSize: 15, lineHeight: '23px'},
+});
 
-// ---------------------------------------------------------------------------
-// DATA — deterministic fixtures. The signed-in agent is Dana Whitfield on the
-// Clearway live-support inbox (15-minute first-reply SLA on Scale plans).
-// All in-session writes stamp SESSION_TIME so renders never touch a clock.
-// ---------------------------------------------------------------------------
+// ============= PIECES =============
 
-const SESSION_TIME = '2026-07-02T10:15:00';
-const CURRENT_AGENT = 'Dana Whitfield';
-
-type Channel = 'messenger' | 'email';
-type SlaLevel = 'green' | 'amber' | 'red';
-type ConversationStatus = 'open' | 'closed';
-type CsatRating = 'great' | 'okay' | 'poor';
-
-const CHANNEL_META: Record<Channel, {icon: typeof MailIcon; label: string}> = {
-  messenger: {icon: MessageCircleIcon, label: 'Messenger'},
-  email: {icon: MailIcon, label: 'Email'},
-};
-
-const SLA_DOT: Record<SlaLevel, 'success' | 'warning' | 'error'> = {
-  green: 'success',
-  amber: 'warning',
-  red: 'error',
-};
-
-const SLA_BADGE: Record<SlaLevel, 'success' | 'warning' | 'error'> = {
-  green: 'success',
-  amber: 'warning',
-  red: 'error',
-};
-
-const CSAT_META: Record<CsatRating, {emoji: string; label: string}> = {
-  great: {emoji: '😄', label: 'Rated great'},
-  okay: {emoji: '😐', label: 'Rated okay'},
-  poor: {emoji: '😞', label: 'Rated poor'},
-};
-
-interface Conversation {
-  id: string;
-  customer: string;
-  company: string;
-  email: string;
-  subject: string;
-  channel: Channel;
-  /** Fixed countdown label — no live clock in fixtures. */
-  sla: string;
-  slaLevel: SlaLevel;
-  slaTarget: string;
-  assignee: string | null;
-  status: ConversationStatus;
-  csat: CsatRating | null;
-  lastActivity: string;
-  snippet: string;
+function CopilotMark({size}: {size: number}) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <path d="M9.5 3H4.5A1.5 1.5 0 0 0 3 4.5v5A6.5 6.5 0 1 0 9.5 3Z" fill="var(--color-accent)" />
+      <circle cx="15.5" cy="15.5" r="6.6" fill="var(--color-text-primary)" stroke="var(--cw-panel)" strokeWidth="1.6" />
+      <path d="m12.7 15.6 2 2 3.6-4" stroke="var(--cw-panel)" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
 }
 
-const CONVERSATIONS: Conversation[] = [
-  {
-    id: 'conv-sso', channel: 'messenger', status: 'open', csat: null,
-    customer: 'Priya Nair', company: 'Brightloom',
-    email: 'priya.nair@brightloom.io',
-    subject: 'SSO login loop after domain change',
-    sla: '9m left', slaLevel: 'amber', slaTarget: 'First reply 15m (Scale)',
-    assignee: 'Dana Whitfield', lastActivity: '2026-07-02T10:09:00',
-    snippet: 'Is there any way to let people in while we fix this? Support queue is piling up on our side.',
-  },
-  {
-    id: 'conv-export', channel: 'email', status: 'open', csat: null,
-    customer: 'Tobias Krug', company: 'Fernhollow Labs',
-    email: 'tobias@fernhollowlabs.com',
-    subject: 'Usage export stuck at 0 rows',
-    sla: '4m left', slaLevel: 'red', slaTarget: 'First reply 30m (Growth)',
-    assignee: null, lastActivity: '2026-07-02T09:49:00',
-    snippet: 'The June usage export finishes instantly but every file comes back with headers and zero rows.',
-  },
-  {
-    id: 'conv-webhook', channel: 'messenger', status: 'open', csat: null,
-    customer: 'Amara Diallo', company: 'Quillstone',
-    email: 'amara@quillstone.app',
-    subject: 'Webhook retries hammering our endpoint',
-    sla: '12m left', slaLevel: 'amber', slaTarget: 'First reply 15m (Scale)',
-    assignee: null, lastActivity: '2026-07-02T10:03:00',
-    snippet: 'We returned 503s during a deploy and now retries are arriving faster than our rate limit allows.',
-  },
-  {
-    id: 'conv-billing', channel: 'email', status: 'open', csat: null,
-    customer: 'Elena Vasquez', company: 'Copperleaf Studio',
-    email: 'elena@copperleaf.studio',
-    subject: 'Charged after downgrade to Starter',
-    sla: '38m left', slaLevel: 'green', slaTarget: 'First reply 1h (Starter)',
-    assignee: 'Marcus Lee', lastActivity: '2026-07-02T09:12:00',
-    snippet: 'We downgraded on Jun 28 but the July 1 invoice still shows the Growth price.',
-  },
-  {
-    id: 'conv-onboard', channel: 'messenger', status: 'open', csat: null,
-    customer: 'Jonah Petrides', company: 'Saltgrass Outfitters',
-    email: 'jonah@saltgrass.co',
-    subject: 'Invite links expire before teammates click',
-    sla: '1h 02m left', slaLevel: 'green', slaTarget: 'First reply 30m (Growth)',
-    assignee: 'Ivy Tran', lastActivity: '2026-07-02T08:41:00',
-    snippet: 'Half my invites bounce with "link expired" even when people click within a day.',
-  },
-  {
-    id: 'conv-rate', channel: 'email', status: 'closed', csat: 'great',
-    customer: 'Hana Sato', company: 'Miyabi Goods',
-    email: 'hana@miyabigoods.jp',
-    subject: 'Rate limits on the search API',
-    sla: 'Met · 11m', slaLevel: 'green', slaTarget: 'First reply 15m (Scale)',
-    assignee: 'Dana Whitfield', lastActivity: '2026-07-01T16:20:00',
-    snippet: 'Perfect, the burst allowance covers our reindex window. Thanks!',
-  },
-  {
-    id: 'conv-import', channel: 'email', status: 'closed', csat: 'okay',
-    customer: 'Wes Corrigan', company: 'Bramblewood & Co.',
-    email: 'wes@bramblewood.co',
-    subject: 'CSV import mapping question',
-    sla: 'Met · 26m', slaLevel: 'green', slaTarget: 'First reply 30m (Growth)',
-    assignee: 'Rosa Delgado', lastActivity: '2026-07-01T11:47:00',
-    snippet: 'Got it working, though the docs could spell out the date format.',
-  },
-];
-
-type MessageKind = 'customer' | 'agent' | 'note';
-
-interface ThreadMessage {
-  id: string;
-  kind: MessageKind;
-  author: string;
-  time: string;
-  body: string[];
+interface SourceProps {
+  id: ArticleId;
+  number?: number;
+  isOpen: boolean;
+  onToggle: () => void;
 }
 
-const INITIAL_THREADS: Record<string, ThreadMessage[]> = {
-  'conv-sso': [
-    {
-      id: 'sso-1', kind: 'customer', author: 'Priya Nair', time: '2026-07-02T09:58:00',
-      body: [
-        'Hi — since we moved from brightloom.co to brightloom.io this morning, everyone who signs in with SSO gets bounced back to the login screen in a loop.',
-        'Google Workspace is our IdP. Password sign-in still works for our two admins, but the other 46 seats are SSO-only.',
-      ],
-    },
-    {
-      id: 'sso-2', kind: 'agent', author: 'Dana Whitfield', time: '2026-07-02T10:02:00',
-      body: [
-        "Hi Priya — sorry about that, let's get you unlooped. Quick check: did the primary domain change in your IdP as well, or only on the Clearway workspace?",
-      ],
-    },
-    {
-      id: 'sso-3', kind: 'customer', author: 'Priya Nair', time: '2026-07-02T10:04:00',
-      body: [
-        'Only on the workspace so far. Google Workspace still shows brightloom.co as the primary domain.',
-      ],
-    },
-    {
-      id: 'sso-4', kind: 'note', author: 'Marcus Lee', time: '2026-07-02T10:06:00',
-      body: [
-        'Same signature as CW-4821 last month — the SAML audience URI still points at the old domain, so the IdP rejects the assertion after redirect. Fix is re-issuing metadata from Settings → SSO, not an IdP change.',
-      ],
-    },
-    {
-      id: 'sso-5', kind: 'customer', author: 'Priya Nair', time: '2026-07-02T10:09:00',
-      body: [
-        'Also — is there any way to let people in while we fix this? Support queue is piling up on our side.',
-      ],
-    },
-  ],
-  'conv-export': [
-    {
-      id: 'export-1', kind: 'customer', author: 'Tobias Krug', time: '2026-07-02T09:49:00',
-      body: [
-        'The June usage export finishes instantly but every file comes back with headers and zero rows. Same result from the dashboard and the API.',
-        'May exports still download fine, so it looks specific to the June period.',
-      ],
-    },
-  ],
-  'conv-webhook': [
-    {
-      id: 'webhook-1', kind: 'customer', author: 'Amara Diallo', time: '2026-07-02T09:57:00',
-      body: [
-        'We returned 503s for about four minutes during a deploy and now Clearway webhook retries are arriving faster than our rate limit allows — the backlog keeps growing.',
-      ],
-    },
-    {
-      id: 'webhook-2', kind: 'customer', author: 'Amara Diallo', time: '2026-07-02T10:03:00',
-      body: [
-        'Is there a way to pause deliveries for an endpoint, or flush the retry queue once we are healthy again?',
-      ],
-    },
-  ],
-  'conv-billing': [
-    {
-      id: 'billing-1', kind: 'customer', author: 'Elena Vasquez', time: '2026-07-02T08:55:00',
-      body: [
-        'We downgraded from Growth to Starter on Jun 28, but the July 1 invoice still shows the Growth price of $249. Shouldn’t it be $59?',
-      ],
-    },
-    {
-      id: 'billing-2', kind: 'agent', author: 'Marcus Lee', time: '2026-07-02T09:12:00',
-      body: [
-        'Hi Elena — you’re right, the downgrade landed after the July invoice was generated. I’ve asked billing to reissue it at the Starter price and credit the $190 difference; you’ll see the corrected invoice within one business day.',
-      ],
-    },
-  ],
-  'conv-onboard': [
-    {
-      id: 'onboard-1', kind: 'customer', author: 'Jonah Petrides', time: '2026-07-02T08:20:00',
-      body: [
-        'Half my invites bounce with "link expired" even when people click within a day. Is there a setting I’m missing?',
-      ],
-    },
-    {
-      id: 'onboard-2', kind: 'agent', author: 'Ivy Tran', time: '2026-07-02T08:33:00',
-      body: [
-        'Hi Jonah — invite links inherit your workspace’s session policy, and yours is set to a 4-hour lifetime. I can raise invite-link expiry to 7 days without touching session length — want me to do that?',
-      ],
-    },
-    {
-      id: 'onboard-3', kind: 'customer', author: 'Jonah Petrides', time: '2026-07-02T08:41:00',
-      body: ['Yes please — 7 days would solve it.'],
-    },
-  ],
-  'conv-rate': [
-    {
-      id: 'rate-1', kind: 'customer', author: 'Hana Sato', time: '2026-07-01T16:02:00',
-      body: [
-        'Our nightly reindex bursts past the search API limit for a few minutes. Do we need a higher tier, or is there burst room on Scale?',
-      ],
-    },
-    {
-      id: 'rate-2', kind: 'agent', author: 'Dana Whitfield', time: '2026-07-01T16:13:00',
-      body: [
-        'Scale includes a 5-minute burst allowance at 3× your base limit — I’ve enabled it for your workspace, so the reindex window should pass cleanly tonight.',
-      ],
-    },
-    {
-      id: 'rate-3', kind: 'customer', author: 'Hana Sato', time: '2026-07-01T16:20:00',
-      body: ['Perfect, the burst allowance covers our reindex window. Thanks!'],
-    },
-  ],
-  'conv-import': [
-    {
-      id: 'import-1', kind: 'customer', author: 'Wes Corrigan', time: '2026-07-01T11:21:00',
-      body: [
-        'Trying to import our contact CSV — which column headers does the mapper expect, and what date format?',
-      ],
-    },
-    {
-      id: 'import-2', kind: 'agent', author: 'Rosa Delgado', time: '2026-07-01T11:39:00',
-      body: [
-        'Headers can be anything — the mapper lets you match columns on step 2. Dates need ISO format (2026-07-01); I’ve attached our template so the first import goes smoothly.',
-      ],
-    },
-    {
-      id: 'import-3', kind: 'customer', author: 'Wes Corrigan', time: '2026-07-01T11:47:00',
-      body: ['Got it working, though the docs could spell out the date format.'],
-    },
-  ],
-};
-
-/** Fixed presence fixture: which customer is mid-message right now. */
-const CUSTOMER_TYPING: Record<string, string> = {
-  'conv-sso': 'Priya Nair',
-};
-
-// ---------------------------------------------------------------------------
-// COPILOT — deterministic per-conversation payloads: a drafted reply with a
-// confidence score and basis line, rendered summary bullets, and ranked
-// help-article matches. Generated timestamps are fixed fixtures.
-// ---------------------------------------------------------------------------
-
-interface ArticleMatch {
-  id: string;
-  title: string;
-  collection: string;
-  confidence: number;
+function Source({id, number, isOpen, onToggle}: SourceProps) {
+  const article = ARTICLES[id];
+  return (
+    <div {...stylex.props(s.source)}>
+      <button type="button" aria-expanded={isOpen} onClick={onToggle} {...stylex.props(s.sourceButton)}>
+        {number !== undefined && <span {...stylex.props(s.cite, isOpen && s.citeOn)}>{number}</span>}
+        {article.title}
+      </button>
+      {isOpen && (
+        <p {...stylex.props(s.passage)}>
+          {article.before} <mark {...stylex.props(s.key)}>{article.key}</mark> {article.after}
+        </p>
+      )}
+    </div>
+  );
 }
 
-interface CopilotPayload {
-  suggestedReply: {paragraphs: string[]; basis: string; confidence: number};
-  generatedAt: string;
-  summary: string[];
-  articles: ArticleMatch[];
+// ============= PAGE =============
+
+interface Asked {
+  question: string;
+  found: ArticleId | null;
 }
 
-const COPILOT: Record<string, CopilotPayload> = {
-  'conv-sso': {
-    suggestedReply: {
-      paragraphs: [
-        'Thanks Priya — this is the SAML audience URI still pointing at brightloom.co, so Google rejects the assertion after the redirect and you land back on the login screen.',
-        'Two steps: in Clearway open Settings → SSO → Download metadata, then re-upload that file to Google Workspace. The audience URI updates to brightloom.io and sessions recover on the next sign-in — no seat re-invites needed.',
-        'In the meantime I’ve enabled 24-hour backup codes for your workspace so the other 46 seats can sign in while the metadata propagates.',
-      ],
-      basis:
-        'Drafted from resolved conversation CW-4821 and “Fix a SAML redirect loop after changing domains”.',
-      confidence: 92,
-    },
-    generatedAt: '2026-07-02T10:12:00',
-    summary: [
-      '48-seat Scale workspace hit an SSO redirect loop after this morning’s brightloom.co → brightloom.io domain change.',
-      'Google Workspace IdP still lists the old primary domain; password sign-in works for the 2 admins only.',
-      'Marcus matched the audience-URI signature to CW-4821 — fix is re-issued SAML metadata, not an IdP change.',
-      'Customer is now asking for an interim unblock while the fix lands.',
-    ],
-    articles: [
-      {id: 'art-sso-loop', title: 'Fix a SAML redirect loop after changing domains', collection: 'SSO & security', confidence: 92},
-      {id: 'art-sso-metadata', title: 'Re-issue workspace SSO metadata', collection: 'SSO & security', confidence: 87},
-      {id: 'art-backup-codes', title: 'Backup codes and break-glass access', collection: 'Account access', confidence: 74},
-    ],
-  },
-  'conv-export': {
-    suggestedReply: {
-      paragraphs: [
-        'Hi Tobias — empty June exports usually mean the export job is scoped to the workspace’s previous billing period boundary. Your period rolled on Jul 1, so the June window needs the “custom range” picker rather than the period preset.',
-        'Could you retry with an explicit Jun 1 – Jun 30 range? If that also returns 0 rows, I’ll escalate to engineering with your workspace ID.',
-      ],
-      basis: 'Drafted from “Export a custom usage date range”.',
-      confidence: 81,
-    },
-    generatedAt: '2026-07-02T10:11:00',
-    summary: [
-      'June usage exports return headers with 0 rows from both dashboard and API; May exports work.',
-      'Workspace billing period rolled on Jul 1 — period-preset scoping is the likely cause.',
-    ],
-    articles: [
-      {id: 'art-export-range', title: 'Export a custom usage date range', collection: 'Reporting', confidence: 81},
-      {id: 'art-export-api', title: 'Usage export API reference', collection: 'Developers', confidence: 66},
-    ],
-  },
-  'conv-webhook': {
-    suggestedReply: {
-      paragraphs: [
-        'Hi Amara — you can pause deliveries per endpoint from Developers → Webhooks → Pause; Clearway holds events for 72 hours and replays them in order once you resume.',
-        'Retries back off exponentially only after the endpoint stops answering — a 503 with a Retry-After header will slow them immediately if you want relief before pausing.',
-      ],
-      basis: 'Drafted from “Pause and replay webhook deliveries”.',
-      confidence: 76,
-    },
-    generatedAt: '2026-07-02T10:08:00',
-    summary: [
-      'Endpoint returned 503s for ~4 minutes during a deploy; retry volume now exceeds their rate limit.',
-      'Asking to pause deliveries or flush the retry queue once healthy.',
-    ],
-    articles: [
-      {id: 'art-webhook-pause', title: 'Pause and replay webhook deliveries', collection: 'Developers', confidence: 76},
-      {id: 'art-webhook-retry', title: 'Webhook retry and backoff schedule', collection: 'Developers', confidence: 71},
-    ],
-  },
-  'conv-billing': {
-    suggestedReply: {
-      paragraphs: [
-        'Hi Elena — confirming what Marcus set up: the corrected Starter invoice ($59) replaces the July 1 Growth invoice, and the $190 difference lands as a credit on the same billing profile within one business day.',
-      ],
-      basis: 'Drafted from “Prorations, downgrades, and invoice reissues”.',
-      confidence: 88,
-    },
-    generatedAt: '2026-07-02T09:15:00',
-    summary: [
-      'Downgraded Growth → Starter on Jun 28; July 1 invoice still billed $249 instead of $59.',
-      'Marcus queued a reissue at Starter pricing with a $190 credit.',
-    ],
-    articles: [
-      {id: 'art-billing-proration', title: 'Prorations, downgrades, and invoice reissues', collection: 'Billing', confidence: 88},
-    ],
-  },
-  'conv-onboard': {
-    suggestedReply: {
-      paragraphs: [
-        'Hi Jonah — done! Invite-link expiry for Saltgrass Outfitters is now 7 days, independent of your 4-hour session policy. Links already sent stay on the old clock, so re-send any outstanding invites.',
-      ],
-      basis: 'Drafted from “Invite links and session policies”.',
-      confidence: 69,
-    },
-    generatedAt: '2026-07-02T08:44:00',
-    summary: [
-      'Invite links expire in 4 hours because they inherit the workspace session policy.',
-      'Ivy offered a 7-day invite expiry; customer accepted at 8:41 AM.',
-    ],
-    articles: [
-      {id: 'art-invite-links', title: 'Invite links and session policies', collection: 'Workspace admin', confidence: 69},
-      {id: 'art-invite-bulk', title: 'Bulk-invite teammates via CSV', collection: 'Workspace admin', confidence: 58},
-    ],
-  },
-  'conv-rate': {
-    suggestedReply: {
-      paragraphs: [
-        'Resolved — burst allowance (3× base for 5 minutes) is enabled for Miyabi Goods; no further action needed unless tonight’s reindex still trips the limit.',
-      ],
-      basis: 'Conversation resolved; drafted as a closing recap.',
-      confidence: 84,
-    },
-    generatedAt: '2026-07-01T16:21:00',
-    summary: [
-      'Nightly reindex bursts past the search API base limit for a few minutes.',
-      'Dana enabled the Scale burst allowance (3× base, 5 minutes); customer confirmed it covers the window.',
-    ],
-    articles: [
-      {id: 'art-rate-limits', title: 'Search API rate limits and burst allowance', collection: 'Developers', confidence: 84},
-    ],
-  },
-  'conv-import': {
-    suggestedReply: {
-      paragraphs: [
-        'Glad it’s working, Wes — I’ve flagged the docs gap so the CSV guide calls out the ISO date requirement explicitly. Anything else on the import, just reply here.',
-      ],
-      basis: 'Conversation resolved; drafted as a closing recap.',
-      confidence: 78,
-    },
-    generatedAt: '2026-07-01T11:49:00',
-    summary: [
-      'CSV import mapping question: headers map on step 2, dates must be ISO (2026-07-01).',
-      'Rosa shared the import template; customer confirmed success but flagged a docs gap.',
-    ],
-    articles: [
-      {id: 'art-import-csv', title: 'Import contacts from CSV', collection: 'Getting started', confidence: 78},
-    ],
-  },
-};
+export default function SupportChatCopilot() {
+  const [chats, setChats] = useState(CHATS);
+  const [chatId, setChatId] = useState('nadia');
+  const [filter, setFilter] = useState('open');
+  const [query, setQuery] = useState('');
+  const [pane, setPane] = useState<Pane>('chat');
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [mode, setMode] = useState('reply');
+  const [tone, setTone] = useState<Tone>('plain');
+  const [openSource, setOpenSource] = useState<ArticleId | null>('hold');
+  const [asked, setAsked] = useState<Record<string, Asked>>({});
+  const [ask, setAsk] = useState('');
+  const [typing, setTyping] = useState<string[]>([]);
+  const [sent, setSent] = useState<string[]>([]);
+  const [answered, setAnswered] = useState<string[]>([]);
+  const timers = useRef<number[]>([]);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const areaRef = useRef<HTMLTextAreaElement>(null);
 
-// ---------------------------------------------------------------------------
-// CUSTOMER CONTEXT — plan, LTV (months × MRR, shown as math), health, and a
-// recent-events feed that reconciles with the thread it annotates (e.g.
-// Brightloom: 46 SSO-only + 2 admin seats = the 48 seats shown here).
-// ---------------------------------------------------------------------------
+  const chat = chats.find(item => item.id === chatId) ?? chats[0];
+  const text = texts[chat.id] ?? '';
+  const isNote = mode === 'note';
+  const isTyping = typing.includes(chat.id);
+  const wasAnswered = answered.includes(chat.id);
+  const draft = chat.draft[tone];
+  const isInBox = draft !== '' && text === withoutCitations(draft);
+  const answer = asked[chat.id];
+  const openCount = chats.filter(item => !item.isClosed).length;
+  const words = query.trim().toLowerCase();
+  const shown = chats.filter(
+    item =>
+      (filter === 'closed') === Boolean(item.isClosed) &&
+      `${item.name} ${item.shop} ${item.messages.map(message => message.text).join(' ')}`
+        .toLowerCase()
+        .includes(words),
+  );
 
-type CustomerHealth = 'healthy' | 'watch' | 'at-risk';
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(timer => window.clearTimeout(timer));
+  }, []);
+  useEffect(() => {
+    const thread = threadRef.current;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }, [chat.id, chat.messages.length, isTyping, pane]);
 
-const HEALTH_META: Record<
-  CustomerHealth,
-  {label: string; dot: 'success' | 'warning' | 'error'}
-> = {
-  healthy: {label: 'Healthy', dot: 'success'},
-  watch: {label: 'Watch', dot: 'warning'},
-  'at-risk': {label: 'At risk', dot: 'error'},
-};
+  const say = (id: string, message: Message) =>
+    setChats(list =>
+      list.map(item => (item.id === id ? {...item, messages: [...item.messages, message]} : item)),
+    );
+  const setText = (value: string) => setTexts(all => ({...all, [chat.id]: value}));
+  const setClosed = (isClosed: boolean) => {
+    setChats(list => list.map(item => (item.id === chat.id ? {...item, isClosed} : item)));
+    setFilter(isClosed ? 'closed' : 'open');
+  };
 
-interface CustomerEvent {
-  id: string;
-  label: string;
-  time: string;
-}
+  const open = (item: Chat) => {
+    setChatId(item.id);
+    setPane('chat');
+    setTone('plain');
+    setMode('reply');
+    setAsk('');
+    setOpenSource(null);
+  };
+  const applyDraft = () => {
+    setMode('reply');
+    setText(withoutCitations(draft));
+    setPane('chat');
+    areaRef.current?.focus();
+  };
+  const send = () => {
+    const value = text.trim();
+    if (!value) return;
+    const {id, answer: reply} = chat;
+    say(id, {from: isNote ? 'note' : 'me', text: value, when: '2:10 PM'});
+    setText('');
+    if (isNote || sent.includes(id) || !reply) return;
+    setSent(list => [...list, id]);
+    timers.current.push(
+      window.setTimeout(() => setTyping(list => [...list, id]), 900),
+      window.setTimeout(() => {
+        setTyping(list => list.filter(item => item !== id));
+        setAnswered(list => [...list, id]);
+        say(id, {from: 'them', text: reply, when: '2:12 PM'});
+      }, 3200),
+    );
+  };
+  const askCopilot = (event: FormEvent) => {
+    event.preventDefault();
+    const question = ask.trim();
+    if (!question) return;
+    setAsked(all => ({...all, [chat.id]: {question, found: findArticle(question)}}));
+    setAsk('');
+  };
+  const toggleSource = (id: ArticleId) => setOpenSource(openSource === id ? null : id);
 
-interface CustomerContext {
-  plan: string;
-  mrr: string;
-  seats: number;
-  since: string;
-  ltv: string;
-  /** months × MRR — must multiply out to `ltv` exactly. */
-  ltvMath: string;
-  health: CustomerHealth;
-  events: CustomerEvent[];
-}
-
-const CUSTOMER_CONTEXT: Record<string, CustomerContext> = {
-  'conv-sso': {
-    plan: 'Scale', mrr: '$749', seats: 48, since: 'Mar 2024',
-    ltv: '$20,972', ltvMath: '28 mo × $749', health: 'watch',
-    events: [
-      {id: 'ev-sso-1', label: 'Primary domain changed to brightloom.io', time: '2026-07-02T09:41:00'},
-      {id: 'ev-sso-2', label: 'SSO sign-in failures spiked — 61 in 15 min', time: '2026-07-02T09:52:00'},
-      {id: 'ev-sso-3', label: '2 admin password sign-ins', time: '2026-07-02T09:55:00'},
-    ],
-  },
-  'conv-export': {
-    plan: 'Growth', mrr: '$249', seats: 12, since: 'Nov 2025',
-    ltv: '$1,992', ltvMath: '8 mo × $249', health: 'healthy',
-    events: [
-      {id: 'ev-export-1', label: 'Billing period rolled over', time: '2026-07-01T00:00:00'},
-      {id: 'ev-export-2', label: '4 empty export jobs completed', time: '2026-07-02T09:47:00'},
-    ],
-  },
-  'conv-webhook': {
-    plan: 'Scale', mrr: '$749', seats: 31, since: 'Jun 2023',
-    ltv: '$27,713', ltvMath: '37 mo × $749', health: 'healthy',
-    events: [
-      {id: 'ev-webhook-1', label: 'Endpoint error rate hit 100% for 4 min', time: '2026-07-02T09:38:00'},
-      {id: 'ev-webhook-2', label: 'Webhook retry queue reached 1,840 events', time: '2026-07-02T10:01:00'},
-    ],
-  },
-  'conv-billing': {
-    plan: 'Starter', mrr: '$59', seats: 4, since: 'Jan 2026',
-    ltv: '$354', ltvMath: '6 mo × $59', health: 'watch',
-    events: [
-      {id: 'ev-billing-1', label: 'Plan downgraded Growth → Starter', time: '2026-06-28T14:03:00'},
-      {id: 'ev-billing-2', label: 'Invoice #INV-20441 issued at $249', time: '2026-07-01T06:00:00'},
-    ],
-  },
-  'conv-onboard': {
-    plan: 'Growth', mrr: '$249', seats: 9, since: 'Apr 2026',
-    ltv: '$747', ltvMath: '3 mo × $249', health: 'healthy',
-    events: [
-      {id: 'ev-onboard-1', label: '6 invites sent, 3 expired unclicked', time: '2026-07-01T17:22:00'},
-      {id: 'ev-onboard-2', label: 'Session policy set to 4h lifetime', time: '2026-06-30T10:10:00'},
-    ],
-  },
-  'conv-rate': {
-    plan: 'Scale', mrr: '$749', seats: 22, since: 'Sep 2024',
-    ltv: '$16,478', ltvMath: '22 mo × $749', health: 'healthy',
-    events: [
-      {id: 'ev-rate-1', label: 'Burst allowance enabled (3× base, 5 min)', time: '2026-07-01T16:13:00'},
-    ],
-  },
-  'conv-import': {
-    plan: 'Growth', mrr: '$249', seats: 7, since: 'May 2026',
-    ltv: '$498', ltvMath: '2 mo × $249', health: 'healthy',
-    events: [
-      {id: 'ev-import-1', label: 'First CSV import completed — 312 contacts', time: '2026-07-01T11:45:00'},
-    ],
-  },
-};
-
-// ---------------------------------------------------------------------------
-// MACROS — the quick-row above the composer; clicking loads the body into
-// the draft so the agent edits before sending.
-// ---------------------------------------------------------------------------
-
-interface Macro {
-  id: string;
-  label: string;
-  body: string;
-}
-
-const MACROS: Macro[] = [
-  {
-    id: 'macro-har',
-    label: 'Ask for HAR file',
-    body: 'Could you capture a HAR file of the failing request? In Chrome: DevTools → Network → check "Preserve log", reproduce the issue, then right-click → "Save all as HAR" and attach it here.',
-  },
-  {
-    id: 'macro-backup',
-    label: 'Enable backup codes',
-    body: 'I’ve enabled 24-hour backup codes for your workspace — admins can issue them from Settings → Members while we work on the fix.',
-  },
-  {
-    id: 'macro-escalate',
-    label: 'Escalate to engineering',
-    body: 'I’m escalating this to our engineering team with your workspace ID and the details above. You’ll hear back in this conversation as soon as we have a diagnosis — typically within a few hours.',
-  },
-  {
-    id: 'macro-refund',
-    label: 'Refund policy',
-    body: 'Our refund policy: billing mistakes are always corrected with a credit or refund to the original payment method within 5 business days. Downgrades take effect at the next billing period unless a proration is requested.',
-  },
-  {
-    id: 'macro-close',
-    label: 'Close with CSAT',
-    body: 'Glad we could get this sorted! I’m closing the conversation now — you’ll get a one-tap rating request, and replying here any time will reopen it with the full history intact.',
-  },
-];
-
-type RailFilter = 'all' | 'assigned' | 'unassigned';
-type ComposerMode = 'reply' | 'note';
-
-// ---------------------------------------------------------------------------
-// MESSAGE BLOCKS — customer bubbles left, brand-blue agent bubbles right,
-// amber internal notes full-width. Defined at module level (never inline in
-// the page component) so React state is preserved across re-renders.
-// ---------------------------------------------------------------------------
-
-function MessageBlock({message}: {message: ThreadMessage}) {
-  if (message.kind === 'note') {
+  const draftParts: ReactNode[] = draft.split(/(\[\d\])/).map((part, index) => {
+    const match = /^\[(\d)\]$/.exec(part);
+    if (!match) return part;
+    const number = Number(match[1]);
+    const id = chat.sources[number - 1];
     return (
-      <div style={styles.noteBlock}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center">
-            <Icon icon={StickyNoteIcon} size="sm" color="secondary" />
-            <StackItem size="fill">
-              <Text type="supporting" weight="semibold">
-                Internal note · {message.author}
-              </Text>
-            </StackItem>
-            <Timestamp
-              value={message.time}
-              format="time"
-              hasTooltip={false}
-              type="supporting"
-              color="secondary"
-            />
-          </HStack>
-          {message.body.map((paragraph, index) => (
-            <Text key={index} type="body">
-              {paragraph}
-            </Text>
-          ))}
-          <Text type="supporting" color="secondary">
-            Only visible to the Clearway team.
-          </Text>
-        </VStack>
+      <button
+        key={`${index} ${part}`}
+        type="button"
+        aria-label={`Source ${number}, ${ARTICLES[id].title}`}
+        aria-pressed={openSource === id}
+        onClick={() => toggleSource(id)}
+        {...stylex.props(s.cite, openSource === id && s.citeOn)}>
+        {number}
+      </button>
+    );
+  });
+
+  const first = chat.name.split(' ')[0];
+  const lastMessage = chat.messages[chat.messages.length - 1];
+  const needsReply = !chat.isClosed && !sent.includes(chat.id) && lastMessage.from !== 'me';
+
+  let copilotTop: ReactNode;
+  if (chat.isClosed) {
+    copilotTop = <p {...stylex.props(s.solved)}>This conversation is closed. {first} got an answer.</p>;
+  } else if (wasAnswered) {
+    copilotTop = (
+      <div {...stylex.props(s.draft)}>
+        <h2 {...stylex.props(s.h2)}>This looks solved</h2>
+        <p {...stylex.props(s.solved)}>{first} says it worked. If they write again, it opens back up.</p>
+        <Button label="Close conversation" variant="primary" xstyle={s.use} onClick={() => setClosed(true)} />
       </div>
     );
-  }
-  const isAgent = message.kind === 'agent';
-  return (
-    <HStack
-      gap={2}
-      vAlign="end"
-      style={isAgent ? styles.bubbleRowAgent : styles.bubbleRowCustomer}>
-      {!isAgent && <Avatar name={message.author} size="md" />}
-      <VStack gap={1}>
-        <div style={isAgent ? styles.bubbleAgent : styles.bubbleCustomer}>
-          <VStack gap={1}>
-            {message.body.map((paragraph, index) => (
-              <Text key={index} type="body" color="inherit">
-                {paragraph}
-              </Text>
-            ))}
-            <div style={isAgent ? styles.bubbleAgentMeta : undefined}>
-              <Text type="supporting" color={isAgent ? 'inherit' : 'secondary'}>
-                {message.author} ·{' '}
-                <Timestamp
-                  value={message.time}
-                  format="time"
-                  hasTooltip={false}
-                  type="supporting"
-                  color="inherit"
-                />
-              </Text>
-            </div>
-          </VStack>
-        </div>
-      </VStack>
-      {isAgent && <Avatar name={message.author} size="md" />}
-    </HStack>
-  );
-}
-
-/** Pulsing "customer is typing" bubble — presence is a fixed fixture. */
-function TypingIndicator({name}: {name: string}) {
-  return (
-    <HStack gap={2} vAlign="end" style={styles.bubbleRowCustomer}>
-      <Avatar name={name} size="md" />
-      <div style={styles.typingBubble} aria-label={`${name} is typing`}>
-        <StatusDot variant="accent" isPulsing label="Typing" />
-        <Text type="supporting" color="secondary">
-          {name.split(' ')[0]} is typing…
-        </Text>
+  } else if (sent.includes(chat.id)) {
+    copilotTop = (
+      <div {...stylex.props(s.draft)}>
+        <h2 {...stylex.props(s.h2)}>Reply sent</h2>
+        <p {...stylex.props(s.solved)}>Copilot reads the next message as soon as {first} writes back.</p>
       </div>
-    </HStack>
-  );
-}
+    );
+  } else {
+    copilotTop = (
+      <>
+        <dl {...stylex.props(s.facts)}>
+          {chat.checked.map(fact => (
+            <div key={fact.label} {...stylex.props(s.fact)}>
+              <dt {...stylex.props(s.factLabel)}>{fact.label}</dt>
+              <dd {...stylex.props(s.factValue)}>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+        <section aria-label="Suggested reply" {...stylex.props(s.draft)}>
+          <SegmentedControl
+            label="How it sounds"
+            layout="fill"
+            value={tone}
+            onChange={value => setTone(value as Tone)}>
+            <SegmentedControlItem value="plain" label="Plain" />
+            <SegmentedControlItem value="short" label="Shorter" />
+            <SegmentedControlItem value="warm" label="Warmer" />
+          </SegmentedControl>
+          <p {...stylex.props(s.draftText)}>{draftParts}</p>
+          <Button
+            label={isInBox ? 'In your message box' : 'Use this reply'}
+            variant={isInBox ? 'secondary' : 'primary'}
+            icon={isInBox ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : undefined}
+            xstyle={s.use}
+            onClick={applyDraft}
+          />
+        </section>
+        <section aria-label="Sources" {...stylex.props(s.sources)}>
+          {chat.sources.map((id, index) => (
+            <Source
+              key={id}
+              id={id}
+              number={index + 1}
+              isOpen={openSource === id}
+              onToggle={() => toggleSource(id)}
+            />
+          ))}
+        </section>
+      </>
+    );
+  }
 
-/** Confidence pill — success ≥ 85, warning ≥ 70, neutral below. */
-function ConfidencePill({confidence}: {confidence: number}) {
-  const variant =
-    confidence >= 85 ? 'success' : confidence >= 70 ? 'warning' : 'neutral';
   return (
-    <Tooltip content="Copilot match confidence against resolved conversations and the help center">
-      <Badge label={`${confidence}% match`} variant={variant} />
-    </Tooltip>
-  );
-}
-
-/** Copilot rail section heading with the brand-accented sparkle. */
-function CopilotSectionTitle({
-  icon,
-  title,
-}: {
-  icon: typeof SparklesIcon;
-  title: string;
-}) {
-  return (
-    <HStack gap={2} vAlign="center">
-      <Icon icon={icon} size="sm" color="secondary" />
-      <Text type="supporting" weight="semibold">
-        {title}
-      </Text>
-    </HStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function SupportChatCopilotTemplate() {
-  const [selectedId, setSelectedId] = useState('conv-sso');
-  const [railFilter, setRailFilter] = useState<RailFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [composerMode, setComposerMode] = useState<ComposerMode>('reply');
-  const [draft, setDraft] = useState('');
-  const [threadById, setThreadById] =
-    useState<Record<string, ThreadMessage[]>>(INITIAL_THREADS);
-  const [statusById, setStatusById] = useState<
-    Record<string, ConversationStatus>
-  >(() => Object.fromEntries(CONVERSATIONS.map(c => [c.id, c.status])));
-  // Responsive contract (see file header).
-  const isCopilotCollapsed = useMediaQuery('(max-width: 1240px)');
-  const [isCopilotOpen, setIsCopilotOpen] = useState(false);
-  const isSinglePane = useMediaQuery('(max-width: 860px)');
-  const [isRailShownOnMobile, setIsRailShownOnMobile] = useState(false);
-  const streamRef = useRef<HTMLElement | null>(null);
-
-  const selected =
-    CONVERSATIONS.find(conversation => conversation.id === selectedId) ??
-    CONVERSATIONS[0];
-  const selectedThread = threadById[selected.id];
-  const selectedStatus = statusById[selected.id];
-  const selectedCopilot = COPILOT[selected.id];
-  const selectedContext = CUSTOMER_CONTEXT[selected.id];
-  const typingCustomer =
-    selectedStatus === 'open' ? CUSTOMER_TYPING[selected.id] : undefined;
-
-  // Live chat opens pinned to the newest message; re-pin on switch and send.
-  useEffect(() => {
-    const streamEl = streamRef.current;
-    if (streamEl) {
-      streamEl.scrollTop = streamEl.scrollHeight;
-    }
-  }, [selectedId, selectedThread.length]);
-
-  const openCount = useMemo(
-    () =>
-      CONVERSATIONS.filter(
-        conversation => statusById[conversation.id] === 'open',
-      ).length,
-    [statusById],
-  );
-  const unassignedCount = useMemo(
-    () =>
-      CONVERSATIONS.filter(
-        conversation =>
-          conversation.assignee === null &&
-          statusById[conversation.id] === 'open',
-      ).length,
-    [statusById],
-  );
-
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const visibleConversations = useMemo(() => {
-    return CONVERSATIONS.filter(conversation => {
-      if (railFilter === 'assigned' && conversation.assignee === null) {
-        return false;
-      }
-      if (railFilter === 'unassigned' && conversation.assignee !== null) {
-        return false;
-      }
-      if (normalizedQuery === '') {
-        return true;
-      }
-      return (
-        conversation.customer.toLowerCase().includes(normalizedQuery) ||
-        conversation.company.toLowerCase().includes(normalizedQuery) ||
-        conversation.subject.toLowerCase().includes(normalizedQuery)
-      );
-    });
-  }, [railFilter, normalizedQuery]);
-
-  const openConversation = (id: string) => {
-    setSelectedId(id);
-    setDraft('');
-    setComposerMode('reply');
-    setIsRailShownOnMobile(false);
-    setIsCopilotOpen(false);
-  };
-
-  const sendDraft = () => {
-    const body = draft.trim();
-    if (body === '') {
-      return;
-    }
-    const kind: MessageKind = composerMode === 'reply' ? 'agent' : 'note';
-    setThreadById(prev => ({
-      ...prev,
-      [selected.id]: [
-        ...prev[selected.id],
-        {
-          id: `live-${selected.id}-${prev[selected.id].length}`,
-          kind,
-          author: CURRENT_AGENT,
-          time: SESSION_TIME,
-          body: body.split('\n\n'),
-        },
-      ],
-    }));
-    setDraft('');
-  };
-
-  const insertIntoComposer = (text: string) => {
-    setDraft(text);
-    setComposerMode('reply');
-  };
-
-  const closeConversation = () => {
-    setStatusById(prev => ({...prev, [selected.id]: 'closed'}));
-  };
-  const reopenConversation = () => {
-    setStatusById(prev => ({...prev, [selected.id]: 'open'}));
-  };
-
-  // ---- conversation rail ----
-  const railPane = (
-    <Stack direction="vertical" style={styles.railColumn}>
-      <VStack gap={2} style={styles.railControls}>
-        <SegmentedControl
-          label="Inbox filter"
-          value={railFilter}
-          onChange={value => setRailFilter(value as RailFilter)}
-          size="sm"
-          layout="fill">
-          <SegmentedControlItem value="all" label="All" />
-          <SegmentedControlItem value="assigned" label="Assigned" />
-          <SegmentedControlItem value="unassigned" label="Unassigned" />
-        </SegmentedControl>
-        <TextInput
-          label="Search conversations"
-          isLabelHidden
-          size="sm"
-          placeholder="Search name, company, subject…"
-          startIcon={SearchIcon}
-          value={searchQuery}
-          onChange={setSearchQuery}
-        />
-        <div style={styles.railCounts}>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {openCount} open · {unassignedCount} unassigned
-          </Text>
-        </div>
-      </VStack>
-      <Divider />
-      <StackItem size="fill" style={styles.railScroll}>
-        {visibleConversations.length === 0 ? (
-          <div style={styles.railEmpty}>
-            <Text type="supporting" color="secondary">
-              {normalizedQuery === ''
-                ? 'Nothing in this view — switch the filter to see the rest of the inbox.'
-                : `No conversations match "${searchQuery.trim()}".`}
-            </Text>
+    <main style={brandVars} {...stylex.props(s.root, pane === 'list' && s.rootList)}>
+      <section aria-label="Conversations" {...stylex.props(s.list, pane === 'list' && s.listShown)}>
+        <div {...stylex.props(s.listHead)}>
+          <div {...stylex.props(s.brand)}>
+            <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">
+              <rect width="28" height="28" rx="9" fill="#1F5BE0" />
+              <path d="M6 18.5c5 0 4-9 9-9h6.5M18 6l3.8 3.5L18 13" stroke="#FFFFFF" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Clearway support
           </div>
+          <TextInput
+            label="Search conversations"
+            isLabelHidden
+            startIcon={SearchIcon}
+            placeholder="Search"
+            value={query}
+            onChange={setQuery}
+            hasClear
+          />
+          <SegmentedControl label="Which conversations" layout="fill" value={filter} onChange={setFilter}>
+            <SegmentedControlItem value="open" label={`Open ${openCount}`} />
+            <SegmentedControlItem value="closed" label={`Closed ${chats.length - openCount}`} />
+          </SegmentedControl>
+        </div>
+        {shown.length === 0 ? (
+          <EmptyState
+            isCompact
+            title={words ? 'Nothing matches' : 'All caught up'}
+            description={words ? 'Try a name or a word from the chat.' : 'New conversations show up here.'}
+          />
         ) : (
-          <List density="compact" hasDividers>
-            {visibleConversations.map(conversation => {
-              const status = statusById[conversation.id];
-              const isClosed = status === 'closed';
+          <ul {...stylex.props(s.rows)}>
+            {shown.map(item => {
+              const last = item.messages[item.messages.length - 1];
+              const isWaiting = !item.isClosed && last.from === 'them' && !answered.includes(item.id);
+              let status = item.wait;
+              if (!isWaiting && !item.isClosed) status = 'Now';
               return (
-                <ListItem
-                  key={conversation.id}
-                  isSelected={conversation.id === selectedId}
-                  onClick={() => openConversation(conversation.id)}
-                  startContent={
-                    <Tooltip
-                      content={
-                        isClosed
-                          ? `Closed · ${conversation.sla}`
-                          : `SLA · ${conversation.sla} (${conversation.slaTarget})`
-                      }>
-                      <span style={styles.slaDotSlot}>
-                        <StatusDot
-                          variant={
-                            isClosed ? 'neutral' : SLA_DOT[conversation.slaLevel]
-                          }
-                          label={isClosed ? 'Closed' : `SLA ${conversation.sla}`}
-                        />
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-current={item.id === chat.id ? 'true' : undefined}
+                    onClick={() => open(item)}
+                    {...stylex.props(s.row, item.id === chat.id && s.rowOn)}>
+                    <Avatar name={item.name} size={40} />
+                    <span style={{minWidth: 0}}>
+                      <span {...stylex.props(s.rowTop)}>
+                        <span {...stylex.props(s.name)}>{item.name}</span>
+                        <span {...stylex.props(s.wait, isWaiting && item.isLate && s.late)}>{status}</span>
                       </span>
-                    </Tooltip>
-                  }
-                  label={
-                    <HStack gap={2} vAlign="center">
-                      <StackItem size="fill">
-                        <Text type="body" weight="semibold" maxLines={1}>
-                          {conversation.customer} · {conversation.company}
-                        </Text>
-                      </StackItem>
-                      {isClosed &&
-                        (conversation.csat !== null ? (
-                          <Tooltip
-                            content={`CSAT: ${CSAT_META[conversation.csat].label}`}>
-                            <span
-                              style={styles.csatEmoji}
-                              role="img"
-                              aria-label={CSAT_META[conversation.csat].label}>
-                              {CSAT_META[conversation.csat].emoji}
-                            </span>
-                          </Tooltip>
-                        ) : (
-                          <Token label="Awaiting CSAT" size="sm" color="gray" />
-                        ))}
-                    </HStack>
-                  }
-                  description={
-                    <VStack gap={1}>
-                      <Text type="supporting" color="primary" maxLines={1}>
-                        {conversation.subject}
-                      </Text>
-                      <HStack gap={2} vAlign="center">
-                        <Icon
-                          icon={CHANNEL_META[conversation.channel].icon}
-                          size="sm"
-                          color="secondary"
-                        />
-                        {conversation.assignee === null ? (
-                          <Token label="Unassigned" size="sm" color="gray" />
-                        ) : (
-                          <HStack gap={1} vAlign="center">
-                            <Avatar name={conversation.assignee} size={16} />
-                            <Text type="supporting" color="secondary" maxLines={1}>
-                              {conversation.assignee.split(' ')[0]}
-                            </Text>
-                          </HStack>
-                        )}
-                        <StackItem size="fill">
-                          <span />
-                        </StackItem>
-                        <Timestamp
-                          value={conversation.lastActivity}
-                          format="time"
-                          hasTooltip={false}
-                          type="supporting"
-                          color="secondary"
-                        />
-                      </HStack>
-                    </VStack>
-                  }
-                />
+                      <span {...stylex.props(s.snippet)}>
+                        {last.from === 'me' ? `You: ${last.text}` : last.text}
+                      </span>
+                    </span>
+                  </button>
+                </li>
               );
             })}
-          </List>
+          </ul>
         )}
-      </StackItem>
-    </Stack>
-  );
+      </section>
 
-  // ---- thread pane ----
-  const threadBadges = (
-    <>
-      {selectedStatus === 'open' ? (
-        <>
-          <Badge label="Open" variant="info" />
-          <Tooltip content={selected.slaTarget}>
-            <Badge
-              label={`SLA · ${selected.sla}`}
-              variant={SLA_BADGE[selected.slaLevel]}
-              icon={<Icon icon={ClockIcon} size="sm" />}
-            />
-          </Tooltip>
-        </>
-      ) : (
-        <>
-          <Badge label="Closed" variant="neutral" />
-          {selected.csat !== null && (
-            <Tooltip content={`CSAT: ${CSAT_META[selected.csat].label}`}>
-              <Badge
-                label={`${CSAT_META[selected.csat].emoji} ${CSAT_META[selected.csat].label}`}
-                variant="neutral"
+      <section aria-label={`Chat with ${chat.name}`} {...stylex.props(s.chat, pane === 'chat' && s.chatShown)}>
+        <header {...stylex.props(s.chatHead)}>
+          {pane !== 'list' && (
+            <span {...stylex.props(s.back)}>
+              <IconButton
+                label="All conversations"
+                icon={<Icon icon={ArrowLeftIcon} size="md" color="inherit" />}
+                variant="ghost"
+                xstyle={s.touch}
+                onClick={() => setPane('list')}
               />
-            </Tooltip>
-          )}
-        </>
-      )}
-    </>
-  );
-
-  const threadPane = (
-    <Stack direction="vertical" style={styles.threadColumn}>
-      <div style={styles.threadHeader}>
-        <HStack gap={3} vAlign="center">
-          {isSinglePane && (
-            <IconButton
-              label="Back to inbox"
-              tooltip="Back to inbox"
-              size="sm"
-              variant="ghost"
-              icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-              style={styles.iconTapTarget}
-              onClick={() => setIsRailShownOnMobile(true)}
-            />
-          )}
-          <Avatar name={selected.customer} size="lg" />
-          <StackItem size="fill" style={styles.headerTitle}>
-            <VStack gap={0}>
-              <Heading level={2} maxLines={1}>
-                {selected.customer} · {selected.company}
-              </Heading>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {selected.subject} · via {CHANNEL_META[selected.channel].label}
-              </Text>
-            </VStack>
-          </StackItem>
-          {selectedStatus === 'open' ? (
-            <Button
-              label="Close"
-              size="sm"
-              variant="secondary"
-              icon={<Icon icon={CheckIcon} size="sm" color="inherit" />}
-              style={isSinglePane ? styles.buttonTapTarget : undefined}
-              onClick={closeConversation}
-            />
-          ) : (
-            <Button
-              label="Reopen"
-              size="sm"
-              variant="secondary"
-              icon={<Icon icon={ReplyIcon} size="sm" color="inherit" />}
-              style={isSinglePane ? styles.buttonTapTarget : undefined}
-              onClick={reopenConversation}
-            />
-          )}
-        </HStack>
-        <HStack gap={2} vAlign="center" style={styles.badgeRow}>
-          {threadBadges}
-        </HStack>
-      </div>
-      <Divider />
-      <StackItem ref={streamRef} size="fill" style={styles.messageScroll}>
-        <VStack gap={3} style={styles.messageStream}>
-          <HStack gap={2} vAlign="center" style={styles.dayDivider}>
-            <StackItem size="fill">
-              <Divider />
-            </StackItem>
-            <Timestamp
-              value={selectedThread[0].time}
-              format="date"
-              hasTooltip={false}
-              type="supporting"
-              color="secondary"
-            />
-            <StackItem size="fill">
-              <Divider />
-            </StackItem>
-          </HStack>
-          {selectedThread.map(message => (
-            <MessageBlock key={message.id} message={message} />
-          ))}
-          {typingCustomer !== undefined && (
-            <TypingIndicator name={typingCustomer} />
-          )}
-        </VStack>
-      </StackItem>
-      <Divider />
-      {/* Macro quick-row — scrolls horizontally at every width. */}
-      <div style={styles.macroRow}>
-        <div style={styles.macroTrack}>
-          {MACROS.map(macro => (
-            <Button
-              key={macro.id}
-              label={macro.label}
-              size="sm"
-              variant="secondary"
-              icon={<Icon icon={ZapIcon} size="sm" color="inherit" />}
-              onClick={() => insertIntoComposer(macro.body)}
-            />
-          ))}
-        </div>
-      </div>
-      <Divider />
-      <div
-        style={{
-          ...styles.composer,
-          ...(composerMode === 'note' ? styles.composerNoteTint : undefined),
-        }}>
-        <VStack gap={2}>
-          <TabList
-            value={composerMode}
-            onChange={value => setComposerMode(value as ComposerMode)}
-            size="sm">
-            <Tab
-              value="reply"
-              label="Reply"
-              icon={<Icon icon={ReplyIcon} size="sm" />}
-            />
-            <Tab
-              value="note"
-              label="Internal note"
-              icon={<Icon icon={StickyNoteIcon} size="sm" />}
-            />
-          </TabList>
-          <TextArea
-            label={composerMode === 'reply' ? 'Reply' : 'Internal note'}
-            isLabelHidden
-            rows={3}
-            value={draft}
-            onChange={setDraft}
-            placeholder={
-              composerMode === 'reply'
-                ? `Reply to ${selected.customer.split(' ')[0]}…`
-                : 'Add a note for the team — the customer never sees these…'
-            }
-          />
-          <HStack gap={2} vAlign="center">
-            <IconButton
-              label="Attach file"
-              tooltip="Attach file"
-              size="sm"
-              variant="ghost"
-              icon={<Icon icon={PaperclipIcon} size="sm" />}
-            />
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {composerMode === 'reply'
-                  ? `Delivers over ${CHANNEL_META[selected.channel].label} as ${CURRENT_AGENT}.`
-                  : 'Notes stay internal — amber means team-only.'}
-              </Text>
-            </StackItem>
-            <Button
-              label={composerMode === 'reply' ? 'Send' : 'Add note'}
-              size="sm"
-              variant="primary"
-              icon={
-                <Icon
-                  icon={composerMode === 'reply' ? SendIcon : StickyNoteIcon}
-                  size="sm"
-                  color="inherit"
-                />
-              }
-              style={isSinglePane ? styles.buttonTapTarget : undefined}
-              isDisabled={draft.trim() === ''}
-              onClick={sendDraft}
-            />
-          </HStack>
-        </VStack>
-      </div>
-    </Stack>
-  );
-
-  // ---- AI copilot rail ----
-  const healthMeta = HEALTH_META[selectedContext.health];
-  const copilotRail = (
-    <Stack direction="vertical" style={styles.copilotColumn}>
-      <StackItem size="fill" style={styles.copilotScroll}>
-        <VStack gap={3}>
-          <HStack gap={2} vAlign="center">
-            <span style={styles.copilotIdentity}>
-              <Icon icon={SparklesIcon} size="sm" color="inherit" />
             </span>
-            <StackItem size="fill">
-              <Text type="body" weight="semibold">
-                Clearway Copilot
-              </Text>
-            </StackItem>
-            <Badge label="Beta" variant="info" />
-          </HStack>
+          )}
+          <Avatar name={chat.name} size={40} />
+          <div {...stylex.props(s.who)}>
+            <h1 {...stylex.props(s.h1)}>{chat.name}</h1>
+            <div {...stylex.props(s.quiet)}>
+              {chat.shop}, {chat.about}
+            </div>
+          </div>
+          {!chat.isClosed && (
+            <Button label="Close" variant="secondary" xstyle={s.fixed} onClick={() => setClosed(true)} />
+          )}
+        </header>
 
-          {/* Suggested reply */}
-          <Card padding={3} style={styles.suggestedCard}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <CopilotSectionTitle
-                    icon={ReplyIcon}
-                    title="Suggested reply"
-                  />
-                </StackItem>
-                <ConfidencePill
-                  confidence={selectedCopilot.suggestedReply.confidence}
-                />
-              </HStack>
-              <div style={styles.suggestedQuote}>
-                <VStack gap={1}>
-                  {selectedCopilot.suggestedReply.paragraphs.map(
-                    (paragraph, index) => (
-                      <Text key={index} type="supporting">
-                        {paragraph}
-                      </Text>
-                    ),
-                  )}
-                </VStack>
-              </div>
-              <Text type="supporting" color="secondary">
-                {selectedCopilot.suggestedReply.basis}
-              </Text>
-              {/* Caption sits under the button — beside it, the 340px rail
-                  squashes "Edits stay yours." into an awkward two-line wrap. */}
-              <VStack gap={1} hAlign="start">
-                <Button
-                  label="Insert into composer"
-                  size="sm"
-                  variant="primary"
-                  icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-                  onClick={() =>
-                    insertIntoComposer(
-                      selectedCopilot.suggestedReply.paragraphs.join('\n\n'),
-                    )
-                  }
-                />
-                <Text type="supporting" color="secondary">
-                  Edits stay yours.
-                </Text>
-              </VStack>
-            </VStack>
-          </Card>
-
-          {/* Conversation summary */}
-          <Card padding={3}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <StackItem size="fill">
-                  <CopilotSectionTitle
-                    icon={HistoryIcon}
-                    title="Conversation summary"
-                  />
-                </StackItem>
-                <IconButton
-                  label="Regenerate summary"
-                  tooltip="Regenerate summary"
-                  size="sm"
-                  variant="ghost"
-                  icon={<Icon icon={RefreshCwIcon} size="sm" />}
-                />
-              </HStack>
-              <VStack gap={2}>
-                {selectedCopilot.summary.map((bullet, index) => (
-                  <HStack key={index} gap={2} style={styles.eventRow}>
-                    <StatusDot variant="neutral" label="Summary point" />
-                    <StackItem size="fill">
-                      <Text type="supporting">{bullet}</Text>
-                    </StackItem>
-                  </HStack>
-                ))}
-              </VStack>
-              <Text type="supporting" color="secondary">
-                Generated{' '}
-                <Timestamp
-                  value={selectedCopilot.generatedAt}
-                  format="time"
-                  hasTooltip={false}
-                  type="supporting"
-                  color="secondary"
-                />{' '}
-                from {selectedThread.length} messages.
-              </Text>
-            </VStack>
-          </Card>
-
-          {/* Help-article matches */}
-          <VStack gap={2}>
-            <CopilotSectionTitle icon={BookOpenIcon} title="Relevant articles" />
-            <VStack gap={2}>
-              {selectedCopilot.articles.map(article => (
-                <HStack key={article.id} gap={2} style={styles.articleRow}>
-                  <Icon icon={BookOpenIcon} size="sm" color="secondary" />
-                  <StackItem size="fill">
-                    <VStack gap={0}>
-                      <Text type="supporting" weight="semibold">
-                        {article.title}
-                      </Text>
-                      <Text type="supporting" color="secondary">
-                        {article.collection}
-                      </Text>
-                    </VStack>
-                  </StackItem>
-                  <div style={styles.articleConfidence}>
-                    <ConfidencePill confidence={article.confidence} />
-                  </div>
-                </HStack>
-              ))}
-            </VStack>
-          </VStack>
-
-          <Divider />
-
-          {/* Customer context */}
-          <Card padding={3}>
-            <VStack gap={2}>
-              <HStack gap={2} vAlign="center">
-                <Avatar name={selected.customer} size="md" />
-                <StackItem size="fill">
-                  <VStack gap={0}>
-                    <Text type="supporting" weight="semibold" maxLines={1}>
-                      {selected.customer}
-                    </Text>
-                    <Text type="supporting" color="secondary" maxLines={1}>
-                      {selected.company} · {selected.email}
-                    </Text>
-                  </VStack>
-                </StackItem>
-              </HStack>
-              <MetadataList columns="single">
-                <MetadataListItem label="Plan">
-                  <HStack gap={2} vAlign="center">
-                    <Badge label={selectedContext.plan} variant="info" />
-                    <Text type="supporting" color="secondary">
-                      {selectedContext.mrr}/mo
-                    </Text>
-                  </HStack>
-                </MetadataListItem>
-                <MetadataListItem label="Seats">
-                  <Text type="supporting" hasTabularNumbers>
-                    {selectedContext.seats}
-                  </Text>
-                </MetadataListItem>
-                <MetadataListItem label="Customer since">
-                  <Text type="supporting">{selectedContext.since}</Text>
-                </MetadataListItem>
-                <MetadataListItem label="Lifetime value">
-                  <Text type="supporting" hasTabularNumbers>
-                    {selectedContext.ltv}{' '}
-                    <span style={styles.ltvMath}>
-                      ({selectedContext.ltvMath})
-                    </span>
-                  </Text>
-                </MetadataListItem>
-                <MetadataListItem label="Health">
-                  <span style={styles.healthRow}>
-                    <StatusDot variant={healthMeta.dot} label={healthMeta.label} />
-                    <Text type="supporting">{healthMeta.label}</Text>
+        <div ref={threadRef} tabIndex={0} role="log" aria-label="Messages" {...stylex.props(s.thread)}>
+          <div {...stylex.props(s.threadInner)}>
+            {chat.messages.map((message, index) => {
+              const next = chat.messages[index + 1];
+              const isLast = !next || next.from !== message.from;
+              const isTheirs = message.from === 'them';
+              return (
+                <div
+                  key={`${chat.id} ${index}`}
+                  {...stylex.props(s.message, !isTheirs && s.messageMine)}>
+                  <span
+                    {...stylex.props(
+                      s.bubble,
+                      !isTheirs && s.bubbleMine,
+                      message.from === 'note' && s.bubbleNote,
+                    )}>
+                    {message.text}
                   </span>
-                </MetadataListItem>
-              </MetadataList>
-              <Divider />
-              <VStack gap={2}>
-                <Text type="supporting" weight="semibold">
-                  Recent events
-                </Text>
-                {selectedContext.events.map(event => (
-                  <HStack key={event.id} gap={2} style={styles.eventRow}>
-                    <StatusDot variant="neutral" label="Event" />
-                    <StackItem size="fill">
-                      <Text type="supporting" color="secondary">
-                        {event.label} ·{' '}
-                        <Timestamp
-                          value={event.time}
-                          format="time"
-                          hasTooltip={false}
-                          type="supporting"
-                          color="secondary"
-                        />
-                      </Text>
-                    </StackItem>
-                  </HStack>
-                ))}
-              </VStack>
-            </VStack>
-          </Card>
-        </VStack>
-      </StackItem>
-    </Stack>
-  );
+                  {isLast && (
+                    <span {...stylex.props(s.when)}>
+                      {message.from === 'note' ? `Note, only your team sees it, ${message.when}` : message.when}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+            {isTyping && (
+              <div role="status" aria-label={`${first} is typing`} {...stylex.props(s.message)}>
+                <span {...stylex.props(s.bubble, s.typing)}>
+                  {[0, 150, 300].map(delay => (
+                    <span key={delay} {...stylex.props(s.typingDot, s.typingLate(delay))} />
+                  ))}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
 
-  return (
-    <div style={styles.root}>
-      <Layout
-        height="fill"
-        header={
-          <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center">
-              <span style={styles.brandMark} aria-hidden>
-                <Icon icon={CompassIcon} size="sm" color="inherit" />
-              </span>
-              <StackItem size="fill" style={styles.headerTitle}>
-                <HStack gap={2} vAlign="center">
-                  <Heading level={1} maxLines={1}>
-                    Clearway Support
-                  </Heading>
-                  <Badge label={`${openCount} open`} variant="info" />
-                </HStack>
-              </StackItem>
-              {!isSinglePane && (
-                <Tooltip content={`Signed in as ${CURRENT_AGENT}`}>
-                  <HStack gap={2} vAlign="center">
-                    <Avatar name={CURRENT_AGENT} size={24} />
-                    <Text type="supporting" color="secondary">
-                      {CURRENT_AGENT}
-                    </Text>
-                  </HStack>
-                </Tooltip>
+        <div {...stylex.props(s.composerArea)}>
+          {chat.isClosed ? (
+            <div {...stylex.props(s.closed)}>
+              This conversation is closed.
+              <Button label="Open it again" variant="secondary" onClick={() => setClosed(false)} />
+            </div>
+          ) : (
+            <>
+              {(needsReply || wasAnswered) && !text && (
+                <button type="button" onClick={() => setPane('copilot')} {...stylex.props(s.callCopilot)}>
+                  <CopilotMark size={18} />
+                  {wasAnswered ? 'This looks solved' : 'Copilot wrote a reply'}
+                </button>
               )}
-              {isCopilotCollapsed && (
-                <IconButton
-                  label={isCopilotOpen ? 'Hide copilot' : 'Show copilot'}
-                  tooltip={isCopilotOpen ? 'Hide copilot' : 'Show copilot'}
-                  size="sm"
-                  variant={isCopilotOpen ? 'secondary' : 'ghost'}
-                  icon={<Icon icon={SparklesIcon} size="sm" />}
-                  style={isSinglePane ? styles.iconTapTarget : undefined}
-                  onClick={() => setIsCopilotOpen(prev => !prev)}
+              <form
+                onSubmit={event => {
+                  event.preventDefault();
+                  send();
+                }}
+                {...stylex.props(s.composer, isNote && s.composerNote)}>
+                <textarea
+                  ref={areaRef}
+                  rows={1}
+                  aria-label={isNote ? 'Note for your team' : `Message to ${first}`}
+                  placeholder={isNote ? 'Write a note for your team' : `Write to ${first}`}
+                  value={text}
+                  onChange={event => setText(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                      event.preventDefault();
+                      send();
+                    }
+                  }}
+                  {...stylex.props(s.area)}
                 />
+                <div {...stylex.props(s.composerFoot)}>
+                  <SegmentedControl label="Kind of message" value={mode} onChange={setMode}>
+                    <SegmentedControlItem value="reply" label="Reply" />
+                    <SegmentedControlItem value="note" label="Note" />
+                  </SegmentedControl>
+                  <IconButton
+                    label={isNote ? 'Save note' : 'Send'}
+                    type="submit"
+                    variant="primary"
+                    icon={<Icon icon={ArrowUpIcon} size="md" color="inherit" />}
+                    xstyle={s.send}
+                    isDisabled={!text.trim()}
+                  />
+                </div>
+              </form>
+            </>
+          )}
+        </div>
+      </section>
+
+      <aside
+        aria-label="Copilot"
+        {...stylex.props(s.copilot, pane === 'copilot' && s.copilotShown, pane === 'list' && s.copilotAway)}>
+        <div {...stylex.props(s.copilotHead)}>
+          <span {...stylex.props(s.phoneBack)}>
+            <IconButton
+              label="Back to the chat"
+              icon={<Icon icon={ArrowLeftIcon} size="md" color="inherit" />}
+              variant="ghost"
+              xstyle={s.touch}
+              onClick={() => setPane('chat')}
+            />
+          </span>
+          <CopilotMark size={22} />
+          <h2 {...stylex.props(s.h2)}>Copilot</h2>
+        </div>
+        <div {...stylex.props(s.copilotBody)}>
+          {copilotTop}
+          {answer && (
+            <section aria-label="Your question" role="status">
+              <p {...stylex.props(s.question)}>{answer.question}</p>
+              {answer.found ? (
+                <>
+                  <p {...stylex.props(s.answer)}>{ARTICLES[answer.found].key}</p>
+                  <Source
+                    id={answer.found}
+                    isOpen={openSource === answer.found}
+                    onToggle={() => answer.found && toggleSource(answer.found)}
+                  />
+                </>
+              ) : (
+                <p {...stylex.props(s.answer)}>None of your help articles cover that.</p>
               )}
-            </HStack>
-          </LayoutHeader>
-        }
-        start={
-          isSinglePane ? undefined : (
-            <LayoutPanel width={320} padding={0} hasDivider label="Inbox">
-              {railPane}
-            </LayoutPanel>
-          )
-        }
-        content={
-          <LayoutContent padding={0}>
-            {/* <=860px the copilot and inbox swap into the content region —
-                a docked panel would leave the thread a sliver at phone
-                width, so whichever surface shows always fills the width. */}
-            {isSinglePane && isCopilotOpen
-              ? copilotRail
-              : isSinglePane && isRailShownOnMobile
-                ? railPane
-                : threadPane}
-          </LayoutContent>
-        }
-        end={
-          !isCopilotCollapsed || (isCopilotOpen && !isSinglePane) ? (
-            <LayoutPanel
-              width={340}
-              padding={0}
-              hasDivider
-              label="Clearway Copilot">
-              {copilotRail}
-            </LayoutPanel>
-          ) : undefined
-        }
-      />
-    </div>
+            </section>
+          )}
+        </div>
+        <form onSubmit={askCopilot} {...stylex.props(s.ask)}>
+          <div {...stylex.props(s.grow)}>
+            <TextInput
+              label="Ask Copilot"
+              isLabelHidden
+              size="lg"
+              placeholder="Ask about refunds, pickups, customs"
+              value={ask}
+              onChange={setAsk}
+              controlStyle={{height: 42, borderRadius: 14}}
+            />
+          </div>
+          <IconButton
+            label="Ask"
+            type="submit"
+            variant="secondary"
+            icon={<Icon icon={ArrowUpIcon} size="md" color="inherit" />}
+            xstyle={s.touch}
+            isDisabled={!ask.trim()}
+          />
+        </form>
+      </aside>
+    </main>
   );
 }

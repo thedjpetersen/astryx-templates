@@ -4,20 +4,9 @@ const template = {
   type: 'page',
   name: 'Vacation Rental Listing',
   description:
-    "Airbnb-style vacation-rental listing detail for the fictional Hearthstay platform (coral accent): a 5-photo gradient-art mosaic with a show-all chip that opens a 12-photo Dialog grid, a title row with rating, Hearth Host badge, location, and share/save actions, stay highlights, sleeping-arrangement Cards, an icon amenity grid, a click-to-select July 2026 availability calendar strip, a sticky booking Card whose dates, guests stepper, and nightly breakdown recompute from the selected range (rate × nights + cleaning + service fee = total), a reviews section with rating histogram, category scores, and three review cards, a host card with response stats, and a schematic map placeholder with neighborhood highlights. Choose over product-detail-gallery when the subject is a one-of-a-kind, location-anchored stay booked by dates and guests (fee math, availability, host trust) rather than a SKU with variants, stock, and a cart; choose over booking-availability-picker when date selection is embedded in a property listing with pricing and reviews rather than the page being a host-meeting slot-picking flow.",
+    "One house on a cliff and what it costs to stay, for a rental site called Hearthstay in coral. Six drawn pictures (the cedar house at sunset, living room, bedroom, kitchen, deck, bath) sit in a five-picture grid and open in a Dialog with arrow keys and small previews. The house story, a two-month calendar, beds, amenities, reviews, and a map run down the left, and a booking card stays in view on the right. The dates picked in the calendar set the price: weeknights and weekend nights have their own rates, booked nights cannot be crossed, stays start at two nights, and a week or more takes 10% off. Picking a topic in the reviews (the view, the beach, how quiet it is, the kitchen) keeps only the ones that mention it and marks the sentence. Reserving turns the card into the confirmed stay. On a phone the pictures swipe and the price sits in a bar at the bottom. Choose over product-detail-gallery when the subject is one place booked by dates and guests, not a product with variants and a cart; choose over booking-availability-picker when the dates sit inside a listing with pictures, pricing, and reviews, not a meeting page.",
   category: 'Startup Showcase',
-  componentsUsed: [
-    'Avatar',
-    'Badge',
-    'Button',
-    'Card',
-    'Dialog',
-    'Divider',
-    'Icon',
-    'IconButton',
-    'Layout',
-    'Tooltip',
-  ],
+  componentsUsed: ['Avatar', 'Button', 'Dialog', 'Icon', 'IconButton'],
 } satisfies AstryxPageTemplate;
 
 export default template;

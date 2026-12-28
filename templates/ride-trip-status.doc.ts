@@ -4,26 +4,9 @@ const template = {
   type: 'block',
   name: 'Ride Trip Status Card',
   description:
-    "Phone-width live-trip status card for the fictional ride-hailing startup Swiftly (charcoal + lime accent), rendered as two captioned specimens on a centered stage. Specimen 01 (en-route): a scheme-locked charcoal night-map strip with a lime route polyline, pulsing car dot, pickup pin, and '3 min away' ETA chip; a 'Marco is 3 min away' header with the silver Honda Civic and a charcoal mono plate chip (7XKD 249); a driver row (Avatar, 4.92 star, 2,340 trips, message); a four-step trip stepper (requested → en route → pickup → destination) whose active leg pulses; pickup/destination address rows on a dot-to-pin rail with an inline pickup-note edit affordance; a safety toolkit of icon pills (share trip toggles 'Sharing live', call, and an Emergency pill guarded by a destructive AlertDialog); and a $18.40 estimated-fare + 'Visa ··4821' payment-chip footer. Specimen 02 (arrived): the same card at the curb with a license-plate verification hero — an oversized charcoal plate block, 'match the plate' coaching copy, and a full-width lime confirm button that flips to a 'Verified — trip started' Badge. Choose over order-tracking when the thing in motion is a rider's own vehicle trip — driver identity, plate verification, and safety actions on a small card — not a parcel's multi-hub shipment page; choose over fleet-dispatch-board when the viewpoint is one rider watching one live trip, not an operator assigning stops to driver lanes; choose over bottom-sheet-snap-explorer when the map is a passive status strip inside a card, not a draggable map-exploration surface.",
+    "One ride followed from 'Marco is 3 min away' to 'You're at Pier 9', for a ride app called Swiftly in charcoal and lime. A drawn city map fills the screen with streets, parks, a river, and a car that drives the real route; one floating card says what is happening now. While waiting it shows the car, the plate, the driver, and quick replies. At the curb the plate turns lime and the button asks you to check that it matches. On the way there is a progress bar and arrival time, and at the end stars and a tip that changes the total. The ride can be shared with people one tap at a time, canceled for a fee, or used to call for help, both behind an AlertDialog. The minutes, the map chip, and each step come from the car's distance left. On a phone the map sits above the card. Choose over order-tracking when the thing moving is the rider's own trip, not a parcel; choose over fleet-dispatch-board when one rider watches one trip; choose over bottom-sheet-snap-explorer when the map follows a ride and is not for exploring.",
   category: 'Startup Showcase',
-  componentsUsed: [
-    'AlertDialog',
-    'Avatar',
-    'Badge',
-    'Button',
-    'Card',
-    'Divider',
-    'Heading',
-    'HStack',
-    'Icon',
-    'IconButton',
-    'StackItem',
-    'Text',
-    'TextInput',
-    'Token',
-    'Tooltip',
-    'VStack',
-  ],
+  componentsUsed: ['AlertDialog', 'Avatar', 'Button', 'Icon', 'IconButton'],
 } satisfies AstryxBlockTemplate;
 
 export default template;

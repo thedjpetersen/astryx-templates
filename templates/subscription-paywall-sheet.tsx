@@ -3,896 +3,683 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (two plan cards whose math reconciles —
- *   $12.49/mo x 12 = $149.88/yr vs $89.99/yr = 40% saved, $2.88/wk vs
- *   $1.73/wk; a 4-row benefit list; a 4.8 / 210K-ratings social-proof strip;
- *   a fixed July 2026 trial timeline: today Jul 3 unlock, day 5 Jul 7
- *   reminder, day 7 Jul 9 first charge)
- * @output Bottom-sheet paywall specimen sheet for the fictional meditation
- *   app "Lumo" (lavender accent): two phone-width specimens side by side
- *   under mono caption Tokens. Specimen 01 is the live paywall sheet —
- *   hero glyph + value prop, monthly/annual plan toggle cards with per-week
- *   price math and a SAVE 40% badge on annual, four benefit rows with
- *   icons, a star-rating strip, a vertical free-trial timeline stepper,
- *   a brand-accent CTA with trial fine print, and restore / terms links;
- *   selecting a plan re-derives the fine print and the day-7 charge line.
- *   Specimen 02 is the post-trial-started confirmation state: success
- *   glyph, plan summary rows, the same timeline with today completed, and
- *   session / manage actions.
- * @position Page template; emitted by `astryx template subscription-paywall-sheet`
+ * Subscription Paywall Sheet: the upgrade sheet a sleep app raises when someone
+ * taps a locked story.
  *
- * Frame: block specimen stage, not an app shell. A muted full-viewport
- * stage (minHeight 100dvh) centers a small caption header and a wrapping
- * specimen row. Each specimen is a 390px phone frame: a scrimmed app-peek
- * band (the home screen behind the modal) with the sheet rising over it —
- * rounded top corners, grab handle, close button.
+ * Frame: the app's night scene fills the screen with the story they wanted. A
+ * bottom sheet rises over it with the trial, day by day, and two plans.
+ *
+ * The sheet is honest about money: the days, the price, and the charge date all
+ * come from the chosen plan, and the reminder can be turned off. Closing it goes
+ * back to the locked story, starting the trial unlocks that same story, and
+ * restoring looks for an older purchase.
  *
  * Responsive contract:
- * - Specimens sit side by side and wrap to a single centered column when
- *   the stage is narrower than ~2 x 390px + gap.
- * - Phone frames are width min(390px, 100%); all sheet content is a single
- *   natural-height column, so nothing scrolls internally or clips.
- * - Plan cards stay a 2-up row at phone width by design (each ~167px).
+ * - >=820px: the sheet is up to 900px wide, trial beside plans.
+ * - <820px: one column, plans under the trial, the button pinned to the bottom.
  *
- * Container policy: specimen-gallery archetype. The phone frame and sheet
- * are custom divs (device chrome, not content Cards); inside the sheet,
- * plan cards and the confirmation summary are bordered surface tiles
- * because they are genuine selectable / summary widgets.
+ * Color: lavender. The night scene is a picture, so it stays dark in both
+ * schemes. The sheet follows the scheme.
  *
- * Color policy: exactly ONE brand accent — Lumo lavender,
- * light-dark(#6D28D9, #A78BFA) — used for the hero glyph, selected plan
- * ring + radio, star strip, timeline nodes, and the primary CTA (text on
- * accent uses light-dark(#FFFFFF, #221744); both pairings clear AA). The
- * app-peek band behind the sheet is fixed-literal lavender gradient
- * artwork under a dark scrim, identical in both schemes (it depicts the
- * dimmed app behind the modal, not themed UI). Everything else is
- * token-pure.
+ * Fixture policy: today is Friday, July 3, 2026, so the trial ends July 10. The
+ * only timers are the short wait while restoring and the story's own clock.
  */
 
-import {useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useState, type CSSProperties} from 'react';
+
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Switch} from '@astryxdesign/core/Switch';
 import {
-  AudioLinesIcon,
   BellIcon,
+  BellOffIcon,
   CheckIcon,
-  CreditCardIcon,
-  HeartPulseIcon,
+  LockIcon,
   LockOpenIcon,
-  MoonStarIcon,
-  SparklesIcon,
+  PauseIcon,
+  PlayIcon,
+  StarIcon,
   XIcon,
   type LucideIcon,
 } from 'lucide-react';
 
-import {HStack, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {Token} from '@astryxdesign/core/Token';
+// ============= FIXTURES =============
 
-// ============= BRAND =============
-// Lumo lavender — the single brand accent (see Color policy above).
-const BRAND_ACCENT = 'light-dark(#6D28D9, #A78BFA)';
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(109,40,217,0.10), rgba(167,139,250,0.16))';
-const BRAND_ON_ACCENT = 'light-dark(#FFFFFF, #221744)';
+type PlanId = 'yearly' | 'monthly';
 
-// ============= DATA =============
-// Deterministic fixtures. Price math reconciles everywhere it repeats:
-//   Monthly $12.49/mo -> $12.49 x 12 = $149.88/yr -> 12.49 x 12 / 52 = $2.88/wk
-//   Annual  $89.99/yr -> 89.99 / 149.88 = 60.04% of monthly -> SAVE 40%
-//                        89.99 / 52 = $1.73/wk
-// Trial dates: starts Jul 3, 2026 (day 1); day 5 = Jul 7; day 7 = Jul 9.
-
-type PlanId = 'monthly' | 'annual';
-
-interface Plan {
-  id: PlanId;
-  label: string;
-  price: string;
-  cadence: string;
-  perWeek: string;
-  savings?: string;
-  renewalCopy: string;
-}
-
-const PLANS: Plan[] = [
-  {
-    id: 'annual',
-    label: 'Annual',
-    price: '$89.99',
-    cadence: '/yr',
-    perWeek: '$1.73/wk',
-    savings: 'SAVE 40%',
-    renewalCopy: '$89.99/yr ($1.73/wk)',
+const PLANS: Record<
+  PlanId,
+  {name: string; price: string; per: string; detail: string; badge?: string}
+> = {
+  yearly: {
+    name: 'Yearly',
+    price: '$7.50',
+    per: 'a month',
+    detail: '$89.99 once a year',
+    // 12 months at $12.49 is $149.88, so $89.99 is 40% less.
+    badge: 'Save 40%',
   },
-  {
-    id: 'monthly',
-    label: 'Monthly',
-    price: '$12.49',
-    cadence: '/mo',
-    perWeek: '$2.88/wk',
-    renewalCopy: '$12.49/mo ($2.88/wk)',
-  },
-];
-
-interface Benefit {
-  id: string;
-  icon: LucideIcon;
-  label: string;
-  detail: string;
-}
-
-const BENEFITS: Benefit[] = [
-  {
-    id: 'sleep',
-    icon: MoonStarIcon,
-    label: 'Sleep stories & wind-downs',
-    detail: '400+ sessions, new every week',
-  },
-  {
-    id: 'plan',
-    icon: SparklesIcon,
-    label: 'Daily Calm Plan',
-    detail: 'Tuned to your morning check-in',
-  },
-  {
-    id: 'offline',
-    icon: AudioLinesIcon,
-    label: 'Offline listening',
-    detail: 'Download any session',
-  },
-  {
-    id: 'insights',
-    icon: HeartPulseIcon,
-    label: 'Mood & breath insights',
-    detail: 'Weekly trends and gentle nudges',
-  },
-];
-
-interface TrialStep {
-  id: string;
-  icon: LucideIcon;
-  title: string;
-  body: string;
-}
-
-// Day-7 charge copy is derived per selected plan inside the specimen.
-const TRIAL_STEPS: Omit<TrialStep, 'body'>[] = [
-  {id: 'today', icon: LockOpenIcon, title: 'Today · Jul 3'},
-  {id: 'day5', icon: BellIcon, title: 'Day 5 · Jul 7'},
-  {id: 'day7', icon: CreditCardIcon, title: 'Day 7 · Jul 9'},
-];
-
-const STEP_BODIES: Record<string, string> = {
-  today: 'Everything in Lumo Plus unlocks — you pay nothing today.',
-  day5: 'We send a reminder that your trial is about to end.',
+  monthly: {name: 'Monthly', price: '$12.49', per: 'a month', detail: '$12.49 every month'},
 };
+const PLAN_IDS: PlanId[] = ['yearly', 'monthly'];
+const CHARGE: Record<PlanId, string> = {yearly: '$89.99 a year', monthly: '$12.49 a month'};
 
-const RATING_SUMMARY = '4.8 · 210K ratings';
+const STORY_SECONDS = 24 * 60;
 
-// Hoisted step-completion sets (stable identities across renders).
-const NO_STEPS_DONE: ReadonlySet<string> = new Set();
-const TODAY_DONE: ReadonlySet<string> = new Set(['today']);
+const STARS = [
+  [84, 92, 1.6], [180, 210, 1.1], [262, 64, 1.4], [350, 156, 1], [436, 88, 1.8], [520, 238, 1.1],
+  [596, 52, 1.2], [688, 128, 1], [742, 270, 1.3], [828, 70, 1.5], [904, 190, 1], [1136, 60, 1.2],
+  [1278, 120, 1.1], [1346, 206, 1.4], [1398, 76, 1], [48, 300, 1.1], [640, 330, 1],
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // --- Stage ---
+const STACK = '@media (max-width: 819px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#5B3FC4, #C0AEFF)',
+  '--color-text-accent': 'light-dark(#5335BA, #C9BAFF)',
+  '--color-icon-accent': 'light-dark(#5335BA, #C9BAFF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #1E1244)',
+  '--color-accent-muted': 'light-dark(#EFEAFF, #332B55)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1D1A2B)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #1D1A2B)',
+  '--color-text-primary': 'light-dark(#1C1633, #F2EFFC)',
+  '--color-text-secondary': 'light-dark(#5D5676, #B4ADCB)',
+  '--color-border': 'light-dark(#E4DFF3, #37314D)',
+  '--color-border-emphasized': 'light-dark(#C6BEDF, #554D70)',
+  '--color-neutral': 'light-dark(rgba(72, 50, 160, 0.09), rgba(214, 204, 255, 0.13))',
+  '--color-overlay': 'rgba(13, 9, 34, 0.42)',
+  '--lm-cta': 'light-dark(#5B3FC4, #B8A4FF)',
+  '--lm-cta-hover': 'light-dark(#4E33B2, #C6B6FF)',
+  '--lm-badge': '#FFDF8E',
+  '--lm-star': 'light-dark(#B97900, #FFDF8E)',
+} as CSSProperties;
+
+const drift = stylex.keyframes({
+  from: {transform: 'translateX(0)'},
+  to: {transform: 'translateX(-26px)'},
+});
+
+const s = stylex.create({
   stage: {
+    position: 'relative',
     minHeight: '100dvh',
     width: '100%',
-    boxSizing: 'border-box',
-    backgroundColor: 'var(--color-background-muted)',
-    paddingBlock: 'var(--spacing-8)',
-    paddingInline: 'var(--spacing-4)',
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: '#17123A',
+    color: '#FFFFFF',
+    fontFamily: 'var(--font-family-body)',
+    overflow: 'hidden',
+  },
+
+  // ---- the app behind ----
+  scene: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  moon: {
+    position: 'absolute',
+    insetBlockStart: {default: 44, [STACK]: 6},
+    insetInlineEnd: {default: '9%', [STACK]: -6},
+    width: {default: 264, [STACK]: 190},
+    height: 'auto',
+    transitionProperty: 'opacity',
+    transitionDuration: '300ms',
+  },
+  water: {
+    animationName: {default: drift, [REDUCED]: 'none'},
+    animationDuration: '9s',
+    animationIterationCount: 'infinite',
+    animationDirection: 'alternate',
+    animationTimingFunction: 'ease-in-out',
+  },
+  story: {
+    position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    gap: 'var(--spacing-6)',
+    paddingBlockStart: {default: 92, [STACK]: 34},
+    paddingInline: 20,
+    textAlign: 'center',
+    transform: {default: 'translateY(0)', [REDUCED]: 'none'},
+    transitionProperty: 'transform',
+    transitionDuration: {default: '420ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.3, 0, 0.2, 1)',
   },
-  stageHeader: {textAlign: 'center', maxWidth: 560},
-  captionRow: {paddingInline: 'var(--spacing-1)'},
-  specimenRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-8)',
+  storyBehind: {opacity: {default: 1, [STACK]: 0}},
+  storyLow: {transform: {default: 'translateY(14vh)', [STACK]: 'translateY(20vh)', [REDUCED]: 'none'}},
+  storyKind: {fontSize: 15, lineHeight: '22px', color: '#CFC6F5'},
+  h1: {
+    margin: 0,
+    marginBlockStart: 2,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 46, [STACK]: 34},
+    lineHeight: {default: '54px', [STACK]: '42px'},
+    fontWeight: 700,
+    letterSpacing: '-0.03em',
+    color: '#FFFFFF',
   },
-  specimen: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    width: 'min(390px, 100%)',
+  play: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 52,
+    marginBlockStart: 24,
+    paddingInline: 26,
+    borderWidth: 0,
+    borderRadius: 999,
+    backgroundColor: {default: '#FFFFFF', ':hover': '#EDE8FF'},
+    color: '#241A52',
+    fontFamily: 'inherit',
+    fontSize: 17,
+    fontWeight: 680,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '3px solid #FFDF8E'},
+    outlineOffset: 3,
   },
-  // --- Phone frame + sheet chrome ---
-  phone: {
-    width: '100%',
-    borderRadius: 28,
-    overflow: 'hidden',
-    border: 'var(--border-width) solid var(--color-border)',
-    boxShadow: 'var(--shadow-high)',
-    display: 'flex',
-    flexDirection: 'column',
-    backgroundColor: 'var(--color-background-card)',
+  playShape: {width: 20, height: 20, fill: 'currentColor'},
+  clock: {
+    width: 260,
+    marginBlockStart: 20,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: '#CFC6F5',
+    fontVariantNumeric: 'tabular-nums',
   },
-  // Fixed-literal lavender artwork: the dimmed app home screen behind the
-  // modal sheet. Identical in both schemes; documented in Color policy.
-  appPeek: {
-    position: 'relative',
-    height: 104,
-    flexShrink: 0,
-    background: 'linear-gradient(160deg, #8B74D8 0%, #5F4BA8 55%, #40307A 100%)',
-  },
-  peekBar: {
-    position: 'absolute',
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.28)',
-  },
-  peekScrim: {
-    position: 'absolute',
-    inset: 0,
-    backgroundColor: 'rgba(16,10,34,0.45)',
-  },
+  bar: {height: 4, borderRadius: 2, marginBlockEnd: 8, backgroundColor: 'rgba(255, 255, 255, 0.24)', overflow: 'hidden'},
+  barFill: (share: number) => ({
+    width: `${share}%`,
+    height: '100%',
+    borderRadius: 2,
+    backgroundColor: '#FFDF8E',
+  }),
+
+  // ---- sheet ----
   sheet: {
+    maxWidth: 900,
+    borderStartStartRadius: 32,
+    borderStartEndRadius: 32,
+    marginInline: 'auto',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+  },
+  body: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'},
+    columnGap: 56,
+    paddingInline: {default: 44, [STACK]: 20},
+    paddingBlock: {default: '34px 34px', [STACK]: '30px 0'},
+    textAlign: 'start',
+  },
+  close: {
+    position: 'absolute',
+    insetBlockStart: 14,
+    insetInlineEnd: {default: 18, [STACK]: 14},
+    zIndex: 1,
+  },
+  closeButton: {width: 40, height: 40, borderRadius: 999},
+  h2: {
+    margin: 0,
+    paddingInlineEnd: {default: 0, [STACK]: 40},
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 36, [STACK]: 29},
+    lineHeight: {default: '42px', [STACK]: '35px'},
+    fontWeight: 720,
+    letterSpacing: '-0.03em',
+    textWrap: 'balance',
+  },
+  lead: {
+    margin: 0,
+    marginBlockStart: 10,
+    fontSize: {default: 16, [STACK]: 15},
+    lineHeight: {default: '24px', [STACK]: '22px'},
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  days: {margin: 0, marginBlockStart: {default: 28, [STACK]: 20}, padding: 0, listStyleType: 'none'},
+  day: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr)',
+    columnGap: 14,
+    minHeight: {default: 76, [STACK]: 64},
+  },
+  dayLast: {minHeight: 44},
+  dayDot: {
     position: 'relative',
     zIndex: 1,
-    marginTop: -20,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    backgroundColor: 'var(--color-background-card)',
-    padding:
-      'var(--spacing-2) var(--spacing-4) var(--spacing-4) var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
+    display: 'grid',
+    placeItems: 'center',
+    width: 40,
+    height: 40,
+    borderRadius: '50%',
+    backgroundColor: 'var(--color-accent-muted)',
+    color: 'var(--color-text-accent)',
   },
-  grabHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-border)',
-    marginInline: 'auto',
-    flexShrink: 0,
-  },
-  closeButton: {
+  dayDotOn: {backgroundColor: 'var(--lm-cta)', color: 'var(--color-on-accent)'},
+  dayLine: {
     position: 'absolute',
-    insetInlineEnd: 'var(--spacing-2)',
-    insetBlockStart: 'var(--spacing-2)',
+    insetBlockStart: 20,
+    insetBlockEnd: -20,
+    insetInlineStart: 16,
+    width: 8,
+    backgroundColor: 'var(--color-accent-muted)',
   },
-  // --- Hero ---
-  hero: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    textAlign: 'center',
-    gap: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-4)',
+  dayLineFirst: {
+    backgroundImage: 'linear-gradient(var(--lm-cta), var(--color-accent-muted) 85%)',
   },
-  heroGlyph: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
+  dayTitle: {display: 'block', fontSize: 16, lineHeight: '22px', fontWeight: 680},
+  dayText: {
+    display: 'block',
+    fontSize: 15,
+    lineHeight: '21px',
+    color: 'var(--color-text-secondary)',
   },
-  // --- Plan toggle cards ---
-  planGroup: {display: 'flex', gap: 'var(--spacing-2)'},
-  planCard: {
+  remind: {marginBlockStart: {default: 22, [STACK]: 16}},
+
+  buy: {display: 'flex', flexDirection: 'column', paddingBlockStart: {default: 36, [STACK]: 18}},
+  plans: {display: 'flex', flexDirection: 'column', gap: 10, margin: 0, padding: 0, borderWidth: 0},
+  plan: {
     position: 'relative',
-    flex: 1,
-    minWidth: 0,
-    boxSizing: 'border-box',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    padding: 'var(--spacing-3)',
-    textAlign: 'start',
+    display: 'grid',
+    gridTemplateColumns: '24px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 14,
+    paddingBlock: {default: 17, [STACK]: 13},
+    paddingInline: 16,
+    borderRadius: 20,
+    boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)',
     cursor: 'pointer',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    fontFamily: 'inherit',
-    color: 'inherit',
+    outline: {default: 'none', ':has(:focus-visible)': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
   },
-  planCardSelected: {
-    borderColor: BRAND_ACCENT,
-    boxShadow: `inset 0 0 0 1px ${BRAND_ACCENT}`,
-    backgroundColor: BRAND_ACCENT_SOFT,
+  planOn: {
+    backgroundColor: 'var(--color-accent-muted)',
+    boxShadow: 'inset 0 0 0 2.5px var(--lm-cta)',
   },
-  saveBadge: {
-    position: 'absolute',
-    top: -9,
-    insetInlineEnd: 'var(--spacing-2)',
-    borderRadius: 999,
-    paddingBlock: 1,
+  radio: {position: 'absolute', opacity: 0, width: 1, height: 1},
+  mark: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 24,
+    height: 24,
+    borderRadius: '50%',
+    boxShadow: 'inset 0 0 0 2px var(--color-border-emphasized)',
+    color: 'transparent',
+  },
+  markOn: {backgroundColor: 'var(--lm-cta)', color: 'var(--color-on-accent)', boxShadow: 'none'},
+  planName: {display: 'flex', alignItems: 'center', gap: 8, fontSize: 17, lineHeight: '24px', fontWeight: 680},
+  badge: {
     paddingInline: 8,
-    backgroundColor: BRAND_ACCENT,
-    color: BRAND_ON_ACCENT,
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-    whiteSpace: 'nowrap',
-    lineHeight: '16px',
-  },
-  radioRow: {display: 'flex', alignItems: 'center', gap: 6},
-  radioDot: {
-    width: 14,
-    height: 14,
-    boxSizing: 'border-box',
     borderRadius: 999,
-    border: '2px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    flexShrink: 0,
-  },
-  radioDotSelected: {
-    border: `4px solid ${BRAND_ACCENT}`,
-  },
-  perWeek: {color: BRAND_ACCENT, fontWeight: 600},
-  // --- Benefits ---
-  benefitList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  benefitRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-  },
-  benefitIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  benefitText: {
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-  },
-  // --- Rating strip ---
-  ratingStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    paddingBlock: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-3)',
-  },
-  stars: {
-    color: BRAND_ACCENT,
-    letterSpacing: 2,
+    backgroundColor: 'var(--lm-badge)',
+    color: '#3B2900',
     fontSize: 13,
-    lineHeight: 1,
+    lineHeight: '22px',
+    fontWeight: 720,
+    whiteSpace: 'nowrap',
   },
-  // --- Trial timeline stepper ---
-  timeline: {display: 'flex', flexDirection: 'column'},
-  stepRow: {display: 'flex', gap: 'var(--spacing-2)'},
-  stepGlyphCol: {
+  planPrice: {textAlign: 'end', fontVariantNumeric: 'tabular-nums'},
+  price: {display: 'block', fontSize: 21, lineHeight: '26px', fontWeight: 720, letterSpacing: '-0.02em'},
+  pay: {
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'center',
-    width: 28,
-    flexShrink: 0,
+    gap: 10,
+    marginBlockStart: {default: 20, [STACK]: 16},
+    marginInline: {default: 0, [STACK]: -20},
+    paddingInline: {default: 0, [STACK]: 20},
+    paddingBlock: {default: 0, [STACK]: '12px 8px'},
+    position: {default: 'static', [STACK]: 'sticky'},
+    insetBlockEnd: 0,
+    backgroundColor: 'var(--color-background-surface)',
+    textAlign: 'center',
   },
-  stepNode: {
-    width: 28,
-    height: 28,
-    boxSizing: 'border-box',
-    borderRadius: 999,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  stepNodeAccent: {
-    backgroundColor: BRAND_ACCENT,
-    color: BRAND_ON_ACCENT,
-  },
-  stepNodeSoft: {
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-  },
-  stepLine: {
-    width: 2,
-    flex: 1,
-    minHeight: 10,
-    backgroundColor: 'var(--color-border)',
-  },
-  stepBody: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    minWidth: 0,
-    paddingBottom: 'var(--spacing-3)',
-  },
-  stepBodyLast: {paddingBottom: 0},
-  // --- CTA + links ---
   cta: {
     width: '100%',
-    boxSizing: 'border-box',
-    border: 'none',
-    borderRadius: 999,
-    paddingBlock: 12,
-    paddingInline: 'var(--spacing-4)',
-    backgroundColor: BRAND_ACCENT,
-    color: BRAND_ON_ACCENT,
-    fontSize: 15,
-    fontWeight: 600,
+    minHeight: 56,
+    borderWidth: 0,
+    borderRadius: 18,
+    backgroundColor: {default: 'var(--lm-cta)', ':hover': 'var(--lm-cta-hover)'},
+    color: 'var(--color-on-accent)',
     fontFamily: 'inherit',
+    fontSize: 18,
+    lineHeight: '24px',
+    fontWeight: 720,
     cursor: 'pointer',
+    transform: {default: 'none', ':active': 'scale(0.985)'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
   },
-  ctaSecondary: {
-    width: '100%',
-    boxSizing: 'border-box',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    paddingBlock: 11,
-    paddingInline: 'var(--spacing-4)',
-    backgroundColor: 'transparent',
-    color: 'inherit',
+  fine: {
+    margin: 0,
     fontSize: 14,
-    fontWeight: 600,
-    fontFamily: 'inherit',
-    cursor: 'pointer',
-  },
-  finePrint: {textAlign: 'center', paddingInline: 'var(--spacing-2)'},
-  linksRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    flexWrap: 'wrap',
-  },
-  linkButton: {
-    background: 'none',
-    border: 'none',
-    padding: 'var(--spacing-1)',
+    lineHeight: '20px',
     color: 'var(--color-text-secondary)',
-    fontSize: 12,
-    fontFamily: 'inherit',
-    textDecoration: 'underline',
-    textUnderlineOffset: 2,
-    cursor: 'pointer',
+    textWrap: 'balance',
   },
-  // --- Confirmation specimen ---
-  confirmGlyph: {
-    width: 56,
-    height: 56,
-    borderRadius: 999,
-    backgroundColor: BRAND_ACCENT,
-    color: BRAND_ON_ACCENT,
+  rating: {
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
+    marginBlockStart: 14,
+    fontSize: 15,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
   },
-  summaryCard: {
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    overflow: 'hidden',
-  },
-  summaryRow: {
+  ratingStars: {display: 'flex', gap: 1, color: 'var(--lm-star)'},
+  ratingStar: {width: 16, height: 16, fill: 'currentColor'},
+  links: {
     display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-3)',
+    justifyContent: 'center',
+    marginBlockStart: {default: 8, [STACK]: 0},
+    paddingBlockEnd: {default: 0, [STACK]: 18},
   },
-};
+});
 
-// ============= SHARED BUILDING BLOCKS =============
+// ============= PIECES =============
 
-/** Specimen wrapper: mono caption Token + one-line note above the phone. */
-function Specimen({
-  stateId,
-  note,
-  children,
-}: {
-  stateId: string;
-  note: string;
-  children: ReactNode;
-}) {
+function NightScene() {
   return (
-    <div style={styles.specimen}>
-      <div style={styles.captionRow}>
-        <HStack gap={2} vAlign="center">
-          <span style={{flexShrink: 0}}>
-            <Token label={stateId} size="sm" color="gray" />
-          </span>
-          <Text type="supporting" color="secondary">
-            {note}
-          </Text>
-        </HStack>
-      </div>
-      {children}
-    </div>
+    <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" {...stylex.props(s.scene)} aria-hidden="true">
+      <defs>
+        <linearGradient id="lm-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#17123A" />
+          <stop offset="0.55" stopColor="#46358C" />
+          <stop offset="1" stopColor="#9A7BC8" />
+        </linearGradient>
+        <linearGradient id="lm-beam" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#FFE9B4" stopOpacity="0.42" />
+          <stop offset="1" stopColor="#FFE9B4" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id="lm-sea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#6C55A8" />
+          <stop offset="1" stopColor="#1D1647" />
+        </linearGradient>
+      </defs>
+      <rect width="1440" height="640" fill="url(#lm-sky)" />
+      {STARS.map(([x, y, r]) => (
+        <circle key={`${x} ${y}`} cx={x} cy={y} r={r * 1.4} fill="#EDE6FF" />
+      ))}
+
+      <path d="M0 560c140-92 250-70 372-18s214 20 318-34 232-60 344 4 268 62 406-26v160H0Z" fill="#3B2C78" />
+      <path d="M0 604c180-54 316-22 470 6s330-28 500-22 300 40 470-12v90H0Z" fill="#2A1F5C" />
+      <path d="M292 470h28l6 134h-40Z" fill="#EDE6FF" />
+      <path d="M289 500h34l1.5 24h-37ZM287 552h38l1.5 24h-41Z" fill="#D9705E" />
+      <path d="M290 470h32v-22h-32Z" fill="#FFDF8E" />
+      <path d="M286 448h40l-20-20Z" fill="#D9705E" />
+      <path d="M322 448l420-52v78l-420-14Z" fill="url(#lm-beam)" />
+      <rect y="628" width="1440" height="272" fill="url(#lm-sea)" />
+      <g {...stylex.props(s.water)} stroke="#FFE9B4" strokeWidth="5" strokeLinecap="round" opacity="0.5">
+        <path d="M1112 654h138M1138 680h92M1096 708h172M1150 738h70M1120 770h130M1154 806h64" />
+      </g>
+      <g {...stylex.props(s.water)} stroke="#B9A6E8" strokeWidth="3" strokeLinecap="round" opacity="0.35">
+        <path d="M120 676h110M300 716h170M610 690h84M700 762h150M180 806h130M1230 716h120M1180 800h150M470 842h150" />
+      </g>
+      <path d="M612 742c40 16 124 16 168 0l-18 34c-34 9-100 9-132 0Z" fill="#17123A" />
+      <path d="M694 742V612l62 112Z" fill="#EDE6FF" />
+      <path d="M686 742V636l-46 90Z" fill="#CFC0F5" />
+    </svg>
   );
 }
 
-/**
- * Phone frame: scrimmed lavender app-peek band (ghost bars stand in for
- * the home screen behind the modal) with the sheet rising over it.
- */
-function PhoneSheet({
-  sheetLabel,
-  onClose,
-  children,
-}: {
-  sheetLabel: string;
-  onClose?: () => void;
-  children: ReactNode;
-}) {
+function Moon({isHidden}: {isHidden: boolean}) {
   return (
-    <div style={styles.phone}>
-      <div style={styles.appPeek} aria-hidden="true">
-        <div style={{...styles.peekBar, top: 18, left: 20, width: 96, height: 10}} />
-        <div style={{...styles.peekBar, top: 40, left: 20, width: 148, height: 8}} />
-        <div
-          style={{
-            ...styles.peekBar,
-            top: 18,
-            right: 20,
-            width: 28,
-            height: 28,
-            borderRadius: 999,
-          }}
-        />
-        <div style={styles.peekScrim} />
-      </div>
-      <section aria-label={sheetLabel} style={styles.sheet}>
-        <div style={styles.grabHandle} aria-hidden="true" />
-        {onClose != null ? (
-          <div style={styles.closeButton}>
-            <IconButton
-              label="Dismiss paywall"
-              tooltip="Dismiss"
-              icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              onClick={onClose}
-            />
-          </div>
-        ) : null}
-        {children}
-      </section>
-    </div>
+    <svg viewBox="0 0 264 264" {...stylex.props(s.moon, isHidden && s.storyBehind)} aria-hidden="true">
+      <circle cx="132" cy="132" r="132" fill="#FFE9B4" opacity="0.08" />
+      <circle cx="132" cy="132" r="96" fill="#FFE9B4" opacity="0.14" />
+      <circle cx="132" cy="132" r="62" fill="#FFEBC0" />
+      <circle cx="110" cy="116" r="9" fill="#F0D597" />
+      <circle cx="150" cy="148" r="14" fill="#F0D597" />
+      <circle cx="142" cy="102" r="5" fill="#F0D597" />
+    </svg>
   );
 }
 
-/** One row of the vertical trial-timeline stepper. */
-function TimelineStep({
-  step,
-  body,
-  isDone,
-  isLast,
-}: {
-  step: Omit<TrialStep, 'body'>;
-  body: string;
-  isDone: boolean;
-  isLast: boolean;
-}) {
-  const nodeStyle = isDone
-    ? {...styles.stepNode, ...styles.stepNodeAccent}
-    : {...styles.stepNode, ...styles.stepNodeSoft};
+interface DayProps {
+  icon: LucideIcon;
+  title: string;
+  text: string;
+  isOn?: boolean;
+  isLast?: boolean;
+}
+
+function Day({icon, title, text, isOn = false, isLast = false}: DayProps) {
   return (
-    <li style={styles.stepRow}>
-      <div style={styles.stepGlyphCol}>
-        <div style={nodeStyle}>
-          <Icon icon={isDone ? CheckIcon : step.icon} size="sm" color="inherit" />
-        </div>
-        {!isLast && <div style={styles.stepLine} />}
-      </div>
-      <div style={isLast ? {...styles.stepBody, ...styles.stepBodyLast} : styles.stepBody}>
-        <Text type="label" size="sm">
-          {step.title}
-          {isDone ? ' — done' : ''}
-        </Text>
-        <Text type="supporting" color="secondary">
-          {body}
-        </Text>
-      </div>
+    <li {...stylex.props(s.day, isLast && s.dayLast)}>
+      {!isLast && <span {...stylex.props(s.dayLine, isOn && s.dayLineFirst)} />}
+      <span {...stylex.props(s.dayDot, isOn && s.dayDotOn)}>
+        <Icon icon={icon} size="sm" color="inherit" />
+      </span>
+      <span>
+        <span {...stylex.props(s.dayTitle)}>{title}</span>
+        <span {...stylex.props(s.dayText)}>{text}</span>
+      </span>
     </li>
   );
 }
-/** Vertical trial timeline; day-7 body is derived from the chosen plan. */
-function TrialTimeline({
-  chargeBody,
-  doneStepIds,
-}: {
-  chargeBody: string;
-  doneStepIds: ReadonlySet<string>;
-}) {
-  return (
-    <ol style={{...styles.timeline, margin: 0, padding: 0, listStyle: 'none'}}>
-      {TRIAL_STEPS.map((step, index) => (
-        <TimelineStep
-          key={step.id}
-          step={step}
-          body={step.id === 'day7' ? chargeBody : STEP_BODIES[step.id]}
-          isDone={doneStepIds.has(step.id)}
-          isLast={index === TRIAL_STEPS.length - 1}
-        />
-      ))}
-    </ol>
-  );
+
+function clockTime(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** Star-rating social-proof strip: ★★★★★ 4.8 · 210K ratings. */
-function RatingStrip() {
-  return (
-    <div style={styles.ratingStrip}>
-      <span style={styles.stars} aria-hidden="true">
-        ★★★★★
-      </span>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        <span aria-label="Rated 4.8 out of 5, 210,000 ratings">
-          {RATING_SUMMARY}
-        </span>
-      </Text>
-    </div>
-  );
-}
+// ============= PAGE =============
 
-/** Four benefit rows with tinted icon tiles. */
-function BenefitList() {
-  return (
-    <div style={styles.benefitList}>
-      {BENEFITS.map(benefit => (
-        <div key={benefit.id} style={styles.benefitRow}>
-          <div style={styles.benefitIcon}>
-            <Icon icon={benefit.icon} size="sm" color="inherit" />
-          </div>
-          <div style={styles.benefitText}>
-            <Text type="label" size="sm">
-              {benefit.label}
-            </Text>
-            <Text type="supporting" color="secondary">
-              {benefit.detail}
-            </Text>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
+type Restore = 'idle' | 'looking' | 'none';
 
-/** Terms / restore footer links. */
-function FooterLinks() {
-  return (
-    <div style={styles.linksRow}>
-      <button type="button" style={styles.linkButton}>
-        Restore purchases
-      </button>
-      <Text type="supporting" color="secondary">
-        ·
-      </Text>
-      <button type="button" style={styles.linkButton}>
-        Terms
-      </button>
-      <Text type="supporting" color="secondary">
-        ·
-      </Text>
-      <button type="button" style={styles.linkButton}>
-        Privacy
-      </button>
-    </div>
-  );
-}
-// ============= SPECIMEN 01 · PAYWALL =============
+export default function SubscriptionPaywallSheet() {
+  const [isOpen, setIsOpen] = useState(true);
+  const [plan, setPlan] = useState<PlanId>('yearly');
+  const [hasReminder, setHasReminder] = useState(true);
+  const [restore, setRestore] = useState<Restore>('idle');
+  const [isMember, setIsMember] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [heard, setHeard] = useState(0);
 
-/** One selectable plan card (radio semantics inside the radiogroup). */
-function PlanCard({
-  plan,
-  isSelected,
-  onSelect,
-}: {
-  plan: Plan;
-  isSelected: boolean;
-  onSelect: (id: PlanId) => void;
-}) {
-  const cardStyle = isSelected
-    ? {...styles.planCard, ...styles.planCardSelected}
-    : styles.planCard;
-  const dotStyle = isSelected
-    ? {...styles.radioDot, ...styles.radioDotSelected}
-    : styles.radioDot;
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={isSelected}
-      style={cardStyle}
-      onClick={() => onSelect(plan.id)}>
-      {plan.savings != null && <span style={styles.saveBadge}>{plan.savings}</span>}
-      <div style={styles.radioRow}>
-        <span style={dotStyle} aria-hidden="true" />
-        <Text type="label" size="sm">
-          {plan.label}
-        </Text>
-      </div>
-      <HStack gap={1} vAlign="end">
-        <Text type="label" hasTabularNumbers>
-          {plan.price}
-        </Text>
-        <Text type="supporting" color="secondary">
-          {plan.cadence}
-        </Text>
-      </HStack>
-      <Text type="supporting" hasTabularNumbers style={styles.perWeek}>
-        {plan.perWeek}
-      </Text>
-    </button>
-  );
-}
+  useEffect(() => {
+    if (restore !== 'looking') return undefined;
+    const timer = window.setTimeout(() => setRestore('none'), 1300);
+    return () => window.clearTimeout(timer);
+  }, [restore]);
 
-/** The live paywall sheet; plan choice re-derives fine print + charge line. */
-function PaywallSpecimen() {
-  const [selectedPlanId, setSelectedPlanId] = useState<PlanId>('annual');
-  const selectedPlan =
-    PLANS.find(plan => plan.id === selectedPlanId) ?? PLANS[0];
-  const chargeBody = `First charge of ${selectedPlan.renewalCopy} — cancel before Jul 9 to pay nothing.`;
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    const timer = window.setInterval(() => setHeard(value => Math.min(STORY_SECONDS, value + 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [isPlaying]);
+
+  const listen = () => {
+    setIsOpen(false);
+    setIsPlaying(true);
+  };
+
+  let storyButton = {label: 'Play the story', icon: PlayIcon as LucideIcon, act: listen};
+  if (!isMember) storyButton = {label: 'Unlock this story', icon: LockIcon, act: () => setIsOpen(true)};
+  else if (isPlaying) storyButton = {label: 'Pause', icon: PauseIcon, act: () => setIsPlaying(false)};
+
+  let restoreLabel = 'Restore purchase';
+  if (restore === 'looking') restoreLabel = 'Looking';
+  if (restore === 'none') restoreLabel = 'No purchase found';
+
+  const charge = CHARGE[plan];
+  const StoryGlyph = storyButton.icon;
 
   return (
-    <Specimen
-      stateId="01 · paywall"
-      note="Plan choice re-derives fine print + day-7 charge.">
-      <PhoneSheet sheetLabel="Lumo Plus paywall" onClose={() => {}}>
-        <div style={styles.hero}>
-          <div style={styles.heroGlyph}>
-            <Icon icon={MoonStarIcon} size="lg" color="inherit" />
-          </div>
-          <Heading level={3} accessibilityLevel={2}>
-            Unlock Lumo Plus
-          </Heading>
-          <Text type="supporting" color="secondary">
-            Sleep deeper and stress less with every story, meditation, and
-            daily plan — free for 7 days.
-          </Text>
-        </div>
-        <div
-          role="radiogroup"
-          aria-label="Choose a plan"
-          style={styles.planGroup}>
-          {PLANS.map(plan => (
-            <PlanCard
-              key={plan.id}
-              plan={plan}
-              isSelected={plan.id === selectedPlanId}
-              onSelect={setSelectedPlanId}
-            />
-          ))}
-        </div>
-        <BenefitList />
-        <RatingStrip />
-        <Divider />
-        <VStack gap={1}>
-          <Text type="label" size="sm" color="secondary">
-            How your free trial works
-          </Text>
-          <TrialTimeline chargeBody={chargeBody} doneStepIds={NO_STEPS_DONE} />
-        </VStack>
-        <VStack gap={2}>
-          <button type="button" style={styles.cta}>
-            Start 7-day free trial
-          </button>
-          <div style={styles.finePrint}>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              7 days free, then {selectedPlan.renewalCopy}. Cancel anytime in
-              Settings.
-            </Text>
-          </div>
-        </VStack>
-        <FooterLinks />
-      </PhoneSheet>
-    </Specimen>
-  );
-}
-// ============= SPECIMEN 02 · TRIAL-STARTED CONFIRMATION =============
-
-const CONFIRMATION_SUMMARY: {id: string; label: string; value: string}[] = [
-  {id: 'plan', label: 'Plan', value: 'Lumo Plus · Annual'},
-  {id: 'trial', label: 'Free trial ends', value: 'Jul 9, 2026'},
-  {id: 'reminder', label: 'Reminder', value: 'Jul 7, 2026'},
-  {id: 'then', label: 'Then', value: '$89.99/yr ($1.73/wk)'},
-];
-
-/** Static post-purchase state: the annual trial has just started. */
-function ConfirmationSpecimen() {
-  return (
-    <Specimen
-      stateId="02 · trial-started"
-      note="Confirmation state after the annual trial begins.">
-      <PhoneSheet sheetLabel="Free trial started confirmation">
-        <div style={styles.hero}>
-          <div style={styles.confirmGlyph}>
-            <Icon icon={CheckIcon} size="lg" color="inherit" />
-          </div>
-          <Heading level={3} accessibilityLevel={2}>
-            Your free trial is on
-          </Heading>
-          <Text type="supporting" color="secondary">
-            Lumo Plus unlocked · started Jul 3, 2026
-          </Text>
-        </div>
-        <div style={styles.summaryCard}>
-          {CONFIRMATION_SUMMARY.map((row, index) => (
-            <div key={row.id}>
-              {index > 0 && <Divider />}
-              <div style={styles.summaryRow}>
-                <Text type="supporting" color="secondary">
-                  {row.label}
-                </Text>
-                <Text type="label" size="sm" hasTabularNumbers>
-                  {row.value}
-                </Text>
-              </div>
+    <main style={brandVars} {...stylex.props(s.stage)}>
+      <NightScene />
+      <Moon isHidden={isOpen} />
+      <section aria-label="Sleep story" {...stylex.props(s.story, isOpen ? s.storyBehind : s.storyLow)}>
+        <span {...stylex.props(s.storyKind)}>Lumo sleep story, 24 minutes</span>
+        <h1 {...stylex.props(s.h1)}>The Harbor at Midnight</h1>
+        <button type="button" onClick={storyButton.act} {...stylex.props(s.play)}>
+          {isMember ? (
+            <StoryGlyph {...stylex.props(s.playShape)} strokeWidth={0} />
+          ) : (
+            <Icon icon={LockIcon} size="sm" color="inherit" />
+          )}
+          {storyButton.label}
+        </button>
+        {isMember && (
+          <div {...stylex.props(s.clock)}>
+            <div {...stylex.props(s.bar)}>
+              <div {...stylex.props(s.barFill((heard / STORY_SECONDS) * 100))} />
             </div>
-          ))}
-        </div>
-        <VStack gap={1}>
-          <Text type="label" size="sm" color="secondary">
-            What happens next
-          </Text>
-          <TrialTimeline
-            chargeBody="First charge of $89.99/yr ($1.73/wk) — cancel before Jul 9 to pay nothing."
-            doneStepIds={TODAY_DONE}
-          />
-        </VStack>
-        <VStack gap={2}>
-          <button type="button" style={styles.cta}>
-            Start your first session
-          </button>
-          <button type="button" style={styles.ctaSecondary}>
-            Manage subscription
-          </button>
-        </VStack>
-        <div style={styles.finePrint}>
-          <Text type="supporting" color="secondary">
-            We&rsquo;ll remind you on Jul 7 — two days before your first
-            charge.
-          </Text>
-        </div>
-      </PhoneSheet>
-    </Specimen>
-  );
-}
+            {clockTime(heard)} of {clockTime(STORY_SECONDS)}
+          </div>
+        )}
+      </section>
 
-// ============= STAGE =============
+      <BottomSheet
+        isOpen={isOpen}
+        onOpenChange={setIsOpen}
+        label={isMember ? 'Your trial' : 'Try Lumo Plus'}
+        height="hug"
+        padding={0}
+        xstyle={s.sheet}>
+        <div {...stylex.props(s.body)}>
+          <div {...stylex.props(s.close)}>
+            <IconButton
+              label="Close"
+              icon={<Icon icon={XIcon} size="sm" color="inherit" />}
+              variant="secondary"
+              xstyle={s.closeButton}
+              onClick={() => setIsOpen(false)}
+            />
+          </div>
 
-export default function SubscriptionPaywallSheetTemplate() {
-  return (
-    <div style={styles.stage}>
-      <div style={styles.stageHeader}>
-        <VStack gap={1} hAlign="center">
-          <Heading level={1}>
-            Lumo — subscription paywall sheet
-          </Heading>
-          <Text type="supporting" color="secondary">
-            Bottom-sheet paywall · 2 specimens · deterministic July 2026
-            fixtures
-          </Text>
-        </VStack>
-      </div>
-      <div style={styles.specimenRow}>
-        <PaywallSpecimen />
-        <ConfirmationSpecimen />
-      </div>
-    </div>
+          <section aria-label="How the trial works">
+            <h2 {...stylex.props(s.h2)}>{isMember ? 'Your free week has started' : 'Sleep better, free for a week'}</h2>
+            <p {...stylex.props(s.lead)}>
+              {isMember
+                ? 'All 240 stories are open, starting with the one you picked.'
+                : 'All 240 sleep stories, every soundscape, and downloads for the plane.'}
+            </p>
+            <ol {...stylex.props(s.days)}>
+              <Day
+                icon={isMember ? CheckIcon : LockOpenIcon}
+                title="Today"
+                text={isMember ? 'Everything is open.' : 'Everything opens. You pay nothing.'}
+                isOn
+              />
+              <Day
+                icon={hasReminder ? BellIcon : BellOffIcon}
+                title="Wednesday, July 8"
+                text={hasReminder ? 'We remind you the trial is ending.' : 'No reminder. Turn it on below.'}
+              />
+              <Day icon={StarIcon} title="Friday, July 10" text={`Your plan starts at ${charge}.`} isLast />
+            </ol>
+            <div {...stylex.props(s.remind)}>
+              <Switch
+                label="Remind me two days before it ends"
+                value={hasReminder}
+                onChange={setHasReminder}
+                labelPosition="start"
+                labelSpacing="spread"
+                width="100%"
+              />
+            </div>
+          </section>
+
+          {isMember ? (
+            <section aria-label="Your plan" {...stylex.props(s.buy)}>
+              <div {...stylex.props(s.plan, s.planOn)}>
+                <span {...stylex.props(s.mark, s.markOn)}>
+                  <Icon icon={CheckIcon} size="xsm" color="inherit" />
+                </span>
+                <span>
+                  <span {...stylex.props(s.planName)}>{PLANS[plan].name} plan</span>
+                  <span {...stylex.props(s.dayText)}>Starts July 10</span>
+                </span>
+                <span {...stylex.props(s.planPrice)}>
+                  <span {...stylex.props(s.price)}>$0.00</span>
+                  <span {...stylex.props(s.dayText)}>today</span>
+                </span>
+              </div>
+              <div {...stylex.props(s.pay)}>
+                <button type="button" onClick={listen} {...stylex.props(s.cta)}>
+                  Play the story
+                </button>
+                <p {...stylex.props(s.fine)}>
+                  Cancel by July 9 and you pay nothing. You keep the rest of your week.
+                </p>
+              </div>
+              <div {...stylex.props(s.links)}>
+                <Button
+                  label="Cancel the trial"
+                  variant="ghost"
+                  onClick={() => {
+                    setIsMember(false);
+                    setIsPlaying(false);
+                    setHeard(0);
+                  }}
+                />
+              </div>
+            </section>
+          ) : (
+            <section aria-label="Choose a plan" {...stylex.props(s.buy)}>
+              <div role="radiogroup" aria-label="Plan" {...stylex.props(s.plans)}>
+                {PLAN_IDS.map(id => {
+                  const option = PLANS[id];
+                  const isOn = plan === id;
+                  return (
+                    <label key={id} {...stylex.props(s.plan, isOn && s.planOn)}>
+                      <input
+                        type="radio"
+                        name="lumo-plan"
+                        checked={isOn}
+                        onChange={() => setPlan(id)}
+                        {...stylex.props(s.radio)}
+                      />
+                      <span {...stylex.props(s.mark, isOn && s.markOn)}>
+                        <Icon icon={CheckIcon} size="xsm" color="inherit" />
+                      </span>
+                      <span>
+                        <span {...stylex.props(s.planName)}>
+                          {option.name}
+                          {option.badge && <span {...stylex.props(s.badge)}>{option.badge}</span>}
+                        </span>
+                        <span {...stylex.props(s.dayText)}>{option.detail}</span>
+                      </span>
+                      <span {...stylex.props(s.planPrice)}>
+                        <span {...stylex.props(s.price)}>{option.price}</span>
+                        <span {...stylex.props(s.dayText)}>{option.per}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              <div {...stylex.props(s.rating)}>
+                <span {...stylex.props(s.ratingStars)}>
+                  {[1, 2, 3, 4, 5].map(star => (
+                    <StarIcon key={star} {...stylex.props(s.ratingStar)} strokeWidth={0} />
+                  ))}
+                </span>
+                4.8 from 210,000 sleepers
+              </div>
+              <div {...stylex.props(s.pay)}>
+                <button type="button" onClick={() => setIsMember(true)} {...stylex.props(s.cta)}>
+                  Start my free week
+                </button>
+                <p {...stylex.props(s.fine)}>Free until July 10, then {charge}. Cancel anytime.</p>
+              </div>
+              <div {...stylex.props(s.links)}>
+                <Button
+                  label={restoreLabel}
+                  variant="ghost"
+                  isLoading={restore === 'looking'}
+                  onClick={() => setRestore('looking')}
+                />
+                <Button label="Terms" variant="ghost" href="#terms" />
+                <Button label="Privacy" variant="ghost" href="#privacy" />
+              </div>
+            </section>
+          )}
+        </div>
+      </BottomSheet>
+    </main>
   );
 }

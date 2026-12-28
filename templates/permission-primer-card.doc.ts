@@ -4,9 +4,9 @@ const template = {
   type: 'block',
   name: 'Notification Permission Primer',
   description:
-    'Small centered pre-permission primer for the fictional social app Chirp (sunny yellow accent): a phone-width card on a subtle stage with a gradient-blob bell illustration, a "Never miss a reply" headline, three benefit bullets with tinted mini icons (replies, mentions, a likes digest), a brand-yellow "Turn on notifications" primary CTA over a ghost "Maybe later", and a "change anytime in Settings" fine-print footer — with a dimmed, non-interactive faux iOS system-dialog specimen stacked beneath ("System prompt follows", Don’t Allow / Allow) that un-dims with an accent ring when the primer is accepted; "Maybe later" collapses into a snoozed note with Undo. Choose over notification-center when the deliverable is the pre-permission ask itself (primer + OS-prompt specimen), not an in-app feed of received notifications; choose over onboarding-guided-install when you need one focused permission moment rather than a multi-step setup wizard.',
+    'The screen an app shows before the phone asks for access, for a social app called Chirp in sunny yellow. Three permissions (notifications, contacts, photos) sit in a list beside a drawn phone that shows what each one changes: replies on the lock screen, friends instead of popular accounts, your pictures in a new post. A SegmentedControl under the phone compares with and without. The one yellow button opens the system prompt on the phone, and the answer given there (allow, don’t allow, or a few chosen photos) updates both the list and the phone, then the button moves to the next one. On a phone the top of the preview sits above the list so the prompt stays in view. Choose over notification-center when the deliverable is the ask itself, not a feed of notifications already received; choose over onboarding-guided-install when you need one focused permission moment, not a setup wizard.',
   category: 'Startup Showcase',
-  componentsUsed: ['Badge', 'Heading', 'Icon', 'Text'],
+  componentsUsed: ['Button', 'Icon', 'SegmentedControl', 'SegmentedControlItem'],
 } satisfies AstryxBlockTemplate;
 
 export default template;

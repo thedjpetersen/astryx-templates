@@ -3,690 +3,782 @@
 'use client';
 
 /**
- * @file permission-primer-card.tsx
- * @input Deterministic fixtures only: three notification benefit rows
- *   (icon, title, one-line supporting copy), the Chirp brand strings, the
- *   faux iOS system-dialog copy ('"Chirp" Would Like to Send You
- *   Notifications'), and fixed microcopy for the accepted / snoozed
- *   states. No clocks, no randomness, no network assets — the
- *   illustration is a pure-CSS gradient blob with a bell glyph.
- * @output Notification Permission Primer — a SMALL centered experience for
- *   the fictional social app Chirp (sunny yellow accent). A phone-width
- *   primer card sits on a subtle stage: gradient-blob illustration with a
- *   bell glyph and an unread-badge accent, 'Never miss a reply' headline,
- *   three benefit bullets with tinted mini icons, a brand-yellow 'Turn on
- *   notifications' primary CTA over a ghost 'Maybe later', and a
- *   fine-print footer ('change anytime in Settings'). Stacked beneath,
- *   labeled 'System prompt follows', a dimmed faux iOS-style system-dialog
- *   specimen shows exactly where the real OS prompt appears (Don't Allow /
- *   Allow). Accepting the primer un-dims the specimen with an accent ring
- *   and swaps the caption to 'System prompt — now showing'; 'Maybe later'
- *   collapses the CTAs into a snoozed note with Undo.
- * @position Block template; emitted by `astryx template permission-primer-card`
+ * Permission Primer: the screen an app shows before the phone asks for access,
+ * with a live phone beside it that shows what each answer changes.
  *
- * Frame: no app shell — this is an individual small experience. A full-height
- * stage div (subtle muted backdrop with a faint brand-yellow radial wash)
- * grid-centers one column of width min(430px, 100%). The column stacks two
- * captioned specimens: 01 the interactive primer card, 02 the
- * non-interactive system-dialog specimen, joined by a dashed connector.
+ * Frame: the ask on the left (three permissions and one button), a drawn phone
+ * on the right. No app shell.
+ *
+ * One permission is in focus at a time. The phone shows that permission's real
+ * screen with and without access. The button opens the system prompt on the
+ * phone, and the answer given there is what the list and the phone show next.
  *
  * Responsive contract:
- * - Single column at its natural phone width; min(430px, 100%) keeps the
- *   card fully usable at 375px with the stage padding collapsing via
- *   clamp(). Nothing hides or reflows — the experience IS phone-shaped.
- * - Benefit rows and CTA buttons are full-width; text wraps, never clips.
- * - Both hand-rolled CTAs are >=44px tall tap targets; the specimen dialog
- *   is intentionally non-interactive (divs, nothing focusable).
+ * - >=860px: the ask beside a full phone.
+ * - <860px: one column, with the top of the phone above the ask so the system
+ *   prompt stays in view when the button opens it.
  *
- * Container policy (small-experience archetype): the primer card and the
- * dialog specimen are bespoke token-styled surfaces (radius, border, and
- * shadow from tokens) so the illustration can bleed to the card edges;
- * design-system Text/Heading/Icon/Badge supply typography and glyphs, and
- * the CTAs are hand-rolled <button>s in the repo style-object idiom (the
- * established pattern for brand-fill CTAs, per vacation-rental-listing).
+ * Color: Chirp yellow marks what is on and the one button. It is a fill, never
+ * text, so it stays readable in both schemes.
  *
- * Color policy: ONE brand accent — Chirp sunny yellow.
- *   BRAND_ACCENT light-dark(#B45309, #FCD34D) for icon tints, the wordmark,
- *   and the accent ring (amber-700 clears AA on light surfaces; amber-300
- *   on dark). The CTA fill is the sunny #FACC15 in both schemes with
- *   explicit near-black text (#422006, ~10:1) because no yellow clears AA
- *   under white text. The illustration blob is a fixed yellow-to-amber
- *   gradient (documented stand-in artwork). The faux iOS dialog uses
- *   explicit light-dark() OS-chrome literals for its translucent surface
- *   and hairlines, and the token var(--color-accent) for its Allow /
- *   Don't Allow labels — deliberately the platform accent, NOT the brand
- *   yellow, so the specimen reads as the OS speaking. Everything else is
- *   token-pure.
- *
- * Fixture policy: fixed strings only; no Date construction, no randomness.
+ * Fixture policy: fixed people, posts, and drawn photos. No clocks, randomness,
+ * or network images.
  */
 
-import {useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties, type ReactNode} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {Icon} from '@astryxdesign/core/Icon';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {
-  AtSignIcon,
-  BellRingIcon,
-  BirdIcon,
+  BellIcon,
   CheckIcon,
-  HeartIcon,
-  MessageCircleIcon,
-  Undo2Icon,
+  HouseIcon,
+  ImageIcon,
+  UserIcon,
+  UsersIcon,
+  type LucideIcon,
 } from 'lucide-react';
 
-import {Badge} from '@astryxdesign/core/Badge';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Heading, Text} from '@astryxdesign/core/Text';
+// ============= FIXTURES =============
 
-// ============= BRAND =============
-// Chirp sunny yellow — the ONE brand accent for this template (§5.1).
-// Light side amber-700 (AA on light surfaces), dark side amber-300.
-const BRAND_ACCENT = 'light-dark(#B45309, #FCD34D)';
-// Tinted fills only (benefit icon chips, stage wash).
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(250, 204, 21, 0.22), rgba(250, 204, 21, 0.14))';
-// CTA fill: the sunny yellow itself, both schemes; text is a fixed
-// near-black amber-950 literal — #FACC15 vs #422006 is ~10.4:1.
-const BRAND_CTA_FILL = '#FACC15';
-const BRAND_ON_CTA = '#422006';
+type PermissionId = 'notifications' | 'contacts' | 'photos';
+type Answer = 'ask' | 'on' | 'some' | 'off' | 'later';
+
+interface Permission {
+  id: PermissionId;
+  icon: LucideIcon;
+  title: string;
+  why: string;
+  /** What the phone shows with and without access. */
+  withIt: string;
+  withoutIt: string;
+  promptTitle: string;
+  promptBody: string;
+}
+
+const PERMISSIONS: Permission[] = [
+  {
+    id: 'notifications',
+    icon: BellIcon,
+    title: 'Notifications',
+    why: 'See replies on your lock screen.',
+    withIt: 'You see Mina’s reply right away.',
+    withoutIt: 'Mina’s reply waits until you open Chirp.',
+    promptTitle: '“Chirp” Would Like to Send You Notifications',
+    promptBody: 'Notifications may include alerts, sounds, and icon badges.',
+  },
+  {
+    id: 'contacts',
+    icon: UsersIcon,
+    title: 'Contacts',
+    why: 'Find the people you already know.',
+    withIt: 'Four people you know are already here.',
+    withoutIt: 'You start with popular accounts instead.',
+    promptTitle: '“Chirp” Would Like to Access Your Contacts',
+    promptBody: 'Chirp checks for matches once and doesn’t keep your list.',
+  },
+  {
+    id: 'photos',
+    icon: ImageIcon,
+    title: 'Photos',
+    why: 'Post a picture without leaving the app.',
+    withIt: 'Your latest pictures are one tap away.',
+    withoutIt: 'You pick pictures one at a time.',
+    promptTitle: '“Chirp” Would Like to Access Your Photos',
+    promptBody: 'Chirp only uploads the pictures you post.',
+  },
+];
+
+const ANSWER_LABEL: Record<Answer, string> = {
+  ask: '',
+  on: 'On',
+  some: '4 photos',
+  off: 'Off',
+  later: 'Not now',
+};
+
+const ALERTS = [
+  {who: 'Mina Okafor', text: 'Save me a seat, I’m ten minutes out', when: 'now'},
+  {who: 'Theo Lindqvist', text: 'mentioned you: “ask Jules, they were there”', when: '4m'},
+  {who: '12 people', text: 'liked your rooftop photo', when: '1h'},
+];
+
+const FRIENDS = [
+  {name: 'Mina Okafor', sub: 'In your contacts', tint: '#FFB199'},
+  {name: 'Theo Lindqvist', sub: 'In your contacts', tint: '#A9D6FF'},
+  {name: 'Sana Rahimi', sub: 'In your contacts', tint: '#C9E7A8'},
+  {name: 'Dev Castellano', sub: 'In your contacts', tint: '#E3C5FF'},
+  {name: 'Ruth Adeyemi', sub: 'Mina follows her', tint: '#FFE08A'},
+  {name: 'Pablo Serrano', sub: 'Theo follows him', tint: '#A6E3D7'},
+];
+const POPULAR = [
+  {name: 'Daily Weather', sub: '2.1M followers', tint: '#A9D6FF'},
+  {name: 'Trail Photos', sub: '840K followers', tint: '#C9E7A8'},
+  {name: 'Tiny Recipes', sub: '615K followers', tint: '#FFB199'},
+  {name: 'City Birds', sub: '402K followers', tint: '#FFE08A'},
+  {name: 'Night Trains', sub: '377K followers', tint: '#E3C5FF'},
+  {name: 'Good Doors', sub: '298K followers', tint: '#A6E3D7'},
+];
+
+/** Nine tiny drawn photos: sky, ground, and one thing in the frame. */
+const PHOTOS = [
+  {sky: '#FF9E7A', land: '#7A3B52', sun: '#FFE3A3', x: 34, y: 34},
+  {sky: '#9BD2F2', land: '#3F7D5B', sun: '#FFFFFF', x: 70, y: 26},
+  {sky: '#F7D9A8', land: '#C46F3D', sun: '#8C3F2B', x: 50, y: 48},
+  {sky: '#2E3A66', land: '#161D38', sun: '#F4EBC9', x: 72, y: 28},
+  {sky: '#CDE8C5', land: '#5B9A66', sun: '#F28C6B', x: 40, y: 50},
+  {sky: '#F4B6C6', land: '#9C5277', sun: '#FFF1D6', x: 60, y: 36},
+  {sky: '#BFE3EA', land: '#E8CF9B', sun: '#FFFFFF', x: 28, y: 24},
+  {sky: '#FFC46B', land: '#5C4A7E', sun: '#FFF4D1', x: 52, y: 44},
+  {sky: '#A8B9E8', land: '#4C5F9C', sun: '#FFE08A', x: 74, y: 40},
+];
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  // ----- Stage: full-height muted backdrop with a faint brand wash; the
-  // column grid-centers at its natural phone width.
+const STACK = '@media (max-width: 859px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#8A5A00, #FFCB3D)',
+  '--color-text-accent': 'light-dark(#7A5000, #FFD564)',
+  '--color-icon-accent': 'light-dark(#7A5000, #FFD564)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #251B00)',
+  '--color-background-body': 'light-dark(#FFF4D3, #16130C)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #4A422D)',
+  '--color-text-primary': 'light-dark(#221B0B, #F4EFE2)',
+  '--color-text-secondary': 'light-dark(#695E45, #B9B09B)',
+  '--color-border': 'light-dark(#EBDDB4, #383224)',
+  '--color-neutral': 'light-dark(rgba(94, 68, 0, 0.1), rgba(255, 238, 196, 0.12))',
+  '--ch-yellow': '#FFC931',
+  '--ch-yellow-hover': '#FFD55C',
+  '--ch-on-yellow': '#251B00',
+  '--ch-row': 'light-dark(#FFFFFF, #302A1C)',
+  '--ch-tile': 'light-dark(#FFEDB5, #453B21)',
+  '--ch-screen': 'light-dark(#FFFFFF, #14120D)',
+  '--ch-screen-soft': 'light-dark(#F5F1E6, #26221A)',
+  '--ch-prompt': 'light-dark(rgba(246, 246, 248, 0.97), rgba(44, 44, 47, 0.97))',
+  '--ch-prompt-text': 'light-dark(#0B0B0C, #F5F5F7)',
+  '--ch-prompt-line': 'light-dark(rgba(60, 60, 67, 0.24), rgba(235, 235, 245, 0.18))',
+  '--ch-prompt-action': 'light-dark(#0062CC, #5AB0FF)',
+  '--ch-shadow': 'light-dark(rgba(94, 62, 0, 0.26), rgba(0, 0, 0, 0.6))',
+} as CSSProperties;
+
+const pop = stylex.keyframes({
+  from: {opacity: 0, transform: 'scale(1.08)'},
+  to: {opacity: 1, transform: 'none'},
+});
+const drop = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(-14px)'},
+  to: {opacity: 1, transform: 'none'},
+});
+
+const s = stylex.create({
   stage: {
     minHeight: '100dvh',
     width: '100%',
     boxSizing: 'border-box',
-    display: 'grid',
-    placeItems: 'center',
-    padding: 'clamp(var(--spacing-3), 4vw, var(--spacing-8))',
-    backgroundColor: 'var(--color-background-muted)',
-    backgroundImage:
-      'radial-gradient(560px 380px at 50% 8%,' +
-      ' light-dark(rgba(250, 204, 21, 0.14), rgba(250, 204, 21, 0.07)) 0%,' +
-      ' transparent 70%)',
-  },
-  column: {
-    width: 'min(430px, 100%)',
     display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  // Specimen caption row: numbered dot + mono label, per the gallery idiom.
-  captionRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    paddingInline: 'var(--spacing-1)',
-  },
-  captionDot: {
-    width: 18,
-    height: 18,
-    flexShrink: 0,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    fontSize: 10,
-    fontWeight: 700,
-    fontFamily: 'var(--font-family-code, monospace)',
-  },
-  captionLabel: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 11,
-    letterSpacing: '0.04em',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  // Dashed connector between the primer card and the system specimen.
-  connector: {
-    width: 0,
-    height: 20,
-    marginInline: 'auto',
-    borderInlineStart: '2px dashed var(--color-border)',
-  },
-  // ----- Primer card: bespoke surface so the illustration bleeds to the
-  // edges; radius/border/shadow from tokens.
-  card: {
-    backgroundColor: 'var(--color-background-card)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    boxShadow: 'var(--shadow-high)',
-    overflow: 'hidden',
-  },
-  // Illustration area: warm wash backdrop, gradient blob, bell glyph.
-  illustration: {
-    position: 'relative',
-    height: 148,
-    backgroundColor: 'light-dark(#FEFCE8, rgba(250, 204, 21, 0.06))',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    overflow: 'hidden',
-  },
-  brandRow: {
-    position: 'absolute',
-    top: 'var(--spacing-3)',
-    insetInlineStart: 'var(--spacing-3)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    color: BRAND_ACCENT,
-  },
-  brandWordmark: {
-    fontWeight: 800,
-    fontSize: 15,
-    letterSpacing: '-0.01em',
-    color: BRAND_ACCENT,
-  },
-  // The blob is fixed stand-in artwork: same yellow→amber gradient in both
-  // schemes (documented in the header Color policy).
-  blob: {
-    position: 'absolute',
-    insetInlineStart: '50%',
-    top: 22,
-    width: 128,
-    height: 108,
-    transform: 'translateX(-50%)',
-    background: 'linear-gradient(135deg, #FDE047 0%, #FACC15 45%, #F59E0B 100%)',
-    borderRadius: '58% 42% 55% 45% / 52% 48% 60% 40%',
-    boxShadow: '0 10px 24px rgba(245, 158, 11, 0.35)',
-  },
-  blobEcho: {
-    position: 'absolute',
-    insetInlineStart: 'calc(50% - 92px)',
-    top: 52,
-    width: 44,
-    height: 40,
-    background: 'linear-gradient(135deg, #FDE68A 0%, #FCD34D 100%)',
-    borderRadius: '55% 45% 48% 52% / 50% 55% 45% 50%',
-    opacity: 0.8,
-  },
-  blobEchoEnd: {
-    position: 'absolute',
-    insetInlineStart: 'calc(50% + 58px)',
-    top: 34,
-    width: 30,
-    height: 28,
-    background: 'linear-gradient(135deg, #FDE68A 0%, #FBBF24 100%)',
-    borderRadius: '48% 52% 55% 45% / 55% 45% 52% 48%',
-    opacity: 0.7,
-  },
-  // Bell glyph disc centered on the blob; unread badge pinned to its corner.
-  bellDisc: {
-    position: 'absolute',
-    insetInlineStart: '50%',
-    top: 46,
-    transform: 'translateX(-50%)',
-    width: 60,
-    height: 60,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    backgroundColor: 'light-dark(#FFFFFF, #FFFBEB)',
-    color: '#B45309',
-    boxShadow: '0 4px 12px rgba(120, 53, 15, 0.28)',
-  },
-  bellBadge: {
-    position: 'absolute',
-    insetInlineStart: 'calc(50% + 14px)',
-    top: 40,
-  },
-  // ----- Card body: headline, benefits, CTAs, fine print.
-  body: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-    padding: 'var(--spacing-5)',
-  },
-  headlineBlock: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-    textAlign: 'center',
-  },
-  benefitList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    listStyle: 'none',
-    margin: 0,
-    padding: 0,
-  },
-  benefitRow: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-3)',
-  },
-  benefitIconChip: {
-    width: 34,
-    height: 34,
-    flexShrink: 0,
-    borderRadius: 10,
-    display: 'grid',
-    placeItems: 'center',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-  },
-  benefitText: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    minWidth: 0,
-  },
-  ctaStack: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-  },
-  // Hand-rolled brand CTA (see Container policy): sunny fill, near-black
-  // text, >=44px tap target. Inline styles keep the default focus outline.
-  ctaPrimary: {
-    appearance: 'none',
-    border: 'none',
-    width: '100%',
-    minHeight: 46,
-    borderRadius: 12,
-    display: 'flex',
-    alignItems: 'center',
+    alignItems: {default: 'center', [STACK]: 'flex-start'},
     justifyContent: 'center',
-    gap: 'var(--spacing-2)',
-    backgroundColor: BRAND_CTA_FILL,
-    color: BRAND_ON_CTA,
-    fontSize: 15,
-    fontWeight: 700,
-    fontFamily: 'inherit',
-    cursor: 'pointer',
-    boxShadow: '0 2px 8px rgba(245, 158, 11, 0.35)',
-  },
-  ctaPrimaryDone: {
-    cursor: 'default',
-    boxShadow: 'none',
-  },
-  ctaGhost: {
-    appearance: 'none',
-    border: 'none',
-    width: '100%',
-    minHeight: 44,
-    borderRadius: 12,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'transparent',
-    color: 'var(--color-text-secondary)',
-    fontSize: 14,
-    fontWeight: 600,
-    fontFamily: 'inherit',
-    cursor: 'pointer',
-  },
-  // Snoozed note replaces the CTA stack; Undo is a small inline button.
-  stateNote: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)',
-    borderRadius: 12,
-    backgroundColor: 'var(--color-background-muted)',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  stateNoteText: {minWidth: 0, flex: 1},
-  undoButton: {
-    appearance: 'none',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 10,
-    minHeight: 36,
-    paddingInline: 'var(--spacing-3)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    backgroundColor: 'var(--color-background-card)',
+    paddingBlock: {default: 40, [STACK]: 0},
+    paddingInline: {default: 32, [STACK]: 0},
+    backgroundColor: 'var(--color-background-body)',
     color: 'var(--color-text-primary)',
-    fontSize: 13,
-    fontWeight: 600,
-    fontFamily: 'inherit',
-    cursor: 'pointer',
-    flexShrink: 0,
+    fontFamily: 'var(--font-family-body)',
+    overflowX: 'clip',
   },
-  finePrint: {textAlign: 'center'},
-  // ----- System-dialog specimen: dimmed until the primer is accepted.
-  // The wash stands in for the OS dimming the app behind the real prompt.
-  specimenWrap: {
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor:
-      'light-dark(rgba(28, 25, 23, 0.06), rgba(0, 0, 0, 0.28))',
-    padding: 'var(--spacing-5) var(--spacing-4)',
+  layout: {
     display: 'grid',
-    placeItems: 'center',
-    // 0.7 keeps the pre-accept dim readable: the dialog labels stay >=4.5:1
-    // AA in both schemes (0.55 dropped them to ~4.2–4.4).
-    opacity: 0.7,
-    filter: 'grayscale(0.25)',
-    transition: 'opacity 200ms ease, filter 200ms ease, box-shadow 200ms ease',
+    width: '100%',
+    maxWidth: {default: 900, [STACK]: 480},
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 312px', [STACK]: 'minmax(0, 1fr)'},
+    columnGap: 96,
+    alignItems: 'center',
   },
-  specimenWrapActive: {
-    opacity: 1,
-    filter: 'none',
-    boxShadow: `inset 0 0 0 2px ${BRAND_ACCENT}`,
+
+  // ---- ask ----
+  ask: {
+    order: {default: 0, [STACK]: 2},
+    display: 'flex',
+    flexDirection: 'column',
+    paddingInline: {default: 0, [STACK]: 20},
+    paddingBlock: {default: 0, [STACK]: '16px 0'},
   },
-  // Faux iOS alert: explicit OS-chrome light-dark literals (Color policy);
-  // labels use the platform token var(--color-accent), not brand yellow.
-  iosAlert: {
-    width: 'min(270px, 100%)',
-    borderRadius: 14,
-    overflow: 'hidden',
-    backgroundColor:
-      'light-dark(rgba(249, 249, 249, 0.97), rgba(44, 44, 46, 0.97))',
-    boxShadow: '0 12px 32px rgba(0, 0, 0, 0.30)',
-    textAlign: 'center',
+  brand: {
+    display: {default: 'flex', [STACK]: 'none'},
+    alignItems: 'center',
+    gap: 9,
+    marginBlockEnd: 32,
+    fontSize: 18,
+    lineHeight: '24px',
+    fontWeight: 700,
+    letterSpacing: '-0.01em',
   },
-  iosAlertBody: {
-    padding: '18px 16px 16px',
+  h1: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 42, [STACK]: 27},
+    lineHeight: {default: '48px', [STACK]: '33px'},
+    fontWeight: 720,
+    letterSpacing: '-0.03em',
+    textWrap: 'balance',
+  },
+  lead: {
+    margin: 0,
+    marginBlockStart: {default: 12, [STACK]: 6},
+    fontSize: {default: 17, [STACK]: 15},
+    lineHeight: {default: '26px', [STACK]: '22px'},
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  rows: {
     display: 'flex',
     flexDirection: 'column',
     gap: 4,
+    margin: 0,
+    marginBlockStart: {default: 28, [STACK]: 16},
+    marginInline: -14,
+    padding: 0,
+    listStyleType: 'none',
   },
-  iosAlertTitle: {
-    fontSize: 15,
-    fontWeight: 650,
-    lineHeight: 1.28,
-    color: 'light-dark(#111111, #FFFFFF)',
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '44px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 14,
+    width: '100%',
+    boxSizing: 'border-box',
+    paddingBlock: {default: 12, [STACK]: 10},
+    paddingInline: 14,
+    borderWidth: 0,
+    borderRadius: 18,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
   },
-  iosAlertText: {
-    fontSize: 12.5,
-    lineHeight: 1.35,
-    // Light side a touch darker than iOS's #3C3C43 so the 12.5px body copy
-    // still clears 4.5:1 AA under the specimen's 0.7 pre-accept dim.
-    color: 'light-dark(#2F2F37, #EBEBF5)',
+  rowOn: {
+    backgroundColor: {default: 'var(--ch-row)', ':hover': 'var(--ch-row)'},
+    boxShadow: '0 1px 2px var(--color-shadow), 0 8px 20px -12px var(--ch-shadow)',
   },
-  iosButtonRow: {
-    display: 'flex',
-    borderTop:
-      '0.5px solid light-dark(rgba(60, 60, 67, 0.29), rgba(84, 84, 88, 0.65))',
-  },
-  // Non-interactive by design: these are divs, not buttons (specimen).
-  iosButton: {
-    flex: 1,
-    minHeight: 42,
+  tile: {
     display: 'grid',
     placeItems: 'center',
-    fontSize: 15,
-    color: 'var(--color-accent)',
+    width: 44,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: 'var(--ch-tile)',
+    color: 'var(--color-text-primary)',
   },
-  iosButtonDivider: {
-    width: 0.5,
-    backgroundColor:
-      'light-dark(rgba(60, 60, 67, 0.29), rgba(84, 84, 88, 0.65))',
-    flexShrink: 0,
+  tileOn: {backgroundColor: 'var(--ch-yellow)', color: 'var(--ch-on-yellow)'},
+  rowTitle: {display: 'block', fontSize: 16, lineHeight: '22px', fontWeight: 650},
+  rowWhy: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
   },
-  iosButtonStrong: {fontWeight: 650},
-  // Visually hidden live region for state announcements.
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    padding: 0,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
+  status: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    color: 'var(--color-text-secondary)',
     whiteSpace: 'nowrap',
-    border: 0,
   },
-};
-
-// ============= FIXTURES =============
-// Fixed strings only — no clocks, no randomness.
-
-type PrimerChoice = 'undecided' | 'accepted' | 'snoozed';
-
-interface Benefit {
-  id: string;
-  icon: typeof MessageCircleIcon;
-  title: string;
-  copy: string;
-}
-
-const BENEFITS: Benefit[] = [
-  {
-    id: 'replies',
-    icon: MessageCircleIcon,
-    title: 'Replies to your chirps',
-    copy: 'Know the moment someone chirps back — no refresh loops.',
+  statusOn: {color: 'var(--color-text-primary)'},
+  tick: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 20,
+    height: 20,
+    borderRadius: '50%',
+    backgroundColor: 'var(--ch-yellow)',
+    color: 'var(--ch-on-yellow)',
   },
-  {
-    id: 'mentions',
-    icon: AtSignIcon,
-    title: 'Mentions & tags',
-    copy: 'When friends loop you into a thread, you hear about it first.',
+  actions: {
+    display: 'flex',
+    flexDirection: {default: 'row', [STACK]: 'column'},
+    alignItems: {default: 'center', [STACK]: 'stretch'},
+    gap: {default: 12, [STACK]: 6},
+    marginBlockStart: {default: 28, [STACK]: 8},
+    marginInline: {default: 0, [STACK]: -20},
+    paddingInline: {default: 0, [STACK]: 20},
+    paddingBlock: {default: 0, [STACK]: '10px 8px'},
+    position: {default: 'static', [STACK]: 'sticky'},
+    insetBlockEnd: 0,
+    zIndex: 4,
+    backgroundColor: 'var(--color-background-body)',
   },
-  {
-    id: 'likes',
-    icon: HeartIcon,
-    title: 'Likes as one daily digest',
-    copy: 'A single 6:00 PM summary — never one buzz per like.',
+  cta: {
+    minHeight: 50,
+    paddingInline: 26,
+    borderWidth: 0,
+    borderRadius: 999,
+    backgroundColor: {default: 'var(--ch-yellow)', ':hover': 'var(--ch-yellow-hover)'},
+    color: 'var(--ch-on-yellow)',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    lineHeight: '22px',
+    fontWeight: 700,
+    cursor: 'pointer',
+    transform: {default: 'none', ':active': 'scale(0.98)'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
   },
-];
+  quiet: {height: 44, borderRadius: 999, paddingInline: 18, fontSize: 15},
+  fine: {
+    margin: 0,
+    marginBlockStart: {default: 20, [STACK]: 0},
+    paddingBlockEnd: {default: 0, [STACK]: 24},
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    textAlign: {default: 'start', [STACK]: 'center'},
+  },
 
-const COPY = {
-  headline: 'Never miss a reply',
-  subhead: 'Chirp can nudge you when the flock responds. Here is exactly what you would get:',
-  ctaPrimary: 'Turn on notifications',
-  ctaPrimaryDone: 'Notifications on',
-  ctaGhost: 'Maybe later',
-  finePrint: 'You can change this anytime in Settings › Notifications.',
-  snoozedNote: 'No problem — we’ll ask again after your next reply.',
-  acceptedNote:
-    'iOS takes it from here: permission is only granted in the system prompt below.',
-  captionPrimer: '01 · in-app primer',
-  captionDialog: '02 · system prompt follows',
-  captionDialogActive: '02 · system prompt — now showing',
-  dialogTitle: '“Chirp” Would Like to Send You Notifications',
-  dialogBody:
-    'Notifications may include alerts, sounds, and icon badges. These can be configured in Settings.',
-  dialogDeny: 'Don’t Allow',
-  dialogAllow: 'Allow',
-  specimenAria:
-    'Specimen of the iOS system permission dialog. It is not interactive.',
-} as const;
+  // ---- phone ----
+  side: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    order: {default: 1, [STACK]: 0},
+    paddingBlockStart: {default: 0, [STACK]: 16},
+  },
+  phoneCrop: {
+    width: 312,
+    height: {default: 640, [STACK]: 306},
+    overflow: {default: 'visible', [STACK]: 'hidden'},
+    borderBlockEndWidth: {default: 0, [STACK]: 1},
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  phone: {
+    position: 'relative',
+    width: 312,
+    height: 640,
+    boxSizing: 'border-box',
+    padding: 9,
+    borderRadius: 52,
+    backgroundColor: '#17171A',
+    boxShadow:
+      'inset 0 0 0 1.5px #4A4A50, 0 30px 60px -18px var(--ch-shadow), 0 8px 18px -8px var(--ch-shadow)',
+  },
+  screen: {
+    position: 'relative',
+    width: '100%',
+    height: '100%',
+    borderRadius: 43,
+    overflow: 'hidden',
+    backgroundColor: 'var(--ch-screen)',
+    color: 'var(--color-text-primary)',
+  },
+  island: {
+    position: 'absolute',
+    insetBlockStart: 10,
+    insetInlineStart: 'calc(50% - 42px)',
+    width: 84,
+    height: 24,
+    borderRadius: 999,
+    backgroundColor: '#000000',
+    zIndex: 3,
+  },
+  wallpaper: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  lock: {position: 'relative', paddingInline: 12, color: '#FFFFFF', textAlign: 'center'},
+  lockDate: {
+    paddingBlockStart: {default: 62, [STACK]: 44},
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 600,
+  },
+  lockTime: {
+    fontSize: {default: 74, [STACK]: 52},
+    lineHeight: {default: '78px', [STACK]: '54px'},
+    fontWeight: 600,
+    letterSpacing: '-0.03em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  alerts: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 7,
+    margin: 0,
+    marginBlockStart: {default: 118, [STACK]: 12},
+    padding: 0,
+    listStyleType: 'none',
+    textAlign: 'start',
+  },
+  alert: {
+    display: 'grid',
+    gridTemplateColumns: '34px minmax(0, 1fr) auto',
+    columnGap: 10,
+    alignItems: 'center',
+    paddingBlock: 9,
+    paddingInline: 10,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 252, 244, 0.93)',
+    color: '#1E1808',
+    animationName: {default: drop, [REDUCED]: 'none'},
+    animationDuration: '380ms',
+    animationFillMode: 'both',
+    animationTimingFunction: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
+  },
+  alertDelay: (index: number) => ({animationDelay: `${index * 70}ms`}),
+  alertIcon: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: '#FFC931',
+  },
+  alertWho: {display: 'block', fontSize: 13, lineHeight: '17px', fontWeight: 700},
+  alertText: {display: 'block', fontSize: 13, lineHeight: '17px'},
+  alertWhen: {alignSelf: 'start', fontSize: 12, lineHeight: '17px', color: '#6B6250'},
+
+  app: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    boxSizing: 'border-box',
+    paddingBlockStart: 50,
+    paddingInline: 18,
+  },
+  appTitle: {
+    fontSize: 21,
+    lineHeight: '27px',
+    fontWeight: 720,
+    letterSpacing: '-0.02em',
+  },
+  peopleTitle: {marginBlockEnd: 10},
+  person: {
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr) auto',
+    columnGap: 11,
+    alignItems: 'center',
+    paddingBlock: 9,
+  },
+  face: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 40,
+    height: 40,
+    borderRadius: '50%',
+    fontSize: 14,
+    fontWeight: 700,
+    color: '#2A2010',
+  },
+  faceTint: (tint: string) => ({backgroundColor: tint}),
+  personName: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '19px',
+    fontWeight: 650,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  personSub: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '17px',
+    color: 'var(--color-text-secondary)',
+  },
+  follow: {
+    paddingBlock: 5,
+    paddingInline: 12,
+    borderRadius: 999,
+    fontSize: 13,
+    lineHeight: '18px',
+    fontWeight: 650,
+    backgroundColor: 'var(--ch-screen-soft)',
+  },
+  followOn: {backgroundColor: 'var(--ch-yellow)', color: 'var(--ch-on-yellow)'},
+  post: {fontSize: 17, lineHeight: '24px', marginBlockEnd: 14},
+  caret: {
+    display: 'inline-block',
+    width: 2,
+    height: 19,
+    marginInlineStart: 2,
+    verticalAlign: '-3px',
+    backgroundColor: 'var(--color-accent)',
+  },
+  composeBar: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBlockEnd: 10,
+  },
+  tabs: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBlockStart: 'auto',
+    marginInline: -18,
+    paddingBlock: '12px 26px',
+    paddingInline: 30,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+    color: 'var(--color-text-secondary)',
+  },
+  tabOn: {color: 'var(--color-text-primary)'},
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    gap: 3,
+    marginInline: -18,
+  },
+  photo: {display: 'block', width: '100%', aspectRatio: '1', backgroundColor: 'var(--ch-screen-soft)'},
+  picker: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 11,
+    paddingBlock: 13,
+    paddingInline: 14,
+    borderRadius: 14,
+    backgroundColor: 'var(--ch-screen-soft)',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+  },
+
+  // ---- system prompt ----
+  scrim: {
+    position: 'absolute',
+    inset: 0,
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: {default: 'center', [STACK]: 'flex-start'},
+    paddingBlockStart: {default: 0, [STACK]: 46},
+    backgroundColor: 'rgba(0, 0, 0, 0.38)',
+    zIndex: 2,
+  },
+  prompt: {
+    width: 250,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: 'var(--ch-prompt)',
+    color: 'var(--ch-prompt-text)',
+    textAlign: 'center',
+    animationName: {default: pop, [REDUCED]: 'none'},
+    animationDuration: '200ms',
+    animationTimingFunction: 'ease-out',
+  },
+  promptText: {paddingBlock: '18px 16px', paddingInline: 16},
+  promptTitle: {margin: 0, fontSize: 15, lineHeight: '20px', fontWeight: 650, textWrap: 'balance'},
+  promptBody: {margin: 0, marginBlockStart: 4, fontSize: 13, lineHeight: '17px', textWrap: 'balance'},
+  promptButtons: {display: 'grid', gridTemplateColumns: '1fr 1fr'},
+  promptButtonsStacked: {gridTemplateColumns: '1fr'},
+  promptButton: {
+    minHeight: 44,
+    borderWidth: 0,
+    borderBlockStartWidth: 1,
+    borderInlineStartWidth: {default: 1, ':first-child': 0},
+    borderStyle: 'solid',
+    borderColor: 'var(--ch-prompt-line)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'var(--ch-prompt-action)',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--ch-prompt-action)'},
+    outlineOffset: -3,
+  },
+  promptButtonStacked: {borderInlineStartWidth: 0},
+  promptButtonStrong: {fontWeight: 650},
+
+  compare: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 8,
+    marginBlockStart: {default: 20, [STACK]: 8},
+    paddingInline: 16,
+  },
+  caption: {
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    textAlign: 'center',
+  },
+});
 
 // ============= PIECES =============
 
-/** Numbered mono caption above each specimen (gallery idiom). */
-function CaptionLabel({index, label}: {index: string; label: string}) {
+function Bird({size}: {size: number}) {
   return (
-    <div style={styles.captionRow}>
-      <span style={styles.captionDot} aria-hidden="true">
-        {index}
-      </span>
-      <span style={styles.captionLabel}>{label}</span>
-    </div>
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <path
+        d="M3.2 13.4c0-5 3.6-8.6 8.1-8.6 3 0 5.2 1.6 6.3 4l3.6 1.4-3.1 1.7c-.2 4.5-3.5 7.9-7.9 7.9H4.4l2.3-2.6c-2.2-.6-3.5-2-3.5-3.8Z"
+        fill="#251B00"
+      />
+      <circle cx="14.6" cy="9.4" r="1.15" fill="#FFC931" />
+      <path d="M7.4 12.4c1.3 1.7 3.6 2.1 5.4 1" stroke="#FFC931" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+    </svg>
   );
 }
 
-/**
- * Pure-CSS illustration: warm wash, gradient blob with two echo blobs,
- * a white bell disc, and an unread-count Badge pinned to its corner.
- * Decorative only — hidden from the accessibility tree.
- */
-function IllustrationBlob() {
-  return (
-    <div style={styles.illustration} aria-hidden="true">
-      <div style={styles.brandRow}>
-        <Icon icon={BirdIcon} size="sm" color="inherit" />
-        <span style={styles.brandWordmark}>Chirp</span>
-      </div>
-      <div style={styles.blobEcho} />
-      <div style={styles.blobEchoEnd} />
-      <div style={styles.blob} />
-      <div style={styles.bellDisc}>
-        <Icon icon={BellRingIcon} size="lg" color="inherit" />
-      </div>
-      <div style={styles.bellBadge}>
-        <Badge label="3" variant="error" />
-      </div>
-    </div>
-  );
+function initials(name: string): string {
+  const parts = name.split(' ');
+  return `${parts[0][0]}${parts[1][0]}`;
 }
 
-/** One benefit bullet: tinted mini icon chip + title + supporting copy. */
-function BenefitRow({benefit}: {benefit: Benefit}) {
+function LockScreen({isOn}: {isOn: boolean}) {
   return (
-    <li style={styles.benefitRow}>
-      <div style={styles.benefitIconChip} aria-hidden="true">
-        <Icon icon={benefit.icon} size="sm" color="inherit" />
-      </div>
-      <div style={styles.benefitText}>
-        <Text type="label" size="sm">
-          {benefit.title}
-        </Text>
-        <Text type="supporting" color="secondary">
-          {benefit.copy}
-        </Text>
-      </div>
-    </li>
-  );
-}
-
-/**
- * CTA block: three mutually exclusive renders driven by the choice state.
- * - undecided: brand primary + ghost 'Maybe later'
- * - accepted:  primary flips to a checked done state (ghost hidden) plus a
- *              note pointing at the system specimen below
- * - snoozed:   CTAs collapse into a note with an Undo button
- */
-function CtaBlock({
-  choice,
-  onAccept,
-  onSnooze,
-  onUndo,
-}: {
-  choice: PrimerChoice;
-  onAccept: () => void;
-  onSnooze: () => void;
-  onUndo: () => void;
-}) {
-  if (choice === 'snoozed') {
-    return (
-      <div style={styles.stateNote}>
-        <div style={styles.stateNoteText}>
-          <Text type="supporting" color="secondary">
-            {COPY.snoozedNote}
-          </Text>
-        </div>
-        <button type="button" style={styles.undoButton} onClick={onUndo}>
-          <Icon icon={Undo2Icon} size="sm" color="inherit" />
-          Undo
-        </button>
-      </div>
-    );
-  }
-
-  const isAccepted = choice === 'accepted';
-  return (
-    <div style={styles.ctaStack}>
-      <button
-        type="button"
-        style={
-          isAccepted
-            ? {...styles.ctaPrimary, ...styles.ctaPrimaryDone}
-            : styles.ctaPrimary
-        }
-        onClick={isAccepted ? undefined : onAccept}
-        aria-disabled={isAccepted || undefined}>
-        {isAccepted ? (
-          <Icon icon={CheckIcon} size="sm" color="inherit" />
-        ) : (
-          <Icon icon={BellRingIcon} size="sm" color="inherit" />
+    <>
+      <svg {...stylex.props(s.wallpaper)} viewBox="0 0 294 622" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="ch-dusk" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#29386B" />
+            <stop offset="0.42" stopColor="#8A5A86" />
+            <stop offset="0.68" stopColor="#F0936B" />
+            <stop offset="1" stopColor="#FFCE77" />
+          </linearGradient>
+        </defs>
+        <rect width="294" height="622" fill="url(#ch-dusk)" />
+        <circle cx="206" cy="402" r="38" fill="#FFE6AE" />
+        <path d="M0 452c58-38 108-30 156-6s94 18 138-10v186H0Z" fill="#6B3F63" />
+        <path d="M0 512c70-36 124-14 176-2 46 11 86 0 118-20v132H0Z" fill="#3A2748" />
+        <path d="M0 566c84-30 190-20 294-6v62H0Z" fill="#221A33" />
+        <path d="M0 184c70 22 206 34 294 6" stroke="#1B1D38" strokeWidth="1.6" fill="none" />
+        {[96, 124, 184].map(x => (
+          <path
+            key={x}
+            d={`M${x} 200c0-8 5-13 11-13s9 4 9 8l5 2-5 2c-1 6-5 8-10 8l-12 5Z`}
+            fill="#1B1D38"
+          />
+        ))}
+      </svg>
+      <div {...stylex.props(s.lock)}>
+        <div {...stylex.props(s.lockDate)}>Friday, July 17</div>
+        <div {...stylex.props(s.lockTime)}>9:41</div>
+        {isOn && (
+          <ul {...stylex.props(s.alerts)}>
+            {ALERTS.map((alert, index) => (
+              <li key={alert.who} {...stylex.props(s.alert, s.alertDelay(index))}>
+                <span {...stylex.props(s.alertIcon)}>
+                  <Bird size={22} />
+                </span>
+                <span>
+                  <span {...stylex.props(s.alertWho)}>{alert.who}</span>
+                  <span {...stylex.props(s.alertText)}>{alert.text}</span>
+                </span>
+                <span {...stylex.props(s.alertWhen)}>{alert.when}</span>
+              </li>
+            ))}
+          </ul>
         )}
-        {isAccepted ? COPY.ctaPrimaryDone : COPY.ctaPrimary}
-      </button>
-      {isAccepted ? (
-        <div style={styles.stateNote}>
-          <div style={styles.stateNoteText}>
-            <Text type="supporting" color="secondary">
-              {COPY.acceptedNote}
-            </Text>
-          </div>
+      </div>
+    </>
+  );
+}
+
+function PeopleScreen({isOn}: {isOn: boolean}) {
+  const people = isOn ? FRIENDS : POPULAR;
+  return (
+    <div {...stylex.props(s.app)}>
+      <div {...stylex.props(s.appTitle, s.peopleTitle)}>{isOn ? 'People you know' : 'Popular on Chirp'}</div>
+      {people.map(person => (
+        <div key={person.name} {...stylex.props(s.person)}>
+          <span {...stylex.props(s.face, s.faceTint(person.tint))}>{initials(person.name)}</span>
+          <span>
+            <span {...stylex.props(s.personName)}>{person.name}</span>
+            <span {...stylex.props(s.personSub)}>{person.sub}</span>
+          </span>
+          <span {...stylex.props(s.follow, isOn && s.followOn)}>Follow</span>
+        </div>
+      ))}
+      <div {...stylex.props(s.tabs)}>
+        <Icon icon={HouseIcon} size="md" color="inherit" />
+        <span {...stylex.props(s.tabOn)}>
+          <Icon icon={UsersIcon} size="md" color="inherit" />
+        </span>
+        <Icon icon={BellIcon} size="md" color="inherit" />
+        <Icon icon={UserIcon} size="md" color="inherit" />
+      </div>
+    </div>
+  );
+}
+
+function ComposeScreen({count}: {count: number}) {
+  return (
+    <div {...stylex.props(s.app)}>
+      <div {...stylex.props(s.composeBar)}>
+        <span {...stylex.props(s.appTitle)}>New post</span>
+        <span {...stylex.props(s.follow, s.followOn)}>Post</span>
+      </div>
+      <div {...stylex.props(s.post)}>
+        Rooftop dinner, finally
+        <span {...stylex.props(s.caret)} />
+      </div>
+      {count === 0 ? (
+        <div {...stylex.props(s.picker)}>
+          <Icon icon={ImageIcon} size="md" color="inherit" />
+          Pick a photo
         </div>
       ) : (
-        <button type="button" style={styles.ctaGhost} onClick={onSnooze}>
-          {COPY.ctaGhost}
-        </button>
+        <div {...stylex.props(s.grid)}>
+          {PHOTOS.slice(0, count).map(photo => (
+            <svg key={photo.sky} viewBox="0 0 100 100" {...stylex.props(s.photo)} aria-hidden="true">
+              <rect width="100" height="100" fill={photo.sky} />
+              <circle cx={photo.x} cy={photo.y} r="13" fill={photo.sun} />
+              <path d="M0 68c22-16 40-12 58-3s30 6 42-4v39H0Z" fill={photo.land} />
+              <path d="M0 86c30-12 62-8 100-2v16H0Z" fill={photo.land} style={{filter: 'brightness(0.72)'}} />
+            </svg>
+          ))}
+        </div>
       )}
     </div>
   );
 }
 
-/** The interactive primer card: illustration, headline, bullets, CTAs. */
-function PrimerCard({
-  choice,
-  onAccept,
-  onSnooze,
-  onUndo,
-}: {
-  choice: PrimerChoice;
-  onAccept: () => void;
-  onSnooze: () => void;
-  onUndo: () => void;
-}) {
-  return (
-    <section style={styles.card} aria-label="Chirp notification primer">
-      <IllustrationBlob />
-      <div style={styles.body}>
-        <div style={styles.headlineBlock}>
-          <Heading level={2}>{COPY.headline}</Heading>
-          <Text type="supporting" color="secondary">
-            {COPY.subhead}
-          </Text>
-        </div>
-        <ul style={styles.benefitList}>
-          {BENEFITS.map(benefit => (
-            <BenefitRow key={benefit.id} benefit={benefit} />
-          ))}
-        </ul>
-        <CtaBlock
-          choice={choice}
-          onAccept={onAccept}
-          onSnooze={onSnooze}
-          onUndo={onUndo}
-        />
-        <div style={styles.finePrint}>
-          <Text type="supporting" color="secondary">
-            {COPY.finePrint}
-          </Text>
-        </div>
-      </div>
-    </section>
-  );
+interface PromptProps {
+  permission: Permission;
+  onAnswer: (answer: Answer) => void;
 }
 
-/**
- * Faux iOS system-dialog specimen. Deliberately NON-interactive: the
- * "buttons" are divs so nothing here is focusable — the point of the
- * primer pattern is that only the OS can grant permission. Dimmed until
- * the primer is accepted, then un-dimmed with a brand accent ring.
- */
-function SystemDialogSpecimen({isActive}: {isActive: boolean}) {
+function SystemPrompt({permission, onAnswer}: PromptProps) {
+  const isStacked = permission.id === 'photos';
+  const choices: {label: string; answer: Answer}[] = isStacked
+    ? [
+        {label: 'Choose Photos', answer: 'some'},
+        {label: 'Allow All', answer: 'on'},
+        {label: 'Don’t Allow', answer: 'off'},
+      ]
+    : [
+        {label: 'Don’t Allow', answer: 'off'},
+        {label: 'Allow', answer: 'on'},
+      ];
   return (
-    <div
-      role="img"
-      aria-label={COPY.specimenAria}
-      style={
-        isActive
-          ? {...styles.specimenWrap, ...styles.specimenWrapActive}
-          : styles.specimenWrap
-      }>
-      <div style={styles.iosAlert} aria-hidden="true">
-        <div style={styles.iosAlertBody}>
-          <div style={styles.iosAlertTitle}>{COPY.dialogTitle}</div>
-          <div style={styles.iosAlertText}>{COPY.dialogBody}</div>
+    <div {...stylex.props(s.scrim)}>
+      <div role="alertdialog" aria-label={permission.promptTitle} {...stylex.props(s.prompt)}>
+        <div {...stylex.props(s.promptText)}>
+          <p {...stylex.props(s.promptTitle)}>{permission.promptTitle}</p>
+          <p {...stylex.props(s.promptBody)}>{permission.promptBody}</p>
         </div>
-        <div style={styles.iosButtonRow}>
-          <div style={styles.iosButton}>{COPY.dialogDeny}</div>
-          <div style={styles.iosButtonDivider} />
-          <div style={{...styles.iosButton, ...styles.iosButtonStrong}}>
-            {COPY.dialogAllow}
-          </div>
+        <div {...stylex.props(s.promptButtons, isStacked && s.promptButtonsStacked)}>
+          {choices.map(choice => (
+            <button
+              key={choice.label}
+              type="button"
+              onClick={() => onAnswer(choice.answer)}
+              {...stylex.props(
+                s.promptButton,
+                isStacked && s.promptButtonStacked,
+                choice.answer === 'on' && s.promptButtonStrong,
+              )}>
+              {choice.label}
+            </button>
+          ))}
         </div>
       </div>
     </div>
@@ -695,37 +787,144 @@ function SystemDialogSpecimen({isActive}: {isActive: boolean}) {
 
 // ============= PAGE =============
 
-export default function PermissionPrimerCardTemplate() {
-  const [choice, setChoice] = useState<PrimerChoice>('undecided');
+const START: Record<PermissionId, Answer> = {notifications: 'ask', contacts: 'ask', photos: 'ask'};
 
-  const isAccepted = choice === 'accepted';
-  const liveMessage =
-    choice === 'accepted'
-      ? 'Notifications turned on. The system prompt appears next.'
-      : choice === 'snoozed'
-        ? 'Snoozed. Chirp will ask again later.'
-        : '';
+export default function PermissionPrimerCard() {
+  const [answers, setAnswers] = useState(START);
+  const [focus, setFocus] = useState<PermissionId>('notifications');
+  const [isAsking, setIsAsking] = useState(false);
+  const [look, setLook] = useState('with');
+  const [isDone, setIsDone] = useState(false);
+
+  const current = PERMISSIONS.find(permission => permission.id === focus) ?? PERMISSIONS[0];
+  const answer = answers[focus];
+  const next = PERMISSIONS.find(permission => permission.id !== focus && answers[permission.id] === 'ask');
+  const isOn = look === 'with';
+  const allowed = PERMISSIONS.filter(
+    permission => answers[permission.id] === 'on' || answers[permission.id] === 'some',
+  );
+
+  const show = (id: PermissionId) => {
+    const given = answers[id];
+    setFocus(id);
+    setIsAsking(false);
+    setLook(given === 'off' || given === 'later' ? 'without' : 'with');
+  };
+  const decide = (given: Answer) => {
+    setAnswers({...answers, [focus]: given});
+    setIsAsking(false);
+    setLook(given === 'off' || given === 'later' ? 'without' : 'with');
+  };
+  const restart = () => {
+    setAnswers(START);
+    setFocus('notifications');
+    setLook('with');
+    setIsDone(false);
+  };
+
+  let photoCount = 0;
+  if (isOn) photoCount = answers.photos === 'some' ? 4 : 9;
+
+  const noun = current.title.toLowerCase();
+  let primary: {label: string; act: () => void};
+  if (isDone) primary = {label: 'Start over', act: restart};
+  else if (answer === 'ask') primary = {label: `Allow ${noun}`, act: () => setIsAsking(true)};
+  else if (next) primary = {label: `Next, ${next.title.toLowerCase()}`, act: () => show(next.id)};
+  else primary = {label: 'Open Chirp', act: () => setIsDone(true)};
+
+  let doneLine = 'Everything is off. Chirp still works, and you can turn things on later.';
+  if (allowed.length > 0) {
+    const names = allowed.map(permission => permission.title.toLowerCase());
+    doneLine = `You turned on ${names.length > 2 ? `${names[0]}, ${names[1]}, and ${names[2]}` : names.join(' and ')}.`;
+  }
+
+  let screen: ReactNode = <LockScreen isOn={isOn} />;
+  if (focus === 'contacts') screen = <PeopleScreen isOn={isOn} />;
+  if (focus === 'photos') screen = <ComposeScreen count={photoCount} />;
 
   return (
-    <div style={styles.stage}>
-      <div style={styles.column}>
-        <CaptionLabel index="1" label={COPY.captionPrimer} />
-        <PrimerCard
-          choice={choice}
-          onAccept={() => setChoice('accepted')}
-          onSnooze={() => setChoice('snoozed')}
-          onUndo={() => setChoice('undecided')}
-        />
-        <div style={styles.connector} aria-hidden="true" />
-        <CaptionLabel
-          index="2"
-          label={isAccepted ? COPY.captionDialogActive : COPY.captionDialog}
-        />
-        <SystemDialogSpecimen isActive={isAccepted} />
-        <div style={styles.visuallyHidden} aria-live="polite">
-          {liveMessage}
-        </div>
+    <main style={brandVars} {...stylex.props(s.stage)}>
+      <div {...stylex.props(s.layout)}>
+        <section aria-label="Set up Chirp" {...stylex.props(s.ask)}>
+          <div {...stylex.props(s.brand)}>
+            <span {...stylex.props(s.alertIcon)}>
+              <Bird size={23} />
+            </span>
+            Chirp
+          </div>
+          <h1 {...stylex.props(s.h1)}>{isDone ? 'Chirp is ready' : 'You choose what Chirp can use'}</h1>
+          <p {...stylex.props(s.lead)}>
+            {isDone ? doneLine : 'See what each one changes first.'}
+          </p>
+          <ul {...stylex.props(s.rows)}>
+            {PERMISSIONS.map(permission => {
+              const given = answers[permission.id];
+              const isGranted = given === 'on' || given === 'some';
+              const isFocused = permission.id === focus;
+              return (
+                <li key={permission.id}>
+                  <button
+                    type="button"
+                    aria-pressed={isFocused}
+                    onClick={() => show(permission.id)}
+                    {...stylex.props(s.row, isFocused && s.rowOn)}>
+                    <span {...stylex.props(s.tile, isGranted && s.tileOn)}>
+                      <Icon icon={permission.icon} size="md" color="inherit" />
+                    </span>
+                    <span>
+                      <span {...stylex.props(s.rowTitle)}>{permission.title}</span>
+                      <span {...stylex.props(s.rowWhy)}>{permission.why}</span>
+                    </span>
+                    <span {...stylex.props(s.status, isGranted && s.statusOn)}>
+                      {ANSWER_LABEL[given]}
+                      {isGranted && (
+                        <span {...stylex.props(s.tick)}>
+                          <Icon icon={CheckIcon} size="xsm" color="inherit" />
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div {...stylex.props(s.actions)}>
+            <button type="button" onClick={primary.act} disabled={isAsking} {...stylex.props(s.cta)}>
+              {isAsking ? 'Answer on the phone' : primary.label}
+            </button>
+            {!isDone && (
+              <Button
+                label={answer === 'ask' ? 'Not now' : 'Change'}
+                variant="ghost"
+                xstyle={s.quiet}
+                onClick={() => (answer === 'ask' ? decide('later') : setIsAsking(true))}
+              />
+            )}
+          </div>
+          <p {...stylex.props(s.fine)}>You can change these anytime in Settings.</p>
+        </section>
+
+        <section aria-label="Preview" {...stylex.props(s.side)}>
+          <div {...stylex.props(s.phoneCrop)}>
+            <div {...stylex.props(s.phone)}>
+              <div {...stylex.props(s.screen)}>
+                <div {...stylex.props(s.island)} />
+                {screen}
+                {isAsking && <SystemPrompt permission={current} onAnswer={decide} />}
+              </div>
+            </div>
+          </div>
+          <div {...stylex.props(s.compare)}>
+            <SegmentedControl label={`Preview ${noun}`} value={look} onChange={setLook}>
+              <SegmentedControlItem value="with" label={`With ${noun}`} />
+              <SegmentedControlItem value="without" label="Without" />
+            </SegmentedControl>
+            <div role="status" {...stylex.props(s.caption)}>
+              {isOn ? current.withIt : current.withoutIt}
+            </div>
+          </div>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

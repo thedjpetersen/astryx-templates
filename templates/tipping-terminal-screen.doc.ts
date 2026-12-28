@@ -4,9 +4,9 @@ const template = {
   type: 'block',
   name: 'Tipping Terminal Screen',
   description:
-    'Counter-facing tip prompt for the fictional Counterpoint POS (warm cream hardware surface, single ink accent), shown as two portrait tablet specimens centered on a cream stage: specimen 01 carries the merchant name + $23.40 order-total hero, three big tip tiles (18% / 20% / 25% with computed dollar amounts; the selected tile fills with the ink accent), No tip and Custom tiles, a live new-total preview bar that reconciles with the selection ($28.08 at 20%), a split-payment link, a signature strip with a placeholder squiggle and Clear link, and a "server looks away" privacy hint chip; specimen 02 freezes the custom-tip numpad state with cents-style amount entry ($5.00 → $28.40 new total), a 3x4 keypad with backspace, and Apply/Back actions. Choose over hosted-checkout-flow when the surface is the in-person payment-terminal tip screen a customer taps at the counter, not a PSP-hosted web payment page with card fields; choose over cart-checkout-flow when there is no cart, shipping, or multi-step review — just tip selection and signature on an existing order total.',
+    'The card reader a cafe turns around at the counter, from the tip to the receipt, for Marlow Bakery on cream hardware with ink type. The screen asks one thing at a time: three big tip tiles (18%, 20%, 25% with the dollar amounts), an amount typed on a keypad, or no tip; how many ways to split the bill; the card, which shows each person’s share in turn; and how to get the receipt (print, email, or none). A paper receipt beside the reader is written live from the same cents, so $23.40 with a 20% tip reads $28.08 in both places, and it prints out when asked. On a phone the hardware goes away and the screen fills the display. Choose over hosted-checkout-flow when the surface is an in-person card reader, not a web payment page; choose over cart-checkout-flow when there is no cart or shipping, just a tip and a card on an order that already has a total.',
   category: 'Startup Showcase',
-  componentsUsed: ['Heading', 'HStack', 'Icon', 'Text', 'VStack'],
+  componentsUsed: ['Button', 'Icon', 'IconButton', 'Spinner', 'TextInput'],
 } satisfies AstryxBlockTemplate;
 
 export default template;

@@ -3,1926 +3,1269 @@
 'use client';
 
 /**
- * @file team-password-vault.tsx
- * @input Deterministic fixtures only — a fixed Keyline workspace ("Keyline
- *   HQ", 6 members) with 15 vault items across a personal vault and two
- *   team vaults, fixed ISO timestamps in early July 2026, fixture
- *   passwords/TOTP codes (the countdown ring is a frozen snapshot — no
- *   clocks, no randomness, no network media).
- * @output Team Password Vault — a 1Password-style credential manager for
- *   the fictional startup Keyline. Sidebar rail of vaults (Personal /
- *   Engineering / Operations with item counts), category scopes, and a
- *   Watchtower-style "Security check" entry with an alert badge; an item
- *   list column (site monograms, favorite stars, last-used timestamps);
- *   and an item detail pane with copyable website/username rows, a
- *   concealed password row with reveal/copy and a strength chip, a TOTP
- *   row with a 30s countdown ring and current code, custom fields, a
- *   shared-with facepile, and item history. A security-report strip (3
- *   weak / 2 reused / 1 breach-exposed with fix CTAs) spans the top of
- *   the content region, and an unlock-state hint chip ("Auto-locks in
- *   8 min") sits in the header.
- * @position Page template; emitted by `astryx template team-password-vault`
+ * Team Password Vault: a company's logins, with one place that says which
+ * passwords to change and changes them.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (brand, search, auto-lock chip, New item)
- *   | rail 260 (vault/category TreeList + pinned workspace strip)
- *   | content column: security-report strip (pinned, wraps) over a split
- *     row — item list column 340 (pinned search, scrolling List) | item
- *     detail pane (fill, scrolls).
- * Container policy: app-shell archetype — frame rows and panels only; no
- *   Cards. Detail field groups, the security strip, monograms, and the
- *   TOTP ring are styled divs.
- * Color policy: token-pure everywhere; ONE brand accent — Keyline deep
- *   green `light-dark(#15803D, #4ADE80)` — used only for the brand mark,
- *   the unlock hint chip, the TOTP countdown ring, and the strong-password
- *   emphasis. Monograms and vault dots use the data-viz categorical tokens
- *   with the repo-standard `light-dark()` fallback pairs (the demo does
- *   not inject them); issue severities ride semantic Token/Badge variants.
+ * Frame: a dark green rail at 224px, the list of logins at 340px, and the login
+ * itself. Security takes the place of the list and the login.
+ *
+ * Problems are worked out from the passwords, not written down: a password is
+ * reused when two logins have the same one, and easy to guess when it is short
+ * or plain. Saving a new one clears its problem, raises the score, and adds a
+ * line to the login's history.
  *
  * Responsive contract:
- * - > 1180px: full three-region frame (rail | list | detail).
- * - <= 1180px: the rail is dropped; a scope Selector appears above the
- *   item-list search so every vault/category stays reachable.
- * - <= 860px: single-pane swap — the list fills the content region and
- *   opening an item swaps to the detail pane with a back IconButton.
- * - The security strip wraps its stat chips instead of clipping; the
- *   header row wraps; list and detail scroll independently
- *   (`minHeight: 0` down every flex chain).
+ * - >=1100px: rail, list, login.
+ * - 760 to 1099px: the rail narrows to 188px and the list to 280px.
+ * - <760px: one pane at a time, with a bar at the bottom.
+ *
+ * Color: Keyline green. The rail is dark in both schemes. In a password,
+ * numbers are blue and symbols are orange so they are easy to read out loud.
+ *
+ * Fixture policy: made-up logins as of July 14, 2026. New passwords and one-time
+ * codes come from a fixed number sequence so every run matches. A real vault
+ * must use crypto.getRandomValues and RFC 6238.
  */
 
-import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type FormEvent} from 'react';
 
-import {
-  AlertTriangleIcon,
-  ArchiveIcon,
-  ArrowLeftIcon,
-  CheckIcon,
-  CopyIcon,
-  CreditCardIcon,
-  ExternalLinkIcon,
-  EyeIcon,
-  EyeOffIcon,
-  FolderInputIcon,
-  GlobeIcon,
-  HistoryIcon,
-  KeyRoundIcon,
-  LockKeyholeIcon,
-  PencilIcon,
-  PlusIcon,
-  RotateCwIcon,
-  SearchIcon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-  StarIcon,
-  StickyNoteIcon,
-  TimerIcon,
-  UserIcon,
-  UserPlusIcon,
-  UsersIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {
-  AvatarGroup,
-  AvatarGroupOverflow,
-} from '@astryxdesign/core/AvatarGroup';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Dialog} from '@astryxdesign/core/Dialog';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
 import {Selector} from '@astryxdesign/core/Selector';
+import {Slider} from '@astryxdesign/core/Slider';
+import {Switch} from '@astryxdesign/core/Switch';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
-import {TreeList} from '@astryxdesign/core/TreeList';
-import type {TreeListItemData} from '@astryxdesign/core/TreeList';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  CopyIcon,
+  EyeIcon,
+  EyeOffIcon,
+  KeyRoundIcon,
+  LockIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  ShieldIcon,
+} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// BRAND — Keyline deep green, the single brand accent (see Color policy).
-// ---------------------------------------------------------------------------
+// ============= FIXTURES =============
 
-const BRAND_ACCENT = 'light-dark(#15803D, #4ADE80)';
-const BRAND_ACCENT_SOFT =
-  'light-dark(rgba(21,128,61,0.12), rgba(74,222,128,0.16))';
-const BRAND_RING_TRACK =
-  'light-dark(rgba(21,128,61,0.18), rgba(74,222,128,0.22))';
+type VaultId = 'Engineering' | 'Operations' | 'Personal';
+type Place = 'all' | VaultId | 'security';
+type Problem = 'breach' | 'reused' | 'weak';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+interface Login {
+  id: string;
+  name: string;
+  vault: VaultId;
+  user: string;
+  site: string;
+  password: string;
+  isBreached?: boolean;
+  /** Starting number for the one-time code, when the login has one. */
+  code?: number;
+  used: string;
+  history: string[];
+  color: string;
+  glyph: string;
+}
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  railScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-2)'},
-  railFoot: {flexShrink: 0, padding: 'var(--spacing-3)'},
-  countChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    padding: '1px 7px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
+const START: Login[] = [
+  {
+    id: 'cloudbase', name: 'Cloudbase', vault: 'Engineering', user: 'infra@keyline.example', site: 'console.cloudbase.example',
+    password: 'vR7#kPz2wq!Tn9LmXe4b', code: 48211, used: 'Today, 1:52 PM',
+    history: ['Ines Aguilar opened it today', 'Tomas Reuter changed the password on May 6'],
+    color: '#2F6BE4', glyph: 'M9 27a6 6 0 0 1 1-12 9 9 0 0 1 17-1 6.5 6.5 0 0 1 1 13Z',
   },
-  vaultDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  brandMark: {
-    display: 'inline-flex',
+  {
+    id: 'gitforge', name: 'Gitforge', vault: 'Engineering', user: 'keyline-bot', site: 'gitforge.example',
+    password: 'mossy-Harbor-41-violin-kept', code: 90377, used: 'Today, 11:20 AM',
+    history: ['Dev Banerjee opened it today', 'Ines Aguilar changed the password on March 18'],
+    color: '#2B2F36', glyph: 'M12 10v16M12 14c0 6 12 2 12 9M12 7a3 3 0 1 0 0 .1M24 23a3 3 0 1 0 0 .1M12 26a3 3 0 1 0 0 .1',
+  },
+  {
+    id: 'pagelight', name: 'Pagelight Alerts', vault: 'Engineering', user: 'oncall@keyline.example', site: 'app.pagelight.example',
+    password: 'Zc8!mQ4rTy@61vNpKs', code: 16642, used: 'Yesterday',
+    history: ['Tomas Reuter opened it yesterday'],
+    color: '#E2553D', glyph: 'M10 24h16l-2-4v-5a6 6 0 0 0-12 0v5ZM16 27h4',
+  },
+  {
+    id: 'stagehand', name: 'Stagehand Deploys', vault: 'Engineering', user: 'deploy@keyline.example', site: 'stagehand.example',
+    password: 'copper-Lantern-77-drift-Oak', used: 'July 9',
+    history: ['Dev Banerjee opened it on July 9'],
+    color: '#7A4FD6', glyph: 'M18 8 28 14v9l-10 6-10-6v-9ZM8 14l10 6 10-6M18 20v9',
+  },
+  {
+    id: 'ledger', name: 'Ledgerly Banking', vault: 'Operations', user: 'finance@keyline.example', site: 'secure.ledgerly.example',
+    password: 'Hq2$wB9xLt!5RdJmVu7c', code: 73108, used: 'July 13',
+    history: ['Priya Raman opened it on July 13', 'Priya Raman changed the password on June 2'],
+    color: '#0E7C66', glyph: 'M8 15 18 8l10 7ZM10 17v8M15.5 17v8M20.5 17v8M26 17v8M8 28h20',
+  },
+  {
+    id: 'northfare', name: 'Northfare Travel', vault: 'Operations', user: 'travel@keyline.example', site: 'northfare.example',
+    password: 'Keyline-Trips-2024', used: 'July 6',
+    history: ['Priya Raman opened it on July 6'],
+    color: '#1693B8', glyph: 'M7 20l4 1 5-5-8-6 2.5-1 10 4 5-4c2-1 3 0 2 2l-4 5 3 10-2 1-6-8-5 4v4l-2 1Z',
+  },
+  {
+    id: 'nameplate', name: 'Nameplate Domains', vault: 'Operations', user: 'admin@keyline.example', site: 'nameplate.example',
+    password: 'Keyline-Trips-2024', used: 'June 28',
+    history: ['Tomas Reuter opened it on June 28'],
+    color: '#C98212', glyph: 'M18 8a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM8 18h20M18 8c-6 6-6 14 0 20M18 8c6 6 6 14 0 20',
+  },
+  {
+    id: 'wifi', name: 'Office Wi-Fi', vault: 'Operations', user: 'Keyline Guest', site: '4th floor, all rooms',
+    password: 'keyline2023', used: 'July 10',
+    history: ['Everyone in Operations can see this'],
+    color: '#4B5A67', glyph: 'M8 15c6-6 14-6 20 0M11.5 19.5c4-4 9-4 13 0M15 24c2-2 4-2 6 0M18 27.5v.1',
+  },
+  {
+    id: 'paystream', name: 'Paystream Payroll', vault: 'Operations', user: 'people@keyline.example', site: 'paystream.example',
+    password: 'Tk6&nYw3!bGf8QsZpA1h', code: 55920, used: 'June 30',
+    history: ['Priya Raman opened it on June 30'],
+    color: '#B23A74', glyph: 'M8 12h20v13H8ZM18 15.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM11.5 18.5v.1M24.5 18.5v.1',
+  },
+  {
+    id: 'mailroom', name: 'Mailroom', vault: 'Personal', user: 'ines.aguilar@keyline.example', site: 'mailroom.example',
+    password: 'velvet-Comet-19-paper-Tide', code: 31265, used: 'Today, 8:41 AM',
+    history: ['You opened it today'],
+    color: '#D9483B', glyph: 'M8 12h20v13H8ZM8 13l10 7 10-7',
+  },
+  {
+    id: 'orbit', name: 'Orbit Social', vault: 'Personal', user: 'ines_a', site: 'orbit.example',
+    password: 'Marigold-88-lamp-Rust', isBreached: true, used: 'July 11',
+    history: ['You opened it on July 11'],
+    color: '#5146C8', glyph: 'M18 14a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM8 22c-3 5 5 5 13 0s9-12 7-12-9 1-14 5',
+  },
+  {
+    id: 'tunebox', name: 'Tunebox', vault: 'Personal', user: 'ines.aguilar', site: 'tunebox.example',
+    password: 'summertime', used: 'July 12',
+    history: ['You opened it on July 12'],
+    color: '#1E9E63', glyph: 'M14 25V11l11-2v14M14 25a3 3 0 1 1-.1-1.5M25 23a3 3 0 1 1-.1-1.5',
+  },
+];
+
+const VAULTS: {id: VaultId; people: string[]; color: string}[] = [
+  {id: 'Engineering', people: ['Ines Aguilar', 'Tomas Reuter', 'Dev Banerjee', 'Mei Tanaka'], color: '#6FA0FF'},
+  {id: 'Operations', people: ['Ines Aguilar', 'Priya Raman', 'Tomas Reuter'], color: '#F2B84B'},
+  {id: 'Personal', people: ['Ines Aguilar'], color: '#F08CB4'},
+];
+
+const PROBLEMS: Record<Problem, {title: string; why: string; cost: number}> = {
+  breach: {title: 'Found in a breach', why: 'This password was in a list stolen from another site.', cost: 14},
+  reused: {title: 'Used more than once', why: 'If one site leaks it, the other is open too.', cost: 7},
+  weak: {title: 'Easy to guess', why: 'It is short, or made of one plain word.', cost: 8},
+};
+const PROBLEM_IDS: Problem[] = ['breach', 'reused', 'weak'];
+
+const WORDS = [
+  'amber', 'basil', 'cedar', 'delta', 'ember', 'fable', 'grove', 'hazel', 'inlet', 'jolly', 'kayak', 'lemon',
+  'maple', 'nylon', 'olive', 'pebble', 'quartz', 'river', 'saddle', 'tulip', 'umber', 'velvet', 'willow', 'yonder',
+];
+const LETTERS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+const DIGITS = '23456789';
+const SYMBOLS = '!#$%&*?@';
+
+/** The next number in a fixed sequence. */
+function step(seed: number): number {
+  return (Math.imul(seed ^ (seed >>> 15), 2246822519) + 1013904223) >>> 0;
+}
+
+interface Recipe {
+  isWords: boolean;
+  length: number;
+  hasDigits: boolean;
+  hasSymbols: boolean;
+}
+
+function makePassword(recipe: Recipe, turn: number): string {
+  let seed = step(turn * 7919 + 17);
+  const pick = (from: string | string[]) => {
+    seed = step(seed);
+    return from[(seed >>> 8) % from.length];
+  };
+  if (recipe.isWords) {
+    const words = Array.from({length: Math.max(3, Math.round(recipe.length / 6))}, () => pick(WORDS));
+    const parts = words.map((word, index) => (index === 1 ? word[0].toUpperCase() + word.slice(1) : word));
+    if (recipe.hasDigits) parts.splice(2, 0, pick(DIGITS) + pick(DIGITS));
+    return parts.join(recipe.hasSymbols ? pick('*&@') : '-');
+  }
+  const kinds = [LETTERS, ...(recipe.hasDigits ? [DIGITS] : []), ...(recipe.hasSymbols ? [SYMBOLS] : [])];
+  // Letters come up twice as often, and every chosen kind appears early.
+  return Array.from({length: recipe.length}, (_, index) =>
+    pick(index % 5 < kinds.length ? kinds[index % 5] : LETTERS),
+  ).join('');
+}
+
+/** Rough bits of guessing work, by length and how many kinds of character. */
+function strengthOf(password: string): number {
+  let pool = 0;
+  if (/[a-z]/.test(password)) pool += 26;
+  if (/[A-Z]/.test(password)) pool += 26;
+  if (/\d/.test(password)) pool += 10;
+  if (/[^a-zA-Z\d]/.test(password)) pool += 20;
+  return pool === 0 ? 0 : Math.round(password.length * Math.log2(pool));
+}
+
+function strengthName(password: string): string {
+  const bits = strengthOf(password);
+  if (bits < 60) return 'Easy to guess';
+  return bits < 95 ? 'Good' : 'Very strong';
+}
+
+function problemOf(login: Login, all: Login[]): Problem | null {
+  if (login.isBreached) return 'breach';
+  if (all.some(other => other.id !== login.id && other.password === login.password)) return 'reused';
+  return strengthOf(login.password) < 60 ? 'weak' : null;
+}
+
+function codeFor(start: number, turn: number): string {
+  return String(step(start + turn * 613) % 1000000).padStart(6, '0');
+}
+
+// ============= STYLES =============
+
+const NARROW = '@media (max-width: 1099px)';
+const PHONE = '@media (max-width: 759px)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#14663F, #6CD69D)',
+  '--color-text-accent': 'light-dark(#125C39, #82DEAD)',
+  '--color-icon-accent': 'light-dark(#125C39, #82DEAD)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #06281A)',
+  '--color-accent-muted': 'light-dark(#E1F1E7, #183528)',
+  '--color-background-body': 'light-dark(#F3F5F1, #101512)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #19201C)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #1F2722)',
+  '--color-text-primary': 'light-dark(#15201A, #EAF0EC)',
+  '--color-text-secondary': 'light-dark(#55625A, #A6B3AB)',
+  '--color-border': 'light-dark(#E0E6E1, #2C3630)',
+  '--color-border-emphasized': 'light-dark(#BCC8C0, #4A5750)',
+  '--color-neutral': 'light-dark(rgba(20, 60, 38, 0.08), rgba(214, 240, 224, 0.12))',
+  '--kl-digit': 'light-dark(#1F5FC4, #8DB8FF)',
+  '--kl-symbol': 'light-dark(#B04A0C, #FFB07A)',
+  '--kl-bad': 'light-dark(#A8321F, #FFA491)',
+  '--kl-bad-soft': 'light-dark(#FCE9E4, #40221B)',
+  '--kl-bad-line': 'light-dark(#D9543C, #F08468)',
+} as CSSProperties;
+
+const s = stylex.create({
+  root: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '224px 340px minmax(0, 1fr)',
+      [NARROW]: '188px 280px minmax(0, 1fr)',
+      [PHONE]: 'minmax(0, 1fr)',
+    },
+    height: '100dvh',
+    boxSizing: 'border-box',
+    paddingBlockEnd: {default: 0, [PHONE]: 68},
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    overflow: 'hidden',
+  },
+
+  // ---- rail ----
+  rail: {
+    display: {default: 'flex', [PHONE]: 'none'},
+    flexDirection: 'column',
+    gap: 2,
+    minHeight: 0,
+    paddingInline: 12,
+    paddingBlock: 18,
+    backgroundColor: '#0D2B1E',
+    color: '#DCEBE2',
+  },
+  brand: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    paddingInline: 10,
+    marginBlockEnd: 22,
+    fontSize: 18,
+    lineHeight: '28px',
+    fontWeight: 700,
+    letterSpacing: '-0.015em',
+    color: '#FFFFFF',
+  },
+  place: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 11,
+    width: '100%',
+    minHeight: 40,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 11,
+    backgroundColor: {default: 'transparent', ':hover': 'rgba(255, 255, 255, 0.07)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 15,
+    lineHeight: '20px',
+    fontWeight: 550,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid #6CD69D'},
+  },
+  placeOn: {
+    backgroundColor: {default: 'rgba(255, 255, 255, 0.14)', ':hover': 'rgba(255, 255, 255, 0.14)'},
+    color: '#FFFFFF',
+  },
+  count: {marginInlineStart: 'auto', fontSize: 14, color: '#A9C6B6', fontVariantNumeric: 'tabular-nums'},
+  countBad: {
+    minWidth: 22,
+    paddingInline: 6,
+    boxSizing: 'border-box',
+    borderRadius: 999,
+    backgroundColor: '#F08468',
+    color: '#331008',
+    lineHeight: '22px',
+    fontWeight: 700,
+    textAlign: 'center',
+  },
+  swatch: {width: 16, display: 'grid', placeItems: 'center'},
+  swatchDot: (color: string) => ({width: 11, height: 11, borderRadius: 4, backgroundColor: color}),
+  gap: {height: 18},
+  bottom: {marginBlockStart: 'auto'},
+
+  bar: {
+    display: {default: 'none', [PHONE]: 'grid'},
+    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    position: 'fixed',
+    insetBlockEnd: 0,
+    insetInline: 0,
+    height: 68,
+    zIndex: 2,
+    backgroundColor: '#0D2B1E',
+  },
+  barItem: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: BRAND_ACCENT,
-    flexShrink: 0,
+    gap: 4,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: '#A9C6B6',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '16px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid #6CD69D'},
+    outlineOffset: -4,
   },
-  lockChip: {
-    display: 'inline-flex',
+  barItemOn: {color: '#FFFFFF'},
+  barCount: {position: 'absolute', insetBlockStart: 8, insetInlineStart: 'calc(50% + 7px)', fontSize: 12, lineHeight: '19px', minWidth: 19},
+
+  // ---- list ----
+  list: {
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: 0,
+    minWidth: 0,
+    backgroundColor: 'var(--color-background-body)',
+    borderInlineEndWidth: {default: 1, [PHONE]: 0},
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
+  },
+  onPhoneHidden: {display: {default: 'flex', [PHONE]: 'none'}},
+  listHead: {display: 'flex', flexDirection: 'column', gap: 12, padding: 18, paddingBlockEnd: 12},
+  headRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 36},
+  h2: {margin: 0, fontSize: 20, lineHeight: '28px', fontWeight: 700, letterSpacing: '-0.02em'},
+  onlyPhone: {display: {default: 'none', [PHONE]: 'block'}},
+  rows: {
+    margin: 0,
+    padding: 0,
+    paddingInline: 10,
+    paddingBlockEnd: 16,
+    listStyleType: 'none',
+    overflowY: 'auto',
+    flexGrow: 1,
+    minHeight: 0,
+  },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr) auto',
     alignItems: 'center',
-    gap: 6,
-    padding: '3px 10px',
-    borderRadius: 999,
-    backgroundColor: BRAND_ACCENT_SOFT,
-    color: 'var(--color-text-primary)',
-    fontSize: 12,
+    columnGap: 12,
+    width: '100%',
+    minHeight: 60,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 15,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  rowOn: {
+    backgroundColor: {
+      default: 'var(--color-background-surface)',
+      ':hover': 'var(--color-background-surface)',
+    },
+    boxShadow: '0 1px 3px var(--color-shadow)',
+  },
+  strong: {
+    display: 'block',
+    fontSize: 15,
+    lineHeight: '21px',
+    fontWeight: 650,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
-  lockChipIcon: {display: 'inline-flex', color: BRAND_ACCENT},
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  securityStrip: {
-    flexShrink: 0,
+  sub: {
+    display: 'block',
+    fontSize: 14,
+    lineHeight: '19px',
+    color: 'var(--color-text-secondary)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  bad: {color: 'var(--kl-bad)'},
+  badDot: {width: 9, height: 9, marginInlineEnd: 6, borderRadius: '50%', backgroundColor: 'var(--kl-bad-line)'},
+  logo: {display: 'block', borderRadius: '28%'},
+
+  // ---- login ----
+  main: {minHeight: 0, minWidth: 0, overflowY: 'auto'},
+  mainPhoneHidden: {display: {default: 'block', [PHONE]: 'none'}},
+  mainWide: {gridColumn: {default: 'span 2', [PHONE]: 'auto'}},
+  inner: {
+    maxWidth: 620,
+    marginInline: 'auto',
+    paddingInline: {default: 36, [NARROW]: 24, [PHONE]: 18},
+    paddingBlock: {default: '36px 48px', [PHONE]: '14px 32px'},
+  },
+  innerWide: {maxWidth: 760},
+  back: {display: {default: 'none', [PHONE]: 'block'}, marginInlineStart: -10, marginBlockEnd: 6},
+  touch: {width: 40, height: 40, borderRadius: 999},
+  title: {display: 'flex', alignItems: 'center', gap: 18},
+  h1: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 30, [PHONE]: 25},
+    lineHeight: {default: '37px', [PHONE]: '31px'},
+    fontWeight: 720,
+    letterSpacing: '-0.025em',
+    textWrap: 'balance',
+  },
+  lead: {fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  warn: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginBlockStart: 22,
+    paddingBlock: 14,
+    paddingInline: 18,
+    borderRadius: 18,
+    backgroundColor: 'var(--kl-bad-soft)',
+  },
+  warnText: {flexGrow: 1, flexBasis: 220, fontSize: 14, lineHeight: '20px'},
+  fields: {
+    marginBlockStart: 22,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+  },
+  field: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 72,
+    paddingInlineStart: 18,
+    paddingInlineEnd: 12,
+    borderBlockStartWidth: {default: 1, ':first-child': 0},
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  fieldText: {flexGrow: 1, minWidth: 0},
+  label: {display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  value: {display: 'block', fontSize: 16, lineHeight: '24px', fontWeight: 550, overflowWrap: 'anywhere'},
+  secret: {
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 16,
+    lineHeight: '24px',
+    fontWeight: 500,
+    overflowWrap: 'anywhere',
+  },
+  hidden: {letterSpacing: '0.12em'},
+  digit: {color: 'var(--kl-digit)'},
+  symbol: {color: 'var(--kl-symbol)'},
+  code: {
+    display: 'block',
+    fontSize: 30,
+    lineHeight: '38px',
+    fontWeight: 650,
+    letterSpacing: '0.01em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  ring: {display: 'block', width: 42, height: 42, flexShrink: 0},
+  ringText: {
+    fontSize: 14,
+    fontWeight: 700,
+    textAnchor: 'middle',
+    fill: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  arc: {transitionProperty: 'stroke-dashoffset', transitionDuration: '1s', transitionTimingFunction: 'linear'},
+  section: {marginBlockStart: 30},
+  h3: {margin: 0, marginBlockEnd: 10, fontSize: 16, lineHeight: '24px', fontWeight: 700},
+  people: {display: 'flex', flexWrap: 'wrap', gap: '10px 20px'},
+  person: {display: 'flex', alignItems: 'center', gap: 9, fontSize: 15, lineHeight: '22px'},
+  history: {margin: 0, padding: 0, listStyleType: 'none', fontSize: 15, lineHeight: '30px', color: 'var(--color-text-secondary)'},
+
+  // ---- security ----
+  score: {
     display: 'flex',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 'var(--spacing-2) var(--spacing-4)',
-    padding: 'var(--spacing-2) var(--spacing-4)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
+    gap: {default: 32, [PHONE]: 18},
   },
-  securityStat: {display: 'inline-flex', alignItems: 'center', gap: 8},
-  issueDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  listMetaTop: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 4,
-    height: 16,
-  },
-  splitRow: {flex: 1, minHeight: 0, display: 'flex'},
-  listColumn: {
-    width: 340,
-    flexShrink: 0,
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    borderInlineEnd: 'var(--border-width) solid var(--color-border)',
-  },
-  listColumnFill: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    borderInlineEnd: 'none',
-  },
-  listSearch: {flexShrink: 0, padding: 'var(--spacing-2) var(--spacing-3)'},
-  listScroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
-  listEmpty: {padding: 'var(--spacing-4) var(--spacing-3)'},
-  monogram: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-container)',
-    fontSize: 13,
-    fontWeight: 600,
-    flexShrink: 0,
-  },
-  monogramLg: {width: 48, height: 48, fontSize: 18},
-  starGlyph: {
-    display: 'inline-flex',
-    flexShrink: 0,
-    color: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  },
-  detailFill: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 0,
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  detailScroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
-  detailInner: {
-    maxWidth: 720,
-    padding: 'var(--spacing-4) var(--spacing-5) var(--spacing-6)',
-  },
-  fieldGroup: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    overflow: 'hidden',
-  },
-  fieldRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    minHeight: 48,
-  },
-  fieldRowDivider: {
-    borderTop: 'var(--border-width) solid var(--color-border)',
-  },
-  fieldLabel: {width: 104, flexShrink: 0},
-  fieldValue: {flex: 1, minWidth: 0},
-  mono: {
-    fontFamily: 'var(--font-family-code, monospace)',
+  gauge: {width: {default: 148, [PHONE]: 104}, height: {default: 148, [PHONE]: 104}, flexShrink: 0},
+  gaugeText: {
+    fontSize: 46,
+    fontWeight: 740,
+    letterSpacing: '-0.04em',
+    textAnchor: 'middle',
+    fill: 'var(--color-text-primary)',
     fontVariantNumeric: 'tabular-nums',
   },
-  passwordDots: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    letterSpacing: 3,
+  gaugeSmall: {fontSize: 14, textAnchor: 'middle', fill: 'var(--color-text-secondary)'},
+  gaugeArc: {transitionProperty: 'stroke-dashoffset', transitionDuration: '700ms', transitionTimingFunction: 'ease-out'},
+  scoreText: {flexGrow: 1, flexBasis: 200},
+  fix: {
+    display: 'grid',
+    gridTemplateColumns: '40px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 14,
+    minHeight: 64,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
   },
-  totpRing: {
-    width: 36,
-    height: 36,
-    borderRadius: '50%',
+  plain: {margin: 0, padding: 0, listStyleType: 'none'},
+  why: {margin: 0, marginBlockStart: -8, marginBlockEnd: 12, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+
+  // ---- new password ----
+  form: {display: 'flex', flexDirection: 'column', gap: 18, color: 'var(--color-text-primary)'},
+  made: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 0,
+    minHeight: 112,
+    paddingInline: 18,
+    paddingBlock: 14,
+    borderRadius: 18,
+    backgroundColor: 'var(--color-background-body)',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 21,
+    lineHeight: '31px',
+    textAlign: 'center',
+    overflowWrap: 'anywhere',
   },
-  totpRingHole: {
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    backgroundColor: 'var(--color-background-card)',
+  meter: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 15, fontWeight: 600},
+  options: {display: 'flex', flexDirection: 'column', gap: 14},
+  end: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+
+  // ---- locked ----
+  locked: {
+    minHeight: '100dvh',
     display: 'flex',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 10,
+    backgroundColor: '#0D2B1E',
+    color: '#FFFFFF',
+    fontFamily: 'var(--font-family-body)',
+    textAlign: 'center',
   },
-  totpCode: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 18,
-    letterSpacing: 1,
-    color: 'var(--color-text-primary)',
+  lockedTitle: {margin: 0, marginBlockStart: 14, fontSize: 32, lineHeight: '40px', fontWeight: 720, letterSpacing: '-0.025em', color: '#FFFFFF'},
+  lockedText: {margin: 0, fontSize: 16, lineHeight: '24px', color: '#BFD6CA'},
+  unlock: {
+    minHeight: 50,
+    marginBlockStart: 18,
+    paddingInline: 30,
+    borderWidth: 0,
+    borderRadius: 16,
+    backgroundColor: {default: '#FFFFFF', ':hover': '#E1F1E7'},
+    color: '#0D2B1E',
+    fontFamily: 'inherit',
+    fontSize: 17,
+    fontWeight: 700,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '3px solid #6CD69D'},
+    outlineOffset: 3,
   },
-  issueBanner: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  noteBody: {
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    whiteSpace: 'pre-wrap',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
-};
+});
 
-// ---------------------------------------------------------------------------
-// PALETTE — data-viz categorical tokens with repo-standard fallback pairs
-// (the demo does not inject `--color-data-categorical-*`). Monograms pick a
-// pair deterministically via a charCode fold of the item name.
-// ---------------------------------------------------------------------------
+// ============= PIECES =============
 
-const MONOGRAM_PALETTE: {fg: string; bg: string}[] = [
-  {
-    fg: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-    bg: 'light-dark(rgba(1,113,227,0.12), rgba(76,158,255,0.18))',
-  },
-  {
-    fg: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-    bg: 'light-dark(rgba(107,30,253,0.10), rgba(157,107,255,0.18))',
-  },
-  {
-    fg: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-    bg: 'light-dark(rgba(11,153,31,0.12), rgba(52,199,89,0.18))',
-  },
-  {
-    fg: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-    bg: 'light-dark(rgba(235,110,0,0.12), rgba(255,147,48,0.18))',
-  },
-  {
-    fg: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-    bg: 'light-dark(rgba(14,126,139,0.12), rgba(51,184,199,0.18))',
-  },
-];
-
-/** Deterministic charCode fold — same idiom as streaming-browse-home. */
-function monogramFor(name: string): {fg: string; bg: string; letter: string} {
-  let hash = 0;
-  for (let index = 0; index < name.length; index += 1) {
-    hash = (hash * 31 + name.charCodeAt(index)) % 997;
-  }
-  const pick = MONOGRAM_PALETTE[hash % MONOGRAM_PALETTE.length];
-  return {...pick, letter: name.charAt(0).toUpperCase()};
-}
-
-// ---------------------------------------------------------------------------
-// DATA — one fictional startup: Keyline (team password manager). Signed-in
-// user Rowan Ellis, workspace "Keyline HQ" (6 members). All sites, people,
-// passwords, and codes are invented. Reconciliation: 15 items total =
-// Personal 5 + Engineering 6 + Operations 4; categories 11 logins + 2
-// secure notes + 2 cards; favorites 4; security issues 6 = 3 weak + 2
-// reused + 1 breach-exposed (disjoint sets — the Security check badge, the
-// strip counts, and the flagged rows all agree).
-// ---------------------------------------------------------------------------
-
-const CURRENT_USER = 'Rowan Ellis';
-
-const PEOPLE: Record<string, {role: string}> = {
-  'Rowan Ellis': {role: 'Founding engineer'},
-  'Priya Nair': {role: 'Engineering lead'},
-  'Devon Park': {role: 'Platform engineer'},
-  'Marcus Cole': {role: 'Operations'},
-  'Jules Tan': {role: 'Design'},
-  'Ana Reyes': {role: 'Finance'},
-};
-
-type VaultId = 'personal' | 'eng' | 'ops';
-
-interface VaultMeta {
-  id: VaultId;
-  label: string;
-  kind: 'personal' | 'team';
-  /** Workspace members with access to the vault. */
-  members: string[];
-  dotColor: string;
-}
-
-const VAULTS: Record<VaultId, VaultMeta> = {
-  personal: {
-    id: 'personal',
-    label: 'Personal',
-    kind: 'personal',
-    members: ['Rowan Ellis'],
-    dotColor: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  },
-  eng: {
-    id: 'eng',
-    label: 'Engineering',
-    kind: 'team',
-    members: ['Rowan Ellis', 'Priya Nair', 'Devon Park', 'Marcus Cole', 'Jules Tan'],
-    dotColor: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  },
-  ops: {
-    id: 'ops',
-    label: 'Operations',
-    kind: 'team',
-    members: ['Rowan Ellis', 'Marcus Cole', 'Ana Reyes', 'Jules Tan'],
-    dotColor: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  },
-};
-
-const VAULT_IDS: VaultId[] = ['personal', 'eng', 'ops'];
-
-type Category = 'login' | 'note' | 'card';
-type Strength = 'weak' | 'fair' | 'strong';
-type IssueKind = 'weak' | 'reused' | 'breached';
-
-interface CustomField {
-  label: string;
-  value: string;
-  /** Concealed fields render as dots until revealed. */
-  isConcealed?: boolean;
-}
-
-interface HistoryEvent {
-  id: string;
-  actor: string;
-  kind: 'created' | 'edited' | 'password' | 'shared';
-  at: string;
-  detail?: string;
-}
-
-interface VaultItem {
-  id: string;
-  vault: VaultId;
-  category: Category;
-  name: string;
-  website?: string;
-  username?: string;
-  password?: string;
-  strength?: Strength;
-  isReused?: boolean;
-  isBreached?: boolean;
-  isFavorite: boolean;
-  lastUsedAt: string;
-  updatedAt: string;
-  createdAt: string;
-  /** Frozen TOTP snapshot — fixed code + seconds remaining of 30. */
-  totp?: {code: string; secondsLeft: number};
-  customFields?: CustomField[];
-  /** Everyone with access besides the signed-in user. */
-  sharedWith: string[];
-  /** Secure notes only. */
-  note?: string;
-  /** Payment cards only. */
-  card?: {holder: string; number: string; last4: string; expires: string};
-}
-
-// 15 items. Issue flags are disjoint: weak = Streamloft, Cratebase,
-// Postgale (3); reused = Signalpath + Fernwatch, same fixture password (2);
-// breach-exposed = Traventa (1).
-const INITIAL_ITEMS: VaultItem[] = [
-  // ---- Personal vault (5) ----
-  {
-    id: 'p-mailwren', vault: 'personal', category: 'login',
-    name: 'Mailwren', website: 'mailwren.com',
-    username: 'rowan.ellis@mailwren.com', password: 'gV7#thrush-Inlet-92',
-    strength: 'strong', isFavorite: true,
-    lastUsedAt: '2026-07-03T08:12:00Z', updatedAt: '2026-06-14T10:02:00Z',
-    createdAt: '2024-02-09T09:00:00Z',
-    totp: {code: '615 330', secondsLeft: 27},
-    customFields: [{label: 'Recovery email', value: 'r.ellis@postbox.example'}],
-    sharedWith: [],
-  },
-  {
-    id: 'p-northtrail', vault: 'personal', category: 'login',
-    name: 'Northtrail Bank', website: 'northtrail.example',
-    username: 'rowan_ellis', password: 'Kd4!marsh-Lantern-55',
-    strength: 'strong', isFavorite: true,
-    lastUsedAt: '2026-07-02T19:40:00Z', updatedAt: '2026-05-30T08:15:00Z',
-    createdAt: '2023-11-02T12:00:00Z',
-    customFields: [{label: 'Member number', value: '4471 8820 03', isConcealed: true}],
-    sharedWith: [],
-  },
-  {
-    id: 'p-streamloft', vault: 'personal', category: 'login',
-    name: 'Streamloft', website: 'streamloft.tv',
-    username: 'rowan.ellis@mailwren.com', password: 'sunshine1',
-    strength: 'weak', isFavorite: false,
-    lastUsedAt: '2026-06-28T21:05:00Z', updatedAt: '2025-01-17T20:11:00Z',
-    createdAt: '2025-01-17T20:11:00Z',
-    sharedWith: [],
-  },
-  {
-    id: 'p-wifi', vault: 'personal', category: 'note',
-    name: 'Loft Wi-Fi router', isFavorite: false,
-    lastUsedAt: '2026-06-30T18:22:00Z', updatedAt: '2026-06-30T18:22:00Z',
-    createdAt: '2026-03-08T17:40:00Z',
-    note: 'SSID: Keyline-Loft-5G\nAdmin panel: 192.168.4.1\nRouter admin password is in the concealed field below.',
-    customFields: [{label: 'Admin password', value: 'loft-Router!7381', isConcealed: true}],
-    sharedWith: [],
-  },
-  {
-    id: 'p-visa', vault: 'personal', category: 'card',
-    name: 'Personal Visa •• 4417', isFavorite: false,
-    lastUsedAt: '2026-07-01T12:30:00Z', updatedAt: '2026-07-01T12:30:00Z',
-    createdAt: '2025-09-20T10:00:00Z',
-    card: {holder: 'Rowan Ellis', number: '4556 2901 8834 4417', last4: '4417', expires: '09/28'},
-    sharedWith: [],
-  },
-  // ---- Engineering vault (6) ----
-  {
-    id: 'e-deploystack', vault: 'eng', category: 'login',
-    name: 'Deploystack CI', website: 'ci.deploystack.example',
-    username: 'keyline-bot', password: 'xT2$quarry-Bracken-84',
-    strength: 'strong', isFavorite: true,
-    lastUsedAt: '2026-07-03T09:05:00Z', updatedAt: '2026-07-01T09:30:00Z',
-    createdAt: '2025-04-11T14:00:00Z',
-    totp: {code: '482 916', secondsLeft: 21},
-    customFields: [
-      {label: 'Org slug', value: 'keyline-hq'},
-      {label: 'API token', value: 'dsk_live_9f3a71c2e8b4', isConcealed: true},
-    ],
-    sharedWith: ['Priya Nair', 'Devon Park', 'Marcus Cole', 'Jules Tan'],
-  },
-  {
-    id: 'e-cratebase', vault: 'eng', category: 'login',
-    name: 'Cratebase Registry', website: 'cratebase.example',
-    username: 'keyline-publish', password: 'crates2023',
-    strength: 'weak', isFavorite: false,
-    lastUsedAt: '2026-07-02T15:48:00Z', updatedAt: '2025-08-22T11:20:00Z',
-    createdAt: '2025-08-22T11:20:00Z',
-    sharedWith: ['Priya Nair', 'Devon Park'],
-  },
-  {
-    id: 'e-signalpath', vault: 'eng', category: 'login',
-    name: 'Signalpath Monitoring', website: 'app.signalpath.example',
-    username: 'oncall@keyline.example', password: 'Harbor!2024run',
-    strength: 'fair', isReused: true, isFavorite: false,
-    lastUsedAt: '2026-07-03T07:20:00Z', updatedAt: '2026-02-14T09:12:00Z',
-    createdAt: '2025-06-03T16:45:00Z',
-    sharedWith: ['Priya Nair', 'Devon Park', 'Marcus Cole'],
-  },
-  {
-    id: 'e-harborcloud', vault: 'eng', category: 'login',
-    name: 'Harborcloud Console', website: 'console.harborcloud.example',
-    username: 'infra@keyline.example', password: 'mN8@cinder-Trellis-41',
-    strength: 'strong', isFavorite: false,
-    lastUsedAt: '2026-07-02T22:10:00Z', updatedAt: '2026-06-20T13:05:00Z',
-    createdAt: '2024-10-30T10:30:00Z',
-    totp: {code: '073 254', secondsLeft: 9},
-    sharedWith: ['Priya Nair', 'Devon Park'],
-  },
-  {
-    id: 'e-fernwatch', vault: 'eng', category: 'login',
-    name: 'Fernwatch Analytics', website: 'fernwatch.example',
-    username: 'team@keyline.example', password: 'Harbor!2024run',
-    strength: 'fair', isReused: true, isFavorite: false,
-    lastUsedAt: '2026-06-29T10:55:00Z', updatedAt: '2026-01-08T15:00:00Z',
-    createdAt: '2026-01-08T15:00:00Z',
-    sharedWith: ['Priya Nair', 'Jules Tan'],
-  },
-  {
-    id: 'e-stagingdb', vault: 'eng', category: 'note',
-    name: 'Staging DB credentials', isFavorite: false,
-    lastUsedAt: '2026-07-01T16:35:00Z', updatedAt: '2026-07-01T16:35:00Z',
-    createdAt: '2026-05-19T09:25:00Z',
-    note: 'Host: staging-db.internal.keyline.example:5432\nDatabase: keyline_staging\nRotate whenever the seed snapshot is refreshed.',
-    customFields: [
-      {label: 'DB user', value: 'keyline_app'},
-      {label: 'DB password', value: 'stg-Pinewood!6270', isConcealed: true},
-    ],
-    sharedWith: ['Priya Nair', 'Devon Park'],
-  },
-  // ---- Operations vault (4) ----
-  {
-    id: 'o-ledgerline', vault: 'ops', category: 'login',
-    name: 'Ledgerline Payroll', website: 'ledgerline.example',
-    username: 'payroll@keyline.example', password: 'bQ6&willow-Compass-19',
-    strength: 'strong', isFavorite: true,
-    lastUsedAt: '2026-07-01T09:00:00Z', updatedAt: '2026-06-27T08:45:00Z',
-    createdAt: '2024-07-15T11:10:00Z',
-    sharedWith: ['Marcus Cole', 'Ana Reyes'],
-  },
-  {
-    id: 'o-postgale', vault: 'ops', category: 'login',
-    name: 'Postgale Newsletter', website: 'postgale.example',
-    username: 'hello@keyline.example', password: 'postgale1',
-    strength: 'weak', isFavorite: false,
-    lastUsedAt: '2026-06-25T14:12:00Z', updatedAt: '2025-03-04T10:00:00Z',
-    createdAt: '2025-03-04T10:00:00Z',
-    sharedWith: ['Marcus Cole', 'Jules Tan'],
-  },
-  {
-    id: 'o-traventa', vault: 'ops', category: 'login',
-    name: 'Traventa Travel', website: 'traventa.example',
-    username: 'travel@keyline.example', password: 'Fj3^gullwing-Atlas-07',
-    strength: 'fair', isBreached: true, isFavorite: false,
-    lastUsedAt: '2026-06-30T11:26:00Z', updatedAt: '2026-04-02T09:38:00Z',
-    createdAt: '2025-10-12T13:55:00Z',
-    sharedWith: ['Marcus Cole', 'Ana Reyes'],
-  },
-  {
-    id: 'o-amex', vault: 'ops', category: 'card',
-    name: 'Ops Amex •• 3005', isFavorite: false,
-    lastUsedAt: '2026-07-02T10:05:00Z', updatedAt: '2026-07-02T10:05:00Z',
-    createdAt: '2025-05-28T09:15:00Z',
-    card: {holder: 'Keyline Inc.', number: '3742 004631 93005', last4: '3005', expires: '02/27'},
-    sharedWith: ['Marcus Cole', 'Ana Reyes'],
-  },
-];
-
-// ---------------------------------------------------------------------------
-// ITEM HISTORY — fixed events per item; timestamps agree with each item's
-// createdAt/updatedAt. Items without an entry synthesize a "created" event
-// so the history section is never empty.
-// ---------------------------------------------------------------------------
-
-const HISTORY: Record<string, HistoryEvent[]> = {
-  'e-deploystack': [
-    {id: 'h1', actor: 'Devon Park', kind: 'password', at: '2026-07-01T09:30:00Z', detail: 'Rotated after the quarterly key sweep'},
-    {id: 'h2', actor: 'Priya Nair', kind: 'shared', at: '2026-05-06T10:12:00Z', detail: 'Shared with the Engineering vault (5 members)'},
-    {id: 'h3', actor: 'Rowan Ellis', kind: 'created', at: '2025-04-11T14:00:00Z'},
-  ],
-  'e-signalpath': [
-    {id: 'h1', actor: 'Marcus Cole', kind: 'edited', at: '2026-02-14T09:12:00Z', detail: 'Updated the on-call alias username'},
-    {id: 'h2', actor: 'Priya Nair', kind: 'created', at: '2025-06-03T16:45:00Z'},
-  ],
-  'e-harborcloud': [
-    {id: 'h1', actor: 'Devon Park', kind: 'password', at: '2026-06-20T13:05:00Z', detail: 'Rotated ahead of the region migration'},
-    {id: 'h2', actor: 'Devon Park', kind: 'created', at: '2024-10-30T10:30:00Z'},
-  ],
-  'o-traventa': [
-    {id: 'h1', actor: 'Marcus Cole', kind: 'password', at: '2026-04-02T09:38:00Z', detail: 'Changed after the vendor notice — breach predates this change'},
-    {id: 'h2', actor: 'Ana Reyes', kind: 'created', at: '2025-10-12T13:55:00Z'},
-  ],
-  'o-ledgerline': [
-    {id: 'h1', actor: 'Ana Reyes', kind: 'password', at: '2026-06-27T08:45:00Z', detail: 'Scheduled 90-day rotation'},
-    {id: 'h2', actor: 'Marcus Cole', kind: 'shared', at: '2024-07-15T11:20:00Z', detail: 'Shared with the Operations vault (4 members)'},
-    {id: 'h3', actor: 'Marcus Cole', kind: 'created', at: '2024-07-15T11:10:00Z'},
-  ],
-  'p-mailwren': [
-    {id: 'h1', actor: 'Rowan Ellis', kind: 'edited', at: '2026-06-14T10:02:00Z', detail: 'Added the recovery email custom field'},
-    {id: 'h2', actor: 'Rowan Ellis', kind: 'created', at: '2024-02-09T09:00:00Z'},
-  ],
-};
-
-const HISTORY_ICON: Record<HistoryEvent['kind'], typeof PencilIcon> = {
-  created: PlusIcon,
-  edited: PencilIcon,
-  password: KeyRoundIcon,
-  shared: UserPlusIcon,
-};
-
-const HISTORY_VERB: Record<HistoryEvent['kind'], string> = {
-  created: 'created this item',
-  edited: 'edited this item',
-  password: 'changed the password',
-  shared: 'changed sharing',
-};
-
-function historyFor(item: VaultItem): HistoryEvent[] {
+function BrandMark({size}: {size: number}) {
   return (
-    HISTORY[item.id] ?? [
-      {id: 'h0', actor: CURRENT_USER, kind: 'created', at: item.createdAt},
-    ]
+    <svg viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
+      <circle cx="16" cy="16" r="15" fill="#6CD69D" />
+      <circle cx="16" cy="13" r="5" fill="#0D2B1E" />
+      <path d="M14 15h4l1.5 9h-7Z" fill="#0D2B1E" />
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// HELPERS — issue classification, strength metadata, scope filtering.
-// ---------------------------------------------------------------------------
-
-/** Issue flags are disjoint in the fixtures; breach wins if ever combined. */
-function issueOf(item: VaultItem): IssueKind | null {
-  if (item.isBreached) {
-    return 'breached';
-  }
-  if (item.strength === 'weak') {
-    return 'weak';
-  }
-  if (item.isReused) {
-    return 'reused';
-  }
-  return null;
-}
-
-const STRENGTH_META: Record<Strength, {label: string; color: 'red' | 'yellow' | 'green'}> = {
-  weak: {label: 'Weak', color: 'red'},
-  fair: {label: 'Fair', color: 'yellow'},
-  strong: {label: 'Strong', color: 'green'},
-};
-
-const ISSUE_META: Record<IssueKind, {
-  label: string;
-  dotColor: string;
-  banner: string;
-  cta: string;
-}> = {
-  weak: {
-    label: 'Weak passwords',
-    dotColor: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-    banner: 'This password is short and easy to guess.',
-    cta: 'Generate strong password',
-  },
-  reused: {
-    label: 'Reused passwords',
-    dotColor: 'light-dark(#B08A00, #E5C558)',
-    banner: 'This password is used by 2 items (Signalpath Monitoring and Fernwatch Analytics).',
-    cta: 'Make unique',
-  },
-  breached: {
-    label: 'Breach-exposed',
-    dotColor: 'light-dark(#DC2626, #F87171)',
-    banner: 'This login appeared in the June 2026 Traventa credential exposure.',
-    cta: 'Review breach',
-  },
-};
-
-const ISSUE_ORDER: IssueKind[] = ['weak', 'reused', 'breached'];
-
-type Scope =
-  | 'all'
-  | 'favorites'
-  | 'security'
-  | VaultId
-  | 'logins'
-  | 'notes'
-  | 'cards';
-
-const CATEGORY_SCOPE: Record<Category, Scope> = {
-  login: 'logins',
-  note: 'notes',
-  card: 'cards',
-};
-
-function itemInScope(item: VaultItem, scope: Scope): boolean {
-  if (scope === 'all') {
-    return true;
-  }
-  if (scope === 'favorites') {
-    return item.isFavorite;
-  }
-  if (scope === 'security') {
-    return issueOf(item) !== null;
-  }
-  if (scope === 'logins' || scope === 'notes' || scope === 'cards') {
-    return CATEGORY_SCOPE[item.category] === scope;
-  }
-  return item.vault === scope;
-}
-
-const SCOPE_LABEL: Record<Scope, string> = {
-  all: 'All items',
-  favorites: 'Favorites',
-  security: 'Security check',
-  personal: 'Personal',
-  eng: 'Engineering',
-  ops: 'Operations',
-  logins: 'Logins',
-  notes: 'Secure notes',
-  cards: 'Payment cards',
-};
-
-const CATEGORY_GLYPH: Record<Category, typeof GlobeIcon> = {
-  login: GlobeIcon,
-  note: StickyNoteIcon,
-  card: CreditCardIcon,
-};
-
-// ---------------------------------------------------------------------------
-// SIDEBAR RAIL — vault/category TreeList with count chips plus the
-// Watchtower-style "Security check" entry carrying an alert Badge. A pinned
-// workspace strip sits below the tree.
-// ---------------------------------------------------------------------------
-
-function CountChip({count}: {count: number}) {
-  return <span style={styles.countChip}>{count}</span>;
-}
-
-function VaultRail({
-  scope,
-  onScopeChange,
-  counts,
-}: {
-  scope: Scope;
-  onScopeChange: (scope: Scope) => void;
-  counts: Record<Scope, number>;
-}) {
-  const items: TreeListItemData[] = [
-    {
-      id: 'all',
-      label: 'All items',
-      startContent: <Icon icon={KeyRoundIcon} size="sm" color="secondary" />,
-      endContent: <CountChip count={counts.all} />,
-      isSelected: scope === 'all',
-      onClick: () => onScopeChange('all'),
-    },
-    {
-      id: 'favorites',
-      label: 'Favorites',
-      startContent: <Icon icon={StarIcon} size="sm" color="secondary" />,
-      endContent: <CountChip count={counts.favorites} />,
-      isSelected: scope === 'favorites',
-      onClick: () => onScopeChange('favorites'),
-    },
-    {
-      id: 'vaults',
-      label: 'Vaults',
-      startContent: <Icon icon={LockKeyholeIcon} size="sm" color="secondary" />,
-      isExpanded: true,
-      children: VAULT_IDS.map(vaultId => {
-        const vault = VAULTS[vaultId];
-        return {
-          id: vaultId,
-          label: vault.label,
-          startContent: (
-            <span style={{...styles.vaultDot, backgroundColor: vault.dotColor}} />
-          ),
-          endContent: <CountChip count={counts[vaultId]} />,
-          isSelected: scope === vaultId,
-          onClick: () => onScopeChange(vaultId),
-        };
-      }),
-    },
-    {
-      id: 'categories',
-      label: 'Categories',
-      startContent: <Icon icon={GlobeIcon} size="sm" color="secondary" />,
-      isExpanded: true,
-      children: (['logins', 'notes', 'cards'] as const).map(catScope => ({
-        id: catScope,
-        label: SCOPE_LABEL[catScope],
-        startContent: (
-          <Icon
-            icon={
-              catScope === 'logins'
-                ? GlobeIcon
-                : catScope === 'notes'
-                  ? StickyNoteIcon
-                  : CreditCardIcon
-            }
-            size="sm"
-            color="secondary"
-          />
-        ),
-        endContent: <CountChip count={counts[catScope]} />,
-        isSelected: scope === catScope,
-        onClick: () => onScopeChange(catScope),
-      })),
-    },
-    {
-      id: 'security',
-      label: 'Security check',
-      startContent: <Icon icon={ShieldAlertIcon} size="sm" color="secondary" />,
-      endContent: <Badge variant="error" label={String(counts.security)} />,
-      isSelected: scope === 'security',
-      onClick: () => onScopeChange('security'),
-    },
-  ];
-
+function Logo({login, size}: {login: Login; size: number}) {
   return (
-    <div style={styles.panelFill}>
-      <div style={styles.railScroll}>
-        <TreeList
-          density="compact"
-          items={items}
-          header={
-            <Text type="label" size="sm" color="secondary">
-              Keyline HQ
-            </Text>
-          }
-        />
-      </div>
-      <Divider />
-      {/* Pinned workspace strip — member count matches the PEOPLE roster. */}
-      <VStack gap={2} style={styles.railFoot}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={UsersIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Text type="label" size="sm">
-              Keyline Teams
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            6 members
-          </Text>
-        </HStack>
-        <Text type="supporting" color="secondary">
-          Vaults re-lock after 10 minutes idle.
-        </Text>
-        <Button label="Invite teammate" variant="ghost" size="sm" />
-      </VStack>
-    </div>
+    <svg viewBox="0 0 36 36" width={size} height={size} {...stylex.props(s.logo)} aria-hidden="true">
+      <rect width="36" height="36" fill={login.color} />
+      <path
+        d={login.glyph}
+        transform="translate(18 18) scale(0.88) translate(-18 -18)"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// SECURITY-REPORT STRIP — pinned across the top of the content region.
-// Counts reconcile with the flagged fixture items (3 weak / 2 reused /
-// 1 breach-exposed = 6, the Security check badge).
-// ---------------------------------------------------------------------------
-
-function SecurityStrip({
-  issueCounts,
-  onReview,
-}: {
-  issueCounts: Record<IssueKind, number>;
-  onReview: (kind: IssueKind) => void;
-}) {
-  const total = ISSUE_ORDER.reduce((sum, kind) => sum + issueCounts[kind], 0);
+/** A password with its numbers and symbols picked out. */
+function Colored({text}: {text: string}) {
   return (
-    <div style={styles.securityStrip} role="region" aria-label="Security report">
-      <HStack gap={2} vAlign="center">
-        <Icon icon={ShieldAlertIcon} size="sm" color="secondary" />
-        <Text type="label" size="sm">
-          Security report
-        </Text>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {total} issues
-        </Text>
-      </HStack>
-      {ISSUE_ORDER.map(kind => (
-        <span key={kind} style={styles.securityStat}>
-          <span
-            style={{...styles.issueDot, backgroundColor: ISSUE_META[kind].dotColor}}
-          />
-          <Text type="supporting" hasTabularNumbers>
-            {issueCounts[kind]}{' '}
-            {kind === 'weak'
-              ? 'weak'
-              : kind === 'reused'
-                ? 'reused'
-                : 'breach-exposed'}
-          </Text>
-          <Button
-            label="Fix"
-            variant="ghost"
-            size="sm"
-            onClick={() => onReview(kind)}
-          />
-        </span>
-      ))}
-      <StackItem size="fill" />
-      <HStack gap={2} vAlign="center">
-        <Icon icon={ShieldCheckIcon} size="sm" color="secondary" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          Security score 82 / 100
-        </Text>
-      </HStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ITEM LIST COLUMN — pinned search over a dense scrolling List. Rows carry
-// the site monogram, name + username, favorite star, and last-used time.
-// ---------------------------------------------------------------------------
-
-function Monogram({name, isLarge}: {name: string; isLarge?: boolean}) {
-  const {fg, bg, letter} = monogramFor(name);
-  return (
-    <span
-      aria-hidden
-      style={{
-        ...styles.monogram,
-        ...(isLarge ? styles.monogramLg : null),
-        color: fg,
-        backgroundColor: bg,
-      }}>
-      {letter}
-    </span>
-  );
-}
-
-function ItemList({
-  items,
-  activeId,
-  onSelect,
-}: {
-  items: VaultItem[];
-  activeId: string | null;
-  onSelect: (id: string) => void;
-}) {
-  if (items.length === 0) {
-    return (
-      <div style={styles.listEmpty}>
-        <EmptyState
-          isCompact
-          icon={<Icon icon={SearchIcon} size="lg" />}
-          title="No matching items"
-          description="Try a different search, vault, or category."
-        />
-      </div>
-    );
-  }
-  return (
-    <List density="compact" hasDividers>
-      {items.map(item => {
-        const issue = issueOf(item);
+    <>
+      {[...text].map((letter, index) => {
+        const isDigit = /\d/.test(letter);
+        const isSymbol = /[^a-zA-Z\d]/.test(letter);
         return (
-          <ListItem
-            key={item.id}
-            label={item.name}
-            description={
-              item.category === 'login'
-                ? (item.username ?? '')
-                : item.category === 'note'
-                  ? 'Secure note'
-                  : `Card · expires ${item.card?.expires ?? ''}`
-            }
-            startContent={<Monogram name={item.name} />}
-            endContent={
-              <VStack gap={1} hAlign="end">
-                {/* Fixed-height slot so timestamps bottom-align even when a
-                    row has no issue dot or favorite star. */}
-                <div style={styles.listMetaTop}>
-                  {issue !== null ? (
-                    <span
-                      title={ISSUE_META[issue].label}
-                      style={{
-                        ...styles.issueDot,
-                        backgroundColor: ISSUE_META[issue].dotColor,
-                      }}
-                    />
-                  ) : null}
-                  {item.isFavorite ? (
-                    <span style={styles.starGlyph} aria-label="Favorite">
-                      <Icon icon={StarIcon} size="xsm" color="inherit" />
-                    </span>
-                  ) : null}
-                </div>
-                <Timestamp
-                  value={item.lastUsedAt}
-                  format="relative"
-                  color="secondary"
-                />
-              </VStack>
-            }
-            onClick={() => onSelect(item.id)}
-            isSelected={item.id === activeId}
-          />
+          <span key={`${index} ${letter}`} {...stylex.props(isDigit && s.digit, isSymbol && s.symbol)}>
+            {letter}
+          </span>
         );
       })}
-    </List>
+    </>
   );
 }
 
-// ---------------------------------------------------------------------------
-// DETAIL FIELD ROWS — boxed field groups (styled divs, not Cards). Copy
-// buttons swap to a check and announce via the page-level aria-live region;
-// concealed values render as fixed-length dots until revealed.
-// ---------------------------------------------------------------------------
-
-const CONCEALED_DOTS = '••••••••••';
-
-interface CopyControls {
-  copiedKey: string | null;
-  onCopy: (key: string, label: string) => void;
+function CodeRing({left}: {left: number}) {
+  const around = 2 * Math.PI * 18;
+  const color = left <= 5 ? 'var(--kl-bad-line)' : 'var(--color-accent)';
+  return (
+    <svg viewBox="0 0 42 42" {...stylex.props(s.ring)} role="img" aria-label={`New code in ${left} seconds`}>
+      <circle cx="21" cy="21" r="18" fill="none" stroke="var(--color-neutral)" strokeWidth="4" />
+      <circle
+        key={left > 28 ? 'new' : 'old'}
+        cx="21"
+        cy="21"
+        r="18"
+        fill="none"
+        stroke={color}
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeDasharray={around}
+        strokeDashoffset={around * (1 - left / 30)}
+        transform="rotate(-90 21 21)"
+        {...stylex.props(s.arc)}
+      />
+      <text x="21" y="26" {...stylex.props(s.ringText)}>
+        {left}
+      </text>
+    </svg>
+  );
 }
 
-function CopyButton({
-  fieldKey,
-  label,
-  copy,
-}: {
-  fieldKey: string;
-  label: string;
-  copy: CopyControls;
-}) {
-  const isCopied = copy.copiedKey === fieldKey;
+function ScoreGauge({score}: {score: number}) {
+  const around = 2 * Math.PI * 62;
   return (
+    <svg viewBox="0 0 148 148" role="img" aria-label={`Score ${score} of 100`} {...stylex.props(s.gauge)}>
+      <circle cx="74" cy="74" r="62" fill="none" stroke="var(--color-neutral)" strokeWidth="13" />
+      <circle
+        cx="74"
+        cy="74"
+        r="62"
+        fill="none"
+        stroke="var(--color-accent)"
+        strokeWidth="13"
+        strokeLinecap="round"
+        strokeDasharray={around}
+        strokeDashoffset={around * (1 - score / 100)}
+        transform="rotate(-90 74 74)"
+        {...stylex.props(s.gaugeArc)}
+      />
+      <text x="74" y="86" {...stylex.props(s.gaugeText)}>
+        {score}
+      </text>
+      <text x="74" y="106" {...stylex.props(s.gaugeSmall)}>
+        of 100
+      </text>
+    </svg>
+  );
+}
+
+interface MakerProps {
+  login: Login | null;
+  /** Where in the number sequence to start, so no two saves match. */
+  start: number;
+  onCancel: () => void;
+  onSave: (password: string, name: string, user: string) => void;
+}
+
+/** Makes a password for a login, or for a new one when `login` is null. */
+function PasswordMaker({login, start, onCancel, onSave}: MakerProps) {
+  const [recipe, setRecipe] = useState<Recipe>({isWords: false, length: 20, hasDigits: true, hasSymbols: true});
+  const [turn, setTurn] = useState(start);
+  const [name, setName] = useState('');
+  const [user, setUser] = useState('');
+  const [isTried, setIsTried] = useState(false);
+  const password = makePassword(recipe, turn);
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    setIsTried(true);
+    if (!login && (!name.trim() || !user.trim())) return;
+    onSave(password, name.trim(), user.trim());
+  };
+
+  return (
+    <form noValidate onSubmit={save} {...stylex.props(s.form)}>
+      <h2 {...stylex.props(s.h2)}>{login ? `New password for ${login.name}` : 'New login'}</h2>
+      {!login && (
+        <>
+          <TextInput
+            label="Name"
+            placeholder="Such as Figment"
+            value={name}
+            onChange={setName}
+            status={isTried && !name.trim() ? {type: 'error', message: 'Give it a name.'} : undefined}
+          />
+          <TextInput
+            label="Username"
+            placeholder="you@keyline.example"
+            value={user}
+            onChange={setUser}
+            status={isTried && !user.trim() ? {type: 'error', message: 'Add the username.'} : undefined}
+          />
+        </>
+      )}
+      <div aria-live="polite" {...stylex.props(s.made)}>
+        <span>
+          <Colored text={password} />
+        </span>
+      </div>
+      <div {...stylex.props(s.meter)}>
+        {strengthName(password)}
+        <Button
+          label="Make another"
+          variant="secondary"
+          icon={<Icon icon={RefreshCwIcon} size="sm" color="inherit" />}
+          onClick={() => setTurn(turn + 1)}
+        />
+      </div>
+      <div {...stylex.props(s.options)}>
+        <Slider
+          label="Length"
+          min={12}
+          max={40}
+          value={recipe.length}
+          valueDisplay="text"
+          onChange={(length: number) => setRecipe({...recipe, length})}
+        />
+        <Switch
+          label="Easy to say out loud"
+          labelPosition="start"
+          labelSpacing="spread"
+          width="100%"
+          value={recipe.isWords}
+          onChange={isWords => setRecipe({...recipe, isWords})}
+        />
+        <Switch
+          label="Numbers"
+          labelPosition="start"
+          labelSpacing="spread"
+          width="100%"
+          value={recipe.hasDigits}
+          onChange={hasDigits => setRecipe({...recipe, hasDigits})}
+        />
+        <Switch
+          label="Symbols"
+          labelPosition="start"
+          labelSpacing="spread"
+          width="100%"
+          value={recipe.hasSymbols}
+          onChange={hasSymbols => setRecipe({...recipe, hasSymbols})}
+        />
+      </div>
+      <div {...stylex.props(s.end)}>
+        <Button label="Cancel" variant="ghost" onClick={onCancel} />
+        <Button label={login ? 'Save password' : 'Add login'} variant="primary" type="submit" />
+      </div>
+    </form>
+  );
+}
+
+// ============= PAGE =============
+
+type Making = {for: string | null} | null;
+
+export default function TeamPasswordVault() {
+  const [logins, setLogins] = useState(START);
+  const [place, setPlace] = useState<Place>('all');
+  const [loginId, setLoginId] = useState('cloudbase');
+  const [isDetail, setIsDetail] = useState(false);
+  const [query, setQuery] = useState('');
+  const [shownId, setShownId] = useState('');
+  const [copied, setCopied] = useState('');
+  const [making, setMaking] = useState<Making>(null);
+  const [isLocked, setIsLocked] = useState(false);
+  // Codes started 11 seconds ago when the page opens.
+  const [seconds, setSeconds] = useState(11);
+  const copyTimer = useRef(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setSeconds(value => value + 1), 1000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  const problems = logins
+    .map(login => ({login, problem: problemOf(login, logins)}))
+    .filter((entry): entry is {login: Login; problem: Problem} => entry.problem !== null);
+  const score = Math.max(0, 100 - problems.reduce((sum, entry) => sum + PROBLEMS[entry.problem].cost, 0));
+
+  const words = query.trim().toLowerCase();
+  const shown = logins.filter(
+    login =>
+      (place === 'all' || login.vault === place) &&
+      `${login.name} ${login.user} ${login.site}`.toLowerCase().includes(words),
+  );
+  const login = logins.find(item => item.id === loginId) ?? logins[0];
+  const problem = problemOf(login, logins);
+  const twin = logins.find(other => other.id !== login.id && other.password === login.password);
+  const vault = VAULTS.find(item => item.id === login.vault) ?? VAULTS[0];
+  const isShown = shownId === login.id;
+  const code = login.code === undefined ? '' : codeFor(login.code, Math.floor(seconds / 30));
+  const left = 30 - (seconds % 30);
+
+  const go = (next: Place) => {
+    setPlace(next);
+    setIsDetail(false);
+    setQuery('');
+    if (next !== 'all' && next !== 'security' && login.vault !== next) {
+      const first = logins.find(item => item.vault === next);
+      if (first) setLoginId(first.id);
+    }
+  };
+  const open = (id: string) => {
+    setLoginId(id);
+    setShownId('');
+    setIsDetail(true);
+  };
+  const copy = (key: string, value: string) => {
+    void navigator.clipboard?.writeText(value).catch(() => undefined);
+    setCopied(key);
+    window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(''), 1800);
+  };
+  const save = (password: string, name: string, user: string) => {
+    const target = making?.for;
+    if (target) {
+      setLogins(list =>
+        list.map(item =>
+          item.id === target
+            ? {
+                ...item,
+                password,
+                isBreached: false,
+                history: ['You changed the password just now', ...item.history],
+              }
+            : item,
+        ),
+      );
+    } else {
+      const id = `new-${logins.length}`;
+      const vaultId: VaultId = place === 'all' || place === 'security' ? 'Personal' : place;
+      setLogins(list => [
+        {
+          id,
+          name,
+          vault: vaultId,
+          user,
+          site: `${name.toLowerCase().replace(/[^a-z\d]+/g, '')}.example`,
+          password,
+          used: 'Never',
+          history: ['You added it just now'],
+          color: '#14663F',
+          glyph: 'M14 16a5 5 0 1 0 0 .1M19 16h9M25 16v5',
+        },
+        ...list,
+      ]);
+      if (place === 'security') setPlace('all');
+      open(id);
+    }
+    setMaking(null);
+  };
+
+  const copyButton = (key: string, label: string, value: string) => (
     <IconButton
-      label={isCopied ? `Copied ${label}` : `Copy ${label}`}
-      tooltip={isCopied ? 'Copied' : `Copy ${label.toLowerCase()}`}
+      label={copied === key ? 'Copied' : `Copy ${label}`}
+      tooltip={copied === key ? 'Copied' : `Copy ${label}`}
+      icon={<Icon icon={copied === key ? CheckIcon : CopyIcon} size="md" color="inherit" />}
       variant="ghost"
-      size="sm"
-      icon={<Icon icon={isCopied ? CheckIcon : CopyIcon} size="sm" />}
-      onClick={() => copy.onCopy(fieldKey, label)}
+      xstyle={s.touch}
+      onClick={() => copy(key, value)}
     />
   );
-}
 
-function FieldRow({
-  fieldKey,
-  label,
-  value,
-  isConcealed = false,
-  isRevealed = false,
-  onToggleReveal,
-  isMono = false,
-  isFirst = false,
-  trailing,
-  copy,
-}: {
-  fieldKey: string;
-  label: string;
-  value: string;
-  isConcealed?: boolean;
-  isRevealed?: boolean;
-  onToggleReveal?: () => void;
-  isMono?: boolean;
-  isFirst?: boolean;
-  trailing?: ReactNode;
-  copy: CopyControls;
-}) {
-  const isHidden = isConcealed && !isRevealed;
-  return (
-    <div
-      style={{
-        ...styles.fieldRow,
-        ...(isFirst ? null : styles.fieldRowDivider),
-      }}>
-      <div style={styles.fieldLabel}>
-        <Text type="supporting" color="secondary">
-          {label}
-        </Text>
-      </div>
-      <div style={styles.fieldValue}>
-        <Text
-          type="body"
-          maxLines={1}
-          style={
-            isHidden ? styles.passwordDots : isMono ? styles.mono : undefined
-          }>
-          {isHidden ? CONCEALED_DOTS : value}
-        </Text>
-      </div>
-      {trailing}
-      {isConcealed && onToggleReveal !== undefined ? (
-        <IconButton
-          label={isRevealed ? `Conceal ${label}` : `Reveal ${label}`}
-          tooltip={isRevealed ? 'Conceal' : 'Reveal'}
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={isRevealed ? EyeOffIcon : EyeIcon} size="sm" />}
-          onClick={onToggleReveal}
-        />
-      ) : null}
-      <CopyButton fieldKey={fieldKey} label={label} copy={copy} />
-    </div>
-  );
-}
-
-/**
- * TOTP row — frozen snapshot of a 30-second window (no clocks). The ring is
- * a conic-gradient in the Keyline accent; the hole carries the seconds left.
- */
-function TotpRow({
-  item,
-  copy,
-}: {
-  item: VaultItem;
-  copy: CopyControls;
-}) {
-  if (item.totp === undefined) {
-    return null;
-  }
-  const {code, secondsLeft} = item.totp;
-  const fraction = (secondsLeft / 30) * 100;
-  return (
-    <div style={{...styles.fieldRow, ...styles.fieldRowDivider}}>
-      <div style={styles.fieldLabel}>
-        <Text type="supporting" color="secondary">
-          One-time code
-        </Text>
-      </div>
-      <div style={styles.fieldValue}>
-        <HStack gap={3} vAlign="center">
-          <div
-            role="img"
-            aria-label={`${secondsLeft} seconds until the code rotates`}
-            style={{
-              ...styles.totpRing,
-              background: `conic-gradient(${BRAND_ACCENT} ${fraction}%, ${BRAND_RING_TRACK} 0)`,
-            }}>
-            <div style={styles.totpRingHole}>
-              <Text type="supporting" size="sm" color="secondary" hasTabularNumbers>
-                {secondsLeft}
-              </Text>
-            </div>
-          </div>
-          <span style={styles.totpCode}>{code}</span>
-        </HStack>
-      </div>
-      <CopyButton fieldKey={`${item.id}-totp`} label="One-time code" copy={copy} />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// DETAIL PANE — item header, security banner, field groups, shared-with
-// facepile, and item history.
-// ---------------------------------------------------------------------------
-
-function LoginFields({
-  item,
-  copy,
-  revealedKeys,
-  onToggleReveal,
-}: {
-  item: VaultItem;
-  copy: CopyControls;
-  revealedKeys: ReadonlySet<string>;
-  onToggleReveal: (key: string) => void;
-}) {
-  const passwordKey = `${item.id}-password`;
-  const strength = item.strength ?? 'fair';
-  return (
-    <div style={styles.fieldGroup}>
-      <FieldRow
-        isFirst
-        fieldKey={`${item.id}-website`}
-        label="Website"
-        value={item.website ?? ''}
-        copy={copy}
-        trailing={
-          <IconButton
-            label={`Open ${item.website ?? 'website'}`}
-            tooltip="Open in browser"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={ExternalLinkIcon} size="sm" />}
-          />
-        }
-      />
-      <FieldRow
-        fieldKey={`${item.id}-username`}
-        label="Username"
-        value={item.username ?? ''}
-        copy={copy}
-      />
-      <FieldRow
-        fieldKey={passwordKey}
-        label="Password"
-        value={item.password ?? ''}
-        isConcealed
-        isRevealed={revealedKeys.has(passwordKey)}
-        onToggleReveal={() => onToggleReveal(passwordKey)}
-        isMono
-        copy={copy}
-        trailing={
-          <Token
-            size="sm"
-            color={STRENGTH_META[strength].color}
-            label={STRENGTH_META[strength].label}
-          />
-        }
-      />
-      <TotpRow item={item} copy={copy} />
-    </div>
-  );
-}
-
-function CardFields({
-  item,
-  copy,
-  revealedKeys,
-  onToggleReveal,
-}: {
-  item: VaultItem;
-  copy: CopyControls;
-  revealedKeys: ReadonlySet<string>;
-  onToggleReveal: (key: string) => void;
-}) {
-  if (item.card === undefined) {
-    return null;
-  }
-  const numberKey = `${item.id}-number`;
-  return (
-    <div style={styles.fieldGroup}>
-      <FieldRow
-        isFirst
-        fieldKey={`${item.id}-holder`}
-        label="Cardholder"
-        value={item.card.holder}
-        copy={copy}
-      />
-      <FieldRow
-        fieldKey={numberKey}
-        label="Number"
-        value={item.card.number}
-        isConcealed
-        isRevealed={revealedKeys.has(numberKey)}
-        onToggleReveal={() => onToggleReveal(numberKey)}
-        isMono
-        copy={copy}
-      />
-      <FieldRow
-        fieldKey={`${item.id}-expires`}
-        label="Expires"
-        value={item.card.expires}
-        isMono
-        copy={copy}
-      />
-    </div>
-  );
-}
-
-function CustomFields({
-  item,
-  copy,
-  revealedKeys,
-  onToggleReveal,
-}: {
-  item: VaultItem;
-  copy: CopyControls;
-  revealedKeys: ReadonlySet<string>;
-  onToggleReveal: (key: string) => void;
-}) {
-  if (item.customFields === undefined || item.customFields.length === 0) {
-    return null;
-  }
-  return (
-    <VStack gap={2}>
-      <Text type="label" size="sm" color="secondary">
-        Custom fields
-      </Text>
-      <div style={styles.fieldGroup}>
-        {item.customFields.map((field, index) => {
-          const key = `${item.id}-custom-${index}`;
-          return (
-            <FieldRow
-              key={key}
-              isFirst={index === 0}
-              fieldKey={key}
-              label={field.label}
-              value={field.value}
-              isConcealed={field.isConcealed ?? false}
-              isRevealed={revealedKeys.has(key)}
-              onToggleReveal={
-                field.isConcealed === true
-                  ? () => onToggleReveal(key)
-                  : undefined
-              }
-              isMono={field.isConcealed ?? false}
-              copy={copy}
-            />
-          );
-        })}
-      </div>
-    </VStack>
-  );
-}
-
-function SharedWith({item}: {item: VaultItem}) {
-  const vault = VAULTS[item.vault];
-  if (item.sharedWith.length === 0) {
+  if (isLocked) {
     return (
-      <VStack gap={2}>
-        <Text type="label" size="sm" color="secondary">
-          Shared with
-        </Text>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={UserIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            Only you — this item lives in your Personal vault.
-          </Text>
-        </HStack>
-      </VStack>
+      <main style={brandVars} {...stylex.props(s.locked)}>
+        <BrandMark size={76} />
+        <h1 {...stylex.props(s.lockedTitle)}>Keyline is locked</h1>
+        <p {...stylex.props(s.lockedText)}>Ines Aguilar</p>
+        <button type="button" onClick={() => setIsLocked(false)} {...stylex.props(s.unlock)}>
+          Unlock with your fingerprint
+        </button>
+      </main>
     );
   }
-  const visible = item.sharedWith.slice(0, 4);
-  const overflow = item.sharedWith.length - visible.length;
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <Text type="label" size="sm" color="secondary">
-            Shared with
-          </Text>
-        </StackItem>
-        <AvatarGroup
-          size="sm"
-          aria-label={`Shared with ${item.sharedWith.length} people`}>
-          {visible.map(person => (
-            <Avatar key={person} name={person} />
-          ))}
-          {overflow > 0 ? <AvatarGroupOverflow count={overflow} /> : null}
-        </AvatarGroup>
-      </HStack>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        Everyone in the {vault.label} vault ({vault.members.length} members)
-        can use this item.
-      </Text>
-      <List density="compact">
-        {item.sharedWith.map(person => (
-          <ListItem
-            key={person}
-            label={person}
-            description={PEOPLE[person]?.role ?? 'Keyline HQ'}
-            startContent={<Avatar name={person} size="md" />}
-            endContent={
-              <Text type="supporting" color="secondary">
-                Can use
-              </Text>
-            }
-          />
-        ))}
-      </List>
-    </VStack>
-  );
-}
 
-function ItemHistory({item}: {item: VaultItem}) {
-  const events = historyFor(item);
-  return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={HistoryIcon} size="sm" color="secondary" />
-        <Text type="label" size="sm" color="secondary">
-          Item history
-        </Text>
-      </HStack>
-      <List density="compact">
-        {events.map(event => (
-          <ListItem
-            key={`${item.id}-${event.id}`}
-            label={`${event.actor} ${HISTORY_VERB[event.kind]}`}
-            description={
-              <VStack gap={0}>
-                {event.detail !== undefined ? (
-                  <Text type="supporting" color="secondary">
-                    {event.detail}
-                  </Text>
-                ) : null}
-                <Timestamp value={event.at} format="date_time" color="secondary" />
-              </VStack>
-            }
-            startContent={
-              <Icon icon={HISTORY_ICON[event.kind]} size="sm" color="secondary" />
-            }
-          />
-        ))}
-      </List>
-    </VStack>
-  );
-}
+  let why = '';
+  if (problem === 'reused' && twin) why = `${twin.name} has the same password. ${PROBLEMS.reused.why}`;
+  else if (problem) why = PROBLEMS[problem].why;
 
-function IssueBanner({
-  item,
-  onFix,
-}: {
-  item: VaultItem;
-  onFix: (kind: IssueKind) => void;
-}) {
-  const issue = issueOf(item);
-  if (issue === null) {
-    return null;
-  }
-  return (
-    <div style={styles.issueBanner}>
-      <span
-        style={{
-          ...styles.issueDot,
-          backgroundColor: ISSUE_META[issue].dotColor,
-          marginTop: 5,
-        }}
-      />
-      <StackItem size="fill">
-        <VStack gap={2}>
-          <Text type="supporting">{ISSUE_META[issue].banner}</Text>
-          <HStack gap={2}>
-            <Button
-              label={ISSUE_META[issue].cta}
-              variant="secondary"
-              size="sm"
-              icon={
-                <Icon
-                  icon={issue === 'breached' ? AlertTriangleIcon : RotateCwIcon}
-                  size="sm"
-                />
-              }
-              onClick={() => onFix(issue)}
-            />
-          </HStack>
-        </VStack>
-      </StackItem>
-    </div>
-  );
-}
+  const isSecurity = place === 'security';
+  const listTitle = place === 'all' || isSecurity ? 'All logins' : place;
 
-function ItemDetail({
-  item,
-  copy,
-  revealedKeys,
-  onToggleReveal,
-  onToggleFavorite,
-  onFix,
-  onBack,
-}: {
-  item: VaultItem | null;
-  copy: CopyControls;
-  revealedKeys: ReadonlySet<string>;
-  onToggleReveal: (key: string) => void;
-  onToggleFavorite: (id: string) => void;
-  onFix: (kind: IssueKind) => void;
-  onBack?: () => void;
-}) {
-  if (item === null) {
-    return (
-      <div style={styles.detailScroll}>
-        <div style={styles.detailInner}>
-          <EmptyState
-            isCompact
-            icon={<Icon icon={KeyRoundIcon} size="lg" />}
-            title="No item selected"
-            description="Select an item in the list to see its fields, sharing, and history."
-          />
+  return (
+    <main style={brandVars} {...stylex.props(s.root)}>
+      <nav aria-label="Vaults" {...stylex.props(s.rail)}>
+        <div {...stylex.props(s.brand)}>
+          <BrandMark size={28} />
+          Keyline
         </div>
-      </div>
-    );
-  }
-  const vault = VAULTS[item.vault];
-  return (
-    <div style={styles.detailScroll}>
-      <div style={styles.detailInner}>
-        <VStack gap={4}>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            {onBack !== undefined ? (
+        <button
+          type="button"
+          aria-current={place === 'all' ? 'page' : undefined}
+          onClick={() => go('all')}
+          {...stylex.props(s.place, place === 'all' && s.placeOn)}>
+          <Icon icon={KeyRoundIcon} size="sm" color="inherit" />
+          All logins
+          <span {...stylex.props(s.count)}>{logins.length}</span>
+        </button>
+        <button
+          type="button"
+          aria-current={isSecurity ? 'page' : undefined}
+          onClick={() => go('security')}
+          {...stylex.props(s.place, isSecurity && s.placeOn)}>
+          <Icon icon={ShieldIcon} size="sm" color="inherit" />
+          Security
+          {problems.length > 0 && <span {...stylex.props(s.count, s.countBad)}>{problems.length}</span>}
+        </button>
+        <div {...stylex.props(s.gap)} />
+        {VAULTS.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            aria-current={place === item.id ? 'page' : undefined}
+            onClick={() => go(item.id)}
+            {...stylex.props(s.place, place === item.id && s.placeOn)}>
+            <span {...stylex.props(s.swatch)}>
+              <span {...stylex.props(s.swatchDot(item.color))} />
+            </span>
+            {item.id}
+            <span {...stylex.props(s.count)}>{logins.filter(entry => entry.vault === item.id).length}</span>
+          </button>
+        ))}
+        <button type="button" onClick={() => setIsLocked(true)} {...stylex.props(s.place, s.bottom)}>
+          <Icon icon={LockIcon} size="sm" color="inherit" />
+          Lock now
+        </button>
+      </nav>
+
+      {!isSecurity && (
+        <section aria-label="Logins" {...stylex.props(s.list, isDetail && s.onPhoneHidden)}>
+          <div {...stylex.props(s.listHead)}>
+            <div {...stylex.props(s.headRow)}>
+              <h2 {...stylex.props(s.h2)}>{listTitle}</h2>
               <IconButton
-                label="Back to item list"
-                tooltip="Back"
+                label="New login"
+                tooltip="New login"
+                icon={<Icon icon={PlusIcon} size="md" color="inherit" />}
+                variant="secondary"
+                xstyle={s.touch}
+                onClick={() => setMaking({for: null})}
+              />
+            </div>
+            <div {...stylex.props(s.onlyPhone)}>
+              <Selector
+                label="Vault"
+                isLabelHidden
+                width="100%"
+                size="lg"
+                value={place}
+                onChange={value => go(value as Place)}
+                options={[
+                  {value: 'all', label: 'All vaults'},
+                  ...VAULTS.map(item => ({value: item.id, label: item.id})),
+                ]}
+              />
+            </div>
+            <TextInput
+              label="Search logins"
+              isLabelHidden
+              size="lg"
+              startIcon={SearchIcon}
+              placeholder="Search"
+              value={query}
+              onChange={setQuery}
+              hasClear
+            />
+          </div>
+          {shown.length === 0 ? (
+            <EmptyState isCompact title="No logins match" description="Try a site or a username." />
+          ) : (
+            <ul {...stylex.props(s.rows)}>
+              {shown.map(item => {
+                const itemProblem = problemOf(item, logins);
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      aria-current={item.id === login.id ? 'true' : undefined}
+                      onClick={() => open(item.id)}
+                      {...stylex.props(s.row, item.id === login.id && s.rowOn)}>
+                      <Logo login={item} size={40} />
+                      <span style={{minWidth: 0}}>
+                        <span {...stylex.props(s.strong)}>{item.name}</span>
+                        <span {...stylex.props(s.sub)}>{item.user}</span>
+                      </span>
+                      {itemProblem && (
+                        <span role="img" aria-label={PROBLEMS[itemProblem].title} {...stylex.props(s.badDot)} />
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {isSecurity ? (
+        <section aria-label="Security" {...stylex.props(s.main, s.mainWide)}>
+          <div {...stylex.props(s.inner, s.innerWide)}>
+            <div {...stylex.props(s.score)}>
+              <ScoreGauge score={score} />
+              <div {...stylex.props(s.scoreText)}>
+                <h1 {...stylex.props(s.h1)}>
+                  {problems.length === 0
+                    ? 'Every password is strong'
+                    : `${problems.length} ${problems.length === 1 ? 'password needs' : 'passwords need'} changing`}
+                </h1>
+                <div {...stylex.props(s.lead)}>
+                  {problems.length === 0
+                    ? 'None are shared between sites, and none have leaked.'
+                    : `The other ${logins.length - problems.length} are strong and used only once.`}
+                </div>
+              </div>
+            </div>
+            {PROBLEM_IDS.map(id => {
+              const found = problems.filter(entry => entry.problem === id);
+              if (found.length === 0) return null;
+              return (
+                <section key={id} aria-label={PROBLEMS[id].title} {...stylex.props(s.section)}>
+                  <h2 {...stylex.props(s.h3)}>{PROBLEMS[id].title}</h2>
+                  <p {...stylex.props(s.why)}>{PROBLEMS[id].why}</p>
+                  <ul {...stylex.props(s.plain)}>
+                    {found.map(entry => (
+                      <li key={entry.login.id} {...stylex.props(s.fix)}>
+                        <Logo login={entry.login} size={40} />
+                        <span style={{minWidth: 0}}>
+                          <span {...stylex.props(s.strong)}>{entry.login.name}</span>
+                          <span {...stylex.props(s.sub)}>{entry.login.user}</span>
+                        </span>
+                        <Button
+                          label="Change it"
+                          variant="secondary"
+                          onClick={() => setMaking({for: entry.login.id})}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <section
+          aria-label={login.name}
+          {...stylex.props(s.main, !isDetail && s.mainPhoneHidden)}>
+          <div {...stylex.props(s.inner)}>
+            <div {...stylex.props(s.back)}>
+              <IconButton
+                label="All logins"
+                icon={<Icon icon={ArrowLeftIcon} size="md" color="inherit" />}
                 variant="ghost"
-                size="sm"
-                icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-                onClick={onBack}
+                xstyle={s.touch}
+                onClick={() => setIsDetail(false)}
               />
-            ) : null}
-            <Monogram name={item.name} isLarge />
-            <StackItem size="fill" style={{minWidth: 160}}>
-              <VStack gap={1}>
-                <Heading level={2}>{item.name}</Heading>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <HStack gap={1} vAlign="center">
-                    <span
-                      style={{...styles.vaultDot, backgroundColor: vault.dotColor}}
-                    />
-                    <Text type="supporting" color="secondary">
-                      {vault.label} vault
-                    </Text>
-                  </HStack>
-                  <Token
-                    size="sm"
-                    color="gray"
-                    label={
-                      item.category === 'login'
-                        ? 'Login'
-                        : item.category === 'note'
-                          ? 'Secure note'
-                          : 'Payment card'
-                    }
-                  />
-                  <Text type="supporting" color="secondary">
-                    Last used <Timestamp value={item.lastUsedAt} format="relative" />
-                  </Text>
-                </HStack>
-              </VStack>
-            </StackItem>
-            <IconButton
-              label={item.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-              tooltip={item.isFavorite ? 'Unfavorite' : 'Favorite'}
-              variant={item.isFavorite ? 'secondary' : 'ghost'}
-              size="sm"
-              icon={
-                <span style={item.isFavorite ? styles.starGlyph : undefined}>
-                  <Icon icon={StarIcon} size="sm" color="inherit" />
+            </div>
+            <div {...stylex.props(s.title)}>
+              <Logo login={login} size={64} />
+              <div>
+                <h1 {...stylex.props(s.h1)}>{login.name}</h1>
+                <div {...stylex.props(s.lead)}>{login.vault} vault</div>
+              </div>
+            </div>
+
+            {problem && (
+              <div {...stylex.props(s.warn)}>
+                <span {...stylex.props(s.warnText)}>
+                  <span {...stylex.props(s.strong, s.bad)}>{PROBLEMS[problem].title}</span>
+                  {why}
                 </span>
-              }
-              onClick={() => onToggleFavorite(item.id)}
-            />
-            <Button
-              label="Edit"
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={PencilIcon} size="sm" />}
-            />
-            <MoreMenu
-              label="Item actions"
-              size="sm"
-              items={[
-                {
-                  label: 'Move to another vault',
-                  icon: <Icon icon={FolderInputIcon} size="sm" color="inherit" />,
-                  onClick: () => {},
-                },
-                {
-                  label: 'Archive item',
-                  icon: <Icon icon={ArchiveIcon} size="sm" color="inherit" />,
-                  onClick: () => {},
-                },
-              ]}
-            />
-          </HStack>
-
-          <IssueBanner item={item} onFix={onFix} />
-
-          {item.category === 'login' ? (
-            <LoginFields
-              item={item}
-              copy={copy}
-              revealedKeys={revealedKeys}
-              onToggleReveal={onToggleReveal}
-            />
-          ) : null}
-          {item.category === 'note' && item.note !== undefined ? (
-            <div style={styles.noteBody}>
-              <Text type="body">{item.note}</Text>
-            </div>
-          ) : null}
-          {item.category === 'card' ? (
-            <CardFields
-              item={item}
-              copy={copy}
-              revealedKeys={revealedKeys}
-              onToggleReveal={onToggleReveal}
-            />
-          ) : null}
-
-          <CustomFields
-            item={item}
-            copy={copy}
-            revealedKeys={revealedKeys}
-            onToggleReveal={onToggleReveal}
-          />
-
-          <Divider />
-          <SharedWith item={item} />
-          <Divider />
-          <ItemHistory item={item} />
-        </VStack>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-const SCOPE_OPTIONS = (
-  ['all', 'favorites', 'personal', 'eng', 'ops', 'logins', 'notes', 'cards', 'security'] as Scope[]
-).map(scope => ({value: scope, label: SCOPE_LABEL[scope]}));
-
-export default function TeamPasswordVaultTemplate() {
-  const [items, setItems] = useState<VaultItem[]>(INITIAL_ITEMS);
-  const [scope, setScope] = useState<Scope>('eng');
-  const [query, setQuery] = useState('');
-  const [activeId, setActiveId] = useState<string | null>('e-deploystack');
-  const [revealedKeys, setRevealedKeys] = useState<ReadonlySet<string>>(
-    new Set(),
-  );
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState('');
-  const [mobileView, setMobileView] = useState<'list' | 'detail'>('list');
-
-  // Responsive contract: <=1180px drops the rail (scope Selector appears);
-  // <=860px swaps to a single-pane list/detail flow.
-  const isRailHidden = useMediaQuery('(max-width: 1180px)');
-  const isSinglePane = useMediaQuery('(max-width: 860px)');
-
-  const counts = useMemo(() => {
-    const next: Record<Scope, number> = {
-      all: items.length,
-      favorites: 0,
-      security: 0,
-      personal: 0,
-      eng: 0,
-      ops: 0,
-      logins: 0,
-      notes: 0,
-      cards: 0,
-    };
-    for (const item of items) {
-      if (item.isFavorite) {
-        next.favorites += 1;
-      }
-      if (issueOf(item) !== null) {
-        next.security += 1;
-      }
-      next[item.vault] += 1;
-      next[CATEGORY_SCOPE[item.category]] += 1;
-    }
-    return next;
-  }, [items]);
-
-  const issueCounts = useMemo(() => {
-    const next: Record<IssueKind, number> = {weak: 0, reused: 0, breached: 0};
-    for (const item of items) {
-      const issue = issueOf(item);
-      if (issue !== null) {
-        next[issue] += 1;
-      }
-    }
-    return next;
-  }, [items]);
-
-  // Scope + search filter, newest-used first.
-  const visibleItems = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return items
-      .filter(item => {
-        if (!itemInScope(item, scope)) {
-          return false;
-        }
-        if (needle.length === 0) {
-          return true;
-        }
-        return `${item.name} ${item.username ?? ''} ${item.website ?? ''}`
-          .toLowerCase()
-          .includes(needle);
-      })
-      .sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt));
-  }, [items, scope, query]);
-
-  const activeItem = items.find(item => item.id === activeId) ?? null;
-
-  const changeScope = (nextScope: Scope) => {
-    setScope(nextScope);
-    setRevealedKeys(new Set());
-    setMobileView('list');
-    const first = items
-      .filter(item => itemInScope(item, nextScope))
-      .sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))[0];
-    setActiveId(first?.id ?? null);
-  };
-
-  const selectItem = (id: string) => {
-    setActiveId(id);
-    setRevealedKeys(new Set());
-    setMobileView('detail');
-  };
-
-  const copy: CopyControls = {
-    copiedKey,
-    onCopy: (key, label) => {
-      setCopiedKey(key);
-      setAnnouncement(`${label} copied — the clipboard clears in 90 seconds.`);
-    },
-  };
-
-  const toggleReveal = (key: string) => {
-    setRevealedKeys(previous => {
-      const next = new Set(previous);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
-  };
-
-  const toggleFavorite = (id: string) => {
-    setItems(previous =>
-      previous.map(item =>
-        item.id === id ? {...item, isFavorite: !item.isFavorite} : item,
-      ),
-    );
-  };
-
-  const reviewIssue = (kind: IssueKind) => {
-    setScope('security');
-    setRevealedKeys(new Set());
-    const first = items
-      .filter(item => issueOf(item) === kind)
-      .sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))[0];
-    setActiveId(first?.id ?? null);
-    setMobileView('detail');
-    setAnnouncement(
-      `Showing ${issueCounts[kind]} ${ISSUE_META[kind].label.toLowerCase()} in the security check.`,
-    );
-  };
-
-  // ----- header: brand, search, unlock hint chip, New item -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap={isSinglePane ? 'wrap' : 'nowrap'}>
-        <HStack gap={2} vAlign="center">
-          <span style={styles.brandMark}>
-            <Icon icon={LockKeyholeIcon} size="sm" color="inherit" />
-          </span>
-          <Heading level={1}>Keyline</Heading>
-          <Text type="supporting" color="secondary">
-            Keyline HQ
-          </Text>
-        </HStack>
-        <StackItem size="fill">
-          <TextInput
-            label="Search the vaults"
-            isLabelHidden
-            size="sm"
-            width="100%"
-            controlStyle={{maxWidth: 480}}
-            placeholder="Search items, usernames, sites…"
-            startIcon={<Icon icon={SearchIcon} size="sm" />}
-            value={query}
-            onChange={setQuery}
-            hasClear
-          />
-        </StackItem>
-        {/* Unlock-state hint chip — deterministic fixture, no live clock. */}
-        <span style={styles.lockChip}>
-          <span style={styles.lockChipIcon}>
-            <Icon icon={TimerIcon} size="xsm" color="inherit" />
-          </span>
-          Unlocked · auto-locks in 8 min
-        </span>
-        <Button
-          label="Lock now"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={LockKeyholeIcon} size="sm" />}
-          isIconOnly={isSinglePane}
-          tooltip={isSinglePane ? 'Lock now' : undefined}
-        />
-        <Button
-          label="New item"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-        />
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- item list column (pinned scope/search over the scrolling list) ----
-  const listColumn = (
-    <div
-      style={
-        isSinglePane && mobileView === 'list'
-          ? {...styles.listColumn, ...styles.listColumnFill}
-          : styles.listColumn
-      }>
-      <VStack gap={2} style={styles.listSearch}>
-        {isRailHidden ? (
-          <Selector
-            label="Vault scope"
-            isLabelHidden
-            options={SCOPE_OPTIONS}
-            value={scope}
-            onChange={value => changeScope(value as Scope)}
-            size="sm"
-            width="100%"
-          />
-        ) : null}
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label" size="sm">
-              {SCOPE_LABEL[scope]}
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {visibleItems.length}{' '}
-            {visibleItems.length === 1 ? 'item' : 'items'}
-          </Text>
-        </HStack>
-      </VStack>
-      <Divider />
-      <div style={styles.listScroll}>
-        <ItemList
-          items={visibleItems}
-          activeId={activeId}
-          onSelect={selectItem}
-        />
-      </div>
-    </div>
-  );
-
-  const detailPane = (
-    <div style={styles.detailFill}>
-      <ItemDetail
-        item={activeItem}
-        copy={copy}
-        revealedKeys={revealedKeys}
-        onToggleReveal={toggleReveal}
-        onToggleFavorite={toggleFavorite}
-        onFix={reviewIssue}
-        onBack={isSinglePane ? () => setMobileView('list') : undefined}
-      />
-    </div>
-  );
-
-  return (
-    <div style={styles.root}>
-      <Layout
-        height="fill"
-        header={header}
-        start={
-          isRailHidden ? undefined : (
-            <LayoutPanel width={260} padding={0} hasDivider label="Vaults">
-              <VaultRail
-                scope={scope}
-                onScopeChange={changeScope}
-                counts={counts}
-              />
-            </LayoutPanel>
-          )
-        }
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
+                <Button label="Change it" variant="primary" onClick={() => setMaking({for: login.id})} />
               </div>
-              <SecurityStrip issueCounts={issueCounts} onReview={reviewIssue} />
-              <div style={styles.splitRow}>
-                {isSinglePane ? (
-                  mobileView === 'list' ? (
-                    listColumn
+            )}
+
+            <div {...stylex.props(s.fields)}>
+              <div {...stylex.props(s.field)}>
+                <span {...stylex.props(s.fieldText)}>
+                  <span {...stylex.props(s.label)}>Username</span>
+                  <span {...stylex.props(s.value)}>{login.user}</span>
+                </span>
+                {copyButton('user', 'username', login.user)}
+              </div>
+              <div {...stylex.props(s.field)}>
+                <span {...stylex.props(s.fieldText)}>
+                  <span {...stylex.props(s.label)}>
+                    Password, {(problem ? PROBLEMS[problem].title : strengthName(login.password)).toLowerCase()}
+                  </span>
+                  {isShown ? (
+                    <span {...stylex.props(s.secret)}>
+                      <Colored text={login.password} />
+                    </span>
                   ) : (
-                    detailPane
-                  )
-                ) : (
-                  <>
-                    {listColumn}
-                    {detailPane}
-                  </>
-                )}
+                    <span aria-label="Hidden" {...stylex.props(s.secret, s.hidden)}>
+                      ••••••••••••
+                    </span>
+                  )}
+                </span>
+                <IconButton
+                  label={isShown ? 'Hide password' : 'Show password'}
+                  tooltip={isShown ? 'Hide' : 'Show'}
+                  icon={<Icon icon={isShown ? EyeOffIcon : EyeIcon} size="md" color="inherit" />}
+                  variant="ghost"
+                  xstyle={s.touch}
+                  onClick={() => setShownId(isShown ? '' : login.id)}
+                />
+                {copyButton('password', 'password', login.password)}
+              </div>
+              {code && (
+                <div {...stylex.props(s.field)}>
+                  <span {...stylex.props(s.fieldText)}>
+                    <span {...stylex.props(s.label)}>One-time code</span>
+                    <span {...stylex.props(s.code)}>
+                      {code.slice(0, 3)} {code.slice(3)}
+                    </span>
+                  </span>
+                  <CodeRing left={left} />
+                  {copyButton('code', 'code', code)}
+                </div>
+              )}
+              <div {...stylex.props(s.field)}>
+                <span {...stylex.props(s.fieldText)}>
+                  <span {...stylex.props(s.label)}>{login.id === 'wifi' ? 'Where' : 'Website'}</span>
+                  <span {...stylex.props(s.value)}>{login.site}</span>
+                </span>
+                {copyButton('site', 'website', login.site)}
               </div>
             </div>
-          </LayoutContent>
-        }
-      />
-    </div>
+
+            <section aria-label="Who can use it" {...stylex.props(s.section)}>
+              <h2 {...stylex.props(s.h3)}>{vault.people.length === 1 ? 'Only you can use it' : 'Who can use it'}</h2>
+              <div {...stylex.props(s.people)}>
+                {vault.people.map(person => (
+                  <span key={person} {...stylex.props(s.person)}>
+                    <Avatar name={person} size={32} />
+                    {person}
+                  </span>
+                ))}
+              </div>
+            </section>
+            <section aria-label="History" {...stylex.props(s.section)}>
+              <h2 {...stylex.props(s.h3)}>History</h2>
+              <ul {...stylex.props(s.history)}>
+                {login.history.map((entry, index) => (
+                  <li key={`${index} ${entry}`}>{entry}</li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        </section>
+      )}
+
+      <nav aria-label="Keyline" {...stylex.props(s.bar)}>
+        <button
+          type="button"
+          onClick={() => go('all')}
+          {...stylex.props(s.barItem, !isSecurity && s.barItemOn)}>
+          <Icon icon={KeyRoundIcon} size="md" color="inherit" />
+          Logins
+        </button>
+        <button
+          type="button"
+          onClick={() => go('security')}
+          {...stylex.props(s.barItem, isSecurity && s.barItemOn)}>
+          <Icon icon={ShieldIcon} size="md" color="inherit" />
+          Security
+          {problems.length > 0 && (
+            <span {...stylex.props(s.countBad, s.barCount)}>{problems.length}</span>
+          )}
+        </button>
+        <button type="button" onClick={() => setIsLocked(true)} {...stylex.props(s.barItem)}>
+          <Icon icon={LockIcon} size="md" color="inherit" />
+          Lock
+        </button>
+      </nav>
+
+      <Dialog
+        isOpen={making !== null}
+        onOpenChange={next => {
+          if (!next) setMaking(null);
+        }}
+        width={440}
+        padding={5}
+        purpose="form"
+        aria-label="New password">
+        {making && (
+          <PasswordMaker
+            login={logins.find(item => item.id === making.for) ?? null}
+            // Every save adds a line of history, so this grows each time.
+            start={logins.reduce((sum, item) => sum + item.history.length, 0) * 1000}
+            onCancel={() => setMaking(null)}
+            onSave={save}
+          />
+        )}
+      </Dialog>
+    </main>
   );
 }
