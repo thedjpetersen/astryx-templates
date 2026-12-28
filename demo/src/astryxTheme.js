@@ -43,6 +43,7 @@ export const astryxTheme = defineTheme({
     '--radius-element': '12px',
     '--radius-container': '16px',
     '--radius-page': '32px',
+    // @ts-expect-error The logo's own color, not one of Astryx's tokens.
     '--color-brand': BRAND_BLUE,
   },
   typography: {

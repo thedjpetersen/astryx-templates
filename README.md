@@ -93,7 +93,7 @@ templates/
   return-desk.doc.ts   # its name, description, category and components
 ```
 
-The gallery reads the `.doc.ts` files directly, so a new pair shows up on its own, and the cards, search, component index and Info tab follow what the doc says. To choose where it sits, add its id to `demo/src/catalogOrder.ts`.
+The gallery reads the `.doc.ts` files directly, so a new pair shows up on its own, and the cards, search, component index and Info tab follow what the doc says. To choose where it sits, add its id to `demo/src/catalogOrder.ts`. To show it in colors of its own, add a theme to `demo/src/themes/` and list it in `demo/src/templateThemes.tsx`.
 
 The rules:
 
@@ -113,6 +113,8 @@ templates/                     552 templates, as .tsx and .doc.ts pairs
 blocks/                        2 older blocks for earlier CLI releases
 demo/src/templateRegistry.tsx  builds the catalog from the .doc.ts files
 demo/src/catalogOrder.ts       category and template order
+demo/src/templateThemes.tsx    the theme each template is shown in
+demo/src/themes/               those themes
 demo/src/collections.ts        the hand-picked sets
 demo/src/catalog.ts            search, filters and the component index
 demo/src/routes.ts             every URL the site understands

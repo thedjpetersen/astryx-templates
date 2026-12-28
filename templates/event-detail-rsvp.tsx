@@ -307,11 +307,6 @@ const s = stylex.create({
   h2: {fontSize: 20, lineHeight: '26px', letterSpacing: '-0.01em'},
   answers: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8},
   answer: {
-    appearance: 'none',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
     height: 48,
     padding: 0,
     borderWidth: 1,
@@ -323,12 +318,8 @@ const s = stylex.create({
       [HOVER]: {default: 'var(--color-background-surface)', ':hover': 'var(--nb-soft)'},
     },
     color: 'var(--color-text-primary)',
-    fontFamily: 'inherit',
     fontSize: 16,
     fontWeight: 600,
-    cursor: 'pointer',
-    outline: RING,
-    outlineOffset: 2,
   },
   answerOn: {
     borderColor: 'transparent',
@@ -783,15 +774,15 @@ function EventPage() {
         {ANSWERS.map(option => {
           const isOn = answer === option.id;
           return (
-            <button
+            <Button
               key={option.id}
-              type="button"
+              label={option.label}
+              variant="secondary"
               aria-pressed={isOn}
+              icon={isOn ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : undefined}
               onClick={() => setAnswer(isOn ? null : option.id)}
-              {...stylex.props(s.answer, isOn && s.answerOn)}>
-              {isOn && <Icon icon={CheckIcon} size="sm" color="inherit" />}
-              {option.label}
-            </button>
+              xstyle={[s.answer, isOn && s.answerOn]}
+            />
           );
         })}
       </div>
