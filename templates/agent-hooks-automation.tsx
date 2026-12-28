@@ -3,933 +3,1432 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (7 lifecycle hooks with event, matcher,
- *   on-failure policy, timeout, version, editable trigger rows, a bash hook
- *   script, and a 5-run history per hook; fixed relative-time labels)
- * @output Master-detail agent hooks console: a searchable left rail lists 7
- *   hooks (name, event Badge — PreToolUse / PostToolUse / SessionStart —
- *   an error-count Badge on one, mini enable Switch); the detail pane shows
- *   a metadata grid (Event, Matcher mono chip, On failure block/warn,
- *   Timeout, Version), then a TRIGGERS editor whose rows carry a colored
- *   type dot + type Selector (tool_call / tool_pattern / keyword / channel /
- *   node / event), an activates/invokes mode chip toggle, and a value
- *   TextInput with a per-type CSV placeholder plus add/remove row controls;
- *   below, the hook script in a copyable CodeBlock and a RUN HISTORY strip
- *   (last 5 runs: status dot + duration + relative time). "New hook"
- *   appends a fresh disabled hook with an empty run history.
- * @position Page template; emitted by `astryx template agent-hooks-automation`
+ * Agent Hooks Automation: rules that run around every tool call. Try a call
+ * and watch it travel through the hooks; edit a hook and see the result change.
  *
- * Frame: Layout height="fill". LayoutHeader owns the chrome (title, live
- * "7 hooks · N enabled" caption, New hook button). Body: start LayoutPanel
- * 300 hosts the search input + hook list; LayoutContent scrolls the detail
- * column (metadata grid, trigger editor, script, run history).
+ * Frame: LayoutHeader (mark, new hook) | LayoutContent: a call to try, the
+ * path it takes (agent asks, hooks before, tool runs, hooks after, agent
+ * reads), then the editor for the selected hook beside its recent matches.
  *
- * Responsive contract (measured via a local ResizeObserver — the demo's
- * inline stage never fires viewport media queries):
- * - > 860px: hook rail 300 | detail column (maxWidth 840, centered).
- * - <= 860px: the rail is hidden; a hook Selector sits above the detail so
- *   selection survives, and the enable Switch moves into the heading row.
- * - <= 860px: the metadata grid drops its two fixed columns for 'multi'
- *   auto-fill so value cells never squeeze below readable width.
- * - Trigger rows wrap: the type Selector + mode chip stay on one line and
- *   the value input takes the full remaining width (minWidth 160 before
- *   wrapping); run-history pills wrap onto multiple lines.
+ * The path is a real evaluation. Hooks run in order, a stop ends the call, a
+ * change rewrites what the next hook sees, and an ask waits for an answer.
+ * Editing a condition or switching a hook off re-runs it at once.
+ *
+ * Responsive contract:
+ * - >=1100px: the path runs left to right, editor and matches side by side.
+ * - <1100px: the path turns and runs top to bottom along a rail.
+ * - <=720px: condition rows stack their value under the field and test.
+ *
+ * Container policy: a rail with rows on it, and one editor. No cards.
+ *
+ * Fixture policy: fixed hooks, calls, and matches. No clocks or randomness.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from 'react';
+import {useEffect, useMemo, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge, type BadgeVariant} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Code} from '@astryxdesign/core/Code';
-import {CodeBlock} from '@astryxdesign/core/CodeBlock';
-import {Divider} from '@astryxdesign/core/Divider';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {MoreMenu} from '@astryxdesign/core/MoreMenu';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 import {Selector} from '@astryxdesign/core/Selector';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
 import {Switch} from '@astryxdesign/core/Switch';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {PlusIcon, SearchIcon, XIcon} from 'lucide-react';
+import {useToast} from '@astryxdesign/core/Toast';
+import {PlayIcon, PlusIcon, XIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Detail column: settings surfaces read best with a max width.
-  detailColumn: {
-    width: '100%',
-    maxWidth: 840,
-    margin: '0 auto',
-    boxSizing: 'border-box',
-  },
-  // The rail scrolls independently of the detail pane.
-  railScroll: {height: '100%', overflowY: 'auto'},
-  railSearch: {
-    padding: 'var(--spacing-2)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  // Mini switch keeps the rail rows tight (source uses h-4 w-7 switches).
-  miniSwitch: {transform: 'scale(0.8)', transformOrigin: 'center'},
-  // 10-11px uppercase tracking-wide section eyebrows (source density).
-  eyebrow: {
-    fontSize: 11,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-  },
-  // 8px trigger-type dot, colored per type via light-dark() pairs.
-  typeDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    flexShrink: 0,
-  },
-  triggerRow: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    paddingInline: 'var(--spacing-3)',
-    paddingBlock: 'var(--spacing-2)',
-  },
-  triggerRowWrap: {flexWrap: 'wrap'},
-  typeSelectorCell: {width: 148, flexShrink: 0},
-  // The value input takes the remaining width; below ~160px it wraps to
-  // its own full-width line instead of squeezing.
-  valueCell: {flexGrow: 1, flexBasis: 160, minWidth: 160},
-  runStrip: {flexWrap: 'wrap'},
-  runPill: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-card)',
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-1)',
-    flexShrink: 0,
-  },
-  emptyRuns: {
-    border: 'var(--border-width) dashed var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-3)',
-  },
-  narrowSelectorRow: {paddingBottom: 'var(--spacing-2)'},
-};
+type Stage = 'before' | 'after';
+type Field = 'tool' | 'input' | 'output';
+type Test = 'is' | 'has' | 'starts' | 'ends' | 'matches';
+type Act = 'stop' | 'ask' | 'change' | 'run' | 'hide';
 
-// ============= RESPONSIVE HELPER =============
-// The demo renders pages in an inline stage narrower than the window, so
-// viewport media queries never fire there; measure the page itself.
-
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-// ============= DATA =============
-// Deterministic fixtures: fixed values, no clocks, no randomness.
-
-const PRODUCT_NAME = 'Foundry Agent';
-
-type HookEvent = 'PreToolUse' | 'PostToolUse' | 'SessionStart';
-type FailurePolicy = 'block' | 'warn';
-type TriggerType =
-  | 'tool_call'
-  | 'tool_pattern'
-  | 'keyword'
-  | 'channel'
-  | 'node'
-  | 'event';
-type TriggerMode = 'activates' | 'invokes';
-type RunStatus = 'success' | 'error' | 'timeout' | 'skipped';
-
-interface TriggerRow {
-  id: string;
-  type: TriggerType;
-  mode: TriggerMode;
-  /** Raw CSV (or pattern) text — edited in place. */
+interface Condition {
+  id: number;
+  field: Field;
+  test: Test;
   value: string;
 }
-
-interface HookRun {
-  id: string;
-  status: RunStatus;
-  duration: string;
-  when: string;
-}
-
-interface AgentHook {
+interface Hook {
   id: string;
   name: string;
-  description: string;
-  event: HookEvent;
-  matcher: string;
-  onFailure: FailurePolicy;
-  timeout: string;
-  version: string;
-  errorCount?: number;
-  triggers: TriggerRow[];
-  script: string;
-  runs: HookRun[];
+  stage: Stage;
+  isOn: boolean;
+  needsAll: boolean;
+  when: Condition[];
+  act: Act;
+  /** What the agent is told, the command to run, or the text to look for. */
+  text: string;
+  /** The replacement, for a change. */
+  swap: string;
+  week: number[];
+  recent: Array<{when: string; tool: string; input: string}>;
+}
+interface Call {
+  tool: string;
+  input: string;
+  output: string;
 }
 
-const EVENT_BADGE: Record<HookEvent, BadgeVariant> = {
-  PreToolUse: 'blue',
-  PostToolUse: 'purple',
-  SessionStart: 'green',
+const FIELDS: Record<Field, string> = {tool: 'Tool', input: 'Input', output: 'Output'};
+const TESTS: Record<Test, string> = {
+  is: 'is',
+  has: 'contains',
+  starts: 'starts with',
+  ends: 'ends with',
+  matches: 'matches',
 };
-
-// Six-type palette: each dot is a light-dark() pair — the light value is
-// the base hue, the dark value one step brighter of the same hue.
-const TRIGGER_META: Record<
-  TriggerType,
-  {dot: string; placeholder: string; hint: string}
-> = {
-  tool_call: {
-    dot: 'light-dark(#3b82f6, #60a5fa)',
-    placeholder: 'bash, ipython, edit',
-    hint: 'Exact tool names, comma separated.',
-  },
-  tool_pattern: {
-    dot: 'light-dark(#a855f7, #c084fc)',
-    placeholder: '\\brm -rf\\b',
-    hint: 'Regex applied to the tool arguments.',
-  },
-  keyword: {
-    dot: 'light-dark(#ec4899, #f472b6)',
-    placeholder: 'deploy, rollback',
-    hint: 'Words in the prompt or tool output.',
-  },
-  channel: {
-    dot: 'light-dark(#22c55e, #4ade80)',
-    placeholder: 'web, teamchat',
-    hint: 'Chat surfaces this hook applies to.',
-  },
-  node: {
-    dot: 'light-dark(#f97316, #fb923c)',
-    placeholder: 'cli, sandbox',
-    hint: 'Runtime nodes this hook applies to.',
-  },
-  event: {
-    dot: 'light-dark(#f59e0b, #fbbf24)',
-    placeholder: 'SessionStart',
-    hint: 'Extra lifecycle events that evaluate this hook.',
-  },
+const ACTS: Record<Act, {name: string; stage: Stage; label: string; done: string}> = {
+  stop: {name: 'Stop it', stage: 'before', label: 'Tell the agent', done: 'Stopped it'},
+  ask: {name: 'Ask me', stage: 'before', label: 'Question to show', done: 'Asked you'},
+  change: {name: 'Change it', stage: 'before', label: 'Replace', done: 'Changed it'},
+  run: {name: 'Run a command', stage: 'after', label: 'Command', done: 'Ran a command'},
+  hide: {name: 'Hide text', stage: 'after', label: 'Pattern to hide', done: 'Hid some text'},
 };
+const TOOLS = ['run_command', 'edit_file', 'read_file', 'open_page'];
 
-const TRIGGER_TYPE_OPTIONS = (
-  [
-    'tool_call',
-    'tool_pattern',
-    'keyword',
-    'channel',
-    'node',
-    'event',
-  ] as TriggerType[]
-).map(type => ({value: type, label: type}));
-
-const RUN_STATUS_META: Record<
-  RunStatus,
-  {variant: 'success' | 'error' | 'warning' | 'neutral'; label: string}
-> = {
-  success: {variant: 'success', label: 'Succeeded'},
-  error: {variant: 'error', label: 'Failed'},
-  timeout: {variant: 'warning', label: 'Timed out'},
-  skipped: {variant: 'neutral', label: 'Skipped'},
-};
-
-const HOOKS: AgentHook[] = [
+const HOOKS: Hook[] = [
   {
-    id: 'hk-guard-shell',
-    name: 'Guard destructive shell',
-    description: 'Blocks rm -rf and disk-wipe commands before they run',
-    event: 'PreToolUse',
-    matcher: 'bash|ipython',
-    onFailure: 'block',
-    timeout: '30s',
-    version: 'v4',
-    triggers: [
-      {id: 'g-t1', type: 'tool_call', mode: 'activates', value: 'bash, ipython'},
-      {id: 'g-t2', type: 'tool_pattern', mode: 'invokes', value: '\\brm -rf\\b'},
-      {id: 'g-t3', type: 'node', mode: 'activates', value: 'cli, sandbox'},
-    ],
-    script: `#!/usr/bin/env bash
-# Guard destructive shell — exit 2 blocks the tool call.
-payload="$(cat)"
-if echo "$payload" | jq -r '.tool_input.command' | grep -Eq '\\brm -rf\\b'; then
-  echo "Blocked: destructive command outside an approved cleanup task" >&2
-  exit 2
-fi
-exit 0`,
-    runs: [
-      {id: 'g-r1', status: 'success', duration: '0.21s', when: '4m ago'},
-      {id: 'g-r2', status: 'success', duration: '0.19s', when: '12m ago'},
-      {id: 'g-r3', status: 'success', duration: '0.24s', when: '41m ago'},
-      {id: 'g-r4', status: 'skipped', duration: '0.02s', when: '1h ago'},
-      {id: 'g-r5', status: 'success', duration: '0.22s', when: '3h ago'},
+    id: 'env',
+    name: 'Keep secrets out',
+    stage: 'before',
+    isOn: true,
+    needsAll: true,
+    when: [{id: 1, field: 'input', test: 'has', value: '.env'}],
+    act: 'stop',
+    text: 'Env files stay out of the chat. Ask for the one value you need.',
+    swap: '',
+    week: [1, 2, 0, 0, 0, 0, 1],
+    recent: [
+      {when: 'Today, 9:12 AM', tool: 'read_file', input: '.env.local'},
+      {when: 'Friday', tool: 'run_command', input: 'cat apps/web/.env'},
     ],
   },
   {
-    id: 'hk-secrets-scan',
-    name: 'Secrets scan on file writes',
-    description: 'Scans edits for API keys and tokens before they land',
-    event: 'PreToolUse',
-    matcher: 'edit|write',
-    onFailure: 'block',
-    timeout: '20s',
-    version: 'v2',
-    errorCount: 3,
-    triggers: [
-      {id: 's-t1', type: 'tool_call', mode: 'activates', value: 'edit, write'},
-      {
-        id: 's-t2',
-        type: 'tool_pattern',
-        mode: 'invokes',
-        value: '(sk|ghp|xoxb)-[A-Za-z0-9]{16,}',
-      },
+    id: 'pnpm',
+    name: 'Use pnpm, not npm',
+    stage: 'before',
+    isOn: true,
+    needsAll: true,
+    when: [
+      {id: 2, field: 'tool', test: 'is', value: 'run_command'},
+      {id: 3, field: 'input', test: 'matches', value: '\\bnpm (install|run|test)\\b'},
     ],
-    script: `#!/usr/bin/env bash
-# Secrets scan — refuses writes that embed credential-shaped strings.
-payload="$(cat)"
-if echo "$payload" | jq -r '.tool_input.content' \\
-  | grep -Eq '(sk|ghp|xoxb)-[A-Za-z0-9]{16,}'; then
-  echo "Blocked: credential-shaped string in file write" >&2
-  exit 2
-fi
-exit 0`,
-    runs: [
-      {id: 's-r1', status: 'error', duration: '1.02s', when: '9m ago'},
-      {id: 's-r2', status: 'error', duration: '0.98s', when: '26m ago'},
-      {id: 's-r3', status: 'success', duration: '0.31s', when: '58m ago'},
-      {id: 's-r4', status: 'error', duration: '1.10s', when: '2h ago'},
-      {id: 's-r5', status: 'success', duration: '0.29s', when: '5h ago'},
+    act: 'change',
+    text: 'npm',
+    swap: 'pnpm',
+    week: [6, 9, 1, 0, 7, 4, 5],
+    recent: [
+      {when: 'Today, 9:31 AM', tool: 'run_command', input: 'npm install left-pad'},
+      {when: 'Today, 8:50 AM', tool: 'run_command', input: 'npm run build'},
+      {when: 'Yesterday', tool: 'run_command', input: 'npm test -- coupon'},
     ],
   },
   {
-    id: 'hk-audit-deploy',
-    name: 'Audit deploy commands',
-    description: 'Appends deploy and rollout commands to the audit log',
-    event: 'PostToolUse',
-    matcher: 'bash',
-    onFailure: 'warn',
-    timeout: '10s',
-    version: 'v7',
-    triggers: [
-      {
-        id: 'a-t1',
-        type: 'tool_pattern',
-        mode: 'invokes',
-        value: 'deploy|rollout|promote',
-      },
-      {id: 'a-t2', type: 'channel', mode: 'activates', value: 'web, teamchat'},
+    id: 'main',
+    name: 'No pushes to main',
+    stage: 'before',
+    isOn: true,
+    needsAll: true,
+    when: [
+      {id: 4, field: 'input', test: 'has', value: 'git push'},
+      {id: 5, field: 'input', test: 'has', value: 'main'},
     ],
-    script: `#!/usr/bin/env bash
-# Audit trail — log only, never blocks.
-payload="$(cat)"
-cmd="$(echo "$payload" | jq -r '.tool_input.command')"
-printf '%s\\t%s\\n' "$SESSION_ID" "$cmd" >> ~/.foundry/audit.log
-exit 0`,
-    runs: [
-      {id: 'a-r1', status: 'success', duration: '0.08s', when: '18m ago'},
-      {id: 'a-r2', status: 'success', duration: '0.07s', when: '1h ago'},
-      {id: 'a-r3', status: 'success', duration: '0.09s', when: '2h ago'},
-      {id: 'a-r4', status: 'success', duration: '0.07s', when: 'Yesterday'},
-      {id: 'a-r5', status: 'success', duration: '0.08s', when: 'Yesterday'},
+    act: 'stop',
+    text: 'Push a branch and open a pull request instead.',
+    swap: '',
+    week: [0, 1, 0, 0, 0, 0, 2],
+    recent: [{when: 'Today, 8:04 AM', tool: 'run_command', input: 'git push origin main --force'}],
+  },
+  {
+    id: 'delete',
+    name: 'Ask before deleting',
+    stage: 'before',
+    isOn: true,
+    needsAll: false,
+    when: [
+      {id: 6, field: 'input', test: 'matches', value: '\\brm -r'},
+      {id: 7, field: 'input', test: 'has', value: 'drop table'},
+    ],
+    act: 'ask',
+    text: 'The agent wants to delete something. Is that all right?',
+    swap: '',
+    week: [2, 3, 0, 1, 1, 2, 3],
+    recent: [
+      {when: 'Today, 9:02 AM', tool: 'run_command', input: 'rm -rf build && pnpm build'},
+      {when: 'Yesterday', tool: 'run_command', input: 'rm -r tmp/uploads'},
     ],
   },
   {
-    id: 'hk-restore-memory',
-    name: 'Restore workspace memory',
-    description: 'Loads the memory index into context when a session starts',
-    event: 'SessionStart',
-    matcher: '*',
-    onFailure: 'warn',
-    timeout: '45s',
-    version: 'v1',
-    triggers: [
-      {id: 'm-t1', type: 'event', mode: 'invokes', value: 'SessionStart'},
-      {id: 'm-t2', type: 'node', mode: 'activates', value: 'cli, sandbox'},
+    id: 'format',
+    name: 'Format what changed',
+    stage: 'after',
+    isOn: true,
+    needsAll: true,
+    when: [
+      {id: 8, field: 'tool', test: 'is', value: 'edit_file'},
+      {id: 9, field: 'input', test: 'matches', value: '\\.(ts|tsx)$'},
     ],
-    script: `#!/usr/bin/env bash
-# Session boot — surface the memory index as additional context.
-if [ -f ~/.foundry/memory/MEMORY.md ]; then
-  jq -n --rawfile memo ~/.foundry/memory/MEMORY.md \\
-    '{additionalContext: $memo}'
-fi
-exit 0`,
-    runs: [
-      {id: 'm-r1', status: 'success', duration: '2.4s', when: '31m ago'},
-      {id: 'm-r2', status: 'timeout', duration: '45.0s', when: '3h ago'},
-      {id: 'm-r3', status: 'success', duration: '2.1s', when: '6h ago'},
-      {id: 'm-r4', status: 'success', duration: '2.6s', when: 'Yesterday'},
-      {id: 'm-r5', status: 'success', duration: '2.3s', when: 'Yesterday'},
+    act: 'run',
+    text: 'prettier --write {input}',
+    swap: '',
+    week: [41, 38, 6, 3, 52, 47, 35],
+    recent: [
+      {when: 'Today, 9:36 AM', tool: 'edit_file', input: 'services/checkout/coupon.ts'},
+      {when: 'Today, 9:34 AM', tool: 'edit_file', input: 'apps/web/cart/CartRow.tsx'},
     ],
   },
   {
-    id: 'hk-notify-teamchat',
-    name: 'Notify TeamChat on failures',
-    description: 'Posts to the on-call TeamChat room when runs go red',
-    event: 'PostToolUse',
-    matcher: '*',
-    onFailure: 'warn',
-    timeout: '15s',
-    version: 'v3',
-    triggers: [
-      {
-        id: 'n-t1',
-        type: 'keyword',
-        mode: 'activates',
-        value: 'failed, exit code, traceback',
-      },
-      {id: 'n-t2', type: 'channel', mode: 'invokes', value: 'teamchat'},
+    id: 'tests',
+    name: 'Run the nearby tests',
+    stage: 'after',
+    isOn: true,
+    needsAll: true,
+    when: [
+      {id: 10, field: 'tool', test: 'is', value: 'edit_file'},
+      {id: 11, field: 'input', test: 'starts', value: 'services/'},
     ],
-    script: `#!/usr/bin/env bash
-# On-call ping — fire and forget; warn on non-zero.
-curl -sf -X POST "$TEAMCHAT_WEBHOOK" \\
-  -d "{\\"room\\": \\"#oncall\\", \\"text\\": \\"Hook alert: $HOOK_NAME\\"}" \\
-  > /dev/null
-exit 0`,
-    runs: [
-      {id: 'n-r1', status: 'success', duration: '0.64s', when: '22m ago'},
-      {id: 'n-r2', status: 'success', duration: '0.71s', when: '1h ago'},
-      {id: 'n-r3', status: 'error', duration: '15.0s', when: '4h ago'},
-      {id: 'n-r4', status: 'success', duration: '0.66s', when: '7h ago'},
-      {id: 'n-r5', status: 'success', duration: '0.69s', when: 'Yesterday'},
-    ],
+    act: 'run',
+    text: 'pnpm test --related {input}',
+    swap: '',
+    week: [18, 22, 2, 0, 25, 19, 16],
+    recent: [{when: 'Today, 9:36 AM', tool: 'edit_file', input: 'services/checkout/coupon.ts'}],
   },
   {
-    id: 'hk-pin-node',
-    name: 'Pin node for perf runs',
-    description: 'Locks perf sessions to the dedicated benchmark node',
-    event: 'SessionStart',
-    matcher: 'perf-*',
-    onFailure: 'block',
-    timeout: '30s',
-    version: 'v1',
-    triggers: [
-      {id: 'p-t1', type: 'event', mode: 'activates', value: 'SessionStart'},
-      {id: 'p-t2', type: 'keyword', mode: 'invokes', value: 'perf, benchmark'},
-      {id: 'p-t3', type: 'node', mode: 'activates', value: 'benchmark-01'},
-    ],
-    script: `#!/usr/bin/env bash
-# Perf isolation — refuse to start on shared nodes.
-if [ "$NODE_NAME" != "benchmark-01" ]; then
-  echo "Blocked: perf sessions must run on benchmark-01" >&2
-  exit 2
-fi
-exit 0`,
-    runs: [
-      {id: 'p-r1', status: 'skipped', duration: '0.01s', when: '2h ago'},
-      {id: 'p-r2', status: 'skipped', duration: '0.01s', when: '5h ago'},
-      {id: 'p-r3', status: 'success', duration: '0.12s', when: 'Yesterday'},
-      {id: 'p-r4', status: 'error', duration: '0.14s', when: 'Yesterday'},
-      {id: 'p-r5', status: 'success', duration: '0.11s', when: 'Jul 10'},
-    ],
-  },
-  {
-    id: 'hk-flag-output',
-    name: 'Flag oversized tool output',
-    description: 'Warns when a single tool result would flood the context',
-    event: 'PostToolUse',
-    matcher: 'bash|browser',
-    onFailure: 'warn',
-    timeout: '10s',
-    version: 'v5',
-    triggers: [
-      {id: 'f-t1', type: 'tool_call', mode: 'activates', value: 'bash, browser'},
-      {id: 'f-t2', type: 'channel', mode: 'activates', value: 'web'},
-    ],
-    script: `#!/usr/bin/env bash
-# Context hygiene — warn past ~24k characters of output.
-size="$(cat | jq -r '.tool_output' | wc -c)"
-if [ "$size" -gt 24000 ]; then
-  echo "Warning: tool result is $size chars; consider piping to a file" >&2
-  exit 1
-fi
-exit 0`,
-    runs: [
-      {id: 'f-r1', status: 'success', duration: '0.05s', when: '6m ago'},
-      {id: 'f-r2', status: 'success', duration: '0.05s', when: '19m ago'},
-      {id: 'f-r3', status: 'success', duration: '0.06s', when: '47m ago'},
-      {id: 'f-r4', status: 'success', duration: '0.05s', when: '1h ago'},
-      {id: 'f-r5', status: 'success', duration: '0.06s', when: '2h ago'},
-    ],
+    id: 'tokens',
+    name: 'Hide keys in output',
+    stage: 'after',
+    isOn: false,
+    needsAll: true,
+    when: [{id: 12, field: 'output', test: 'matches', value: 'sk-[a-z0-9]+'}],
+    act: 'hide',
+    text: 'sk-[a-z0-9]+',
+    swap: '',
+    week: [0, 1, 0, 0, 0, 0, 0],
+    recent: [{when: 'Friday', tool: 'run_command', input: 'printenv | grep KEY'}],
   },
 ];
 
-// "Pin node for perf runs" ships with its switch off.
-const ENABLED_SEED: Record<string, boolean> = {
-  'hk-guard-shell': true,
-  'hk-secrets-scan': true,
-  'hk-audit-deploy': true,
-  'hk-restore-memory': true,
-  'hk-notify-teamchat': true,
-  'hk-pin-node': false,
-  'hk-flag-output': true,
-};
+const OUTPUTS: Array<[RegExp, string]> = [
+  [/printenv/, 'BILLING_KEY=sk-9f27c1e4b0'],
+  [/install/, 'Added 1 package in 2.1 s'],
+  [/rm -r/, 'Removed 214 files. Built in 11 s'],
+  [/push/, 'To github.com/harborline/shop'],
+  [/\.env/, 'STRIPE_KEY=…'],
+  [/\.(ts|tsx)$/, '14 lines added, 6 removed'],
+];
+const outputFor = (input: string) =>
+  OUTPUTS.find(([pattern]) => pattern.test(input))?.[1] ?? 'Finished in 0.4 s';
 
-const NEW_HOOK_SCRIPT = `#!/usr/bin/env bash
-# New hook — read the event payload from stdin and exit:
-#   0 = allow · 1 = warn · 2 = block
-exit 0`;
+const SAMPLES: Array<{name: string; tool: string; input: string}> = [
+  {name: 'Add a package', tool: 'run_command', input: 'npm install left-pad'},
+  {name: 'Clear a folder', tool: 'run_command', input: 'rm -rf build && npm run build'},
+  {name: 'Edit a file', tool: 'edit_file', input: 'services/checkout/coupon.ts'},
+  {name: 'Read a secret', tool: 'read_file', input: '.env.local'},
+  {name: 'Push to main', tool: 'run_command', input: 'git push origin main --force'},
+  {name: 'Print a key', tool: 'run_command', input: 'printenv | grep KEY'},
+];
 
-// ============= SMALL PIECES =============
+// ============= EVALUATION =============
 
-function TypeDot({type}: {type: TriggerType}) {
+function toPattern(value: string, flags = 'i'): RegExp | null {
+  try {
+    return new RegExp(value, flags);
+  } catch {
+    return null;
+  }
+}
+
+function holds(condition: Condition, call: Call): boolean {
+  const value = condition.value.trim().toLowerCase();
+  if (value === '') return false;
+  const actual = call[condition.field].toLowerCase();
+  if (condition.test === 'is') return actual === value;
+  if (condition.test === 'has') return actual.includes(value);
+  if (condition.test === 'starts') return actual.startsWith(value);
+  if (condition.test === 'ends') return actual.endsWith(value);
+  return toPattern(condition.value.trim())?.test(call[condition.field]) ?? false;
+}
+
+const matches = (hook: Hook, call: Call) =>
+  hook.when.length > 0 &&
+  (hook.needsAll
+    ? hook.when.every(condition => holds(condition, call))
+    : hook.when.some(condition => holds(condition, call)));
+
+type HookState = 'hit' | 'miss' | 'off' | 'unreached';
+interface Trace {
+  states: Map<string, {state: HookState; note: string}>;
+  call: Call;
+  end: 'ran' | 'stopped' | 'asking' | 'refused';
+  by: Hook | null;
+}
+
+/** Sends a call through the hooks in order. */
+function evaluate(hooks: Hook[], first: Call, answer: 'yes' | 'no' | null): Trace {
+  const states: Trace['states'] = new Map();
+  let call = first;
+  let end: Trace['end'] = 'ran';
+  let by: Hook | null = null;
+  for (const hook of [
+    ...hooks.filter(item => item.stage === 'before'),
+    ...hooks.filter(item => item.stage === 'after'),
+  ]) {
+    if (!hook.isOn) {
+      states.set(hook.id, {state: 'off', note: 'Off'});
+      continue;
+    }
+    if (end !== 'ran') {
+      states.set(hook.id, {state: 'unreached', note: 'Not reached'});
+      continue;
+    }
+    if (!matches(hook, call)) {
+      states.set(hook.id, {state: 'miss', note: 'No match'});
+      continue;
+    }
+    let note = ACTS[hook.act].done;
+    if (hook.act === 'stop') {
+      end = 'stopped';
+      by = hook;
+    } else if (hook.act === 'ask') {
+      if (answer === null) end = 'asking';
+      if (answer === 'no') end = 'refused';
+      if (answer === 'yes') note = 'You said yes';
+      if (answer === 'no') note = 'You said no';
+      by = hook;
+    } else if (hook.act === 'change') {
+      const find = hook.text.trim();
+      const safe = find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = toPattern(`(^|\\s)${safe}(?=\\s|$)`, 'g');
+      if (find !== '' && pattern) {
+        call = {...call, input: call.input.replace(pattern, `$1${hook.swap}`)};
+      }
+    } else if (hook.act === 'hide') {
+      const pattern = toPattern(hook.text, 'gi');
+      if (pattern && hook.text !== '') {
+        call = {...call, output: call.output.replace(pattern, '••••••')};
+      }
+    }
+    states.set(hook.id, {state: 'hit', note});
+  }
+  return {states, call, end, by};
+}
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 720px)';
+const TALL = '@media (max-width: 1099.98px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#7A4B00, #F3BE62)',
+  '--color-text-accent': 'light-dark(#7A4B00, #F3BE62)',
+  '--color-icon-accent': 'light-dark(#7A4B00, #F3BE62)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #2C1B00)',
+  '--color-accent-muted': 'light-dark(rgba(190, 122, 8, 0.12), rgba(243, 190, 98, 0.13))',
+  '--color-background-body': 'light-dark(#F8F6F1, #12100C)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #191712)',
+  '--color-background-card': 'light-dark(#FFFFFF, #191712)',
+  '--color-text-secondary': 'light-dark(#68604F, #B9B09C)',
+  '--color-border': 'light-dark(#E9E4D8, #302C22)',
+  '--color-border-emphasized': 'light-dark(#D0C8B6, #50493A)',
+  '--lt-rail': 'light-dark(#D0C8B6, #50493A)',
+  '--lt-go': 'light-dark(#C27A00, #F3BE62)',
+  '--lt-stop': 'light-dark(#B3261E, #FF9A8F)',
+  '--lt-stop-soft': 'light-dark(#FCEAE7, #3F1E1A)',
+  '--lt-ask': 'light-dark(#3C5DB8, #9CB6FF)',
+  '--lt-ask-soft': 'light-dark(#E8EDFB, #1F2A49)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    // Buttons take their size from here.
+    fontSize: 14,
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minHeight: 32,
+    paddingInlineStart: {default: 'var(--spacing-2)', [PHONE]: 0},
+  },
+  mark: {width: 28, height: 28, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  main: {
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--color-background-surface)',
+    minHeight: '100%',
+    paddingBlockStart: {default: 24, [PHONE]: 18},
+    paddingBlockEnd: 48,
+  },
+  pad: {paddingInline: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-4)'}},
+  h1: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 30, [PHONE]: 26},
+    lineHeight: {default: '38px', [PHONE]: '32px'},
+    fontWeight: 650,
+    letterSpacing: '-0.02em',
+  },
+  lead: {
+    margin: 0,
+    marginBlockStart: 4,
+    fontSize: 15,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  h2: {margin: 0, fontSize: 15, lineHeight: '21px', fontWeight: 650},
+
+  // ---- a call to try ----
+  tryRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBlockStart: 20,
+  },
+  tryTool: {width: {default: 156, [PHONE]: '100%'}},
+  tryInput: {flexGrow: 1, flexBasis: 220, minWidth: 0},
+  samples: {display: 'flex', flexWrap: 'wrap', gap: 4, marginBlockStart: 6, marginInlineStart: -9},
+  sample: {
+    minHeight: 30,
+    paddingInline: 9,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: 'transparent', [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '18px',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  sampleOn: {
+    backgroundColor: 'var(--color-accent-muted)',
+    color: 'var(--color-text-primary)',
+    fontWeight: 600,
+  },
+
+  // ---- the path ----
+  flowWrap: {
+    marginBlockStart: 14,
+    paddingBlock: {default: 26, [TALL]: 20},
+    backgroundColor: 'var(--color-background-body)',
+    borderBlockWidth: 1,
+    borderBlockStyle: 'solid',
+    borderBlockColor: 'var(--color-border)',
+  },
+  flow: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default:
+        'minmax(0, 0.8fr) minmax(0, 1.25fr) minmax(0, 0.8fr) minmax(0, 1.25fr) minmax(0, 0.8fr)',
+      [TALL]: 'minmax(0, 1fr)',
+    },
+    listStyle: 'none',
+    margin: 0,
+    paddingBlock: 0,
+  },
+  stop: {
+    position: 'relative',
+    minWidth: 0,
+    paddingInlineEnd: {default: 22, [TALL]: 0},
+    paddingInlineStart: {default: 0, [TALL]: 42},
+    paddingBlockEnd: {default: 0, [TALL]: 20},
+  },
+  stopLast: {paddingInlineEnd: 0, paddingBlockEnd: 0},
+  rail: {
+    position: 'absolute',
+    insetBlockStart: {default: 12, [TALL]: 26},
+    insetBlockEnd: {default: 'auto', [TALL]: 0},
+    insetInlineStart: {default: 26, [TALL]: 12},
+    insetInlineEnd: {default: 0, [TALL]: 'auto'},
+    height: {default: 3, [TALL]: 'auto'},
+    width: {default: 'auto', [TALL]: 3},
+    backgroundColor: 'var(--lt-rail)',
+    transitionProperty: 'background-color',
+    transitionDuration: {default: '180ms', [REDUCED]: '0ms'},
+  },
+  railGo: {backgroundColor: 'var(--lt-go)'},
+  knot: {
+    position: {default: 'relative', [TALL]: 'absolute'},
+    insetInlineStart: 0,
+    insetBlockStart: 0,
+    display: 'block',
+    width: 27,
+    height: 27,
+    marginBlockEnd: 11,
+    color: 'var(--lt-rail)',
+    transitionProperty: 'color',
+    transitionDuration: {default: '180ms', [REDUCED]: '0ms'},
+  },
+  knotGo: {color: 'var(--lt-go)'},
+  knotStop: {color: 'var(--lt-stop)'},
+  knotAsk: {color: 'var(--lt-ask)'},
+  stopName: {
+    margin: 0,
+    paddingBlockStart: {default: 0, [TALL]: 3},
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 650,
+  },
+  stopSaid: {
+    margin: 0,
+    marginBlockStart: 4,
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 12.5,
+    lineHeight: '19px',
+    color: 'var(--color-text-primary)',
+    overflowWrap: 'anywhere',
+  },
+  stopNote: {
+    margin: 0,
+    marginBlockStart: 4,
+    fontSize: 13,
+    lineHeight: '19px',
+    color: 'var(--color-text-secondary)',
+    overflowWrap: 'anywhere',
+  },
+  noteStop: {color: 'var(--lt-stop)', fontWeight: 600},
+  noteAsk: {color: 'var(--lt-ask)', fontWeight: 600},
+  answer: {display: 'flex', gap: 6, marginBlockStart: 10},
+  gate: {listStyle: 'none', margin: 0, marginBlockStart: 6, padding: 0, display: 'grid', gap: 5},
+  hook: {
+    display: 'grid',
+    gridTemplateColumns: '16px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 9,
+    width: '100%',
+    minHeight: 38,
+    paddingInline: 11,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: {
+      default: 'var(--color-border)',
+      ':hover': {
+        default: 'var(--color-border)',
+        [HOVER]: 'var(--color-border-emphasized)',
+      },
+    },
+    borderRadius: 10,
+    backgroundColor: 'var(--color-background-surface)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    transitionProperty: 'background-color, border-color',
+    transitionDuration: {default: '180ms', [REDUCED]: '0ms'},
+  },
+  hookOn: {boxShadow: '0 0 0 2px var(--color-accent)', borderColor: 'transparent'},
+  hookOff: {borderStyle: 'dashed', backgroundColor: 'transparent'},
+  hookHit: {backgroundColor: 'var(--color-accent-muted)'},
+  hookStop: {backgroundColor: 'var(--lt-stop-soft)'},
+  hookAsk: {backgroundColor: 'var(--lt-ask-soft)'},
+  hookName: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    fontWeight: 550,
+  },
+  hookQuiet: {color: 'var(--color-text-secondary)', fontWeight: 400},
+  hookNote: {
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    whiteSpace: 'nowrap',
+  },
+  hookHitNote: {color: 'var(--color-text-accent)', fontWeight: 600},
+  glyph: {display: 'block', width: 16, height: 16, color: 'var(--color-border-emphasized)'},
+  glyphGo: {color: 'var(--lt-go)'},
+  glyphStop: {color: 'var(--lt-stop)'},
+  glyphAsk: {color: 'var(--lt-ask)'},
+
+  // ---- the editor ----
+  edit: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) 372px', [TALL]: 'minmax(0, 1fr)'},
+    columnGap: 48,
+    rowGap: 32,
+    marginBlockStart: 26,
+  },
+  editHead: {display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap'},
+  editName: {
+    flexGrow: 1,
+    flexBasis: 200,
+    minWidth: 0,
+    margin: 0,
+    marginInlineStart: -7,
+    paddingInline: 6,
+    paddingBlock: 3,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: {
+      default: 'transparent',
+      ':hover': 'var(--color-border)',
+      ':focus': 'var(--color-accent)',
+    },
+    borderRadius: 8,
+    outline: 'none',
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 20,
+    lineHeight: '27px',
+    fontWeight: 650,
+    letterSpacing: '-0.01em',
+  },
+  rule: {
+    display: 'grid',
+    gridTemplateColumns: {default: '56px minmax(0, 1fr)', [PHONE]: 'minmax(0, 1fr)'},
+    columnGap: 12,
+    rowGap: 8,
+    marginBlockStart: 18,
+  },
+  ruleWord: {
+    paddingBlockStart: {default: 6, [PHONE]: 0},
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 650,
+  },
+  whens: {display: 'grid', gap: 8, minWidth: 0},
+  when: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '104px 156px minmax(0, 1fr) 32px',
+      [PHONE]: 'minmax(0, 1fr) minmax(0, 1.2fr) 32px',
+    },
+    gap: 8,
+    alignItems: 'start',
+  },
+  whenValue: {
+    minWidth: 0,
+    gridColumn: {default: 'auto', [PHONE]: '1 / -1'},
+    gridRow: {default: 'auto', [PHONE]: 2},
+  },
+  whenEnd: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 20,
+    rowGap: 2,
+    minHeight: 32,
+  },
+  link: {
+    minHeight: 28,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-accent)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 600,
+    cursor: 'pointer',
+    borderRadius: 4,
+    textDecorationLine: {default: 'none', ':hover': 'underline'},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  then: {display: 'grid', gap: 12, minWidth: 0},
+  thenActs: {maxWidth: 420},
+  thenPair: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8},
+  hint: {margin: 0, fontSize: 13, lineHeight: '19px', color: 'var(--color-text-secondary)'},
+
+  // ---- recent matches ----
+  week: {display: 'flex', alignItems: 'flex-end', gap: 6, height: 74, marginBlockStart: 14},
+  day: {flexGrow: 1, flexBasis: 0, textAlign: 'center', fontSize: 12, lineHeight: '16px'},
+  dayBar: {
+    display: 'block',
+    marginBlockEnd: 5,
+    borderRadius: 4,
+    backgroundColor: 'var(--color-border)',
+  },
+  dayBarOn: {backgroundColor: 'var(--lt-go)'},
+  dayName: {color: 'var(--color-text-secondary)'},
+  recent: {listStyle: 'none', margin: 0, marginBlockStart: 14, padding: 0},
+  recentItem: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 12,
+    paddingBlock: 9,
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  recentInput: {
+    display: 'block',
+    fontFamily: 'var(--font-family-code)',
+    fontSize: 12.5,
+    lineHeight: '18px',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  recentWhen: {
+    display: 'block',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+});
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <span
-      style={{...styles.typeDot, backgroundColor: TRIGGER_META[type].dot}}
-      aria-hidden
-    />
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path
+        d="M16.8 6.5v9.2a4.6 4.6 0 1 1-9.2 0v-1.4"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M16.8 11h4.4"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2.3"
+        strokeLinecap="round"
+        opacity="0.62"
+      />
+    </svg>
   );
 }
 
-/**
- * One editable trigger row: colored type dot, type Selector, a mode chip
- * that toggles activates/invokes on click, and the value input with a
- * per-type CSV placeholder. The row wraps so the input never squeezes.
- */
-function TriggerEditorRow({
-  trigger,
-  onChange,
-  onRemove,
-}: {
-  trigger: TriggerRow;
-  onChange: (next: TriggerRow) => void;
-  onRemove: () => void;
-}) {
-  const meta = TRIGGER_META[trigger.type];
-  const isActivates = trigger.mode === 'activates';
+type KnotKind = 'asks' | 'gate' | 'tool' | 'reads' | 'shut' | 'wait';
+
+/** One stop on the rail: a ring for people and tools, a gate for hooks. */
+function Knot({kind, tone}: {kind: KnotKind; tone: 'idle' | 'go' | 'stop' | 'ask'}) {
+  const line = {
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2.2,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+  } as const;
   return (
-    <div style={styles.triggerRow}>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center" style={styles.triggerRowWrap}>
-          <TypeDot type={trigger.type} />
-          <div style={styles.typeSelectorCell}>
-            <Selector
-              label="Trigger type"
-              isLabelHidden
-              size="sm"
-              options={TRIGGER_TYPE_OPTIONS}
-              value={trigger.type}
-              onChange={value =>
-                onChange({...trigger, type: value as TriggerType})
-              }
-            />
-          </div>
-          {/* Mode chip: amber = activates (arms the hook), blue = invokes
-              (runs the script directly); click flips it. */}
-          <Token
-            label={trigger.mode}
-            size="sm"
-            color={isActivates ? 'yellow' : 'blue'}
-            onClick={() =>
-              onChange({...trigger, mode: isActivates ? 'invokes' : 'activates'})
+    <svg
+      viewBox="0 0 27 27"
+      aria-hidden="true"
+      {...stylex.props(
+        s.knot,
+        tone === 'go' && s.knotGo,
+        tone === 'stop' && s.knotStop,
+        tone === 'ask' && s.knotAsk,
+      )}>
+      <circle cx="13.5" cy="13.5" r="12" fill="var(--color-background-body)" />
+      <circle cx="13.5" cy="13.5" r="12" {...line} />
+      {kind === 'asks' && <path d="M9 10.5h9M9 14.5h6" {...line} />}
+      {kind === 'gate' && <path d="M9.5 8v11M17.5 8v11M9.5 13.5h8" {...line} />}
+      {kind === 'tool' && <path d="m9 9.5 4 4-4 4M15 17.5h3.5" {...line} />}
+      {kind === 'reads' && <path d="m8.8 13.8 3.2 3.2 6.2-6.6" {...line} />}
+      {kind === 'shut' && <path d="m9.6 9.6 7.8 7.8M17.4 9.6l-7.8 7.8" {...line} />}
+      {kind === 'wait' && <path d="M11 9v9M16 9v9" {...line} />}
+    </svg>
+  );
+}
+
+function HookGlyph({state, act}: {state: HookState | 'waiting'; act: Act}) {
+  const isHit = state === 'hit';
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      {...stylex.props(
+        s.glyph,
+        isHit && s.glyphGo,
+        isHit && act === 'stop' && s.glyphStop,
+        isHit && act === 'ask' && s.glyphAsk,
+      )}>
+      {isHit ? (
+        <>
+          <circle cx="8" cy="8" r="7" fill="currentColor" />
+          <path
+            d={
+              act === 'stop'
+                ? 'M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8'
+                : act === 'ask'
+                  ? 'M6.4 5.4v5.2M9.6 5.4v5.2'
+                  : 'm5 8.2 2.1 2.1 4-4.3'
             }
+            fill="none"
+            stroke="var(--color-background-surface)"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
-          <div style={styles.valueCell}>
-            <TextInput
-              label={`${trigger.type} value`}
-              isLabelHidden
-              size="sm"
-              placeholder={meta.placeholder}
-              value={trigger.value}
-              onChange={value => onChange({...trigger, value})}
-            />
-          </div>
-          <IconButton
-            label="Remove trigger"
-            tooltip="Remove trigger"
-            icon={<Icon icon={XIcon} size="sm" color="inherit" />}
-            variant="ghost"
-            size="sm"
-            onClick={onRemove}
-          />
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {meta.hint}
-        </Text>
-      </VStack>
-    </div>
+        </>
+      ) : (
+        <circle
+          cx="8"
+          cy="8"
+          r="6.1"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeDasharray={state === 'off' ? '2.4 2.4' : undefined}
+        />
+      )}
+    </svg>
   );
 }
 
-function RunPill({run}: {run: HookRun}) {
-  const meta = RUN_STATUS_META[run.status];
+interface GateProps {
+  hooks: Hook[];
+  selected: string;
+  stateOf: (hook: Hook) => {state: HookState | 'waiting'; note: string};
+  onSelect: (id: string) => void;
+}
+
+function Gate({hooks, selected, stateOf, onSelect}: GateProps) {
+  if (hooks.length === 0) return <p {...stylex.props(s.stopNote)}>No hooks here yet</p>;
   return (
-    <HStack gap={2} vAlign="center" style={styles.runPill}>
-      <StatusDot variant={meta.variant} label={meta.label} />
-      <Text type="code" size="sm" hasTabularNumbers>
-        {run.duration}
-      </Text>
-      <Text type="supporting" color="secondary">
-        {run.when}
-      </Text>
-    </HStack>
+    <ul {...stylex.props(s.gate)}>
+      {hooks.map(hook => {
+        const {state, note} = stateOf(hook);
+        const isHit = state === 'hit';
+        const isQuiet = state === 'off' || state === 'unreached';
+        return (
+          <li key={hook.id}>
+            <button
+              type="button"
+              aria-pressed={selected === hook.id}
+              {...stylex.props(
+                s.hook,
+                state === 'off' && s.hookOff,
+                isHit && s.hookHit,
+                isHit && hook.act === 'stop' && s.hookStop,
+                isHit && hook.act === 'ask' && s.hookAsk,
+                selected === hook.id && s.hookOn,
+              )}
+              onClick={() => onSelect(hook.id)}>
+              <HookGlyph state={state} act={hook.act} />
+              <span {...stylex.props(s.hookName, isQuiet && s.hookQuiet)}>{hook.name}</span>
+              <span
+                {...stylex.props(
+                  s.hookNote,
+                  isHit && s.hookHitNote,
+                  isHit && hook.act === 'stop' && s.noteStop,
+                  isHit && hook.act === 'ask' && s.noteAsk,
+                )}>
+                {note}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+interface StopProps {
+  name: string;
+  kind: KnotKind;
+  tone: 'idle' | 'go' | 'stop' | 'ask';
+  isLast?: boolean;
+  isPassed: boolean;
+  children: ReactNode;
+}
+
+function Stop({name, kind, tone, isLast = false, isPassed, children}: StopProps) {
+  return (
+    <li {...stylex.props(s.stop, isLast && s.stopLast)}>
+      {!isLast && <span aria-hidden="true" {...stylex.props(s.rail, isPassed && s.railGo)} />}
+      <Knot kind={kind} tone={tone} />
+      <h2 {...stylex.props(s.stopName)}>{name}</h2>
+      {children}
+    </li>
+  );
+}
+
+const DAY_NAMES = ['Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Today'];
+
+interface EditorProps {
+  hook: Hook;
+  canUp: boolean;
+  canDown: boolean;
+  onChange: (patch: Partial<Hook>) => void;
+  onMove: (by: number) => void;
+  onDelete: () => void;
+  onTry: (tool: string, input: string) => void;
+}
+
+function Editor({hook, canUp, canDown, onChange, onMove, onDelete, onTry}: EditorProps) {
+  const total = hook.week.reduce((sum, count) => sum + count, 0);
+  const most = Math.max(1, ...hook.week);
+  const patchWhen = (id: number, patch: Partial<Condition>) =>
+    onChange({
+      when: hook.when.map(condition =>
+        condition.id === id ? {...condition, ...patch} : condition,
+      ),
+    });
+  const fields: Field[] = hook.stage === 'before' ? ['tool', 'input'] : ['tool', 'input', 'output'];
+  const act = ACTS[hook.act];
+  return (
+    <div {...stylex.props(s.edit, s.pad)}>
+      <section aria-label="Edit hook">
+        <div {...stylex.props(s.editHead)}>
+          <input
+            aria-label="Hook name"
+            value={hook.name}
+            {...stylex.props(s.editName)}
+            onChange={event => onChange({name: event.target.value})}
+          />
+          <Switch
+            label="On"
+            labelPosition="start"
+            value={hook.isOn}
+            onChange={isOn => onChange({isOn})}
+          />
+          <MoreMenu
+            label="More for this hook"
+            alignment="end"
+            items={[
+              {label: 'Run earlier', isDisabled: !canUp, onClick: () => onMove(-1)},
+              {label: 'Run later', isDisabled: !canDown, onClick: () => onMove(1)},
+              {type: 'divider'},
+              {label: 'Delete', variant: 'destructive', onClick: onDelete},
+            ]}
+          />
+        </div>
+        <div {...stylex.props(s.rule)}>
+          <span {...stylex.props(s.ruleWord)}>Runs</span>
+          <div {...stylex.props(s.thenActs)}>
+            <SegmentedControl
+              label="When it runs"
+              layout="fill"
+              value={hook.stage}
+              onChange={value => {
+                const stage = value as Stage;
+                onChange({
+                  stage,
+                  act: stage === 'before' ? 'stop' : 'run',
+                  text: '',
+                  swap: '',
+                  when: hook.when.map(condition =>
+                    stage === 'before' && condition.field === 'output'
+                      ? {...condition, field: 'input'}
+                      : condition,
+                  ),
+                });
+              }}>
+              <SegmentedControlItem value="before" label="Before the tool" />
+              <SegmentedControlItem value="after" label="After the tool" />
+            </SegmentedControl>
+          </div>
+          <span {...stylex.props(s.ruleWord)}>When</span>
+          <div {...stylex.props(s.whens)}>
+            {hook.when.map((condition, i) => {
+              const isBroken =
+                condition.test === 'matches' &&
+                condition.value !== '' &&
+                toPattern(condition.value) === null;
+              return (
+                <div key={condition.id} {...stylex.props(s.when)}>
+                  <Selector
+                    label={`Condition ${i + 1} looks at`}
+                    isLabelHidden
+                    width="100%"
+                    value={condition.field}
+                    options={fields.map(field => ({value: field, label: FIELDS[field]}))}
+                    onChange={value => patchWhen(condition.id, {field: value as Field})}
+                  />
+                  <Selector
+                    label={`Condition ${i + 1} test`}
+                    isLabelHidden
+                    width="100%"
+                    value={condition.test}
+                    options={(Object.keys(TESTS) as Test[]).map(test => ({
+                      value: test,
+                      label: TESTS[test],
+                    }))}
+                    onChange={value => patchWhen(condition.id, {test: value as Test})}
+                  />
+                  <div {...stylex.props(s.whenValue)}>
+                    <TextInput
+                      label={`Condition ${i + 1} value`}
+                      isLabelHidden
+                      width="100%"
+                      placeholder={condition.field === 'tool' ? 'run_command' : 'git push'}
+                      value={condition.value}
+                      status={
+                        isBroken
+                          ? {type: 'error', message: 'This pattern is missing a bracket'}
+                          : undefined
+                      }
+                      onChange={value => patchWhen(condition.id, {value})}
+                    />
+                  </div>
+                  <IconButton
+                    label={`Remove condition ${i + 1}`}
+                    variant="ghost"
+                    isDisabled={hook.when.length === 1}
+                    icon={<Icon icon={XIcon} size="sm" />}
+                    onClick={() =>
+                      onChange({when: hook.when.filter(other => other.id !== condition.id)})
+                    }
+                  />
+                </div>
+              );
+            })}
+            <div {...stylex.props(s.whenEnd)}>
+              <button
+                type="button"
+                {...stylex.props(s.link)}
+                onClick={() =>
+                  onChange({
+                    when: [
+                      ...hook.when,
+                      {
+                        id: Math.max(0, ...hook.when.map(condition => condition.id)) + 100,
+                        field: 'input',
+                        test: 'has',
+                        value: '',
+                      },
+                    ],
+                  })
+                }>
+                Add a condition
+              </button>
+              {hook.when.length > 1 && (
+                <button
+                  type="button"
+                  {...stylex.props(s.link)}
+                  onClick={() => onChange({needsAll: !hook.needsAll})}>
+                  {hook.needsAll ? 'All of these must be true' : 'Any one of these is enough'}
+                </button>
+              )}
+            </div>
+          </div>
+          <span {...stylex.props(s.ruleWord)}>Then</span>
+          <div {...stylex.props(s.then)}>
+            <div {...stylex.props(s.thenActs)}>
+              <SegmentedControl
+                label="What happens"
+                layout="fill"
+                value={hook.act}
+                onChange={value => onChange({act: value as Act, text: '', swap: ''})}>
+                {(Object.keys(ACTS) as Act[])
+                  .filter(id => ACTS[id].stage === hook.stage)
+                  .map(id => (
+                    <SegmentedControlItem key={id} value={id} label={ACTS[id].name} />
+                  ))}
+              </SegmentedControl>
+            </div>
+            {hook.act === 'change' ? (
+              <div {...stylex.props(s.thenPair)}>
+                <TextInput
+                  label="Replace"
+                  width="100%"
+                  value={hook.text}
+                  onChange={text => onChange({text})}
+                />
+                <TextInput
+                  label="With"
+                  width="100%"
+                  value={hook.swap}
+                  onChange={swap => onChange({swap})}
+                />
+              </div>
+            ) : (
+              <TextInput
+                label={act.label}
+                width="100%"
+                value={hook.text}
+                onChange={text => onChange({text})}
+              />
+            )}
+            {hook.act === 'run' && (
+              <p {...stylex.props(s.hint)}>
+                {'{input}'} is the file or command the tool was given.
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+      <section aria-label="Recent matches">
+        <h2 {...stylex.props(s.h2)}>
+          {total === 0 ? 'No matches yet' : `Matched ${total} times this week`}
+        </h2>
+        <div aria-hidden="true" {...stylex.props(s.week)}>
+          {hook.week.map((count, i) => (
+            <span key={DAY_NAMES[i]} {...stylex.props(s.day)}>
+              <span
+                {...stylex.props(s.dayBar, count > 0 && s.dayBarOn)}
+                style={{height: count === 0 ? 3 : 6 + (count / most) * 44}}
+              />
+              <span {...stylex.props(s.dayName)}>{DAY_NAMES[i]}</span>
+            </span>
+          ))}
+        </div>
+        {hook.recent.length === 0 ? (
+          <p {...stylex.props(s.hint)} style={{marginBlockStart: 14}}>
+            Calls that match show up here, so you can try them again.
+          </p>
+        ) : (
+          <ul {...stylex.props(s.recent)}>
+            {hook.recent.map(item => (
+              <li key={`${item.when}-${item.input}`} {...stylex.props(s.recentItem)}>
+                <span style={{minWidth: 0}}>
+                  <span {...stylex.props(s.recentInput)}>{item.input}</span>
+                  <span {...stylex.props(s.recentWhen)}>{item.when}</span>
+                </span>
+                <Button label="Try it" size="sm" onClick={() => onTry(item.tool, item.input)} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
 export default function AgentHooksAutomationTemplate() {
+  const isStill = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const toast = useToast();
   const [hooks, setHooks] = useState(HOOKS);
-  const [selectedId, setSelectedId] = useState('hk-secrets-scan');
-  const [query, setQuery] = useState('');
-  const [enabled, setEnabled] = useState(ENABLED_SEED);
-  const [nextId, setNextId] = useState(1);
+  const [selected, setSelected] = useState('pnpm');
+  const [tool, setTool] = useState(SAMPLES[1].tool);
+  const [input, setInput] = useState(SAMPLES[1].input);
+  const [answer, setAnswer] = useState<'yes' | 'no' | null>(null);
+  /** How many stops and hooks have lit up. Infinity means the run is over. */
+  const [lit, setLit] = useState(Infinity);
+  const [made, setMade] = useState(0);
 
-  // Responsive: measure the page, not the viewport (demo stage quirk).
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isCompact = wrapWidth > 0 && wrapWidth <= 860;
+  const trace = useMemo(
+    () => evaluate(hooks, {tool, input, output: outputFor(input)}, answer),
+    [hooks, tool, input, answer],
+  );
+  const before = hooks.filter(hook => hook.stage === 'before');
+  const after = hooks.filter(hook => hook.stage === 'after');
+  const order = [
+    'asks',
+    ...before.map(hook => hook.id),
+    'tool',
+    ...after.map(hook => hook.id),
+    'reads',
+  ];
+  const isLit = (id: string) => order.indexOf(id) < lit;
 
-  const selected = hooks.find(hook => hook.id === selectedId) ?? hooks[0];
-  const enabledCount = hooks.filter(hook => enabled[hook.id]).length;
-
-  const visibleHooks = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (needle === '') {
-      return hooks;
-    }
-    return hooks.filter(
-      hook =>
-        hook.name.toLowerCase().includes(needle) ||
-        hook.description.toLowerCase().includes(needle) ||
-        hook.event.toLowerCase().includes(needle),
+  useEffect(() => {
+    if (lit === Infinity) return undefined;
+    const timer = window.setTimeout(
+      () => setLit(now => (now >= order.length ? Infinity : now + 1)),
+      150,
     );
-  }, [hooks, query]);
+    return () => window.clearTimeout(timer);
+  }, [lit, order.length]);
 
-  const hookOptions = hooks.map(hook => ({value: hook.id, label: hook.name}));
-
-  const toggleHook = (id: string, value: boolean) => {
-    setEnabled(prev => ({...prev, [id]: value}));
+  const play = () => setLit(isStill ? Infinity : 0);
+  const send = (nextTool: string, nextInput: string) => {
+    setTool(nextTool);
+    setInput(nextInput);
+    setAnswer(null);
+    play();
   };
+  const stateOf = (hook: Hook): {state: HookState | 'waiting'; note: string} =>
+    isLit(hook.id)
+      ? (trace.states.get(hook.id) ?? {state: 'miss', note: 'No match'})
+      : {state: 'waiting', note: ''};
 
-  const updateTrigger = (hookId: string, next: TriggerRow) => {
-    setHooks(prev =>
-      prev.map(hook =>
-        hook.id === hookId
-          ? {
-              ...hook,
-              triggers: hook.triggers.map(row =>
-                row.id === next.id ? next : row,
-              ),
-            }
-          : hook,
-      ),
-    );
+  const current = hooks.find(hook => hook.id === selected);
+  const siblings = hooks.filter(hook => hook.stage === current?.stage);
+  const place = siblings.findIndex(hook => hook.id === selected);
+  const patch = (change: Partial<Hook>) =>
+    setHooks(prev => prev.map(hook => (hook.id === selected ? {...hook, ...change} : hook)));
+  const move = (by: number) => {
+    const other = siblings[place + by];
+    if (!other) return;
+    setHooks(prev => {
+      const next = [...prev];
+      const a = next.findIndex(hook => hook.id === selected);
+      const b = next.findIndex(hook => hook.id === other.id);
+      [next[a], next[b]] = [next[b], next[a]];
+      return next;
+    });
   };
-
-  const removeTrigger = (hookId: string, triggerId: string) => {
-    setHooks(prev =>
-      prev.map(hook =>
-        hook.id === hookId
-          ? {...hook, triggers: hook.triggers.filter(row => row.id !== triggerId)}
-          : hook,
-      ),
-    );
-  };
-
-  const addTrigger = (hookId: string) => {
-    setHooks(prev =>
-      prev.map(hook =>
-        hook.id === hookId
-          ? {
-              ...hook,
-              triggers: [
-                ...hook.triggers,
-                {
-                  id: `new-t${nextId}`,
-                  type: 'keyword',
-                  mode: 'activates',
-                  value: '',
-                },
-              ],
-            }
-          : hook,
-      ),
-    );
-    setNextId(prev => prev + 1);
-  };
-
-  // New hooks start disabled with an empty run history.
-  const addHook = () => {
-    const id = `hk-new-${nextId}`;
+  const add = () => {
+    const id = `new-${made + 1}`;
+    setMade(made + 1);
     setHooks(prev => [
       ...prev,
       {
         id,
-        name: `Untitled hook ${nextId}`,
-        description: 'Describe what this hook gates or observes',
-        event: 'PreToolUse',
-        matcher: '*',
-        onFailure: 'warn',
-        timeout: '30s',
-        version: 'v1',
-        triggers: [],
-        script: NEW_HOOK_SCRIPT,
-        runs: [],
+        name: 'New hook',
+        stage: 'before',
+        isOn: true,
+        needsAll: true,
+        when: [{id: 1, field: 'input', test: 'has', value: ''}],
+        act: 'stop',
+        text: '',
+        swap: '',
+        week: [0, 0, 0, 0, 0, 0, 0],
+        recent: [],
       },
     ]);
-    setEnabled(prev => ({...prev, [id]: false}));
-    setSelectedId(id);
-    setNextId(prev => prev + 1);
+    setSelected(id);
+  };
+  const remove = () => {
+    if (!current) return;
+    const gone = current;
+    const was = hooks;
+    const rest = hooks.filter(hook => hook.id !== gone.id);
+    setHooks(rest);
+    setSelected(rest[0]?.id ?? '');
+    toast({
+      body: `${gone.name} is deleted`,
+      endContent: (
+        <Button
+          label="Undo"
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setHooks(was);
+            setSelected(gone.id);
+          }}
+        />
+      ),
+    });
   };
 
-  const hookList = (
-    <List density="compact" hasDividers>
-      {visibleHooks.map(hook => (
-        <ListItem
-          key={hook.id}
-          label={
-            <HStack gap={2} vAlign="center">
-              <Text type="label">{hook.name}</Text>
-              <Badge label={hook.event} variant={EVENT_BADGE[hook.event]} />
-              {hook.errorCount != null && (
-                <Tooltip
-                  content={`${hook.errorCount} failed runs in the last 24 hours`}>
-                  <Badge label={`${hook.errorCount} errors`} variant="error" />
-                </Tooltip>
-              )}
-            </HStack>
-          }
-          description={hook.description}
-          endContent={
-            <div style={styles.miniSwitch}>
-              <Switch
-                label={`Enable ${hook.name}`}
-                isLabelHidden
-                value={enabled[hook.id] ?? false}
-                onChange={value => toggleHook(hook.id, value)}
-              />
-            </div>
-          }
-          onClick={() => setSelectedId(hook.id)}
-          isSelected={hook.id === selected.id}
-        />
-      ))}
-    </List>
-  );
-
-  const detail = (
-    <VStack gap={5} style={styles.detailColumn}>
-      {isCompact && (
-        <div style={styles.narrowSelectorRow}>
-          <Selector
-            label="Hook"
-            isLabelHidden
-            options={hookOptions}
-            value={selected.id}
-            onChange={setSelectedId}
-          />
-        </div>
-      )}
-
-      {/* ---- Heading + metadata grid ---- */}
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Heading level={2}>{selected.name}</Heading>
-          <Badge
-            label={selected.event}
-            variant={EVENT_BADGE[selected.event]}
-          />
-          {!enabled[selected.id] && <Badge label="disabled" variant="warning" />}
-          {/* The rail rows own the Switch on wide layouts; when the rail
-              collapses the toggle moves here. */}
-          {isCompact && (
-            <>
-              <StackItem size="fill" />
-              <Switch
-                label={`Enable ${selected.name}`}
-                isLabelHidden
-                value={enabled[selected.id] ?? false}
-                onChange={value => toggleHook(selected.id, value)}
-              />
-            </>
-          )}
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {selected.description}
-        </Text>
-      </VStack>
-
-      <MetadataList
-        columns={isCompact ? 'multi' : 2}
-        label={{position: 'start', width: 80}}>
-        <MetadataListItem label="Event">
-          <Code>{selected.event}</Code>
-        </MetadataListItem>
-        <MetadataListItem label="Matcher">
-          <Code>{selected.matcher}</Code>
-        </MetadataListItem>
-        <MetadataListItem label="On failure">
-          <Badge
-            label={selected.onFailure}
-            variant={selected.onFailure === 'block' ? 'error' : 'warning'}
-          />
-        </MetadataListItem>
-        <MetadataListItem label="Timeout">
-          <Text type="body" hasTabularNumbers>
-            {selected.timeout}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Version">
-          <Badge label={selected.version} />
-        </MetadataListItem>
-      </MetadataList>
-
-      <Divider />
-
-      {/* ---- Trigger editor ---- */}
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center">
-          <Text type="label" color="secondary" style={styles.eyebrow}>
-            Triggers
-          </Text>
-          <Text type="supporting" color="secondary">
-            {selected.triggers.length === 0
-              ? 'none — matches every event'
-              : `${selected.triggers.length} row${
-                  selected.triggers.length === 1 ? '' : 's'
-                } · all must match`}
-          </Text>
-          <StackItem size="fill" />
-          <Button
-            label="Add trigger"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={PlusIcon} size="sm" />}
-            onClick={() => addTrigger(selected.id)}
-          />
-        </HStack>
-        {selected.triggers.length > 0 && (
-          <VStack gap={2}>
-            {selected.triggers.map(trigger => (
-              <TriggerEditorRow
-                key={trigger.id}
-                trigger={trigger}
-                onChange={next => updateTrigger(selected.id, next)}
-                onRemove={() => removeTrigger(selected.id, trigger.id)}
-              />
-            ))}
-          </VStack>
-        )}
-      </VStack>
-
-      <Divider />
-
-      {/* ---- Hook script ---- */}
-      <VStack gap={2}>
-        <Text type="label" color="secondary" style={styles.eyebrow}>
-          Hook script
-        </Text>
-        <CodeBlock
-          code={selected.script}
-          language="bash"
-          size="sm"
-          width="100%"
-          maxHeight={260}
-          hasCopyButton
-        />
-      </VStack>
-
-      {/* ---- Run history strip ---- */}
-      <VStack gap={2}>
-        <Text type="label" color="secondary" style={styles.eyebrow}>
-          Run history · last 5
-        </Text>
-        {selected.runs.length === 0 ? (
-          <div style={styles.emptyRuns}>
-            <Text type="supporting" color="secondary">
-              No runs yet — this hook fires once it is enabled.
-            </Text>
-          </div>
-        ) : (
-          <HStack gap={2} style={styles.runStrip}>
-            {selected.runs.map(run => (
-              <RunPill key={run.id} run={run} />
-            ))}
-          </HStack>
-        )}
-      </VStack>
-    </VStack>
-  );
+  const isDone = isLit('tool');
+  const isRead = isLit('reads');
+  const isChanged = trace.call.input !== input;
+  const didRun = trace.end === 'ran';
+  const on = hooks.filter(hook => hook.isOn).length;
+  let toolKind: KnotKind = 'tool';
+  let toolTone: 'idle' | 'go' | 'stop' | 'ask' = 'idle';
+  if (isDone && didRun) toolTone = 'go';
+  else if (isDone && trace.end === 'asking') {
+    toolTone = 'ask';
+    toolKind = 'wait';
+  } else if (isDone) {
+    toolTone = 'stop';
+    toolKind = 'shut';
+  }
 
   return (
-    <div ref={wrapRef} style={{height: '100%'}}>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
         header={
           <LayoutHeader hasDivider>
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <VStack gap={1}>
-                  <Heading level={1}>Agent hooks</Heading>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {`Lifecycle automation for ${PRODUCT_NAME} · ${hooks.length} hooks · ${enabledCount} enabled`}
-                  </Text>
-                </VStack>
-              </StackItem>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={2} maxLines={1}>
+                  Latch
+                </Heading>
+              </div>
               <Button
                 label="New hook"
-                size="sm"
+                variant="primary"
                 icon={<Icon icon={PlusIcon} size="sm" />}
-                onClick={addHook}
+                onClick={add}
               />
-            </HStack>
+            </div>
           </LayoutHeader>
         }
-        start={
-          isCompact ? undefined : (
-            <LayoutPanel width={300} padding={0} hasDivider label="Hook list">
-              <div style={styles.railScroll}>
-                <div style={styles.railSearch}>
-                  <TextInput
-                    label="Search hooks"
-                    isLabelHidden
-                    size="sm"
-                    placeholder="Search hooks…"
-                    startIcon={<Icon icon={SearchIcon} size="sm" />}
-                    value={query}
-                    onChange={setQuery}
+        content={
+          <LayoutContent padding={0} role="main" label="Hooks">
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.pad)}>
+                <h1 {...stylex.props(s.h1)}>Hooks</h1>
+                <p {...stylex.props(s.lead)}>
+                  Rules that run around every tool call. {on} of {hooks.length} are on. Try a call
+                  to see what they do to it.
+                </p>
+                <div {...stylex.props(s.tryRow)}>
+                  <div {...stylex.props(s.tryTool)}>
+                    <Selector
+                      label="Tool"
+                      isLabelHidden
+                      width="100%"
+                      value={tool}
+                      options={TOOLS.map(name => ({value: name, label: name}))}
+                      onChange={value => {
+                        setTool(value);
+                        setAnswer(null);
+                      }}
+                    />
+                  </div>
+                  <div {...stylex.props(s.tryInput)}>
+                    <TextInput
+                      label="What the tool is given"
+                      isLabelHidden
+                      width="100%"
+                      placeholder="A command or a file"
+                      value={input}
+                      controlStyle={{fontFamily: 'var(--font-family-code)', fontSize: 13}}
+                      onChange={value => {
+                        setInput(value);
+                        setAnswer(null);
+                        setLit(Infinity);
+                      }}
+                      onEnter={play}
+                    />
+                  </div>
+                  <Button
+                    label="Send it"
+                    icon={<Icon icon={PlayIcon} size="sm" />}
+                    onClick={() => {
+                      setAnswer(null);
+                      play();
+                    }}
                   />
                 </div>
-                {hookList}
+                <div role="group" aria-label="Calls to try" {...stylex.props(s.samples)}>
+                  {SAMPLES.map(sample => {
+                    const isOn = sample.input === input && sample.tool === tool;
+                    return (
+                      <button
+                        key={sample.name}
+                        type="button"
+                        aria-pressed={isOn}
+                        {...stylex.props(s.sample, isOn && s.sampleOn)}
+                        onClick={() => send(sample.tool, sample.input)}>
+                        {sample.name}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </LayoutPanel>
-          )
+              <div {...stylex.props(s.flowWrap)}>
+                <ol aria-label="What happens to this call" {...stylex.props(s.flow, s.pad)}>
+                  <Stop
+                    name="The agent asks"
+                    kind="asks"
+                    tone={isLit('asks') ? 'go' : 'idle'}
+                    isPassed={isLit('asks')}>
+                    <p {...stylex.props(s.stopSaid)}>{input === '' ? 'Nothing yet' : input}</p>
+                    <p {...stylex.props(s.stopNote)}>{tool}</p>
+                  </Stop>
+                  <Stop
+                    name="Before the tool"
+                    kind="gate"
+                    tone={before.length > 0 && isLit(before[0].id) ? 'go' : 'idle'}
+                    isPassed={isDone && (didRun || trace.end === 'asking')}>
+                    <Gate
+                      hooks={before}
+                      selected={selected}
+                      stateOf={stateOf}
+                      onSelect={setSelected}
+                    />
+                  </Stop>
+                  <Stop
+                    name="The tool runs"
+                    kind={toolKind}
+                    tone={toolTone}
+                    isPassed={isDone && didRun}>
+                    {!isDone && <p {...stylex.props(s.stopNote)}>Waiting</p>}
+                    {isDone && didRun && (
+                      <>
+                        <p {...stylex.props(s.stopSaid)}>{trace.call.input}</p>
+                        {isChanged && <p {...stylex.props(s.stopNote)}>Not what the agent typed</p>}
+                      </>
+                    )}
+                    {isDone && trace.end === 'asking' && (
+                      <>
+                        <p {...stylex.props(s.stopNote, s.noteAsk)}>
+                          {trace.by?.text === '' ? 'Is this all right?' : trace.by?.text}
+                        </p>
+                        <div {...stylex.props(s.answer)}>
+                          <Button
+                            label="Yes"
+                            size="sm"
+                            variant="primary"
+                            onClick={() => setAnswer('yes')}
+                          />
+                          <Button label="No" size="sm" onClick={() => setAnswer('no')} />
+                        </div>
+                      </>
+                    )}
+                    {isDone && (trace.end === 'stopped' || trace.end === 'refused') && (
+                      <p {...stylex.props(s.stopNote, s.noteStop)}>It never ran</p>
+                    )}
+                  </Stop>
+                  <Stop
+                    name="After the tool"
+                    kind="gate"
+                    tone={didRun && after.length > 0 && isLit(after[0].id) ? 'go' : 'idle'}
+                    isPassed={isRead && didRun}>
+                    <Gate
+                      hooks={after}
+                      selected={selected}
+                      stateOf={stateOf}
+                      onSelect={setSelected}
+                    />
+                  </Stop>
+                  <Stop
+                    name="The agent reads"
+                    kind="reads"
+                    tone={isRead && trace.end !== 'asking' ? 'go' : 'idle'}
+                    isLast
+                    isPassed={false}>
+                    {(!isRead || trace.end === 'asking') && (
+                      <p {...stylex.props(s.stopNote)}>
+                        {trace.end === 'asking' && isRead ? 'Nothing until you answer' : 'Waiting'}
+                      </p>
+                    )}
+                    {isRead && didRun && <p {...stylex.props(s.stopSaid)}>{trace.call.output}</p>}
+                    {isRead && trace.end === 'stopped' && (
+                      <p {...stylex.props(s.stopNote)}>
+                        {trace.by?.text === '' ? 'A hook stopped this call.' : trace.by?.text}
+                      </p>
+                    )}
+                    {isRead && trace.end === 'refused' && (
+                      <p {...stylex.props(s.stopNote)}>You said no to this one.</p>
+                    )}
+                  </Stop>
+                </ol>
+              </div>
+              {current ? (
+                <Editor
+                  key={current.id}
+                  hook={current}
+                  canUp={place > 0}
+                  canDown={place < siblings.length - 1}
+                  onChange={patch}
+                  onMove={move}
+                  onDelete={remove}
+                  onTry={send}
+                />
+              ) : (
+                <EmptyState
+                  title="No hooks yet"
+                  description="Add one to stop, change, or follow up on what an agent does."
+                  actions={<Button label="New hook" onClick={add} />}
+                />
+              )}
+            </div>
+          </LayoutContent>
         }
-        content={<LayoutContent>{detail}</LayoutContent>}
       />
     </div>
   );

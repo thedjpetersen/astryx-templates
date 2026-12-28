@@ -3,779 +3,1584 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (event subscriptions with patterns,
- *   channels, and per-row enabled state; a 12-row dispatch history with
- *   fixed ISO timestamps, durations, and one captured webhook error body;
- *   four headline stats)
- * @output Server-events dashboard for an agent workspace: a centered glassy
- *   floating pill navbar (Chat / Events / Status round icon buttons, active
- *   ring on Events); four stat blocks with 2xl tabular numbers, left-border
- *   dividers, and tone-coded Badges; a SUBSCRIPTIONS table (mono event
- *   pattern, channel Badge, target session, enabled Switch, last-dispatch
- *   relative time, StatusDot); a DISPATCH HISTORY list where failed rows
- *   expand (Collapsible) into an error CodeBlock; and a dashed-border
- *   empty-state specimen panel for a workspace with no subscriptions
- * @position Page template; emitted by `astryx template agent-events-dashboard`
+ * Agent Events Dashboard: everything a fleet of agents did in the last hour,
+ * how long it took, and the one failure worth opening.
  *
- * Frame: Layout height="fill", no LayoutHeader — the floating pill navbar
- * is the chrome. LayoutContent scrolls; the navbar is position: sticky at
- * the top of the scroll and stays centered over the content. The dashboard
- * body is a centered ~960px column of stacked Sections.
+ * Frame: LayoutHeader (mark, live switch) | LayoutContent: what stands out,
+ * events per minute with failures hanging below the line, latency by kind,
+ * then the event stream | LayoutPanel end 392: the selected event.
  *
- * Responsive contract (useElementWidth on the page wrapper — viewport
- * media queries never fire in the inline demo stage):
- * - Stat blocks: Grid columns={{minWidth: 200, max: 4}} — 4-up wide,
- *   reflowing to 2x2 and then 1-up as the page narrows.
- * - >720px: subscriptions table shows all six columns; dispatch rows show
- *   the duration column.
- * - <=720px: the table drops the Target session and Last dispatch columns
- *   (status dot and Switch survive — they are the actionable pair);
- *   dispatch rows drop duration and keep the result Badge + Timestamp.
+ * The chart, the latency strips, the totals, and the stream all read one list
+ * of events. Drag across the chart to keep a few minutes; every number below
+ * follows. While live, the clock moves and new events arrive from the same
+ * fixed list.
+ *
+ * Responsive contract:
+ * - >=1180px: stream and event details side by side.
+ * - <1180px: choosing an event opens its details in a drawer.
+ * - <=720px: latency numbers sit above their strip; stream rows become two
+ *   lines and drop the session name.
+ *
+ * Container policy: charts and rows on the page. No cards.
+ *
+ * Fixture policy: ninety minutes of events from a seeded generator, on
+ * July 22, 2026. No clocks or randomness.
  */
 
-import {useRef, useState, useEffect} from 'react';
-import type {CSSProperties, RefObject} from 'react';
-
 import {
-  HStack,
-  Layout,
-  LayoutContent,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
 import {CodeBlock} from '@astryxdesign/core/CodeBlock';
-import {Collapsible} from '@astryxdesign/core/Collapsible';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Grid} from '@astryxdesign/core/Grid';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
 import {Switch} from '@astryxdesign/core/Switch';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHeader,
-  TableHeaderCell,
-  TableRow,
-} from '@astryxdesign/core/Table';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {
-  ActivityIcon,
-  InboxIcon,
-  MessageSquareIcon,
-  PlusIcon,
-  ZapIcon,
-} from 'lucide-react';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {useToast} from '@astryxdesign/core/Toast';
+import {BellIcon, BellRingIcon, SearchIcon, XIcon, ZoomOutIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  pageWrap: {height: '100%'},
-  // Sticky rail keeps the pill centered over the scrolling dashboard.
-  navRail: {
-    position: 'sticky',
-    top: 'var(--spacing-3)',
-    zIndex: 10,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-    paddingInline: 'var(--spacing-4)',
+type Kind = 'model' | 'tool' | 'agent' | 'hook' | 'session';
+
+interface KindMeta {
+  name: string;
+  color: string;
+  /** Share of all events, and the usual range in milliseconds. */
+  share: number;
+  fast: number;
+  slow: number;
+  does: string[];
+  /** Where the time inside one of these goes. */
+  parts: Array<[string, number]>;
+}
+
+const KINDS: Record<Kind, KindMeta> = {
+  model: {
+    name: 'Model replies',
+    color: 'var(--rl-model)',
+    share: 0.31,
+    fast: 620,
+    slow: 9000,
+    does: ['sonnet-5 replied', 'opus-5 replied', 'haiku-5 replied'],
+    parts: [
+      ['Waiting in line', 0.07],
+      ['Reading the prompt', 0.21],
+      ['Writing', 0.68],
+      ['Sending', 0.04],
+    ],
   },
-  // Glassy floating pill approximated with tokens: card surface, hairline
-  // border, soft shadow — no backdrop-filter needed.
-  navPill: {
-    pointerEvents: 'auto',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    backgroundColor: 'var(--color-background-card)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-full)',
-    boxShadow: 'var(--shadow-high)',
-    paddingInline: 'var(--spacing-2)',
-    paddingBlock: 'var(--spacing-1)',
+  tool: {
+    name: 'Tool calls',
+    color: 'var(--rl-tool)',
+    share: 0.42,
+    fast: 24,
+    slow: 2600,
+    does: ['read_file', 'search_code', 'run_command', 'edit_file', 'open_page', 'query_db'],
+    parts: [
+      ['Checking permission', 0.09],
+      ['Starting', 0.14],
+      ['Running', 0.71],
+      ['Sending', 0.06],
+    ],
   },
-  navButton: {borderRadius: 'var(--radius-full)'},
-  navButtonActive: {
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-accent-muted)',
-    boxShadow: '0 0 0 1.5px var(--color-accent)',
+  agent: {
+    name: 'Sub-agents',
+    color: 'var(--rl-agent)',
+    share: 0.06,
+    fast: 7000,
+    slow: 52000,
+    does: ['Reviewer finished', 'Researcher finished', 'Test runner finished'],
+    parts: [
+      ['Starting', 0.04],
+      ['Thinking', 0.52],
+      ['Using tools', 0.39],
+      ['Reporting back', 0.05],
+    ],
   },
-  column: {
-    maxWidth: 960,
-    marginInline: 'auto',
-    paddingInline: 'var(--spacing-4)',
-    paddingBottom: 'var(--spacing-8)',
-    // Pull the header up beside the sticky rail's reserved line.
-    paddingTop: 'var(--spacing-4)',
+  hook: {
+    name: 'Hooks',
+    color: 'var(--rl-hook)',
+    share: 0.15,
+    fast: 3,
+    slow: 70,
+    does: ['format-on-save', 'block-secrets', 'require-tests'],
+    parts: [
+      ['Matching', 0.18],
+      ['Running', 0.82],
+    ],
   },
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  // Stat blocks: quote-bar left border is the divider motif.
-  statBlock: {
-    borderLeft: '2px solid var(--color-border)',
-    paddingLeft: 'var(--spacing-3)',
-  },
-  statValue: {
-    fontSize: 28,
-    lineHeight: 1.15,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-primary)',
-  },
-  monoCell: {fontFamily: 'var(--font-family-code)', fontSize: 12},
-  dispatchEvent: {width: 196, flexShrink: 0, minWidth: 0},
-  dispatchPayload: {minWidth: 0},
-  dispatchDuration: {width: 56, textAlign: 'right', flexShrink: 0},
-  dispatchRow: {paddingBlock: 'var(--spacing-2)'},
-  errorBlock: {paddingBlock: 'var(--spacing-2)'},
-  // Dashed specimen panel for the no-subscriptions state.
-  emptyPanel: {
-    border: '1.5px dashed var(--color-border-emphasized)',
-    borderRadius: 'var(--radius-container)',
-    padding: 'var(--spacing-6)',
-    backgroundColor: 'var(--color-background-muted)',
+  session: {
+    name: 'Sessions',
+    color: 'var(--rl-session)',
+    share: 0.06,
+    fast: 90,
+    slow: 900,
+    does: ['Session started', 'Session ended', 'Session resumed'],
+    parts: [
+      ['Loading memory', 0.44],
+      ['Attaching devices', 0.4],
+      ['Ready', 0.16],
+    ],
   },
 };
+const KIND_IDS = Object.keys(KINDS) as Kind[];
 
-// Local ResizeObserver width hook — the demo stage is ~1045-1075px inside
-// a 1440px window, so viewport media queries never fire there.
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
+const SESSIONS = [
+  'Fix checkout flake',
+  'Upgrade to React 20',
+  'Refund queue sweep',
+  'Weekly numbers',
+  'Search relevance',
+  'Nightly evals',
+];
+
+const FAILURES: Record<Kind, {title: string; detail: string}> = {
+  model: {
+    title: 'The model was overloaded',
+    detail: '529 overloaded_error, tried 3 times',
+  },
+  tool: {
+    title: 'Command exited with 1',
+    detail: 'pnpm test exited with 1 after 214 lines',
+  },
+  agent: {
+    title: 'Sub-agent ran out of turns',
+    detail: 'Stopped at 40 of 40 turns',
+  },
+  hook: {
+    title: 'Hook stopped the call',
+    detail: 'block-secrets found an AWS key in .env.local',
+  },
+  session: {
+    title: 'Device did not answer',
+    detail: 'ines-macbook missed 12 heartbeats',
+  },
+};
+const SEARCH_FAILURE = {
+  title: 'Code search timed out',
+  detail: 'search_code gave up after 30 s: index shard 14 is not answering',
+};
+
+const TIMEOUT_PARTS: Array<[string, number]> = [
+  ['Checking permission', 0.0006],
+  ['Starting', 0.0014],
+  ['Waiting on shard 14', 0.998],
+];
+
+interface AgentEvent {
+  id: number;
+  /** Seconds after 8:41 AM. */
+  at: number;
+  kind: Kind;
+  what: string;
+  session: string;
+  took: number;
+  failure: {title: string; detail: string} | null;
 }
 
-// ============= DATA =============
-// Deterministic fixtures: fixed ISO timestamps, no clocks, no randomness.
+const MINUTES = 60;
+const NOW = MINUTES * 60;
+const EVERYTHING = 90 * 60;
+const FIRST_SECOND = (8 * 60 + 41) * 60;
 
-const WORKSPACE_LABEL = 'Atlas Engineering · #atlas-eng';
-const AGENT_NAME = 'Pipeline Copilot';
+/** Search failed for four minutes, starting 36 minutes into the hour. */
+const OUTAGE: [number, number] = [36 * 60, 40 * 60];
 
-const NAV_ITEMS: ReadonlyArray<{
-  id: 'chat' | 'events' | 'status';
-  label: string;
-  icon: typeof ZapIcon;
-}> = [
-  {id: 'chat', label: 'Chat', icon: MessageSquareIcon},
-  {id: 'events', label: 'Events', icon: ZapIcon},
-  {id: 'status', label: 'Status', icon: ActivityIcon},
-];
-
-const ACTIVE_NAV = 'events';
-
-type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
-
-const STATS: ReadonlyArray<{
-  id: string;
-  label: string;
-  value: string;
-  badge: {label: string; variant: BadgeTone};
-}> = [
-  {
-    id: 'subs',
-    label: 'Subscriptions',
-    value: '12',
-    badge: {label: '+2 this week', variant: 'info'},
-  },
-  {
-    id: 'dispatches',
-    label: 'Dispatches (24h)',
-    value: '482',
-    badge: {label: '99.4% delivered', variant: 'success'},
-  },
-  {
-    id: 'failures',
-    label: 'Failures',
-    value: '3',
-    badge: {label: '1 in dead-letter', variant: 'error'},
-  },
-  {
-    id: 'latency',
-    label: 'P95 latency',
-    value: '840ms',
-    badge: {label: '+120ms vs 7d', variant: 'warning'},
-  },
-];
-
-type DotVariant = 'success' | 'warning' | 'error' | 'accent' | 'neutral';
-
-interface Subscription {
-  id: string;
-  pattern: string;
-  channel: {label: string; variant: BadgeTone};
-  target: string;
-  lastDispatch: string; // static relative label — no clocks
-  status: {variant: DotVariant; label: string};
-  isEnabled: boolean;
-}
-
-const SUBSCRIPTIONS: Subscription[] = [
-  {
-    id: 'sub-1',
-    pattern: 'session.completed',
-    channel: {label: 'TeamChat', variant: 'info'},
-    target: 'deploy-triage',
-    lastDispatch: '4m ago',
-    status: {variant: 'success', label: 'Healthy'},
-    isEnabled: true,
-  },
-  {
-    id: 'sub-2',
-    pattern: 'tool.bash.failed',
-    channel: {label: 'TeamChat', variant: 'info'},
-    target: 'perf-triage',
-    lastDispatch: '12m ago',
-    status: {variant: 'success', label: 'Healthy'},
-    isEnabled: true,
-  },
-  {
-    id: 'sub-3',
-    pattern: 'tool.*.failed',
-    channel: {label: 'Webhook', variant: 'neutral'},
-    target: 'Whole workspace',
-    lastDispatch: '26m ago',
-    status: {variant: 'error', label: 'Failing — endpoint 503'},
-    isEnabled: true,
-  },
-  {
-    id: 'sub-4',
-    pattern: 'schedule.run.finished',
-    channel: {label: 'Webhook', variant: 'neutral'},
-    target: 'nightly-digest',
-    lastDispatch: '1h ago',
-    status: {variant: 'success', label: 'Healthy'},
-    isEnabled: true,
-  },
-  {
-    id: 'sub-5',
-    pattern: 'node.disconnected',
-    channel: {label: 'Push', variant: 'success'},
-    target: 'Any session',
-    lastDispatch: '3h ago',
-    status: {variant: 'warning', label: 'Retrying'},
-    isEnabled: true,
-  },
-  {
-    id: 'sub-6',
-    pattern: 'session.needs_review',
-    channel: {label: 'Email', variant: 'warning'},
-    target: 'inbox-sweeper',
-    lastDispatch: '5h ago',
-    status: {variant: 'success', label: 'Healthy'},
-    isEnabled: true,
-  },
-  {
-    id: 'sub-7',
-    pattern: 'memory.compacted',
-    channel: {label: 'TeamChat', variant: 'info'},
-    target: 'long-context-lab',
-    lastDispatch: 'Yesterday',
-    status: {variant: 'neutral', label: 'Paused'},
-    isEnabled: false,
-  },
-  {
-    id: 'sub-8',
-    pattern: 'agent.handoff.*',
-    channel: {label: 'Push', variant: 'success'},
-    target: 'support-rotation',
-    lastDispatch: '2d ago',
-    status: {variant: 'success', label: 'Healthy'},
-    isEnabled: true,
-  },
-];
-
-type DispatchResult = 'delivered' | 'retried' | 'failed';
-
-const RESULT_BADGE: Record<DispatchResult, {label: string; variant: BadgeTone}> =
-  {
-    delivered: {label: 'delivered', variant: 'success'},
-    retried: {label: 'retried', variant: 'warning'},
-    failed: {label: 'failed', variant: 'error'},
+function makeEvents(): AgentEvent[] {
+  let seed = 90210;
+  const roll = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
   };
-
-interface Dispatch {
-  id: string;
-  event: string;
-  payload: string;
-  result: DispatchResult;
-  duration: string;
-  at: string; // fixed ISO timestamp
-  error?: string;
+  const events: AgentEvent[] = [];
+  let at = 0;
+  while (at < EVERYTHING) {
+    const swell = 1 + 0.42 * Math.sin(at / 610) + 0.2 * Math.sin(at / 170 + 1);
+    at += (-Math.log(1 - roll() * 0.999) * 2.35) / swell;
+    let pick = roll();
+    let kind: Kind = 'tool';
+    for (const id of KIND_IDS) {
+      pick -= KINDS[id].share;
+      if (pick <= 0) {
+        kind = id;
+        break;
+      }
+    }
+    const meta = KINDS[kind];
+    const isOut = at >= OUTAGE[0] && at < OUTAGE[1];
+    const what =
+      isOut && kind === 'tool' && roll() < 0.6
+        ? 'search_code'
+        : meta.does[Math.floor(roll() * meta.does.length)];
+    const isTimeout = isOut && what === 'search_code';
+    const bell = (roll() + roll() + roll()) / 3;
+    const took = isTimeout
+      ? 30000 + roll() * 400
+      : meta.fast * Math.pow(meta.slow / meta.fast, bell);
+    const isFailed = isTimeout || roll() < 0.016;
+    events.push({
+      id: events.length + 1,
+      at,
+      kind,
+      what,
+      session: SESSIONS[Math.floor(roll() * SESSIONS.length)],
+      took,
+      failure: isTimeout ? SEARCH_FAILURE : isFailed ? FAILURES[kind] : null,
+    });
+  }
+  return events.filter(event => event.at < EVERYTHING);
 }
 
-const DISPATCHES: Dispatch[] = [
-  {
-    id: 'd-1',
-    event: 'session.completed',
-    payload: '{"session":"deploy-triage","status":"done","turns":18}',
-    result: 'delivered',
-    duration: '84ms',
-    at: '2026-07-13T09:41:12',
-  },
-  {
-    id: 'd-2',
-    event: 'tool.bash.failed',
-    payload: '{"session":"perf-triage","tool":"bash","exit_code":137}',
-    result: 'delivered',
-    duration: '96ms',
-    at: '2026-07-13T09:33:07',
-  },
-  {
-    id: 'd-3',
-    event: 'tool.web.failed',
-    payload: '{"session":"docs-crawler","tool":"web","error":"timeout"}',
-    result: 'failed',
-    duration: '30.4s',
-    at: '2026-07-13T09:19:44',
-    error: `POST https://hooks.opsrelay.example/v1/ingest
--> 503 Service Unavailable (attempt 3 of 3)
-{"error":"upstream_timeout","retry_after_s":120}
-gave up after 3 attempts - routed to dead-letter queue (dlq:atlas-eng)`,
-  },
-  {
-    id: 'd-4',
-    event: 'node.disconnected',
-    payload: '{"node":"cli:mac-studio","last_seen":"09:02:51","ttl_s":1200}',
-    result: 'retried',
-    duration: '2.1s',
-    at: '2026-07-13T09:04:18',
-  },
-  {
-    id: 'd-5',
-    event: 'session.completed',
-    payload: '{"session":"inbox-sweeper","status":"done","turns":6}',
-    result: 'delivered',
-    duration: '71ms',
-    at: '2026-07-13T08:47:29',
-  },
-  {
-    id: 'd-6',
-    event: 'schedule.run.finished',
-    payload: '{"schedule":"nightly-digest","runtime_s":312,"ok":true}',
-    result: 'delivered',
-    duration: '104ms',
-    at: '2026-07-13T07:00:41',
-  },
-  {
-    id: 'd-7',
-    event: 'session.needs_review',
-    payload: '{"session":"quota-audit","reason":"plan_confirmation"}',
-    result: 'delivered',
-    duration: '88ms',
-    at: '2026-07-13T06:52:10',
-  },
-  {
-    id: 'd-8',
-    event: 'tool.*.failed',
-    payload: '{"session":"release-notes","tool":"ipython","error":"oom"}',
-    result: 'failed',
-    duration: '30.2s',
-    at: '2026-07-13T05:38:56',
-    error: `POST https://hooks.opsrelay.example/v1/ingest
--> 503 Service Unavailable (attempt 3 of 3)
-{"error":"upstream_timeout","retry_after_s":120}
-gave up after 3 attempts - routed to dead-letter queue (dlq:atlas-eng)`,
-  },
-  {
-    id: 'd-9',
-    event: 'agent.handoff.accepted',
-    payload: '{"from":"support-rotation","to":"escalations","ticket":4821}',
-    result: 'delivered',
-    duration: '92ms',
-    at: '2026-07-13T04:26:33',
-  },
-  {
-    id: 'd-10',
-    event: 'node.disconnected',
-    payload: '{"node":"browser:chrome-work","last_seen":"03:58:02"}',
-    result: 'retried',
-    duration: '1.8s',
-    at: '2026-07-13T03:59:47',
-  },
-  {
-    id: 'd-11',
-    event: 'session.completed',
-    payload: '{"session":"nightly-digest","status":"done","turns":22}',
-    result: 'delivered',
-    duration: '79ms',
-    at: '2026-07-13T02:11:05',
-  },
-  {
-    id: 'd-12',
-    event: 'memory.compacted',
-    payload: '{"session":"long-context-lab","removed_tokens":45000}',
-    result: 'delivered',
-    duration: '66ms',
-    at: '2026-07-12T23:48:19',
-  },
+const EVENTS = makeEvents();
+const FIRST_TIMEOUT = EVENTS.find(event => event.failure === SEARCH_FAILURE) ?? EVENTS[0];
+
+// ============= HELPERS =============
+
+function clock(at: number, hasSeconds = false): string {
+  const total = FIRST_SECOND + at;
+  const hour = Math.floor(total / 3600);
+  const minute = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+  const second = String(Math.floor(total % 60)).padStart(2, '0');
+  const show = hour > 12 ? hour - 12 : hour;
+  return hasSeconds ? `${show}:${minute}:${second}` : `${show}:${minute} AM`;
+}
+
+function duration(value: number): string {
+  if (value < 1000) return `${Math.max(1, Math.round(value))} ms`;
+  return `${(value / 1000).toFixed(value < 10000 ? 1 : 0)} s`;
+}
+
+const count = (value: number) => value.toLocaleString('en-US');
+
+function quantile(sorted: number[], share: number): number {
+  if (sorted.length === 0) return 0;
+  return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))];
+}
+
+/** Position on a log scale from 1 ms to 60 s. */
+const LOG_TOP = Math.log10(60000);
+const logShare = (value: number) =>
+  Math.min(1, Math.max(0, Math.log10(Math.max(1, value)) / LOG_TOP));
+const LANE_CELLS = 56;
+const LANE_TICKS: Array<[number, string]> = [
+  [10, '10 ms'],
+  [100, '100 ms'],
+  [1000, '1 s'],
+  [10000, '10 s'],
 ];
 
-// ============= DISPATCH ROW =============
-
-function DispatchRowContent({
-  dispatch,
-  isCompact,
-}: {
-  dispatch: Dispatch;
-  isCompact: boolean;
-}) {
-  const badge = RESULT_BADGE[dispatch.result];
-  return (
-    <HStack gap={3} vAlign="center">
-      <div style={styles.dispatchEvent}>
-        <Text type="code" size="sm" maxLines={1}>
-          {dispatch.event}
-        </Text>
-      </div>
-      <StackItem size="fill" style={styles.dispatchPayload}>
-        <Text type="code" size="sm" color="secondary" maxLines={1}>
-          {dispatch.payload}
-        </Text>
-      </StackItem>
-      <Badge label={badge.label} variant={badge.variant} />
-      {!isCompact && (
-        <div style={styles.dispatchDuration}>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {dispatch.duration}
-          </Text>
-        </div>
-      )}
-      <Timestamp
-        value={dispatch.at}
-        format="time"
-        type="supporting"
-        color="secondary"
-      />
-    </HStack>
+function payloadFor(event: AgentEvent): string {
+  const base = {
+    id: `evt_${(event.id * 7919 + 100000).toString(36)}`,
+    type:
+      event.kind === 'tool'
+        ? 'tool.call'
+        : event.kind === 'model'
+          ? 'model.reply'
+          : event.kind === 'agent'
+            ? 'agent.finished'
+            : event.kind === 'hook'
+              ? 'hook.ran'
+              : 'session.changed',
+    session: event.session.toLowerCase().replace(/\s+/g, '-'),
+  };
+  const extra: Record<Kind, object> = {
+    model: {
+      model: event.what.split(' ')[0],
+      tokens: {read: 8200 + event.id * 3, written: 240 + (event.id % 700)},
+    },
+    tool: {
+      tool: event.what,
+      input:
+        event.what === 'search_code'
+          ? {query: 'applyCoupon', path: 'services/checkout'}
+          : event.what === 'run_command'
+            ? {command: 'pnpm test --filter checkout'}
+            : {path: 'services/checkout/coupon.ts'},
+    },
+    agent: {
+      agent: event.what.replace(' finished', ''),
+      turns: 6 + (event.id % 30),
+    },
+    hook: {hook: event.what, stage: 'before tool'},
+    session: {
+      change: event.what.replace('Session ', ''),
+      device: 'ines-macbook',
+    },
+  };
+  return JSON.stringify(
+    {
+      ...base,
+      ...extra[event.kind],
+      took_ms: Math.round(event.took),
+      ...(event.failure ? {error: event.failure.title} : {}),
+    },
+    null,
+    2,
   );
 }
 
-function DispatchRow({
-  dispatch,
-  isCompact,
-  defaultIsOpen = false,
-}: {
-  dispatch: Dispatch;
-  isCompact: boolean;
-  defaultIsOpen?: boolean;
-}) {
-  // Failed rows expand into the captured delivery error; everything else
-  // is a flat row.
-  if (dispatch.error == null) {
-    return (
-      <div style={styles.dispatchRow}>
-        <DispatchRowContent dispatch={dispatch} isCompact={isCompact} />
-      </div>
-    );
-  }
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 720px)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#2B4C9B, #9DB8FF)',
+  '--color-text-accent': 'light-dark(#2B4C9B, #9DB8FF)',
+  '--color-icon-accent': 'light-dark(#2B4C9B, #9DB8FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #0E1B40)',
+  '--color-accent-muted': 'light-dark(rgba(43, 76, 155, 0.09), rgba(157, 184, 255, 0.14))',
+  '--color-background-body': 'light-dark(#F5F6F8, #0D0F14)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #14171E)',
+  '--color-background-card': 'light-dark(#FFFFFF, #14171E)',
+  '--color-text-secondary': 'light-dark(#5A6272, #A2AAB9)',
+  '--color-border': 'light-dark(#E3E6EC, #282D38)',
+  '--color-border-emphasized': 'light-dark(#C8CEDA, #434A59)',
+  '--rl-model': 'light-dark(#3D63C6, #7C9DF5)',
+  '--rl-tool': 'light-dark(#1B9AA0, #56CBD0)',
+  '--rl-agent': 'light-dark(#8A4FC0, #C39AF0)',
+  '--rl-hook': 'light-dark(#D9921A, #F3BE5B)',
+  '--rl-session': 'light-dark(#8A93A5, #8E98AC)',
+  '--rl-bad': 'light-dark(#C2261F, #FF8A80)',
+  '--rl-bad-soft': 'light-dark(#FDECEA, #3A1B1B)',
+} as CSSProperties;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    // Buttons take their size from here.
+    fontSize: 14,
+  },
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 'var(--spacing-3)',
+    minHeight: 32,
+    paddingInlineStart: {default: 'var(--spacing-2)', [PHONE]: 0},
+  },
+  mark: {width: 28, height: 28, flexShrink: 0},
+  grow: {flexGrow: 1, minWidth: 0},
+  main: {
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--color-background-surface)',
+    minHeight: '100%',
+    paddingBlockStart: {default: 24, [PHONE]: 18},
+  },
+  pad: {
+    paddingInline: {default: 'var(--spacing-6)', [PHONE]: 'var(--spacing-4)'},
+  },
+  h1: {
+    margin: 0,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: {default: 30, [PHONE]: 26},
+    lineHeight: {default: '38px', [PHONE]: '32px'},
+    fontWeight: 650,
+    letterSpacing: '-0.02em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  lead: {
+    margin: 0,
+    marginBlockStart: 4,
+    maxWidth: 640,
+    fontSize: 15,
+    lineHeight: '22px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  textLink: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    fontWeight: 600,
+    color: 'var(--rl-bad)',
+    cursor: 'pointer',
+    borderRadius: 3,
+    textAlign: 'start',
+    textDecorationLine: {default: 'none', ':hover': 'underline'},
+    outline: {
+      default: 'none',
+      ':focus-visible': '2px solid var(--color-accent)',
+    },
+    outlineOffset: 2,
+  },
+
+  // ---- events per minute ----
+  key: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 4,
+    marginBlockStart: 16,
+    marginInlineStart: -8,
+    minHeight: 32,
+  },
+  keyItem: {
+    display: 'inline-flex',
+    alignItems: 'baseline',
+    gap: 7,
+    paddingInline: 8,
+    paddingBlock: 6,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {
+        default: 'transparent',
+        [HOVER]: 'var(--color-overlay-hover)',
+      },
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: {
+      default: 'none',
+      ':focus-visible': '2px solid var(--color-accent)',
+    },
+  },
+  keyOff: {
+    color: 'var(--color-text-secondary)',
+    textDecorationLine: 'line-through',
+  },
+  keyCount: {color: 'var(--color-text-secondary)'},
+  swatch: {
+    display: 'block',
+    alignSelf: 'center',
+    width: 9,
+    height: 9,
+    borderRadius: 2.5,
+    flexShrink: 0,
+  },
+  swatchOff: {opacity: 0.3},
+  keyEnd: {
+    marginInlineStart: 'auto',
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    display: {default: 'block', [PHONE]: 'none'},
+  },
+  chart: {
+    position: 'relative',
+    marginBlockStart: 8,
+    height: {default: 176, [PHONE]: 150},
+    cursor: 'crosshair',
+    touchAction: 'pan-y',
+    userSelect: 'none',
+    borderRadius: 4,
+    outline: {
+      default: 'none',
+      ':focus-visible': '2px solid var(--color-accent)',
+    },
+    outlineOffset: 3,
+  },
+  chartSvg: {display: 'block', width: '100%', height: '100%'},
+  gridLabel: {
+    position: 'absolute',
+    insetInlineEnd: 0,
+    paddingInlineStart: 5,
+    transform: 'translateY(-100%)',
+    backgroundColor: 'var(--color-background-surface)',
+    fontSize: 12,
+    lineHeight: '15px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+    pointerEvents: 'none',
+  },
+  shade: {
+    position: 'absolute',
+    insetBlock: 0,
+    backgroundColor: 'var(--color-background-surface)',
+    opacity: 0.74,
+    pointerEvents: 'none',
+  },
+  edge: {
+    position: 'absolute',
+    insetBlock: 0,
+    boxSizing: 'border-box',
+    borderInlineWidth: 2,
+    borderInlineStyle: 'solid',
+    borderInlineColor: 'var(--color-accent)',
+    pointerEvents: 'none',
+  },
+  hair: {
+    position: 'absolute',
+    insetBlock: 0,
+    backgroundColor: 'var(--color-overlay-hover)',
+    pointerEvents: 'none',
+  },
+  axis: {
+    position: 'relative',
+    height: 20,
+    marginBlockStart: 5,
+    fontSize: 12,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  axisLabel: {
+    position: 'absolute',
+    transform: 'translateX(-50%)',
+    whiteSpace: 'nowrap',
+  },
+  axisFirst: {transform: 'none'},
+  axisLast: {transform: 'translateX(-100%)'},
+
+  // ---- latency ----
+  h2: {
+    margin: 0,
+    fontSize: 15,
+    lineHeight: '21px',
+    fontWeight: 650,
+    whiteSpace: 'nowrap',
+  },
+  lanes: {marginBlockStart: 20, fontVariantNumeric: 'tabular-nums'},
+  lane: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '136px minmax(0, 1fr) 64px 64px 64px',
+      [PHONE]: 'minmax(0, 1fr) 58px 58px 58px',
+    },
+    alignItems: 'center',
+    columnGap: 12,
+    minHeight: {default: 28, [PHONE]: 46},
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+  laneHead: {
+    minHeight: 26,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  laneName: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 8,
+    whiteSpace: 'nowrap',
+  },
+  laneValue: {textAlign: 'end', whiteSpace: 'nowrap'},
+  laneQuiet: {color: 'var(--color-text-secondary)'},
+  laneTrack: {
+    position: 'relative',
+    height: 14,
+    gridColumn: {default: 'auto', [PHONE]: '1 / -1'},
+    gridRow: {default: 'auto', [PHONE]: 2},
+  },
+  laneHideHead: {display: {default: 'block', [PHONE]: 'none'}},
+  laneCells: {
+    display: 'grid',
+    gridTemplateColumns: `repeat(${LANE_CELLS}, minmax(0, 1fr))`,
+    height: '100%',
+    borderRadius: 3,
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+  },
+  laneMark: {
+    position: 'absolute',
+    insetBlock: -3,
+    width: 2,
+    marginInlineStart: -1,
+    borderRadius: 1,
+    backgroundColor: 'var(--color-text-primary)',
+    boxShadow: '0 0 0 1.5px var(--color-background-surface)',
+  },
+  laneTicks: {position: 'relative', height: 18},
+  laneTick: {
+    position: 'absolute',
+    transform: 'translateX(-50%)',
+    whiteSpace: 'nowrap',
+  },
+
+  // ---- stream ----
+  tools: {
+    position: 'sticky',
+    insetBlockStart: 0,
+    zIndex: 2,
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 16,
+    rowGap: 10,
+    marginBlockStart: 14,
+    paddingBlock: 12,
+    backgroundColor: 'var(--color-background-surface)',
+    borderBlockEndWidth: 1,
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: 'var(--color-border)',
+  },
+  streamCount: {
+    marginInlineStart: 8,
+    fontSize: 13,
+    fontWeight: 400,
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  search: {
+    width: {default: 220, [PHONE]: '100%'},
+    order: {default: 0, [PHONE]: 1},
+  },
+  list: {listStyle: 'none', margin: 0, padding: 0},
+  row: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '62px 9px minmax(0, 1.4fr) minmax(0, 1fr) 72px',
+      [PHONE]: '9px minmax(0, 1fr) auto',
+    },
+    alignItems: 'center',
+    columnGap: 12,
+    width: '100%',
+    minHeight: {default: 36, [PHONE]: 54},
+    paddingBlock: 0,
+    borderWidth: 0,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {
+        default: 'transparent',
+        [HOVER]: 'var(--color-overlay-hover)',
+      },
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    outline: {
+      default: 'none',
+      ':focus-visible': '2px solid var(--color-accent)',
+    },
+    outlineOffset: -2,
+  },
+  rowOn: {backgroundColor: 'var(--color-accent-muted)'},
+  rowTime: {
+    color: 'var(--color-text-secondary)',
+    gridColumn: {default: 'auto', [PHONE]: '3'},
+    gridRow: {default: 'auto', [PHONE]: 1},
+    fontSize: {default: 14, [PHONE]: 13},
+    textAlign: {default: 'start', [PHONE]: 'end'},
+  },
+  rowWhat: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    gridColumn: {default: 'auto', [PHONE]: '2'},
+    gridRow: {default: 'auto', [PHONE]: 1},
+  },
+  rowSwatch: {
+    gridColumn: {default: 'auto', [PHONE]: '1'},
+    gridRow: {default: 'auto', [PHONE]: 1},
+  },
+  rowSession: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'var(--color-text-secondary)',
+    gridColumn: {default: 'auto', [PHONE]: '2'},
+    gridRow: {default: 'auto', [PHONE]: 2},
+    fontSize: {default: 14, [PHONE]: 13},
+    marginBlockStart: {default: 0, [PHONE]: -10},
+  },
+  rowTook: {
+    textAlign: 'end',
+    whiteSpace: 'nowrap',
+    gridColumn: {default: 'auto', [PHONE]: '3'},
+    gridRow: {default: 'auto', [PHONE]: 2},
+    fontSize: {default: 14, [PHONE]: 13},
+    marginBlockStart: {default: 0, [PHONE]: -10},
+  },
+  bad: {color: 'var(--rl-bad)', fontWeight: 600},
+  more: {display: 'flex', justifyContent: 'center', paddingBlock: 20},
+
+  // ---- the selected event ----
+  detail: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 26,
+    padding: 'var(--spacing-5)',
+  },
+  detailKind: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+  },
+  detailTitle: {
+    margin: 0,
+    marginBlockStart: 3,
+    fontFamily: 'var(--font-family-heading)',
+    fontSize: 20,
+    lineHeight: '27px',
+    fontWeight: 650,
+    letterSpacing: '-0.01em',
+    overflowWrap: 'anywhere',
+  },
+  detailSub: {
+    margin: 0,
+    marginBlockStart: 2,
+    fontSize: 14,
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  h3: {
+    margin: 0,
+    marginBlockEnd: 8,
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 650,
+  },
+  failure: {
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: 'var(--rl-bad-soft)',
+  },
+  failureTitle: {
+    margin: 0,
+    fontSize: 15,
+    lineHeight: '21px',
+    fontWeight: 650,
+    color: 'var(--rl-bad)',
+  },
+  failureText: {
+    margin: 0,
+    marginBlockStart: 4,
+    marginBlockEnd: 12,
+    fontSize: 13,
+    lineHeight: '19px',
+    overflowWrap: 'anywhere',
+  },
+  parts: {listStyle: 'none', margin: 0, padding: 0},
+  part: {
+    display: 'grid',
+    gridTemplateColumns: '132px minmax(0, 1fr) 56px',
+    alignItems: 'center',
+    columnGap: 10,
+    minHeight: 26,
+    fontSize: 13,
+    lineHeight: '19px',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  partTrack: {position: 'relative', height: 10},
+  partBar: {
+    position: 'absolute',
+    insetBlock: 0,
+    minWidth: 2,
+    borderRadius: 2,
+  },
+  near: {listStyle: 'none', margin: 0, padding: 0, marginInline: -8},
+  nearItem: {
+    display: 'grid',
+    gridTemplateColumns: '54px 9px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 9,
+    width: '100%',
+    minHeight: 32,
+    paddingInline: 8,
+    borderWidth: 0,
+    borderRadius: 8,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {
+        default: 'transparent',
+        [HOVER]: 'var(--color-overlay-hover)',
+      },
+    },
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    lineHeight: '19px',
+    fontVariantNumeric: 'tabular-nums',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {
+      default: 'none',
+      ':focus-visible': '2px solid var(--color-accent)',
+    },
+  },
+  nearWhat: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  nearOn: {backgroundColor: 'var(--color-accent-muted)', fontWeight: 600},
+  drawerTop: {
+    display: 'flex',
+    justifyContent: 'flex-end',
+    padding: '12px 12px 0',
+  },
+});
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <div style={styles.dispatchRow}>
-      <Collapsible
-        defaultIsOpen={defaultIsOpen}
-        trigger={
-          <DispatchRowContent dispatch={dispatch} isCompact={isCompact} />
-        }>
-        <div style={styles.errorBlock}>
-          <CodeBlock
-            code={dispatch.error}
-            language="bash"
-            title="delivery error"
-            size="sm"
-            width="100%"
-            hasCopyButton={false}
-            isWrapped
+    <svg viewBox="0 0 28 28" aria-hidden="true" {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <g fill="var(--color-on-accent)">
+        <rect x="6" y="13" width="3" height="5" rx="1.2" opacity="0.6" />
+        <rect x="10.4" y="8" width="3" height="10" rx="1.2" />
+        <rect x="14.8" y="10.5" width="3" height="7.5" rx="1.2" opacity="0.6" />
+        <rect x="19.2" y="6" width="3" height="12" rx="1.2" />
+        <rect x="19.2" y="19.6" width="3" height="3" rx="1.2" />
+      </g>
+    </svg>
+  );
+}
+
+function Swatch({kind, isOff = false}: {kind: Kind; isOff?: boolean}) {
+  return (
+    <span
+      aria-hidden="true"
+      {...stylex.props(s.swatch, isOff && s.swatchOff)}
+      style={{backgroundColor: KINDS[kind].color}}
+    />
+  );
+}
+
+interface Minute {
+  counts: Record<Kind, number>;
+  total: number;
+  failed: number;
+}
+
+interface RateChartProps {
+  minutes: Minute[];
+  start: number;
+  range: [number, number] | null;
+  hover: number | null;
+  onHover: (minute: number | null) => void;
+  onRange: (range: [number, number] | null) => void;
+}
+
+const CHART_TOP = 136;
+const CHART_LINE = 138;
+const CHART_ALL = 176;
+
+/** Events stacked upward by kind; failures hang below the same line. */
+function RateChart({minutes, start, range, hover, onHover, onRange}: RateChartProps) {
+  const origin = useRef<number | null>(null);
+  const tallest = Math.max(20, ...minutes.map(minute => minute.total));
+  const step = tallest > 60 ? 20 : 10;
+  const top = Math.ceil(tallest / step) * step;
+  const scale = CHART_TOP / top;
+  const most = Math.max(8, ...minutes.map(minute => minute.failed));
+  const badScale = (CHART_ALL - CHART_LINE - 4) / most;
+  const lines = [top, top / 2];
+  const minuteAt = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const share = (event.clientX - box.left) / box.width;
+    return Math.min(MINUTES - 1, Math.max(0, Math.floor(share * MINUTES)));
+  };
+  return (
+    <>
+      <div
+        role="img"
+        tabIndex={0}
+        aria-label="Events per minute. Drag to keep part of the hour, or use the arrow keys to move the window."
+        {...stylex.props(s.chart)}
+        onPointerDown={event => {
+          origin.current = minuteAt(event);
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={event => {
+          const here = minuteAt(event);
+          onHover(here);
+          if (origin.current === null) return;
+          const from = Math.min(origin.current, here);
+          const to = Math.max(origin.current, here) + 1;
+          if (to - from >= 2) onRange([from, to]);
+        }}
+        onPointerUp={() => {
+          origin.current = null;
+        }}
+        onPointerLeave={() => onHover(null)}
+        onDoubleClick={() => onRange(null)}
+        onKeyDown={event => {
+          const by = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+          if (event.key === 'Escape') onRange(null);
+          if (by === 0) return;
+          event.preventDefault();
+          const [from, to] = range ?? [MINUTES - 6, MINUTES - 1];
+          const next = Math.min(MINUTES - (to - from), Math.max(0, from + by));
+          onRange([next, next + (to - from)]);
+        }}>
+        <svg
+          viewBox={`0 0 ${MINUTES * 10} ${CHART_ALL}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          {...stylex.props(s.chartSvg)}>
+          {lines.map(line => (
+            <rect
+              key={line}
+              x={0}
+              y={CHART_TOP - line * scale}
+              width={MINUTES * 10}
+              height={0.8}
+              style={{fill: 'var(--color-border)'}}
+            />
+          ))}
+          {minutes.map((minute, i) => {
+            let y = CHART_TOP;
+            return (
+              <g key={i}>
+                {KIND_IDS.map(kind => {
+                  const height = minute.counts[kind] * scale;
+                  if (height === 0) return null;
+                  y -= height;
+                  return (
+                    <rect
+                      key={kind}
+                      x={i * 10 + 1}
+                      y={y}
+                      width={8}
+                      height={Math.max(0.6, height - 0.6)}
+                      style={{fill: KINDS[kind].color}}
+                    />
+                  );
+                })}
+                {minute.failed > 0 && (
+                  <rect
+                    x={i * 10 + 1}
+                    y={CHART_LINE + 2}
+                    width={8}
+                    height={Math.max(2.5, minute.failed * badScale)}
+                    style={{fill: 'var(--rl-bad)'}}
+                  />
+                )}
+              </g>
+            );
+          })}
+          <rect
+            x={0}
+            y={CHART_LINE - 1}
+            width={MINUTES * 10}
+            height={1}
+            style={{fill: 'var(--color-border-emphasized)'}}
           />
-        </div>
-      </Collapsible>
+        </svg>
+        {lines.map(line => (
+          <span
+            key={line}
+            aria-hidden="true"
+            {...stylex.props(s.gridLabel)}
+            style={{
+              insetBlockStart: `${((CHART_TOP - line * scale) / CHART_ALL) * 100}%`,
+              transform: line === top ? 'none' : undefined,
+            }}>
+            {line}
+          </span>
+        ))}
+        {hover !== null && (
+          <span
+            {...stylex.props(s.hair)}
+            style={{
+              insetInlineStart: `${(hover / MINUTES) * 100}%`,
+              width: `${100 / MINUTES}%`,
+            }}
+          />
+        )}
+        {range && (
+          <>
+            <span
+              {...stylex.props(s.shade)}
+              style={{
+                insetInlineStart: 0,
+                width: `${(range[0] / MINUTES) * 100}%`,
+              }}
+            />
+            <span
+              {...stylex.props(s.shade)}
+              style={{
+                insetInlineEnd: 0,
+                width: `${(1 - range[1] / MINUTES) * 100}%`,
+              }}
+            />
+            <span
+              {...stylex.props(s.edge)}
+              style={{
+                insetInlineStart: `${(range[0] / MINUTES) * 100}%`,
+                width: `${((range[1] - range[0]) / MINUTES) * 100}%`,
+              }}
+            />
+          </>
+        )}
+      </div>
+      <div aria-hidden="true" {...stylex.props(s.axis)}>
+        {[0, 15, 30, 45, 60].map(minute => (
+          <span
+            key={minute}
+            {...stylex.props(s.axisLabel, minute === 0 && s.axisFirst, minute === 60 && s.axisLast)}
+            style={{insetInlineStart: `${(minute / MINUTES) * 100}%`}}>
+            {clock(start + minute * 60)}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Where a kind's durations fall. Darker cells hold more events. */
+function LatencyLane({kind, events}: {kind: Kind; events: AgentEvent[]}) {
+  const sorted = events.map(event => event.took).sort((a, b) => a - b);
+  const cells = Array.from({length: LANE_CELLS}, () => 0);
+  for (const took of sorted) {
+    cells[Math.min(LANE_CELLS - 1, Math.floor(logShare(took) * LANE_CELLS))] += 1;
+  }
+  const most = Math.max(1, ...cells);
+  const p50 = quantile(sorted, 0.5);
+  const p95 = quantile(sorted, 0.95);
+  const p99 = quantile(sorted, 0.99);
+  const isEmpty = sorted.length === 0;
+  return (
+    <div {...stylex.props(s.lane)}>
+      <span {...stylex.props(s.laneName)}>
+        <Swatch kind={kind} />
+        {KINDS[kind].name}
+      </span>
+      <span aria-hidden="true" {...stylex.props(s.laneTrack)}>
+        <span {...stylex.props(s.laneCells)}>
+          {cells.map((cell, i) => (
+            <span
+              key={i}
+              style={{
+                backgroundColor: KINDS[kind].color,
+                opacity: cell === 0 ? 0 : 0.16 + 0.84 * Math.sqrt(cell / most),
+              }}
+            />
+          ))}
+        </span>
+        {!isEmpty && (
+          <>
+            <span
+              {...stylex.props(s.laneMark)}
+              style={{insetInlineStart: `${logShare(p50) * 100}%`}}
+            />
+            <span
+              {...stylex.props(s.laneMark)}
+              style={{
+                insetInlineStart: `${logShare(p95) * 100}%`,
+                opacity: 0.55,
+              }}
+            />
+          </>
+        )}
+      </span>
+      <span {...stylex.props(s.laneValue)}>{isEmpty ? 'None' : duration(p50)}</span>
+      <span {...stylex.props(s.laneValue)}>{isEmpty ? '' : duration(p95)}</span>
+      <span {...stylex.props(s.laneValue, s.laneQuiet, p99 >= 29000 && kind === 'tool' && s.bad)}>
+        {isEmpty ? '' : duration(p99)}
+      </span>
+    </div>
+  );
+}
+
+interface EventDetailProps {
+  event: AgentEvent;
+  known: AgentEvent[];
+  isWatched: boolean;
+  onWatch: () => void;
+  onSelect: (event: AgentEvent) => void;
+}
+
+function EventDetail({event, known, isWatched, onWatch, onSelect}: EventDetailProps) {
+  const meta = KINDS[event.kind];
+  let parts = meta.parts;
+  if (event.failure === SEARCH_FAILURE) parts = TIMEOUT_PARTS;
+  else if (event.failure) parts = meta.parts.filter(([name]) => name !== 'Sending');
+  const whole = parts.reduce((sum, [, share]) => sum + share, 0);
+  const same = event.failure
+    ? known.filter(other => other.failure?.title === event.failure?.title).length - 1
+    : 0;
+  const inSession = known.filter(other => other.session === event.session);
+  const place = inSession.findIndex(other => other.id === event.id);
+  const near = inSession.slice(Math.max(0, place - 2), place + 3).reverse();
+  let from = 0;
+  return (
+    <div {...stylex.props(s.detail)}>
+      <section aria-label="Event">
+        <span {...stylex.props(s.detailKind)}>
+          <Swatch kind={event.kind} />
+          {meta.name}
+        </span>
+        <h2 {...stylex.props(s.detailTitle)}>{event.what}</h2>
+        <p {...stylex.props(s.detailSub)}>
+          {clock(event.at, true)} AM in {event.session}
+        </p>
+      </section>
+      {event.failure && (
+        <section aria-label="What went wrong" {...stylex.props(s.failure)}>
+          <p {...stylex.props(s.failureTitle)}>{event.failure.title}</p>
+          <p {...stylex.props(s.failureText)}>
+            {event.failure.detail}.{' '}
+            {same > 0
+              ? `It happened ${same} more ${same === 1 ? 'time' : 'times'} this hour.`
+              : 'It happened once this hour.'}
+          </p>
+          <Button
+            label={isWatched ? 'You will be told next time' : 'Tell me if it happens again'}
+            size="sm"
+            icon={<Icon icon={isWatched ? BellRingIcon : BellIcon} size="sm" />}
+            onClick={onWatch}
+          />
+        </section>
+      )}
+      <section aria-label="Where the time went">
+        <h3 {...stylex.props(s.h3)}>Took {duration(event.took)}</h3>
+        <ol {...stylex.props(s.parts)}>
+          {parts.map(([name, share]) => {
+            const size = share / whole;
+            const left = from;
+            from += size;
+            return (
+              <li key={name} {...stylex.props(s.part)}>
+                <span>{name}</span>
+                <span aria-hidden="true" {...stylex.props(s.partTrack)}>
+                  <span
+                    {...stylex.props(s.partBar)}
+                    style={{
+                      insetInlineStart: `${left * 100}%`,
+                      width: `${size * 100}%`,
+                      backgroundColor: meta.color,
+                    }}
+                  />
+                </span>
+                <span {...stylex.props(s.laneValue)}>{duration(event.took * size)}</span>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+      <section aria-label="Payload">
+        <h3 {...stylex.props(s.h3)}>Payload</h3>
+        <CodeBlock
+          code={payloadFor(event)}
+          language="json"
+          size="sm"
+          width="100%"
+          isWrapped
+          hasLanguageLabel={false}
+        />
+      </section>
+      <section aria-label="Around it">
+        <h3 {...stylex.props(s.h3)}>Around it in this session</h3>
+        <ul {...stylex.props(s.near)}>
+          {near.map(other => (
+            <li key={other.id}>
+              <button
+                type="button"
+                aria-current={other.id === event.id ? 'true' : undefined}
+                {...stylex.props(s.nearItem, other.id === event.id && s.nearOn)}
+                onClick={() => onSelect(other)}>
+                <span {...stylex.props(s.laneQuiet)}>{clock(other.at, true)}</span>
+                <Swatch kind={other.kind} />
+                <span {...stylex.props(s.nearWhat, other.failure !== null && s.bad)}>
+                  {other.what}
+                </span>
+                <span {...stylex.props(s.laneQuiet)}>{duration(other.took)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }
 
 // ============= PAGE =============
 
+const PAGE_SIZE = 40;
+
 export default function AgentEventsDashboardTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isCompact = wrapWidth > 0 && wrapWidth <= 720;
+  const isWide = useMediaQuery('(min-width: 1180px)');
+  const toast = useToast();
+  const [now, setNow] = useState(NOW);
+  const [isLive, setIsLive] = useState(false);
+  const [off, setOff] = useState<ReadonlySet<Kind>>(new Set());
+  const [range, setRange] = useState<[number, number] | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const [query, setQuery] = useState('');
+  const [isFailedOnly, setIsFailedOnly] = useState(false);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [selected, setSelected] = useState<AgentEvent>(FIRST_TIMEOUT);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [watched, setWatched] = useState<ReadonlySet<string>>(new Set());
 
-  // Per-row enabled state for the subscriptions table.
-  const [enabledIds, setEnabledIds] = useState<ReadonlySet<string>>(
-    () =>
-      new Set(SUBSCRIPTIONS.filter(sub => sub.isEnabled).map(sub => sub.id)),
+  useEffect(() => {
+    if (!isLive) return undefined;
+    const timer = window.setInterval(() => {
+      setNow(at => {
+        // The fixture is ninety minutes long, so live play loops the last thirty.
+        const next = at + 3;
+        return next >= EVERYTHING ? NOW : next;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isLive]);
+
+  // The window moves a whole minute at a time, so bars stay put while it fills.
+  const start = Math.ceil(now / 60) * 60 - MINUTES * 60;
+  const hour = useMemo(
+    () => EVENTS.filter(event => event.at >= start && event.at < now),
+    [start, now],
   );
+  const minutes = useMemo(() => {
+    const out: Minute[] = Array.from({length: MINUTES}, () => ({
+      counts: {model: 0, tool: 0, agent: 0, hook: 0, session: 0},
+      total: 0,
+      failed: 0,
+    }));
+    for (const event of hour) {
+      if (off.has(event.kind)) continue;
+      const minute = out[Math.floor((event.at - start) / 60)];
+      minute.counts[event.kind] += 1;
+      minute.total += 1;
+      if (event.failure) minute.failed += 1;
+    }
+    return out;
+  }, [hour, off, start]);
+  const kept = useMemo(
+    () =>
+      range
+        ? hour.filter(
+            event => event.at >= start + range[0] * 60 && event.at < start + range[1] * 60,
+          )
+        : hour,
+    [hour, range, start],
+  );
+  const stream = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return kept
+      .filter(event => {
+        const text = [event.what, event.session, KINDS[event.kind].name, event.failure?.title ?? '']
+          .join(' ')
+          .toLowerCase();
+        return (
+          !off.has(event.kind) &&
+          (!isFailedOnly || event.failure !== null) &&
+          words.every(word => text.includes(word))
+        );
+      })
+      .reverse();
+  }, [kept, off, query, isFailedOnly]);
 
-  const toggleSubscription = (id: string, checked: boolean) => {
-    setEnabledIds(prev => {
+  const timeouts = hour.filter(event => event.failure === SEARCH_FAILURE);
+  const failed = hour.filter(event => event.failure !== null).length;
+  const at = hover === null ? null : minutes[hover];
+  const keyLabel =
+    hover !== null
+      ? `${clock(start + hover * 60)}, ${minutes[hover].failed} failed`
+      : range
+        ? `${clock(start + range[0] * 60)} to ${clock(start + range[1] * 60)}`
+        : 'Drag across the chart to look closer';
+
+  const select = (event: AgentEvent) => {
+    setSelected(event);
+    if (!isWide) setIsDrawerOpen(true);
+  };
+  const toggleKind = (kind: Kind) =>
+    setOff(prev => {
       const next = new Set(prev);
-      if (checked) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
+      if (!next.delete(kind)) next.add(kind);
+      return next.size === KIND_IDS.length ? new Set() : next;
+    });
+  const pickRange = (next: [number, number] | null) => {
+    setRange(next);
+    setLimit(PAGE_SIZE);
+    if (next) setIsLive(false);
+  };
+  const showOutage = () => {
+    if (timeouts.length === 0) return;
+    const from = Math.floor((timeouts[0].at - start) / 60);
+    const to = Math.floor((timeouts[timeouts.length - 1].at - start) / 60) + 1;
+    pickRange([Math.max(0, from - 1), Math.min(MINUTES, to + 1)]);
+    setIsFailedOnly(true);
+    setQuery('');
+    setSelected(timeouts[0]);
+  };
+  const clear = () => {
+    setQuery('');
+    setIsFailedOnly(false);
+    setOff(new Set());
+    setRange(null);
+  };
+  const watch = () => {
+    const title = selected.failure?.title;
+    if (title === undefined) return;
+    const isOn = watched.has(title);
+    setWatched(prev => {
+      const next = new Set(prev);
+      if (!next.delete(title)) next.add(title);
       return next;
+    });
+    toast({
+      body: isOn ? 'You will not be told about this one' : `You will hear about: ${title}`,
     });
   };
 
-  const firstFailedId = DISPATCHES.find(item => item.result === 'failed')?.id;
+  const detail = (
+    <EventDetail
+      event={selected}
+      known={hour}
+      isWatched={watched.has(selected.failure?.title ?? '')}
+      onWatch={watch}
+      onSelect={setSelected}
+    />
+  );
 
   return (
-    <div ref={wrapRef} style={styles.pageWrap}>
+    <div {...stylex.props(s.page)} style={brandVars}>
       <Layout
         height="fill"
-        content={
-          <LayoutContent padding={0}>
-            {/* Glassy floating pill navbar — Chat / Events / Status. */}
-            <div style={styles.navRail}>
-              <nav style={styles.navPill} aria-label="Agent surfaces">
-                {NAV_ITEMS.map(item => {
-                  const isActive = item.id === ACTIVE_NAV;
-                  return (
-                    <IconButton
-                      key={item.id}
-                      label={item.label}
-                      tooltip={item.label}
-                      icon={
-                        <Icon icon={item.icon} size="sm" color="inherit" />
-                      }
-                      variant="ghost"
-                      size="md"
-                      aria-current={isActive ? 'page' : undefined}
-                      style={
-                        isActive ? styles.navButtonActive : styles.navButton
-                      }
-                      // Chat and Status navigate away from this surface.
-                      onClick={() => {}}
-                    />
-                  );
-                })}
-              </nav>
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.grow)}>
+                <Heading level={4} accessibilityLevel={2} maxLines={1}>
+                  Relay
+                </Heading>
+              </div>
+              <Switch
+                label="Live"
+                labelPosition="start"
+                value={isLive}
+                onChange={isOn => {
+                  setIsLive(isOn);
+                  if (isOn) setRange(null);
+                }}
+              />
             </div>
-
-            <div style={styles.column}>
-              <VStack gap={6}>
-                {/* Header */}
-                <HStack gap={3} vAlign="center">
-                  <StackItem size="fill">
-                    <VStack gap={1}>
-                      <span style={styles.eyebrow}>Server events</span>
-                      <HStack gap={2} vAlign="center">
-                        <Heading level={1}>Event routing</Heading>
-                        <StatusDot
-                          variant="accent"
-                          label="Live — receiving events"
-                          isPulsing
-                        />
-                      </HStack>
-                      <Text type="supporting" color="secondary">
-                        {WORKSPACE_LABEL} · dispatched by {AGENT_NAME}
-                      </Text>
-                    </VStack>
-                  </StackItem>
-                  <Button
-                    label="New subscription"
-                    size="sm"
-                    icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-                    onClick={() => {}}
-                  />
-                </HStack>
-
-                {/* Stat blocks: left-border dividers, 2xl tabular numbers. */}
-                <Grid columns={{minWidth: 200, max: 4}} gap={4}>
-                  {STATS.map(stat => (
-                    <div key={stat.id} style={styles.statBlock}>
-                      <VStack gap={1}>
-                        <Text type="supporting" color="secondary">
-                          {stat.label}
-                        </Text>
-                        <span style={styles.statValue}>{stat.value}</span>
-                        <HStack gap={1}>
-                          <Badge
-                            label={stat.badge.label}
-                            variant={stat.badge.variant}
-                          />
-                        </HStack>
-                      </VStack>
-                    </div>
-                  ))}
-                </Grid>
-
-                {/* Subscriptions */}
-                <VStack gap={2}>
-                  <HStack gap={2} vAlign="center">
-                    <StackItem size="fill">
-                      <span style={styles.eyebrow}>Subscriptions</span>
-                    </StackItem>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      8 of 12 · sorted by last dispatch
-                    </Text>
-                  </HStack>
-                  <Card padding={0}>
-                    <Table density="compact" dividers="rows" hasHover>
-                      <TableHeader>
-                        <TableRow isHeaderRow>
-                          <TableHeaderCell scope="col">
-                            Event pattern
-                          </TableHeaderCell>
-                          <TableHeaderCell
-                            scope="col"
-                            style={{width: 104, minWidth: 104}}>
-                            Channel
-                          </TableHeaderCell>
-                          {!isCompact && (
-                            <TableHeaderCell scope="col">
-                              Target session
-                            </TableHeaderCell>
-                          )}
-                          {!isCompact && (
-                            <TableHeaderCell
-                              scope="col"
-                              style={{width: 112, minWidth: 112}}>
-                              Last dispatch
-                            </TableHeaderCell>
-                          )}
-                          <TableHeaderCell
-                            scope="col"
-                            style={{width: 72, minWidth: 72}}>
-                            Status
-                          </TableHeaderCell>
-                          <TableHeaderCell
-                            scope="col"
-                            style={{width: 76, minWidth: 76}}>
-                            Enabled
-                          </TableHeaderCell>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {SUBSCRIPTIONS.map(sub => (
-                          <TableRow key={sub.id}>
-                            <TableCell>
-                              <span style={styles.monoCell}>{sub.pattern}</span>
-                            </TableCell>
-                            <TableCell>
-                              <Badge
-                                label={sub.channel.label}
-                                variant={sub.channel.variant}
-                              />
-                            </TableCell>
-                            {!isCompact && (
-                              <TableCell>
-                                <Text type="supporting" color="secondary">
-                                  {sub.target}
-                                </Text>
-                              </TableCell>
-                            )}
-                            {!isCompact && (
-                              <TableCell>
-                                <Text
-                                  type="supporting"
-                                  color="secondary"
-                                  hasTabularNumbers>
-                                  {sub.lastDispatch}
-                                </Text>
-                              </TableCell>
-                            )}
-                            <TableCell>
-                              <StatusDot
-                                variant={sub.status.variant}
-                                label={sub.status.label}
-                                tooltip={sub.status.label}
-                                isPulsing={sub.status.variant === 'warning'}
-                              />
-                            </TableCell>
-                            <TableCell>
-                              <Switch
-                                label={`Enable dispatches for ${sub.pattern}`}
-                                isLabelHidden
-                                value={enabledIds.has(sub.id)}
-                                onChange={checked =>
-                                  toggleSubscription(sub.id, checked)
-                                }
-                              />
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </Card>
-                </VStack>
-
-                {/* Dispatch history */}
-                <VStack gap={2}>
-                  <HStack gap={2} vAlign="center">
-                    <StackItem size="fill">
-                      <span style={styles.eyebrow}>Dispatch history</span>
-                    </StackItem>
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      Last 12 · retention 30 days
-                    </Text>
-                  </HStack>
-                  <Card padding={3}>
-                    <VStack gap={0}>
-                      {DISPATCHES.map((dispatch, index) => (
-                        <VStack key={dispatch.id} gap={0}>
-                          <DispatchRow
-                            dispatch={dispatch}
-                            isCompact={isCompact}
-                            defaultIsOpen={dispatch.id === firstFailedId}
-                          />
-                          {index < DISPATCHES.length - 1 && <Divider />}
-                        </VStack>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Agent events">
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.pad)}>
+                <h1 {...stylex.props(s.h1)}>{count(hour.length)} events in the last hour</h1>
+                <p {...stylex.props(s.lead)}>
+                  {timeouts.length > 0 ? (
+                    <>
+                      <button type="button" {...stylex.props(s.textLink)} onClick={showOutage}>
+                        Code search timed out {timeouts.length} times
+                      </button>{' '}
+                      between {clock(timeouts[0].at)} and {clock(timeouts[timeouts.length - 1].at)}.
+                      It has worked since. {failed - timeouts.length} other events failed.
+                    </>
+                  ) : (
+                    `${failed} of them failed. Nothing is failing more than usual.`
+                  )}
+                </p>
+                <div role="group" aria-label="Kinds of event" {...stylex.props(s.key)}>
+                  {KIND_IDS.map(kind => {
+                    const isOff = off.has(kind);
+                    const shown = at
+                      ? at.counts[kind]
+                      : kept.filter(event => event.kind === kind).length;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        aria-pressed={!isOff}
+                        {...stylex.props(s.keyItem, isOff && s.keyOff)}
+                        onClick={() => toggleKind(kind)}>
+                        <Swatch kind={kind} isOff={isOff} />
+                        {KINDS[kind].name}
+                        <span {...stylex.props(s.keyCount)}>{count(shown)}</span>
+                      </button>
+                    );
+                  })}
+                  {range ? (
+                    <span {...stylex.props(s.grow)} style={{textAlign: 'end'}}>
+                      <Button
+                        label="Show the whole hour"
+                        size="sm"
+                        icon={<Icon icon={ZoomOutIcon} size="sm" />}
+                        onClick={() => pickRange(null)}
+                      />
+                    </span>
+                  ) : (
+                    <span {...stylex.props(s.keyEnd)}>{keyLabel}</span>
+                  )}
+                </div>
+                <RateChart
+                  minutes={minutes}
+                  start={start}
+                  range={range}
+                  hover={hover}
+                  onHover={setHover}
+                  onRange={pickRange}
+                />
+                <section aria-label="How long things took" {...stylex.props(s.lanes)}>
+                  <div {...stylex.props(s.lane, s.laneHead)}>
+                    <h2 {...stylex.props(s.h2)} style={{color: 'var(--color-text-primary)'}}>
+                      Time taken
+                    </h2>
+                    <span aria-hidden="true" {...stylex.props(s.laneTicks, s.laneHideHead)}>
+                      {LANE_TICKS.map(([value, label]) => (
+                        <span
+                          key={value}
+                          {...stylex.props(s.laneTick)}
+                          style={{
+                            insetInlineStart: `${logShare(value) * 100}%`,
+                          }}>
+                          {label}
+                        </span>
                       ))}
-                    </VStack>
-                  </Card>
-                </VStack>
-
-                {/* Empty-state specimen: another scope with nothing wired up. */}
-                <VStack gap={2}>
-                  <span style={styles.eyebrow}>Personal workspace</span>
-                  <div style={styles.emptyPanel}>
-                    <EmptyState
-                      icon={<Icon icon={InboxIcon} size="lg" color="secondary" />}
-                      title="No subscriptions in this workspace yet"
-                      description="Subscribe a session to server events and dispatches will show up here within seconds."
-                      actions={
-                        <Button
-                          label="New subscription"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {}}
-                        />
-                      }
-                      isCompact
-                    />
+                    </span>
+                    <span {...stylex.props(s.laneValue)}>Typical</span>
+                    <span {...stylex.props(s.laneValue)}>1 in 20</span>
+                    <span {...stylex.props(s.laneValue)}>1 in 100</span>
                   </div>
-                </VStack>
-              </VStack>
+                  {KIND_IDS.filter(kind => !off.has(kind)).map(kind => (
+                    <LatencyLane
+                      key={kind}
+                      kind={kind}
+                      events={kept.filter(event => event.kind === kind)}
+                    />
+                  ))}
+                </section>
+              </div>
+              <div {...stylex.props(s.tools, s.pad)}>
+                <h2 {...stylex.props(s.h2, s.grow)}>
+                  Events
+                  <span {...stylex.props(s.streamCount)}>{count(stream.length)}</span>
+                </h2>
+                <Switch
+                  label="Only failures"
+                  value={isFailedOnly}
+                  onChange={isOn => {
+                    setIsFailedOnly(isOn);
+                    setLimit(PAGE_SIZE);
+                  }}
+                />
+                <div {...stylex.props(s.search)}>
+                  <TextInput
+                    label="Find an event"
+                    isLabelHidden
+                    width="100%"
+                    placeholder="Find an event"
+                    startIcon={SearchIcon}
+                    hasClear
+                    value={query}
+                    onChange={value => {
+                      setQuery(value);
+                      setLimit(PAGE_SIZE);
+                    }}
+                  />
+                </div>
+              </div>
+              {stream.length === 0 ? (
+                <EmptyState
+                  title="No events match"
+                  description="Try a tool name, a session, or a longer stretch of the hour."
+                  actions={
+                    <Button
+                      label="Show all events"
+                      icon={<Icon icon={XIcon} size="sm" />}
+                      onClick={clear}
+                    />
+                  }
+                />
+              ) : (
+                <>
+                  <ul aria-label="Events, newest first" {...stylex.props(s.list)}>
+                    {stream.slice(0, limit).map(event => {
+                      const isOn = isWide && event.id === selected.id;
+                      return (
+                        <li key={event.id}>
+                          <button
+                            type="button"
+                            aria-current={isOn ? 'true' : undefined}
+                            {...stylex.props(s.row, s.pad, isOn && s.rowOn)}
+                            onClick={() => select(event)}>
+                            <span {...stylex.props(s.rowTime)}>{clock(event.at, true)}</span>
+                            <span {...stylex.props(s.rowSwatch)}>
+                              <Swatch kind={event.kind} />
+                            </span>
+                            <span {...stylex.props(s.rowWhat, event.failure !== null && s.bad)}>
+                              {event.failure
+                                ? `${event.what}: ${event.failure.title.toLowerCase()}`
+                                : event.what}
+                            </span>
+                            <span {...stylex.props(s.rowSession)}>{event.session}</span>
+                            <span {...stylex.props(s.rowTook, event.failure !== null && s.bad)}>
+                              {duration(event.took)}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {stream.length > limit && (
+                    <div {...stylex.props(s.more)}>
+                      <Button
+                        label={`Show ${Math.min(PAGE_SIZE, stream.length - limit)} more`}
+                        onClick={() => setLimit(limit + PAGE_SIZE)}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           </LayoutContent>
         }
+        end={
+          isWide ? (
+            <LayoutPanel
+              hasDivider
+              width={392}
+              padding={0}
+              role="complementary"
+              label="Event details">
+              {detail}
+            </LayoutPanel>
+          ) : undefined
+        }
       />
+      {!isWide && (
+        <Drawer
+          isOpen={isDrawerOpen}
+          onOpenChange={setIsDrawerOpen}
+          label="Event details"
+          width={420}
+          experimental={{isFullWidthOnMobile: true}}
+          padding={0}>
+          <div {...stylex.props(s.drawerTop)}>
+            <IconButton
+              label="Close"
+              variant="ghost"
+              icon={<Icon icon={XIcon} size="sm" />}
+              onClick={() => setIsDrawerOpen(false)}
+            />
+          </div>
+          {detail}
+        </Drawer>
+      )}
     </div>
   );
 }
