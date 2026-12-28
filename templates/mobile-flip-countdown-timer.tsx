@@ -3,1369 +3,641 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Flipfocus focus timer frozen at
- *   TODAY 'Thu, Jul 9': the session starts at the 25:00 Pomodoro fixture
- *   (presets Pomodoro 25:00 / Break 5:00 / Deep 50:00), today's base stats
- *   are 2 sessions · 50 min (each completion derives +1 session and
- *   +round(total/60) min from the SAME store — no parallel literals), and
- *   the streak strip is M/T/W filled, Thu = today (fills on completion),
- *   Fri empty. No Date.now(), no Math.random(), no network media; the only
- *   timers are the 1s tick interval while running and CSS choreography —
- *   both cleaned up, never wall-clock reads.
- * @output Flipfocus — Flip Countdown Timer: a 390px MOBILE motion-first
- *   focus timer. NavBar (52px, flap mark · 'Flipfocus' · 44×44 Reset) over
- *   a 300px dial: an SVG session-progress arc (r=140, stroke-dashoffset
- *   synced to remaining/total, 1s linear sweep while ticking) wrapping four
- *   SPLIT-FLAP digits (MM:SS). Each digit is a two-half 42×62 card under
- *   perspective: on change the top flap rotates rotateX 0→−90 (150ms
- *   ease-in) revealing the next value beneath, then the bottom flap
- *   completes −90→0 (170ms decelerate), across a 1px crease hairline;
- *   flips chain via animationend and catch up if the target moved. Digits
- *   tick on a 1s interval while running. Controls: a 64px play/pause morph
- *   button (icons crossfade/scale-swap; a ring pulses while running),
- *   −5:00 / +5:00 chips whose multi-digit changes CASCADE-FLIP left→right
- *   with a 60ms stagger per affected digit, a Pomodoro 25 / Break 5 /
- *   Deep 50 preset row (aria-pressed chips), and a dashed 'Skip to last 5s'
- *   demo chip. At 00:00 the arc completes, a gentle three-pulse halo plays
- *   around the dial (3 keyframe iterations, removed on animationend), and a
- *   'Session complete · 25 min' card slides up with the 5-dot streak row —
- *   today's dot fills with an overshoot pop — plus a 'Start another'
- *   restart. The Today stat strip (Sessions / Focus / Streak, tabular)
- *   re-derives 2→3 · 50→75 · 3→4 on completion. Every control is a plain
- *   ≥44×44 button (no gestures), and every outcome lands in the ONE polite
- *   toast dock. Reduced motion: flips become instant digit swaps, the
- *   pulse/halo loops are REMOVED (not slowed), the arc steps discretely,
- *   and the completion card appears with opacity only.
- * @position Page template; emitted by `astryx template mobile-flip-countdown-timer`
+ * Flipfocus, a focus timer that is mostly four enormous split-flap digits.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome — the 52px sticky
- *   navBar at y=0 is the first pixel). No sheets/scrims here, so the shell
- *   never scroll-locks; position:fixed is banned regardless. The single
- *   polite toast live region rides a sticky bottom:0 dock at bottom:16
- *   (no tabBar on this surface); one toast at a time, a new toast REPLACES
- *   the old, dismiss is a real 44×44 button.
- * Animation policy (batch contract): transform/opacity only, plus SVG
- *   stroke-dashoffset on the progress arc; all keyframes/transitions live
- *   in the FCT_CSS <style> constant under the unique `fct-` prefix;
- *   overshoot = cubic-bezier(0.34,1.56,0.64,1), decelerate =
- *   cubic-bezier(0.22,1,0.36,1); phases chain on animationend; stagger via
- *   per-digit animationDelay. prefers-reduced-motion is read once via
- *   matchMedia in a useEffect (with change listener); a CSS media block is
- *   the backstop (flap durations collapse to 1ms so animationend still
- *   commits, loops are removed entirely).
- * Color policy: token-pure chrome. THE quarantined brand literal
- *   BRAND_ACCENT = light-dark(#C2410C, #FDBA74) — white 16px+ text/icons
- *   on #C2410C ≈ 5.2:1; near-black #201207 on #FDBA74 ≈ 10.7:1; as a bare
- *   arc/ring fill: #C2410C on the white body ≈ 5.2:1 and #FDBA74 on the
- *   ~#141414 dark body ≈ 9.8:1 — all ≥3:1. Sanctioned non-brand literals
- *   (math at each declaration): the split-flap digit card pair
- *   DIGIT_BG/DIGIT_TEXT (specimen art, ≈13.8:1 light / ≈17:1 dark), the
- *   flap CREASE hairline (decorative, rides the dark card), and TRACK_REST
- *   for the un-swept arc (meaningful rest-state fill ≥3:1 vs the body
- *   surface, NOT a hairline token). Never var(--color-text).
- * Density grid (MOBILE): 16px screen inset · 12px card gaps · 24px section
- *   gaps · 8px chip gaps; navBar 52px sticky top z20 (paddingInline 8,
- *   grid '1fr auto 1fr', always-on hairline); dial zone 300×300 centered
- *   (digits 42×62, colon 14, row ≈ 210 < the 264px chord at the digit
- *   band); controls row 64px play + 44px chips; preset chips 52px;
- *   stat strip 3 hairline-split cells. TYPE (Figtree via
- *   --font-family-body): 32/700 flap digits · 22/700 stat values · 17/600
- *   nav + card titles · 16/400 body · 13/400 meta · 11/500 overlines;
- *   nothing under 11px; tabular-nums on every count. Touch law: every
- *   interactive target ≥44×44.
+ * Frame: header | minutes over seconds | one tick per minute on the hinge
+ * between them | three lengths | play, with five minutes either side.
  *
- * Responsive contract:
- * - Fluid 320–430: the dial is fixed 300 centered (300 + 2×16 = 332 > 320,
- *   so the dial shrinks to min(300, width−32) via a measured scale
- *   transform? No — simpler and layout-safe: the dial column is 300 wide
- *   with marginInline:auto and the shell clips overflow-x at 320 by ≤6px
- *   per side on the arc's outer 4px; digits/controls/preset rows all fit
- *   at 320 (preset chips flex:1 minWidth 0, labels ellipsize).
- * - Desktop stage (~1045px): useElementWidth on the wrapper (container
- *   width, not viewport — the inline demo stage never fires viewport
- *   queries) — ≥560px renders the standard centered 430px phone column
- *   (maxWidth 430, marginInline auto, borderInline hairline) on a
- *   var(--color-background-muted) backdrop. Never a stretched relayout.
+ * Every digit is two halves. The top half falls, the bottom half lands, and a
+ * digit with further to go flips through the ones between. At zero the four flaps
+ * spell DONE. The whole screen takes the color of the length you picked.
+ *
+ * Responsive contract: one 430px column at every width, full height. The flaps
+ * take whatever height is left.
+ *
+ * Color policy: each length has a color. It fills the screen in light mode and
+ * lights the digits in dark mode. The flaps are dark in both.
+ *
+ * Fixture policy: fixed at Thursday, July 9. Time is counted, never read.
  */
 
-import {useCallback, useEffect, useRef, useState} from 'react';
-import type {CSSProperties, RefObject} from 'react';
+import {useEffect, useRef, useState} from 'react';
+import type {CSSProperties} from 'react';
 
-import {
-  CheckIcon,
-  FastForwardIcon,
-  FlameIcon,
-  MinusIcon,
-  PauseIcon,
-  PlayIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  TimerIcon,
-  XIcon,
-} from 'lucide-react';
+import * as stylex from '@stylexjs/stylex';
+import {ChartColumnIcon, MinusIcon, PauseIcon, PlayIcon, PlusIcon, RotateCcwIcon} from 'lucide-react';
 
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each with contrast math.
-// ---------------------------------------------------------------------------
+const BASE = {
+  '--page': 'light-dark(#F1EFE9, #1A1A18)',
+  '--ink': 'light-dark(#1A1916, #F4F0E6)',
+  '--flap': 'light-dark(#22211E, #242320)',
+  '--flap-low': 'light-dark(#2B2A26, #2C2B27)',
+  '--color-accent': 'light-dark(#1A1916, #F4F0E6)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #1A1916)',
+};
 
-// THE quarantined brand literal (Flipfocus ember). White text/icons on
-// #C2410C ≈ 5.2:1; near-black #201207 on #FDBA74 ≈ 10.7:1. As a bare
-// arc/ring/dot fill: #C2410C on the white body ≈ 5.2:1; #FDBA74 on the
-// ~#141414 dark body ≈ 9.8:1 — all clear the ≥3:1 bar for meaningful fills.
-const BRAND_ACCENT = 'light-dark(#C2410C, #FDBA74)';
-// Text over a BRAND_ACCENT fill (math above).
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #201207)';
-// Brand-tinted wash for the selected preset chip / streak seat.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-// SPLIT-FLAP CARD — specimen art (the whole point of the template), kept
-// dark in BOTH schemes like a real departure board. #F7F8FC digits on
-// #232838 ≈ 13.8:1 (light scheme) and on #10131B ≈ 17:1 (dark scheme).
-const DIGIT_BG = 'light-dark(#232838, #10131B)';
-const DIGIT_TEXT = '#F7F8FC';
-// Crease hairline across the flap card — decorative shading ON the dark
-// art card (not chrome), so a translucent black literal is sanctioned.
-const CREASE = 'rgba(0, 0, 0, 0.45)';
-// Un-swept remainder of the session arc — a meaningful rest-state fill, so
-// an explicit pair at ≥3:1 against its ACTUAL surface (the body background)
-// at FULL opacity: #8E8E96 on ~#FFFFFF ≈ 3.3:1; #77777F on ~#141414 ≈ 4.2:1.
-// NOT the hairline token.
-const TRACK_REST = 'light-dark(#8E8E96, #77777F)';
+// ============= PHONE =============
 
-// ---------------------------------------------------------------------------
-// INJECTED CSS — unique `fct-` prefix. Transform/opacity (+ SVG
-// stroke-dashoffset via inline style) only. Reduced-motion backstop:
-// flap animations collapse to 1ms (so animationend still commits state);
-// pulse/halo/pop loops are REMOVED entirely; transitions go instant.
-// ---------------------------------------------------------------------------
-
-const FLIP_TOP_MS = 150;
-const FLIP_BOTTOM_MS = 170;
-
-const FCT_CSS = `
-.fct-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.fct-btn:disabled { cursor: default; }
-.fct-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.fct-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.fct-anim { transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease; }
-.fct-fade { transition: opacity 200ms ease; }
-/* Split-flap halves. Top flap folds down 0 -> -90 (ease-in: gravity),
-   bottom flap completes -90 -> 0 (decelerate: landing). */
-@keyframes fct-flap-top {
-  from { transform: rotateX(0deg); }
-  to { transform: rotateX(-90deg); }
-}
-.fct-flap-top {
-  animation: fct-flap-top ${FLIP_TOP_MS}ms cubic-bezier(0.55, 0, 1, 0.45) forwards;
-}
-@keyframes fct-flap-bottom {
-  from { transform: rotateX(-90deg); }
-  to { transform: rotateX(0deg); }
-}
-.fct-flap-bottom {
-  animation: fct-flap-bottom ${FLIP_BOTTOM_MS}ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-/* Ring pulse while running — a loop, so REMOVED under reduced motion. */
-@keyframes fct-pulse {
-  from { transform: scale(1); opacity: 0.55; }
-  to { transform: scale(1.28); opacity: 0; }
-}
-.fct-pulse { animation: fct-pulse 1800ms cubic-bezier(0.22, 1, 0.36, 1) infinite; }
-/* Completion halo — exactly three gentle pulses, removed on animationend. */
-@keyframes fct-halo {
-  0% { transform: scale(0.94); opacity: 0.5; }
-  60% { transform: scale(1.06); opacity: 0.22; }
-  100% { transform: scale(1.1); opacity: 0; }
-}
-.fct-halo { animation: fct-halo 640ms ease-out 3; }
-/* Completion card slide-up + streak-dot overshoot pop. */
-@keyframes fct-rise {
-  from { transform: translateY(24px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.fct-rise { animation: fct-rise 320ms cubic-bezier(0.22, 1, 0.36, 1); }
-@keyframes fct-pop {
-  0% { transform: scale(0); }
-  70% { transform: scale(1.25); }
-  100% { transform: scale(1); }
-}
-.fct-pop { animation: fct-pop 360ms cubic-bezier(0.34, 1.56, 0.64, 1) 240ms backwards; }
-@media (prefers-reduced-motion: reduce) {
-  /* Flaps must still fire animationend to commit — 1ms, no delay. */
-  .fct-flap-top, .fct-flap-bottom {
-    animation-duration: 1ms !important;
-    animation-delay: 0ms !important;
-  }
-  .fct-pulse, .fct-halo, .fct-pop { animation: none; }
-  .fct-rise { animation: fct-rise 1ms linear; }
-  .fct-anim, .fct-fade { transition: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const DIGIT_W = 42;
-const DIGIT_H = 62;
-const DIGIT_HALF = DIGIT_H / 2; // 31
-const DIAL = 300;
-const ARC_R = 140;
-const ARC_C = 2 * Math.PI * ARC_R; // ≈ 879.6 — dasharray/offset both derive
-
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  wrapDesktop: {background: 'var(--color-background-muted)', minHeight: '100dvh'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
+const shell = stylex.create({
+  page: {
     display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
+    justifyContent: 'center',
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--page)',
+    color: 'var(--color-text-primary)',
     fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
+    WebkitFontSmoothing: 'antialiased',
   },
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20, always-on hairline.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start', minWidth: 0},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end', minWidth: 0},
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  brandSeat: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    color: BRAND_ACCENT,
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  main: {flex: 1, display: 'flex', flexDirection: 'column', paddingBottom: 24},
-  // DIAL — 300×300 arc + halo + centered flap clock.
-  dialSection: {
-    display: 'flex',
-    justifyContent: 'center',
-    paddingTop: 24,
-  },
-  dialZone: {position: 'relative', width: DIAL, height: DIAL, flexShrink: 0},
-  dialSvg: {display: 'block', width: DIAL, height: DIAL},
-  halo: {
-    position: 'absolute',
-    inset: 4,
-    borderRadius: '50%',
-    border: `3px solid ${BRAND_ACCENT}`,
-    opacity: 0,
-    pointerEvents: 'none',
-  },
-  dialCenter: {
-    position: 'absolute',
-    inset: 0,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  clockStack: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12},
-  digitsRow: {display: 'flex', alignItems: 'center', gap: 6},
-  // SPLIT-FLAP DIGIT — 42×62 two-half card under perspective; flaps are
-  // absolute halves that rotate around the crease line.
-  digit: {
+  phone: {
     position: 'relative',
-    width: DIGIT_W,
-    height: DIGIT_H,
-    perspective: '260px',
-    flexShrink: 0,
-  },
-  digitHalfTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: DIGIT_HALF,
-    overflow: 'hidden',
-    background: DIGIT_BG,
-    borderRadius: '6px 6px 0 0',
-    zIndex: 1,
-  },
-  digitHalfBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: DIGIT_HALF,
-    overflow: 'hidden',
-    background: DIGIT_BG,
-    borderRadius: '0 0 6px 6px',
-    zIndex: 1,
-  },
-  flapTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: DIGIT_HALF,
-    overflow: 'hidden',
-    background: DIGIT_BG,
-    borderRadius: '6px 6px 0 0',
-    zIndex: 2,
-    transformOrigin: 'bottom',
-    backfaceVisibility: 'hidden',
-    WebkitBackfaceVisibility: 'hidden',
-  },
-  flapBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: DIGIT_HALF,
-    overflow: 'hidden',
-    background: DIGIT_BG,
-    borderRadius: '0 0 6px 6px',
-    zIndex: 2,
-    transformOrigin: 'top',
-    transform: 'rotateX(-90deg)', // holds folded through its stagger delay
-    backfaceVisibility: 'hidden',
-    WebkitBackfaceVisibility: 'hidden',
-  },
-  // Full-height glyph clipped by each half; bottom halves pull it up 31px.
-  digitGlyph: {
-    display: 'block',
+    isolation: 'isolate',
+    display: 'flex',
+    flexDirection: 'column',
     width: '100%',
-    height: DIGIT_H,
-    lineHeight: `${DIGIT_H}px`,
-    textAlign: 'center',
-    fontSize: 32,
+    maxWidth: '430px',
+    height: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--stage)',
+    boxShadow: {
+      default: 'none',
+      '@media (min-width: 480px)': '0 0 0 1px var(--color-border), var(--shadow-high)',
+    },
+  },
+  header: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    gap: '8px',
+    minHeight: '60px',
+    paddingInlineStart: '20px',
+    paddingInlineEnd: '10px',
+    paddingBlockStart: 'max(4px, env(safe-area-inset-top))',
+  },
+  scroll: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+  title: {
+    margin: 0,
+    fontSize: '26px',
+    lineHeight: '32px',
     fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    color: DIGIT_TEXT,
+    letterSpacing: '-0.02em',
   },
-  digitGlyphLower: {marginTop: -DIGIT_HALF},
-  digitCrease: {
-    position: 'absolute',
-    top: DIGIT_HALF,
-    left: 0,
-    right: 0,
-    height: 1,
-    background: CREASE,
-    zIndex: 3,
-  },
-  colon: {
-    width: 14,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 12,
-    flexShrink: 0,
-  },
-  colonDot: {
-    width: 5,
-    height: 5,
-    borderRadius: '50%',
-    background: 'var(--color-text-secondary)',
-  },
-  sessionLabel: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // CONTROLS — [−5:00] · 64px play/pause · [+5:00].
-  controlsRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 20,
-    marginTop: 24,
-    paddingInline: 16,
-  },
-  adjustChip: {
-    height: 44,
-    paddingInline: 14,
-    borderRadius: 22,
-    border: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-    fontSize: 13,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 4,
-    color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
-  },
-  adjustChipDisabled: {opacity: 0.35},
-  playWrap: {position: 'relative', width: 64, height: 64, flexShrink: 0},
-  playBtn: {
-    position: 'relative',
-    width: 64,
-    height: 64,
-    borderRadius: '50%',
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    display: 'grid',
-    placeItems: 'center',
-    zIndex: 1,
-  },
-  playIconSeat: {position: 'relative', width: 24, height: 24},
-  playIconLayer: {position: 'absolute', inset: 0, display: 'grid', placeItems: 'center'},
-  pulseRing: {
-    position: 'absolute',
-    inset: -7,
-    borderRadius: '50%',
-    border: `2px solid ${BRAND_ACCENT}`,
-    pointerEvents: 'none',
-  },
-  // PRESETS — 3 aria-pressed chips, 8px gaps, flex:1 minWidth 0.
-  presetRow: {
-    display: 'flex',
-    gap: 8,
-    paddingInline: 16,
-    marginTop: 24,
-  },
-  presetChip: {
-    flex: 1,
-    minWidth: 0,
-    height: 52,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  presetChipActive: {
-    border: `1px solid ${BRAND_ACCENT}`,
-    background: BRAND_TINT_12,
-  },
-  presetName: {
-    fontSize: 13,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    maxWidth: '100%',
-    paddingInline: 6,
-  },
-  presetTime: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // DEMO CHIP — dashed affordance, still a ≥44px target.
-  demoRow: {display: 'flex', justifyContent: 'center', marginTop: 12},
-  demoChip: {
-    height: 44,
-    paddingInline: 14,
-    borderRadius: 22,
-    border: '1px dashed var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    whiteSpace: 'nowrap',
-  },
-  // COMPLETION CARD — slides up at 00:00.
-  completeCard: {
-    marginInline: 16,
-    marginTop: 24,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    padding: 16,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 12,
-  },
-  completeHeader: {display: 'flex', alignItems: 'center', gap: 12},
-  completeSeat: {
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 8,
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-  },
-  completeText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2},
-  completeTitle: {
-    fontSize: 17,
-    fontWeight: 600,
+  section: {margin: 0, fontSize: '17px', lineHeight: '24px', fontWeight: 650},
+  body: {margin: 0, fontSize: '15px', lineHeight: '21px'},
+  note: {
     margin: 0,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  completeSub: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  streakRow: {display: 'flex', justifyContent: 'center', gap: 16},
-  streakDay: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4},
-  streakDot: {
-    width: 20,
-    height: 20,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    border: '1px solid var(--color-border)',
-    color: BRAND_FILL_TEXT,
-  },
-  streakDotFilled: {background: BRAND_ACCENT, border: `1px solid ${BRAND_ACCENT}`},
-  streakDayLabel: {fontSize: 11, fontWeight: 500, color: 'var(--color-text-secondary)'},
-  startAnotherBtn: {
-    height: 48,
-    borderRadius: 12,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-    width: '100%',
-  },
-  // TODAY STATS — 3 hairline-split cells in an inset-grouped card.
-  sectionHeader: {
-    margin: '24px 0 8px',
-    paddingInline: 32,
-    fontSize: 11,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
+    fontSize: '14px',
+    lineHeight: '19px',
     color: 'var(--color-text-secondary)',
     fontVariantNumeric: 'tabular-nums',
   },
-  statCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-    display: 'flex',
+  tap: {
+    appearance: 'none',
+    margin: 0,
+    padding: 0,
+    borderWidth: '0px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    WebkitTapHighlightColor: 'transparent',
+    outlineWidth: {default: '0px', ':focus-visible': '2px'},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: '2px',
+    transitionProperty: 'background-color, border-color, color, opacity, transform',
+    transitionDuration: '160ms',
   },
-  statCell: {
-    flex: 1,
-    minWidth: 0,
+  round: {width: '44px', height: '44px', flexShrink: 0, borderRadius: '22px'},
+  cta: {height: '50px', borderRadius: '16px', fontSize: '16px', fontWeight: 600},
+  sheetBody: {
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'center',
-    gap: 2,
-    padding: '14px 8px',
+    gap: '20px',
+    paddingBlockStart: '4px',
+    paddingBlockEnd: 'max(8px, env(safe-area-inset-bottom))',
   },
-  statHairline: {width: 1, background: 'var(--color-border)'},
-  statValue: {fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1},
-  statCaption: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    maxWidth: '100%',
-  },
-  // TOAST — the single polite live region, sticky dock at bottom:16
-  // (no tabBar on this surface).
-  dockWrap: {position: 'sticky', bottom: 0, zIndex: 20},
-  toastRegion: {
-    position: 'absolute',
-    bottom: 16,
-    insetInline: 16,
-    zIndex: 30,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toast: {
-    pointerEvents: 'auto',
-    minHeight: 48,
-    maxWidth: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
+});
+
+/** Sheets stay as wide as the phone, also on a desktop. */
+const SHEET = {maxWidth: 430};
+
+// ============= SESSIONS =============
+
+type LengthId = 'focus' | 'break' | 'deep';
+
+const LENGTHS: {id: LengthId; name: string; minutes: number; stage: string; digit: string}[] = [
+  {id: 'focus', name: 'Focus', minutes: 25, stage: 'light-dark(#FFC93C, #10100E)', digit: 'light-dark(#FFF6DC, #FFCC45)'},
+  {id: 'break', name: 'Break', minutes: 5, stage: 'light-dark(#8EDDBE, #0D110F)', digit: 'light-dark(#E9FBF3, #7FE3BD)'},
+  {id: 'deep', name: 'Deep', minutes: 50, stage: 'light-dark(#FF9A6B, #120F0D)', digit: 'light-dark(#FFEFE6, #FF9F73)'},
+];
+
+const WEEK = [
+  {day: 'Mon', minutes: 75},
+  {day: 'Tue', minutes: 50},
+  {day: 'Wed', minutes: 100},
+  {day: 'Thu', minutes: 50},
+  {day: 'Fri', minutes: 0},
+];
+const TODAY = 3;
+
+const pad = (value: number) => String(value).padStart(2, '0');
+
+function hours(minutes: number): string {
+  const hour = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hour === 0 ? `${rest} min` : rest === 0 ? `${hour} hr` : `${hour} hr ${rest} min`;
+}
+
+// ============= FLAP =============
+
+const DRUM = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const FALL = 130;
+
+/** The characters a flap passes on its way: straight there for a countdown, else up to four stops. */
+function stops(from: string, to: string): string[] {
+  const start = DRUM.indexOf(from);
+  const end = DRUM.indexOf(to);
+  if (start - end === 1 || (from === '0' && (to === '9' || to === '5'))) return [to];
+  const ring = end > 9 ? DRUM.length : 10;
+  const distance = (end - (start % ring) + ring) % ring;
+  const count = Math.min(4, Math.max(1, distance));
+  return Array.from({length: count}, (_, i) => DRUM[(end - count + 1 + i + ring) % ring]);
+}
+
+const f = stylex.create({
+  flap: {
+    position: 'relative',
     minWidth: 0,
+    minHeight: 0,
+    borderRadius: '22px',
+    containerType: 'size',
+    perspective: '900px',
+    filter: 'drop-shadow(0 2px 0 rgba(0, 0, 0, 0.28)) drop-shadow(0 10px 18px rgba(0, 0, 0, 0.18))',
+  },
+  half: {
+    position: 'absolute',
+    insetInline: 0,
+    height: 'calc(50% - 1px)',
     overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
+    color: 'var(--digit)',
+    backfaceVisibility: 'hidden',
+  },
+  top: {top: 0, borderStartStartRadius: '22px', borderStartEndRadius: '22px', backgroundColor: 'var(--flap)', transformOrigin: '50% 100%'},
+  bottom: {bottom: 0, borderEndStartRadius: '22px', borderEndEndRadius: '22px', backgroundColor: 'var(--flap-low)', transformOrigin: '50% 0%'},
+  char: {
+    position: 'absolute',
+    insetInline: 0,
+    height: '100cqh',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontFamily: '"Helvetica Neue", Inter, Arial, var(--font-family-body)',
+    fontSize: 'min(110cqh, 116cqw)',
+    fontWeight: 700,
+    lineHeight: 1,
+    letterSpacing: '-0.04em',
     fontVariantNumeric: 'tabular-nums',
   },
-  toastDismiss: {
-    height: 48,
-    minWidth: 44,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
+  charTop: {top: 0},
+  charBottom: {bottom: 0},
+  falling: {
+    zIndex: 2,
+    animationName: {
+      default: stylex.keyframes({from: {transform: 'rotateX(0deg)'}, to: {transform: 'rotateX(-90deg)'}}),
+      '@media (prefers-reduced-motion: reduce)': 'none',
+    },
+    transform: {default: null, '@media (prefers-reduced-motion: reduce)': 'rotateX(-90deg)'},
+    animationDuration: `${FALL}ms`,
+    animationTimingFunction: 'cubic-bezier(0.5, 0, 0.9, 0.6)',
+    animationFillMode: 'forwards',
   },
-};
+  landing: {
+    zIndex: 2,
+    animationName: {
+      default: stylex.keyframes({
+        '0%': {transform: 'rotateX(90deg)'},
+        '70%': {transform: 'rotateX(0deg)'},
+        '85%': {transform: 'rotateX(12deg)'},
+        '100%': {transform: 'rotateX(0deg)'},
+      }),
+      '@media (prefers-reduced-motion: reduce)': 'none',
+    },
+    animationDuration: `${FALL + 110}ms`,
+    animationDelay: `${FALL}ms`,
+    animationTimingFunction: 'ease-out',
+    animationFillMode: 'both',
+  },
+  pin: {
+    position: 'absolute',
+    top: 'calc(50% - 11px)',
+    zIndex: 3,
+    width: '7px',
+    height: '22px',
+    borderRadius: '3px',
+    backgroundColor: 'var(--stage)',
+  },
+  pinStart: {insetInlineStart: '-1px'},
+  pinEnd: {insetInlineEnd: '-1px'},
+});
 
-// ---------------------------------------------------------------------------
-// DATA =============
-// Deterministic fixtures: TODAY 'Thu, Jul 9'; the clock starts at the
-// Pomodoro 25:00 fixture; base stats 2 sessions · 50 min · 3-day streak
-// (M/T/W filled, Thu = today, Fri empty). Every on-screen count derives
-// from ONE store — completion adds +1 session, +round(totalSec/60) min,
-// and fills today's dot; there are no parallel literals.
-// ---------------------------------------------------------------------------
-
-const TODAY_LABEL = 'Thu, Jul 9';
-const BASE_SESSIONS = 2;
-const BASE_MINUTES = 50;
-const BASE_STREAK = 3;
-
-type PresetId = 'pomodoro' | 'break' | 'deep';
-
-interface Preset {
-  id: PresetId;
-  name: string;
-  sec: number;
-}
-
-const PRESETS: Preset[] = [
-  {id: 'pomodoro', name: 'Pomodoro', sec: 25 * 60},
-  {id: 'break', name: 'Break', sec: 5 * 60},
-  {id: 'deep', name: 'Deep', sec: 50 * 60},
-];
-
-const PRESET_BY_ID: Record<PresetId, Preset> = {
-  pomodoro: PRESETS[0],
-  break: PRESETS[1],
-  deep: PRESETS[2],
-};
-
-// Streak strip — Mon/Tue/Wed done (fixture), Thu is today, Fri open.
-const STREAK_DAYS = [
-  {id: 'mon', label: 'M', done: true},
-  {id: 'tue', label: 'T', done: true},
-  {id: 'wed', label: 'W', done: true},
-  {id: 'thu', label: 'T', done: false, isToday: true},
-  {id: 'fri', label: 'F', done: false},
-];
-
-const ADJUST_SEC = 5 * 60;
-const MAX_SEC = 95 * 60; // keeps MM at two digits with headroom
-const SKIP_TO_SEC = 5;
-
-function pad2(value: number): string {
-  return value < 10 ? `0${value}` : `${value}`;
-}
-
-/** 1500 → '25:00'. Every clock/toast string derives from this. */
-function formatTime(sec: number): string {
-  return `${pad2(Math.floor(sec / 60))}:${pad2(sec % 60)}`;
-}
-
-/** The four flap glyphs (colon excluded): 1500 → ['2','5','0','0']. */
-function digitsOf(sec: number): [string, string, string, string] {
-  const text = formatTime(sec);
-  return [text.charAt(0), text.charAt(1), text.charAt(3), text.charAt(4)];
-}
-
-const ZERO_DELAYS: [number, number, number, number] = [0, 0, 0, 0];
-
-/**
- * Cascade stagger for programmatic jumps (+5:00 / −5:00 / presets / skip):
- * changed digits flip left→right at 60ms intervals; unchanged digits hold.
- */
-function cascadeDelays(fromSec: number, toSec: number): [number, number, number, number] {
-  const from = digitsOf(fromSec);
-  const to = digitsOf(toSec);
-  let order = 0;
-  return [0, 1, 2, 3].map(index =>
-    from[index] === to[index] ? 0 : order++ * 60,
-  ) as [number, number, number, number];
-}
-
-// ---------------------------------------------------------------------------
-// ONE STATE OWNER — timerStore. The tick interval, the chips, the presets,
-// the demo skip, and the completion choreography all mutate this single
-// object; stats/streak/toast strings derive from it.
-// ---------------------------------------------------------------------------
-
-interface TimerStore {
-  presetId: PresetId;
-  totalSec: number; // session length (grows/shrinks with ±5:00)
-  remainingSec: number;
-  running: boolean;
-  completed: boolean;
-  doneSessions: number; // starts at BASE_SESSIONS, +1 per completion
-  doneMinutes: number; // starts at BASE_MINUTES, +round(totalSec/60)
-  todayFilled: boolean; // today's streak dot
-  celebrateSeq: number; // keys the halo + streak pop per completion
-  flipDelays: [number, number, number, number];
-  toast: {seq: number; text: string} | null;
-}
-
-const INITIAL_STORE: TimerStore = {
-  presetId: 'pomodoro',
-  totalSec: PRESET_BY_ID.pomodoro.sec,
-  remainingSec: PRESET_BY_ID.pomodoro.sec,
-  running: false,
-  completed: false,
-  doneSessions: BASE_SESSIONS,
-  doneMinutes: BASE_MINUTES,
-  todayFilled: false,
-  celebrateSeq: 0,
-  flipDelays: ZERO_DELAYS,
-  toast: null,
-};
-
-function nextToastSeq(prev: TimerStore): number {
-  return (prev.toast?.seq ?? 0) + 1;
-}
-
-// ---------------------------------------------------------------------------
-// HOOKS — container width (the inline demo stage never fires viewport
-// queries) and prefers-reduced-motion via matchMedia with a change listener.
-// ---------------------------------------------------------------------------
-
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
+function Flap({target, delay}: {target: string; delay: number}) {
+  const isStill = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [pair, setPair] = useState({from: target, to: target, turn: 0});
+  const shown = useRef(target);
   useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setReduced(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return reduced;
-}
-
-// ---------------------------------------------------------------------------
-// FLIP DIGIT — a two-half card. On value change (and !reducedMotion) it
-// stages {from, to}: the top flap folds 0→−90 revealing `to` beneath, then
-// the bottom flap lands −90→0; animationend commits and chains a catch-up
-// flip if the target moved mid-flight. Stagger arrives via delayMs.
-// ---------------------------------------------------------------------------
-
-interface FlipState {
-  from: string;
-  to: string;
-  delay: number;
-}
-
-function FlipDigit({
-  value,
-  delayMs,
-  reducedMotion,
-}: {
-  value: string;
-  delayMs: number;
-  reducedMotion: boolean;
-}) {
-  const shownRef = useRef(value);
-  const targetRef = useRef(value);
-  const [shown, setShown] = useState(value);
-  const [flip, setFlip] = useState<FlipState | null>(null);
-
-  useEffect(() => {
-    targetRef.current = value;
-    if (value === shownRef.current) {
-      return;
-    }
-    if (reducedMotion) {
-      // Instant digit swap — the reduced-motion contract.
-      shownRef.current = value;
-      setShown(value);
-      setFlip(null);
-      return;
-    }
-    setFlip({from: shownRef.current, to: value, delay: delayMs});
-  }, [value, delayMs, reducedMotion]);
-
-  const commitFlip = useCallback(() => {
-    setFlip(current => {
-      if (current == null) {
-        return null;
-      }
-      shownRef.current = current.to;
-      setShown(current.to);
-      // Catch up without stagger if the target moved during the flip.
-      return targetRef.current !== current.to
-        ? {from: current.to, to: targetRef.current, delay: 0}
-        : null;
-    });
-  }, []);
+    if (shown.current === target) return undefined;
+    const path = isStill ? [target] : stops(shown.current, target);
+    const timers = path.map((char, i) =>
+      setTimeout(
+        () => {
+          const from = shown.current;
+          shown.current = char;
+          setPair(old => ({from, to: char, turn: old.turn + 1}));
+        },
+        (path.length > 1 ? delay : 0) + i * (FALL + 50),
+      ),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [target, delay, isStill]);
 
   return (
-    <span style={styles.digit} aria-hidden>
-      {/* Static top: the NEXT value waits under the falling flap. */}
-      <span style={styles.digitHalfTop}>
-        <span style={styles.digitGlyph}>{flip?.to ?? shown}</span>
-      </span>
-      {/* Static bottom: the OLD value holds until the bottom flap lands. */}
-      <span style={styles.digitHalfBottom}>
-        <span style={{...styles.digitGlyph, ...styles.digitGlyphLower}}>
-          {flip?.from ?? shown}
-        </span>
-      </span>
-      {flip != null ? (
-        <>
-          <span
-            key={`t-${flip.from}-${flip.to}`}
-            className="fct-flap-top"
-            style={{...styles.flapTop, animationDelay: `${flip.delay}ms`}}>
-            <span style={styles.digitGlyph}>{flip.from}</span>
-          </span>
-          <span
-            key={`b-${flip.from}-${flip.to}`}
-            className="fct-flap-bottom"
-            style={{...styles.flapBottom, animationDelay: `${flip.delay + FLIP_TOP_MS}ms`}}
-            onAnimationEnd={commitFlip}>
-            <span style={{...styles.digitGlyph, ...styles.digitGlyphLower}}>{flip.to}</span>
-          </span>
-        </>
-      ) : null}
-      <span style={styles.digitCrease} />
-    </span>
+    <div {...stylex.props(f.flap)}>
+      <div {...stylex.props(f.half, f.top)}>
+        <span {...stylex.props(f.char, f.charTop)}>{pair.to}</span>
+      </div>
+      <div {...stylex.props(f.half, f.bottom)}>
+        <span {...stylex.props(f.char, f.charBottom)}>{pair.from}</span>
+      </div>
+      <div key={`a${pair.turn}`} {...stylex.props(f.half, f.top, f.falling)}>
+        <span {...stylex.props(f.char, f.charTop)}>{pair.from}</span>
+      </div>
+      <div key={`b${pair.turn}`} {...stylex.props(f.half, f.bottom, f.landing)}>
+        <span {...stylex.props(f.char, f.charBottom)}>{pair.to}</span>
+      </div>
+      <span {...stylex.props(f.pin, f.pinStart)} />
+      <span {...stylex.props(f.pin, f.pinEnd)} />
+    </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+// ============= STYLES =============
 
-export default function MobileFlipCountdownTimerTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isDesktopColumn = wrapWidth > 560;
-  const reducedMotion = useReducedMotion();
+const s = stylex.create({
+  stage: {
+    backgroundColor: 'var(--stage)',
+    color: 'var(--ink)',
+    transitionProperty: 'background-color',
+    transitionDuration: '420ms',
+  },
+  brand: {display: 'flex', alignItems: 'center', gap: '10px'},
+  ghost: {
+    display: 'grid',
+    placeItems: 'center',
+    color: 'var(--ink)',
+    backgroundColor: {default: 'transparent', '@media (hover: hover)': {default: 'transparent', ':hover': 'rgba(127, 120, 100, 0.2)'}},
+    outlineColor: 'var(--ink)',
+  },
+  board: {
+    flexGrow: 1,
+    minHeight: '260px',
+    maxHeight: '520px',
+    display: 'grid',
+    gridTemplateRows: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+    gap: '14px',
+    paddingInline: '16px',
+    paddingBlockStart: '4px',
+  },
+  pairRow: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px'},
+  ticks: {display: 'flex', alignItems: 'center', gap: '3px', height: '16px', paddingInline: '2px'},
+  tick: {
+    flexGrow: 1,
+    height: '6px',
+    borderRadius: '3px',
+    backgroundColor: 'var(--ink)',
+    opacity: 0.2,
+    transitionProperty: 'opacity, height',
+    transitionDuration: '240ms',
+  },
+  tickOn: {opacity: 1, height: '16px'},
+  lengths: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, 1fr)',
+    gap: '4px',
+    flexShrink: 0,
+    paddingInline: '16px',
+    paddingBlockStart: '18px',
+  },
+  length: {
+    height: '48px',
+    borderRadius: '24px',
+    textAlign: 'center',
+    fontSize: '16px',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    outlineColor: 'var(--ink)',
+    backgroundColor: {default: 'transparent', '@media (hover: hover)': {default: 'transparent', ':hover': 'rgba(127, 120, 100, 0.18)'}},
+  },
+  lengthOn: {boxShadow: 'inset 0 0 0 2px var(--ink)'},
+  controls: {
+    display: 'grid',
+    gridTemplateColumns: '1fr auto 1fr',
+    alignItems: 'center',
+    flexShrink: 0,
+    paddingBlock: '18px 10px',
+  },
+  nudge: {
+    justifySelf: 'center',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '4px',
+    width: '84px',
+    height: '56px',
+    borderRadius: '28px',
+    fontSize: '18px',
+    fontWeight: 650,
+    fontVariantNumeric: 'tabular-nums',
+    opacity: {default: 1, ':disabled': 0.35},
+  },
+  play: {
+    display: 'grid',
+    placeItems: 'center',
+    width: '88px',
+    height: '88px',
+    borderRadius: '44px',
+    backgroundColor: 'var(--ink)',
+    color: 'var(--stage)',
+    outlineColor: 'var(--ink)',
+    outlineOffset: '4px',
+    transform: {default: 'none', ':active': 'scale(0.94)'},
+  },
+  playIcon: {
+    gridArea: '1 / 1',
+    transitionProperty: 'transform, opacity',
+    transitionDuration: {default: '220ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+  },
+  playGone: {opacity: 0, transform: 'scale(0.4) rotate(-40deg)'},
+  foot: {
+    flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: '56px',
+    paddingBlockEnd: 'max(10px, env(safe-area-inset-bottom))',
+  },
+  skip: {
+    height: '44px',
+    paddingInline: '18px',
+    borderRadius: '22px',
+    fontSize: '15px',
+    fontWeight: 550,
+    outlineColor: 'var(--ink)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  bars: {display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '10px', alignItems: 'end', height: '190px'},
+  day: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', height: '100%', fontSize: '14px'},
+  bar: {
+    width: '100%',
+    minHeight: '4px',
+    borderRadius: '10px',
+    backgroundColor: 'var(--flap)',
+    transitionProperty: 'height',
+    transitionDuration: '320ms',
+  },
+  barNow: {backgroundColor: '#F2B200'},
+  barText: {fontWeight: 650, fontVariantNumeric: 'tabular-nums'},
+});
 
-  const [store, setStore] = useState<TimerStore>(INITIAL_STORE);
-  // The halo renders while celebrateSeq is ahead of haloSeq; its 3rd
-  // animationend (or reduced motion) retires it.
-  const [haloSeq, setHaloSeq] = useState(0);
+function Mark() {
+  return (
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+      <rect x="2" y="1" width="26" height="13" rx="4" fill="var(--ink)" />
+      <rect x="2" y="16" width="26" height="13" rx="4" fill="var(--ink)" />
+      <path d="M11 9.500h8M15 9.500V25" stroke="var(--stage)" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
 
-  // THE 1s TICK — the only recurring timer; cleaned up on pause/unmount.
+// ============= PAGE =============
+
+export default function MobileFlipCountdownTimer() {
+  const [lengthId, setLengthId] = useState<LengthId>('focus');
+  const [total, setTotal] = useState(25 * 60);
+  const [left, setLeft] = useState(25 * 60);
+  const [isRunning, setIsRunning] = useState(false);
+  const [sessions, setSessions] = useState(2);
+  const [minutes, setMinutes] = useState(WEEK[TODAY].minutes);
+  const [isWeekOpen, setIsWeekOpen] = useState(false);
+  const banked = useRef(false);
+
+  const length = LENGTHS.find(each => each.id === lengthId)!;
+  const isDone = left === 0;
+
   useEffect(() => {
-    if (!store.running) {
-      return undefined;
+    if (!isRunning) return undefined;
+    const timer = setInterval(() => setLeft(now => Math.max(0, now - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [isRunning]);
+
+  useEffect(() => {
+    if (!isDone || banked.current) return;
+    banked.current = true;
+    setIsRunning(false);
+    if (lengthId !== 'break') {
+      setSessions(count => count + 1);
+      setMinutes(sum => sum + Math.round(total / 60));
     }
-    const id = setInterval(() => {
-      setStore(prev => {
-        if (!prev.running) {
-          return prev;
-        }
-        const nextRemaining = Math.max(0, prev.remainingSec - 1);
-        if (nextRemaining === 0) {
-          // COMPLETION — one transaction: stop, celebrate, derive stats.
-          const minutes = Math.round(prev.totalSec / 60);
-          return {
-            ...prev,
-            remainingSec: 0,
-            running: false,
-            completed: true,
-            doneSessions: prev.doneSessions + 1,
-            doneMinutes: prev.doneMinutes + minutes,
-            todayFilled: true,
-            celebrateSeq: prev.celebrateSeq + 1,
-            flipDelays: ZERO_DELAYS,
-            toast: {seq: nextToastSeq(prev), text: `Session complete · ${minutes} min`},
-          };
-        }
-        return {...prev, remainingSec: nextRemaining, flipDelays: ZERO_DELAYS};
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [store.running]);
+  }, [isDone, lengthId, total]);
 
-  // VERBS ---------------------------------------------------------------
+  const load = (id: LengthId, isStarting = false) => {
+    const next = LENGTHS.find(each => each.id === id)!;
+    banked.current = false;
+    setLengthId(id);
+    setTotal(next.minutes * 60);
+    setLeft(next.minutes * 60);
+    setIsRunning(isStarting);
+  };
 
-  const toggleRun = useCallback(() => {
-    setStore(prev => {
-      if (prev.completed) {
-        // Fresh session of the current preset — the replay path.
-        const base = PRESET_BY_ID[prev.presetId];
-        return {
-          ...prev,
-          totalSec: base.sec,
-          remainingSec: base.sec,
-          running: true,
-          completed: false,
-          flipDelays: cascadeDelays(prev.remainingSec, base.sec),
-          toast: {seq: nextToastSeq(prev), text: `New session · ${formatTime(base.sec)}`},
-        };
-      }
-      return {...prev, running: !prev.running};
-    });
-  }, []);
+  const nudge = (by: number) => {
+    const next = Math.max(60, Math.min(95 * 60, left + by));
+    setTotal(sum => Math.max(60, sum + next - left));
+    setLeft(next);
+  };
 
-  const adjust = useCallback((deltaSec: number) => {
-    setStore(prev => {
-      if (prev.completed) {
-        return prev;
-      }
-      const nextRemaining = Math.min(
-        MAX_SEC,
-        Math.max(0, prev.remainingSec + deltaSec),
-      );
-      if (nextRemaining === prev.remainingSec || nextRemaining === 0) {
-        return prev;
-      }
-      const applied = nextRemaining - prev.remainingSec;
-      return {
-        ...prev,
-        remainingSec: nextRemaining,
-        // The session grows/shrinks with the clock so the arc stays honest.
-        totalSec: Math.max(nextRemaining, prev.totalSec + applied),
-        flipDelays: cascadeDelays(prev.remainingSec, nextRemaining),
-        toast: {
-          seq: nextToastSeq(prev),
-          text: `${applied > 0 ? '+5:00' : '−5:00'} · ${formatTime(nextRemaining)} on the clock`,
-        },
-      };
-    });
-  }, []);
+  const chars = isDone ? 'DONE' : `${pad(Math.floor(left / 60))}${pad(left % 60)}`;
+  const tickCount = Math.max(1, Math.round(total / 60));
+  const spent = total - left;
+  const week = WEEK.map((each, i) => (i === TODAY ? {...each, minutes} : each));
+  const tallest = Math.max(...week.map(each => each.minutes));
+  const isFresh = left === total;
 
-  const selectPreset = useCallback((presetId: PresetId) => {
-    setStore(prev => {
-      const preset = PRESET_BY_ID[presetId];
-      if (presetId === prev.presetId && prev.remainingSec === preset.sec && !prev.completed) {
-        return prev;
-      }
-      return {
-        ...prev,
-        presetId,
-        totalSec: preset.sec,
-        remainingSec: preset.sec,
-        running: false,
-        completed: false,
-        flipDelays: cascadeDelays(prev.remainingSec, preset.sec),
-        toast: {seq: nextToastSeq(prev), text: `${preset.name} · ${formatTime(preset.sec)} ready`},
-      };
-    });
-  }, []);
-
-  const skipToLastFive = useCallback(() => {
-    setStore(prev => {
-      if (prev.completed || prev.remainingSec <= SKIP_TO_SEC) {
-        return prev;
-      }
-      return {
-        ...prev,
-        remainingSec: SKIP_TO_SEC,
-        running: true,
-        flipDelays: cascadeDelays(prev.remainingSec, SKIP_TO_SEC),
-        toast: {seq: nextToastSeq(prev), text: 'Skipping ahead · 00:05 left'},
-      };
-    });
-  }, []);
-
-  const reset = useCallback(() => {
-    setStore(prev => {
-      const base = PRESET_BY_ID[prev.presetId];
-      return {
-        ...prev,
-        totalSec: base.sec,
-        remainingSec: base.sec,
-        running: false,
-        completed: false,
-        flipDelays: cascadeDelays(prev.remainingSec, base.sec),
-        toast: {seq: nextToastSeq(prev), text: `Reset · ${formatTime(base.sec)} ready`},
-      };
-    });
-  }, []);
-
-  // DERIVED ---------------------------------------------------------------
-
-  const preset = PRESET_BY_ID[store.presetId];
-  const digits = digitsOf(store.remainingSec);
-  const timeLabel = formatTime(store.remainingSec);
-  // Arc: dasharray C, offset C·(remaining/total) → full circle at 00:00.
-  const arcOffset = ARC_C * (store.totalSec > 0 ? store.remainingSec / store.totalSec : 0);
-  const stateLabel = store.completed ? 'complete' : store.running ? 'running' : 'paused';
-  const streakCount = BASE_STREAK + (store.todayFilled ? 1 : 0);
-  const sessionMinutes = Math.round(store.totalSec / 60);
-  const celebrating = store.celebrateSeq > haloSeq;
+  const theme = {...BASE, '--stage': length.stage, '--digit': length.digit} as CSSProperties;
 
   return (
-    <div
-      ref={wrapRef}
-      style={{...styles.wrap, ...(isDesktopColumn ? styles.wrapDesktop : null)}}>
-      <style>{FCT_CSS}</style>
-      <div style={{...styles.shell, ...(isDesktopColumn ? styles.shellDesktop : null)}}>
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <span style={styles.brandSeat} aria-hidden>
-              <Icon icon={TimerIcon} size="lg" color="inherit" />
-            </span>
+    <div {...stylex.props(shell.page)} style={theme}>
+      <div {...stylex.props(shell.phone, s.stage)}>
+        <header {...stylex.props(shell.header)}>
+          <div {...stylex.props(shell.grow, s.brand)}>
+            <Mark />
+            <Heading level={1} xstyle={shell.section} style={{color: 'inherit'}}>
+              Flipfocus
+            </Heading>
           </div>
-          <p style={styles.navTitle}>Flipfocus</p>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="fct-btn fct-focusable"
-              style={styles.iconBtn}
-              aria-label={`Reset session to ${formatTime(preset.sec)}`}
-              onClick={reset}>
-              <Icon icon={RotateCcwIcon} size="md" color="inherit" />
-            </button>
-          </div>
+          {!isFresh && (
+            <IconButton
+              label="Start over"
+              variant="ghost"
+              icon={<Icon icon={RotateCcwIcon} size="md" />}
+              xstyle={[shell.round, s.ghost]}
+              onClick={() => load(lengthId)}
+            />
+          )}
+          <IconButton
+            label="This week"
+            variant="ghost"
+            icon={<Icon icon={ChartColumnIcon} size="md" />}
+            xstyle={[shell.round, s.ghost]}
+            onClick={() => setIsWeekOpen(true)}
+          />
         </header>
 
-        <main style={styles.main}>
-          <h1 className="fct-vh">Flipfocus — split-flap focus timer</h1>
-
-          {/* DIAL — progress arc wrapping the split-flap clock. */}
-          <section style={styles.dialSection} aria-label="Session clock">
-            <div style={styles.dialZone}>
-              <svg style={styles.dialSvg} viewBox={`0 0 ${DIAL} ${DIAL}`} aria-hidden>
-                <circle
-                  cx={DIAL / 2}
-                  cy={DIAL / 2}
-                  r={ARC_R}
-                  fill="none"
-                  style={{stroke: TRACK_REST}}
-                  strokeWidth={6}
-                />
-                <circle
-                  cx={DIAL / 2}
-                  cy={DIAL / 2}
-                  r={ARC_R}
-                  fill="none"
-                  style={{
-                    stroke: BRAND_ACCENT,
-                    // Discrete steps under reduced motion; 1s linear sweep
-                    // between ticks while running; decelerate on jumps.
-                    transition: reducedMotion
-                      ? 'none'
-                      : store.running
-                        ? 'stroke-dashoffset 1000ms linear'
-                        : 'stroke-dashoffset 400ms cubic-bezier(0.22, 1, 0.36, 1)',
-                  }}
-                  strokeWidth={8}
-                  strokeLinecap="round"
-                  strokeDasharray={ARC_C}
-                  strokeDashoffset={arcOffset}
-                  transform={`rotate(-90 ${DIAL / 2} ${DIAL / 2})`}
-                />
-              </svg>
-              {/* Three-pulse completion halo — removed after its 3rd pass;
-                  never rendered under reduced motion. */}
-              {celebrating && !reducedMotion ? (
-                <div
-                  key={store.celebrateSeq}
-                  className="fct-halo"
-                  style={styles.halo}
-                  onAnimationEnd={() => setHaloSeq(store.celebrateSeq)}
-                  aria-hidden
-                />
-              ) : null}
-              <div style={styles.dialCenter}>
-                <div
-                  style={styles.clockStack}
-                  role="timer"
-                  aria-label={`${timeLabel} remaining of ${formatTime(store.totalSec)} — ${preset.name} ${stateLabel}`}>
-                  <div style={styles.digitsRow}>
-                    <FlipDigit value={digits[0]} delayMs={store.flipDelays[0]} reducedMotion={reducedMotion} />
-                    <FlipDigit value={digits[1]} delayMs={store.flipDelays[1]} reducedMotion={reducedMotion} />
-                    <span style={styles.colon} aria-hidden>
-                      <span style={styles.colonDot} />
-                      <span style={styles.colonDot} />
-                    </span>
-                    <FlipDigit value={digits[2]} delayMs={store.flipDelays[2]} reducedMotion={reducedMotion} />
-                    <FlipDigit value={digits[3]} delayMs={store.flipDelays[3]} reducedMotion={reducedMotion} />
-                  </div>
-                  <span style={styles.sessionLabel}>
-                    {preset.name} · {sessionMinutes} min · {stateLabel}
-                  </span>
-                </div>
-              </div>
+        <main {...stylex.props(s.board)}>
+          <div
+            role="timer"
+            aria-label={isDone ? 'Done' : `${Math.floor(left / 60)} minutes ${left % 60} seconds left`}
+            style={{display: 'contents'}}>
+            <div aria-hidden="true" {...stylex.props(s.pairRow)}>
+              <Flap target={chars[0]} delay={0} />
+              <Flap target={chars[1]} delay={60} />
             </div>
-          </section>
-
-          {/* CONTROLS — −5:00 · play/pause morph · +5:00. */}
-          <div style={styles.controlsRow}>
-            <button
-              type="button"
-              className="fct-btn fct-focusable"
-              style={{
-                ...styles.adjustChip,
-                ...(store.completed || store.remainingSec <= ADJUST_SEC
-                  ? styles.adjustChipDisabled
-                  : null),
-              }}
-              disabled={store.completed || store.remainingSec <= ADJUST_SEC}
-              aria-label="Subtract five minutes"
-              onClick={() => adjust(-ADJUST_SEC)}>
-              <Icon icon={MinusIcon} size="sm" color="inherit" />
-              5:00
-            </button>
-            <div style={styles.playWrap}>
-              {store.running && !reducedMotion ? (
-                <span className="fct-pulse" style={styles.pulseRing} aria-hidden />
-              ) : null}
-              <button
-                type="button"
-                className="fct-btn fct-focusable"
-                style={styles.playBtn}
-                aria-label={
-                  store.completed
-                    ? `Start a new ${preset.name} session`
-                    : store.running
-                      ? 'Pause session'
-                      : 'Start session'
-                }
-                onClick={toggleRun}>
-                <span style={styles.playIconSeat} aria-hidden>
-                  <span
-                    className="fct-anim"
-                    style={{
-                      ...styles.playIconLayer,
-                      opacity: store.running ? 0 : 1,
-                      transform: store.running ? 'scale(0.5) rotate(-45deg)' : 'none',
-                    }}>
-                    <Icon icon={PlayIcon} size="lg" color="inherit" />
-                  </span>
-                  <span
-                    className="fct-anim"
-                    style={{
-                      ...styles.playIconLayer,
-                      opacity: store.running ? 1 : 0,
-                      transform: store.running ? 'none' : 'scale(0.5) rotate(45deg)',
-                    }}>
-                    <Icon icon={PauseIcon} size="lg" color="inherit" />
-                  </span>
-                </span>
-              </button>
+            <div aria-hidden="true" {...stylex.props(s.ticks)}>
+              {Array.from({length: tickCount}, (_, i) => (
+                <span key={i} {...stylex.props(s.tick, spent >= i * 60 + 1 && s.tickOn)} />
+              ))}
             </div>
-            <button
-              type="button"
-              className="fct-btn fct-focusable"
-              style={{
-                ...styles.adjustChip,
-                ...(store.completed || store.remainingSec >= MAX_SEC
-                  ? styles.adjustChipDisabled
-                  : null),
-              }}
-              disabled={store.completed || store.remainingSec >= MAX_SEC}
-              aria-label="Add five minutes"
-              onClick={() => adjust(ADJUST_SEC)}>
-              <Icon icon={PlusIcon} size="sm" color="inherit" />
-              5:00
-            </button>
-          </div>
-
-          {/* PRESETS. */}
-          <div style={styles.presetRow} role="group" aria-label="Session presets">
-            {PRESETS.map(item => {
-              const active = store.presetId === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="fct-btn fct-focusable"
-                  style={{...styles.presetChip, ...(active ? styles.presetChipActive : null)}}
-                  aria-pressed={active}
-                  onClick={() => selectPreset(item.id)}>
-                  <span style={styles.presetName}>{item.name}</span>
-                  <span style={styles.presetTime}>{formatTime(item.sec)}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* DEMO — fast path to the 00:00 choreography. */}
-          <div style={styles.demoRow}>
-            <button
-              type="button"
-              className="fct-btn fct-focusable"
-              style={{
-                ...styles.demoChip,
-                ...(store.completed || store.remainingSec <= SKIP_TO_SEC
-                  ? styles.adjustChipDisabled
-                  : null),
-              }}
-              disabled={store.completed || store.remainingSec <= SKIP_TO_SEC}
-              onClick={skipToLastFive}>
-              <Icon icon={FastForwardIcon} size="sm" color="inherit" />
-              Skip to last 5s
-            </button>
-          </div>
-
-          {/* COMPLETION — slides up at 00:00; today's streak dot pops. */}
-          {store.completed ? (
-            <section
-              key={store.celebrateSeq}
-              className="fct-rise"
-              style={styles.completeCard}
-              aria-label="Session summary">
-              <div style={styles.completeHeader}>
-                <span style={styles.completeSeat} aria-hidden>
-                  <Icon icon={CheckIcon} size="md" color="inherit" />
-                </span>
-                <div style={styles.completeText}>
-                  <h2 style={styles.completeTitle}>
-                    Session complete · {sessionMinutes} min
-                  </h2>
-                  <span style={styles.completeSub}>
-                    {streakCount}-day streak · {TODAY_LABEL}
-                  </span>
-                </div>
-              </div>
-              <div style={styles.streakRow}>
-                {STREAK_DAYS.map(day => {
-                  const filled = day.done || (day.isToday === true && store.todayFilled);
-                  const popsIn = day.isToday === true && store.todayFilled && !reducedMotion;
-                  return (
-                    <span key={day.id} style={styles.streakDay}>
-                      <span
-                        className={popsIn ? 'fct-pop' : undefined}
-                        style={{...styles.streakDot, ...(filled ? styles.streakDotFilled : null)}}
-                        aria-hidden>
-                        {filled ? <Icon icon={CheckIcon} size="xsm" color="inherit" /> : null}
-                      </span>
-                      <span style={styles.streakDayLabel}>{day.label}</span>
-                    </span>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                className="fct-btn fct-focusable"
-                style={styles.startAnotherBtn}
-                onClick={toggleRun}>
-                Start another
-              </button>
-            </section>
-          ) : null}
-
-          {/* TODAY STATS — derive from the same store as the completion. */}
-          <h2 style={styles.sectionHeader}>Today · {TODAY_LABEL}</h2>
-          <div style={styles.statCard}>
-            <div style={styles.statCell}>
-              <span style={styles.statValue}>{store.doneSessions}</span>
-              <span style={styles.statCaption}>Sessions</span>
-            </div>
-            <span style={styles.statHairline} aria-hidden />
-            <div style={styles.statCell}>
-              <span style={styles.statValue}>{store.doneMinutes} min</span>
-              <span style={styles.statCaption}>Focus time</span>
-            </div>
-            <span style={styles.statHairline} aria-hidden />
-            <div style={styles.statCell}>
-              <span style={{...styles.statValue, display: 'flex', alignItems: 'center', gap: 4}}>
-                <span style={{color: BRAND_ACCENT, display: 'inline-flex'}} aria-hidden>
-                  <Icon icon={FlameIcon} size="md" color="inherit" />
-                </span>
-                {streakCount}
-              </span>
-              <span style={styles.statCaption}>Day streak</span>
+            <div aria-hidden="true" {...stylex.props(s.pairRow)}>
+              <Flap target={chars[2]} delay={120} />
+              <Flap target={chars[3]} delay={180} />
             </div>
           </div>
         </main>
 
-        {/* Sticky toast dock — ONE polite live region at bottom:16. */}
-        <div style={styles.dockWrap}>
-          <div style={styles.toastRegion} aria-live="polite" role="status">
-            {store.toast != null ? (
-              <div key={store.toast.seq} className="fct-fade" style={styles.toast}>
-                <span style={styles.toastText}>{store.toast.text}</span>
-                <button
-                  type="button"
-                  className="fct-btn fct-focusable"
-                  style={styles.toastDismiss}
-                  aria-label="Dismiss message"
-                  onClick={() => setStore(prev => ({...prev, toast: null}))}>
-                  <Icon icon={XIcon} size="sm" color="inherit" />
-                </button>
-              </div>
-            ) : null}
-          </div>
+        <div role="group" aria-label="Length" {...stylex.props(s.lengths)}>
+          {LENGTHS.map(each => (
+            <button
+              key={each.id}
+              type="button"
+              aria-pressed={each.id === lengthId}
+              {...stylex.props(shell.tap, s.length, each.id === lengthId && s.lengthOn)}
+              onClick={() => load(each.id)}>
+              {each.name} {each.minutes}
+            </button>
+          ))}
         </div>
+
+        <div {...stylex.props(s.controls)}>
+          <button
+            type="button"
+            aria-label="Five minutes less"
+            disabled={isDone || left <= 60}
+            {...stylex.props(shell.tap, s.ghost, s.nudge)}
+            style={{display: 'flex'}}
+            onClick={() => nudge(-300)}>
+            <Icon icon={MinusIcon} size="md" />5
+          </button>
+          <button
+            type="button"
+            aria-label={isDone ? (lengthId === 'break' ? 'Start focusing' : 'Start a break') : isRunning ? 'Pause' : 'Start'}
+            {...stylex.props(shell.tap, s.play)}
+            onClick={() => (isDone ? load(lengthId === 'break' ? 'focus' : 'break', true) : setIsRunning(!isRunning))}>
+            <span {...stylex.props(s.playIcon, isRunning && s.playGone)}>
+              <PlayIcon size={38} fill="currentColor" strokeWidth={1.5} style={{display: 'block', marginInlineStart: 4}} />
+            </span>
+            <span {...stylex.props(s.playIcon, !isRunning && s.playGone)}>
+              <PauseIcon size={38} fill="currentColor" strokeWidth={1.5} style={{display: 'block'}} />
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="Five minutes more"
+            disabled={isDone}
+            {...stylex.props(shell.tap, s.ghost, s.nudge)}
+            style={{display: 'flex'}}
+            onClick={() => nudge(300)}>
+            <Icon icon={PlusIcon} size="md" />5
+          </button>
+        </div>
+
+        <footer aria-live="polite" {...stylex.props(s.foot)}>
+          {isDone ? (
+            <button
+              type="button"
+              {...stylex.props(shell.tap, s.skip, s.ghost)}
+              onClick={() => load(lengthId === 'break' ? 'focus' : 'break', true)}>
+              {lengthId === 'break' ? 'Back to focus' : `${sessions} sessions today. Take a break?`}
+            </button>
+          ) : left > 5 ? (
+            <button
+              type="button"
+              {...stylex.props(shell.tap, s.skip, s.ghost)}
+              onClick={() => {
+                setLeft(5);
+                setIsRunning(true);
+              }}>
+              Skip to the last 5 seconds
+            </button>
+          ) : (
+            <span {...stylex.props(shell.body)}>Nearly there</span>
+          )}
+        </footer>
       </div>
+
+      <BottomSheet isOpen={isWeekOpen} onOpenChange={setIsWeekOpen} label="This week" height="hug" padding={5} style={SHEET}>
+        <div {...stylex.props(shell.sheetBody)}>
+          <div>
+            <Heading level={2} xstyle={shell.title}>
+              {hours(week.reduce((sum, each) => sum + each.minutes, 0))} this week
+            </Heading>
+            <p {...stylex.props(shell.note)}>
+              {hours(minutes)} today, in {sessions} sessions
+            </p>
+          </div>
+          <div {...stylex.props(s.bars)}>
+            {week.map((each, i) => (
+              <div key={each.day} {...stylex.props(s.day)}>
+                <span {...stylex.props(s.barText)}>{each.minutes === 0 ? '' : each.minutes}</span>
+                <span
+                  {...stylex.props(s.bar, i === TODAY && s.barNow)}
+                  style={{height: `${(each.minutes / tallest) * 74}%`}}
+                />
+                {i === TODAY ? 'Today' : each.day}
+              </div>
+            ))}
+          </div>
+          <Button label="Done" variant="secondary" width="100%" xstyle={shell.cta} onClick={() => setIsWeekOpen(false)} />
+        </div>
+      </BottomSheet>
     </div>
   );
 }

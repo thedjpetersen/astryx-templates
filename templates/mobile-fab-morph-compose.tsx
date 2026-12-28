@@ -3,1409 +3,1124 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Fernpad notes household frozen
- *   at TODAY 'Fri, Jul 10': 8 notes (1 pinned text, 2 checklists at
- *   '5 of 8' and '2 of 6', 2 voice memos at 0:42 and 0:17, 1 photo note
- *   as a hue-210 gradient tile with a 'WB' monogram, 2 plain texts), fixed
- *   time labels ('Today 8:12 AM' … 'Jun 29'), and three quick-add seed
- *   notes (Photo / Voice / Checklist) inserted verbatim by the speed dial.
- *   No Date.now(), no Math.random(), no network media (art = hue-gradient
- *   tiles + monograms). Every count on screen derives from the one notes
- *   array (header caption '8 notes · 1 pinned' → 9 after a post).
- * @output Fernpad — FAB Morph Composer: a 390px MOBILE notes screen whose
- *   centerpiece is a 56px brand FAB (bottom-right, riding the sticky dock
- *   above the toast region). TAP: the FAB fades down while a bottom-
- *   anchored 320px compose card expands out of its corner — transform
- *   scale 0.15→1 + border-radius 999→16 + opacity, transform-origin pinned
- *   to the FAB's center — over a scrim that fades in behind (all absolute
- *   INSIDE shell). Post collapses the sheet back into the FAB (reverse
- *   morph via class removal), then the new note card inserts at the top of
- *   the list with a -8px slide-in and a brand-tint highlight pulse that
- *   decays over 1.1s; the toast dock announces 'Note posted'. LONG-PRESS
- *   (450ms pointerdown→timer, with a stroke-dashoffset ring filling around
- *   the FAB): a speed-dial arc fans 3 mini-actions (Photo note / Voice
- *   note / Checklist) out along a 96px arc with staggered overshoot
- *   (cubic-bezier(0.34,1.56,0.64,1), 50ms per index); each mini carries a
- *   label chip; Escape or scrim tap retracts in reverse stagger. The 44×44
- *   '⋯' button beside the FAB is the MANDATORY BUTTON PATH to the same
- *   speed dial (same openDial state update); the FAB itself is a plain
- *   button, so tap-to-compose needs no gesture. Notes expand/collapse in
- *   place on tap (aria-expanded), and a navBar pin toggle re-sorts pinned
- *   notes first.
- * @position Page template; emitted by `astryx template mobile-fab-morph-compose`
+ * Fernpad, a notes app built around one button that becomes the thing you write in.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome — the 52px navBar
- *   at y=0 is the first pixel). All overlays (scrim z40, compose sheet
- *   z41, speed-dial minis inside the dock raised to z41) are
- *   position:'absolute' INSIDE shell; position:fixed is banned. While the
- *   sheet or dial is open, shell locks to {height:'100dvh',
- *   overflow:'hidden'} and restores on close. ONE polite toast dock
- *   (aria-live) rides the sticky bottom dock at bottom:16 (no tabBar
- *   here); a new toast REPLACES the old.
- * Animation contract: transform + opacity only, plus the two sanctioned
- *   extras — border-radius on the FAB→sheet morph (the spec's named
- *   mechanic) and stroke-dashoffset on the 450ms hold ring. Springy
- *   overshoot = cubic-bezier(0.34,1.56,0.64,1) (speed-dial fan);
- *   decelerate = cubic-bezier(0.22,1,0.36,1) (sheet morph, note slide-in).
- *   Phases chain via state classes + cleaned-up timers; stagger via
- *   per-index transitionDelay. REDUCED MOTION (matchMedia read once in a
- *   useEffect with a change listener, mirrored by a CSS backstop): sheet
- *   and scrim become opacity-only crossfades, the speed dial pops in place
- *   without travel or stagger, the highlight pulse and slide-in are
- *   REMOVED, and the hold ring fills as an opacity step.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT = light-dark(#0F766E, #5EEAD4) — white 17px text on
- *   #0F766E ≈ 5.5:1; near-black #06201C on #5EEAD4 ≈ 11.5:1; as a bare
- *   fill, #0F766E on the white card ≈ 5.5:1 and #5EEAD4 on the ~#1C1C1E
- *   dark card ≈ 11:1, both ≥3:1. Sanctioned non-brand literals: the scrim
- *   pair and the photo-note art gradient (id-derived hsl fixture art —
- *   white monogram on 45%/26%-lightness stops ≈ 4.6:1+ both schemes).
- *   Never var(--color-text).
- * Density grid (MOBILE): 16px screen inset · 12px card gaps · 24px section
- *   gaps · 8px chip gaps; navBar 52px sticky top z20 with hairline; note
- *   cards 12px radius 1px border; FAB 56px at right:16 bottom:76 (above
- *   the toast dock at bottom:16); minis 44px circles; every interactive
- *   target ≥44×44. TYPE: 17/600 nav title · 16/600 note titles · 13/400
- *   snippets/meta · 11/500 eyebrows and chips; tabular-nums on counts.
+ * Frame: header | search | two columns of notes | the button, bottom right.
  *
- * Responsive contract:
- * - Fluid 320–430: note cards and the sheet are inset-16 fluid width; the
- *   speed-dial arc (96px radius up-left from the FAB) stays inside 320
- *   (longest chip run ≈ 237px from the right edge). overflowX:'clip'
- *   backstop on shell.
- * - Desktop stage: useElementWidth ResizeObserver on the wrapper
- *   (container width, not viewport) — >560px renders the standard
- *   centered phone column (maxWidth 430, marginInline auto, borderInline
- *   hairline) on a --color-background-muted backdrop; never a stretched
- *   relayout.
+ * Tap the button and it grows into a note; the plus turns into the check that
+ * saves it, in the same corner. Hold it and four kinds of note fan out; slide to
+ * one and let go. The same four kinds are in the open note, so nothing needs the
+ * hold.
+ *
+ * Responsive contract: one 430px column at every width, full height.
+ *
+ * Color policy: tokens, one fern green, and four paper tints for the notes.
+ *
+ * Fixture policy: eight fixed notes. Recording is a made-up waveform on a timer.
  */
 
 import {useEffect, useRef, useState} from 'react';
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-  RefObject,
-} from 'react';
+import type {CSSProperties, KeyboardEvent, PointerEvent} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
 import {
-  CameraIcon,
+  CheckIcon,
+  ImageIcon,
   ListChecksIcon,
   MicIcon,
-  MoreHorizontalIcon,
+  PauseIcon,
   PinIcon,
+  PlayIcon,
   PlusIcon,
-  StickyNoteIcon,
+  SearchIcon,
+  SquareIcon,
+  Trash2Icon,
+  TypeIcon,
   XIcon,
 } from 'lucide-react';
+import type {LucideIcon} from 'lucide-react';
 
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {TextArea} from '@astryxdesign/core/TextArea';
+import {IconButton} from '@astryxdesign/core/IconButton';
 import {TextInput} from '@astryxdesign/core/TextInput';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
+const PALETTE = {
+  '--stage': 'light-dark(#F8F7F1, #12140F)',
+  '--page': 'light-dark(#ECEBE1, #1B1E17)',
+  '--sheet': 'light-dark(#FFFFFF, #23271E)',
+  '--color-accent': 'light-dark(#2C6B3F, #8CCB8F)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #0D2212)',
+  '--color-accent-muted': 'light-dark(#DCEBDD, #29402C)',
+  '--plain': 'light-dark(#FFFFFF, #1F221B)',
+  '--moss': 'light-dark(#DDEBD3, #26351F)',
+  '--butter': 'light-dark(#FBEBB4, #3B331A)',
+  '--clay': 'light-dark(#F8DACB, #40291F)',
+  '--sky': 'light-dark(#D6E7F0, #1F323D)',
+} as CSSProperties;
 
-// THE quarantined brand literal (Fernpad teal). White 17px text on #0F766E
-// ≈ 5.5:1; near-black #06201C on #5EEAD4 ≈ 11.5:1. As a bare fill vs
-// surfaces: #0F766E on the white card ≈ 5.5:1 and #5EEAD4 on the ~#1C1C1E
-// dark card ≈ 11:1 — both clear the ≥3:1 bar for meaningful fills (FAB,
-// hold ring, mini glyphs, pin toggle).
-const BRAND_ACCENT = 'light-dark(#0F766E, #5EEAD4)';
-// Text over a BRAND_ACCENT fill (math above).
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #06201C)';
-// Brand-tinted washes — active pin-toggle seat and the fresh-note pulse.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-const BRAND_TINT_20 = `color-mix(in srgb, ${BRAND_ACCENT} 20%, transparent)`;
-// Overlay scrim (sanctioned non-brand literal, like every mobile sibling).
-const SCRIM = 'light-dark(rgba(16, 20, 19, 0.32), rgba(0, 0, 0, 0.55))';
+// ============= PHONE =============
 
-// Hold-ring circumference: r=30 ⇒ 2π·30 ≈ 188.5 (mirrored in the CSS).
-const RING_CIRCUMFERENCE = 188.5;
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, clamp, the FAB→sheet
-// morph, speed-dial fan, hold ring, fresh-note pulse, reduced-motion
-// overrides (class-driven via matchMedia + a media-query backstop).
-// ---------------------------------------------------------------------------
-
-const FMC_CSS = `
-.fmc-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.fmc-btn:disabled { cursor: default; }
-.fmc-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.fmc-clamp2 {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.fmc-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.fmc-scrim { opacity: 0; transition: opacity 240ms ease; }
-.fmc-scrim-open { opacity: 1; }
-/* FAB→sheet morph: closed pose is a scaled-down circle at the FAB's
-   corner (transform-origin set inline); opening adds .fmc-sheet-open. */
-.fmc-sheet {
-  transform: scale(0.15);
-  border-radius: 999px;
-  opacity: 0;
-  transition:
-    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 340ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 220ms ease;
-}
-.fmc-sheet-open { transform: none; border-radius: 16px; opacity: 1; }
-.fmc-fab {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
-}
-/* Speed-dial minis: overshoot fan; per-index delay set inline. */
-.fmc-mini {
-  transition:
-    transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    opacity 180ms ease;
-}
-/* 450ms hold ring — stroke-dashoffset is a sanctioned animated property. */
-.fmc-ring-rest {
-  stroke-dashoffset: ${RING_CIRCUMFERENCE};
-  opacity: 0;
-  transition: stroke-dashoffset 120ms ease, opacity 120ms ease;
-}
-.fmc-ring-fill {
-  stroke-dashoffset: 0;
-  opacity: 1;
-  transition: stroke-dashoffset 450ms linear, opacity 80ms ease;
-}
-@keyframes fmc-note-in {
-  from { transform: translateY(-8px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.fmc-note-in { animation: fmc-note-in 260ms cubic-bezier(0.22, 1, 0.36, 1); }
-@keyframes fmc-pulse {
-  from { opacity: 0.9; }
-  to { opacity: 0; }
-}
-.fmc-pulse { animation: fmc-pulse 1100ms ease-out 120ms forwards; }
-/* REDUCED MOTION — .fmc-rm is set from matchMedia in JS; the media query
-   below is a pure-CSS backstop. Sheet/scrim: opacity only. Dial: pop in
-   place (JS also zeroes travel + delays). Pulse/slide-in: removed. */
-.fmc-rm .fmc-sheet {
-  transform: none;
-  border-radius: 16px;
-  transition: opacity 150ms ease;
-}
-.fmc-rm .fmc-fab { transition: opacity 120ms ease; }
-.fmc-rm .fmc-mini { transition: opacity 120ms ease; }
-.fmc-rm .fmc-ring-fill { transition: opacity 80ms ease; }
-.fmc-rm .fmc-note-in { animation: none; }
-.fmc-rm .fmc-pulse { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .fmc-sheet { transform: none; border-radius: 16px; transition: opacity 150ms ease; }
-  .fmc-fab { transition: opacity 120ms ease; }
-  .fmc-mini { transition: opacity 120ms ease; }
-  .fmc-ring-fill { transition: opacity 80ms ease; }
-  .fmc-note-in { animation: none; }
-  .fmc-pulse { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  wrapDesktop: {background: 'var(--color-background-muted)'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20, always-on hairline.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start', minWidth: 0},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end', minWidth: 0},
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    margin: 0,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  brandSeat: {width: 44, height: 44, display: 'grid', placeItems: 'center'},
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  iconBtnActive: {color: BRAND_ACCENT, background: BRAND_TINT_12},
-  main: {flex: 1, display: 'flex', flexDirection: 'column'},
-  // Summary caption — every number derives from the notes array.
-  summaryRow: {
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // NOTE LIST — individual 12px-radius cards, 12px gaps, 16px inset;
-  // bottom padding clears the FAB cluster (76 + 56 + 16).
-  noteList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 12,
-    paddingBottom: 150,
-  },
-  noteCard: {
-    position: 'relative',
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  noteBtn: {
-    width: '100%',
-    minHeight: 64,
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: 12,
-    padding: '12px 16px',
-  },
-  noteSeat: {
-    width: 40,
-    height: 40,
-    flexShrink: 0,
-    borderRadius: 10,
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-  },
-  // Photo-note fixture art — hue gradient + monogram, no network media.
-  noteArt: {
-    width: 40,
-    height: 40,
-    flexShrink: 0,
-    borderRadius: 10,
-    display: 'grid',
-    placeItems: 'center',
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-  },
-  noteText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 4},
-  noteTitleRow: {display: 'flex', alignItems: 'center', gap: 6, minWidth: 0},
-  noteTitle: {
-    fontSize: 16,
-    fontWeight: 600,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  pinGlyph: {color: BRAND_ACCENT, display: 'inline-flex', flexShrink: 0},
-  noteSnippet: {
-    margin: 0,
-    fontSize: 13,
-    lineHeight: 1.45,
-    color: 'var(--color-text-secondary)',
-  },
-  noteBody: {
-    margin: 0,
-    fontSize: 13,
-    lineHeight: 1.5,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'pre-line',
-  },
-  noteMeta: {
-    fontSize: 11,
-    fontWeight: 500,
-    letterSpacing: '0.02em',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // Fresh-note highlight pulse — an opacity-only tint overlay that decays.
-  pulseOverlay: {
-    position: 'absolute',
-    inset: 0,
-    background: BRAND_TINT_20,
-    pointerEvents: 'none',
-    opacity: 0,
-  },
-  // STICKY DOCK — zero-height sticky line at the shell bottom; the toast
-  // region (bottom:16) and FAB cluster (bottom:76) hang above it. zIndex
-  // is raised to 41 inline while the speed dial is open so the minis ride
-  // above the z40 scrim.
-  dockWrap: {position: 'sticky', bottom: 0, height: 0, zIndex: 20},
-  toastRegion: {
-    position: 'absolute',
-    bottom: 16,
-    insetInline: 16,
+const shell = stylex.create({
+  page: {
     display: 'flex',
     justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toast: {
-    pointerEvents: 'auto',
-    minHeight: 48,
-    maxWidth: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
+    height: '100dvh',
     overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  toastDismiss: {
-    width: 44,
-    height: 48,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  fabCluster: {position: 'absolute', right: 16, bottom: 76, width: 56, height: 56},
-  fab: {
-    position: 'absolute',
-    inset: 0,
-    width: 56,
-    height: 56,
-    borderRadius: '50%',
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    display: 'grid',
-    placeItems: 'center',
-    boxShadow: '0 6px 16px var(--color-shadow)',
-    touchAction: 'none',
-  },
-  fabHidden: {transform: 'scale(0.4)', opacity: 0, pointerEvents: 'none'},
-  holdRing: {position: 'absolute', inset: -6, pointerEvents: 'none'},
-  moreBtn: {
-    position: 'absolute',
-    right: 68,
-    top: 6,
-    width: 44,
-    height: 44,
-    borderRadius: '50%',
-    border: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-    color: 'var(--color-text-secondary)',
-    display: 'grid',
-    placeItems: 'center',
-    boxShadow: '0 2px 8px var(--color-shadow)',
-  },
-  // Speed-dial mini — [label chip, 44px circle] growing leftward from a
-  // right anchor so the circle lands exactly on its arc point.
-  mini: {
-    position: 'absolute',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    transformOrigin: 'calc(100% - 22px) 50%',
-  },
-  miniChip: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.02em',
-    padding: '5px 10px',
-    borderRadius: 999,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    boxShadow: '0 2px 8px var(--color-shadow)',
+    backgroundColor: 'var(--page)',
     color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
+    fontFamily: 'var(--font-family-body)',
+    WebkitFontSmoothing: 'antialiased',
   },
-  miniCircle: {
-    width: 44,
-    height: 44,
-    flexShrink: 0,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    boxShadow: '0 2px 8px var(--color-shadow)',
-    color: BRAND_ACCENT,
-  },
-  // OVERLAYS — scrim z40, compose sheet z41, absolute INSIDE shell.
-  scrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 16,
-    bottom: 16,
-    height: 320,
-    zIndex: 41,
+  phone: {
+    position: 'relative',
+    isolation: 'isolate',
     display: 'flex',
     flexDirection: 'column',
-    gap: 12,
-    padding: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    boxShadow: '0 12px 40px var(--color-shadow)',
+    width: '100%',
+    maxWidth: '430px',
+    height: '100%',
     overflow: 'hidden',
-    // FAB center relative to the sheet box: 28px from its right edge,
-    // 88px above its bottom edge (FAB bottom 76 + r 28 − sheet bottom 16).
-    transformOrigin: 'calc(100% - 28px) calc(100% - 88px)',
+    backgroundColor: 'var(--stage)',
+    boxShadow: {
+      default: 'none',
+      '@media (min-width: 480px)': '0 0 0 1px var(--color-border), var(--shadow-high)',
+    },
   },
-  sheetHeader: {
-    height: 44,
-    marginBlock: -6,
+  header: {
+    display: 'flex',
+    flexShrink: 0,
+    alignItems: 'center',
+    gap: '8px',
+    minHeight: '60px',
+    paddingInlineStart: '20px',
+    paddingInlineEnd: '10px',
+    paddingBlockStart: 'max(4px, env(safe-area-inset-top))',
+  },
+  scroll: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+  title: {
+    margin: 0,
+    fontSize: '26px',
+    lineHeight: '32px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+  },
+  section: {margin: 0, fontSize: '17px', lineHeight: '24px', fontWeight: 650},
+  body: {margin: 0, fontSize: '15px', lineHeight: '21px'},
+  note: {
+    margin: 0,
+    fontSize: '14px',
+    lineHeight: '19px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  tap: {
+    appearance: 'none',
+    margin: 0,
+    padding: 0,
+    borderWidth: '0px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    touchAction: 'manipulation',
+    WebkitTapHighlightColor: 'transparent',
+    outlineWidth: {default: '0px', ':focus-visible': '2px'},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: '2px',
+    transitionProperty: 'background-color, border-color, color, opacity, transform',
+    transitionDuration: '160ms',
+  },
+  round: {width: '44px', height: '44px', flexShrink: 0, borderRadius: '22px'},
+  cta: {height: '50px', borderRadius: '16px', fontSize: '16px', fontWeight: 600},
+  sheetBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '20px',
+    paddingBlockStart: '4px',
+    paddingBlockEnd: 'max(8px, env(safe-area-inset-bottom))',
+  },
+  toast: {
+    position: 'absolute',
+    insetInline: '12px',
+    zIndex: 40,
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: '8px',
+    minHeight: '52px',
+    paddingInlineStart: '18px',
+    paddingInlineEnd: '6px',
+    borderRadius: '18px',
+    backgroundColor: 'var(--color-background-inverted)',
+    color: 'var(--color-background-surface)',
+    boxShadow: 'var(--shadow-high)',
+    fontSize: '15px',
+    lineHeight: '20px',
+    animationName: {
+      default: stylex.keyframes({
+        from: {opacity: 0, transform: 'translateY(14px)'},
+        to: {opacity: 1, transform: 'none'},
+      }),
+      '@media (prefers-reduced-motion: reduce)': 'none',
+    },
+    animationDuration: '240ms',
+    animationTimingFunction: 'var(--ease-standard)',
+  },
+  toastText: {flexGrow: 1, minWidth: 0, paddingBlock: '8px'},
+  toastAction: {
     flexShrink: 0,
+    height: '44px',
+    paddingInline: '14px',
+    borderRadius: '14px',
+    fontWeight: 700,
   },
-  sheetTitle: {fontSize: 17, fontWeight: 600, margin: 0},
-  sheetFields: {display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0},
-  sheetFooter: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 16,
-    flexShrink: 0,
-  },
-  discardBtn: {
-    height: 44,
-    paddingInline: 12,
-    borderRadius: 12,
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    display: 'grid',
-    placeItems: 'center',
-  },
-  postBtn: {
-    height: 44,
-    minWidth: 96,
-    paddingInline: 20,
-    borderRadius: 12,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  postBtnDisabled: {
-    background: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-  },
-};
+});
 
-// ============= DATA =============
-// Deterministic fixtures — TODAY frozen at 'Fri, Jul 10' (labels are fixed
-// strings; no wall-clock reads anywhere).
+/** Sheets stay as wide as the phone, also on a desktop. */
+const SHEET = {maxWidth: 430};
 
-type NoteKind = 'text' | 'checklist' | 'voice' | 'photo';
+interface ToastState {
+  id: number;
+  text: string;
+  undo?: () => void;
+}
+
+/** One toast at a time. A new one replaces the last. */
+function useToast() {
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const count = useRef(0);
+  useEffect(() => {
+    if (toast == null) return undefined;
+    const timer = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  const show = (text: string, undo?: () => void) => {
+    count.current += 1;
+    setToast({id: count.current, text, undo});
+  };
+  return {toast, show, clear: () => setToast(null)};
+}
+
+function Toast({toast, bottom, onClear}: {toast: ToastState | null; bottom: number; onClear: () => void}) {
+  return (
+    <div role="status" aria-live="polite">
+      {toast != null && (
+        <div key={toast.id} {...stylex.props(shell.toast)} style={{bottom}}>
+          <span {...stylex.props(shell.toastText)}>{toast.text}</span>
+          {toast.undo != null && (
+            <button
+              type="button"
+              {...stylex.props(shell.tap, shell.toastAction)}
+              onClick={() => {
+                toast.undo?.();
+                onClear();
+              }}>
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============= NOTES =============
+
+type Kind = 'text' | 'list' | 'voice' | 'photo';
+type Art = 'fern' | 'ridge' | 'shelf';
 
 interface Note {
   id: string;
-  kind: NoteKind;
+  kind: Kind;
+  tint: 'plain' | 'moss' | 'butter' | 'clay' | 'sky';
   title: string;
-  snippet: string;
-  body: string;
-  timeLabel: string;
-  pinned: boolean;
-  /** Kind-specific stat: '5 of 8 done' / '0:42'. */
-  extra: string | null;
-  /** Photo notes only — id-derived art hue + monogram. */
-  hue: number | null;
-  mono: string | null;
+  body?: string;
+  items?: {text: string; done: boolean}[];
+  seconds?: number;
+  art?: Art;
+  pinned?: boolean;
+  isNew?: boolean;
 }
 
-const KIND_LABEL: Record<NoteKind, string> = {
-  text: 'Note',
-  checklist: 'Checklist',
-  voice: 'Voice memo',
-  photo: 'Photo',
-};
+const KINDS: {id: Kind; label: string; icon: LucideIcon}[] = [
+  {id: 'text', label: 'Text', icon: TypeIcon},
+  {id: 'list', label: 'Checklist', icon: ListChecksIcon},
+  {id: 'voice', label: 'Voice', icon: MicIcon},
+  {id: 'photo', label: 'Photo', icon: ImageIcon},
+];
+const DIAL: Kind[] = ['photo', 'voice', 'list'];
 
-const KIND_ICON = {
-  text: StickyNoteIcon,
-  checklist: ListChecksIcon,
-  voice: MicIcon,
-  photo: CameraIcon,
-} as const;
-
-// 8 fixture notes (per spec). 1 pinned, 2 checklists, 2 voice, 1 photo.
-const NOTES: Note[] = [
+const START: Note[] = [
   {
-    id: 'garden',
-    kind: 'text',
-    title: 'Rooftop garden supply run',
-    snippet: 'Bagged soil ×3, drip-line couplers, shade cloth for the tomatoes before the heat wave lands Saturday.',
-    body: 'Bagged soil ×3, drip-line couplers, shade cloth for the tomatoes before the heat wave lands Saturday.\nAsk the co-op about the rain-barrel diverter — Marta said they restocked Tuesday.',
-    timeLabel: 'Today 8:12 AM',
+    id: 'n1',
+    kind: 'list',
+    tint: 'moss',
+    title: 'Saturday hike',
     pinned: true,
-    extra: null,
-    hue: null,
-    mono: null,
+    items: [
+      {text: 'Fill both bottles', done: true},
+      {text: 'Trail map offline', done: true},
+      {text: 'Call Wren about the car', done: false},
+      {text: 'Snacks for five', done: false},
+    ],
   },
+  {id: 'n2', kind: 'photo', tint: 'plain', title: 'The fern by the back step', art: 'fern'},
+  {id: 'n3', kind: 'voice', tint: 'sky', title: 'Chorus idea', seconds: 42},
   {
-    id: 'packing',
-    kind: 'checklist',
-    title: 'Packing — Lake Wenatchee',
-    snippet: 'Tent poles, bear canister, headlamps charged, dry bags…',
-    body: '✓ Tent poles\n✓ Bear canister\n✓ Headlamps charged\n✓ Dry bags\n✓ Stove fuel\n· Water filter\n· First-aid restock\n· Trailhead permit printout',
-    timeLabel: 'Today 7:40 AM',
-    pinned: false,
-    extra: '5 of 8 done',
-    hue: null,
-    mono: null,
-  },
-  {
-    id: 'standup',
-    kind: 'voice',
-    title: 'Standup ramble',
-    snippet: 'Rolled-over notes on the flaky import job and Thursday’s demo order.',
-    body: 'Recording — 0:42. Rolled-over notes on the flaky import job and Thursday’s demo order.',
-    timeLabel: 'Yesterday',
-    pinned: false,
-    extra: '0:42',
-    hue: null,
-    mono: null,
-  },
-  {
-    id: 'whiteboard',
-    kind: 'photo',
-    title: 'Whiteboard — Q3 roadmap',
-    snippet: 'Sketch from the planning room before it got erased.',
-    body: 'Sketch from the planning room before it got erased. Left column is the committed lane; the dotted arrows are stretch.',
-    timeLabel: 'Yesterday',
-    pinned: false,
-    extra: null,
-    hue: 210,
-    mono: 'WB',
-  },
-  {
-    id: 'sourdough',
+    id: 'n4',
     kind: 'text',
-    title: 'Sourdough timing notes',
-    snippet: 'Levain at 7am, autolyse 90 min, folds every 45 — oven spring finally fixed by the colder proof.',
-    body: 'Levain at 7am, autolyse 90 min, folds every 45 — oven spring finally fixed by the colder proof.\nNext bake: try 78% hydration and hold back 50g of the water.',
-    timeLabel: 'Wed',
-    pinned: false,
-    extra: null,
-    hue: null,
-    mono: null,
+    tint: 'butter',
+    title: 'Soup that worked',
+    body: 'Two leeks, one potato, stock from Sunday. Blend half. Lemon at the end, more than you think.',
   },
   {
-    id: 'gifts',
+    id: 'n5',
     kind: 'text',
-    title: 'Gift ideas — Dad’s 60th',
-    snippet: 'Restored hand plane, the birdwatching scope Renee mentioned, or the ferry-and-oysters day trip.',
-    body: 'Restored hand plane, the birdwatching scope Renee mentioned, or the ferry-and-oysters day trip.\nBudget cap $180 if we split three ways.',
-    timeLabel: 'Tue',
-    pinned: false,
-    extra: null,
-    hue: null,
-    mono: null,
+    tint: 'plain',
+    title: 'Dad’s sizes',
+    body: 'Shoes 10½, wide. Shirts large, tall. Hates collars.',
   },
+  {id: 'n6', kind: 'photo', tint: 'plain', title: 'Shelf for the hallway', art: 'shelf'},
   {
-    id: 'fixit',
-    kind: 'checklist',
-    title: 'Apartment fix-it list',
-    snippet: 'Bathroom fan rattle, patch hallway scuff, re-caulk tub…',
-    body: '✓ Bathroom fan rattle\n✓ Patch hallway scuff\n· Re-caulk tub\n· Balcony door latch\n· Replace entry bulb\n· Tighten towel bar',
-    timeLabel: 'Jul 3',
-    pinned: false,
-    extra: '2 of 6 done',
-    hue: null,
-    mono: null,
+    id: 'n7',
+    kind: 'list',
+    tint: 'clay',
+    title: 'Before the landlord visits',
+    items: [
+      {text: 'Bleed the radiator', done: true},
+      {text: 'Hide the drill', done: false},
+    ],
   },
-  {
-    id: 'chorus',
-    kind: 'voice',
-    title: 'Chorus melody idea',
-    snippet: 'Hummed over the bridge chords — the lift lands on the fourth bar.',
-    body: 'Recording — 0:17. Hummed over the bridge chords — the lift lands on the fourth bar.',
-    timeLabel: 'Jun 29',
-    pinned: false,
-    extra: '0:17',
-    hue: null,
-    mono: null,
-  },
+  {id: 'n8', kind: 'voice', tint: 'sky', title: 'What Ida said about owls', seconds: 17},
 ];
 
-// Speed-dial arc — 3 minis fanned up-left from the FAB center on a 96px
-// radius (angles 90° / 120° / 150° from horizontal). dx/dy are offsets
-// from the FAB center; the closed pose translates each mini back by
-// (-dx,-dy) so the fan visually erupts from the FAB.
-interface MiniAction {
-  kind: 'photo' | 'voice' | 'checklist';
-  label: string;
-  icon: typeof CameraIcon;
-  dx: number;
-  dy: number;
+const TINTS: Note['tint'][] = ['butter', 'moss', 'clay', 'sky'];
+const level = (i: number) => 0.28 + 0.72 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.61 + 0.4));
+const length = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`;
+
+/** About how tall a card will be, so the two columns end near each other. */
+function roughHeight(note: Note): number {
+  const art = {fern: 190, ridge: 138, shelf: 126};
+  const lines = Math.ceil(note.title.length / 17) + (note.art ? 0 : Math.ceil((note.body ?? '').length / 21));
+  return 40 + lines * 21 + (note.items?.length ?? 0) * 42 + (note.seconds != null ? 52 : 0) + (note.art ? art[note.art] : 0);
 }
 
-const MINI_ACTIONS: MiniAction[] = [
-  {kind: 'photo', label: 'Photo note', icon: CameraIcon, dx: 0, dy: -96},
-  {kind: 'voice', label: 'Voice note', icon: MicIcon, dx: -48, dy: -83},
-  {kind: 'checklist', label: 'Checklist', icon: ListChecksIcon, dx: -83, dy: -48},
-];
-
-// Quick-add seeds — inserted verbatim (deterministic) by the speed dial.
-const QUICK_SEEDS: Record<MiniAction['kind'], Omit<Note, 'id'> & {toastText: string}> = {
-  photo: {
-    kind: 'photo',
-    title: 'Photo note',
-    snippet: 'Add a caption to your shot.',
-    body: 'Add a caption to your shot.',
-    timeLabel: 'Just now',
-    pinned: false,
-    extra: null,
-    hue: 152,
-    mono: 'PN',
-    toastText: 'Photo note added',
-  },
-  voice: {
-    kind: 'voice',
-    title: 'Voice note',
-    snippet: 'Tap record to start a memo.',
-    body: 'Recording — 0:00. Tap record to start a memo.',
-    timeLabel: 'Just now',
-    pinned: false,
-    extra: '0:00',
-    hue: null,
-    mono: null,
-    toastText: 'Voice note added',
-  },
-  checklist: {
-    kind: 'checklist',
-    title: 'Checklist',
-    snippet: 'First item…',
-    body: '· First item…',
-    timeLabel: 'Just now',
-    pinned: false,
-    extra: '0 of 1 done',
-    hue: null,
-    mono: null,
-    toastText: 'Checklist added',
-  },
-};
-
-// Fixture art gradient — same literal in both schemes (reads as photo art,
-// not chrome); white monogram on 45%/26%-lightness stops ≈ 4.6:1+.
-function artGradient(hue: number): string {
-  return `linear-gradient(135deg, hsl(${hue} 45% 40%), hsl(${(hue + 40) % 360} 55% 26%))`;
+function intoColumns(notes: Note[]): [Note[], Note[]] {
+  const columns: [Note[], Note[]] = [[], []];
+  const heights = [0, 0];
+  for (const note of notes) {
+    const to = heights[0] <= heights[1] ? 0 : 1;
+    columns[to].push(note);
+    heights[to] += roughHeight(note);
+  }
+  return columns;
 }
 
-// ---------------------------------------------------------------------------
-// SHARED HOOK — container width (the demo stage is ~1045px inside a 1440px
-// window, so only a ResizeObserver on the wrapper can tell stages apart).
-// ---------------------------------------------------------------------------
+// ============= PICTURES =============
 
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — 28px fern frond: a curled stem with three leaflets; the tip
-// leaflet takes the brand accent over --color-text-primary strokes.
-// ---------------------------------------------------------------------------
-
-function FernpadMark() {
+function Picture({art}: {art: Art}) {
+  if (art === 'fern') {
+    return (
+      <svg viewBox="0 0 160 180" width="100%" role="img" aria-label="A fern frond" style={{display: 'block'}}>
+        <rect width="160" height="180" fill="#17331F" />
+        <circle cx="116" cy="44" r="62" fill="#23492C" />
+        {[0, 1].map(frond => (
+          <g key={frond} transform={frond === 0 ? 'translate(28 176) rotate(18)' : 'translate(112 190) rotate(-24) scale(.74)'}>
+            <path d="M0 0C6-52 6-104-2-156" fill="none" stroke="#CFE8A4" strokeWidth="2.4" strokeLinecap="round" />
+            {Array.from({length: 13}, (_, i) => {
+              const y = -14 - i * 11;
+              const size = 34 - Math.abs(i - 3.5) * 2.6;
+              return (
+                <g key={i} fill={i % 2 ? '#8FC46A' : '#A9D680'}>
+                  <path d={`M4 ${y}q${size * 0.55}-15 ${size}-7q-${size * 0.4} 13-${size} 7Z`} />
+                  <path d={`M4 ${y}q-${size * 0.55}-15-${size}-7q${size * 0.4} 13 ${size} 7Z`} />
+                </g>
+              );
+            })}
+          </g>
+        ))}
+      </svg>
+    );
+  }
+  if (art === 'ridge') {
+    return (
+      <svg viewBox="0 0 160 130" width="100%" role="img" aria-label="A ridge at dusk" style={{display: 'block'}}>
+        <rect width="160" height="130" fill="#F6B98A" />
+        <rect width="160" height="52" fill="#F09A7C" />
+        <circle cx="112" cy="48" r="17" fill="#FFF0CF" />
+        <path d="M0 78 34 46l24 22 26-34 36 42 40-20v74H0Z" fill="#8A5A78" />
+        <path d="M0 96l44-22 34 20 40-26 42 30v32H0Z" fill="#523A60" />
+        <path d="M0 116c40-14 90-14 160-4v18H0Z" fill="#2A2140" />
+      </svg>
+    );
+  }
   return (
-    <svg width={28} height={28} viewBox="0 0 28 28" fill="none" aria-hidden>
-      <path
-        d="M14 24c0-8 1.5-13 7-18"
-        stroke="var(--color-text-primary)"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-      <path
-        d="M14.6 18.5c-3.5-.4-5.6-2-6.6-4.8 3.5.2 5.8 1.6 6.9 4.2"
-        fill="var(--color-text-primary)"
-      />
-      <path
-        d="M15.8 12.8c-2.8-1.2-4.1-3.1-4.3-5.9 2.9 1 4.5 2.9 4.9 5.5"
-        fill="var(--color-text-primary)"
-      />
-      <path d="M19 8.2c-.9-2.4-.4-4.4 1.5-6.2 1 2.5.6 4.6-1.1 6.4Z" fill={BRAND_ACCENT} />
+    <svg viewBox="0 0 160 120" width="100%" role="img" aria-label="A sketch of a shelf" style={{display: 'block'}}>
+      <rect width="160" height="120" fill="#E9DFC9" />
+      <g fill="none" stroke="#3D372C" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M22 40h116v7H22ZM22 86h116v7H22ZM34 47v39M126 47v39" />
+        <path d="M22 104h116M22 100v8M138 100v8" stroke="#C2502E" strokeWidth="1.6" />
+      </g>
+      <path d="M44 20h9v20h-9ZM56 14h7v26h-7Z" fill="#C2502E" />
+      <path d="M67 18h10v22H67Z" fill="#456B5A" />
+      <path d="M98 40c-7-9-6-20 6-20s13 11 6 20Z" fill="#E2A93B" />
+      <path d="M50 86V72h24v14ZM92 86c0-16 22-16 22 0Z" fill="#456B5A" />
+      <text x="80" y="116" fontSize="9" textAnchor="middle" fill="#C2502E" fontWeight="700">
+        96 cm
+      </text>
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-type OverlayPhase = 'opening' | 'open' | 'closing';
-
-interface ComposeState {
-  phase: OverlayPhase;
-  title: string;
-  body: string;
-  commit: 'post' | 'discard' | null;
+function Wave({count, share, height}: {count: number; share: number; height: number}) {
+  return (
+    <svg viewBox={`0 0 ${count * 5} ${height}`} width="100%" height={height} preserveAspectRatio="none" aria-hidden="true">
+      {Array.from({length: count}, (_, i) => {
+        const tall = level(i) * height;
+        return (
+          <rect
+            key={i}
+            x={i * 5 + 1}
+            y={(height - tall) / 2}
+            width="3"
+            height={tall}
+            rx="1.5"
+            fill="var(--color-text-primary)"
+            opacity={i / count < share ? 1 : 0.28}
+          />
+        );
+      })}
+    </svg>
+  );
 }
 
-interface DialState {
-  phase: OverlayPhase;
-  opener: 'fab' | 'more';
-}
+// ============= STYLES =============
 
-export default function MobileFabMorphComposeTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isDesktopColumn = wrapWidth > 560;
-
-  const [notes, setNotes] = useState<Note[]>(NOTES);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [pinnedFirst, setPinnedFirst] = useState(false);
-  const [compose, setCompose] = useState<ComposeState | null>(null);
-  const [dial, setDial] = useState<DialState | null>(null);
-  const [holding, setHolding] = useState(false);
-  const [toast, setToast] = useState<{seq: number; text: string} | null>(null);
-  const [freshId, setFreshId] = useState<string | null>(null);
-  const [reducedMotion, setReducedMotion] = useState(false);
-
-  const seqRef = useRef(0);
-  const holdTimerRef = useRef<number | null>(null);
-  const longPressFiredRef = useRef(false);
-  const fabRef = useRef<HTMLButtonElement | null>(null);
-  const moreRef = useRef<HTMLButtonElement | null>(null);
-  const firstMiniRef = useRef<HTMLButtonElement | null>(null);
-  const titleInputRef = useRef<HTMLInputElement | null>(null);
-  const sheetRef = useRef<HTMLElement | null>(null);
-
-  // MANDATORY reduced-motion read — matchMedia once, with change listener.
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReducedMotion(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setReducedMotion(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-
-  // Clear the long-press timer on unmount.
-  useEffect(
-    () => () => {
-      if (holdTimerRef.current != null) {
-        window.clearTimeout(holdTimerRef.current);
-      }
+const s = stylex.create({
+  brand: {display: 'flex', alignItems: 'center', gap: '10px'},
+  search: {paddingInline: '16px', paddingBlockEnd: '12px', flexShrink: 0},
+  columns: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    alignItems: 'start',
+    gap: '10px',
+    paddingInline: '16px',
+    paddingBlockEnd: '110px',
+  },
+  column: {display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0},
+  card: {
+    position: 'relative',
+    borderRadius: '20px',
+    overflow: 'hidden',
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+    transitionProperty: 'transform',
+    transitionDuration: '160ms',
+    transform: {default: 'none', ':active': 'scale(0.985)'},
+  },
+  cardNew: {
+    animationName: {
+      default: stylex.keyframes({
+        '0%': {opacity: 0, transform: 'translateY(40px) scale(0.9)'},
+        '100%': {opacity: 1, transform: 'none'},
+      }),
+      '@media (prefers-reduced-motion: reduce)': 'none',
     },
-    [],
+    animationDuration: '420ms',
+    animationTimingFunction: 'cubic-bezier(0.2, 1.2, 0.4, 1)',
+  },
+  open: {display: 'block', width: '100%', padding: '14px', borderRadius: '20px', outlineOffset: '-3px'},
+  openPhoto: {padding: '0px'},
+  cardTitle: {display: 'block', fontSize: '16px', lineHeight: '21px', fontWeight: 650, textWrap: 'pretty'},
+  cardBody: {
+    display: '-webkit-box',
+    WebkitLineClamp: 6,
+    WebkitBoxOrient: 'vertical',
+    overflow: 'hidden',
+    marginBlockStart: '6px',
+    fontSize: '14px',
+    lineHeight: '20px',
+    whiteSpace: 'pre-line',
+  },
+  titlePin: {paddingInlineEnd: '20px'},
+  caption: {padding: '10px 14px 13px'},
+  pin: {position: 'absolute', top: '15px', insetInlineEnd: '13px', color: 'var(--color-accent)', pointerEvents: 'none'},
+  items: {margin: 0, padding: '0 6px 8px', listStyleType: 'none', marginBlockStart: '-6px'},
+  item: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '9px',
+    width: '100%',
+    minHeight: '40px',
+    paddingInline: '8px',
+    borderRadius: '10px',
+    fontSize: '14px',
+    lineHeight: '18px',
+  },
+  box: {
+    display: 'grid',
+    placeItems: 'center',
+    width: '20px',
+    height: '20px',
+    flexShrink: 0,
+    borderRadius: '6px',
+    borderWidth: '1.5px',
+    borderStyle: 'solid',
+    borderColor: 'var(--color-text-secondary)',
+    color: 'var(--color-on-accent)',
+  },
+  boxOn: {backgroundColor: 'var(--color-accent)', borderColor: 'var(--color-accent)'},
+  struck: {color: 'var(--color-text-secondary)', textDecorationLine: 'line-through'},
+  voice: {display: 'flex', alignItems: 'center', gap: '8px', padding: '0 14px 12px 8px', marginBlockStart: '-4px'},
+  play: {
+    display: 'grid',
+    placeItems: 'center',
+    width: '44px',
+    height: '44px',
+    flexShrink: 0,
+    borderRadius: '22px',
+    color: 'var(--color-text-primary)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  none: {paddingInline: '20px', paddingBlockStart: '48px', textAlign: 'center'},
+
+  scrim: {
+    position: 'absolute',
+    inset: 0,
+    zIndex: 20,
+    width: '100%',
+    height: '100%',
+    cursor: 'default',
+    opacity: 0,
+    pointerEvents: 'none',
+    backgroundColor: 'rgba(16, 22, 12, 0.42)',
+    transitionProperty: 'opacity',
+    transitionDuration: '260ms',
+  },
+  scrimOn: {opacity: 1, pointerEvents: 'auto'},
+
+  // The button and the note are one box. Only what shows of it changes.
+  float: {
+    position: 'absolute',
+    insetInline: '12px',
+    bottom: '12px',
+    zIndex: 30,
+    pointerEvents: 'none',
+    filter: 'drop-shadow(0 6px 16px rgba(14, 30, 12, 0.28))',
+  },
+  morph: {
+    position: 'relative',
+    height: '404px',
+    pointerEvents: 'auto',
+    backgroundColor: 'var(--color-accent)',
+    clipPath: 'inset(calc(100% - 72px) 8px 8px calc(100% - 72px) round 32px)',
+    transitionProperty: 'clip-path, background-color',
+    transitionDuration: {default: '420ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.3, 1.18, 0.4, 1)',
+  },
+  morphOpen: {backgroundColor: 'var(--sheet)', clipPath: 'inset(0px 0px 0px 0px round 28px)'},
+  morphHeld: {clipPath: 'inset(calc(100% - 68px) 12px 12px calc(100% - 68px) round 28px)'},
+  fab: {
+    position: 'absolute',
+    insetInlineEnd: '8px',
+    bottom: '8px',
+    display: 'grid',
+    placeItems: 'center',
+    width: '64px',
+    height: '64px',
+    borderRadius: '32px',
+    color: 'var(--color-on-accent)',
+    backgroundColor: 'var(--color-accent)',
+    touchAction: 'none',
+    userSelect: 'none',
+    WebkitTouchCallout: 'none',
+    outlineOffset: '-6px',
+    outlineColor: 'var(--color-on-accent)',
+  },
+  fabEmpty: {backgroundColor: 'var(--color-overlay-pressed)', color: 'var(--color-text-secondary)'},
+  glyph: {
+    gridArea: '1 / 1',
+    transitionProperty: 'transform, opacity',
+    transitionDuration: {default: '300ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+    transitionTimingFunction: 'var(--ease-standard)',
+  },
+  plusDial: {transform: 'rotate(135deg)'},
+  plusGone: {transform: 'rotate(90deg) scale(0.4)', opacity: 0},
+  checkGone: {transform: 'rotate(-60deg) scale(0.4)', opacity: 0},
+  note: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    opacity: 0,
+    transitionProperty: 'opacity',
+    transitionDuration: '120ms',
+  },
+  noteOpen: {opacity: 1, transitionDuration: '220ms', transitionDelay: '110ms'},
+  noteHead: {display: 'flex', alignItems: 'center', paddingInlineStart: '20px', paddingInlineEnd: '6px', paddingBlockStart: '6px'},
+  field: {
+    width: '100%',
+    margin: 0,
+    borderWidth: '0px',
+    borderStyle: 'none',
+    outlineStyle: 'none',
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    '::placeholder': {color: 'var(--color-text-secondary)'},
+  },
+  titleField: {height: '48px', padding: 0, fontSize: '22px', fontWeight: 700, letterSpacing: '-0.01em'},
+  bodyField: {
+    flexGrow: 1,
+    minHeight: 0,
+    resize: 'none',
+    paddingInline: '20px',
+    paddingBlock: '4px 12px',
+    fontSize: '17px',
+    lineHeight: '25px',
+  },
+  record: {
+    flexGrow: 1,
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '14px',
+    paddingInline: '20px',
+  },
+  recordTime: {fontSize: '44px', lineHeight: '48px', fontWeight: 650, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
+  recordButton: {
+    display: 'grid',
+    placeItems: 'center',
+    width: '64px',
+    height: '64px',
+    borderRadius: '32px',
+    color: '#FFFFFF',
+    backgroundColor: '#C93A2B',
+  },
+  photos: {
+    flexGrow: 1,
+    minHeight: 0,
+    display: 'grid',
+    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+    gap: '10px',
+    paddingInline: '20px',
+    paddingBlock: '6px 16px',
+  },
+  photo: {
+    display: 'grid',
+    placeItems: 'center',
+    overflow: 'hidden',
+    borderRadius: '16px',
+    boxShadow: 'inset 0 0 0 1px var(--color-border)',
+  },
+  photoOn: {boxShadow: '0 0 0 3px var(--sheet), 0 0 0 6px var(--color-accent)'},
+  photoArt: {width: '180%', pointerEvents: 'none'},
+  kinds: {display: 'flex', alignItems: 'center', gap: '2px', height: '80px', paddingInline: '10px 80px', flexShrink: 0},
+  kind: {
+    display: 'grid',
+    placeItems: 'center',
+    width: '48px',
+    height: '48px',
+    borderRadius: '16px',
+    color: 'var(--color-text-secondary)',
+  },
+  kindOn: {backgroundColor: 'var(--color-accent-muted)', color: 'var(--color-accent)'},
+  dial: {position: 'absolute', insetInlineEnd: '8px', bottom: '84px', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px'},
+  mini: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    height: '56px',
+    paddingInline: '20px 18px',
+    borderRadius: '28px',
+    pointerEvents: 'none',
+    fontSize: '16px',
+    fontWeight: 600,
+    color: 'var(--color-text-primary)',
+    backgroundColor: 'var(--sheet)',
+    opacity: 0,
+    transform: 'translateY(56px) scale(0.5)',
+    transformOrigin: 'calc(100% - 28px) 100%',
+    transitionProperty: 'transform, opacity, background-color, color',
+    transitionDuration: {default: '340ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
+    transitionTimingFunction: 'cubic-bezier(0.34, 1.5, 0.64, 1)',
+  },
+  miniOn: {opacity: 1, transform: 'none', pointerEvents: 'auto'},
+  miniHot: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', transform: 'scale(1.06)'},
+  detailText: {margin: 0, fontSize: '17px', lineHeight: '26px', whiteSpace: 'pre-line'},
+  detailArt: {borderRadius: '18px', overflow: 'hidden', maxHeight: '320px'},
+  pair: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px'},
+});
+
+function Fern() {
+  return (
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+      <rect width="30" height="30" rx="10" fill="var(--color-accent)" />
+      <path
+        d="M15 25V8M15 21c-4 0-6-2-6.500-4.500M15 21c4 0 6-2 6.500-4.500M15 16c-3 0-5-1.500-5.500-3.500M15 16c3 0 5-1.500 5.500-3.500M15 11c-2 0-3-1.200-3.200-2.800M15 11c2 0 3-1.200 3.200-2.800"
+        fill="none"
+        stroke="var(--color-on-accent)"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+// ============= PAGE =============
+
+type Mode = 'rest' | 'dial' | 'note';
+
+const HOLD_MS = 380;
+const PLACEHOLDER = {text: 'Write something', list: 'One item on each line', voice: '', photo: ''};
+
+export default function MobileFabMorphCompose() {
+  const [notes, setNotes] = useState(START);
+  const [query, setQuery] = useState('');
+  const [mode, setMode] = useState<Mode>('rest');
+  const [kind, setKind] = useState<Kind>('text');
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [art, setArt] = useState<Art>('ridge');
+  const [seconds, setSeconds] = useState(0);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isHeld, setIsHeld] = useState(false);
+  const [hot, setHot] = useState<Kind | null>(null);
+  const [playing, setPlaying] = useState<{id: string; at: number} | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [lastOpen, setLastOpen] = useState<Note>(START[0]);
+  const {toast, show, clear} = useToast();
+
+  const fab = useRef<HTMLButtonElement | null>(null);
+  const titleField = useRef<HTMLInputElement | null>(null);
+  const list = useRef<HTMLElement | null>(null);
+  const hold = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasHeld = useRef(false);
+
+  useEffect(() => {
+    if (!isRecording) return undefined;
+    const timer = setInterval(() => setSeconds(now => now + 0.1), 100);
+    return () => clearInterval(timer);
+  }, [isRecording]);
+
+  const playingId = playing?.id;
+  useEffect(() => {
+    if (playingId == null) return undefined;
+    const timer = setInterval(() => setPlaying(now => (now ? {...now, at: now.at + 0.1} : null)), 100);
+    return () => clearInterval(timer);
+  }, [playingId]);
+  const playingNote = notes.find(each => each.id === playingId);
+  if (playing && playingNote && playing.at >= (playingNote.seconds ?? 0)) setPlaying(null);
+
+  const canSave =
+    kind === 'voice' ? seconds >= 1 : kind === 'photo' ? true : title.trim() !== '' || body.trim() !== '';
+
+  const openNote = (next: Kind) => {
+    clear();
+    setKind(next);
+    setMode('note');
+    setIsHeld(false);
+    setHot(null);
+    setIsRecording(next === 'voice');
+    if (next === 'voice') setSeconds(0);
+    titleField.current?.focus({preventScroll: true});
+  };
+
+  const close = () => {
+    setMode('rest');
+    setIsHeld(false);
+    setHot(null);
+    setIsRecording(false);
+    fab.current?.focus({preventScroll: true});
+  };
+
+  const pickKind = (next: Kind) => {
+    setKind(next);
+    setIsRecording(next === 'voice' && seconds === 0);
+  };
+
+  const save = () => {
+    const lines = body.split('\n').map(line => line.trim()).filter(Boolean);
+    const fallback = {text: lines[0] ?? '', list: 'Checklist', voice: 'Voice note', photo: 'Photo'}[kind];
+    const isBodyTitle = kind === 'text' && title.trim() === '';
+    const note: Note = {
+      id: `new-${notes.length}-${title.length}-${body.length}`,
+      kind,
+      tint: kind === 'photo' ? 'plain' : kind === 'voice' ? 'sky' : TINTS[notes.length % 3],
+      title: title.trim() || fallback,
+      isNew: true,
+      ...(kind !== 'list' ? {body: isBodyTitle ? lines.slice(1).join('\n') : body.trim()} : {}),
+      ...(kind === 'list' ? {items: lines.map(text => ({text, done: false}))} : {}),
+      ...(kind === 'voice' ? {seconds: Math.round(seconds)} : {}),
+      ...(kind === 'photo' ? {art} : {}),
+    };
+    setNotes(all => [note, ...all.map(each => ({...each, isNew: false}))]);
+    setQuery('');
+    setTitle('');
+    setBody('');
+    setSeconds(0);
+    close();
+    list.current?.scrollTo({top: 0});
+  };
+
+  const stopHold = () => {
+    if (hold.current) clearTimeout(hold.current);
+    hold.current = null;
+    setIsHeld(false);
+  };
+
+  const kindUnder = (event: PointerEvent): Kind | null => {
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-kind]');
+    return (target?.getAttribute('data-kind') as Kind | null) ?? null;
+  };
+
+  const onFabDown = (event: PointerEvent<HTMLButtonElement>) => {
+    wasHeld.current = false;
+    if (mode !== 'rest') return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setIsHeld(true);
+    hold.current = setTimeout(() => {
+      wasHeld.current = true;
+      setIsHeld(false);
+      setMode('dial');
+    }, HOLD_MS);
+  };
+  const onFabMove = (event: PointerEvent<HTMLButtonElement>) => {
+    if (wasHeld.current && mode === 'dial') setHot(kindUnder(event));
+  };
+  const onFabUp = (event: PointerEvent<HTMLButtonElement>) => {
+    stopHold();
+    if (!wasHeld.current) return;
+    const picked = kindUnder(event);
+    if (picked) openNote(picked);
+  };
+  const onFabClick = () => {
+    if (wasHeld.current) {
+      wasHeld.current = false;
+      return;
+    }
+    if (mode === 'rest') openNote('text');
+    else if (mode === 'dial') close();
+    else if (canSave) save();
+  };
+  const onFabKey = (event: KeyboardEvent) => {
+    if (event.key === 'ArrowUp' && mode === 'rest') {
+      event.preventDefault();
+      setMode('dial');
+    }
+  };
+
+  const update = (id: string, change: Partial<Note>) =>
+    setNotes(all => all.map(each => (each.id === id ? {...each, ...change} : each)));
+
+  const toggleItem = (note: Note, index: number) =>
+    update(note.id, {items: note.items?.map((item, i) => (i === index ? {...item, done: !item.done} : item))});
+
+  const words = query.trim().toLowerCase();
+  const shown = notes
+    .filter(note =>
+      `${note.title} ${note.body ?? ''} ${note.items?.map(item => item.text).join(' ') ?? ''}`.toLowerCase().includes(words),
+    )
+    .sort((a, b) => Number(b.isNew ?? false) - Number(a.isNew ?? false) || Number(b.pinned ?? false) - Number(a.pinned ?? false));
+  const [left, right] = intoColumns(shown);
+  const open = notes.find(each => each.id === openId) ?? lastOpen;
+  const isOpen = mode === 'note';
+
+  const renderNote = (note: Note) => (
+    <article
+      key={note.id}
+      {...stylex.props(s.card, note.isNew === true && s.cardNew)}
+      style={{backgroundColor: `var(--${note.tint})`}}>
+      <button
+        type="button"
+        {...stylex.props(shell.tap, s.open, note.kind === 'photo' && s.openPhoto)}
+        onClick={() => {
+          setLastOpen(note);
+          setOpenId(note.id);
+        }}>
+        {note.art && <Picture art={note.art} />}
+        <span {...stylex.props(s.cardTitle, note.kind === 'photo' && s.caption, note.pinned === true && s.titlePin)}>
+          {note.title}
+        </span>
+        {note.body && <span {...stylex.props(s.cardBody)}>{note.body}</span>}
+      </button>
+      {note.pinned && (
+        <span {...stylex.props(s.pin)}>
+          <Icon icon={PinIcon} size="sm" label="Pinned" fill="currentColor" />
+        </span>
+      )}
+      {note.items && (
+        <ul {...stylex.props(s.items)}>
+          {note.items.map((item, i) => (
+            <li key={i}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={item.done}
+                {...stylex.props(shell.tap, s.item)}
+                onClick={() => toggleItem(note, i)}>
+                <span {...stylex.props(s.box, item.done && s.boxOn)}>
+                  {item.done && <Icon icon={CheckIcon} size="xsm" strokeWidth={3.5} />}
+                </span>
+                <span {...stylex.props(item.done && s.struck)}>{item.text}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {note.seconds != null && (
+        <div {...stylex.props(s.voice)}>
+          <button
+            type="button"
+            aria-label={playing?.id === note.id ? `Pause ${note.title}` : `Play ${note.title}`}
+            {...stylex.props(shell.tap, s.play)}
+            onClick={() => setPlaying(playing?.id === note.id ? null : {id: note.id, at: 0})}>
+            <Icon icon={playing?.id === note.id ? PauseIcon : PlayIcon} size="md" fill="currentColor" />
+          </button>
+          <div {...stylex.props(shell.grow)}>
+            <Wave count={16} height={26} share={playing?.id === note.id ? playing.at / note.seconds : 1} />
+          </div>
+          <span {...stylex.props(shell.note)}>
+            {length(playing?.id === note.id ? note.seconds - playing.at : note.seconds)}
+          </span>
+        </div>
+      )}
+    </article>
   );
 
-  const postToast = (text: string) => {
-    seqRef.current += 1;
-    setToast({seq: seqRef.current, text});
-  };
-
-  // -------------------------------------------------------------------------
-  // COMPOSE SHEET — open (mount closed pose → double-rAF flip to open),
-  // close (class removal → timer-finalized commit).
-  // -------------------------------------------------------------------------
-
-  const openCompose = () => {
-    setCompose(prev => prev ?? {phase: 'opening', title: '', body: '', commit: null});
-  };
-
-  const closeCompose = (commit: 'post' | 'discard') => {
-    setCompose(prev =>
-      prev != null && prev.phase !== 'closing' ? {...prev, phase: 'closing', commit} : prev,
-    );
-  };
-
-  useEffect(() => {
-    if (compose == null || compose.phase !== 'opening') {
-      return undefined;
-    }
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        setCompose(prev => (prev != null && prev.phase === 'opening' ? {...prev, phase: 'open'} : prev));
-      });
-    });
-    return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
-  }, [compose]);
-
-  const composePhase = compose?.phase ?? null;
-  useEffect(() => {
-    if (composePhase === 'open') {
-      titleInputRef.current?.focus();
-    }
-  }, [composePhase]);
-
-  // Finalize the close AFTER the reverse morph settles; Post inserts the
-  // note at the top with the highlight pulse, Discard toasts only when a
-  // draft existed. The FAB (the morph's origin) takes focus back.
-  useEffect(() => {
-    if (compose == null || compose.phase !== 'closing') {
-      return undefined;
-    }
-    const {commit, title, body} = compose;
-    const timer = window.setTimeout(
-      () => {
-        if (commit === 'post') {
-          seqRef.current += 1;
-          const id = `note-user-${seqRef.current}`;
-          const trimmedTitle = title.trim();
-          const trimmedBody = body.trim();
-          const note: Note = {
-            id,
-            kind: 'text',
-            title: trimmedTitle === '' ? 'Untitled note' : trimmedTitle,
-            snippet: trimmedBody === '' ? 'No text' : trimmedBody,
-            body: trimmedBody,
-            timeLabel: 'Just now',
-            pinned: false,
-            extra: null,
-            hue: null,
-            mono: null,
-          };
-          setNotes(prev => [note, ...prev]);
-          setFreshId(id);
-          postToast('Note posted');
-        } else if (title.trim() !== '' || body.trim() !== '') {
-          postToast('Draft discarded');
-        }
-        setCompose(null);
-        fabRef.current?.focus();
-      },
-      reducedMotion ? 180 : 380,
-    );
-    return () => window.clearTimeout(timer);
-  }, [compose, reducedMotion]);
-
-  // -------------------------------------------------------------------------
-  // SPEED DIAL — long-press (450ms hold ring) OR the 44×44 '⋯' button path;
-  // both commit through the SAME openDial state update.
-  // -------------------------------------------------------------------------
-
-  const openDial = (opener: 'fab' | 'more') => {
-    if (compose != null) {
-      return;
-    }
-    setDial(prev => prev ?? {phase: 'opening', opener});
-  };
-
-  const closeDial = () => {
-    setDial(prev => (prev != null && prev.phase !== 'closing' ? {...prev, phase: 'closing'} : prev));
-  };
-
-  useEffect(() => {
-    if (dial == null || dial.phase !== 'opening') {
-      return undefined;
-    }
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        setDial(prev => (prev != null && prev.phase === 'opening' ? {...prev, phase: 'open'} : prev));
-      });
-    });
-    return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
-  }, [dial]);
-
-  const dialPhase = dial?.phase ?? null;
-  useEffect(() => {
-    if (dialPhase === 'open') {
-      firstMiniRef.current?.focus();
-    }
-  }, [dialPhase]);
-
-  useEffect(() => {
-    if (dial == null || dial.phase !== 'closing') {
-      return undefined;
-    }
-    const opener = dial.opener;
-    const timer = window.setTimeout(
-      () => {
-        setDial(null);
-        (opener === 'more' ? moreRef.current : fabRef.current)?.focus();
-      },
-      reducedMotion ? 140 : 440,
-    );
-    return () => window.clearTimeout(timer);
-  }, [dial, reducedMotion]);
-
-  const quickAdd = (kind: MiniAction['kind']) => {
-    const {toastText, ...seed} = QUICK_SEEDS[kind];
-    seqRef.current += 1;
-    const id = `quick-${kind}-${seqRef.current}`;
-    setNotes(prev => [{...seed, id}, ...prev]);
-    setFreshId(id);
-    postToast(toastText);
-    closeDial();
-  };
-
-  // FAB gesture wiring — pointerdown starts the 450ms hold; early release
-  // falls through to click (compose); the fired flag suppresses the click
-  // that follows a completed long-press. Keyboard activation is a plain
-  // click, so Enter/Space always reach compose.
-  const onFabPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (compose != null || dial != null) {
-      return;
-    }
-    if (event.pointerType === 'mouse' && event.button !== 0) {
-      return;
-    }
-    longPressFiredRef.current = false;
-    setHolding(true);
-    if (holdTimerRef.current != null) {
-      window.clearTimeout(holdTimerRef.current);
-    }
-    holdTimerRef.current = window.setTimeout(() => {
-      longPressFiredRef.current = true;
-      setHolding(false);
-      openDial('fab');
-    }, 450);
-  };
-
-  const cancelHold = () => {
-    if (holdTimerRef.current != null) {
-      window.clearTimeout(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-    setHolding(false);
-  };
-
-  const onFabClick = () => {
-    if (longPressFiredRef.current) {
-      longPressFiredRef.current = false;
-      return;
-    }
-    if (dial != null) {
-      closeDial();
-      return;
-    }
-    openCompose();
-  };
-
-  // Escape closes the topmost overlay (dial first, then compose-as-discard).
-  const dialInteractive = dial != null && dial.phase !== 'closing';
-  const composeInteractive = compose != null && compose.phase !== 'closing';
-  useEffect(() => {
-    if (!dialInteractive && !composeInteractive) {
-      return undefined;
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') {
-        return;
-      }
-      if (dialInteractive) {
-        setDial(prev => (prev != null && prev.phase !== 'closing' ? {...prev, phase: 'closing'} : prev));
-      } else {
-        setCompose(prev =>
-          prev != null && prev.phase !== 'closing' ? {...prev, phase: 'closing', commit: 'discard'} : prev,
-        );
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [dialInteractive, composeInteractive]);
-
-  // Simple focus trap while the compose dialog is up.
-  const trapSheetTab = (event: ReactKeyboardEvent<HTMLElement>) => {
-    const container = sheetRef.current;
-    if (event.key !== 'Tab' || container == null) {
-      return;
-    }
-    const focusables = container.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input, textarea',
-    );
-    if (focusables.length === 0) {
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const active = document.activeElement;
-    if (event.shiftKey && active === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
-  // -------------------------------------------------------------------------
-  // DERIVED
-  // -------------------------------------------------------------------------
-
-  const pinnedCount = notes.filter(note => note.pinned).length;
-  const displayNotes = pinnedFirst
-    ? [...notes].sort((a, b) => Number(b.pinned) - Number(a.pinned))
-    : notes;
-
-  const overlayOpen = compose != null || dial != null;
-  const scrimVisible = composePhase === 'open' || dialPhase === 'open';
-  const composeEmpty =
-    compose == null || (compose.title.trim() === '' && compose.body.trim() === '');
-
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(overlayOpen ? styles.shellLocked : null),
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-  };
-
   return (
-    <div ref={wrapRef} style={{...styles.wrap, ...(isDesktopColumn ? styles.wrapDesktop : null)}}>
-      <style>{FMC_CSS}</style>
-      <div style={shellStyle} className={reducedMotion ? 'fmc-rm' : undefined}>
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <span style={styles.brandSeat} aria-hidden>
-              <FernpadMark />
-            </span>
+    <div {...stylex.props(shell.page)} style={PALETTE}>
+      <div
+        {...stylex.props(shell.phone)}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && mode !== 'rest') close();
+        }}>
+        <header {...stylex.props(shell.header)}>
+          <div {...stylex.props(shell.grow, s.brand)}>
+            <Fern />
+            <Heading level={1} xstyle={shell.title}>
+              Fernpad
+            </Heading>
           </div>
-          <h1 style={styles.navTitle}>Notes</h1>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="fmc-btn fmc-focusable"
-              style={{...styles.iconBtn, ...(pinnedFirst ? styles.iconBtnActive : null)}}
-              aria-pressed={pinnedFirst}
-              aria-label="Sort pinned notes first"
-              onClick={() => setPinnedFirst(prev => !prev)}>
-              <Icon icon={PinIcon} size="md" color="inherit" />
-            </button>
-          </div>
+          <span {...stylex.props(shell.note)} style={{paddingInlineEnd: 10}}>
+            {notes.length} notes
+          </span>
         </header>
+        <div {...stylex.props(s.search)}>
+          <TextInput
+            label="Search notes"
+            isLabelHidden
+            placeholder="Search"
+            size="lg"
+            hasClear
+            startIcon={<Icon icon={SearchIcon} size="sm" />}
+            value={query}
+            onChange={(next: string) => setQuery(next)}
+            controlStyle={{height: 44, borderRadius: 14}}
+          />
+        </div>
 
-        <main style={styles.main}>
-          <p style={styles.summaryRow}>
-            {notes.length} notes · {pinnedCount} pinned · Synced Fri, Jul 10
-          </p>
+        <main ref={list} {...stylex.props(shell.scroll)} inert={mode !== 'rest'}>
+          {shown.length > 0 ? (
+            <div {...stylex.props(s.columns)}>
+              <div {...stylex.props(s.column)}>{left.map(renderNote)}</div>
+              <div {...stylex.props(s.column)}>{right.map(renderNote)}</div>
+            </div>
+          ) : (
+            <p {...stylex.props(shell.note, s.none)}>No notes match “{query}”.</p>
+          )}
+        </main>
 
-          <div style={styles.noteList}>
-            {displayNotes.map(note => {
-              const expanded = expandedId === note.id;
-              const fresh = freshId === note.id;
-              const metaParts = [KIND_LABEL[note.kind]];
-              if (note.extra != null) {
-                metaParts.push(note.extra);
-              }
-              metaParts.push(note.timeLabel);
+        <button
+          type="button"
+          aria-label="Close"
+          tabIndex={-1}
+          {...stylex.props(shell.tap, s.scrim, mode !== 'rest' && s.scrimOn)}
+          onClick={close}
+        />
+
+        <div {...stylex.props(s.float)}>
+          <div {...stylex.props(s.dial)} inert={mode !== 'dial'}>
+            {DIAL.map((id, i) => {
+              const each = KINDS.find(item => item.id === id)!;
               return (
-                <article
-                  key={note.id}
-                  style={styles.noteCard}
-                  className={fresh ? 'fmc-note-in' : undefined}>
-                  <button
-                    type="button"
-                    className="fmc-btn fmc-focusable"
-                    style={styles.noteBtn}
-                    aria-expanded={expanded}
-                    onClick={() => setExpandedId(prev => (prev === note.id ? null : note.id))}>
-                    {note.kind === 'photo' && note.hue != null ? (
-                      <span style={{...styles.noteArt, background: artGradient(note.hue)}} aria-hidden>
-                        {note.mono}
-                      </span>
-                    ) : (
-                      <span style={styles.noteSeat} aria-hidden>
-                        <Icon icon={KIND_ICON[note.kind]} size="sm" color="inherit" />
-                      </span>
-                    )}
-                    <span style={styles.noteText}>
-                      <span style={styles.noteTitleRow}>
-                        {note.pinned ? (
-                          <span style={styles.pinGlyph} title="Pinned">
-                            <Icon icon={PinIcon} size="sm" color="inherit" />
-                          </span>
-                        ) : null}
-                        <span style={styles.noteTitle}>{note.title}</span>
-                      </span>
-                      {expanded ? (
-                        <span style={styles.noteBody}>{note.body}</span>
-                      ) : (
-                        <span style={styles.noteSnippet} className="fmc-clamp2">
-                          {note.snippet}
-                        </span>
-                      )}
-                      <span style={styles.noteMeta}>{metaParts.join(' · ')}</span>
-                    </span>
-                  </button>
-                  {fresh ? (
-                    <span
-                      style={styles.pulseOverlay}
-                      className="fmc-pulse"
-                      aria-hidden
-                      onAnimationEnd={() => setFreshId(null)}
-                    />
-                  ) : null}
-                </article>
+                <button
+                  key={id}
+                  type="button"
+                  data-kind={id}
+                  {...stylex.props(shell.tap, s.mini, mode === 'dial' && s.miniOn, hot === id && s.miniHot)}
+                  style={{transitionDelay: hot ? '0ms' : `${(mode === 'dial' ? DIAL.length - 1 - i : i) * 45}ms`}}
+                  onClick={() => openNote(id)}>
+                  {each.label}
+                  <Icon icon={each.icon} size="md" />
+                </button>
               );
             })}
           </div>
-        </main>
 
-        {/* Overlay scrim — absolute INSIDE shell; tap = Escape path. */}
-        {overlayOpen ? (
-          <div
-            style={styles.scrim}
-            className={`fmc-scrim${scrimVisible ? ' fmc-scrim-open' : ''}`}
-            aria-hidden
-            onClick={() => (dial != null ? closeDial() : closeCompose('discard'))}
-          />
-        ) : null}
-
-        {/* Compose sheet — the FAB's morph target (transform-origin at the
-            FAB center; scale + border-radius + opacity only). */}
-        {compose != null ? (
-          <section
-            ref={sheetRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label="New note"
-            style={styles.sheet}
-            className={`fmc-sheet${compose.phase === 'open' ? ' fmc-sheet-open' : ''}`}
-            onKeyDown={trapSheetTab}>
-            <div style={styles.sheetHeader}>
-              <h2 style={styles.sheetTitle}>New note</h2>
-              <button
-                type="button"
-                className="fmc-btn fmc-focusable"
-                style={styles.iconBtn}
-                aria-label="Discard note"
-                onClick={() => closeCompose('discard')}>
-                <Icon icon={XIcon} size="md" color="inherit" />
-              </button>
-            </div>
-            <div style={styles.sheetFields}>
-              <TextInput
-                ref={titleInputRef}
-                label="Title"
-                isLabelHidden
-                placeholder="Title"
-                value={compose.title}
-                width="100%"
-                onChange={value => setCompose(prev => (prev != null ? {...prev, title: value} : prev))}
-              />
-              <TextArea
-                label="Note"
-                isLabelHidden
-                placeholder="Start writing…"
-                rows={3}
-                value={compose.body}
-                width="100%"
-                onChange={value => setCompose(prev => (prev != null ? {...prev, body: value} : prev))}
-              />
-            </div>
-            <div style={styles.sheetFooter}>
-              <button
-                type="button"
-                className="fmc-btn fmc-focusable"
-                style={styles.discardBtn}
-                onClick={() => closeCompose('discard')}>
-                Discard
-              </button>
-              <button
-                type="button"
-                className="fmc-btn fmc-focusable"
-                style={{...styles.postBtn, ...(composeEmpty ? styles.postBtnDisabled : null)}}
-                disabled={composeEmpty}
-                onClick={() => closeCompose('post')}>
-                Post
-              </button>
-            </div>
-          </section>
-        ) : null}
-
-        {/* Sticky dock — toast live region + FAB cluster. Raised above the
-            scrim only while the speed dial is deployed. */}
-        <div style={{...styles.dockWrap, ...(dial != null ? {zIndex: 41} : null)}}>
-          <div style={styles.toastRegion} aria-live="polite" role="status">
-            {toast != null ? (
-              <div key={toast.seq} style={styles.toast}>
-                <span style={styles.toastText}>{toast.text}</span>
-                <button
-                  type="button"
-                  className="fmc-btn fmc-focusable"
-                  style={styles.toastDismiss}
-                  aria-label="Dismiss message"
-                  onClick={() => setToast(null)}>
-                  <Icon icon={XIcon} size="sm" color="inherit" />
-                </button>
+          <div {...stylex.props(s.morph, isHeld && s.morphHeld, isOpen && s.morphOpen)}>
+            <div role="dialog" aria-label="New note" inert={!isOpen} {...stylex.props(s.note, isOpen && s.noteOpen)}>
+              <div {...stylex.props(s.noteHead)}>
+                <input
+                  ref={titleField}
+                  aria-label="Title"
+                  placeholder="Title"
+                  value={title}
+                  onChange={event => setTitle(event.target.value)}
+                  {...stylex.props(s.field, s.titleField)}
+                />
+                <IconButton
+                  label="Close, keep the draft"
+                  variant="ghost"
+                  icon={<Icon icon={XIcon} size="md" />}
+                  xstyle={shell.round}
+                  onClick={close}
+                />
               </div>
-            ) : null}
-          </div>
-
-          <div style={styles.fabCluster}>
-            {/* Speed-dial minis — rendered while the dial exists; open pose
-                clears the inline travel transform, stagger via delay. */}
-            {dial != null
-              ? MINI_ACTIONS.map((action, index) => {
-                  const open = dial.phase === 'open';
-                  const delay = reducedMotion
-                    ? 0
-                    : open
-                      ? index * 50
-                      : (MINI_ACTIONS.length - 1 - index) * 40;
-                  const closedTransform = reducedMotion
-                    ? 'none'
-                    : `translate(${-action.dx}px, ${-action.dy}px) scale(0.2)`;
-                  return (
+              {(kind === 'text' || kind === 'list') && (
+                <textarea
+                  aria-label={kind === 'list' ? 'Items, one on each line' : 'Note'}
+                  placeholder={PLACEHOLDER[kind]}
+                  value={body}
+                  onChange={event => setBody(event.target.value)}
+                  {...stylex.props(s.field, s.bodyField)}
+                />
+              )}
+              {kind === 'voice' && (
+                <div {...stylex.props(s.record)}>
+                  <span {...stylex.props(s.recordTime)}>{length(seconds)}</span>
+                  <Wave count={44} height={52} share={Math.min(1, seconds / 12)} />
+                  <button
+                    type="button"
+                    aria-label={isRecording ? 'Stop recording' : 'Record'}
+                    {...stylex.props(shell.tap, s.recordButton)}
+                    onClick={() => setIsRecording(!isRecording)}>
+                    <Icon icon={isRecording ? SquareIcon : MicIcon} size="lg" fill={isRecording ? 'currentColor' : 'none'} />
+                  </button>
+                </div>
+              )}
+              {kind === 'photo' && (
+                <div role="group" aria-label="Recent photos" {...stylex.props(s.photos)}>
+                  {(['ridge', 'fern', 'shelf'] as Art[]).map(each => (
                     <button
-                      key={action.kind}
+                      key={each}
                       type="button"
-                      ref={index === 0 ? firstMiniRef : undefined}
-                      className="fmc-btn fmc-focusable fmc-mini"
-                      style={{
-                        ...styles.mini,
-                        right: 6 - action.dx,
-                        top: action.dy + 6,
-                        transform: open ? 'none' : closedTransform,
-                        opacity: open ? 1 : 0,
-                        transitionDelay: `${delay}ms`,
-                        pointerEvents: open ? 'auto' : 'none',
-                      }}
-                      onClick={() => quickAdd(action.kind)}>
-                      <span style={styles.miniChip}>{action.label}</span>
-                      <span style={styles.miniCircle}>
-                        <Icon icon={action.icon} size="sm" color="inherit" />
+                      aria-pressed={each === art}
+                      {...stylex.props(shell.tap, s.photo, each === art && s.photoOn)}
+                      onClick={() => setArt(each)}>
+                      <span {...stylex.props(s.photoArt)} style={{width: each === 'fern' ? '240%' : '320%'}}>
+                        <Picture art={each} />
                       </span>
                     </button>
-                  );
-                })
-              : null}
-
-            {/* 44×44 button path to the SAME speed dial. */}
+                  ))}
+                </div>
+              )}
+              <div role="group" aria-label="Kind of note" {...stylex.props(s.kinds)}>
+                {KINDS.map(each => (
+                  <button
+                    key={each.id}
+                    type="button"
+                    aria-label={each.label}
+                    aria-pressed={each.id === kind}
+                    {...stylex.props(shell.tap, s.kind, each.id === kind && s.kindOn)}
+                    onClick={() => pickKind(each.id)}>
+                    <Icon icon={each.icon} size="md" />
+                  </button>
+                ))}
+              </div>
+            </div>
             <button
+              ref={fab}
               type="button"
-              ref={moreRef}
-              className="fmc-btn fmc-focusable"
-              style={styles.moreBtn}
-              aria-label="Quick add options"
-              aria-haspopup="menu"
-              aria-expanded={dialInteractive}
-              onClick={() => (dial != null ? closeDial() : openDial('more'))}>
-              <Icon icon={MoreHorizontalIcon} size="md" color="inherit" />
-            </button>
-
-            {/* THE FAB — tap composes, 450ms hold deploys the dial. */}
-            <button
-              type="button"
-              ref={fabRef}
-              className="fmc-btn fmc-focusable fmc-fab"
-              style={{...styles.fab, ...(compose != null ? styles.fabHidden : null)}}
-              aria-label="New note — hold for quick add"
-              onPointerDown={onFabPointerDown}
-              onPointerUp={cancelHold}
-              onPointerLeave={cancelHold}
-              onPointerCancel={cancelHold}
+              aria-label={isOpen ? 'Save note' : mode === 'dial' ? 'Close' : 'New note. Hold for more kinds'}
+              aria-disabled={isOpen && !canSave}
+              {...stylex.props(shell.tap, s.fab, isOpen && !canSave && s.fabEmpty)}
+              onPointerDown={onFabDown}
+              onPointerMove={onFabMove}
+              onPointerUp={onFabUp}
+              onPointerCancel={stopHold}
+              onContextMenu={event => event.preventDefault()}
+              onKeyDown={onFabKey}
               onClick={onFabClick}>
-              <Icon icon={PlusIcon} size="md" color="inherit" />
+              <span {...stylex.props(s.glyph, mode === 'dial' && s.plusDial, isOpen && s.plusGone)}>
+                <PlusIcon size={30} strokeWidth={2.4} style={{display: 'block'}} />
+              </span>
+              <span {...stylex.props(s.glyph, !isOpen && s.checkGone)}>
+                <CheckIcon size={30} strokeWidth={2.6} style={{display: 'block'}} />
+              </span>
             </button>
-            <svg
-              style={styles.holdRing}
-              className="fmc-ring"
-              width={68}
-              height={68}
-              viewBox="0 0 68 68"
-              aria-hidden>
-              <circle
-                cx={34}
-                cy={34}
-                r={30}
-                fill="none"
-                stroke={BRAND_ACCENT}
-                strokeWidth={3}
-                strokeLinecap="round"
-                strokeDasharray={RING_CIRCUMFERENCE}
-                transform="rotate(-90 34 34)"
-                className={holding ? 'fmc-ring-fill' : 'fmc-ring-rest'}
-              />
-            </svg>
           </div>
         </div>
+        <Toast toast={toast} bottom={94} onClear={clear} />
       </div>
+
+      <BottomSheet
+        isOpen={openId != null}
+        onOpenChange={next => !next && setOpenId(null)}
+        label={open.title}
+        height="hug"
+        padding={5}
+        style={SHEET}>
+        <div {...stylex.props(shell.sheetBody)}>
+          <Heading level={2} xstyle={shell.title}>
+            {open.title}
+          </Heading>
+          {open.art && (
+            <div {...stylex.props(s.detailArt)}>
+              <Picture art={open.art} />
+            </div>
+          )}
+          {open.body && <p {...stylex.props(s.detailText)}>{open.body}</p>}
+          {open.seconds != null && <Wave count={60} height={56} share={1} />}
+          {open.items && (
+            <p {...stylex.props(shell.body)}>
+              {open.items.filter(item => item.done).length} of {open.items.length} done.{' '}
+              {open.items.find(item => !item.done) && `Next: ${open.items.find(item => !item.done)?.text}`}
+            </p>
+          )}
+          <div {...stylex.props(s.pair)}>
+            <Button
+              label="Delete"
+              variant="secondary"
+              width="100%"
+              icon={<Icon icon={Trash2Icon} size="sm" />}
+              xstyle={shell.cta}
+              onClick={() => {
+                const before = notes;
+                setNotes(all => all.filter(each => each.id !== open.id));
+                setOpenId(null);
+                show(`Deleted ${open.title}`, () => setNotes(before));
+              }}
+            />
+            <Button
+              label={open.pinned ? 'Unpin' : 'Pin to top'}
+              variant="primary"
+              width="100%"
+              icon={<Icon icon={PinIcon} size="sm" />}
+              xstyle={shell.cta}
+              onClick={() => {
+                update(open.id, {pinned: !open.pinned});
+                setLastOpen({...open, pinned: !open.pinned});
+                setOpenId(null);
+              }}
+            />
+          </div>
+        </div>
+      </BottomSheet>
     </div>
   );
 }
