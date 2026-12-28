@@ -7,14 +7,25 @@ import './lucideIcons';
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 
-import {DemoApp} from './App';
-import {EmbedStage} from './EmbedStage';
+import {applyScheme, isScheme, readScheme} from './scheme';
 
-// '?embed=1' renders a single bare template (no gallery chrome) — the detail
-// view's phone artboard loads this in an iframe for a true 390px viewport.
-const isEmbed = new URLSearchParams(window.location.search).has('embed');
+const root = createRoot(document.getElementById('root') as HTMLElement);
+const params = new URLSearchParams(window.location.search);
 
-createRoot(document.getElementById('root') as HTMLElement).render(
-  <StrictMode>{isEmbed ? <EmbedStage /> : <DemoApp />}</StrictMode>,
-);
+// '?embed=1' is one bare template. It loads on its own so the preview iframes
+// never pay for the gallery or the catalog's docs.
+async function start() {
+  if (params.has('embed')) {
+    const requested = params.get('scheme');
+    applyScheme(isScheme(requested) ? requested : 'system');
+    const {EmbedStage} = await import('./EmbedStage');
+    root.render(<StrictMode><EmbedStage /></StrictMode>);
+    return;
+  }
+  // Before the first paint, so a saved dark theme never flashes light.
+  applyScheme(readScheme());
+  const {GalleryApp} = await import('./App');
+  root.render(<StrictMode><GalleryApp /></StrictMode>);
+}
 
+void start();

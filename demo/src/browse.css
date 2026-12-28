@@ -1,554 +1,577 @@
-/*
- * Browse view: full-catalog gallery with a sticky top bar, category rail,
- * and metadata-only template cards. Namespaced under .browse- so it never
- * collides with demo.css or landing.css. Colors are exclusively Astryx
- * tokens (honoring color-scheme: light dark); tints are token-derived via
- * color-mix. Brand blue appears only as the logo mark fill.
- */
+/* Catalog grid: collections on top, category rail on the left, cards. */
 
-.browse-root {
-  min-height: 100dvh;
-  background: var(--color-background-body);
-  color: var(--color-text-primary);
-}
-
-/* ---------------------------------------------------------------- top bar */
-
-.browse-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: var(--color-background-body);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.browse-topbar-inner {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 16px;
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 12px 24px;
-}
-
-.browse-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--color-text-primary);
-  font-size: 15px;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.browse-brand-mark {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  fill: var(--color-brand);
-}
-
-.browse-search {
-  position: relative;
-  flex: 1;
-  min-width: 220px;
-  max-width: 480px;
-}
-
-.browse-search input {
+.browse {
   box-sizing: border-box;
   width: 100%;
-  height: 38px;
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 20px var(--site-gutter) 0;
+}
+
+.browse-collections {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 0 calc(var(--site-gutter) * -1);
+  padding: 2px var(--site-gutter);
+  scrollbar-width: none;
+}
+
+.browse-collections a {
+  flex-shrink: 0;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card, Canvas);
+  border-radius: var(--radius-full);
+  background: var(--color-background-card);
   color: var(--color-text-primary);
-  font: inherit;
   font-size: 14px;
-  padding: 0 38px 0 16px;
-}
-
-.browse-search input::placeholder {
-  color: var(--color-text-secondary);
-}
-
-.browse-search input:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.browse-search input::-webkit-search-cancel-button {
-  display: none;
-}
-
-.browse-search-clear {
-  position: absolute;
-  top: 50%;
-  right: 5px;
-  transform: translateY(-50%);
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: var(--radius-full, 999px);
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: 16px;
-  line-height: 1;
-}
-
-.browse-search-clear:hover {
-  background: color-mix(in oklab, var(--color-accent) 6%, transparent);
-  color: var(--color-text-primary);
-}
-
-/* Pill segmented control: same numbers as demo.css .segmented, reimplemented
-   under the browse- prefix so this file stands alone. */
-.browse-segmented {
-  display: inline-grid;
-  grid-auto-flow: column;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card, Canvas);
-}
-
-.browse-segmented button {
-  min-width: 72px;
-  border: 0;
-  border-radius: var(--radius-full, 999px);
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  padding: 6px 12px;
-  font: inherit;
   font-weight: 500;
-  text-transform: capitalize;
-  transition: background-color 120ms ease;
+  line-height: 34px;
+  padding: 0 14px;
+  text-decoration: none;
 }
 
-.browse-segmented button:hover {
-  color: var(--color-text-primary);
-}
-
-.browse-segmented button.is-active {
+.browse-collections a[aria-current] {
+  border-color: transparent;
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
 
-.browse-count {
-  margin: 0 0 0 auto;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-/* ------------------------------------------------------------------- body */
-
 .browse-body {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 32px;
+  grid-template-columns: 208px minmax(0, 1fr);
   align-items: start;
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 24px;
+  gap: 36px;
+  margin-top: 24px;
 }
 
-/* ---------------------------------------------------------- category rail */
+/* ------------------------------------------------------------------ rail */
 
 .browse-rail {
   position: sticky;
-  top: 72px;
-  max-height: calc(100dvh - 96px);
-  overflow-y: auto;
+  top: var(--header-height);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--header-height));
 }
 
-.browse-rail-link {
+.browse-rail-search {
+  padding: 8px 4px 8px 0;
+}
+
+.browse-rail-search input,
+.component-popover input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--site-track);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  padding: 0 10px;
+}
+
+.browse-rail nav {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 4px 24px 0;
+  scrollbar-color: var(--color-border-emphasized) transparent;
+  scrollbar-width: thin;
+}
+
+.browse-rail nav a {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 7px 12px;
-  border-radius: var(--radius-element, 12px);
-  color: var(--color-text-primary);
-  font-size: 14px;
-  text-decoration: none;
-  transition: background-color 120ms ease;
-}
-
-.browse-rail-link span {
+  gap: 8px;
+  border-radius: 9px;
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 6px 10px;
+  text-decoration: none;
 }
 
-.browse-rail-link:hover {
-  background: color-mix(in oklab, var(--color-accent) 6%, transparent);
+.browse-rail nav a:focus-visible {
+  outline-offset: -2px;
 }
 
-.browse-rail-link.is-active {
-  background: color-mix(in oklab, var(--color-accent) 10%, transparent);
+.browse-rail nav a[aria-current="page"] {
+  background: var(--site-track);
+  color: var(--color-text-primary);
   font-weight: 600;
 }
 
-/* -------------------------------------------------------------- main area */
+.browse-rail nav span {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.browse-rail nav p {
+  margin: 8px 10px;
+  color: var(--color-text-secondary);
+  font-size: 13.5px;
+}
+
+/* --------------------------------------------------------------- heading */
 
 .browse-main {
   min-width: 0;
 }
 
-.browse-section {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 600px;
+.browse-heading h1 {
+  margin: 4px 0 0;
+  font-size: 28px;
+  font-weight: 640;
+  letter-spacing: -0.028em;
+  line-height: 1.2;
 }
 
-.browse-section + .browse-section {
-  margin-top: 32px;
-}
-
-.browse-section-head h2 {
-  margin: 0 0 12px;
+.browse-heading p {
+  max-width: 68ch;
+  margin: 6px 0 0;
   color: var(--color-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
-.browse-grid {
+/* --------------------------------------------------------------- toolbar */
+
+.browse-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.browse-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.browse-search > svg {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  color: var(--color-text-secondary);
+  pointer-events: none;
+}
+
+.browse-search input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-element);
+  background: var(--color-background-card);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 14.5px;
+  padding: 0 44px 0 40px;
+}
+
+.browse-search kbd {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  pointer-events: none;
+}
+
+.browse-search button {
+  position: absolute;
+  top: 0;
+  right: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 16px;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
 }
 
-/* ------------------------------------------------------------------- card */
+.browse-toolbar .site-segmented {
+  height: 40px;
+  border-radius: 12px;
+}
 
-.browse-card {
+.browse-toolbar .site-segmented button {
+  border-radius: 10px;
+}
+
+.component-filter {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.component-filter-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-element);
+  background: var(--color-background-card);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 0 12px;
+}
+
+.component-filter-button svg {
+  color: var(--color-text-secondary);
+}
+
+.component-filter-button[data-active="true"] {
+  border-color: var(--color-accent);
+}
+
+.component-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  box-sizing: border-box;
+  width: 288px;
+  max-height: min(420px, 60dvh);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-container, 16px);
-  background: var(--color-background-card, Canvas);
-  color: inherit;
-  padding: 16px 18px;
-  text-decoration: none;
-  transition: border-color 120ms ease, transform 120ms ease;
+  border-radius: var(--radius-container);
+  background: var(--color-background-popover);
+  box-shadow: var(--shadow-high);
+  padding: 8px;
 }
 
-.browse-card:hover {
-  border-color: var(--color-accent);
-  transform: translateY(-1px);
-}
-
-.browse-card-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.browse-card-name {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-/* Kind pill: shared visual language with the sidebar/landing pills. */
-.browse-pill {
+.component-popover input {
   flex-shrink: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-style: normal;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 2px 10px;
+  height: 36px;
 }
 
-.browse-card-desc {
+/* It opens with focus already here, so the ring stays inside the field. */
+.component-popover input:focus-visible {
+  outline-offset: -2px;
+}
+
+.component-popover p {
   margin: 0;
   color: var(--color-text-secondary);
   font-size: 13.5px;
-  line-height: 1.5;
-  min-height: 3em; /* two lines, so card feet stay aligned */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  padding: 16px 10px 10px;
 }
 
-.browse-card-foot {
+.component-popover ul {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.component-popover a {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  color: var(--color-text-primary);
+  padding: 6px 10px;
+  text-decoration: none;
+}
+
+.component-popover a:focus-visible {
+  outline-offset: -2px;
+}
+
+.component-popover a:hover {
+  background: var(--site-track);
+}
+
+.component-popover a:not([aria-current]) svg {
+  visibility: hidden;
+}
+
+.component-popover code {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+.component-popover span {
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.browse-status {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 28px;
+  margin: 14px 0 16px;
 }
 
-.browse-card-id {
+.browse-status p {
+  margin: 0 4px 0 0;
   color: var(--color-text-secondary);
-  font-family: var(--font-family-code);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Search-term hits; token-derived so it works in both schemes via the
-   accent token's light-dark() base. */
-.browse-card mark {
-  background: color-mix(in oklab, var(--color-accent) 18%, transparent);
-  color: inherit;
-  border-radius: 2px;
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--color-accent-muted);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 8px 0 10px;
+  text-decoration: none;
 }
 
-/* Standard clip-pattern screen-reader-only utility, namespaced to avoid
-   collisions with other demo stylesheets. */
-.browse-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
+.filter-chip svg {
+  color: var(--color-text-secondary);
+}
+
+.browse-clear {
+  height: 28px;
   border: 0;
-  clip-path: inset(50%);
-  overflow: hidden;
-  white-space: nowrap;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 6px;
 }
 
-.browse-req-dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-warning, #b78103);
+.browse-clear:hover,
+.filter-chip:hover svg {
+  color: var(--color-text-primary);
 }
 
-/* ------------------------------------------------------------ empty state */
+/* -------------------------------------------------------------- sections */
+
+.browse-section {
+  /* Room for hover shadows and focus rings, which containment would clip. */
+  margin: 0 -8px;
+  padding: 0 8px 36px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(var(--cards) / 3 * 212px + 40px);
+}
+
+.browse-section h2:not(.template-card-name) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.browse-section h2:not(.template-card-name) a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.browse-section h2:not(.template-card-name) a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.browse-section h2:not(.template-card-name) span {
+  color: var(--color-text-secondary);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
 
 .browse-empty {
   display: flex;
+  align-items: center;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 14px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-container, 16px);
-  background: var(--color-background-card, Canvas);
-  padding: 32px;
+  border: 1px dashed var(--color-border-emphasized);
+  border-radius: 20px;
+  padding: 64px 24px;
+  text-align: center;
+}
+
+.browse-empty h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .browse-empty p {
-  margin: 0;
+  margin: 6px 0 20px;
   color: var(--color-text-secondary);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 14.5px;
 }
 
-.browse-empty-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.browse-empty button,
-.browse-empty-link {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card, Canvas);
-  color: var(--color-text-primary);
-  cursor: pointer;
-  font: inherit;
-  font-size: 14px;
-  padding: 8px 18px;
-  text-decoration: none;
-  transition: border-color 120ms ease, background-color 120ms ease;
-}
-
-.browse-empty button:hover,
-.browse-empty-link:hover {
-  border-color: var(--color-accent);
-  background: color-mix(in oklab, var(--color-accent) 6%, transparent);
-}
-
-/* ------------------------------------------------------------ back to top */
-
-/* Bottom-left so it never collides with the floating scheme toggle. */
-.browse-top-btn {
-  position: fixed;
-  left: 16px;
-  bottom: 16px;
-  z-index: 60;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card, Canvas);
-  color: var(--color-text-primary);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  min-height: 40px;
-  padding: 8px 16px;
-  box-shadow: 0 4px 14px var(--color-shadow);
-  transition: border-color 120ms ease, background-color 120ms ease;
-}
-
-.browse-top-btn:hover {
-  border-color: var(--color-accent);
-  background: color-mix(in oklab, var(--color-accent) 6%, transparent);
-}
-
-/* --------------------------------------------------------------- keyboard */
-
-.browse-card:focus-visible,
-.browse-rail-link:focus-visible,
-.browse-brand:focus-visible,
-.browse-segmented button:focus-visible,
-.browse-search-clear:focus-visible,
-.browse-top-btn:focus-visible,
-.browse-empty button:focus-visible,
-.browse-empty-link:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-/* --------------------------------------------------------------- skeleton */
-
-.browse-skeleton {
-  border-radius: var(--radius-element, 12px);
-  background:
-    linear-gradient(
-        100deg,
-        transparent 30%,
-        color-mix(in oklab, var(--color-accent) 4%, transparent) 50%,
-        transparent 70%
-      )
-      0 0 / 200% 100%,
-    color-mix(in oklab, var(--color-accent) 6%, transparent);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .browse-skeleton {
-    animation: browse-shimmer 1.4s ease-in-out infinite;
-  }
-}
-
-@keyframes browse-shimmer {
-  from {
-    background-position: 200% 0, 0 0;
-  }
-
-  to {
-    background-position: -200% 0, 0 0;
-  }
-}
-
-/* ------------------------------------------------------------------ phone */
+/* ----------------------------------------------------------------- phone */
 
 @media (max-width: 860px) {
-  /* Inverted sticky chrome: the 161px stacked topbar scrolls away and the
-     ~56px category chip row pins instead, so category navigation is one tap
-     away at any depth ('/' still focuses search, auto-scrolling it into
-     view; '↑ Top' covers the rest). */
-  .browse-topbar {
-    position: static;
+  .browse {
+    padding-top: 12px;
   }
 
-  .browse-topbar-inner {
-    padding: 12px 16px;
-    gap: 12px;
-  }
-
-  /* Search takes its own full row so the pill stays comfortably tappable. */
-  .browse-search {
-    flex-basis: 100%;
-    max-width: none;
-  }
-
-  /* 16px floor: anything smaller makes iOS Safari zoom the page on focus. */
-  .browse-search input {
-    font-size: 16px;
-  }
-
-  .browse-segmented button {
-    min-width: 0;
+  .browse-collections a {
+    font-size: 15px;
+    line-height: 42px;
+    padding: 0 16px;
   }
 
   .browse-body {
-    grid-template-columns: 1fr;
-    gap: 20px;
-    padding: 16px;
-  }
-
-  /* The rail becomes a sticky horizontal chip row of filter links. Negative
-     margins full-bleed it across .browse-body's 16px padding so scrolling
-     cards never peek through at the edges; z-index 9 keeps it under the
-     floating '↑ Top' button (60). The right-edge mask fade signals overflow
-     (background matches the body background, so the mask is clean). */
-  .browse-rail {
-    position: sticky;
-    top: 0;
-    z-index: 9;
-    background: var(--color-background-body);
-    margin: 0 -16px;
-    padding: 8px 16px;
-    max-height: none;
     display: flex;
-    gap: 8px;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    mask-image: linear-gradient(to right, transparent 0, black 12px, black calc(100% - 28px), transparent);
-    scroll-snap-type: x proximity;
-    scroll-padding-inline: 16px;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0;
+    margin-top: 12px;
   }
 
-  .browse-rail-link {
-    flex-shrink: 0;
-    gap: 8px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-full, 999px);
-    min-height: 40px;
+  /* The rail's strip sticks under the header, so it must be a child of the
+     body rather than of a wrapper that scrolls away with it. */
+  .browse-rail,
+  .browse-main {
+    display: contents;
+  }
+
+  .browse-rail-search {
+    display: none;
+  }
+
+  .browse-heading {
+    order: 1;
+  }
+
+  .browse-heading h1 {
+    font-size: 25px;
+  }
+
+  .browse-toolbar {
+    order: 2;
+    flex-wrap: wrap;
+    margin-top: 14px;
+  }
+
+  .browse-search {
+    flex-basis: 100%;
+  }
+
+  .browse-search input {
+    height: 44px;
+    /* Anything smaller and iOS zooms the page. */
+    font-size: 16px;
+  }
+
+  .browse-search > svg {
+    top: 14px;
+  }
+
+  .browse-search button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .component-filter {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .component-filter-button {
+    width: 100%;
+    height: 44px;
+    font-size: 15px;
+  }
+
+  .component-filter-button span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .component-filter-button svg:last-child {
+    margin-left: auto;
+  }
+
+  .component-popover {
+    right: auto;
+    left: 0;
+    width: calc(100vw - var(--site-gutter) * 2);
+  }
+
+  .component-popover input {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .component-popover a {
+    min-height: 44px;
     box-sizing: border-box;
-    align-items: center;
-    padding: 6px 16px;
-    white-space: nowrap;
-    scroll-snap-align: start;
   }
 
-  .browse-segmented button {
-    min-height: 38px;
+  .browse-toolbar .site-segmented {
+    height: 44px;
   }
 
-  /* Truthful height estimate for skipped sections: single-column card
-     ≈138px + 12px gap per entry (the desktop 600px guess is ~2.3x short on
-     phones, which corrupts scroll restoration and scrollbar behavior). */
-  .browse-section {
-    contain-intrinsic-size: auto calc(var(--browse-cards, 4) * 150px);
-  }
-
-  /* Pin the current category label just under the sticky chip rail (~56px:
-     40px chips + 2*8px padding). content-visibility's containment keeps each
-     header stuck only within its own section's bounds. */
-  .browse-section-head {
+  .browse-rail nav {
     position: sticky;
-    top: 56px;
-    z-index: 5; /* under the rail's z-index 9 */
+    top: var(--header-height);
+    z-index: 10;
+    order: 3;
+    display: flex;
+    gap: 2px;
+    overflow: auto hidden;
+    border-bottom: 1px solid var(--color-border);
     background: var(--color-background-body);
-    margin: 0 -16px;
-    padding: 6px 16px;
+    margin: 12px calc(var(--site-gutter) * -1) 0;
+    padding: 0 8px;
+    scrollbar-width: none;
   }
 
-  .browse-section-head h2 {
-    margin: 0 0 6px;
+  .browse-rail nav a {
+    flex-shrink: 0;
+    gap: 6px;
+    border-radius: 0;
+    font-size: 14.5px;
+    line-height: 44px;
+    padding: 0 8px;
+    white-space: nowrap;
   }
 
-  /* auto-fill already collapses to one column on phones; just tighten gaps. */
-  .browse-grid {
+  .browse-rail nav a[aria-current="page"] {
+    background: none;
+    box-shadow: inset 0 -2px var(--color-accent);
+  }
+
+  .browse-status {
+    order: 4;
+    margin: 12px 0;
+  }
+
+  .filter-chip,
+  .browse-clear {
+    height: 36px;
+  }
+
+  .browse-section,
+  .browse-empty {
+    order: 5;
+  }
+
+  .browse-section {
+    contain-intrinsic-size: auto calc(var(--cards) * 216px + 40px);
+  }
+
+  .card-grid {
     gap: 12px;
   }
 }

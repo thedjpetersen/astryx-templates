@@ -1,34 +1,57 @@
-import {Suspense, useEffect} from 'react';
+import {Component, Suspense, useEffect} from 'react';
+import type {ReactNode} from 'react';
 
-import {templates} from './templateRegistry';
+import {CATALOG_ORDER} from './catalogOrder';
+import {announceReady, onSchemeMessage} from './embedChannel';
+import {applyScheme} from './scheme';
+import {hasTemplate, templateComponent} from './templateModules';
+
+function ReadySignal() {
+  useEffect(announceReady, []);
+  return null;
+}
+
+/** A template that throws still reports in, so its preview shows this and not a loading state. */
+class TemplateBoundary extends Component<{children: ReactNode}, {hasFailed: boolean}> {
+  state = {hasFailed: false};
+
+  static getDerivedStateFromError() {
+    return {hasFailed: true};
+  }
+
+  render() {
+    if (!this.state.hasFailed) return this.props.children;
+    return (
+      <>
+        <p style={{padding: 24}}>This template didn’t load. Reload the page to try again.</p>
+        <ReadySignal />
+      </>
+    );
+  }
+}
 
 /**
- * Bare template renderer for the ?embed=1 iframe used by the detail view's
- * phone artboard. Rendering inside an iframe gives the template a REAL
- * 390px viewport, so its own media queries and vw units resolve the way
- * they would on a phone — a narrowed div never could (they read the top
- * window). Route: '?embed=1&scheme=<pref>#<template-id>'.
+ * One bare template with no gallery around it, for `?embed=1#<template-id>`.
+ * Every preview in the gallery is an iframe of this page, so a template's media
+ * queries, viewport units and fixed elements resolve against the frame it is
+ * shown in. `&scheme=light|dark|system` sets the theme; the gallery can change
+ * it later without a reload.
  */
 export function EmbedStage() {
-  const id = decodeURIComponent(window.location.hash.replace(/^#/, ''));
-  const entry = templates.find(t => t.id === id) ?? templates[0];
-  const Component = entry.component;
+  const requested = decodeURIComponent(window.location.hash.replace(/^#/, ''));
+  const Template = templateComponent(
+    hasTemplate(requested) ? requested : CATALOG_ORDER[0][1][0],
+  );
 
-  // Mirror the parent's scheme choice (passed via query so the artboard
-  // follows the toggle; the parent re-keys the iframe on change).
-  useEffect(() => {
-    const scheme = new URLSearchParams(window.location.search).get('scheme');
-    const rootEl = document.documentElement;
-    if (scheme === 'light' || scheme === 'dark') {
-      rootEl.style.setProperty('color-scheme', scheme);
-      rootEl.setAttribute('data-astryx-media', scheme);
-    }
-  }, []);
+  useEffect(() => onSchemeMessage(applyScheme), []);
 
   return (
-    <Suspense fallback={null}>
-      <Component />
-    </Suspense>
+    <TemplateBoundary>
+      <Suspense fallback={null}>
+        <Template />
+        <ReadySignal />
+      </Suspense>
+    </TemplateBoundary>
   );
 }
 

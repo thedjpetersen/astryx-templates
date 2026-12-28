@@ -1,7 +1,12 @@
 /*
- * Gallery chrome, styled to the Astryx brand layer (see astryxTheme.js):
- * light-blue body, near-black ink accents, Figtree type, bumped radii, pill
- * controls. Brand blue stays reserved for the logo mark via --color-brand.
+ * Shared chrome: the page base, header, footer, buttons and command menu.
+ * Cards and preview frames are in cards.css. Colors are Astryx tokens (see
+ * astryxTheme.js); the two --site-* tints cover the segmented controls. Brand
+ * blue is for the logo only. The phone breakpoint, 860px, matches
+ * useMediaQuery.ts.
+ *
+ * This first block also reaches every template shown with ?embed=1, so keep it
+ * to page defaults.
  */
 
 :root {
@@ -21,387 +26,405 @@ button {
   font: inherit;
 }
 
-/* Lock the shell to the viewport: the sidebar and toolbar stay fixed while
-   the template nav and the preview pane scroll independently. */
-.demo-shell {
-  display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  height: 100dvh;
+button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
   overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
-.demo-sidebar {
+/* ------------------------------------------------------------ foundation */
+
+.site,
+.detail,
+.command-backdrop {
+  --site-track: light-dark(rgba(21, 17, 12, 0.06), rgba(255, 255, 255, 0.08));
+  --site-thumb: light-dark(#ffffff, #43444a);
+  --site-gutter: 24px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.site {
+  --header-height: 56px;
   display: flex;
-  min-height: 0;
   flex-direction: column;
-  gap: 18px;
-  border-right: 1px solid var(--color-border);
-  background: var(--color-background-body);
-  padding: 20px 18px;
+  min-height: 100dvh;
 }
 
-.demo-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.site > main,
+.site > .docs {
+  flex: 1;
 }
 
-/* The brand block links home (landing) — same layout as the old static row. */
-.demo-brand-link {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
-}
-
-.demo-brand-link:hover h1 {
-  text-decoration: underline;
-}
-
-.demo-brand-link:focus-visible {
+:is(.site, .detail) :is(a, input, select, [tabindex]):focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
-  border-radius: var(--radius-element, 12px);
 }
 
-/* Everything below the brand row: search, kind filter, template list.
-   On desktop it is always visible; on mobile it becomes a disclosure. */
-.sidebar-body {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 18px;
-}
-
-/* Mobile-only disclosure toggle for the template browser. */
-.nav-toggle {
-  display: none;
-  margin-left: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card);
-  color: var(--color-text-primary);
-  cursor: pointer;
-  padding: 6px 14px;
-  font-weight: var(--font-weight-medium, 500);
-}
-
-.template-search {
-  position: relative;
-}
-
-.template-search input {
-  box-sizing: border-box;
-  width: 100%;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: 14px;
-  padding: 8px 34px 8px 14px;
-}
-
-.template-search input::placeholder {
-  color: var(--color-text-secondary);
-}
-
-.template-search input:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
-}
-
-.template-search input::-webkit-search-cancel-button {
+:is(.site, .detail, .command-dialog) input[type="search"]::-webkit-search-cancel-button {
   display: none;
 }
 
-.search-clear {
-  position: absolute;
-  top: 50%;
-  right: 6px;
-  transform: translateY(-50%);
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: var(--radius-full, 999px);
-  background: transparent;
+:is(.site, .detail, .command-dialog) input::placeholder {
   color: var(--color-text-secondary);
-  cursor: pointer;
-  font-size: 16px;
-  line-height: 1;
+  opacity: 1;
 }
 
-.search-clear:hover {
-  background: var(--color-accent-muted);
-  color: var(--color-text-primary);
-}
-
-.nav-empty {
-  margin: 8px 2px;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-}
-
-button:focus-visible,
-.template-nav-item:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
-}
-
-.demo-brand-mark {
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  fill: var(--color-brand);
-}
-
-.demo-brand h1,
-.template-heading h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: var(--font-weight-semibold, 600);
-  letter-spacing: -0.01em;
-  line-height: 1.2;
-}
-
-.demo-brand p,
-.template-heading p {
-  margin: 4px 0 0;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-/* Pill segmented controls, matching the brand's pill buttons. */
-.segmented {
+:is(.site, .detail, .command-dialog) kbd {
   display: inline-grid;
-  grid-auto-flow: column;
-  gap: 2px;
-  padding: 3px;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card);
-}
-
-.segmented button {
-  min-width: 72px;
-  border: 0;
-  border-radius: var(--radius-full, 999px);
-  background: transparent;
+  border-radius: 6px;
   color: var(--color-text-secondary);
-  cursor: pointer;
-  padding: 6px 12px;
-  font-weight: var(--font-weight-medium, 500);
-  text-transform: capitalize;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 0 5px;
 }
 
-.segmented button:hover {
+/* --------------------------------------------------------------- buttons */
+
+.site-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-full);
+  background: var(--color-background-card);
   color: var(--color-text-primary);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 0 20px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 120ms ease, opacity 120ms ease;
 }
 
-.segmented button.is-active {
+.site-button-primary {
+  border-color: transparent;
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
 
-/* Color-scheme toggle (System / Light / Dark). Shares the segmented pill
-   look but sizes each button to a ~40px tap target. */
-.scheme-toggle button {
-  min-width: 0;
-  min-height: 40px;
-  padding: 6px 14px;
-}
-
-/* Floating variant for landing/browse, whose page chrome lives in files App
-   does not own. Pinned to the corner, above sticky top bars. */
-.scheme-toggle-floating {
-  position: fixed;
-  right: 16px;
-  bottom: calc(16px + env(safe-area-inset-bottom));
-  z-index: 60;
-  box-shadow: 0 4px 14px var(--color-shadow);
-}
-
-.floating-tools {
-  position: fixed;
-  right: 16px;
-  bottom: calc(16px + env(safe-area-inset-bottom));
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.floating-tools .scheme-toggle {
-  box-shadow: 0 4px 14px var(--color-shadow);
-}
-
-.site-action,
-.command-trigger {
+.site-icon-button {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
   box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card);
-  color: var(--color-text-primary);
-  cursor: pointer;
-  padding: 6px 14px;
-  font-weight: var(--font-weight-medium, 500);
-  line-height: 1;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.site-action:hover,
-.command-trigger:hover {
-  background: var(--color-accent-muted);
-}
-
-.site-action kbd,
-.command-trigger kbd {
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-background-body);
-  color: var(--color-text-secondary);
-  font-family: var(--font-family-code);
-  font-size: 10px;
-  padding: 3px 5px;
-}
-
-.site-action-compact {
-  padding-inline: 12px;
-}
-
-.feedback-dialog {
-  width: min(480px, calc(100vw - 32px));
-  overflow: hidden;
-  border: 1px solid var(--color-border-emphasized, var(--color-border));
-  border-radius: var(--radius-container, 16px);
-  background: var(--color-background-card);
-  color: var(--color-text-primary);
-  box-shadow: 0 18px 60px var(--color-shadow);
-}
-
-.feedback-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  border-bottom: 1px solid var(--color-border);
-  padding: 14px 16px;
-}
-
-.feedback-header h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: var(--font-weight-semibold, 600);
-}
-
-.feedback-header button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: var(--radius-full, 999px);
+  border-radius: 9px;
   background: transparent;
   color: var(--color-text-secondary);
   cursor: pointer;
-  font-size: 20px;
+  padding: 0;
 }
 
-.feedback-header button:hover {
-  background: var(--color-accent-muted);
-  color: var(--color-text-primary);
-}
-
-.feedback-form {
-  padding: 16px;
-}
-
-.feedback-form textarea {
+.site-segmented {
+  display: inline-flex;
+  flex-shrink: 0;
   box-sizing: border-box;
-  width: 100%;
-  min-height: 168px;
-  resize: vertical;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-element, 12px);
-  outline: 0;
-  background: var(--color-background-body);
-  color: var(--color-text-primary);
-  font: inherit;
-  font-size: 16px;
-  line-height: 1.5;
-  padding: 12px 14px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--site-track);
+  gap: 2px;
+  padding: 2px;
 }
 
-.feedback-form textarea:focus {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-muted);
-}
-
-.feedback-form textarea::placeholder {
-  color: var(--color-text-secondary);
-}
-
-.feedback-error {
-  margin: 8px 0 0;
-  color: var(--color-danger, var(--color-text-primary));
-  font-size: 13px;
-}
-
-.feedback-actions {
-  display: flex;
+.site-segmented button {
+  display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.feedback-actions > span {
-  margin-right: auto;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--color-text-secondary);
-  font-size: 11px;
-}
-
-.feedback-actions button {
-  min-height: 38px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card);
-  color: var(--color-text-primary);
   cursor: pointer;
-  padding: 6px 14px;
-  font-weight: var(--font-weight-medium, 500);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 0 12px;
+  white-space: nowrap;
 }
 
-.feedback-actions button:hover:not(:disabled) {
-  background: var(--color-accent-muted);
+.site-segmented button[aria-pressed="true"] {
+  background: var(--site-thumb);
+  box-shadow: 0 1px 2px var(--color-shadow);
+  color: var(--color-text-primary);
 }
 
-.feedback-actions button:disabled {
+.scheme-toggle button {
+  width: 30px;
+  padding: 0;
+}
+
+.scheme-cycle {
+  display: none;
+}
+
+.site-copy {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 8px;
+}
+
+.site-copy:disabled {
   cursor: default;
   opacity: 0.5;
 }
 
-.feedback-actions .feedback-submit {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+button[data-state="copied"] {
+  color: var(--color-text-success) !important;
 }
 
-.feedback-actions .feedback-submit:hover:not(:disabled) {
-  background: var(--color-accent);
-  filter: brightness(0.96);
+.site-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--site-track);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 0 7px;
+  white-space: nowrap;
 }
+
+.site-command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  background: var(--color-background-card);
+  box-sizing: border-box;
+  padding: 4px 8px 4px 16px;
+}
+
+.site-command code {
+  overflow-x: auto;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  padding: 6px 0;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.site-command code span {
+  color: var(--color-text-secondary);
+}
+
+@media (hover: hover) {
+  .site-button:hover {
+    background: var(--color-accent-muted);
+  }
+
+  .site-button-primary:hover {
+    background: var(--color-accent);
+    opacity: 0.88;
+  }
+
+  .site-icon-button:hover,
+  .site-copy:hover:not(:disabled) {
+    background: var(--color-overlay-hover);
+    color: var(--color-text-primary);
+  }
+
+  .site-segmented button:hover {
+    color: var(--color-text-primary);
+  }
+}
+
+/* ---------------------------------------------------------------- header */
+
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  border-bottom: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-background-body) 80%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  backdrop-filter: blur(16px) saturate(1.6);
+}
+
+.site-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  box-sizing: border-box;
+  max-width: 1360px;
+  height: var(--header-height);
+  margin: 0 auto;
+  padding: 0 var(--site-gutter);
+}
+
+.site-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-text-primary);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.site-brand svg {
+  width: 22px;
+  height: 22px;
+  fill: var(--color-brand);
+}
+
+.site-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.site-tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  padding: 0 12px;
+  text-decoration: none;
+}
+
+.site-tabs a[aria-current="page"] {
+  background: var(--site-track);
+  color: var(--color-text-primary);
+}
+
+.site-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.command-trigger:not(.site-icon-button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 200px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--site-track);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 13.5px;
+  padding: 0 6px 0 10px;
+}
+
+.command-trigger kbd {
+  margin-left: auto;
+}
+
+@media (hover: hover) {
+  .site-tabs a:hover,
+  .command-trigger:hover {
+    color: var(--color-text-primary);
+  }
+}
+
+/* A shortcut is no use without a keyboard. */
+@media (hover: none) and (pointer: coarse) {
+  :is(.site, .detail, .command-dialog) kbd {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- footer */
+
+.site-footer {
+  border-top: 1px solid var(--color-border);
+  margin-top: 96px;
+}
+
+.site-footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  max-width: 1360px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 28px var(--site-gutter);
+}
+
+.site-footer p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13.5px;
+}
+
+.site-footer svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--color-brand);
+}
+
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+
+.site-footer :is(nav a, button) {
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 13.5px;
+  line-height: 32px;
+  padding: 0;
+  text-decoration: none;
+}
+
+.site-footer :is(nav a, button):hover {
+  color: var(--color-text-primary);
+}
+
+/* ----------------------------------------------------------- command menu */
 
 .command-backdrop {
   position: fixed;
@@ -410,70 +433,61 @@ button:focus-visible,
   display: grid;
   align-items: start;
   justify-items: center;
-  overflow: auto;
-  padding: max(10dvh, 32px) 16px 32px;
-  background: color-mix(in oklab, var(--color-text-primary) 34%, transparent);
+  background: var(--color-overlay);
+  padding: max(12dvh, 32px) 16px 32px;
 }
 
 .command-dialog {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(640px, calc(100vw - 32px));
-  max-height: min(640px, calc(100dvh - 64px));
+  width: 100%;
+  max-width: 640px;
+  max-height: min(560px, 76dvh);
   overflow: hidden;
-  border: 1px solid var(--color-border-emphasized, var(--color-border));
-  border-radius: var(--radius-container, 16px);
-  background: var(--color-background-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+  background: var(--color-background-popover);
+  box-shadow: var(--shadow-high);
   color: var(--color-text-primary);
-  box-shadow: 0 18px 60px var(--color-shadow);
 }
 
 .command-search {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   border-bottom: 1px solid var(--color-border);
-  padding: 10px 12px 10px 16px;
-}
-
-.command-search > span {
   color: var(--color-text-secondary);
-  font-size: 20px;
+  padding: 0 12px 0 18px;
 }
 
 .command-search input {
+  flex: 1;
   min-width: 0;
+  height: 56px;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--color-text-primary);
   font: inherit;
   font-size: 16px;
-  padding: 8px 0;
 }
 
-.command-search input::placeholder {
+.command-close {
+  height: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: transparent;
   color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 8px;
 }
 
-.command-search input::-webkit-search-cancel-button {
+.command-close-word {
   display: none;
 }
 
-.command-search button {
-  min-height: 32px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-background-body);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  font-size: 11px;
-  padding: 4px 8px;
-}
-
 .command-results {
-  min-height: 96px;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 8px;
@@ -481,35 +495,24 @@ button:focus-visible,
 
 .command-result {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   width: 100%;
   border: 0;
-  border-radius: var(--radius-element, 12px);
+  border-radius: 10px;
   background: transparent;
-  color: inherit;
+  color: var(--color-text-secondary);
   cursor: pointer;
-  padding: 10px;
+  padding: 9px 12px;
   text-align: left;
 }
 
-.command-result.is-active {
-  background: var(--color-accent-muted);
+.command-result[aria-selected="true"] {
+  background: var(--site-track);
 }
 
-.command-result-icon {
-  color: var(--color-text-secondary);
-  font-size: 18px;
-  text-align: center;
-}
-
-.command-result-copy {
-  min-width: 0;
-}
-
-.command-result-copy strong,
-.command-result-copy small {
+.command-result-copy :is(strong, small) {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -517,826 +520,160 @@ button:focus-visible,
 }
 
 .command-result-copy strong {
+  color: var(--color-text-primary);
   font-size: 14px;
-  font-weight: var(--font-weight-semibold, 600);
+  font-weight: 500;
 }
 
 .command-result-copy small,
 .command-result-meta {
   color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
-.command-result-copy small {
-  margin-top: 3px;
-}
-
-.command-result-meta {
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 12.5px;
 }
 
 .command-empty {
   margin: 0;
-  padding: 28px 16px;
   color: var(--color-text-secondary);
+  padding: 40px 16px;
   text-align: center;
 }
 
 .command-footer {
   display: flex;
-  gap: 16px;
+  gap: 18px;
   border-top: 1px solid var(--color-border);
-  padding: 9px 14px;
-  color: var(--color-text-secondary);
-  font-size: 11px;
-}
-
-/* Mobile-only compact scheme cycler (rendered by SchemeToggle); the 860px
-   block swaps it in for the three-label pill. */
-.scheme-cycle {
-  display: none;
-}
-
-.template-nav {
-  min-height: 0;
-  overflow: auto;
-  padding-right: 4px;
-}
-
-.template-nav section + section {
-  margin-top: 20px;
-}
-
-.template-nav section {
-  /* The detail rail contains the complete catalog. Skip layout and paint for
-     offscreen categories while retaining native scrolling and find-in-page. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 600px;
-}
-
-.template-nav h2 {
-  margin: 0 0 8px;
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-weight: var(--font-weight-semibold, 600);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.template-nav-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  width: 100%;
-  border: 1px solid transparent;
-  border-radius: var(--radius-element, 12px);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  padding: 10px 12px;
-  text-align: left;
-}
-
-.template-nav-item:hover {
-  background: var(--color-accent-muted);
-}
-
-.template-nav-item.is-selected {
-  border-color: var(--color-border-emphasized, var(--color-border));
-  background: var(--color-background-card);
-  box-shadow: 0 1px 2px var(--color-shadow);
-}
-
-.template-nav-item strong,
-.template-nav-item small {
-  display: block;
-}
-
-.template-nav-item strong {
-  font-size: 14px;
-  font-weight: var(--font-weight-medium, 500);
-}
-
-.template-nav-item small {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  margin-top: 4px;
-  overflow: hidden;
   color: var(--color-text-secondary);
   font-size: 12px;
-  line-height: 1.35;
+  padding: 9px 16px;
 }
 
-.template-nav-item em {
-  align-self: start;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card);
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-style: normal;
-  font-weight: var(--font-weight-medium, 500);
-  padding: 2px 8px;
-}
-
-.template-nav-item.is-selected em {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-on-accent);
-}
-
-.demo-main {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  min-width: 0;
-  min-height: 0;
-}
-
-/* The reconciliation notice adds a row above the toolbar when present. */
-.demo-main:has(.route-notice) {
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-
-.demo-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-background-body);
-  padding: 18px 24px;
-}
-
-.template-heading {
-  flex: 1 1 320px;
-  min-width: 0;
-}
-
-.template-heading > p:not(.template-note) {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-
-/* Breadcrumb back to the scoped browse view — same eyebrow type as the old
-   static category label. */
-.crumb-back {
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  font-weight: var(--font-weight-semibold, 600);
-  letter-spacing: 0.08em;
-  text-decoration: none;
-  text-transform: uppercase;
-}
-
-.crumb-back:hover {
-  text-decoration: underline;
-}
-
-.crumb-back:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
-}
-
-.template-note {
-  /* Pure --color-warning measures ~1.8:1 on the light toolbar; blending
-     toward text ink lifts light mode past 4.5:1. Dark mode already passes
-     on pure warning. */
-  color: light-dark(
-    color-mix(in oklab, var(--color-warning) 45%, var(--color-text-primary)),
-    var(--color-warning)
-  ) !important;
-}
-
-/* Mobile-only expander for clamped descriptions (see 860px block). */
-.desc-toggle {
-  display: none;
-}
-
-/* Screen-reader-only text (pager live region carries the template name). */
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* Banner shown when a deep link's template id wasn't found and the URL was
-   reconciled to the rendered fallback. */
-.route-notice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 24px;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-accent-muted);
-  color: var(--color-text-primary);
-  font-size: 13px;
-}
-
-.route-notice a {
-  color: inherit;
-}
-
-.route-notice button {
-  margin-left: auto;
-  border: 0;
-  background: none;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  font-size: 16px;
-  min-width: 32px;
-  min-height: 32px;
-}
-
-.toolbar-controls {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 10px;
-  min-width: 0;
-  margin-left: auto;
-}
-
-/* Prev/next template pager: same pill language as .segmented. */
-.pager {
+.command-footer span {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card);
+  gap: 4px;
 }
 
-.pager button {
-  min-width: 40px;
-  min-height: 30px;
-  border: 0;
-  border-radius: var(--radius-full, 999px);
-  background: transparent;
-  color: var(--color-text-primary);
-  cursor: pointer;
-  font-size: 15px;
-  line-height: 1;
-}
-
-.pager button:hover:not(:disabled) {
-  background: var(--color-accent-muted);
-}
-
-.pager button:disabled {
-  color: var(--color-text-secondary);
-  cursor: default;
-  opacity: 0.45;
-}
-
-.pager-count {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  padding: 0 6px;
-  white-space: nowrap;
-}
-
-/* Copy-source pill, visible only in source mode. */
-.copy-source {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card);
-  color: var(--color-text-primary);
-  cursor: pointer;
-  padding: 6px 16px;
-  font-weight: var(--font-weight-medium, 500);
-}
-
-.copy-source:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* Full-screen preview toggle: same pill language as .copy-source. */
-.fullscreen-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: var(--color-background-card);
-  color: var(--color-text-primary);
-  cursor: pointer;
-  padding: 6px 16px;
-  font-weight: var(--font-weight-medium, 500);
-  white-space: nowrap;
-}
-
-.fullscreen-toggle:hover {
-  background: var(--color-accent-muted);
-}
-
-/* The overlay IS the viewport: templates' media queries and vw units
-   resolve against the real window, which a framed stage never gives them. */
-.fullscreen-preview {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  overflow: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  background: var(--color-background-card);
-}
-
-.fullscreen-exit {
-  position: fixed;
-  right: 16px;
-  bottom: calc(16px + env(safe-area-inset-bottom));
-  z-index: 110;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-  width: 44px;
-  min-height: 44px;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full, 999px);
-  background: color-mix(
-    in oklab,
-    var(--color-background-card) 76%,
-    transparent
-  );
-  color: var(--color-text-primary);
-  cursor: pointer;
-  padding: 0;
-  font-weight: var(--font-weight-medium, 500);
-  white-space: nowrap;
-  box-shadow: 0 3px 12px var(--color-shadow);
-  opacity: 0.45;
-  transition:
-    width 150ms ease,
-    opacity 150ms ease,
-    background-color 150ms ease;
-}
-
-.fullscreen-exit:hover,
-.fullscreen-exit:focus-visible {
-  width: 166px;
-  background: var(--color-accent-muted);
-  opacity: 1;
-}
-
-.fullscreen-exit-icon {
-  flex: 0 0 42px;
-  font-size: 20px;
-  font-weight: 400;
-  line-height: 1;
-}
-
-.fullscreen-exit-label {
-  max-width: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition:
-    max-width 150ms ease,
-    opacity 150ms ease;
-}
-
-.fullscreen-exit:hover .fullscreen-exit-label,
-.fullscreen-exit:focus-visible .fullscreen-exit-label {
-  max-width: 116px;
-  padding-right: 16px;
-  opacity: 1;
-}
-
-.preview-wrap {
-  min-height: 0;
-  overflow: auto;
-  /* Stops iOS rubber-band scroll chaining out of the pane; inert on mobile
-     where this pane no longer scrolls itself. */
-  overscroll-behavior: contain;
-  padding: 20px 24px 24px;
-}
-
-/* The stage is the one true "card" on the page: white surface, container
-   radius, subtle shadow — the framed artboard the template renders into. */
-.template-stage {
-  min-width: 920px;
-  min-height: calc(100dvh - 130px);
-  /* clip (not auto): still crops square template corners to the card
-     radius, but without creating a scroll container — the stage never
-     scrolls itself (it grows with content), and an overflow:auto here
-     re-scopes templates' position:sticky panels away from .preview-wrap,
-     silently disabling them. */
-  overflow: clip;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-container, 16px);
-  background: var(--color-background-card);
-  box-shadow: 0 1px 3px var(--color-shadow);
-}
-
-.template-stage-mobile {
-  width: 390px;
-  min-width: 390px;
-  margin: 0 auto;
-}
-
-/* The phone artboard is an iframe (see App.tsx): fixed 390x844 device
-   frame; the template scrolls inside it like a real phone screen. */
-iframe.template-stage-mobile {
-  display: block;
-  /* content-box so the borders sit OUTSIDE the 390px: templates are
-     authored against exactly 390 CSS px of viewport. */
-  box-sizing: content-box;
-  height: 844px;
-  min-height: 0;
-  border: 1px solid var(--color-border);
-  background: var(--color-background-card);
-}
-
-/* Suspense fallback while a lazy template chunk loads into the stage.
-   Same shimmer language as .landing-skeleton / .browse-skeleton. */
-.stage-skeleton {
-  min-height: 480px;
-  border-radius: var(--radius-container, 16px);
-  background:
-    linear-gradient(
-        100deg,
-        transparent 30%,
-        color-mix(in oklab, var(--color-accent) 4%, transparent) 50%,
-        transparent 70%
-      )
-      0 0 / 200% 100%,
-    color-mix(in oklab, var(--color-accent) 6%, transparent);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .stage-skeleton {
-    animation: stage-shimmer 1.4s ease-in-out infinite;
-  }
-}
-
-@keyframes stage-shimmer {
-  from {
-    background-position: 200% 0, 0 0;
-  }
-
-  to {
-    background-position: -200% 0, 0 0;
-  }
-}
-
-.source-panel {
-  min-height: calc(100dvh - 130px);
-  /* auto for horizontal panning only — the panel grows with its content, so
-     it never scrolls vertically itself. No overscroll-behavior here: on a
-     zero-range scroller 'contain' would swallow wheel/touch chaining to
-     .preview-wrap and make source feel unscrollable. */
-  overflow: auto;
-  margin: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-container, 16px);
-  background: var(--color-background-card);
-  color: var(--color-text-primary);
-  font-family: var(--font-family-code);
-  font-size: 12px;
-  line-height: 1.55;
-  padding: 20px;
-}
-
-.source-panel pre {
-  margin: 0;
-  font: inherit;
-  white-space: pre;
-}
-
-/* Shiki emits its own <pre class="shiki"> with a theme background; the
-   panel's token surface wins so light/dark stays on Astryx colors. */
-.source-panel .shiki {
-  background: transparent !important;
-}
+/* ----------------------------------------------------------------- phone */
 
 @media (max-width: 860px) {
-  .floating-tools {
-    right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom));
-    gap: 6px;
+  .site,
+  .detail {
+    --site-gutter: 16px;
   }
 
-  .floating-tools .site-action span:last-child,
-  .floating-tools .command-trigger > span:nth-child(2),
-  .floating-tools .command-trigger kbd {
-    display: none;
+  .site-header-inner {
+    gap: 10px;
   }
 
-  .floating-tools .site-action,
-  .floating-tools .command-trigger {
+  .site-brand span,
+  .site-tab-github,
+  .scheme-toggle,
+  .command-trigger-label,
+  .command-trigger kbd,
+  .command-footer,
+  .command-result-meta,
+  .command-close-key {
+    display: none !important;
+  }
+
+  .site-brand {
+    width: 32px;
+    height: 44px;
+  }
+
+  .site-brand svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .site-tabs {
+    gap: 0;
+  }
+
+  .site-tabs a {
+    height: 44px;
+    background: none !important;
+    font-size: 15px;
+    padding: 0 10px;
+  }
+
+  .site-tabs a[aria-current="page"] {
+    font-weight: 600;
+  }
+
+  .site-tools {
+    gap: 0;
+    margin-right: -10px;
+  }
+
+  .site-icon-button,
+  .command-trigger:not(.site-icon-button) {
+    display: inline-grid;
+    place-items: center;
     width: 44px;
     height: 44px;
+    background: none;
     padding: 0;
   }
 
+  .command-trigger svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .site-segmented {
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  .site-segmented button {
+    border-radius: 10px;
+    font-size: 14px;
+  }
+
+  .site-copy {
+    height: 40px;
+  }
+
+  .site-footer {
+    margin-top: 64px;
+  }
+
+  .site-footer-inner {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .site-footer :is(nav a, button) {
+    line-height: 44px;
+  }
+
   .command-backdrop {
-    padding: max(7dvh, 20px) 10px 20px;
+    padding: 12px;
   }
 
   .command-dialog {
-    width: calc(100vw - 20px);
-    max-height: calc(100dvh - 40px);
-  }
-
-  .feedback-dialog {
-    width: calc(100vw - 20px);
-  }
-
-  .feedback-form textarea {
-    min-height: min(42dvh, 240px);
-  }
-
-  .feedback-actions > span {
-    display: none;
+    max-height: calc(100dvh - 24px);
   }
 
   .command-result {
-    grid-template-columns: 24px minmax(0, 1fr);
+    grid-template-columns: 16px minmax(0, 1fr);
   }
 
-  .command-result-meta {
-    display: none;
-  }
-
-  .command-footer {
-    display: none;
-  }
-
-  .fullscreen-exit,
-  .fullscreen-exit:hover,
-  .fullscreen-exit:focus-visible {
-    right: 10px;
-    bottom: calc(10px + env(safe-area-inset-bottom));
-    width: 40px;
-    min-height: 40px;
-    border-color: color-mix(in oklab, var(--color-border) 60%, transparent);
-    background: color-mix(
-      in oklab,
-      var(--color-background-card) 58%,
-      transparent
-    );
-    box-shadow: 0 2px 8px var(--color-shadow);
-    opacity: 0.5;
-  }
-
-  .fullscreen-exit:active {
-    opacity: 1;
-  }
-
-  .fullscreen-exit-icon {
-    flex-basis: 38px;
-  }
-
-  .fullscreen-exit-label {
-    display: none;
-  }
-
-  /* Unlock document scrolling: the whole page scrolls so the toolbar chrome
-     scrolls away instead of pinning 300-550px above the template. */
-  .demo-shell {
-    display: block;
-    height: auto;
-    overflow: visible;
-  }
-
-  /* Slim brand bar stays reachable via sticky (background already opaque);
-     z-index stays below the overlay's 50. */
-  .demo-sidebar {
-    position: sticky;
-    top: 0;
-    z-index: 40;
-    min-height: auto;
-    gap: 14px;
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
-    padding: 10px 16px;
-  }
-
-  .demo-brand p {
-    display: none;
-  }
-
-  .demo-brand-mark {
-    width: 26px;
-    height: 26px;
-  }
-
-  .demo-brand h1 {
-    font-size: 16px;
-  }
-
-  .nav-toggle {
-    display: inline-block;
-  }
-
-  /* The browser is a disclosure on phones so the preview owns the screen. */
-  .sidebar-body {
-    display: none;
-  }
-
-  .sidebar-body.is-open {
-    display: flex;
-  }
-
-  /* Open state takes over the whole viewport: full-height list with its own
-     scroll instead of a squeezed 55dvh strip pushing the preview down. */
-  .demo-sidebar.is-open {
-    position: fixed;
-    inset: 0;
-    z-index: 50;
-    overflow: hidden;
-    border-bottom: 0;
-  }
-
-  .template-nav {
-    flex: 1;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  /* Comfortable thumb targets. */
-  .template-nav-item {
-    padding: 12px;
-  }
-
-  .nav-toggle {
-    min-height: 40px;
-    padding: 8px 18px;
-  }
-
-  .segmented button {
-    min-height: 38px;
-  }
-
-  /* On a phone the stage already renders at true device width, so the
-     desktop/mobile artboard toggle does nothing — hide it. */
-  .viewport-toggle {
-    display: none;
-  }
-
-  .demo-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 12px;
-    padding: 14px 16px;
-  }
-
-  .toolbar-controls {
-    flex-wrap: wrap;
-  }
-
-  .segmented button {
-    min-width: 0;
-  }
-
-  /* With overflow:visible these grid items regain a min-content floor; wide
-     desktop-era templates would inflate .demo-main's column track past the
-     phone viewport and zoom the whole layout out. Pin them to the viewport —
-     the stage's overflow:clip crops anything wider. */
-  .demo-toolbar,
-  .preview-wrap {
-    min-width: 0;
-  }
-
-  .preview-wrap {
-    overflow: visible;
-    min-height: auto;
-    padding: 12px;
-    /* Clearance for the fixed thumb-zone pager bar. */
-    padding-bottom: calc(88px + env(safe-area-inset-bottom));
-  }
-
-  /* Let templates render at true phone width instead of forcing a
-     920px artboard that needs horizontal panning. The card sizes to
-     content now that the document scrolls — no phantom-scroll floor. */
-  .template-stage {
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .template-stage-mobile {
-    width: auto;
-    min-width: 0;
-  }
-
-  .source-panel {
-    min-height: 0;
-    font-size: 12px;
-    padding: 14px;
-  }
-
-  /* Soft-wrap code so source mode never needs two-axis panning. */
-  .source-panel pre,
-  .source-panel .shiki code {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .copy-source,
-  .fullscreen-toggle {
-    min-height: 40px;
-  }
-
-  /* Clamp long registry descriptions behind the More toggle; the requires
-     note (.template-note) must stay fully visible. */
-  .template-heading.is-expanded > p:not(.template-note) {
-    -webkit-line-clamp: unset;
-    display: block;
-  }
-
-  .desc-toggle {
-    display: inline-block;
-    border: 0;
-    background: none;
-    color: var(--color-accent);
-    padding: 4px 0;
-    font-size: 13px;
-    cursor: pointer;
-  }
-
-  /* Collapse the three-label scheme pill to a single 44px cycle control. */
-  .scheme-toggle > button:not(.scheme-cycle) {
-    display: none;
-  }
-
-  .scheme-toggle .scheme-cycle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    font-size: 18px;
-  }
-
-  /* Detail view's scheme toggle floats like the landing/browse instances. */
-  .toolbar-controls .scheme-toggle {
-    position: fixed;
-    right: 16px;
-    bottom: calc(16px + env(safe-area-inset-bottom));
-    z-index: 60;
-    box-shadow: 0 4px 14px var(--color-shadow);
-  }
-
-  /* The fixed controls sit at z-index 60, above the browse overlay's 50;
-     while the overlay has the main pane inert, hide them so they don't
-     float over the modal list. */
-  .demo-main[inert] .pager,
-  .demo-main[inert] .toolbar-controls .scheme-toggle {
-    visibility: hidden;
-  }
-
-  /* Thumb-zone pager: fixed to the bottom edge with >=44px targets. */
-  .pager {
-    position: fixed;
-    left: 50%;
-    bottom: calc(14px + env(safe-area-inset-bottom));
-    z-index: 60;
-    transform: translateX(-50%);
-    box-shadow: 0 4px 14px var(--color-shadow);
-  }
-
-  .pager button {
-    min-width: 56px;
-    min-height: 44px;
-  }
-
-  /* Breadcrumb is the only in-chrome way back — give it a 44px target
-     without shifting the heading rhythm. */
-  .crumb-back {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin: -14px 0;
-    padding-right: 12px;
-  }
-
-  .search-clear {
-    width: 40px;
+  .command-close {
     height: 40px;
-    right: 2px;
+    border: 0;
+    font-size: 15px;
   }
 
-  /* 16px stops iOS Safari's auto-zoom on focus. */
-  .template-search input {
-    padding-right: 44px;
-    font-size: 16px;
+  .command-close-word {
+    display: inline;
+  }
+}
+
+@media (max-width: 350px) {
+  .site-tabs a {
+    font-size: 14px;
+    padding: 0 6px;
   }
 }

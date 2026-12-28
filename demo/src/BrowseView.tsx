@@ -1,450 +1,460 @@
 import './browse.css';
 
-import {useEffect, useMemo, useRef, useState} from 'react';
-import type {CSSProperties, ReactNode, RefObject} from 'react';
+import {CheckIcon, ChevronDownIcon, ComponentIcon, SearchIcon, XIcon} from 'lucide-react';
+import {useDeferredValue, useEffect, useMemo, useRef, useState} from 'react';
+import type {CSSProperties, RefObject} from 'react';
 
-import {categorySlug, displayCategory, filterTemplates} from './catalog';
-import type {TemplateEntry, TemplateKind} from './templateRegistry';
+import {
+  categories,
+  componentIndex,
+  filterTemplates,
+  findCategory,
+  groupByCategory,
+  scopeTemplates,
+  scopeWithoutCategory,
+} from './catalog';
+import type {BrowseScope, KindFilter} from './catalog';
+import {collections, findCollection} from './collections';
+import {browseHref} from './routes';
+import {TemplateCard} from './TemplateCard';
+import {templates} from './templateRegistry';
+import type {TemplateEntry} from './templateRegistry';
+import {useIsPhone} from './useMediaQuery';
 
 export interface BrowseViewProps {
-  templates: TemplateEntry[];
-  categorySlug?: string;                        // from route '#/browse/<slug>'; undefined = all templates
-  query: string;                                // owned by App (same state the landing hero edits)
+  scope: BrowseScope;
+  query: string;
   onQueryChange: (query: string) => void;
-  kind: TemplateKind | 'all';                   // owned by App
-  onKindChange: (kind: TemplateKind | 'all') => void;
-  searchInputRef: RefObject<HTMLInputElement | null>;  // attach to the top-bar search input ('/' shortcut target)
-  onPrefetch?: (entry: TemplateEntry) => void;  // call on card pointerenter/focus; may be a no-op
+  kind: KindFilter;
+  onKindChange: (kind: KindFilter) => void;
+  searchInputRef: RefObject<HTMLInputElement | null>;
 }
 
-const RETURN_SCROLL_KEY = 'astryx-templates:browse-return';
+const KINDS: ReadonlyArray<{value: KindFilter; label: string}> = [
+  {value: 'all', label: 'All'},
+  {value: 'page', label: 'Pages'},
+  {value: 'block', label: 'Blocks'},
+];
 
-// Window-level matchMedia is correct here: this is the demo's own chrome at
-// real viewport width, not a staged template inside the demo stage.
-function useIsPhone(): boolean {
-  const [isPhone, setIsPhone] = useState(
-    () => window.matchMedia('(max-width: 860px)').matches,
-  );
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+// ------------------------------------------------------- scroll restoration
+
+const RETURN_KEY = 'astryx-templates:browse-return';
+
+interface ReturnPoint {
+  hash: string;
+  y: number;
+  /** The card that was opened, and where it sat in the window. */
+  id: string;
+  top: number;
+}
+
+function saveReturnPoint(template: TemplateEntry, card: HTMLElement) {
+  const point: ReturnPoint = {
+    hash: window.location.hash,
+    y: window.scrollY,
+    id: template.id,
+    top: card.getBoundingClientRect().top,
+  };
+  try {
+    sessionStorage.setItem(RETURN_KEY, JSON.stringify(point));
+  } catch {
+    // Coming back will start at the top.
+  }
+}
+
+function takeReturnPoint(): ReturnPoint | null {
+  try {
+    const raw = sessionStorage.getItem(RETURN_KEY);
+    sessionStorage.removeItem(RETURN_KEY);
+    const point = raw === null ? null : (JSON.parse(raw) as ReturnPoint);
+    return point?.hash === window.location.hash ? point : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Puts the card you opened back where it was. The browser cannot: it restores
+ * while the detail page, which does not scroll, is still up. Sections off
+ * screen only have an estimated height, so a plain pixel offset would miss;
+ * lining up the card does not.
+ */
+function useReturnScroll(scopeKey: string) {
+  const lastKey = useRef<string | null>(null);
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 860px)');
-    const onChange = () => setIsPhone(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-  return isPhone;
+    if (lastKey.current === scopeKey) return; // StrictMode's second run
+    const isFirst = lastKey.current === null;
+    lastKey.current = scopeKey;
+    const point = isFirst ? takeReturnPoint() : null;
+    if (!point) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const settle = () => {
+      const card = document.querySelector(`[data-id="${CSS.escape(point.id)}"]`);
+      const y = card
+        ? window.scrollY + card.getBoundingClientRect().top - point.top
+        : point.y;
+      window.scrollTo(0, y);
+    };
+    settle();
+    // Once more, after the sections around it have their real heights.
+    requestAnimationFrame(settle);
+  }, [scopeKey]);
 }
 
-// Wraps every query-term hit in <mark>. Mirrors matchesQuery's tokenization
-// (catalog.ts); split with a capturing group alternates text/match, so odd
-// indices are always the hits. Empty/whitespace queries return the plain
-// string, keeping the no-search render path allocation-light.
-function highlightTerms(text: string, query: string): ReactNode {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return text;
-  // Users can type regex metacharacters ('(', '.', …) — escape them.
-  const escaped = terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const parts = text.split(new RegExp('(' + escaped.join('|') + ')', 'ig'));
-  return parts.map((part, i) =>
-    i % 2 === 1 ? <mark key={i}>{part}</mark> : part,
+// --------------------------------------------------------- component filter
+
+function ComponentFilter({scope}: {scope: BrowseScope}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    // On a touch screen this would throw the keyboard over the list.
+    if (window.matchMedia('(hover: hover)').matches) inputRef.current?.focus();
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setIsOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [isOpen]);
+
+  // Counts follow the collection and category you are in.
+  const counts = useMemo(() => {
+    const map = new Map<string, number>();
+    const pool = scopeTemplates(templates, {...scope, component: undefined});
+    for (const template of pool) {
+      for (const name of template.componentsUsed) map.set(name, (map.get(name) ?? 0) + 1);
+    }
+    return map;
+  }, [scope]);
+
+  const wanted = search.trim().toLowerCase();
+  const options = componentIndex
+    .filter(usage => counts.has(usage.name) && usage.name.toLowerCase().includes(wanted))
+    .sort((a, b) => (counts.get(b.name) ?? 0) - (counts.get(a.name) ?? 0));
+
+  return (
+    <div
+      ref={rootRef}
+      className="component-filter"
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || !isOpen) return;
+        setIsOpen(false);
+        buttonRef.current?.focus();
+      }}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="component-filter-button"
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        data-active={scope.component !== undefined}
+        onClick={() => {
+          setSearch('');
+          setIsOpen(open => !open);
+        }}>
+        <ComponentIcon size={15} strokeWidth={1.75} aria-hidden="true" />
+        <span>{scope.component ?? 'Component'}</span>
+        <ChevronDownIcon size={14} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+      {isOpen ? (
+        <div className="component-popover" role="dialog" aria-label="Filter by component">
+          <input
+            ref={inputRef}
+            type="search"
+            value={search}
+            aria-label="Find a component"
+            placeholder="Find a component"
+            onChange={event => setSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || !options[0]) return;
+              window.location.hash = browseHref({...scope, component: options[0].name});
+              setIsOpen(false);
+            }}
+          />
+          {options.length === 0 ? (
+            <p>No component matches “{search.trim()}”.</p>
+          ) : (
+            <ul>
+              {options.map(({name}) => {
+                const isActive = name === scope.component;
+                return (
+                  <li key={name}>
+                    <a
+                      href={browseHref({...scope, component: isActive ? undefined : name})}
+                      aria-current={isActive ? 'true' : undefined}
+                      onClick={() => setIsOpen(false)}>
+                      <CheckIcon size={14} strokeWidth={2.25} aria-hidden="true" />
+                      <code>{name}</code>
+                      <span>{counts.get(name)}</span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
-interface RailCategory {
-  label: string;
-  slug: string;
-  count: number;
-}
+// ------------------------------------------------------------------- page
 
 export function BrowseView({
-  templates,
-  categorySlug: activeSlug,
+  scope,
   query,
   onQueryChange,
   kind,
   onKindChange,
   searchInputRef,
-  onPrefetch,
 }: BrowseViewProps) {
-  // Lazy initializer on purpose: pointer class never changes mid-session on
-  // the devices that matter, and this avoids effect churn.
-  const [coarsePointer] = useState(
-    () => window.matchMedia('(hover: none) and (pointer: coarse)').matches,
+  const isPhone = useIsPhone();
+  const {categorySlug, component} = scope;
+  const collection = findCollection(scope.collection);
+  const category = findCategory(categorySlug);
+  useReturnScroll(browseHref(scope));
+
+  // The field stays quick while 552 cards re-render behind it.
+  const searched = useDeferredValue(query);
+
+  // The rail counts what each category would show with the other filters on.
+  const railPool = useMemo(() => scopeWithoutCategory(templates, scope), [scope]);
+  const rail = useMemo(() => {
+    const groups = new Map(groupByCategory(railPool).map(g => [g.slug, g.entries.length]));
+    const shown = categories.filter(c => groups.has(c.slug) || c.slug === categorySlug);
+    const rows = shown.map(c => ({label: c.label, slug: c.slug, count: groups.get(c.slug) ?? 0}));
+    // On a phone this is a sideways strip, so the big ones come first.
+    return isPhone ? rows.sort((a, b) => b.count - a.count) : rows;
+  }, [railPool, categorySlug, isPhone]);
+  const [railSearch, setRailSearch] = useState('');
+  const railRows = rail.filter(row =>
+    row.label.toLowerCase().includes(isPhone ? '' : railSearch.trim().toLowerCase()),
   );
-  // Jump to the top when the visitor switches categories, but NOT on mount:
-  // coming back from a template detail remounts this view, and stomping the
-  // scroll there would throw away the restored position — brutal in a
-  // 400+ card catalog.
-  // Tracking the previous slug (rather than a "mounted" flag) keeps this
-  // idempotent under StrictMode's double effect invocation.
-  const prevSlug = useRef(activeSlug);
-  useEffect(() => {
-    if (prevSlug.current !== activeSlug) {
-      prevSlug.current = activeSlug;
-      window.scrollTo(0, 0);
-    }
-  }, [activeSlug]);
 
-  // Native scroll restoration can't help across the detail round-trip: the
-  // browser restores while the DOM still shows the (viewport-locked) detail
-  // shell, clamping to 0 before React swaps the grid back in. So the card
-  // click saves the position (synchronously, before navigation — by unmount
-  // time the document has already collapsed and scrollY reads 0), and a
-  // return to the same browse route restores it.
-  const saveReturnScroll = (entry: TemplateEntry, el: HTMLElement) => {
-    const hash = activeSlug ? '#/browse/' + activeSlug : '#/browse';
-    try {
-      sessionStorage.setItem(
-        RETURN_SCROLL_KEY,
-        JSON.stringify({
-          hash,
-          y: window.scrollY,
-          // Anchor on the clicked card: content-visibility height estimates
-          // lie (~2.3x off on phones), so a raw pixel offset lands on the
-          // wrong cards. Re-aligning the anchor card fixes that.
-          anchorId: entry.id,
-          anchorTop: el.getBoundingClientRect().top,
-        }),
-      );
-    } catch {
-      // Best-effort only.
-    }
-  };
-  // Ref guard is mandatory: StrictMode's second invocation reads a now-empty
-  // sessionStorage and the scrollTo(0, 0) fallback would wipe the restore.
-  const initialScrollDone = useRef(false);
-  useEffect(() => {
-    if (initialScrollDone.current) return;
-    initialScrollDone.current = true;
-    interface SavedReturn {
-      hash?: unknown;
-      y?: unknown;
-      anchorId?: unknown;
-      anchorTop?: unknown;
-    }
-    let saved: SavedReturn | null = null;
-    try {
-      const raw = sessionStorage.getItem(RETURN_SCROLL_KEY);
-      if (raw !== null) {
-        sessionStorage.removeItem(RETURN_SCROLL_KEY);
-        saved = JSON.parse(raw) as SavedReturn | null;
-      }
-    } catch {
-      // sessionStorage may be unavailable — fall through to top.
-    }
-    const valid =
-      saved !== null &&
-      typeof saved === 'object' &&
-      saved.hash === window.location.hash &&
-      typeof saved.y === 'number';
-    if (!valid) {
-      // No detail round-trip to restore: entering browse from a scrolled
-      // landing page must not keep the stale window scroll.
-      window.scrollTo(0, 0);
-      return;
-    }
-    const settle = () => {
-      const el =
-        typeof saved!.anchorId === 'string' && typeof saved!.anchorTop === 'number'
-          ? document.querySelector<HTMLElement>(
-              '.browse-card[href="#' + saved!.anchorId + '"]',
-            )
-          : null;
-      if (el) {
-        window.scrollTo(
-          0,
-          window.scrollY + el.getBoundingClientRect().top - (saved!.anchorTop as number),
-        );
-      } else {
-        window.scrollTo(0, saved!.y as number);
-      }
-    };
-    settle();
-    // content-visibility sections re-lay-out around the new position; correct
-    // once more after the browser has had a frame to do so.
-    requestAnimationFrame(settle);
-  }, []);
+  const scoped = useMemo(() => scopeTemplates(templates, scope), [scope]);
+  const visible = useMemo(
+    () => filterTemplates(scoped, kind, searched),
+    [scoped, kind, searched],
+  );
+  const trimmed = searched.trim();
 
-  // Keep the active category chip visible in the mobile chip row (and the
-  // active link visible in a long desktop rail). scrollIntoView is off the
-  // table: on phones it also scrolls the WINDOW (the rail is not the only
-  // scrollable ancestor), stomping the sessionStorage scroll restore above.
-  // Rect-delta math scoped to the rail element only ever moves the rail's own
-  // scrollLeft/scrollTop, and is idempotent under StrictMode double-invoke
-  // (the second run computes zero deltas).
+  // A search is ranked and a collection is curated, so both keep one list in
+  // their own order. Everything else reads better by category.
+  const sections = useMemo(
+    () =>
+      trimmed !== '' || collection
+        ? [{label: '', slug: 'all', entries: visible}]
+        : groupByCategory(visible),
+    [visible, trimmed, collection],
+  );
+
+  // Keep the current category in view inside its own strip. scrollIntoView
+  // would move the window too.
   const railRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    const rail = railRef.current;
-    const link = rail?.querySelector<HTMLElement>('.browse-rail-link.is-active');
-    if (!rail || !link) return;
-    const lr = link.getBoundingClientRect();
-    const rr = rail.getBoundingClientRect();
-    // Horizontal for the mobile chip row, vertical for the desktop rail.
-    rail.scrollLeft += Math.max(0, lr.right - rr.right) + Math.min(0, lr.left - rr.left);
-    rail.scrollTop += Math.max(0, lr.bottom - rr.bottom) + Math.min(0, lr.top - rr.top);
-  }, [activeSlug]);
+    const strip = railRef.current;
+    const link = strip?.querySelector('[aria-current="page"]');
+    if (!strip || !link) return;
+    const a = link.getBoundingClientRect();
+    const b = strip.getBoundingClientRect();
+    strip.scrollLeft += Math.max(0, a.right - b.right + 24) + Math.min(0, a.left - b.left - 24);
+    strip.scrollTop += Math.max(0, a.bottom - b.bottom) + Math.min(0, a.top - b.top);
+  }, [categorySlug, isPhone]);
 
-  // Floating back-to-top affordance once the visitor is deep in the grid.
-  const [showTopButton, setShowTopButton] = useState(false);
-  useEffect(() => {
-    const onScroll = () => setShowTopButton(window.scrollY > 640);
-    onScroll();
-    window.addEventListener('scroll', onScroll, {passive: true});
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  const filters = [
+    collection && {
+      label: collection.label,
+      name: 'collection',
+      href: browseHref({...scope, collection: undefined}),
+    },
+    category && {
+      label: category.label,
+      name: 'category',
+      href: browseHref({...scope, categorySlug: undefined}),
+    },
+    component !== undefined && {
+      label: component,
+      name: 'component',
+      href: browseHref({...scope, component: undefined}),
+    },
+  ].filter(filter => typeof filter === 'object');
+  const hasFilters = filters.length > 0 || trimmed !== '' || kind !== 'all';
+  const clearAll = () => {
+    onQueryChange('');
+    onKindChange('all');
+    window.location.hash = browseHref();
+  };
 
-  // Rail counts always come from ALL templates so the rail is stable
-  // navigation, not a result readout.
-  const railCategories = useMemo(() => {
-    const order: RailCategory[] = [];
-    const index = new Map<string, number>();
-    for (const template of templates) {
-      const label = displayCategory(template.category);
-      const at = index.get(label);
-      if (at === undefined) {
-        index.set(label, order.length);
-        order.push({label, slug: categorySlug(template.category), count: 1});
-      } else {
-        order[at].count += 1;
-      }
-    }
-    return order;
-  }, [templates]);
-
-  // On phones the rail is a horizontal chip scroller ~13 viewport-widths
-  // wide; surface the biggest categories first so they are reachable.
-  // Reordering the DOM (not CSS `order`) keeps tab order matching visual
-  // order. Desktop keeps registry order exactly.
-  const isPhone = useIsPhone();
-  const chipCategories = useMemo(
-    () =>
-      isPhone ? [...railCategories].sort((a, b) => b.count - a.count) : railCategories,
-    [isPhone, railCategories],
-  );
-
-  const activeCategory = activeSlug
-    ? railCategories.find(c => c.slug === activeSlug)
-    : undefined;
-
-  const scoped = useMemo(() => {
-    if (!activeSlug) return templates;
-    const matched = templates.filter(
-      template => categorySlug(template.category) === activeSlug,
-    );
-    // An unknown slug is treated as "no scope" rather than an empty gallery.
-    return matched.length > 0 ? matched : templates;
-  }, [templates, activeSlug]);
-
-  const visible = useMemo(
-    () => filterTemplates(scoped, kind, query),
-    [scoped, kind, query],
-  );
-
-  const grouped = useMemo(() => {
-    const labels: string[] = [];
-    const byLabel = new Map<string, TemplateEntry[]>();
-    for (const template of visible) {
-      const label = displayCategory(template.category);
-      const bucket = byLabel.get(label);
-      if (bucket === undefined) {
-        labels.push(label);
-        byLabel.set(label, [template]);
-      } else {
-        bucket.push(template);
-      }
-    }
-    return labels.map(
-      label => [label, byLabel.get(label)!] as [string, TemplateEntry[]],
-    );
-  }, [visible]);
-
-  // Empty-state inputs: name every active constraint, and offer the
-  // catalog-wide match count when a category scope is hiding results.
-  const trimmedQuery = query.trim();
-  const allScopeCount =
-    visible.length === 0 && activeCategory
-      ? filterTemplates(templates, kind, query).length
-      : 0;
+  const title = collection?.title ?? category?.label ?? 'All templates';
+  const blurb = collection?.description;
 
   return (
-    <div className="browse-root">
-      <header className="browse-topbar">
-        <div className="browse-topbar-inner">
-          <a className="browse-brand" href="#" aria-label="Astryx Templates home">
-            <svg
-              className="browse-brand-mark"
-              viewBox="0 0 40 40"
-              role="img"
-              aria-hidden="true">
-              <path d="M11.2002 0C14.7347 0.000105757 17.6 2.8654 17.6001 6.3999V11.2002C17.6002 12.3047 18.4956 13.2002 19.6001 13.2002H20.3999C21.5044 13.2002 22.3998 12.3047 22.3999 11.2002V6.3999C22.4 2.8654 25.2653 0.000106275 28.7998 0H37.6001C38.9255 5.15369e-05 39.9999 1.07451 40 2.3999V11.2002C39.9999 14.7347 37.1346 17.6 33.6001 17.6001H28.7998C27.6953 17.6002 26.7998 18.4956 26.7998 19.6001V20.3999C26.7998 21.5044 27.6953 22.3998 28.7998 22.3999H33.6001C37.1346 22.4 39.9999 25.2653 40 28.7998V37.6001C40 38.9255 38.9255 39.9999 37.6001 40H28.7998C25.2653 39.9999 22.3999 37.1346 22.3999 33.6001V28.7998C22.3998 27.6953 21.5044 26.7998 20.3999 26.7998H19.6001C18.4956 26.7998 17.6002 27.6953 17.6001 28.7998V33.6001C17.6001 37.1346 14.7347 39.9999 11.2002 40H2.39991C1.07449 39.9999 3.97232e-05 38.9255 0 37.6001V28.7998C0.000118127 25.2653 2.86539 22.4 6.3999 22.3999H11.2002C12.3047 22.3998 13.2002 21.5044 13.2002 20.3999V19.6001C13.2002 18.4956 12.3047 17.6002 11.2002 17.6001H6.3999C2.86538 17.6 9.39063e-05 14.7347 0 11.2002V2.3999C6.46793e-05 1.07451 1.07451 5.28641e-05 2.39991 0H11.2002Z" />
-            </svg>
-            <span>Astryx Templates</span>
+    <main className="browse">
+      <nav className="browse-collections" aria-label="Collections">
+        <a
+          href={browseHref({component})}
+          aria-current={!collection ? 'true' : undefined}>
+          All
+        </a>
+        {collections.map(c => (
+          <a
+            key={c.slug}
+            href={browseHref({collection: c.slug, component})}
+            aria-current={c.slug === collection?.slug ? 'true' : undefined}>
+            {c.label}
           </a>
+        ))}
+      </nav>
 
-          <div className="browse-search" role="search">
+      <div className="browse-body">
+        <aside className="browse-rail">
+          <div className="browse-rail-search">
             <input
-              ref={searchInputRef}
               type="search"
-              value={query}
-              placeholder={
-                coarsePointer
-                  ? 'Search templates…'
-                  : 'Search templates…  ( / )'
-              }
-              aria-label="Search templates"
-              onChange={event => onQueryChange(event.target.value)}
+              value={railSearch}
+              aria-label="Find a category"
+              placeholder="Find a category"
+              onChange={event => setRailSearch(event.target.value)}
             />
-            {query !== '' ? (
-              <button
-                type="button"
-                className="browse-search-clear"
-                aria-label="Clear search"
-                onClick={() => {
-                  onQueryChange('');
-                  searchInputRef.current?.focus();
-                }}>
-                ×
+          </div>
+          <nav aria-label="Categories" ref={railRef}>
+            {railSearch.trim() === '' || isPhone ? (
+              <a
+                href={browseHref({...scope, categorySlug: undefined})}
+                aria-current={!category ? 'page' : undefined}>
+                All categories <span>{railPool.length}</span>
+              </a>
+            ) : null}
+            {railRows.map(row => (
+              <a
+                key={row.slug}
+                href={browseHref({...scope, categorySlug: row.slug})}
+                aria-current={row.slug === categorySlug ? 'page' : undefined}>
+                {row.label} <span>{row.count}</span>
+              </a>
+            ))}
+            {railRows.length === 0 ? <p>No category matches.</p> : null}
+          </nav>
+        </aside>
+
+        <div className="browse-main">
+          <header className="browse-heading">
+            <h1>{title}</h1>
+            {blurb ? <p>{blurb}</p> : null}
+          </header>
+
+          <div className="browse-toolbar">
+            <div className="browse-search" role="search">
+              <SearchIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={query}
+                aria-label="Search templates"
+                placeholder={`Search ${plural(scoped.length, 'template')}`}
+                onChange={event => onQueryChange(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Escape') onQueryChange('');
+                }}
+              />
+              {query === '' ? (
+                <kbd aria-hidden="true">/</kbd>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    onQueryChange('');
+                    searchInputRef.current?.focus();
+                  }}>
+                  <XIcon size={15} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <ComponentFilter scope={scope} />
+            <div className="site-segmented" role="group" aria-label="Template type">
+              {KINDS.map(option => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={kind === option.value}
+                  onClick={() => onKindChange(option.value)}>
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="browse-status">
+            <p aria-live="polite">
+              {hasFilters
+                ? `${visible.length} of ${plural(templates.length, 'template')}`
+                : plural(visible.length, 'template')}
+            </p>
+            {filters.map(filter => (
+              <a
+                key={filter.name}
+                className="filter-chip"
+                href={filter.href}
+                aria-label={`Remove ${filter.name} filter: ${filter.label}`}>
+                {filter.label}
+                <XIcon size={13} strokeWidth={2} aria-hidden="true" />
+              </a>
+            ))}
+            {hasFilters ? (
+              <button type="button" className="browse-clear" onClick={clearAll}>
+                Clear all
               </button>
             ) : null}
           </div>
 
-          <div className="browse-segmented" aria-label="Template type">
-            {(['all', 'page', 'block'] as const).map(nextKind => (
-              <button
-                key={nextKind}
-                type="button"
-                className={kind === nextKind ? 'is-active' : ''}
-                aria-pressed={kind === nextKind}
-                onClick={() => onKindChange(nextKind)}>
-                {nextKind}
-              </button>
-            ))}
-          </div>
-
-          <p className="browse-count" aria-live="polite">
-            {visible.length} of {scoped.length}
-            {activeCategory ? ` in ${activeCategory.label}` : ' templates'}
-          </p>
-        </div>
-      </header>
-
-      <div className="browse-body">
-        <nav className="browse-rail" aria-label="Categories" ref={railRef}>
-          <a
-            href="#/browse"
-            className={
-              !activeSlug ? 'browse-rail-link is-active' : 'browse-rail-link'
-            }>
-            All <span>{templates.length}</span>
-          </a>
-          {chipCategories.map(category => (
-            <a
-              key={category.slug}
-              href={'#/browse/' + category.slug}
-              className={
-                category.slug === activeSlug
-                  ? 'browse-rail-link is-active'
-                  : 'browse-rail-link'
-              }>
-              {category.label} <span>{category.count}</span>
-            </a>
-          ))}
-        </nav>
-
-        <div className="browse-main">
           {visible.length === 0 ? (
             <div className="browse-empty">
+              <h2>No templates match</h2>
               <p>
-                {trimmedQuery !== '' ? (
-                  <>
-                    No templates match &ldquo;{trimmedQuery}&rdquo;
-                    {activeCategory ? ` in ${activeCategory.label}` : ''}
-                    {kind !== 'all' ? ` (${kind}s only)` : ''}.
-                  </>
-                ) : (
-                  <>
-                    No {kind} templates
-                    {activeCategory ? ` in ${activeCategory.label}` : ''}.
-                  </>
-                )}
+                {trimmed !== '' ? `Nothing here mentions “${trimmed}”` : 'Nothing here fits'}
+                {filters.length > 0 || kind !== 'all' ? ' with the filters you have on.' : '.'}
               </p>
-              {activeCategory && allScopeCount > 0 ? (
-                <p>
-                  {allScopeCount} match{allScopeCount === 1 ? '' : 'es'} in all
-                  categories.
-                </p>
-              ) : null}
-              <div className="browse-empty-actions">
-                {trimmedQuery !== '' ? (
-                  <button type="button" onClick={() => onQueryChange('')}>
-                    Clear search
-                  </button>
-                ) : null}
-                {kind !== 'all' ? (
-                  <button type="button" onClick={() => onKindChange('all')}>
-                    Show all types
-                  </button>
-                ) : null}
-                {activeCategory ? (
-                  <a className="browse-empty-link" href="#/browse">
-                    Browse all categories
-                  </a>
-                ) : null}
-              </div>
+              <button
+                type="button"
+                className="site-button site-button-primary"
+                onClick={clearAll}>
+                Show all {templates.length} templates
+              </button>
             </div>
           ) : (
-            grouped.map(([label, entries]) => (
+            sections.map(section => (
               <section
-                key={label}
+                key={section.slug}
                 className="browse-section"
-                // Lets the phone stylesheet derive a truthful
-                // contain-intrinsic-size from the card count.
-                style={{'--browse-cards': entries.length} as CSSProperties}>
-                <div className="browse-section-head">
+                // Off-screen sections are skipped; this sizes the space they hold.
+                style={{'--cards': section.entries.length} as CSSProperties}>
+                {section.label && !category ? (
                   <h2>
-                    {label} · {entries.length}
-                  </h2>
-                </div>
-                <div className="browse-grid">
-                  {entries.map(t => (
-                    <a
-                      key={t.id}
-                      className="browse-card"
-                      href={'#' + t.id}
-                      onClick={event => saveReturnScroll(t, event.currentTarget)}
-                      onPointerEnter={() => onPrefetch?.(t)}
-                      onFocus={() => onPrefetch?.(t)}>
-                      <div className="browse-card-top">
-                        <strong className="browse-card-name">
-                          {highlightTerms(t.name, query)}
-                          {/* AT hears 'Name, kind'; the visual pill is
-                              aria-hidden so kind is not announced twice. */}
-                          <span className="browse-visually-hidden">
-                            , {t.kind}
-                          </span>
-                        </strong>
-                        <em className="browse-pill" aria-hidden="true">
-                          {t.kind}
-                        </em>
-                      </div>
-                      <p className="browse-card-desc" title={t.description}>
-                        {highlightTerms(t.description, query)}
-                      </p>
-                      <div className="browse-card-foot">
-                        {/* Developer chrome: already encoded in the href, so
-                            keep the kebab-case id out of the accessible name. */}
-                        <code className="browse-card-id" aria-hidden="true">
-                          {highlightTerms(t.id, query)}
-                        </code>
-                        {t.requires ? (
-                          <span
-                            className="browse-req-dot"
-                            title={t.requires}
-                            aria-label="Requires shim components"
-                            role="img"
-                          />
-                        ) : null}
-                      </div>
+                    <a href={browseHref({...scope, categorySlug: section.slug})}>
+                      {section.label}
                     </a>
+                    <span>{section.entries.length}</span>
+                  </h2>
+                ) : null}
+                <div className="card-grid">
+                  {section.entries.map(template => (
+                    <TemplateCard
+                      key={template.id}
+                      template={template}
+                      query={searched}
+                      component={component}
+                      headingLevel={section.label && !category ? 'h3' : 'h2'}
+                      onOpen={saveReturnPoint}
+                    />
                   ))}
                 </div>
               </section>
@@ -452,17 +462,7 @@ export function BrowseView({
           )}
         </div>
       </div>
-
-      {showTopButton ? (
-        <button
-          type="button"
-          className="browse-top-btn"
-          aria-label="Back to top"
-          onClick={() => window.scrollTo(0, 0)}>
-          ↑ Top
-        </button>
-      ) : null}
-    </div>
+    </main>
   );
 }
 

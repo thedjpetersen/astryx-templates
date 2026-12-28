@@ -1,397 +1,342 @@
-import type {RefObject} from 'react';
-
 import './landing.css';
 
-import {Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {ArrowRightIcon, SearchIcon, XIcon} from 'lucide-react';
+import {useId, useMemo, useState} from 'react';
+import type {RefObject} from 'react';
 
-import {categorySlug, displayCategory, filterTemplates} from './catalog';
-import type {KindFilter} from './catalog';
+import {categories, cliCommand, componentIndex, searchTemplates} from './catalog';
+import {collections} from './collections';
+import {CommandLine} from './CopyButton';
+import {browseHref, docsHref, templateHref} from './routes';
+import type {SchemePref} from './scheme';
+import {ScaledPreview} from './TemplateFrame';
+import {templates, templatesById} from './templateRegistry';
 import type {TemplateEntry} from './templateRegistry';
+import {useIsPhone} from './useMediaQuery';
+
+const FEATURED_IDS = [
+  'storefront-browse',
+  'invoice-builder',
+  'venue-seat-picker',
+  'dashboard-executive-summary',
+  'crane-lift-planner',
+  'ai-chat-artifact',
+];
+
+const HERO_DESKTOP = 'product-detail-gallery';
+const HERO_PHONE = 'mobile-store-aisle-finder';
+
+const SUGGESTION_COUNT = 6;
+
+const LANDING_COLLECTIONS = collections.filter(c => c.slug !== 'marketing');
+
+const isTemplate = (entry: TemplateEntry | undefined): entry is TemplateEntry =>
+  entry !== undefined;
+
+interface HeroSearchProps {
+  query: string;
+  onQueryChange: (query: string) => void;
+  inputRef: RefObject<HTMLInputElement | null>;
+}
+
+/** Type to see the best six; Enter opens the highlighted one, or every match in Browse. */
+function HeroSearch({query, onQueryChange, inputRef}: HeroSearchProps) {
+  const listId = useId();
+  const [isFocused, setIsFocused] = useState(false);
+  const [active, setActive] = useState(-1);
+  const trimmed = query.trim();
+  const matches = useMemo(
+    () => (trimmed ? searchTemplates(templates, trimmed) : []),
+    [trimmed],
+  );
+  const shown = matches.slice(0, SUGGESTION_COUNT);
+  const isOpen = isFocused && trimmed !== '';
+
+  const change = (next: string) => {
+    onQueryChange(next);
+    setActive(-1);
+  };
+
+  return (
+    <div
+      className="hero-search"
+      role="search"
+      onFocus={() => setIsFocused(true)}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setIsFocused(false);
+      }}>
+      <SearchIcon className="hero-search-icon" size={18} strokeWidth={1.75} aria-hidden="true" />
+      <input
+        ref={inputRef}
+        type="search"
+        role="combobox"
+        value={query}
+        aria-label="Search templates"
+        aria-expanded={isOpen}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+        placeholder="Try checkout or BottomSheet"
+        onChange={event => change(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'ArrowDown' && shown.length > 0) {
+            event.preventDefault();
+            setActive(index => (index + 1) % shown.length);
+          } else if (event.key === 'ArrowUp' && shown.length > 0) {
+            event.preventDefault();
+            setActive(index => (index <= 0 ? shown.length : index) - 1);
+          } else if (event.key === 'Escape') {
+            if (trimmed) change('');
+            else event.currentTarget.blur();
+          } else if (event.key === 'Enter') {
+            const picked = shown[active];
+            window.location.hash = picked ? templateHref(picked.id) : browseHref();
+          }
+        }}
+      />
+      {query === '' ? (
+        <kbd aria-hidden="true">/</kbd>
+      ) : (
+        <button
+          type="button"
+          className="hero-search-clear"
+          aria-label="Clear search"
+          onClick={() => {
+            change('');
+            inputRef.current?.focus();
+          }}>
+          <XIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      )}
+      {isOpen ? (
+        <div className="hero-suggestions">
+          {shown.length === 0 ? (
+            <p className="hero-suggestions-empty">Nothing matches “{trimmed}”.</p>
+          ) : (
+            <ul id={listId} role="listbox" aria-label="Best matches">
+              {shown.map((template, index) => (
+                <li
+                  key={template.id}
+                  id={`${listId}-${index}`}
+                  role="option"
+                  aria-selected={index === active}>
+                  <a
+                    href={templateHref(template.id)}
+                    tabIndex={-1}
+                    onPointerEnter={() => void template.preload().catch(() => {})}>
+                    <strong>{template.name}</strong>
+                    <span>{template.description}</span>
+                    <em>{template.category}</em>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          {matches.length > shown.length ? (
+            <a className="hero-suggestions-all" href={browseHref()}>
+              See all {matches.length} matches
+              <ArrowRightIcon size={14} strokeWidth={2} aria-hidden="true" />
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export interface LandingPageProps {
-  templates: TemplateEntry[];
   query: string;
   onQueryChange: (query: string) => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
   recentIds: string[];
-  kind: KindFilter;
-}
-
-interface CategoryGroup {
-  label: string;
-  slug: string;
-  count: number;
-  samples: TemplateEntry[];
-}
-
-const FEATURED_IDS = [
-  'dashboard-executive-summary',
-  'ai-chat-artifact',
-  'storefront-browse',
-  'kanban-board',
-  'calendar-month-grid',
-  'coding-terminal-workspace',
-];
-
-/** Renders inside the Suspense boundary, so its effect only fires once the
- * lazy template chunk has resolved — the signal that opens the next slot. */
-function MountSignal({onMount}: {onMount: () => void}) {
-  useEffect(() => {
-    onMount();
-  }, [onMount]);
-  return null;
-}
-
-/**
- * Mounts a template component only once its preview scrolls near the
- * viewport, so landing never pays for template code the visitor never sees.
- * On phones mounts are also serialized (`readySlots`) so six template chunks
- * never resolve concurrently mid-scroll.
- */
-function FeaturedPreview({
-  entry,
-  index,
-  isPhone,
-  readySlots,
-  onResolved,
-}: {
-  entry: TemplateEntry;
-  index: number;
-  isPhone: boolean;
-  readySlots: number;
-  onResolved: (index: number) => void;
-}) {
-  const [inView, setInView] = useState(false);
-  const [width, setWidth] = useState(0);
-  const previewRef = useRef<HTMLDivElement | null>(null);
-  const Component = entry.component;
-
-  useEffect(() => {
-    const node = previewRef.current;
-    if (!node) return;
-    const observer = new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting) {
-          setInView(true);
-          observer.disconnect();
-        }
-      },
-      {rootMargin: isPhone ? '0px' : '200px'},
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [isPhone]);
-
-  // Scale from measured card width, not viewport queries — the compare-
-  // before-set keeps this idempotent under StrictMode double-invocation.
-  useEffect(() => {
-    const node = previewRef.current;
-    if (!node) return;
-    const ro = new ResizeObserver(entries => {
-      const w = entries[entries.length - 1]?.contentRect.width ?? 0;
-      setWidth(prev => (Math.abs(prev - w) < 1 ? prev : w));
-    });
-    ro.observe(node);
-    return () => ro.disconnect();
-  }, []);
-
-  const scale = width > 0 ? width / 920 : 0.35;
-  const handleResolved = useCallback(
-    () => onResolved(index),
-    [onResolved, index],
-  );
-
-  return (
-    <div ref={previewRef} className="landing-featured-preview">
-      {inView && index < readySlots ? (
-        <div
-          className="landing-featured-artboard"
-          style={{transform: `scale(${scale})`}}
-          aria-hidden="true"
-          inert>
-          <Suspense
-            fallback={<div className="landing-skeleton landing-skeleton--fill" />}>
-            <Component />
-            <MountSignal onMount={handleResolved} />
-          </Suspense>
-        </div>
-      ) : (
-        <div className="landing-skeleton" />
-      )}
-    </div>
-  );
+  scheme: SchemePref;
 }
 
 export function LandingPage({
-  templates,
   query,
   onQueryChange,
   searchInputRef,
   recentIds,
-  kind,
+  scheme,
 }: LandingPageProps) {
+  const isPhone = useIsPhone();
   const total = templates.length;
 
-  // Lazy initializers on purpose: pointer class / phone width never change
-  // mid-session on the devices that matter, and this avoids effect churn.
-  const [isPhone] = useState(
-    () => window.matchMedia('(max-width: 860px)').matches,
-  );
-  const [coarsePointer] = useState(
-    () => window.matchMedia('(hover: none) and (pointer: coarse)').matches,
-  );
-  // Phones drain featured mounts one at a time; desktop mounts all six.
-  const [readySlots, setReadySlots] = useState(() =>
-    window.matchMedia('(max-width: 860px)').matches ? 1 : Infinity,
-  );
-  const onResolved = useCallback(
-    (i: number) => setReadySlots(n => Math.max(n, i + 2)),
+  const featured = FEATURED_IDS.map(id => templatesById.get(id)).filter(isTemplate);
+  const recent = recentIds.map(id => templatesById.get(id)).filter(isTemplate).slice(0, 5);
+  const byCount = useMemo(
+    () => [...categories].sort((a, b) => b.entries.length - a.entries.length),
     [],
   );
 
-  const pageCount = useMemo(
-    () => templates.filter(t => t.kind === 'page').length,
-    [templates],
-  );
-  const blockCount = total - pageCount;
-
-  const categories = useMemo<CategoryGroup[]>(() => {
-    const byLabel = new Map<string, CategoryGroup>();
-    for (const template of templates) {
-      const label = displayCategory(template.category);
-      let group = byLabel.get(label);
-      if (!group) {
-        group = {
-          label,
-          slug: categorySlug(template.category),
-          count: 0,
-          samples: [],
-        };
-        byLabel.set(label, group);
-      }
-      group.count += 1;
-      if (group.samples.length < 2) group.samples.push(template);
-    }
-    return [...byLabel.values()];
-  }, [templates]);
-
-  const categoriesByCount = useMemo(
-    () => [...categories].sort((a, b) => b.count - a.count),
-    [categories],
-  );
-
-  const matchCount = useMemo(
-    () =>
-      query.trim() ? filterTemplates(templates, kind, query).length : null,
-    [templates, kind, query],
-  );
-
-  const recentTemplates = useMemo(
-    () =>
-      recentIds
-        .map(id => templates.find(t => t.id === id))
-        .filter((t): t is TemplateEntry => t !== undefined)
-        .slice(0, 5),
-    [templates, recentIds],
-  );
-
-  const featured = useMemo(
-    () =>
-      FEATURED_IDS.map(id => templates.find(t => t.id === id)).filter(
-        (t): t is TemplateEntry => t !== undefined,
-      ),
-    [templates],
-  );
-
   return (
-    <div className="landing-root">
-      <div className="landing-inner">
-        <section className="landing-hero">
-          <svg
-            className="landing-hero-mark"
-            viewBox="0 0 40 40"
-            role="img"
-            aria-label="Astryx">
-            <path d="M11.2002 0C14.7347 0.000105757 17.6 2.8654 17.6001 6.3999V11.2002C17.6002 12.3047 18.4956 13.2002 19.6001 13.2002H20.3999C21.5044 13.2002 22.3998 12.3047 22.3999 11.2002V6.3999C22.4 2.8654 25.2653 0.000106275 28.7998 0H37.6001C38.9255 5.15369e-05 39.9999 1.07451 40 2.3999V11.2002C39.9999 14.7347 37.1346 17.6 33.6001 17.6001H28.7998C27.6953 17.6002 26.7998 18.4956 26.7998 19.6001V20.3999C26.7998 21.5044 27.6953 22.3998 28.7998 22.3999H33.6001C37.1346 22.4 39.9999 25.2653 40 28.7998V37.6001C40 38.9255 38.9255 39.9999 37.6001 40H28.7998C25.2653 39.9999 22.3999 37.1346 22.3999 33.6001V28.7998C22.3998 27.6953 21.5044 26.7998 20.3999 26.7998H19.6001C18.4956 26.7998 17.6002 27.6953 17.6001 28.7998V33.6001C17.6001 37.1346 14.7347 39.9999 11.2002 40H2.39991C1.07449 39.9999 3.97232e-05 38.9255 0 37.6001V28.7998C0.000118127 25.2653 2.86539 22.4 6.3999 22.3999H11.2002C12.3047 22.3998 13.2002 21.5044 13.2002 20.3999V19.6001C13.2002 18.4956 12.3047 17.6002 11.2002 17.6001H6.3999C2.86538 17.6 9.39063e-05 14.7347 0 11.2002V2.3999C6.46793e-05 1.07451 1.07451 5.28641e-05 2.39991 0H11.2002Z" />
-          </svg>
-          <p className="landing-eyebrow">ASTRYX DESIGN SYSTEM</p>
-          <h1 className="landing-hero-title">
-            {total} templates. {categories.length} categories. One design
-            system.
+    <main className="landing">
+      <section className="hero">
+        <div className="hero-copy">
+          <p className="hero-eyebrow">Rebuilt with Opus on Astryx 0.7.5</p>
+          <h1>
+            <span>{total} React templates. </span>
+            <span>{categories.length} categories. </span>
+            <span>One design system.</span>
           </h1>
-          <p className="landing-hero-sub">
-            Production-grade React pages and blocks, built entirely on Astryx
-            tokens — light and dark, desktop and phone.
+          <p className="hero-lede">
+            Finished screens with working state, in light and dark, on desktop and phone. Try one
+            live, then copy a single file into your app.
           </p>
-
-          <div className="landing-hero-search" role="search">
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={query}
-              aria-label="Search templates"
-              placeholder={
-                coarsePointer
-                  ? `Search ${total} templates…`
-                  : `Search ${total} templates…  ( / )`
-              }
-              onChange={e => onQueryChange(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') window.location.hash = '/browse';
-              }}
-            />
-            {query !== '' ? (
-              <button
-                type="button"
-                className="landing-search-clear"
-                aria-label="Clear search"
-                onClick={() => {
-                  onQueryChange('');
-                  searchInputRef.current?.focus();
-                }}>
-                ×
-              </button>
-            ) : null}
-          </div>
-          {matchCount !== null ? (
-            <small className="landing-hero-hint">
-              {matchCount === 0
-                ? `No templates match “${query.trim()}”`
-                : `${matchCount} matches — ${coarsePointer ? 'tap Browse all templates' : 'press Enter to browse'}`}
-            </small>
-          ) : null}
-
-          <div className="landing-cta-row">
-            <a className="landing-btn landing-btn-primary" href="#/browse">
-              Browse all templates
+          <HeroSearch query={query} onQueryChange={onQueryChange} inputRef={searchInputRef} />
+          <div className="hero-actions">
+            <a className="site-button site-button-primary" href={browseHref()}>
+              Browse all {total} templates
             </a>
-            <a
-              className="landing-btn landing-btn-ghost"
-              href="https://github.com/thedjpetersen/astryx-templates"
-              target="_blank"
-              rel="noreferrer">
-              View on GitHub
+            <a className="site-button" href={docsHref()}>
+              Read the docs
             </a>
           </div>
-        </section>
-
-        {recentTemplates.length > 0 ? (
-          <section className="landing-recent">
-            <p className="landing-eyebrow">JUMP BACK IN</p>
-            <div className="landing-recent-row">
-              {recentTemplates.map(t => (
-                <a
-                  key={t.id}
-                  className="landing-recent-chip"
-                  href={'#' + t.id}>
-                  <small>{displayCategory(t.category)}</small>
-                  <strong>{t.name}</strong>
-                </a>
-              ))}
+        </div>
+        {isPhone ? null : (
+          <div className="hero-art" aria-hidden="true">
+            <div className="hero-art-desktop">
+              <ScaledPreview
+                id={HERO_DESKTOP}
+                name="Product page"
+                scheme={scheme}
+                width={1280}
+                height={860}
+              />
             </div>
-          </section>
-        ) : null}
+            <div className="hero-art-phone">
+              <ScaledPreview
+                id={HERO_PHONE}
+                name="Phone app"
+                scheme={scheme}
+                width={390}
+                height={800}
+              />
+            </div>
+          </div>
+        )}
+      </section>
 
-        <section className="landing-categories">
-          <p className="landing-eyebrow">START WITH A CATEGORY</p>
-          <h2 className="landing-section-title">Every category, counted live.</h2>
-          <div className="landing-category-grid">
-            {categoriesByCount.map(category => (
-              <a
-                key={category.slug}
-                className="landing-category-card"
-                href={'#/browse/' + category.slug}>
-                <span className="landing-category-head">
-                  <h3>{category.label}</h3>
-                  <span className="landing-count-badge">{category.count}</span>
-                </span>
-                <span className="landing-category-samples">
-                  {category.samples.map(sample => (
-                    <small key={sample.id}>{sample.name}</small>
-                  ))}
-                </span>
+      {recent.length > 0 ? (
+        <section className="landing-recent" aria-label="Recently viewed">
+          <h2>Pick up where you left off</h2>
+          <div>
+            {recent.map(template => (
+              <a key={template.id} href={templateHref(template.id)}>
+                {template.name}
               </a>
             ))}
           </div>
         </section>
+      ) : null}
 
-        {featured.length > 0 ? (
-          <section className="landing-featured">
-            <p className="landing-eyebrow">SEE THEM RUNNING</p>
-            <h2 className="landing-section-title">
-              Six templates, live and scaled down.
-            </h2>
-            <div className="landing-featured-grid">
-              {featured.map((t, index) => (
-                <a
-                  key={t.id}
-                  className="landing-featured-card"
-                  href={'#' + t.id}>
-                  <FeaturedPreview
-                    entry={t}
-                    index={index}
-                    isPhone={isPhone}
-                    readySlots={readySlots}
-                    onResolved={onResolved}
-                  />
-                  <span className="landing-featured-meta">
-                    <small>{displayCategory(t.category)}</small>
-                    <strong>{t.name}</strong>
-                    <em className="landing-pill">{t.kind}</em>
+      <section className="landing-section" aria-labelledby="collections-title">
+        <header>
+          <h2 id="collections-title">Start from what you’re building</h2>
+          <p>Hand-picked sets, with the strongest first.</p>
+        </header>
+        <div className="collection-grid">
+          {LANDING_COLLECTIONS.map(collection => {
+            const Glyph = collection.icon;
+            return (
+              <article key={collection.slug} className="collection-card">
+                <div className="collection-card-top">
+                  <span className="collection-icon">
+                    <Glyph size={18} strokeWidth={1.75} aria-hidden="true" />
                   </span>
-                </a>
-              ))}
-            </div>
-          </section>
-        ) : null}
+                  <span className="collection-count">
+                    {collection.entries.length}
+                    <span className="visually-hidden"> templates</span>
+                  </span>
+                </div>
+                <h3>
+                  <a href={browseHref({collection: collection.slug})}>{collection.title}</a>
+                </h3>
+                <p>{collection.description}</p>
+                <ul aria-label={`Samples from ${collection.title}`}>
+                  {collection.entries.slice(0, 4).map(template => (
+                    <li key={template.id}>
+                      <a href={templateHref(template.id)}>{template.name}</a>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            );
+          })}
+        </div>
+      </section>
 
-        <section className="landing-facts">
-          <p className="landing-eyebrow">BUILT ON ASTRYX</p>
-          <div className="landing-facts-grid">
-            <div className="landing-fact-card">
-              <strong>
-                {pageCount} pages + {blockCount} blocks
-              </strong>
-              <p>Zero-prop components — drop one in and it renders.</p>
-            </div>
-            <div className="landing-fact-card">
-              <strong>Source on tap</strong>
-              <p>Every template ships its raw .tsx behind the source toggle.</p>
-            </div>
-            <div className="landing-fact-card">
-              <strong>Two artboards</strong>
-              <p>
-                Authored against a 920px desktop stage and a 390px phone stage.
-              </p>
-            </div>
-          </div>
-          <small className="landing-facts-note">
-            Some templates note required components that ship as local shims
-            until release.
-          </small>
-        </section>
+      <section className="landing-section" aria-labelledby="featured-title">
+        <header>
+          <h2 id="featured-title">Six to open first</h2>
+          <p>These are the real templates running, not screenshots.</p>
+        </header>
+        <div className="featured-grid">
+          {featured.map(template => (
+            <article key={template.id} className="featured-card">
+              <div className="featured-frame">
+                <div className="featured-frame-bar" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <code>{template.id}</code>
+                </div>
+                <ScaledPreview
+                  // The viewport is part of the frame's identity.
+                  key={isPhone ? 'phone' : 'desktop'}
+                  id={template.id}
+                  name={template.name}
+                  scheme={scheme}
+                  width={isPhone ? 390 : 1280}
+                  height={isPhone ? 460 : 800}
+                />
+              </div>
+              <div className="featured-meta">
+                <h3>
+                  <a href={templateHref(template.id)}>{template.name}</a>
+                </h3>
+                <span className="site-badge">{template.category}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
 
-        <footer className="landing-footer">
-          <p className="landing-footer-count">{total} templates and counting.</p>
-          <a className="landing-btn landing-btn-primary" href="#/browse">
-            Browse the catalog
-          </a>
-          <p className="landing-footer-hint">
-            {coarsePointer ? null : (
-              <>
-                Press <kbd>/</kbd> to search{' · '}
-              </>
-            )}
-            <a
-              href="https://github.com/thedjpetersen/astryx-templates"
-              target="_blank"
-              rel="noreferrer">
-              GitHub
-            </a>
+      <section className="landing-section" aria-labelledby="directory-title">
+        <header>
+          <h2 id="directory-title">Every category</h2>
+          <p>{categories.length} categories, largest first.</p>
+        </header>
+        <ul className="directory">
+          {byCount.map(category => (
+            <li key={category.slug}>
+              <a href={browseHref({categorySlug: category.slug})}>
+                {category.label}
+                <span>{category.entries.length}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="quickstart" aria-labelledby="quickstart-title">
+        <div>
+          <h2 id="quickstart-title">Copy one with the CLI</h2>
+          <p>
+            Register the package once, then any template is a single command. It writes one file you
+            own and can change.
           </p>
-        </footer>
-      </div>
-    </div>
+          <p className="quickstart-links">
+            <a href={docsHref('getting-started')}>Set up the CLI</a>
+            <a href={docsHref('components')}>See all {componentIndex.length} components in use</a>
+          </p>
+        </div>
+        <div className="quickstart-commands">
+          <CommandLine command="npx astryx template --list" name="the list command" />
+          <CommandLine command={cliCommand('storefront-browse')} name="the copy command" />
+        </div>
+      </section>
+    </main>
   );
 }
 
