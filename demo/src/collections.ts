@@ -35,7 +35,7 @@ const SPECS: CollectionSpec[] = [
     label: 'Ecommerce',
     title: 'Ecommerce & storefronts',
     description:
-      'The whole order, from a storefront and product page through checkout and tracking to returns, billing and dunning.',
+      'The whole order: storefront, product page, checkout, tracking, returns, billing and dunning.',
     icon: StoreIcon,
     ids: [
       'storefront-browse',

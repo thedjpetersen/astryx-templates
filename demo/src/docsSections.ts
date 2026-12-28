@@ -28,7 +28,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
   {
     id: 'components',
     title: 'Component index',
-    summary: 'Every Astryx component the templates use, with counts and live examples.',
+    summary: 'Every Astryx component the templates use, with counts and examples.',
     headings: [],
   },
   {
@@ -50,6 +50,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     title: 'Responsive & mobile',
     summary: 'What desktop and phone templates promise at each width, and how to test it.',
     headings: [
+      {id: 'try', title: 'Try every width'},
       {id: 'two-kinds', title: 'Two kinds of template'},
       {id: 'phone-stage', title: 'The phone stage'},
       {id: 'touch', title: 'Touch and sheets'},

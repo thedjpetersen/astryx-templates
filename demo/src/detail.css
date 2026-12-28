@@ -109,6 +109,28 @@
   }
 }
 
+/* Everything past the hairline is occasional, so it is icons only. */
+.detail-tools {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.detail-tools::before {
+  width: 1px;
+  height: 20px;
+  background: var(--color-border-emphasized);
+  content: "";
+  margin: 0 8px 0 4px;
+}
+
+.detail-slash {
+  color: var(--color-border-emphasized);
+  font-size: 15px;
+  margin: 0 4px 0 -4px;
+}
+
 .detail-notice {
   display: flex;
   align-items: center;
@@ -281,18 +303,55 @@
   border-radius: 12px;
 }
 
+.detail-device {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+
 /* A real 390px window; the frame's border sits outside it. */
 .detail-stage[data-viewport="mobile"] {
   align-content: center;
   justify-content: center;
 }
 
-.detail-stage[data-viewport="mobile"] .template-frame {
+:is(.detail-stage[data-viewport="mobile"], .detail-device-phone) .template-frame {
   box-sizing: content-box;
   width: 390px;
   height: min(844px, calc(100dvh - 56px - 24px - 14px));
   border: 7px solid light-dark(#15110c, #34353a);
   border-radius: 40px;
+}
+
+/* Both at once, in step: the same theme, and the same height. */
+.detail-stage[data-viewport="split"] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding-top: 0;
+}
+
+.detail-stage[data-viewport="split"] .detail-device {
+  grid-template-rows: 36px minmax(0, 1fr);
+}
+
+.detail-device p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+}
+
+.detail-device strong {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.detail-stage .detail-device-phone .template-frame {
+  height: min(844px, calc(100dvh - 56px - 36px - 12px - 14px));
 }
 
 .detail-stage[data-fullscreen="true"] {
@@ -480,13 +539,14 @@
   line-height: 1.2;
 }
 
-.info h3 {
+/* :where() so the cards further down keep their own type. */
+:where(.info) h3 {
   margin: 0 0 12px;
   font-size: 15px;
   font-weight: 600;
 }
 
-.info p {
+:where(.info) p {
   max-width: 68ch;
   margin: 0;
   font-size: 15px;
@@ -623,25 +683,11 @@
   font-weight: 600;
 }
 
-.detail-bar .command-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  padding: 0 6px;
-}
-
 /* ------------------------------------------------------------- narrower */
 
-@media (max-width: 1320px) {
-  .detail-viewport-label,
-  .detail-bar .command-trigger kbd {
+@media (max-width: 1260px) {
+  .detail-viewport-label {
     display: none;
-  }
-
-  .detail-bar .command-trigger {
-    display: inline-grid;
-    width: 32px;
   }
 }
 
@@ -650,7 +696,8 @@
     gap: 12px;
   }
 
-  .detail-back {
+  .detail-back,
+  .detail-slash {
     display: none;
   }
 

@@ -4,12 +4,14 @@ import {
   ArrowLeftIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  Columns2Icon,
   ListIcon,
   MaximizeIcon,
   MonitorIcon,
   PanelLeftIcon,
   SearchIcon,
   SmartphoneIcon,
+  SquareArrowOutUpRightIcon,
   XIcon,
 } from 'lucide-react';
 import {useEffect, useMemo, useRef, useState} from 'react';
@@ -26,7 +28,7 @@ import type {BrowseScope, KindFilter} from './catalog';
 import {findCollection} from './collections';
 import {CopyButton} from './CopyButton';
 import {cachedHighlight, highlight, warmHighlighter} from './highlight';
-import {browseHref, REPO_URL} from './routes';
+import {browseHref, embedPath, REPO_URL} from './routes';
 import type {SchemePref} from './scheme';
 import {CommandMenu, SchemeToggle} from './SiteControls';
 import {AstryxMark} from './SiteHeader';
@@ -37,13 +39,22 @@ import type {TemplateEntry} from './templateRegistry';
 import {useIsPhone, useMediaQuery} from './useMediaQuery';
 
 type Mode = 'preview' | 'source' | 'info';
-type Viewport = 'desktop' | 'mobile';
+type Viewport = 'desktop' | 'split' | 'mobile';
 
 const MODES: ReadonlyArray<{value: Mode; label: string}> = [
   {value: 'preview', label: 'Preview'},
   {value: 'source', label: 'Source'},
   {value: 'info', label: 'Info'},
 ];
+
+const VIEWPORTS = [
+  {value: 'desktop', label: 'Desktop', icon: MonitorIcon},
+  {value: 'split', label: 'Split', icon: Columns2Icon},
+  {value: 'mobile', label: 'Mobile', icon: SmartphoneIcon},
+] as const;
+
+/** Beside a phone there is rarely room for a real desktop window, so it is scaled. */
+const SPLIT_DESKTOP_WIDTH = 1280;
 
 const SIDEBAR_KEY = 'astryx-templates:sidebar';
 
@@ -256,8 +267,11 @@ export function DetailView({
 }: DetailViewProps) {
   const isPhone = useIsPhone();
   const isWide = useMediaQuery('(min-width: 1200px)');
+  const canSplit = useMediaQuery('(min-width: 1280px)');
   const [mode, setMode] = useState<Mode>('preview');
-  const [viewport, setViewport] = useState<Viewport>('desktop');
+  const [wantedViewport, setViewport] = useState<Viewport>('desktop');
+  const viewport = wantedViewport === 'split' && !canSplit ? 'desktop' : wantedViewport;
+  const [desktopScale, setDesktopScale] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isSidebarWanted, setIsSidebarWanted] = useState(() => {
@@ -267,6 +281,8 @@ export function DetailView({
       return true;
     }
   });
+  // Split needs the room, so the list steps aside until you ask for it.
+  const [isSplitListOpen, setIsSplitListOpen] = useState(false);
   const [isNoticeOpen, setIsNoticeOpen] = useState(true);
   const drawerButtonRef = useRef<HTMLButtonElement>(null);
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
@@ -275,7 +291,9 @@ export function DetailView({
   const paneRef = useRef<HTMLDivElement>(null);
 
   // Narrow windows get the list as a drawer; wide ones keep it beside the stage.
-  const hasSidebar = isWide && isSidebarWanted;
+  const isSplit = viewport === 'split' && mode === 'preview' && !isFullscreen;
+  const hasSidebar =
+    isWide && (viewport === 'split' && mode === 'preview' ? isSplitListOpen : isSidebarWanted);
   const hasDrawer = !isWide && isDrawerOpen;
 
   // The list and the pager walk the same set, in the same order as the grid
@@ -349,17 +367,22 @@ export function DetailView({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== '/' || isTyping(event.target) || searchInputRef.current) return;
       event.preventDefault();
-      if (isWide) setIsSidebarWanted(true);
+      if (isSplit) setIsSplitListOpen(true);
+      else if (isWide) setIsSidebarWanted(true);
       else setIsDrawerOpen(true);
       requestAnimationFrame(() => searchInputRef.current?.focus());
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isWide, searchInputRef]);
+  }, [isWide, isSplit, searchInputRef]);
 
   const toggleList = () => {
     if (!isWide) {
       setIsDrawerOpen(open => !open);
+      return;
+    }
+    if (isSplit) {
+      setIsSplitListOpen(open => !open);
       return;
     }
     setIsSidebarWanted(wanted => {
@@ -462,7 +485,7 @@ export function DetailView({
               onClick={toggleList}>
               <ListIcon size={20} strokeWidth={1.75} aria-hidden="true" />
             </button>
-            <SchemeToggle value={scheme} onChange={onSchemeChange} />
+            <SchemeToggle compact value={scheme} onChange={onSchemeChange} />
           </>
         ) : (
           <>
@@ -484,6 +507,9 @@ export function DetailView({
                 <ArrowLeftIcon size={15} strokeWidth={1.75} aria-hidden="true" />
                 {back.label}
               </a>
+              <span className="detail-slash" aria-hidden="true">
+                /
+              </span>
               <h1 className="detail-title" title={template.name}>
                 {template.name}
               </h1>
@@ -492,35 +518,43 @@ export function DetailView({
             <div className="detail-bar-end">
               {pager}
               <div className="site-segmented" role="group" aria-label="Preview width">
-                {(
-                  [
-                    ['desktop', 'Desktop', MonitorIcon],
-                    ['mobile', 'Mobile', SmartphoneIcon],
-                  ] as const
-                ).map(([value, label, Glyph]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={viewport === value}
-                    title={label}
-                    onClick={() => {
-                      setViewport(value);
-                      setMode('preview');
-                    }}>
-                    <Glyph size={15} strokeWidth={1.75} aria-hidden="true" />
-                    <span className="detail-viewport-label">{label}</span>
-                  </button>
-                ))}
+                {VIEWPORTS.filter(({value}) => value !== 'split' || canSplit).map(
+                  ({value, label, icon: Glyph}) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={viewport === value}
+                      title={value === 'split' ? 'Desktop and mobile side by side' : label}
+                      onClick={() => {
+                        setViewport(value);
+                        setMode('preview');
+                      }}>
+                      <Glyph size={15} strokeWidth={1.75} aria-hidden="true" />
+                      <span className="detail-viewport-label">{label}</span>
+                    </button>
+                  ),
+                )}
               </div>
-              {fullscreenButton}
-              <CommandMenu
-                compact
-                recentIds={recentIds}
-                onSchemeChange={onSchemeChange}
-                onBeforeOpen={() => setIsDrawerOpen(false)}
-                disabled={isFullscreen}
-              />
-              <SchemeToggle value={scheme} onChange={onSchemeChange} />
+              <div className="detail-tools">
+                <a
+                  className="site-icon-button detail-embed"
+                  href={embedPath(template.id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Embed: open this template on its own in a new tab"
+                  title="Embed: open this template on its own in a new tab">
+                  <SquareArrowOutUpRightIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+                </a>
+                {fullscreenButton}
+                <CommandMenu
+                  compact
+                  recentIds={recentIds}
+                  onSchemeChange={onSchemeChange}
+                  onBeforeOpen={() => setIsDrawerOpen(false)}
+                  disabled={isFullscreen}
+                />
+                <SchemeToggle compact value={scheme} onChange={onSchemeChange} />
+              </div>
             </div>
           </>
         )}
@@ -575,12 +609,37 @@ export function DetailView({
                 </button>
               </div>
             ) : null}
-            <TemplateFrame
-              key={template.id}
-              id={template.id}
-              title={`${template.name} preview`}
-              scheme={scheme}
-            />
+            <div className="detail-device">
+              {isSplit ? (
+                <p>
+                  <strong>Desktop</strong>
+                  {SPLIT_DESKTOP_WIDTH}px
+                  {desktopScale < 1 ? `, shown at ${Math.round(desktopScale * 100)}%` : ''}
+                </p>
+              ) : null}
+              <TemplateFrame
+                key={template.id}
+                id={template.id}
+                title={`${template.name} preview`}
+                scheme={scheme}
+                minWidth={isSplit ? SPLIT_DESKTOP_WIDTH : undefined}
+                onScale={setDesktopScale}
+              />
+            </div>
+            {isSplit ? (
+              <div className="detail-device detail-device-phone">
+                <p>
+                  <strong>Mobile</strong>
+                  390px
+                </p>
+                <TemplateFrame
+                  key={template.id}
+                  id={template.id}
+                  title={`${template.name} on a phone`}
+                  scheme={scheme}
+                />
+              </div>
+            ) : null}
           </div>
           {mode === 'source' ? <SourcePanel key={template.id} template={template} /> : null}
           {mode === 'info' ? <TemplateInfo template={template} /> : null}

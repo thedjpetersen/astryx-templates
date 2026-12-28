@@ -1,8 +1,9 @@
 import {
-  ArrowRightIcon,
   BookOpenIcon,
   ComponentIcon,
   ContrastIcon,
+  HouseIcon,
+  LayoutGridIcon,
   LayoutTemplateIcon,
   MessageSquareIcon,
   MoonIcon,
@@ -10,17 +11,21 @@ import {
   SunIcon,
   type LucideIcon,
 } from 'lucide-react';
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {Fragment, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 
 import {componentIndex, searchTemplates} from './catalog';
 import {collections} from './collections';
+import {CommandInspector} from './CommandInspector';
+import type {Command} from './CommandInspector';
 import {DOC_SECTIONS} from './docsSections';
 import {browseHref, docsHref, templateHref} from './routes';
 import {SCHEMES} from './scheme';
 import type {SchemePref} from './scheme';
 import {templates, templatesById} from './templateRegistry';
 import type {TemplateEntry} from './templateRegistry';
+import {ThumbImage} from './Thumb';
+import {useMediaQuery} from './useMediaQuery';
 
 // ------------------------------------------------------------------ theme
 
@@ -33,36 +38,42 @@ const SCHEME_ICONS: Record<SchemePref, LucideIcon> = {
 interface SchemeToggleProps {
   value: SchemePref;
   onChange: (next: SchemePref) => void;
+  /** One button at every size, for the crowded detail bar. */
+  compact?: boolean;
 }
 
 /** Three icons on a desktop; one button that steps through them on a phone. */
-export function SchemeToggle({value, onChange}: SchemeToggleProps) {
+export function SchemeToggle({value, onChange, compact = false}: SchemeToggleProps) {
   const next = SCHEMES[(SCHEMES.indexOf(value) + 1) % SCHEMES.length];
   const Current = SCHEME_ICONS[value];
+  const label = `Theme: ${value}. Switch to ${next}.`;
   return (
     <>
-      <div className="site-segmented scheme-toggle" role="group" aria-label="Theme">
-        {SCHEMES.map(option => {
-          const Glyph = SCHEME_ICONS[option];
-          return (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={value === option}
-              aria-label={`${option} theme`}
-              title={`${option[0].toUpperCase()}${option.slice(1)} theme`}
-              onClick={() => onChange(option)}>
-              <Glyph size={15} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          );
-        })}
-      </div>
+      {compact ? null : (
+        <div className="site-segmented scheme-toggle" role="group" aria-label="Theme">
+          {SCHEMES.map(option => {
+            const Glyph = SCHEME_ICONS[option];
+            return (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={value === option}
+                aria-label={`${option} theme`}
+                title={`${option[0].toUpperCase()}${option.slice(1)} theme`}
+                onClick={() => onChange(option)}>
+                <Glyph size={15} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+      )}
       <button
         type="button"
-        className="site-icon-button scheme-cycle"
-        aria-label={`Theme: ${value}. Switch to ${next}.`}
+        className={compact ? 'site-icon-button' : 'site-icon-button scheme-cycle'}
+        aria-label={label}
+        title={label}
         onClick={() => onChange(next)}>
-        <Current size={18} strokeWidth={1.75} aria-hidden="true" />
+        <Current size={compact ? 16 : 18} strokeWidth={1.75} aria-hidden="true" />
       </button>
     </>
   );
@@ -93,23 +104,14 @@ export function useHiddenFeedbackLauncher(routeKey: string) {
 
 // ----------------------------------------------------------- command menu
 
-interface Command {
-  id: string;
-  label: string;
-  description: string;
-  meta: string;
-  icon: LucideIcon;
-  run: () => void;
-  template?: TemplateEntry;
-}
-
 const go = (href: string) => () => {
   window.location.hash = href;
 };
 
-function templateCommand(template: TemplateEntry): Command {
+const templateCommand = (group: string) => (template: TemplateEntry): Command => {
   return {
     id: `template-${template.id}`,
+    group,
     label: template.name,
     description: template.description,
     meta: template.category,
@@ -117,49 +119,81 @@ function templateCommand(template: TemplateEntry): Command {
     run: go(templateHref(template.id)),
     template,
   };
-}
+};
+
+const schemeCommand = (scheme: SchemePref, onChange: (scheme: SchemePref) => void): Command => ({
+  id: `theme-${scheme}`,
+  group: 'Theme',
+  label: `Use the ${scheme} theme`,
+  description:
+    scheme === 'system'
+      ? 'Follows your device, and changes when it does.'
+      : `Shows this site, every picture and every live preview in ${scheme}.`,
+  meta: 'Theme',
+  icon: SCHEME_ICONS[scheme],
+  run: () => onChange(scheme),
+  scheme,
+});
+
+/** Shown before you type, until you have opened a few templates. */
+const SUGGESTED = [
+  'storefront-browse',
+  'dashboard-executive-summary',
+  'mobile-store-aisle-finder',
+  'venue-seat-picker',
+];
 
 const NAVIGATION: Array<Command & {keywords: string}> = [
   {
     id: 'browse',
+    group: 'Browse',
     label: 'Browse all templates',
-    description: 'Open the full catalog',
-    meta: 'Go to',
+    description: 'The full catalog, by category, with search and component filters.',
+    meta: `${templates.length} templates`,
     keywords: 'catalog all pages blocks',
-    icon: ArrowRightIcon,
+    icon: LayoutGridIcon,
     run: go(browseHref()),
+    samples: ['storefront-browse', 'venue-seat-picker', 'ai-chat-artifact']
+      .map(id => templatesById.get(id))
+      .filter(template => template !== undefined),
   },
   ...collections.map(collection => ({
     id: `collection-${collection.slug}`,
+    group: 'Browse',
     label: collection.title,
     description: collection.description,
     meta: `${collection.entries.length} templates`,
     keywords: `collection ${collection.label}`,
     icon: collection.icon,
     run: go(browseHref({collection: collection.slug})),
+    samples: collection.entries,
   })),
   ...DOC_SECTIONS.map(section => ({
     id: `docs-${section.id}`,
+    group: 'Docs',
     label: section.title,
     description: section.summary,
     meta: 'Docs',
     keywords: 'docs documentation guide help',
     icon: BookOpenIcon,
     run: go(docsHref(section.id)),
+    contents: section.headings.map(heading => heading.title),
   })),
   {
     id: 'home',
+    group: 'More',
     label: 'Go home',
-    description: 'Back to the landing page',
+    description: 'Back to the landing page.',
     meta: 'Go to',
     keywords: 'landing start',
-    icon: ArrowRightIcon,
+    icon: HouseIcon,
     run: go('#'),
   },
   {
     id: 'feedback',
+    group: 'More',
     label: 'Send feedback',
-    description: 'Report a problem or suggest a template',
+    description: 'Report a problem or suggest a template.',
     meta: 'Action',
     keywords: 'report issue bug idea stitchdash',
     icon: MessageSquareIcon,
@@ -191,6 +225,7 @@ export function CommandMenu({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const isSplit = useMediaQuery('(min-width: 760px)');
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -212,20 +247,24 @@ export function CommandMenu({
         .map(id => templatesById.get(id))
         .filter(template => template !== undefined)
         .slice(0, 4)
-        .map(templateCommand);
-      return [...recent, ...NAVIGATION];
+        .map(templateCommand('Recent'));
+      const suggested = SUGGESTED.map(id => templatesById.get(id))
+        .filter(template => template !== undefined)
+        .filter(template => !recentIds.slice(0, 4).includes(template.id))
+        .slice(0, 4 - recent.length)
+        .map(templateCommand('Suggested'));
+      return [
+        ...recent,
+        ...suggested,
+        ...NAVIGATION.filter(command => command.group !== 'More'),
+        ...SCHEMES.map(scheme => schemeCommand(scheme, onSchemeChange)),
+        ...NAVIGATION.filter(command => command.group === 'More'),
+      ];
     }
 
-    const themes = SCHEMES.filter(scheme => `${scheme} theme`.includes(wanted)).map(
-      (scheme): Command => ({
-        id: `theme-${scheme}`,
-        label: `Use the ${scheme} theme`,
-        description: 'Applies to the site and every preview',
-        meta: 'Theme',
-        icon: SCHEME_ICONS[scheme],
-        run: () => onSchemeChange(scheme),
-      }),
-    );
+    const themes = SCHEMES.filter(scheme =>
+      `use the ${scheme} theme mode`.includes(wanted),
+    ).map(scheme => schemeCommand(scheme, onSchemeChange));
     const pages = NAVIGATION.filter(command =>
       `${command.label} ${command.keywords}`.toLowerCase().includes(wanted),
     );
@@ -235,11 +274,13 @@ export function CommandMenu({
       .map(
         (usage): Command => ({
           id: `component-${usage.name}`,
+          group: 'Components',
           label: usage.name,
-          description: 'Browse the templates that use this component',
+          description: `Browse the templates that use ${usage.name}.`,
           meta: `${usage.count} ${usage.count === 1 ? 'template' : 'templates'}`,
           icon: ComponentIcon,
           run: go(browseHref({component: usage.name})),
+          samples: usage.entries,
         }),
       );
     const found = searchTemplates(templates, wanted);
@@ -247,7 +288,7 @@ export function CommandMenu({
       ...themes,
       ...pages.slice(0, 4),
       ...components,
-      ...found.slice(0, 12).map(templateCommand),
+      ...found.slice(0, 20).map(templateCommand('Templates')),
     ];
   }, [onSchemeChange, query, recentIds]);
 
@@ -309,11 +350,15 @@ export function CommandMenu({
       if (results[activeIndex]) run(results[activeIndex]);
     } else if (event.key === 'Tab') {
       // The options are reached with the arrow keys, so only the field and the
-      // close button take focus.
-      const stops = dialogRef.current?.querySelectorAll<HTMLElement>('input, .command-close');
-      if (!stops) return;
+      // buttons outside the list take focus.
+      const stops = [
+        ...(dialogRef.current?.querySelectorAll<HTMLElement>(
+          'input, .command-close, .command-inspector button',
+        ) ?? []),
+      ];
+      const at = stops.findIndex(stop => stop === document.activeElement);
       event.preventDefault();
-      (document.activeElement === stops[0] ? stops[1] : stops[0]).focus();
+      stops[(at + (event.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus();
     }
   };
 
@@ -331,7 +376,7 @@ export function CommandMenu({
         onClick={open}>
         <SearchIcon size={compact ? 16 : 15} strokeWidth={1.75} aria-hidden="true" />
         {compact ? null : <span className="command-trigger-label">Search</span>}
-        <kbd>{isApple ? '⌘K' : 'Ctrl K'}</kbd>
+        {compact ? null : <kbd>{isApple ? '⌘K' : 'Ctrl K'}</kbd>}
       </button>
       {isOpen
         ? createPortal(
@@ -369,42 +414,59 @@ export function CommandMenu({
                     <span className="command-close-word">Close</span>
                   </button>
                 </div>
-                <div
-                  ref={listRef}
-                  id="command-results"
-                  className="command-results"
-                  role="listbox"
-                  aria-label="Results">
-                  {results.length === 0 ? (
-                    <p className="command-empty">Nothing matches “{query.trim()}”.</p>
-                  ) : (
-                    results.map((result, index) => {
-                      const Glyph = result.icon;
-                      return (
-                        <button
-                          key={result.id}
-                          id={`command-${result.id}`}
-                          type="button"
-                          role="option"
-                          tabIndex={-1}
-                          aria-selected={index === activeIndex}
-                          className="command-result"
-                          onPointerMove={() => {
-                            if (index === activeIndex) return;
-                            setActiveIndex(index);
-                            void result.template?.preload().catch(() => {});
-                          }}
-                          onClick={() => run(result)}>
-                          <Glyph size={16} strokeWidth={1.75} aria-hidden="true" />
-                          <span className="command-result-copy">
-                            <strong>{result.label}</strong>
-                            <small>{result.description}</small>
-                          </span>
-                          <span className="command-result-meta">{result.meta}</span>
-                        </button>
-                      );
-                    })
-                  )}
+                <div className="command-body">
+                  <div
+                    ref={listRef}
+                    id="command-results"
+                    className="command-results"
+                    role="listbox"
+                    aria-label="Results">
+                    {results.length === 0 ? (
+                      <p className="command-empty">Nothing matches “{query.trim()}”.</p>
+                    ) : (
+                      results.map((result, index) => {
+                        const Glyph = result.icon;
+                        return (
+                          <Fragment key={result.id}>
+                            {result.group === results[index - 1]?.group ? null : (
+                              <div className="command-group" role="presentation">
+                                {result.group}
+                              </div>
+                            )}
+                            <button
+                              id={`command-${result.id}`}
+                              type="button"
+                              role="option"
+                              tabIndex={-1}
+                              aria-selected={index === activeIndex}
+                              className="command-result"
+                              data-kind={result.template ? 'template' : 'action'}
+                              onPointerMove={() => {
+                                if (index === activeIndex) return;
+                                setActiveIndex(index);
+                                void result.template?.preload().catch(() => {});
+                              }}
+                              onClick={() => run(result)}>
+                              <span className="command-result-icon">
+                                {result.template ? (
+                                  <ThumbImage template={result.template} />
+                                ) : (
+                                  <Glyph size={16} strokeWidth={1.75} aria-hidden="true" />
+                                )}
+                              </span>
+                              <span className="command-result-text">
+                                <span className="command-result-label">{result.label}</span>
+                                <span className="command-result-meta">{result.meta}</span>
+                              </span>
+                            </button>
+                          </Fragment>
+                        );
+                      })
+                    )}
+                  </div>
+                  {isSplit && results[activeIndex] ? (
+                    <CommandInspector command={results[activeIndex]} />
+                  ) : null}
                 </div>
                 <div className="command-footer" aria-hidden="true">
                   <span><kbd>↑</kbd><kbd>↓</kbd> Move</span>

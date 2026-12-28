@@ -1,7 +1,7 @@
 import './landing.css';
 
 import {ArrowRightIcon, SearchIcon, XIcon} from 'lucide-react';
-import {useId, useMemo, useState} from 'react';
+import {useContext, useEffect, useId, useMemo, useState} from 'react';
 import type {RefObject} from 'react';
 
 import {categories, cliCommand, componentIndex, searchTemplates} from './catalog';
@@ -9,9 +9,10 @@ import {collections} from './collections';
 import {CommandLine} from './CopyButton';
 import {browseHref, docsHref, templateHref} from './routes';
 import type {SchemePref} from './scheme';
-import {ScaledPreview} from './TemplateFrame';
+import {LivePreview} from './TemplateFrame';
 import {templates, templatesById} from './templateRegistry';
 import type {TemplateEntry} from './templateRegistry';
+import {SchemeContext, Thumb, ThumbCollage, ThumbImage, thumbUrl} from './Thumb';
 import {useIsPhone} from './useMediaQuery';
 
 const FEATURED_IDS = [
@@ -23,10 +24,41 @@ const FEATURED_IDS = [
   'ai-chat-artifact',
 ];
 
-const HERO_DESKTOP = 'product-detail-gallery';
-const HERO_PHONE = 'mobile-store-aisle-finder';
+/** A desktop screen and a phone screen, each with the name of the product on it. */
+type Screen = [id: string, product: string];
+
+const HERO_PAIRS: Array<{label: string; desktop: Screen; phone: Screen}> = [
+  {
+    label: 'Ecommerce',
+    desktop: ['product-detail-gallery', 'Tarn Fieldwatch'],
+    phone: ['mobile-store-aisle-finder', 'Weeknight Run'],
+  },
+  {
+    label: 'Small Business',
+    desktop: ['invoice-builder', 'Invoice Builder'],
+    phone: ['mobile-tip-pool-split', 'Splitshift'],
+  },
+  {
+    label: 'Dashboards',
+    desktop: ['dashboard-executive-summary', 'Executive Summary'],
+    phone: ['mobile-subscription-audit', 'Prune'],
+  },
+  {
+    label: 'Interactive',
+    desktop: ['venue-seat-picker', 'Venue Seat Map'],
+    phone: ['mobile-parking-spot-memory', 'Pinbay'],
+  },
+  {
+    label: 'AI & Code',
+    desktop: ['ai-chat-artifact', 'AI Chat with Artifact'],
+    phone: ['mobile-receipt-inbox', 'Shoebill'],
+  },
+];
 
 const SUGGESTION_COUNT = 6;
+
+/** Categories shown with a picture; the rest are a plain list. */
+const PICTURED_CATEGORIES = 8;
 
 const LANDING_COLLECTIONS = collections.filter(c => c.slug !== 'marketing');
 
@@ -144,6 +176,78 @@ function HeroSearch({query, onQueryChange, inputRef}: HeroSearchProps) {
   );
 }
 
+// ------------------------------------------------------------------- hero
+
+interface HeroScreenProps {
+  screen: Screen;
+  device: 'desktop' | 'phone';
+  scheme: SchemePref;
+  isLive: boolean;
+}
+
+function HeroScreen({screen: [id, product], device, scheme, isLive}: HeroScreenProps) {
+  const template = templatesById.get(id);
+  if (!template) return null;
+  const [width, height] = device === 'phone' ? [390, 700] : [1280, 800];
+  return (
+    <a className={`hero-device hero-${device}`} href={templateHref(id)}>
+      <LivePreview
+        key={id}
+        template={template}
+        scheme={scheme}
+        width={width}
+        height={height}
+        isLive={isLive}
+      />
+      <span className="hero-open">
+        Open {product}
+        <ArrowRightIcon size={14} strokeWidth={2} aria-hidden="true" />
+      </span>
+    </a>
+  );
+}
+
+/** Real screens in a browser and a phone, with a switch between five pairs of them. */
+function HeroShowcase({scheme}: {scheme: SchemePref}) {
+  const isPhone = useIsPhone();
+  const shownScheme = useContext(SchemeContext);
+  const [active, setActive] = useState(0);
+  const pair = HERO_PAIRS[active];
+
+  // Fetch the other pairs' pictures once the page is up, so a switch is instant.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      for (const {desktop, phone} of HERO_PAIRS) {
+        new Image().src = thumbUrl(desktop[0], shownScheme);
+        new Image().src = thumbUrl(phone[0], shownScheme);
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [shownScheme]);
+
+  return (
+    <div className="hero-art">
+      <div className="hero-stage">
+        <HeroScreen screen={pair.desktop} device="desktop" scheme={scheme} isLive={!isPhone} />
+        <HeroScreen screen={pair.phone} device="phone" scheme={scheme} isLive={!isPhone} />
+      </div>
+      <div className="hero-switch" role="group" aria-label="Example screens">
+        {HERO_PAIRS.map(({label}, index) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={index === active}
+            onClick={() => setActive(index)}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------- page
+
 export interface LandingPageProps {
   query: string;
   onQueryChange: (query: string) => void;
@@ -188,33 +292,13 @@ export function LandingPage({
             <a className="site-button site-button-primary" href={browseHref()}>
               Browse all {total} templates
             </a>
-            <a className="site-button" href={docsHref()}>
+            <a className="site-button hero-docs" href={docsHref()}>
               Read the docs
+              <ArrowRightIcon size={15} strokeWidth={2} aria-hidden="true" />
             </a>
           </div>
         </div>
-        {isPhone ? null : (
-          <div className="hero-art" aria-hidden="true">
-            <div className="hero-art-desktop">
-              <ScaledPreview
-                id={HERO_DESKTOP}
-                name="Product page"
-                scheme={scheme}
-                width={1280}
-                height={860}
-              />
-            </div>
-            <div className="hero-art-phone">
-              <ScaledPreview
-                id={HERO_PHONE}
-                name="Phone app"
-                scheme={scheme}
-                width={390}
-                height={800}
-              />
-            </div>
-          </div>
-        )}
+        <HeroShowcase scheme={scheme} />
       </section>
 
       {recent.length > 0 ? (
@@ -240,26 +324,18 @@ export function LandingPage({
             const Glyph = collection.icon;
             return (
               <article key={collection.slug} className="collection-card">
-                <div className="collection-card-top">
-                  <span className="collection-icon">
-                    <Glyph size={18} strokeWidth={1.75} aria-hidden="true" />
-                  </span>
+                <ThumbCollage templates={collection.entries} />
+                <div className="collection-card-body">
+                  <Glyph size={18} strokeWidth={1.75} aria-hidden="true" />
+                  <h3>
+                    <a href={browseHref({collection: collection.slug})}>{collection.title}</a>
+                  </h3>
                   <span className="collection-count">
                     {collection.entries.length}
                     <span className="visually-hidden"> templates</span>
                   </span>
+                  <p>{collection.description}</p>
                 </div>
-                <h3>
-                  <a href={browseHref({collection: collection.slug})}>{collection.title}</a>
-                </h3>
-                <p>{collection.description}</p>
-                <ul aria-label={`Samples from ${collection.title}`}>
-                  {collection.entries.slice(0, 4).map(template => (
-                    <li key={template.id}>
-                      <a href={templateHref(template.id)}>{template.name}</a>
-                    </li>
-                  ))}
-                </ul>
               </article>
             );
           })}
@@ -269,10 +345,10 @@ export function LandingPage({
       <section className="landing-section" aria-labelledby="featured-title">
         <header>
           <h2 id="featured-title">Six to open first</h2>
-          <p>These are the real templates running, not screenshots.</p>
+          <p>Six different kinds of screen, each with working controls.</p>
         </header>
         <div className="featured-grid">
-          {featured.map(template => (
+          {featured.map((template, index) => (
             <article key={template.id} className="featured-card">
               <div className="featured-frame">
                 <div className="featured-frame-bar" aria-hidden="true">
@@ -281,21 +357,23 @@ export function LandingPage({
                   <i />
                   <code>{template.id}</code>
                 </div>
-                <ScaledPreview
-                  // The viewport is part of the frame's identity.
-                  key={isPhone ? 'phone' : 'desktop'}
-                  id={template.id}
-                  name={template.name}
-                  scheme={scheme}
-                  width={isPhone ? 390 : 1280}
-                  height={isPhone ? 460 : 800}
-                />
+                {/* The first is large enough to need the running template. */}
+                {index === 0 && !isPhone ? (
+                  <LivePreview
+                    template={template}
+                    scheme={scheme}
+                    width={1280}
+                    height={800}
+                  />
+                ) : (
+                  <Thumb template={template} />
+                )}
               </div>
               <div className="featured-meta">
                 <h3>
                   <a href={templateHref(template.id)}>{template.name}</a>
                 </h3>
-                <span className="site-badge">{template.category}</span>
+                <span>{template.category}</span>
               </div>
             </article>
           ))}
@@ -307,8 +385,21 @@ export function LandingPage({
           <h2 id="directory-title">Every category</h2>
           <p>{categories.length} categories, largest first.</p>
         </header>
+        <ul className="directory-top">
+          {byCount.slice(0, PICTURED_CATEGORIES).map(category => (
+            <li key={category.slug}>
+              <a href={browseHref({categorySlug: category.slug})}>
+                <span className="directory-thumb">
+                  <ThumbImage template={category.entries[0]} />
+                </span>
+                <strong>{category.label}</strong>
+                <span>{category.entries.length}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
         <ul className="directory">
-          {byCount.map(category => (
+          {byCount.slice(PICTURED_CATEGORIES).map(category => (
             <li key={category.slug}>
               <a href={browseHref({categorySlug: category.slug})}>
                 {category.label}

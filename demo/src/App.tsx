@@ -15,6 +15,7 @@ import type {SchemePref} from './scheme';
 import {CommandMenu, SchemeToggle, useHiddenFeedbackLauncher} from './SiteControls';
 import {SiteFooter, SiteHeader} from './SiteHeader';
 import {templates, templatesById} from './templateRegistry';
+import {SchemeContext, useResolvedScheme} from './Thumb';
 
 const RECENT_KEY = 'astryx-templates:recent';
 
@@ -49,6 +50,7 @@ export function GalleryApp() {
     route.view === 'browse' ? route : null,
   );
   const [scheme, setScheme] = useState<SchemePref>(readScheme);
+  const resolvedScheme = useResolvedScheme(scheme);
   const [recentIds, setRecentIds] = useState(readRecentIds);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -116,53 +118,57 @@ export function GalleryApp() {
 
   if (route.view === 'detail') {
     return (
-      <DetailView
-        template={templatesById.get(route.templateId) ?? templates[0]}
-        requestedId={route.requestedId}
-        scope={scope}
-        query={query}
-        onQueryChange={setQuery}
-        kind={kind}
-        recentIds={recentIds}
-        scheme={scheme}
-        onSchemeChange={changeScheme}
-        searchInputRef={searchRef}
-      />
+      <SchemeContext value={resolvedScheme}>
+        <DetailView
+          template={templatesById.get(route.templateId) ?? templates[0]}
+          requestedId={route.requestedId}
+          scope={scope}
+          query={query}
+          onQueryChange={setQuery}
+          kind={kind}
+          recentIds={recentIds}
+          scheme={scheme}
+          onSchemeChange={changeScheme}
+          searchInputRef={searchRef}
+        />
+      </SchemeContext>
     );
   }
 
   return (
-    <div className="site">
-      <SiteHeader active={route.view === 'landing' ? 'home' : route.view}>
-        <CommandMenu recentIds={recentIds} onSchemeChange={changeScheme} />
-        <SchemeToggle value={scheme} onChange={changeScheme} />
-      </SiteHeader>
-      {route.view === 'landing' ? (
-        <LandingPage
-          query={query}
-          onQueryChange={setQuery}
-          searchInputRef={searchRef}
-          recentIds={recentIds}
-          scheme={scheme}
-        />
-      ) : route.view === 'browse' ? (
-        <BrowseView
-          scope={route}
-          query={query}
-          onQueryChange={setQuery}
-          kind={kind}
-          onKindChange={setKind}
-          searchInputRef={searchRef}
-        />
-      ) : (
-        <DocsView
-          section={route.section}
-          anchor={route.anchor}
-          scheme={scheme}
-          searchInputRef={searchRef}
-        />
-      )}
-      <SiteFooter total={templates.length} />
-    </div>
+    <SchemeContext value={resolvedScheme}>
+      <div className="site">
+        <SiteHeader active={route.view === 'landing' ? 'home' : route.view}>
+          <CommandMenu recentIds={recentIds} onSchemeChange={changeScheme} />
+          <SchemeToggle value={scheme} onChange={changeScheme} />
+        </SiteHeader>
+        {route.view === 'landing' ? (
+          <LandingPage
+            query={query}
+            onQueryChange={setQuery}
+            searchInputRef={searchRef}
+            recentIds={recentIds}
+            scheme={scheme}
+          />
+        ) : route.view === 'browse' ? (
+          <BrowseView
+            scope={route}
+            query={query}
+            onQueryChange={setQuery}
+            kind={kind}
+            onKindChange={setKind}
+            searchInputRef={searchRef}
+          />
+        ) : (
+          <DocsView
+            section={route.section}
+            anchor={route.anchor}
+            scheme={scheme}
+            searchInputRef={searchRef}
+          />
+        )}
+        <SiteFooter total={templates.length} />
+      </div>
+    </SchemeContext>
   );
 }

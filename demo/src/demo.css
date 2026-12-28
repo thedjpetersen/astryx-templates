@@ -434,15 +434,15 @@ button[data-state="copied"] {
   align-items: start;
   justify-items: center;
   background: var(--color-overlay);
-  padding: max(12dvh, 32px) 16px 32px;
+  padding: max(10dvh, 24px) 16px 24px;
 }
 
 .command-dialog {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   width: 100%;
-  max-width: 640px;
-  max-height: min(560px, 76dvh);
+  max-width: 840px;
+  height: min(640px, 80dvh);
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-container);
@@ -487,48 +487,255 @@ button[data-state="copied"] {
   display: none;
 }
 
+.command-body {
+  display: grid;
+  grid-template-columns: minmax(0, 52fr) minmax(0, 48fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
 .command-results {
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 8px;
+  padding: 0 8px 8px;
+  scroll-padding: 32px 0 8px;
+  scrollbar-color: var(--color-border-emphasized) transparent;
+  scrollbar-width: thin;
+}
+
+.command-group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-background-popover);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 10px 10px 6px;
 }
 
 .command-result {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
+  height: 40px;
   border: 0;
   border-radius: 10px;
   background: transparent;
   color: var(--color-text-secondary);
   cursor: pointer;
-  padding: 9px 12px;
+  padding: 0 12px 0 10px;
   text-align: left;
 }
 
-.command-result[aria-selected="true"] {
-  background: var(--site-track);
+/* Two lines, so a long template name has the whole row. */
+.command-result[data-kind="template"] {
+  height: 50px;
 }
 
-.command-result-copy :is(strong, small) {
-  display: block;
+.command-result[aria-selected="true"] {
+  background: light-dark(rgba(21, 32, 56, 0.1), rgba(255, 255, 255, 0.14));
+}
+
+.command-result[aria-selected="true"]::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--color-accent);
+  content: "";
+}
+
+.command-result[aria-selected="true"] .command-result-meta {
+  color: light-dark(#3a4658, #d0d3d9);
+}
+
+.command-result-icon {
+  display: grid;
   overflow: hidden;
+  flex-shrink: 0;
+  place-items: center;
+  width: 48px;
+  height: 30px;
+  border-radius: 6px;
+}
+
+.command-result-icon:has(img) {
+  background: var(--color-background-muted);
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.command-result-text {
+  display: flex;
+  align-items: baseline;
+  flex: 1;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+[data-kind="template"] > .command-result-text {
+  display: grid;
+  gap: 1px;
+}
+
+.command-result-label {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.command-result-copy strong {
-  color: var(--color-text-primary);
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.command-result-copy small,
 .command-result-meta {
+  overflow: hidden;
+  flex-shrink: 0;
   color: var(--color-text-secondary);
   font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The highlighted row, shown before you open it. */
+.command-inspector {
+  display: flex;
+  overflow: auto;
+  flex-direction: column;
+  border-left: 1px solid var(--color-border);
+  padding: 16px;
+  scrollbar-width: thin;
+}
+
+.command-inspector > :is(.thumb, .thumb-collage) {
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.command-inspector > * {
+  flex-shrink: 0;
+}
+
+.inspector-glyph {
+  display: grid;
+  place-items: center;
+}
+
+.inspector-glyph span {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  background: var(--color-background-popover);
+  box-shadow: var(--shadow-med);
+}
+
+/* Both themes in one picture, cut on the diagonal. */
+.inspector-theme[data-scheme="system"] .thumb-image:last-child {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
+}
+
+.inspector-copy h2 {
+  margin: 16px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+
+.inspector-copy p {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.inspector-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inspector-copy .inspector-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 8px;
+}
+
+.inspector-contents {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspector-contents li {
+  border-top: 1px solid var(--color-border);
+  font-size: 13.5px;
+  line-height: 32px;
+}
+
+.inspector-chips {
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inspector-chips li {
+  flex-shrink: 0;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--site-track);
+  color: var(--color-text-secondary);
+  font-size: 11.5px;
+  line-height: 20px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+/* The last name gives way first, so "+N" is never pushed off. */
+.inspector-chips li:nth-last-child(2):not(:first-child) {
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inspector-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  margin-top: 14px;
+  padding: 7px 4px 7px 12px;
+}
+
+.inspector-command code {
+  flex: 1;
+  color: var(--color-text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Break between arguments, never inside a template's name. */
+.inspector-command code span {
+  display: inline-block;
+  white-space: pre;
 }
 
 .command-empty {
@@ -555,6 +762,46 @@ button[data-state="copied"] {
 
 /* ----------------------------------------------------------------- phone */
 
+/* How much of a sideways strip's right edge fades out: none once you reach the end. */
+@property --strip-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes strip-fade {
+  0%,
+  85% {
+    --strip-fade: 56px;
+  }
+
+  100% {
+    --strip-fade: 0px;
+  }
+}
+
+@media (max-width: 860px) {
+  :is(.browse-collections, .hero-switch) {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--strip-fade)), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--strip-fade)), transparent);
+  }
+
+  /* With nothing to scroll there is no timeline, and so no fade. */
+  @supports (animation-timeline: scroll()) {
+    :is(.browse-collections, .hero-switch) {
+      animation-name: strip-fade;
+      animation-timing-function: linear;
+      animation-timeline: scroll(self inline);
+    }
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    :is(.browse-collections, .hero-switch) {
+      --strip-fade: 40px;
+    }
+  }
+}
+
 @media (max-width: 860px) {
   .site,
   .detail {
@@ -571,7 +818,6 @@ button[data-state="copied"] {
   .command-trigger-label,
   .command-trigger kbd,
   .command-footer,
-  .command-result-meta,
   .command-close-key {
     display: none !important;
   }
@@ -635,6 +881,12 @@ button[data-state="copied"] {
     height: 40px;
   }
 
+  /* There is no room to scroll sideways and see that you can. */
+  .site-command code {
+    line-height: 1.6;
+    white-space: normal;
+  }
+
   .site-footer {
     margin-top: 64px;
   }
@@ -653,11 +905,15 @@ button[data-state="copied"] {
   }
 
   .command-dialog {
-    max-height: calc(100dvh - 24px);
+    height: calc(100dvh - 24px);
   }
 
   .command-result {
-    grid-template-columns: 16px minmax(0, 1fr);
+    height: 48px;
+  }
+
+  .command-result[data-kind="template"] {
+    height: 56px;
   }
 
   .command-close {
@@ -668,6 +924,16 @@ button[data-state="copied"] {
 
   .command-close-word {
     display: inline;
+  }
+}
+
+@media (max-width: 759px) {
+  .command-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .command-result {
+    padding: 0 12px;
   }
 }
 

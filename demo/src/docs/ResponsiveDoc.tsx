@@ -1,7 +1,9 @@
 import {collections} from '../collections';
 import {browseHref, templateHref} from '../routes';
 import {templates} from '../templateRegistry';
+import type {SchemePref} from '../scheme';
 import {Code, DocHeading, Note} from './parts';
+import {WidthSimulator} from './WidthSimulator';
 
 const SECTION = 'responsive';
 
@@ -44,11 +46,15 @@ http://127.0.0.1:5173/?embed=1#storefront-browse
 # Force a theme
 http://127.0.0.1:5173/?embed=1&scheme=dark#storefront-browse`;
 
-export function ResponsiveDoc() {
+export function ResponsiveDoc({scheme}: {scheme: SchemePref}) {
   const mobile = collections.find(c => c.slug === 'mobile')?.entries.length ?? 0;
 
   return (
     <>
+      <DocHeading section={SECTION} id="try" />
+      <p>Drag the grip on the window’s edge, or use the slider. The template inside is live.</p>
+      <WidthSimulator scheme={scheme} />
+
       <DocHeading section={SECTION} id="two-kinds" />
       <div className="doc-pair">
         <section>

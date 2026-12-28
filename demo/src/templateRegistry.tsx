@@ -41,6 +41,15 @@ function readComponents(value: unknown): string[] {
   return [...new Set(names.filter(Boolean))];
 }
 
+/**
+ * Phone docs open with `MOBILE` for agents reading the raw list. Here the
+ * picture and the category already say so, and the sentence reads better whole.
+ */
+function readDescription(value: unknown): string {
+  const description = text(value).replace(/^MOBILE(?: template[.:])?\s+/, '');
+  return description.charAt(0).toUpperCase() + description.slice(1);
+}
+
 function titleFromId(id: string): string {
   return id.replace(/(^|-)([a-z])/g, (_, dash: string, letter: string) =>
     (dash ? ' ' : '') + letter.toUpperCase(),
@@ -63,7 +72,7 @@ function readEntry(id: string, family?: string): TemplateEntry | null {
     kind: doc.type === 'block' ? 'block' : 'page',
     category: family ?? familyFromDoc(docCategory),
     docCategory,
-    description: text(doc.description),
+    description: readDescription(doc.description),
     componentsUsed: readComponents(doc.componentsUsed),
     loadSource: () => loadTemplateSource(id),
     preload: () => preloadTemplate(id),

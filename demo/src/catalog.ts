@@ -196,6 +196,25 @@ export function distinctiveComponents(template: TemplateEntry, first?: string): 
   return [...template.componentsUsed].sort((a, b) => rank(a) - rank(b));
 }
 
+/** The first few names that fit on one line of chips, going by their letters. */
+export function chipsThatFit(names: string[], most: number, letters: number): string[] {
+  const shown: string[] = [];
+  let used = 0;
+  for (const name of names.slice(0, most)) {
+    used += name.length;
+    if (shown.length > 0 && used > letters) break;
+    shown.push(name);
+  }
+  return shown;
+}
+
 // ------------------------------------------------------------------ CLI
 
-export const cliCommand = (id: string) => `npx astryx template ${id} ./src/pages`;
+export const DEFAULT_FOLDER = './src/pages';
+
+/** With no destination the CLI prints the source instead of writing it. */
+export function cliCommand(id: string, destination: string = DEFAULT_FOLDER): string {
+  const to = destination.trim();
+  const quoted = /^[\w./@~-]*$/.test(to) ? to : `'${to.replaceAll("'", `'\\''`)}'`;
+  return `npx astryx template ${id}${quoted ? ` ${quoted}` : ''}`;
+}

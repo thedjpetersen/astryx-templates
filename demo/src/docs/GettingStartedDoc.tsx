@@ -2,6 +2,7 @@ import {categories, componentIndex} from '../catalog';
 import {collections} from '../collections';
 import {browseHref, docsHref, REPO_URL} from '../routes';
 import {templates} from '../templateRegistry';
+import {CliBuilder} from './CliBuilder';
 import {Code, DocHeading, Note} from './parts';
 
 const SECTION = 'getting-started';
@@ -69,11 +70,13 @@ export function GettingStartedDoc() {
       </p>
 
       <DocHeading section={SECTION} id="cli" />
-      <p>Install the CLI and the templates next to your app.</p>
+      <p>Pick a template and where it goes. The command updates as you type.</p>
+      <CliBuilder />
+      <p>The first time, install the CLI and the templates next to your app.</p>
       <Code title="Install" language="shell" code={INSTALL} />
       <p>Tell the CLI where the templates come from.</p>
       <Code title="astryx.config.mjs" code={CONFIG} />
-      <p>List what’s available, then copy one in. It’s your file from then on.</p>
+      <p>Then list what’s available and copy one in. It’s your file from then on.</p>
       <Code title="List templates" language="shell" code={LIST} />
       <Code title="Copy a template" language="shell" code={COPY} />
       <p>

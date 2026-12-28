@@ -1,4 +1,4 @@
-import {ArrowRightIcon, SearchIcon} from 'lucide-react';
+import {ArrowRightIcon, ChevronRightIcon, SearchIcon} from 'lucide-react';
 import {useMemo, useState} from 'react';
 import type {RefObject} from 'react';
 
@@ -7,10 +7,14 @@ import type {ComponentUsage} from '../catalog';
 import {browseHref, templateHref} from '../routes';
 import {templates} from '../templateRegistry';
 import type {TemplateEntry} from '../templateRegistry';
+import {Thumb} from '../Thumb';
 
 type Sort = 'usage' | 'name';
 
 const EXAMPLES = 3;
+
+/** Rows at the top of the list that start open. */
+const OPEN_ROWS = 5;
 
 /**
  * A few templates from different categories. They're taken from evenly along the
@@ -38,6 +42,8 @@ export function ComponentsDoc({
 }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('usage');
+  // Only the rows you have opened or closed yourself; the rest follow OPEN_ROWS.
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
   const most = componentIndex[0]?.count ?? 1;
 
   const rows = useMemo(() => {
@@ -50,8 +56,8 @@ export function ComponentsDoc({
     <>
       <p>
         {componentIndex.length} components from <code>@astryxdesign/core</code>, counted from the{' '}
-        <code>componentsUsed</code> list in all {templates.length} template docs. The bar shows how
-        common each one is next to {componentIndex[0]?.name}, the most used.
+        <code>componentsUsed</code> list in all {templates.length} template docs. Open a row to see
+        three templates that use it.
       </p>
 
       <div className="component-tools">
@@ -85,33 +91,53 @@ export function ComponentsDoc({
         </p>
       ) : (
         <ul className="component-rows">
-          {rows.map(usage => (
-            <li key={usage.name} id={`component-${usage.name}`}>
-              <div className="component-row-head">
-                <h2>{usage.name}</h2>
-                <a
-                  href={browseHref({component: usage.name})}
-                  aria-label={
-                    usage.count === 1
-                      ? `See the template that uses ${usage.name}`
-                      : `Browse all ${usage.count} templates that use ${usage.name}`
-                  }>
-                  {usage.count === 1 ? 'See the template' : `Browse all ${usage.count} templates`}
-                  <ArrowRightIcon size={14} strokeWidth={2} aria-hidden="true" />
-                </a>
-              </div>
-              <div className="component-bar" aria-hidden="true">
-                <i style={{width: `${Math.max(0.6, (usage.count / most) * 100)}%`}} />
-              </div>
-              <p>
-                {examplesOf(usage).map(entry => (
-                  <a key={entry.id} href={templateHref(entry.id)}>
-                    {entry.name}
+          {rows.map((usage, index) => {
+            const isOpen = toggled.get(usage.name) ?? index < OPEN_ROWS;
+            const panelId = `examples-${usage.name}`;
+            return (
+              <li key={usage.name} id={`component-${usage.name}`}>
+                <div className="component-row-head">
+                  <h2>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-controls={panelId}
+                      onClick={() => setToggled(new Map(toggled).set(usage.name, !isOpen))}>
+                      <ChevronRightIcon size={15} strokeWidth={2} aria-hidden="true" />
+                      {usage.name}
+                    </button>
+                  </h2>
+                  <div className="component-bar" aria-hidden="true">
+                    <i style={{width: `${Math.max(1, (usage.count / most) * 100)}%`}} />
+                  </div>
+                  <a
+                    href={browseHref({component: usage.name})}
+                    aria-label={
+                      usage.count === 1
+                        ? `See the template that uses ${usage.name}`
+                        : `Browse all ${usage.count} templates that use ${usage.name}`
+                    }>
+                    {usage.count === 1 ? '1 template' : `${usage.count} templates`}
+                    <ArrowRightIcon size={14} strokeWidth={2} aria-hidden="true" />
                   </a>
-                ))}
-              </p>
-            </li>
-          ))}
+                </div>
+                <div id={panelId} hidden={!isOpen}>
+                  {isOpen ? (
+                    <ul className="component-examples">
+                      {examplesOf(usage).map(entry => (
+                        <li key={entry.id}>
+                          <a className="component-example" href={templateHref(entry.id)}>
+                            <Thumb template={entry} />
+                            <span>{entry.name}</span>
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </>

@@ -2,18 +2,27 @@ import {useEffect, useRef, useState} from 'react';
 
 import {onFrameReady, sendScheme} from './embedChannel';
 import type {SchemePref} from './scheme';
+import type {TemplateEntry} from './templateRegistry';
+import {ThumbImage} from './Thumb';
 
 interface TemplateFrameProps {
   id: string;
   title: string;
   scheme: SchemePref;
-  className?: string;
+  /**
+   * The narrowest window the template gets. In a smaller box it is laid out
+   * this wide and scaled down, so a desktop layout stays a desktop layout.
+   */
+  minWidth?: number;
+  onScale?: (scale: number) => void;
 }
 
 /** A live template in its own viewport. Give it `key={id}` when the id can change. */
-export function TemplateFrame({id, title, scheme, className = ''}: TemplateFrameProps) {
+export function TemplateFrame({id, title, scheme, minWidth, onScale}: TemplateFrameProps) {
+  const boxRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [isReady, setIsReady] = useState(false);
+  const [scale, setScale] = useState(1);
   // The first scheme goes in the URL; later ones are messages, so switching
   // theme never reloads the template or loses what you typed into it.
   const [initialScheme] = useState(scheme);
@@ -28,11 +37,35 @@ export function TemplateFrame({id, title, scheme, className = ''}: TemplateFrame
     if (isReady && frameRef.current) sendScheme(frameRef.current, scheme);
   }, [isReady, scheme]);
 
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || minWidth === undefined) {
+      setScale(1);
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      const next = Math.min(1, entry.contentRect.width / minWidth);
+      setScale(next);
+      onScale?.(next);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [minWidth, onScale]);
+
   return (
-    <div className={`template-frame ${className}`} data-ready={isReady}>
+    <div ref={boxRef} className="template-frame" data-ready={isReady}>
       <iframe
         ref={frameRef}
         title={title}
+        style={
+          scale < 1
+            ? {
+                width: `${100 / scale}%`,
+                height: `${100 / scale}%`,
+                transform: `scale(${scale})`,
+              }
+            : undefined
+        }
         src={`${import.meta.env.BASE_URL}?embed=1&scheme=${initialScheme}#${id}`}
       />
       <div className="template-frame-skeleton" aria-hidden="true" />
@@ -40,61 +73,73 @@ export function TemplateFrame({id, title, scheme, className = ''}: TemplateFrame
   );
 }
 
-interface ScaledPreviewProps {
-  id: string;
-  name: string;
+interface LivePreviewProps {
+  template: TemplateEntry;
   scheme: SchemePref;
-  /** The viewport the template thinks it is in. */
+  /** The viewport the template thinks it is in. Pictures use 1280×800 and 390×700. */
   width: number;
   height: number;
+  /** Load the running template at all. Off, this is only the picture. */
+  isLive?: boolean;
 }
 
+// Long enough that clicking through a few examples only loads the last one.
+const SETTLE_MS = 450;
+
 /**
- * A look-only preview, drawn at a real viewport size and scaled to the box it
- * is in. It mounts as it nears the screen, so the page never loads templates
- * nobody scrolls to.
+ * A look-only preview: the picture at once, then the running template over it,
+ * drawn at a real viewport size and scaled to fit. It stays sharp on any
+ * screen, and nobody waits for it. Give it `key={template.id}`.
  */
-export function ScaledPreview({id, name, scheme, width, height}: ScaledPreviewProps) {
+export function LivePreview({
+  template,
+  scheme,
+  width,
+  height,
+  isLive = true,
+}: LivePreviewProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [isNear, setIsNear] = useState(false);
-  const [scale, setScale] = useState(0);
+  const [boxWidth, setBoxWidth] = useState(0);
 
   useEffect(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    const near = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return;
-        setIsNear(true);
-        near.disconnect();
-      },
-      {rootMargin: '240px'},
-    );
-    near.observe(box);
-    const size = new ResizeObserver(([entry]) => setScale(entry.contentRect.width / width));
-    size.observe(box);
+    const element = boxRef.current;
+    if (!element || !isLive) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const near = new IntersectionObserver(([entry]) => {
+      clearTimeout(timer);
+      if (entry.isIntersecting) timer = setTimeout(() => setIsNear(true), SETTLE_MS);
+    });
+    near.observe(element);
+    const size = new ResizeObserver(([entry]) => setBoxWidth(entry.contentRect.width));
+    size.observe(element);
     return () => {
+      clearTimeout(timer);
       near.disconnect();
       size.disconnect();
     };
-  }, [width]);
+  }, [isLive]);
 
+  const scale = boxWidth / width;
   return (
     <div
       ref={boxRef}
-      className="scaled-preview"
+      className="live-preview"
       style={{aspectRatio: `${width} / ${height}`}}
       aria-hidden="true"
       inert>
-      {isNear && scale > 0 ? (
+      <ThumbImage template={template} isEager />
+      {isLive && isNear && scale > 0 ? (
         <div
-          className="scaled-preview-artboard"
-          style={{width, height, transform: `scale(${scale})`}}>
-          <TemplateFrame id={id} title={name} scheme={scheme} />
+          className="live-preview-artboard"
+          style={{
+            width,
+            height,
+            transform: `scale(${scale})`,
+          }}>
+          <TemplateFrame id={template.id} title={template.name} scheme={scheme} />
         </div>
-      ) : (
-        <div className="template-frame-skeleton" />
-      )}
+      ) : null}
     </div>
   );
 }

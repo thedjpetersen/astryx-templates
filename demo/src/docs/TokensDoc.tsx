@@ -1,9 +1,9 @@
-import {useEffect, useRef, useState} from 'react';
+import {useContext, useEffect, useRef, useState} from 'react';
 
 import {CopyButton} from '../CopyButton';
-import type {SchemePref} from '../scheme';
-import {useMediaQuery} from '../useMediaQuery';
+import {SchemeContext} from '../Thumb';
 import {Code, DocHeading, Note} from './parts';
+import {TokenStage} from './TokenStage';
 
 const SECTION = 'tokens';
 
@@ -112,10 +112,31 @@ const readWidth: Resolve = style => style.width;
 const readRadius: Resolve = style =>
   parseFloat(style.borderTopLeftRadius) > 999 ? 'full' : style.borderTopLeftRadius;
 
-function Swatch({token: [name, use], schemeKey}: {token: Token; schemeKey: string}) {
+interface SwatchProps {
+  token: Token;
+  schemeKey: string;
+  isPinned: boolean;
+  onPeek: (name: string | null) => void;
+  onPin: (name: string) => void;
+}
+
+function Swatch({token: [name, use], schemeKey, isPinned, onPeek, onPin}: SwatchProps) {
   const [ref, value] = useResolved(schemeKey, readBackground);
   return (
-    <li className="swatch">
+    <li
+      className="swatch"
+      data-pinned={isPinned || undefined}
+      onPointerEnter={() => onPeek(name)}
+      onPointerLeave={() => onPeek(null)}>
+      <button
+        type="button"
+        className="swatch-pick"
+        aria-pressed={isPinned}
+        aria-label={`Show where ${name} is used`}
+        onFocus={() => onPeek(name)}
+        onBlur={() => onPeek(null)}
+        onClick={() => onPin(name)}
+      />
       <span ref={ref} className="swatch-color" style={{backgroundColor: `var(${name})`}} />
       <div>
         <strong>{use}</strong>
@@ -124,6 +145,45 @@ function Swatch({token: [name, use], schemeKey}: {token: Token; schemeKey: strin
       </div>
       <CopyButton text={`var(${name})`} ariaLabel={`Copy var(${name})`} className="swatch-copy" />
     </li>
+  );
+}
+
+const COLOR_TOKENS = COLOR_GROUPS.flatMap(group => group.tokens);
+
+/** The swatches, under a small app that shows where the one you point at is used. */
+function ColorLab({schemeKey}: {schemeKey: string}) {
+  const [pinned, setPinned] = useState('--color-accent');
+  const [peeked, setPeeked] = useState<string | null>(null);
+  const token = peeked ?? pinned;
+  const use = COLOR_TOKENS.find(([name]) => name === token)?.[1] ?? '';
+  const probeRef = useRef<HTMLSpanElement>(null);
+  const [value, setValue] = useState('');
+  useEffect(() => {
+    if (probeRef.current) setValue(readBackground(getComputedStyle(probeRef.current)));
+  }, [token, schemeKey]);
+
+  return (
+    <div className="color-lab">
+      <span ref={probeRef} hidden style={{backgroundColor: `var(${token})`}} />
+      <TokenStage token={token} value={value} use={use} />
+      {COLOR_GROUPS.map(group => (
+        <section key={group.title}>
+          <h3>{group.title}</h3>
+          <ul className="swatch-grid">
+            {group.tokens.map(entry => (
+              <Swatch
+                key={entry[0]}
+                token={entry}
+                schemeKey={schemeKey}
+                isPinned={entry[0] === pinned}
+                onPeek={setPeeked}
+                onPin={setPinned}
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }
 
@@ -179,9 +239,8 @@ export default function StoreMap() {
   );
 }`;
 
-export function TokensDoc({scheme}: {scheme: SchemePref}) {
-  const osIsDark = useMediaQuery('(prefers-color-scheme: dark)');
-  const shown = scheme === 'system' ? (osIsDark ? 'dark' : 'light') : scheme;
+export function TokensDoc() {
+  const shown = useContext(SchemeContext);
 
   return (
     <>
@@ -192,16 +251,8 @@ export function TokensDoc({scheme}: {scheme: SchemePref}) {
       </p>
 
       <DocHeading section={SECTION} id="color" />
-      {COLOR_GROUPS.map(group => (
-        <section key={group.title}>
-          <h3>{group.title}</h3>
-          <ul className="swatch-grid">
-            {group.tokens.map(token => (
-              <Swatch key={token[0]} token={token} schemeKey={shown} />
-            ))}
-          </ul>
-        </section>
-      ))}
+      <p>Point at a swatch to see what it paints. Click one to keep it lit.</p>
+      <ColorLab schemeKey={shown} />
       <Note>
         Accent is near-black here because this site sets its own theme. In Astryx’s default theme
         it’s blue. A template that wants its own accent sets <code>--color-accent</code> on its

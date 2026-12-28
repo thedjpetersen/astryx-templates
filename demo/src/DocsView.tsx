@@ -36,13 +36,14 @@ export function DocsView({section, anchor, scheme, searchInputRef}: DocsViewProp
   const bodies: Record<DocSectionId, ReactNode> = {
     'getting-started': <GettingStartedDoc />,
     components: <ComponentsDoc searchInputRef={searchInputRef} />,
-    tokens: <TokensDoc scheme={scheme} />,
-    responsive: <ResponsiveDoc />,
+    tokens: <TokensDoc />,
+    responsive: <ResponsiveDoc scheme={scheme} />,
     authoring: <AuthoringDoc />,
   };
 
   return (
-    <div className="docs">
+    // With no headings to list, the page takes the menu's room too.
+    <div className="docs" data-wide={current.headings.length === 0 || undefined}>
       <nav className="docs-nav" aria-label="Docs">
         {DOC_SECTIONS.map(s => (
           <a

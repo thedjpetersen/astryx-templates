@@ -1,8 +1,17 @@
 import './browse.css';
 
-import {CheckIcon, ChevronDownIcon, ComponentIcon, SearchIcon, XIcon} from 'lucide-react';
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ComponentIcon,
+  LayoutGridIcon,
+  Rows3Icon,
+  SearchIcon,
+  SlidersHorizontalIcon,
+  XIcon,
+} from 'lucide-react';
 import {useDeferredValue, useEffect, useMemo, useRef, useState} from 'react';
-import type {CSSProperties, RefObject} from 'react';
+import type {CSSProperties, ReactNode, RefObject} from 'react';
 
 import {
   categories,
@@ -13,10 +22,11 @@ import {
   scopeTemplates,
   scopeWithoutCategory,
 } from './catalog';
-import type {BrowseScope, KindFilter} from './catalog';
+import type {BrowseScope, CategoryGroup, KindFilter} from './catalog';
 import {collections, findCollection} from './collections';
 import {browseHref} from './routes';
 import {TemplateCard} from './TemplateCard';
+import type {CardView} from './TemplateCard';
 import {templates} from './templateRegistry';
 import type {TemplateEntry} from './templateRegistry';
 import {useIsPhone} from './useMediaQuery';
@@ -35,6 +45,21 @@ const KINDS: ReadonlyArray<{value: KindFilter; label: string}> = [
   {value: 'page', label: 'Pages'},
   {value: 'block', label: 'Blocks'},
 ];
+
+const VIEWS = [
+  {value: 'visual', label: 'Visual', icon: LayoutGridIcon},
+  {value: 'compact', label: 'Compact', icon: Rows3Icon},
+] as const;
+
+const VIEW_KEY = 'astryx-templates:browse-view';
+
+function readView(): CardView {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'compact' ? 'compact' : 'visual';
+  } catch {
+    return 'visual';
+  }
+}
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
@@ -107,6 +132,18 @@ function useReturnScroll(scopeKey: string) {
 
 // --------------------------------------------------------- component filter
 
+/** How many templates use each component, in the collection and category you are in. */
+function useComponentCounts(scope: BrowseScope): Map<string, number> {
+  return useMemo(() => {
+    const map = new Map<string, number>();
+    const pool = scopeTemplates(templates, {...scope, component: undefined});
+    for (const template of pool) {
+      for (const name of template.componentsUsed) map.set(name, (map.get(name) ?? 0) + 1);
+    }
+    return map;
+  }, [scope]);
+}
+
 function ComponentFilter({scope}: {scope: BrowseScope}) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -125,15 +162,7 @@ function ComponentFilter({scope}: {scope: BrowseScope}) {
     return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [isOpen]);
 
-  // Counts follow the collection and category you are in.
-  const counts = useMemo(() => {
-    const map = new Map<string, number>();
-    const pool = scopeTemplates(templates, {...scope, component: undefined});
-    for (const template of pool) {
-      for (const name of template.componentsUsed) map.set(name, (map.get(name) ?? 0) + 1);
-    }
-    return map;
-  }, [scope]);
+  const counts = useComponentCounts(scope);
 
   const wanted = search.trim().toLowerCase();
   const options = componentIndex
@@ -161,7 +190,7 @@ function ComponentFilter({scope}: {scope: BrowseScope}) {
           setIsOpen(open => !open);
         }}>
         <ComponentIcon size={15} strokeWidth={1.75} aria-hidden="true" />
-        <span>{scope.component ?? 'Component'}</span>
+        <span>Component</span>
         <ChevronDownIcon size={14} strokeWidth={1.75} aria-hidden="true" />
       </button>
       {isOpen ? (
@@ -206,6 +235,175 @@ function ComponentFilter({scope}: {scope: BrowseScope}) {
   );
 }
 
+// ------------------------------------------------------------ small pieces
+
+function KindSwitch({
+  kind,
+  onChange,
+}: {
+  kind: KindFilter;
+  onChange: (kind: KindFilter) => void;
+}) {
+  return (
+    <div className="site-segmented browse-kind" role="group" aria-label="Template type">
+      {KINDS.map(({value, label}) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={kind === value}
+          onClick={() => onChange(value)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ViewSwitch({view, onChange}: {view: CardView; onChange: (view: CardView) => void}) {
+  return (
+    <div className="site-segmented browse-view" role="group" aria-label="View">
+      {VIEWS.map(({value, label, icon: Glyph}) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={view === value}
+          onClick={() => onChange(value)}>
+          <Glyph size={14} strokeWidth={1.75} aria-hidden="true" />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SectionHeading({section, scope}: {section: CategoryGroup; scope: BrowseScope}) {
+  return (
+    <h2 className="browse-section-heading">
+      <a href={browseHref({...scope, categorySlug: section.slug})}>{section.label}</a>
+      <span>{section.entries.length}</span>
+    </h2>
+  );
+}
+
+/** Scrolls a strip or list just enough to show its current link. scrollIntoView
+ *  would move the window too. */
+function revealCurrent(strip: HTMLElement | null) {
+  const link = strip?.querySelector('[aria-current]');
+  if (!strip || !link) return;
+  const a = link.getBoundingClientRect();
+  const b = strip.getBoundingClientRect();
+  strip.scrollLeft += Math.max(0, a.right - b.right + 64) + Math.min(0, a.left - b.left - 24);
+  strip.scrollTop += Math.max(0, a.bottom - b.bottom) + Math.min(0, a.top - b.top);
+}
+
+// ----------------------------------------------------------- phone filters
+
+interface FilterSheetProps {
+  scope: BrowseScope;
+  /** Categories with their counts under the other filters, and the count for all. */
+  rail: Array<{label: string; slug: string; count: number}>;
+  total: number;
+  activeCount: number;
+  shownCount: number;
+  onReset: () => void;
+  children: ReactNode;
+}
+
+/** On a phone every filter but search lives in one sheet, so results start high up. */
+function FilterSheet({
+  scope,
+  rail,
+  total,
+  activeCount,
+  shownCount,
+  onReset,
+  children,
+}: FilterSheetProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const counts = useComponentCounts(scope);
+  const components = [...counts].sort(([a], [b]) => a.localeCompare(b));
+  const close = () => dialogRef.current?.close();
+  const go = (next: BrowseScope) => {
+    window.location.hash = browseHref(next);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="filter-button"
+        aria-haspopup="dialog"
+        aria-label={activeCount > 0 ? `Filters, ${activeCount} on` : 'Filters'}
+        onClick={() => dialogRef.current?.showModal()}>
+        <SlidersHorizontalIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+        Filters
+        {activeCount > 0 ? <b>{activeCount}</b> : null}
+      </button>
+      <dialog
+        ref={dialogRef}
+        className="filter-sheet"
+        aria-label="Filters"
+        onClick={event => {
+          // A click on the backdrop lands on the dialog itself.
+          if (event.target === event.currentTarget) close();
+        }}>
+        <div className="filter-sheet-body">
+          <header>
+            <h2>Filters</h2>
+            <button type="button" className="site-icon-button" aria-label="Close" onClick={close}>
+              <XIcon size={20} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </header>
+          <label className="filter-field">
+            <span>Category</span>
+            <select
+              value={scope.categorySlug ?? ''}
+              onChange={event => go({...scope, categorySlug: event.target.value || undefined})}>
+              <option value="">All categories ({total})</option>
+              {rail.map(row => (
+                <option key={row.slug} value={row.slug}>
+                  {row.label} ({row.count})
+                </option>
+              ))}
+            </select>
+            <ChevronDownIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+          </label>
+          <label className="filter-field">
+            <span>Component</span>
+            <select
+              value={scope.component ?? ''}
+              onChange={event => go({...scope, component: event.target.value || undefined})}>
+              <option value="">Any component</option>
+              {scope.component !== undefined && !counts.has(scope.component) ? (
+                <option value={scope.component}>{scope.component} (0)</option>
+              ) : null}
+              {components.map(([name, count]) => (
+                <option key={name} value={name}>
+                  {name} ({count})
+                </option>
+              ))}
+            </select>
+            <ChevronDownIcon size={16} strokeWidth={1.75} aria-hidden="true" />
+          </label>
+          {children}
+          <footer>
+            <button
+              type="button"
+              className="site-button"
+              disabled={activeCount === 0}
+              onClick={onReset}>
+              Reset
+            </button>
+            <button type="button" className="site-button site-button-primary" onClick={close}>
+              Show {plural(shownCount, 'template')}
+            </button>
+          </footer>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
 // ------------------------------------------------------------------- page
 
 export function BrowseView({
@@ -222,6 +420,16 @@ export function BrowseView({
   const category = findCategory(categorySlug);
   useReturnScroll(browseHref(scope));
 
+  const [view, setView] = useState(readView);
+  const changeView = (next: CardView) => {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // The choice holds until the page closes.
+    }
+  };
+
   // The field stays quick while 552 cards re-render behind it.
   const searched = useDeferredValue(query);
 
@@ -230,13 +438,11 @@ export function BrowseView({
   const rail = useMemo(() => {
     const groups = new Map(groupByCategory(railPool).map(g => [g.slug, g.entries.length]));
     const shown = categories.filter(c => groups.has(c.slug) || c.slug === categorySlug);
-    const rows = shown.map(c => ({label: c.label, slug: c.slug, count: groups.get(c.slug) ?? 0}));
-    // On a phone this is a sideways strip, so the big ones come first.
-    return isPhone ? rows.sort((a, b) => b.count - a.count) : rows;
-  }, [railPool, categorySlug, isPhone]);
+    return shown.map(c => ({label: c.label, slug: c.slug, count: groups.get(c.slug) ?? 0}));
+  }, [railPool, categorySlug]);
   const [railSearch, setRailSearch] = useState('');
   const railRows = rail.filter(row =>
-    row.label.toLowerCase().includes(isPhone ? '' : railSearch.trim().toLowerCase()),
+    row.label.toLowerCase().includes(railSearch.trim().toLowerCase()),
   );
 
   const scoped = useMemo(() => scopeTemplates(templates, scope), [scope]);
@@ -256,49 +462,70 @@ export function BrowseView({
     [visible, trimmed, collection],
   );
 
-  // Keep the current category in view inside its own strip. scrollIntoView
-  // would move the window too.
   const railRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const strip = railRef.current;
-    const link = strip?.querySelector('[aria-current="page"]');
-    if (!strip || !link) return;
-    const a = link.getBoundingClientRect();
-    const b = strip.getBoundingClientRect();
-    strip.scrollLeft += Math.max(0, a.right - b.right + 24) + Math.min(0, a.left - b.left - 24);
-    strip.scrollTop += Math.max(0, a.bottom - b.bottom) + Math.min(0, a.top - b.top);
-  }, [categorySlug, isPhone]);
+  const collectionsRef = useRef<HTMLElement>(null);
+  useEffect(() => revealCurrent(railRef.current), [categorySlug]);
+  useEffect(() => revealCurrent(collectionsRef.current), [collection, isPhone]);
 
-  const filters = [
-    collection && {
-      label: collection.label,
-      name: 'collection',
-      href: browseHref({...scope, collection: undefined}),
-    },
-    category && {
+  // Only what you can't already see: the collection is lit in the bar above,
+  // and on a desktop the category and type are lit too.
+  const chips = [
+    isPhone && category && {
       label: category.label,
       name: 'category',
-      href: browseHref({...scope, categorySlug: undefined}),
+      remove: () => {
+        window.location.hash = browseHref({...scope, categorySlug: undefined});
+      },
     },
     component !== undefined && {
       label: component,
       name: 'component',
-      href: browseHref({...scope, component: undefined}),
+      remove: () => {
+        window.location.hash = browseHref({...scope, component: undefined});
+      },
     },
-  ].filter(filter => typeof filter === 'object');
-  const hasFilters = filters.length > 0 || trimmed !== '' || kind !== 'all';
-  const clearAll = () => {
+    isPhone && kind !== 'all' && {
+      label: kind === 'page' ? 'Pages' : 'Blocks',
+      name: 'type',
+      remove: () => onKindChange('all'),
+    },
+    trimmed !== '' && {
+      label: `“${trimmed}”`,
+      name: 'search',
+      remove: () => onQueryChange(''),
+    },
+  ].filter(chip => typeof chip === 'object');
+  const isNarrowed =
+    collection !== undefined ||
+    category !== undefined ||
+    component !== undefined ||
+    trimmed !== '' ||
+    kind !== 'all';
+  // Back to everything in this collection.
+  const reset = () => {
+    onQueryChange('');
+    onKindChange('all');
+    window.location.hash = browseHref({collection: collection?.slug});
+  };
+  const showAll = () => {
     onQueryChange('');
     onKindChange('all');
     window.location.hash = browseHref();
   };
 
   const title = collection?.title ?? category?.label ?? 'All templates';
-  const blurb = collection?.description;
+  // On a phone the first category's heading shares a line with the count.
+  const lead = isPhone && sections[0]?.label && !category ? sections[0] : undefined;
+  const count = (
+    <p className="browse-count" aria-live="polite">
+      {isNarrowed ? `${visible.length} of ${templates.length}` : visible.length}
+      <span className={isPhone ? undefined : 'visually-hidden'}> templates</span>
+    </p>
+  );
 
   return (
     <main className="browse">
-      <nav className="browse-collections" aria-label="Collections">
+      <nav className="browse-collections" aria-label="Collections" ref={collectionsRef}>
         <a
           href={browseHref({component})}
           aria-current={!collection ? 'true' : undefined}>
@@ -315,41 +542,47 @@ export function BrowseView({
       </nav>
 
       <div className="browse-body">
-        <aside className="browse-rail">
-          <div className="browse-rail-search">
-            <input
-              type="search"
-              value={railSearch}
-              aria-label="Find a category"
-              placeholder="Find a category"
-              onChange={event => setRailSearch(event.target.value)}
-            />
-          </div>
-          <nav aria-label="Categories" ref={railRef}>
-            {railSearch.trim() === '' || isPhone ? (
-              <a
-                href={browseHref({...scope, categorySlug: undefined})}
-                aria-current={!category ? 'page' : undefined}>
-                All categories <span>{railPool.length}</span>
-              </a>
-            ) : null}
-            {railRows.map(row => (
-              <a
-                key={row.slug}
-                href={browseHref({...scope, categorySlug: row.slug})}
-                aria-current={row.slug === categorySlug ? 'page' : undefined}>
-                {row.label} <span>{row.count}</span>
-              </a>
-            ))}
-            {railRows.length === 0 ? <p>No category matches.</p> : null}
-          </nav>
-        </aside>
+        {isPhone ? null : (
+          <aside className="browse-rail">
+            <div className="browse-rail-search">
+              <input
+                type="search"
+                value={railSearch}
+                aria-label="Find a category"
+                placeholder="Find a category"
+                onChange={event => setRailSearch(event.target.value)}
+              />
+            </div>
+            <nav aria-label="Categories" ref={railRef}>
+              {railSearch.trim() === '' ? (
+                <a
+                  href={browseHref({...scope, categorySlug: undefined})}
+                  aria-current={!category ? 'page' : undefined}>
+                  All categories <span>{railPool.length}</span>
+                </a>
+              ) : null}
+              {railRows.map(row => (
+                <a
+                  key={row.slug}
+                  href={browseHref({...scope, categorySlug: row.slug})}
+                  aria-current={row.slug === categorySlug ? 'page' : undefined}>
+                  {row.label} <span>{row.count}</span>
+                </a>
+              ))}
+              {railRows.length === 0 ? <p>No category matches.</p> : null}
+            </nav>
+          </aside>
+        )}
 
         <div className="browse-main">
-          <header className="browse-heading">
-            <h1>{title}</h1>
-            {blurb ? <p>{blurb}</p> : null}
-          </header>
+          {isPhone ? null : (
+            <header className="browse-heading">
+              <h1>{title}</h1>
+              {count}
+              <ViewSwitch view={view} onChange={changeView} />
+              {collection ? <p className="browse-blurb">{collection.description}</p> : null}
+            </header>
+          )}
 
           <div className="browse-toolbar">
             <div className="browse-search" role="search">
@@ -359,7 +592,9 @@ export function BrowseView({
                 type="search"
                 value={query}
                 aria-label="Search templates"
-                placeholder={`Search ${plural(scoped.length, 'template')}`}
+                placeholder={
+                  isPhone ? 'Search templates' : `Search ${plural(scoped.length, 'template')}`
+                }
                 onChange={event => onQueryChange(event.target.value)}
                 onKeyDown={event => {
                   if (event.key === 'Escape') onQueryChange('');
@@ -379,54 +614,77 @@ export function BrowseView({
                 </button>
               )}
             </div>
-            <ComponentFilter scope={scope} />
-            <div className="site-segmented" role="group" aria-label="Template type">
-              {KINDS.map(option => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={kind === option.value}
-                  onClick={() => onKindChange(option.value)}>
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            {isPhone ? (
+              <FilterSheet
+                scope={scope}
+                rail={rail}
+                total={railPool.length}
+                shownCount={visible.length}
+                activeCount={
+                  [category, component, kind !== 'all', view === 'compact'].filter(Boolean).length
+                }
+                onReset={() => {
+                  onKindChange('all');
+                  changeView('visual');
+                  window.location.hash = browseHref({collection: collection?.slug});
+                }}>
+                <div className="filter-field">
+                  <span aria-hidden="true">Type</span>
+                  <KindSwitch kind={kind} onChange={onKindChange} />
+                </div>
+                <div className="filter-field">
+                  <span aria-hidden="true">View</span>
+                  <ViewSwitch view={view} onChange={changeView} />
+                </div>
+              </FilterSheet>
+            ) : (
+              <>
+                <ComponentFilter scope={scope} />
+                <KindSwitch kind={kind} onChange={onKindChange} />
+              </>
+            )}
           </div>
 
-          <div className="browse-status">
-            <p aria-live="polite">
-              {hasFilters
-                ? `${visible.length} of ${plural(templates.length, 'template')}`
-                : plural(visible.length, 'template')}
-            </p>
-            {filters.map(filter => (
-              <a
-                key={filter.name}
-                className="filter-chip"
-                href={filter.href}
-                aria-label={`Remove ${filter.name} filter: ${filter.label}`}>
-                {filter.label}
-                <XIcon size={13} strokeWidth={2} aria-hidden="true" />
-              </a>
-            ))}
-            {hasFilters ? (
-              <button type="button" className="browse-clear" onClick={clearAll}>
-                Clear all
+          {chips.length > 0 ? (
+            <div className="browse-chips">
+              {chips.map(chip => (
+                <button
+                  key={chip.name}
+                  type="button"
+                  className="filter-chip"
+                  aria-label={`Remove ${chip.name} filter: ${chip.label}`}
+                  onClick={chip.remove}>
+                  <span>{chip.label}</span>
+                  <XIcon size={13} strokeWidth={2} aria-hidden="true" />
+                </button>
+              ))}
+              <button type="button" className="browse-reset" onClick={reset}>
+                Reset
               </button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
+
+          {isPhone ? (
+            <div className="browse-status">
+              <h1 className={lead ? 'visually-hidden' : undefined}>{title}</h1>
+              {lead ? <SectionHeading section={lead} scope={scope} /> : null}
+              {count}
+            </div>
+          ) : null}
 
           {visible.length === 0 ? (
             <div className="browse-empty">
               <h2>No templates match</h2>
               <p>
                 {trimmed !== '' ? `Nothing here mentions “${trimmed}”` : 'Nothing here fits'}
-                {filters.length > 0 || kind !== 'all' ? ' with the filters you have on.' : '.'}
+                {collection || category || component !== undefined || kind !== 'all'
+                  ? ' with the filters you have on.'
+                  : '.'}
               </p>
               <button
                 type="button"
                 className="site-button site-button-primary"
-                onClick={clearAll}>
+                onClick={showAll}>
                 Show all {templates.length} templates
               </button>
             </div>
@@ -435,17 +693,13 @@ export function BrowseView({
               <section
                 key={section.slug}
                 className="browse-section"
+                data-view={view}
                 // Off-screen sections are skipped; this sizes the space they hold.
                 style={{'--cards': section.entries.length} as CSSProperties}>
-                {section.label && !category ? (
-                  <h2>
-                    <a href={browseHref({...scope, categorySlug: section.slug})}>
-                      {section.label}
-                    </a>
-                    <span>{section.entries.length}</span>
-                  </h2>
+                {section.label && !category && section !== lead ? (
+                  <SectionHeading section={section} scope={scope} />
                 ) : null}
-                <div className="card-grid">
+                <div className="card-grid" data-view={view}>
                   {section.entries.map(template => (
                     <TemplateCard
                       key={template.id}
@@ -453,6 +707,7 @@ export function BrowseView({
                       query={searched}
                       component={component}
                       headingLevel={section.label && !category ? 'h3' : 'h2'}
+                      view={view}
                       onOpen={saveReturnPoint}
                     />
                   ))}

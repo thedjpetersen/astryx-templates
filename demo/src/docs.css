@@ -1,4 +1,5 @@
-/* Docs: section nav, a 760px reading column, and an "on this page" menu. */
+/* Docs: section nav, a 760px reading column, and an "on this page" menu. A
+   section that is a gallery rather than prose has no menu and runs wide. */
 
 .docs {
   display: grid;
@@ -11,6 +12,14 @@
   max-width: 1360px;
   margin: 0 auto;
   padding: 0 var(--site-gutter);
+}
+
+.docs[data-wide] {
+  grid-template-columns: 200px minmax(0, 1120px);
+}
+
+.docs[data-wide] .docs-main > p {
+  max-width: 84ch;
 }
 
 .docs-nav,
@@ -287,76 +296,123 @@
   list-style: none;
 }
 
-.component-rows li {
+.component-rows > li {
+  scroll-margin-top: calc(var(--header-height) + 72px);
   border-bottom: 1px solid var(--color-border);
-  padding: 16px 0;
 }
 
 .component-row-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 0.32fr) 112px;
+  align-items: center;
+  gap: 20px;
+  height: 48px;
 }
 
 .component-rows h2 {
-  overflow: hidden;
+  min-width: 0;
   margin: 0;
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  text-overflow: ellipsis;
+}
+
+.component-rows h2 button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 48px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+
+.component-rows h2 button:focus-visible {
+  outline-offset: -4px;
+}
+
+.component-rows h2 svg {
+  color: var(--color-text-secondary);
+}
+
+.component-rows h2 button[aria-expanded="true"] svg {
+  rotate: 90deg;
 }
 
 .component-row-head a {
   display: inline-flex;
   align-items: center;
-  flex-shrink: 0;
+  justify-content: flex-end;
   gap: 5px;
-  color: var(--color-text-primary);
+  color: var(--color-text-secondary);
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
-  font-weight: 500;
+  line-height: 32px;
   text-decoration: none;
 }
 
 .component-row-head a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  color: var(--color-text-primary);
 }
 
 .component-bar {
   overflow: hidden;
-  height: 6px;
-  border-radius: 3px;
+  height: 4px;
+  border-radius: 2px;
   background: var(--site-track);
-  margin: 10px 0;
 }
 
 .component-bar i {
   display: block;
   height: 100%;
-  border-radius: 3px;
-  background: var(--color-brand);
+  border-radius: 2px;
+  background: var(--color-text-secondary);
 }
 
-.docs-main .component-rows p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 18px;
+.component-examples {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
   margin: 0;
+  padding: 2px 0 22px;
+  list-style: none;
 }
 
-.docs-main .component-rows p > a:not([class]) {
+.component-examples a {
+  display: block;
   color: var(--color-text-secondary);
-  font-size: 13.5px;
-  font-weight: 400;
   text-decoration: none;
 }
 
-.docs-main .component-rows p > a:not([class]):hover {
-  text-decoration: underline;
+.component-examples .thumb {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.component-examples a:hover .thumb {
+  box-shadow: 0 0 0 1px var(--color-border-emphasized), var(--shadow-med);
+}
+
+.component-examples span {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  margin-top: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.component-examples a:hover span {
   color: var(--color-text-primary);
+}
+
+.component-examples .component-example {
+  font-weight: 400;
 }
 
 .docs-main .component-none {
@@ -375,7 +431,614 @@
   text-underline-offset: 3px;
 }
 
+/* ------------------------------------------------------------ cli builder */
+
+.cli-builder {
+  display: grid;
+  grid-template-columns: 296px minmax(0, 1fr);
+  gap: 20px 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: var(--color-background-card);
+  margin: 0 0 24px;
+  padding: 20px;
+}
+
+.cli-preview .thumb {
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.cli-fields {
+  display: grid;
+  align-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cli-field :is(label, span[aria-hidden]) {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+
+.cli-field input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-element);
+  background: var(--color-background-card);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 14.5px;
+  padding: 0 14px;
+}
+
+.cli-field > input {
+  font-family: var(--font-family-code);
+  font-size: 13.5px;
+}
+
+.cli-picker {
+  position: relative;
+}
+
+.cli-picker > input {
+  cursor: pointer;
+  padding-right: 38px;
+  text-overflow: ellipsis;
+}
+
+.cli-picker > input[aria-expanded="true"] {
+  cursor: text;
+}
+
+.cli-picker > svg {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  color: var(--color-text-secondary);
+  pointer-events: none;
+}
+
+.cli-options {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  z-index: 10;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+  background: var(--color-background-popover);
+  box-shadow: var(--shadow-high);
+}
+
+.docs-main .cli-options p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  padding: 16px;
+}
+
+.cli-options ul {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-height: 300px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+
+.cli-options p + ul {
+  display: none;
+}
+
+.docs-main .cli-options li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 9px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 12.5px;
+  line-height: 20px;
+  padding: 7px 10px 7px 8px;
+}
+
+.cli-options li[aria-selected="true"] {
+  background: var(--site-track);
+}
+
+.cli-options strong {
+  overflow: hidden;
+  flex: 1;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-thumb {
+  overflow: hidden;
+  flex-shrink: 0;
+  width: 40px;
+  height: 25px;
+  border-radius: 5px;
+  background: var(--color-background-muted);
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+.cli-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 24px;
+  text-decoration: none;
+}
+
+.cli-open:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.cli-output {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.cli-output .site-command {
+  background: var(--color-background-body);
+}
+
+.docs-main .cli-output p {
+  margin: 10px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* --------------------------------------------------------- width simulator */
+
+.simulator {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: var(--color-background-card);
+  margin-bottom: 20px;
+}
+
+.simulator-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 18px 0 12px;
+}
+
+.simulator-bar output {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+
+.simulator-bar output strong {
+  color: var(--color-text-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.simulator-bar a {
+  color: var(--color-text-primary);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 32px;
+  text-decoration: none;
+}
+
+.simulator-bar a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.simulator-stage {
+  position: relative;
+  overflow: hidden;
+  background: light-dark(#dde5f0, #0b0b0c);
+  padding: 16px 28px 0;
+}
+
+.simulator-window {
+  position: relative;
+  margin: 0 auto;
+}
+
+.simulator-window .template-frame {
+  overflow: hidden;
+  border-radius: 14px 14px 0 0;
+  box-shadow: 0 0 0 1px var(--color-border-emphasized);
+}
+
+.simulator-artboard {
+  transform-origin: 0 0;
+}
+
+.simulator-window[data-dragging="true"] .simulator-artboard {
+  pointer-events: none;
+}
+
+/* The strip beside the edge takes the drag, so the template's own scrollbar
+   still works. Only the grip reaches over the edge. */
+.simulator-handle {
+  position: absolute;
+  top: 0;
+  right: -26px;
+  bottom: 0;
+  width: 26px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.simulator-handle::before {
+  position: absolute;
+  top: 14px;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: var(--color-accent);
+  content: "";
+  opacity: 0;
+}
+
+.simulator-handle span {
+  position: absolute;
+  top: calc(50% - 22px);
+  left: -14px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 44px;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-full);
+  background: light-dark(#ffffff, #34353b);
+  box-shadow: var(--shadow-med);
+  color: var(--color-text-primary);
+}
+
+:is(.simulator-handle:hover, [data-dragging="true"] .simulator-handle)::before {
+  opacity: 1;
+}
+
+:is(.simulator-handle:hover, [data-dragging="true"] .simulator-handle) span {
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.simulator-controls {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  border-bottom: 1px solid var(--color-border);
+  padding: 12px 18px 14px 12px;
+}
+
+.simulator-controls input {
+  display: block;
+  width: 100%;
+  height: 24px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+  margin: 0;
+}
+
+.simulator-controls input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--color-accent) var(--fill),
+    var(--color-border-emphasized) var(--fill)
+  );
+}
+
+.simulator-controls input::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--color-accent) var(--fill),
+    var(--color-border-emphasized) var(--fill)
+  );
+}
+
+.simulator-controls input::-webkit-slider-thumb {
+  width: 20px;
+  height: 20px;
+  -webkit-appearance: none;
+  appearance: none;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: var(--shadow-med);
+  margin-top: -8px;
+}
+
+.simulator-controls input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: var(--shadow-med);
+}
+
+.simulator-chips {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.simulator-chips button {
+  height: 32px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: none;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 0 11px;
+}
+
+.simulator-chips button span {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.simulator-chips button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .simulator-window[data-dragging="false"] {
+    transition: width 60ms linear;
+  }
+
+  .simulator-handle::before,
+  .simulator-handle span {
+    transition: 120ms ease;
+    transition-property: opacity, background-color, border-color, color;
+  }
+}
+
 /* ---------------------------------------------------------------- tokens */
+
+.token-lab {
+  position: sticky;
+  top: calc(var(--header-height) + 12px);
+  z-index: 4;
+  margin: 0;
+}
+
+.token-stage {
+  overflow: hidden;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: 16px 16px 0 0;
+  background: var(--color-background-body);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.token-stage-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 40px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-background-surface);
+  color: var(--color-text-secondary);
+  padding: 0 16px;
+}
+
+.token-stage strong {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.token-stage-mark {
+  display: grid;
+  margin-right: -8px;
+}
+
+.token-stage-mark svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--color-brand);
+}
+
+.token-stage-link {
+  color: var(--color-text-accent);
+  font-weight: 600;
+}
+
+.token-stage-tip {
+  border-radius: 7px;
+  background: var(--color-background-inverted);
+  color: var(--color-background-body);
+  font-size: 12px;
+  font-weight: 600;
+  margin-left: auto;
+  padding: 1px 8px;
+}
+
+.token-stage-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 0.8fr);
+  align-items: start;
+  gap: 16px;
+  color: var(--color-text-primary);
+  padding: 16px;
+}
+
+.token-stage-row,
+.token-stage-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.token-stage [data-tokens="--color-text-secondary"] {
+  color: var(--color-text-secondary);
+}
+
+.token-stage-kpi {
+  display: block;
+  width: fit-content;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  line-height: 28px;
+}
+
+.token-stage-meter {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-background-muted);
+  margin: 8px 0 12px;
+}
+
+.token-stage-meter i {
+  display: block;
+  width: 71%;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--color-accent);
+}
+
+.token-stage-row:last-child {
+  margin-top: 8px;
+}
+
+.token-stage-label {
+  display: block;
+  width: fit-content;
+  margin-bottom: 6px;
+}
+
+.token-stage-field {
+  border-radius: var(--radius-element);
+}
+
+.token-stage-buttons {
+  margin-top: 14px;
+}
+
+.token-stage-button {
+  border-radius: var(--radius-full);
+}
+
+/* Astryx fades a disabled button. Here its label is painted with the token
+   instead, or the swatch would point at a color that isn't on screen. */
+.token-stage [data-tokens="--color-text-disabled"] button {
+  background: var(--site-track) !important;
+  color: var(--color-text-disabled) !important;
+  opacity: 1 !important;
+}
+
+.token-stage-menu {
+  display: grid;
+  border-radius: 12px;
+  background: var(--color-background-popover);
+  box-shadow: var(--shadow-med);
+  padding: 6px;
+}
+
+.token-stage-menu span {
+  border-radius: 8px;
+  padding: 5px 10px;
+}
+
+.token-stage-picked {
+  background: var(--color-accent-muted);
+  font-weight: 600;
+}
+
+/* Text has no corners of its own to follow. */
+.token-stage :is(span, strong)[data-lit]:not([class]),
+.token-stage :is(.token-stage-kpi, .token-stage-link, .token-stage-label)[data-lit] {
+  border-radius: 4px;
+}
+
+.token-stage [data-lit] {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* No room outside these, so the line goes inside. */
+.token-stage[data-lit],
+.token-stage-bar[data-lit] {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -3px;
+}
+
+.token-stage-bar[data-lit] {
+  border-radius: 15px 15px 0 0;
+}
+
+.token-lab figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  border: 1px solid var(--color-border-emphasized);
+  border-top: 0;
+  border-radius: 0 0 16px 16px;
+  background: var(--color-background-card);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.token-lab figcaption i {
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--color-border-emphasized);
+}
+
+.token-lab figcaption code {
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.token-lab figcaption em {
+  font-style: normal;
+  margin-left: auto;
+}
+
+.color-lab {
+  margin-bottom: 24px;
+}
 
 .docs-main :is(.swatch-grid, .status-grid, .data-strip, .spacing-list, .radius-grid, .shadow-grid) {
   margin: 0;
@@ -396,6 +1059,7 @@
 }
 
 .swatch {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -404,6 +1068,21 @@
   border-radius: var(--radius-container);
   background: var(--color-background-card);
   padding: 10px 8px 10px 10px;
+}
+
+.swatch[data-pinned] {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 1px var(--color-brand);
+}
+
+/* The whole tile picks the token; Copy sits above it. */
+.swatch-pick {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
 }
 
 .swatch-color {
@@ -443,6 +1122,7 @@
 }
 
 .swatch-copy {
+  position: relative;
   display: grid;
   flex-shrink: 0;
   place-items: center;
@@ -677,6 +1357,11 @@
     justify-content: start;
   }
 
+  .docs[data-wide] {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 40px;
+  }
+
   .docs-toc {
     display: none;
   }
@@ -757,9 +1442,20 @@
     height: 44px;
   }
 
-  .component-row-head a,
-  .docs-main .component-rows p a {
-    line-height: 32px;
+  .component-row-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .component-row-head a {
+    line-height: 44px;
+  }
+
+  .component-bar {
+    display: none;
+  }
+
+  .component-examples {
+    gap: 8px;
   }
 
   .swatch-grid,
@@ -772,6 +1468,97 @@
   .swatch-copy {
     width: 44px;
     height: 44px;
+  }
+
+  .cli-builder {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+
+  .cli-field input {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .cli-picker > svg {
+    top: 15px;
+  }
+
+  .cli-open {
+    line-height: 44px;
+  }
+
+  .simulator-stage {
+    padding: 12px 12px 0;
+  }
+
+  .simulator-handle {
+    display: none;
+  }
+
+  .simulator-bar {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  .simulator-bar .site-segmented {
+    flex-basis: 100%;
+  }
+
+  .simulator-bar .site-segmented button {
+    flex: 1;
+  }
+
+  .simulator-bar output {
+    margin-left: 4px;
+  }
+
+  .simulator-bar a {
+    line-height: 44px;
+    margin-left: auto;
+  }
+
+  .simulator-controls {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+    padding: 0 12px 10px;
+  }
+
+  .simulator-controls input {
+    height: 44px;
+  }
+
+  .simulator-chips {
+    gap: 6px;
+  }
+
+  .simulator-chips button {
+    flex: 1 1 auto;
+    height: 44px;
+    font-size: 13px;
+    padding: 0 6px;
+  }
+
+  /* It stays in view while you tap through the swatches, so it is shorter. */
+  .token-stage-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .token-stage-menu {
+    display: flex;
+    grid-column: 1 / -1;
+  }
+
+  .token-stage-menu span {
+    padding: 4px 8px;
+  }
+
+  .token-stage-menu span:last-child,
+  .token-lab figcaption span + span {
+    display: none;
   }
 
   .data-strip {
