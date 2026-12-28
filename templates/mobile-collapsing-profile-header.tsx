@@ -3,1235 +3,435 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Marquee public profile of Noa
- *   Merritt (@noamerritt), stop-motion animator at Halfmoon Miniatures,
- *   frozen mid-July: 248 posts · 12,438 followers · 186 following (the
- *   followers figure derives from the follow state — 12,439 while
- *   following, never hand-typed twice), 12 post cards (7 photo + 3 note +
- *   2 clip = 12 ✓), 8 clip tiles with fixed durations/views, and a 4-row
- *   About sheet. No Date.now(), no Math.random(), no network media (cover
- *   and post art = hue-gradient tiles + monograms); every time label is a
- *   fixed string ('Jul 11', 'March 2021').
- * @output Marquee — Collapsing Profile Header: a 390px MOBILE creator
- *   profile driven entirely by scroll position (one rAF-throttled scroll
- *   listener on the page scroller; transforms/opacity only). A 220px
- *   hue-gradient cover parallaxes at 0.4× scroll (its oversized inner
- *   layer translates down as the page scrolls, net 0.6× speed) and scales
- *   up on overscroll pull-down (scale 1 + −y/240, origin top). The 88px
- *   avatar is position:sticky top:10 with an interpolated transform —
- *   scale eases 1 → 32/88 over the 218px travel (52 navBar + 220 cover −
- *   44 overlap − 10 seat), so it shrinks continuously and lands as a 32px
- *   chip in the navBar leading slot at exactly the moment sticky engages.
- *   The 28px hero display name and the 17px navBar title are two elements
- *   CROSSFADED on scroll thresholds (hero fades out over y∈[120,184],
- *   nav title fades in over y∈[168,218]). The stats row (Posts /
- *   Followers / Following, tabular-nums) pins at top:52 (z16, under the
- *   navBar) then fades as the tab row approaches; the segmented tab row
- *   (Posts / Clips / About) docks at top:52 (z18) and its hairline +
- *   shadow fade in ONLY once docked (measured, not assumed). Tab switches
- *   swap the panel with a directional slide (±28px enter keyframe chosen
- *   by tab-index delta) over a sliding 2px ink underline. The Follow
- *   button morphs to 'Following ✓' with a width transition (104 → 148)
- *   plus an SVG check draw-on (stroke-dashoffset), increments the
- *   followers stat, and posts a toast; Share posts 'Profile link copied'.
- * @position Page template; emitted by `astryx template mobile-collapsing-profile-header`
+ * Marquee: a cut-paper artist's profile whose header folds up as you scroll.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome — the 52px sticky
- *   navBar at y=0 is the first pixel). No sheets on this surface, so the
- *   shell never scroll-locks; position:fixed is banned throughout (the
- *   collapse choreography is sticky + transform, never fixed). ONE polite
- *   toast dock: a zero-height sticky bottom:0 wrapper at the end of flow
- *   with the aria-live region absolute at bottom:16 (no tabBar here); one
- *   toast at a time — a new toast REPLACES the old.
- * Animation contract: transform/opacity only (plus SVG stroke-dashoffset
- *   for the Follow check), with ONE sanctioned exception noted here per
- *   the spec: the Follow button's 104→148 WIDTH transition — a tiny
- *   control morph in the spirit of the live-activity capsule exception,
- *   never a layout-affecting container. Scroll-driven values (cover
- *   parallax/scale, avatar scale, name crossfade) are inline styles with
- *   NO transition — the scroll position is the animation timeline;
- *   discrete changes (tab ink slide, panel enter, docked hairline, toast
- *   entry, check draw-on) use CSS transitions/keyframes in the CPH_CSS
- *   constant (unique `cph-` prefix; decelerate cubic-bezier(0.22,1,0.36,1),
- *   overshoot cubic-bezier(0.34,1.56,0.64,1) on the width morph). Reduced
- *   motion (matchMedia read once in a useEffect with a change listener):
- *   NO parallax/interpolation — the cover sits still, the avatar stays in
- *   the hero (a 24px mini avatar crossfades into the navBar title
- *   instead), the name/stats/hairline swap at thresholds through the
- *   .cph-fade opacity transition ONLY (that class deliberately survives
- *   the reduced-motion CSS kill — it IS the reduced pathway), panel
- *   slides/ink/width-morph/toast-entry are removed entirely.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT = light-dark(#C2255C, #FAA2C1) — white glyphs on #C2255C
- *   ≈ 5.7:1; near-black #2B0A18 on #FAA2C1 ≈ 9.8:1; as a bare 2px ink /
- *   check fill: #C2255C on the white body ≈ 5.7:1 and #FAA2C1 on the
- *   ~#1C1C1E dark card ≈ 9.0:1 — all clear the ≥3:1 bar. Cover / avatar /
- *   post art are fixed hue gradients (white monogram on 45%/26%-lightness
- *   stops ≈ 4.6:1+ in both schemes — poster art, not chrome); the clip
- *   duration chip sits on an art-anchored scrim (math at the literal).
- *   Never var(--color-text).
- * Density grid (MOBILE): 16px screen inset · 12px card gaps · 24px
- *   section gaps · 8px chip gaps; navBar 52px sticky top z20 (grid
- *   '1fr auto 1fr', paddingInline 8, always-on hairline, blur surface);
- *   sticky ladder — navBar z20 · docking avatar z21 (it may overlap the
- *   navBar surface while landing) · tab row 48px sticky top:52 z18 ·
- *   stats row 56px sticky top:52 z16 (pins UNDER the tabs, fades, goes
- *   pointer-inert); inset-grouped post cards (12px radius, 1px border,
- *   120px art + body); 44px Follow/Message/Share/toast targets — every
- *   touch target ≥44×44. TYPE (--font-family-body): 28/700 hero name ·
- *   17/600 nav title · 17/700 stat values · 16/400 body floor · 13/400
- *   meta · 11/500 eyebrows + chips; tabular-nums on every count.
+ * Frame: one phone column. Everything scrolls under a 52px bar.
  *
- * Responsive contract:
- * - Fluid 320-430: the hero column, stats thirds, and tab thirds are
- *   flex with minWidth 0 — name/bio/post titles ellipsize or wrap, the
- *   stat values never do; the avatar's sticky travel is built only from
- *   fixed heights (52 + 220 − 44 − 10) so it is width-independent.
- *   overflowX:'clip' backstop.
- * - Container >560px (useElementWidth ResizeObserver on the wrapper —
- *   the demo's inline desktop stage is ~1045px wide inside a 1440px
- *   window, so only container width can tell the stages apart): the
- *   shell renders as a centered 430px phone column with borderInline
- *   hairlines on a var(--color-background-muted) backdrop — never a
- *   stretched relayout. The real 390px demo iframe stays fluid.
- * - Scroll ownership: the demo's stage owns the page scroll, so all
- *   measurements read the nearest scrollable ancestor (getScroller) and
- *   derive y from the shell's own rect — sticky and math share one
- *   coordinate system in both stages.
+ * What happens on the way up, all driven by scroll position:
+ * - The cover is five sheets of paper. Near sheets leave faster than far ones.
+ * - The portrait shrinks along with the scroll and lands in the bar.
+ * - Once the name is off screen, the bar shows it. Once Follow is off screen,
+ *   a small one appears in the bar.
+ * - The tabs stop under the bar and stay there.
+ * The scroll handler only writes one number to the page; nothing re-renders
+ * until a line is crossed. With reduced motion the sheets move as one.
+ *
+ * Responsive contract: fills the screen up to 430px; wider than that the column
+ * stays 430px in the middle of the page. Pieces open in a bottom sheet.
+ *
+ * Container policy: art sits edge to edge in two columns. No cards.
+ *
+ * Fixture policy: one artist, ten pieces, all drawn in SVG. No clocks.
  */
 
-import {useEffect, useRef, useState} from 'react';
-import type {CSSProperties, RefObject} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  BadgeCheckIcon,
-  CalendarIcon,
-  ClapperboardIcon,
-  LinkIcon,
-  MapPinIcon,
-  PlayIcon,
-  Share2Icon,
-  XIcon,
-} from 'lucide-react';
-
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ChevronLeftIcon, HeartIcon, ShareIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each with contrast math.
-// ---------------------------------------------------------------------------
+// ============= THE ARTIST =============
 
-// THE quarantined brand literal (Marquee rose). White glyphs on #C2255C ≈
-// 5.7:1; near-black #2B0A18 on #FAA2C1 ≈ 9.8:1. As a bare fill (tab ink,
-// check stroke, verified badge): #C2255C on the white body ≈ 5.7:1 and
-// #FAA2C1 on the ~#1C1C1E dark card ≈ 9.0:1 — all ≥3:1.
-const BRAND_ACCENT = 'light-dark(#C2255C, #FAA2C1)';
-// Text over a BRAND_ACCENT fill (math above).
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #2B0A18)';
-// Cover art — a fixed indigo→rose gradient (same literal in both schemes;
-// it reads as cover PHOTOGRAPHY, not chrome). White 11px chip text rides
-// its own scrim below, never the raw gradient.
-const COVER_GRADIENT = 'linear-gradient(160deg, hsl(258 50% 40%), hsl(324 55% 30%))';
-// Avatar tile — white 'NM' monogram on 40%/26%-lightness teal stops ≈
-// 4.7:1+ (identical both schemes; poster art).
-const AVATAR_GRADIENT = 'linear-gradient(135deg, hsl(174 45% 36%), hsl(214 55% 26%))';
-// Art-anchored scrim for the cover chip / clip play seat / duration chip:
-// white 11px/600 text over (art ⊕ 55% near-black) — the brightest art stop
-// is 50%-lightness, so the composite luminance stays ≤ 0.11 and white
-// clears ≈ 6.5:1 everywhere it appears. Same literal both schemes (it
-// belongs to the art, not the chrome).
-const ART_SCRIM = 'rgba(15, 10, 16, 0.55)';
-const ART_TEXT = '#FFFFFF';
+type Piece = 'heron' | 'moon' | 'fish' | 'house' | 'fox' | 'fern' | 'boat' | 'whale' | 'lamp' | 'owl';
 
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, the discrete-motion
-// classes, and the reduced-motion kill. NOTE: .cph-fade is deliberately
-// EXCLUDED from the kill — threshold opacity crossfades are the sanctioned
-// reduced-motion pathway for this surface.
-// ---------------------------------------------------------------------------
-
-const CPH_CSS = `
-.cph-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.cph-btn:disabled { cursor: default; }
-.cph-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.cph-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.cph-fade { transition: opacity 200ms ease; }
-.cph-tabInk { transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1); }
-.cph-followBtn { transition: width 260ms cubic-bezier(0.34, 1.56, 0.64, 1); }
-.cph-check { transition: stroke-dashoffset 320ms cubic-bezier(0.22, 1, 0.36, 1) 120ms; }
-@keyframes cph-from-right {
-  from { transform: translateX(28px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-@keyframes cph-from-left {
-  from { transform: translateX(-28px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.cph-from-right { animation: cph-from-right 240ms cubic-bezier(0.22, 1, 0.36, 1); }
-.cph-from-left { animation: cph-from-left 240ms cubic-bezier(0.22, 1, 0.36, 1); }
-@keyframes cph-toast-in {
-  from { transform: translateY(8px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.cph-toast-in { animation: cph-toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1); }
-@media (prefers-reduced-motion: reduce) {
-  .cph-tabInk, .cph-followBtn, .cph-check { transition: none; }
-  .cph-from-right, .cph-from-left, .cph-toast-in { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// GEOMETRY CONSTANTS — the collapse math, all width-independent.
-// ---------------------------------------------------------------------------
-
-const NAV_H = 52;
-const COVER_H = 220;
-const AVATAR_SIZE = 88;
-const AVATAR_MINI = 32;
-const AVATAR_OVERLAP = 44; // the avatar sits half over the cover's bottom edge
-const AVATAR_SEAT_TOP = 10; // sticky seat: (52 − 32) / 2 = 10 → centered in the navBar
-// Rest flow top = 52 + 220 − 44 = 228; sticky engages at viewport 10 →
-// travel = 218px. The scale interpolation completes at exactly this y.
-const AVATAR_TRAVEL = NAV_H + COVER_H - AVATAR_OVERLAP - AVATAR_SEAT_TOP;
-const HERO_FADE_START = 120; // hero name opacity 1 → 0 over [120, 184]
-const HERO_FADE_RANGE = 64;
-const NAV_FADE_START = 168; // nav title opacity 0 → 1 over [168, 218]
-const NAV_FADE_RANGE = AVATAR_TRAVEL - NAV_FADE_START;
-const STATS_FADE_RANGE = 56; // stats fade over the tabs' final 56px approach
-const PARALLAX_RATE = 0.4;
-const OVERSCROLL_SCALE_DIVISOR = 240;
-const Y_CLAMP_MIN = -160; // overscroll cap → cover scale ≤ 1.67
-const Y_CLAMP_MAX = 280; // past every interpolation → deep scroll is re-render-free
-const FOLLOW_WIDTH = 104;
-const FOLLOWING_WIDTH = 148;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20; always-on hairline + blur surface.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: NAV_H,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start', minWidth: 44},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end', minWidth: 44},
-  // The nav title is the aria-hidden CROSSFADE TARGET of the hero name —
-  // the hero h1 stays the one accessible name.
-  navCenter: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    minWidth: 0,
-    maxWidth: 210,
-  },
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  navMiniAvatar: {
-    width: 24,
-    height: 24,
-    borderRadius: '50%',
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    background: AVATAR_GRADIENT,
-    color: ART_TEXT,
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  // COVER — 220px clip box; the oversized inner layer carries parallax
-  // translate (scroll > 0) or overscroll scale (scroll < 0).
-  coverBox: {height: COVER_H, position: 'relative', overflow: 'hidden'},
-  coverInner: {
-    position: 'absolute',
-    insetInline: 0,
-    top: -96, // oversized headroom — the 0.4× translate never exposes a gap
-    height: COVER_H + 96,
-    background: COVER_GRADIENT,
-    transformOrigin: '50% 0',
-    willChange: 'transform',
-  },
-  coverChip: {
-    position: 'absolute',
-    right: 16,
-    bottom: 12,
-    height: 24,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 10,
-    borderRadius: 999,
-    background: ART_SCRIM,
-    color: ART_TEXT,
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    whiteSpace: 'nowrap',
-  },
-  // AVATAR — sticky top:10 z21; scale interpolates 1 → 32/88 over the
-  // 218px travel so it LANDS as a 32px navBar chip the moment it pins.
-  avatar: {
-    position: 'sticky',
-    top: AVATAR_SEAT_TOP,
-    zIndex: 21,
-    width: AVATAR_SIZE,
-    height: AVATAR_SIZE,
-    marginTop: -AVATAR_OVERLAP,
-    marginLeft: 16,
-    borderRadius: '50%',
-    border: '3px solid var(--color-background-body)',
-    background: AVATAR_GRADIENT,
-    display: 'grid',
-    placeItems: 'center',
-    color: ART_TEXT,
-    fontSize: 28,
-    fontWeight: 700,
-    letterSpacing: '0.02em',
-    transformOrigin: 'left top',
-    willChange: 'transform',
-  },
-  avatarStaticReduced: {position: 'relative', top: 'auto', zIndex: 1},
-  heroBlock: {paddingInline: 16},
-  nameRow: {display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, minWidth: 0},
-  heroName: {
-    fontSize: 28,
-    fontWeight: 700,
-    margin: 0,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  verifiedSeat: {color: BRAND_ACCENT, display: 'inline-flex', flexShrink: 0},
-  handle: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    marginTop: 2,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  bio: {fontSize: 16, lineHeight: 1.45, margin: '8px 0 0'},
-  followRow: {display: 'flex', alignItems: 'center', gap: 12, marginTop: 12},
-  // Follow — the sanctioned width morph (104 → 148) + check draw-on.
-  followBtn: {
-    height: 44,
-    borderRadius: 12,
-    background: BRAND_ACCENT,
-    color: BRAND_FILL_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  followBtnOn: {
-    background: 'var(--color-background-card)',
-    color: 'var(--color-text-primary)',
-    border: '1px solid var(--color-border)',
-  },
-  messageBtn: {
-    height: 44,
-    paddingInline: 20,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-    whiteSpace: 'nowrap',
-  },
-  // STATS — 56px, sticky top:52 z16 (pins UNDER the navBar, then fades as
-  // the tab row approaches; pointer-inert once invisible).
-  statsBar: {
-    position: 'sticky',
-    top: NAV_H,
-    zIndex: 16,
-    height: 56,
-    display: 'flex',
-    alignItems: 'stretch',
-    marginTop: 16,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-  },
-  statCell: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  statValue: {
-    fontSize: 17,
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  statLabel: {
-    fontSize: 11,
-    fontWeight: 500,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  statHairline: {width: 1, marginBlock: 12, background: 'var(--color-border)'},
-  // TABS — 48px, sticky top:52 z18; hairline + shadow only once docked.
-  tabsBar: {
-    position: 'sticky',
-    top: NAV_H,
-    zIndex: 18,
-    height: 48,
-    display: 'flex',
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-  },
-  tabBtn: {
-    flex: 1,
-    minWidth: 0,
-    height: 48,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 16,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-  },
-  tabBtnActive: {color: BRAND_ACCENT, fontWeight: 600},
-  tabInk: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    width: 'calc(100% / 3)',
-    height: 2,
-    borderRadius: 1,
-    background: BRAND_ACCENT,
-  },
-  tabsEdge: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    height: 1,
-    background: 'var(--color-border)',
-    boxShadow: '0 4px 12px var(--color-shadow)',
-    pointerEvents: 'none',
-  },
-  // PANELS — minHeight keeps the docked tabs stable on the short tabs.
-  panel: {paddingTop: 16, minHeight: 760},
-  postCard: {
-    marginInline: 16,
-    marginBottom: 12,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  postArt: {
-    height: 120,
-    display: 'grid',
-    placeItems: 'center',
-    color: ART_TEXT,
-    fontSize: 22,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-  },
-  postBody: {display: 'flex', flexDirection: 'column', gap: 6, padding: 12},
-  postKindRow: {display: 'flex', alignItems: 'center', gap: 8},
-  postKind: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 999,
-    padding: '2px 8px',
-    whiteSpace: 'nowrap',
-  },
-  postDate: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  postTitle: {fontSize: 16, fontWeight: 500, lineHeight: 1.3, margin: 0},
-  postMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  clipsGrid: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: 12,
-    marginInline: 16,
-  },
-  clipTile: {
-    position: 'relative',
-    height: 150,
-    borderRadius: 12,
-    overflow: 'hidden',
-    display: 'grid',
-    placeItems: 'center',
-  },
-  playSeat: {
-    width: 44,
-    height: 44,
-    borderRadius: '50%',
-    background: ART_SCRIM,
-    color: ART_TEXT,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  durChip: {
-    position: 'absolute',
-    right: 8,
-    bottom: 8,
-    height: 20,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 6,
-    borderRadius: 6,
-    background: ART_SCRIM,
-    color: ART_TEXT,
-    fontSize: 11,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  clipCaption: {display: 'flex', flexDirection: 'column', gap: 2, marginTop: 6},
-  clipTitle: {
-    fontSize: 13,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  clipViews: {
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  aboutCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  aboutRow: {
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    paddingInline: 16,
-  },
-  aboutIcon: {color: 'var(--color-text-secondary)', display: 'inline-flex', flexShrink: 0},
-  aboutLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  aboutValue: {
-    fontSize: 16,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  aboutLink: {color: BRAND_ACCENT, fontWeight: 500},
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  aboutPara: {
-    marginInline: 16,
-    marginTop: 12,
-    padding: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    fontSize: 16,
-    lineHeight: 1.5,
-  },
-  sectionHeader: {
-    margin: '0 0 8px',
-    paddingInline: 32,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // TOAST DOCK — the single polite live region at the end of flow.
-  dockWrap: {position: 'sticky', bottom: 0, zIndex: 25},
-  toastRegion: {
-    position: 'absolute',
-    bottom: 16,
-    insetInline: 16,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toast: {
-    pointerEvents: 'auto',
-    minHeight: 48,
-    maxWidth: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  toastHairline: {width: 1, height: 16, background: 'var(--color-border)', flexShrink: 0},
-  toastDismiss: {
-    height: 48,
-    minWidth: 44,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-  },
-  spacer24: {height: 24},
-};
-
-// ---------------------------------------------------------------------------
-// ============= DATA =============
-// Deterministic fixtures — Noa Merritt's Marquee profile, frozen mid-July.
-// 12 posts (7 photo + 3 note + 2 clip = 12 ✓) · 8 clips · 4 About rows.
-// ---------------------------------------------------------------------------
-
-const CREATOR_NAME = 'Noa Merritt';
-const CREATOR_HANDLE = '@noamerritt';
-const CREATOR_MONO = 'NM';
-const CREATOR_BIO =
-  'Stop-motion animator at Halfmoon Miniatures. 24 frames of patience per second. New short film this fall.';
-const POSTS_COUNT = '248';
-const FOLLOWING_COUNT = '186';
-// Followers derive from the follow state — 12,438 base, 12,439 following.
-const FOLLOWERS_BASE = '12,438';
-const FOLLOWERS_FOLLOWED = '12,439';
-
-type PostKind = 'Photo' | 'Note' | 'Clip';
-
-interface PostFixture {
-  id: string;
+interface Work {
+  id: Piece;
   title: string;
-  kind: PostKind;
-  date: string;
-  meta: string; // likes · comments, fixed strings
-  hue: number;
-  mono: string;
+  made: string;
+  sheets: number;
+  hours: number;
+  likes: number;
+  tall: boolean;
+  about: string;
 }
 
-const POSTS: PostFixture[] = [
-  {id: 'p1', title: 'Armature rig v3 — the brass knees finally hold', kind: 'Photo', date: 'Jul 11', meta: '1,204 likes · 86 comments', hue: 18, mono: 'AR'},
-  {id: 'p2', title: 'Set build week: the diner gets its neon', kind: 'Photo', date: 'Jul 9', meta: '2,318 likes · 141 comments', hue: 288, mono: 'SB'},
-  {id: 'p3', title: '24 frames of rain, one bottle of glycerin', kind: 'Clip', date: 'Jul 8', meta: '3,102 likes · 197 comments', hue: 204, mono: 'RN'},
-  {id: 'p4', title: 'Why I light miniatures with desk lamps', kind: 'Note', date: 'Jul 6', meta: '987 likes · 64 comments', hue: 44, mono: 'DL'},
-  {id: 'p5', title: 'Foam latex bake #212 — two survivors', kind: 'Photo', date: 'Jul 5', meta: '1,570 likes · 92 comments', hue: 96, mono: 'FL'},
-  {id: 'p6', title: 'The mailbox scene, frame by frame', kind: 'Clip', date: 'Jul 2', meta: '4,051 likes · 233 comments', hue: 332, mono: 'MB'},
-  {id: 'p7', title: 'Silicone vs. clay for hero hands', kind: 'Note', date: 'Jun 29', meta: '1,126 likes · 148 comments', hue: 168, mono: 'HH'},
-  {id: 'p8', title: 'Storyboards for the rooftop finale', kind: 'Photo', date: 'Jun 26', meta: '1,893 likes · 77 comments', hue: 252, mono: 'RF'},
-  {id: 'p9', title: 'Replacing 300 paper leaves by hand', kind: 'Photo', date: 'Jun 23', meta: '2,764 likes · 168 comments', hue: 76, mono: 'PL'},
-  {id: 'p10', title: 'How the wobble got fixed (tie-downs)', kind: 'Note', date: 'Jun 19', meta: '845 likes · 59 comments', hue: 12, mono: 'TD'},
-  {id: 'p11', title: 'Camera move test on the crane rig', kind: 'Photo', date: 'Jun 16', meta: '1,412 likes · 71 comments', hue: 140, mono: 'CR'},
-  {id: 'p12', title: 'Studio tour: the puppet hospital drawer', kind: 'Photo', date: 'Jun 12', meta: '3,388 likes · 216 comments', hue: 312, mono: 'PH'},
+const WORKS: Work[] = [
+  {id: 'heron', title: 'Heron, waiting', made: 'June 2026', sheets: 14, hours: 22, likes: 1840, tall: true, about: 'The legs are one piece. I cut them last, with the door locked.'},
+  {id: 'moon', title: 'Low moon', made: 'June 2026', sheets: 6, hours: 5, likes: 962, tall: false, about: 'Made in one evening to use up a sheet of yellow I’d been saving.'},
+  {id: 'fish', title: 'Four sardines', made: 'May 2026', sheets: 9, hours: 11, likes: 2304, tall: false, about: 'Each scale is a hole punch and a bit of patience.'},
+  {id: 'fox', title: 'Fox in the leeks', made: 'May 2026', sheets: 11, hours: 16, likes: 3120, tall: true, about: 'He was real. The leeks were mine.'},
+  {id: 'house', title: 'My grandmother’s street', made: 'April 2026', sheets: 18, hours: 30, likes: 2671, tall: true, about: 'Hers is the blue one with the light on.'},
+  {id: 'whale', title: 'Whale, passing', made: 'April 2026', sheets: 7, hours: 9, likes: 1498, tall: false, about: 'The water is tracing paper, four layers deep.'},
+  {id: 'fern', title: 'Fern study', made: 'March 2026', sheets: 5, hours: 14, likes: 740, tall: false, about: 'Folded once, cut once, opened very slowly.'},
+  {id: 'boat', title: 'Two boats', made: 'March 2026', sheets: 8, hours: 7, likes: 1105, tall: true, about: 'Cut on the ferry. You can see where it hit a wave.'},
+  {id: 'owl', title: 'Barn owl', made: 'February 2026', sheets: 13, hours: 19, likes: 2210, tall: true, about: 'Forty-one feathers. I counted because someone asked.'},
+  {id: 'lamp', title: 'Night light', made: 'January 2026', sheets: 10, hours: 12, likes: 890, tall: true, about: 'Made to be lit from behind. It hangs in my hall.'},
 ];
 
-interface ClipFixture {
-  id: string;
-  title: string;
-  duration: string;
-  views: string;
-  hue: number;
-}
+const FOLLOWERS = 12438;
 
-const CLIPS: ClipFixture[] = [
-  {id: 'c1', title: 'Rain on the diner window', duration: '0:24', views: '48.2K views', hue: 204},
-  {id: 'c2', title: 'Mailbox scene — final cut', duration: '1:12', views: '112K views', hue: 332},
-  {id: 'c3', title: 'Walk cycle, 12 vs 24 fps', duration: '0:41', views: '36.9K views', hue: 96},
-  {id: 'c4', title: 'Neon sign flicker test', duration: '0:18', views: '21.4K views', hue: 288},
-  {id: 'c5', title: 'Crane rig move, take 9', duration: '0:52', views: '64.7K views', hue: 140},
-  {id: 'c6', title: 'Puppet blink mechanism', duration: '0:33', views: '92.1K views', hue: 18},
-  {id: 'c7', title: 'Miniature fog with dry ice', duration: '0:47', views: '27.8K views', hue: 252},
-  {id: 'c8', title: 'Leaf-by-leaf autumn pass', duration: '1:05', views: '58.3K views', hue: 76},
+const TABS = [
+  {id: 'work', name: 'Work'},
+  {id: 'shows', name: 'Shows'},
+  {id: 'about', name: 'About'},
+] as const;
+type Tab = (typeof TABS)[number]['id'];
+
+const SHOWS = [
+  {day: '18', month: 'Jul', name: 'Night Paper', place: 'Alder Hall, Portland', note: 'Opens at 6, free'},
+  {day: '02', month: 'Aug', name: 'Cutting workshop', place: 'Alder Hall, Portland', note: '3 of 12 places left'},
+  {day: '14', month: 'Sep', name: 'Small Works', place: 'Room 9, Seattle', note: 'With five others'},
 ];
 
-// Post / clip art from the fixture's fixed hue — white monogram on
-// 45%/26%-lightness stops ≈ 4.6:1+ in both schemes (poster art).
-function artGradient(hue: number): string {
-  return `linear-gradient(135deg, hsl(${hue} 45% 40%), hsl(${(hue + 40) % 360} 55% 26%))`;
-}
+// ============= LAYOUT NUMBERS =============
 
-type TabId = 'posts' | 'clips' | 'about';
+const COVER = 232;
+const BAR = 52;
+const FACE = 92;
+const SMALL = 34;
+/** Where the portrait starts, and where it comes to rest. */
+const FACE_FROM = {x: 20, y: COVER - 50};
+const FACE_TO = {x: 50, y: 9};
+const TRAVEL = FACE_FROM.y - FACE_TO.y;
 
-const TAB_ORDER: TabId[] = ['posts', 'clips', 'about'];
-const TAB_LABEL: Record<TabId, string> = {posts: 'Posts', clips: 'Clips', about: 'About'};
+const TOKENS = {
+  '--ink': 'light-dark(#17313B, #F2E6D2)',
+  '--ink-on': 'light-dark(#FFFFFF, #14242B)',
+  '--coral': 'light-dark(#C73E1D, #FF8A66)',
+} as CSSProperties;
 
-// ---------------------------------------------------------------------------
-// SHARED HOOKS + SCROLLER UTILITY
-// ---------------------------------------------------------------------------
+export default function MobileCollapsingProfileHeader() {
+  const [tab, setTab] = useState<Tab>('work');
+  const [from, setFrom] = useState(1);
+  const [following, setFollowing] = useState(false);
+  const [liked, setLiked] = useState<Piece[]>(['whale']);
+  const [openId, setOpenId] = useState<Piece | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [marks, setMarks] = useState({solid: false, name: false, follow: false, docked: false});
 
-/** Container-width hook — the demo's desktop stage is ~1045px inside a
- * 1440px window, so only a ResizeObserver on the wrapper can tell the two
- * stages apart (viewport queries lie in the inline stage). */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** Nearest scrollable ancestor — the demo's stage owns the page scroll,
- * so the collapse math reads scroll position against it, not the shell. */
-function getScroller(element: HTMLElement | null): HTMLElement | null {
-  let node = element?.parentElement ?? null;
-  while (node != null) {
-    const overflowY = window.getComputedStyle(node).overflowY;
-    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
-      return node;
-    }
-    node = node.parentElement;
-  }
-  return (document.scrollingElement as HTMLElement | null) ?? null;
-}
-
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value));
-}
-
-// ---------------------------------------------------------------------------
-// TEMPLATE
-// ---------------------------------------------------------------------------
-
-interface ScrollSnapshot {
-  y: number; // shell scroll offset, clamped to [-160, 280] (negative = overscroll)
-  statsOpacity: number; // 1 in flow → 0 as the tabs dock over the pinned stats
-  tabsDocked: boolean; // tabs pinned at top:52 → hairline + shadow on
-}
-
-interface ToastState {
-  seq: number;
-  text: string;
-}
-
-export default function MobileCollapsingProfileHeaderTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth > 560 : isWideViewport;
-
-  // Reduced motion — read via matchMedia in an effect (with a change
-  // listener) per the animation contract; gates ALL interpolation in JS.
-  const [reducedMotion, setReducedMotion] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReducedMotion(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setReducedMotion(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-
-  // ---- Scroll snapshot ------------------------------------------------------
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const statsRef = useRef<HTMLDivElement | null>(null);
-  const tabsRef = useRef<HTMLDivElement | null>(null);
-  const [snap, setSnap] = useState<ScrollSnapshot>({y: 0, statsOpacity: 1, tabsDocked: false});
+  const phone = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLHeadingElement>(null);
+  const followRef = useRef<HTMLButtonElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const shell = shellRef.current;
-    if (shell == null) {
-      return undefined;
-    }
-    const scroller = getScroller(shell);
-    const isDocument = scroller == null || scroller === document.scrollingElement;
-    const target: EventTarget = isDocument ? window : (scroller as HTMLElement);
+    const el = scroller.current;
+    const root = phone.current;
+    if (!el || !root) return;
     let frame = 0;
-
-    const measure = () => {
+    const read = () => {
       frame = 0;
-      // One shared coordinate system for sticky + math: the scroller's
-      // viewport top is the origin (0 for the document scroller).
-      const originTop =
-        isDocument || scroller == null ? 0 : scroller.getBoundingClientRect().top;
-      const rawY = originTop - shell.getBoundingClientRect().top;
-      // Clamp past every interpolation range so deep scrolling below the
-      // header is re-render-free.
-      const y = Math.round(Math.max(Y_CLAMP_MIN, Math.min(Y_CLAMP_MAX, rawY)));
-
-      let tabsDocked = false;
-      let statsOpacity = 1;
-      const tabsEl = tabsRef.current;
-      const statsEl = statsRef.current;
-      if (tabsEl != null) {
-        const tabsTop = tabsEl.getBoundingClientRect().top - originTop;
-        tabsDocked = tabsTop <= NAV_H + 0.5;
-        if (statsEl != null) {
-          const statsTop = statsEl.getBoundingClientRect().top - originTop;
-          const statsPinned = statsTop <= NAV_H + 0.5;
-          if (statsPinned) {
-            // Pinned under the navBar: fade out over the tabs' approach.
-            statsOpacity = clamp01((tabsTop - NAV_H) / STATS_FADE_RANGE);
-          }
-        }
-      }
-      statsOpacity = Math.round(statsOpacity * 50) / 50;
-
-      setSnap(previous =>
-        previous.y === y &&
-        previous.statsOpacity === statsOpacity &&
-        previous.tabsDocked === tabsDocked
-          ? previous
-          : {y, statsOpacity, tabsDocked},
-      );
+      const y = el.scrollTop;
+      root.style.setProperty('--y', String(y));
+      root.style.setProperty('--p', String(Math.max(0, Math.min(1, y / TRAVEL))));
+      const top = root.getBoundingClientRect().top + BAR;
+      const next = {
+        solid: y >= COVER - BAR,
+        name: (nameRef.current?.getBoundingClientRect().bottom ?? 999) < top + 6,
+        follow: (followRef.current?.getBoundingClientRect().bottom ?? 999) < top + 6,
+        docked: (tabsRef.current?.getBoundingClientRect().top ?? 999) <= top + 1,
+      };
+      setMarks(old => (old.solid === next.solid && old.name === next.name && old.follow === next.follow && old.docked === next.docked ? old : next));
     };
-
     const onScroll = () => {
-      if (frame === 0) {
-        frame = requestAnimationFrame(measure);
-      }
+      if (frame === 0) frame = window.requestAnimationFrame(read);
     };
-    measure();
-    target.addEventListener('scroll', onScroll, {passive: true});
+    read();
+    el.addEventListener('scroll', onScroll, {passive: true});
     return () => {
-      target.removeEventListener('scroll', onScroll);
-      if (frame !== 0) {
-        cancelAnimationFrame(frame);
-      }
+      el.removeEventListener('scroll', onScroll);
+      window.cancelAnimationFrame(frame);
     };
   }, []);
 
-  // ---- Profile state --------------------------------------------------------
-  const [activeTab, setActiveTab] = useState<TabId>('posts');
-  const [slideDir, setSlideDir] = useState<'left' | 'right' | null>(null);
-  const [isFollowing, setIsFollowing] = useState(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const toastSeqRef = useRef(0);
+  useEffect(() => {
+    if (toast === null) return;
+    const t = window.setTimeout(() => setToast(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
-  const postToast = (text: string) => {
-    toastSeqRef.current += 1;
-    setToast({seq: toastSeqRef.current, text}); // replaces any prior toast
+  const go = (next: Tab) => {
+    const order = TABS.map(t => t.id);
+    setFrom(order.indexOf(next) >= order.indexOf(tab) ? 1 : -1);
+    setTab(next);
+    // Keep the header folded, but start the new list at its top.
+    const el = scroller.current;
+    const bar = tabsRef.current;
+    if (el && bar && marks.docked) el.scrollTop = (bar.parentElement?.offsetTop ?? 0) - BAR;
   };
 
-  const selectTab = (next: TabId) => {
-    if (next === activeTab) {
-      return;
-    }
-    setSlideDir(TAB_ORDER.indexOf(next) > TAB_ORDER.indexOf(activeTab) ? 'right' : 'left');
-    setActiveTab(next);
-  };
-
-  const toggleFollow = () => {
-    const next = !isFollowing;
-    setIsFollowing(next);
-    postToast(next ? `Following ${CREATOR_NAME}` : `Unfollowed ${CREATOR_NAME}`);
-  };
-
-  // ---- Derived interpolations (the scroll position IS the timeline) --------
-  const {y, statsOpacity, tabsDocked} = snap;
-  const avatarProgress = clamp01(y / AVATAR_TRAVEL);
-  const avatarScale = 1 - avatarProgress * (1 - AVATAR_MINI / AVATAR_SIZE);
-  const heroNameOpacity = 1 - clamp01((y - HERO_FADE_START) / HERO_FADE_RANGE);
-  const navTitleOpacity = clamp01((y - NAV_FADE_START) / NAV_FADE_RANGE);
-  // Reduced motion: threshold swaps through the .cph-fade crossfade only.
-  const navTitleOn = y >= NAV_FADE_START;
-
-  const coverTransform = reducedMotion
-    ? undefined
-    : y >= 0
-      ? `translate3d(0, ${(y * PARALLAX_RATE).toFixed(1)}px, 0)`
-      : `scale(${(1 + -y / OVERSCROLL_SCALE_DIVISOR).toFixed(3)})`;
-
-  const followersLabel = isFollowing ? FOLLOWERS_FOLLOWED : FOLLOWERS_BASE;
-  const activeIndex = TAB_ORDER.indexOf(activeTab);
-  const panelClass =
-    slideDir == null || reducedMotion
-      ? undefined
-      : slideDir === 'right'
-        ? 'cph-from-right'
-        : 'cph-from-left';
-
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-  };
-  const wrapStyle: CSSProperties = {
-    ...styles.wrap,
-    ...(isDesktopColumn ? {background: 'var(--color-background-muted)'} : null),
-  };
+  const open = WORKS.find(w => w.id === openId);
+  const at = TABS.findIndex(t => t.id === tab);
+  const isLiked = (id: Piece) => liked.includes(id);
 
   return (
-    <div ref={wrapRef} style={wrapStyle}>
-      <style>{CPH_CSS}</style>
-      <div ref={shellRef} style={shellStyle}>
-        {/* NAV BAR — the collapse landing zone */}
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            {/* The sticky avatar lands here at scale 32/88; the slot stays
-                empty in flow so nothing collides with the touchdown. */}
-          </div>
-          <div
-            className={reducedMotion ? 'cph-fade' : undefined}
-            style={{
-              ...styles.navCenter,
-              opacity: reducedMotion ? (navTitleOn ? 1 : 0) : navTitleOpacity,
-            }}
-            aria-hidden>
-            {reducedMotion ? (
-              <span style={styles.navMiniAvatar}>{CREATOR_MONO}</span>
-            ) : null}
-            <span style={styles.navTitle}>{CREATOR_NAME}</span>
-          </div>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="cph-btn cph-focusable"
-              style={styles.iconBtn}
-              aria-label="Share profile"
-              onClick={() => postToast('Profile link copied')}>
-              <Icon icon={Share2Icon} size="md" color="inherit" />
-            </button>
-          </div>
-        </header>
+    <div style={TOKENS} {...stylex.props(styles.page)}>
+      <main ref={phone} {...stylex.props(styles.phone)}>
+        <div ref={scroller} {...stylex.props(styles.scroll)}>
+          <Cover />
 
-        {/* COVER — parallax at 0.4×, scale on overscroll pull-down */}
-        <div style={styles.coverBox} aria-hidden>
-          <div style={{...styles.coverInner, transform: coverTransform}} />
-          <span style={styles.coverChip}>New short this fall</span>
-        </div>
-
-        {/* AVATAR — sticky seat + interpolated shrink into the navBar */}
-        <div
-          style={{
-            ...styles.avatar,
-            ...(reducedMotion ? styles.avatarStaticReduced : null),
-            transform: reducedMotion ? undefined : `scale(${avatarScale.toFixed(4)})`,
-          }}
-          aria-hidden>
-          {CREATOR_MONO}
-        </div>
-
-        {/* HERO — name crossfades against the navBar title */}
-        <div style={styles.heroBlock}>
-          <div
-            style={{
-              ...styles.nameRow,
-              opacity: reducedMotion ? 1 : heroNameOpacity,
-            }}>
-            <h1 style={styles.heroName}>{CREATOR_NAME}</h1>
-            <span style={styles.verifiedSeat} title="Verified creator">
-              <Icon icon={BadgeCheckIcon} size="md" color="inherit" />
-              <span className="cph-vh">Verified creator</span>
-            </span>
-          </div>
-          <div style={styles.handle}>{CREATOR_HANDLE}</div>
-          <p style={styles.bio}>{CREATOR_BIO}</p>
-          <div style={styles.followRow}>
-            <button
-              type="button"
-              className="cph-btn cph-focusable cph-followBtn"
-              style={{
-                ...styles.followBtn,
-                ...(isFollowing ? styles.followBtnOn : null),
-                width: isFollowing ? FOLLOWING_WIDTH : FOLLOW_WIDTH,
-              }}
-              aria-pressed={isFollowing}
-              onClick={toggleFollow}>
-              {isFollowing ? (
-                <svg width={14} height={14} viewBox="0 0 14 14" aria-hidden>
-                  <polyline
-                    className="cph-check"
-                    points="2.5,7.5 5.5,10.5 11.5,3.5"
-                    fill="none"
-                    stroke={BRAND_ACCENT}
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeDasharray={16}
-                    strokeDashoffset={0}
-                  />
-                </svg>
-              ) : null}
-              {isFollowing ? 'Following' : 'Follow'}
-            </button>
-            <button
-              type="button"
-              className="cph-btn cph-focusable"
-              style={styles.messageBtn}
-              onClick={() => {}}>
-              Message
-            </button>
-          </div>
-        </div>
-
-        {/* STATS — pins under the navBar, fades as the tabs dock over it */}
-        <div
-          ref={statsRef}
-          className={reducedMotion ? 'cph-fade' : undefined}
-          style={{
-            ...styles.statsBar,
-            opacity: reducedMotion ? (tabsDocked ? 0 : 1) : statsOpacity,
-            pointerEvents: statsOpacity < 0.05 || (reducedMotion && tabsDocked) ? 'none' : undefined,
-          }}>
-          <div style={styles.statCell}>
-            <span style={styles.statValue}>{POSTS_COUNT}</span>
-            <span style={styles.statLabel}>Posts</span>
-          </div>
-          <div style={styles.statHairline} aria-hidden />
-          <div style={styles.statCell}>
-            <span style={styles.statValue}>{followersLabel}</span>
-            <span style={styles.statLabel}>Followers</span>
-          </div>
-          <div style={styles.statHairline} aria-hidden />
-          <div style={styles.statCell}>
-            <span style={styles.statValue}>{FOLLOWING_COUNT}</span>
-            <span style={styles.statLabel}>Following</span>
-          </div>
-        </div>
-
-        {/* TABS — dock at top:52; hairline + shadow only once docked */}
-        <div ref={tabsRef} style={styles.tabsBar} role="tablist" aria-label="Profile sections">
-          {TAB_ORDER.map(tab => (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              id={`cph-tab-${tab}`}
-              aria-selected={activeTab === tab}
-              aria-controls={`cph-panel-${tab}`}
-              className="cph-btn cph-focusable"
-              style={{
-                ...styles.tabBtn,
-                ...(activeTab === tab ? styles.tabBtnActive : null),
-              }}
-              onClick={() => selectTab(tab)}>
-              {TAB_LABEL[tab]}
-            </button>
-          ))}
-          <span
-            className="cph-tabInk"
-            style={{...styles.tabInk, transform: `translateX(${activeIndex * 100}%)`}}
-            aria-hidden
-          />
-          <span
-            className="cph-fade"
-            style={{...styles.tabsEdge, opacity: tabsDocked ? 1 : 0}}
-            aria-hidden
-          />
-        </div>
-
-        {/* PANEL — directional slide by tab-index delta */}
-        <div
-          key={activeTab}
-          id={`cph-panel-${activeTab}`}
-          role="tabpanel"
-          aria-labelledby={`cph-tab-${activeTab}`}
-          className={panelClass}
-          style={styles.panel}>
-          {activeTab === 'posts' ? (
-            <>
-              {POSTS.map(post => (
-                <article key={post.id} style={styles.postCard}>
-                  <div style={{...styles.postArt, background: artGradient(post.hue)}} aria-hidden>
-                    {post.mono}
-                  </div>
-                  <div style={styles.postBody}>
-                    <div style={styles.postKindRow}>
-                      <span style={styles.postKind}>{post.kind}</span>
-                      <span style={styles.postDate}>{post.date}</span>
-                    </div>
-                    <h2 style={styles.postTitle}>{post.title}</h2>
-                    <div style={styles.postMeta}>{post.meta}</div>
-                  </div>
-                </article>
-              ))}
-            </>
-          ) : activeTab === 'clips' ? (
-            <div style={styles.clipsGrid}>
-              {CLIPS.map(clip => (
-                <div key={clip.id}>
-                  <div style={{...styles.clipTile, background: artGradient(clip.hue)}} aria-hidden>
-                    <span style={styles.playSeat}>
-                      <Icon icon={PlayIcon} size="sm" color="inherit" />
-                    </span>
-                    <span style={styles.durChip}>{clip.duration}</span>
-                  </div>
-                  <div style={styles.clipCaption}>
-                    <span style={styles.clipTitle}>{clip.title}</span>
-                    <span style={styles.clipViews}>
-                      {clip.views} · {clip.duration}
-                    </span>
-                  </div>
-                </div>
-              ))}
+          <section aria-label="Profile" {...stylex.props(styles.hero)}>
+            <div {...stylex.props(styles.heroTop)}>
+              <button ref={followRef} type="button" aria-pressed={following} {...stylex.props(styles.follow, following && styles.followOn)} onClick={() => setFollowing(!following)}>
+                <Tick on={following} />{following ? 'Following' : 'Follow'}
+              </button>
             </div>
-          ) : (
-            <>
-              <h3 style={styles.sectionHeader}>Details</h3>
-              <div style={styles.aboutCard}>
-                <div style={styles.aboutRow}>
-                  <span style={styles.aboutIcon}>
-                    <Icon icon={ClapperboardIcon} size="sm" color="inherit" />
-                  </span>
-                  <span style={styles.aboutLabel}>Studio</span>
-                  <span style={styles.aboutValue}>Halfmoon Miniatures</span>
+            <h1 ref={nameRef} {...stylex.props(styles.name)}>Ines Okafor</h1>
+            <p {...stylex.props(styles.bio)}>I cut paper into animals and other people’s houses. No glue on Sundays.</p>
+            <dl {...stylex.props(styles.stats)}>
+              <div {...stylex.props(styles.stat)}><dd {...stylex.props(styles.statNumber)}>{(FOLLOWERS + (following ? 1 : 0)).toLocaleString('en-US')}</dd><dt {...stylex.props(styles.statName)}>followers</dt></div>
+              <div {...stylex.props(styles.stat)}><dd {...stylex.props(styles.statNumber)}>248</dd><dt {...stylex.props(styles.statName)}>pieces</dt></div>
+              <div {...stylex.props(styles.stat)}><dd {...stylex.props(styles.statNumber)}>31</dd><dt {...stylex.props(styles.statName)}>shows</dt></div>
+            </dl>
+          </section>
+
+          <div {...stylex.props(styles.body)}>
+            <div ref={tabsRef} role="tablist" aria-label="Profile sections" {...stylex.props(styles.tabs, marks.docked && styles.tabsDocked)}>
+              {TABS.map(t => (
+                <button key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-selected={t.id === tab} aria-controls="panel" {...stylex.props(styles.tab, t.id === tab && styles.tabOn)} onClick={() => go(t.id)}>{t.name}</button>
+              ))}
+              <span aria-hidden="true" {...stylex.props(styles.underline)} style={{transform: `translateX(${at * 100}%)`}} />
+            </div>
+
+            <div key={tab} id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`} {...stylex.props(styles.panel, from > 0 ? styles.fromRight : styles.fromLeft)}>
+              {tab === 'work' ? (
+                <div {...stylex.props(styles.wall)}>
+                  {[0, 1].map(col => (
+                    <div key={col} {...stylex.props(styles.column)}>
+                      {WORKS.filter((_, i) => i % 2 === col).map(w => (
+                        <button key={w.id} type="button" aria-label={w.title} {...stylex.props(styles.piece, w.tall && styles.pieceTall)} onClick={() => setOpenId(w.id)}>
+                          <Art piece={w.id} />
+                          {isLiked(w.id) ? <span {...stylex.props(styles.pieceHeart)}><Icon icon={HeartIcon} size="sm" fill="currentColor" /></span> : null}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
                 </div>
-                <div style={styles.rowDivider} />
-                <div style={styles.aboutRow}>
-                  <span style={styles.aboutIcon}>
-                    <Icon icon={MapPinIcon} size="sm" color="inherit" />
-                  </span>
-                  <span style={styles.aboutLabel}>Based in</span>
-                  <span style={styles.aboutValue}>Portland, OR</span>
+              ) : null}
+              {tab === 'shows' ? (
+                <ul {...stylex.props(styles.shows)}>
+                  {SHOWS.map(s => (
+                    <li key={s.name} {...stylex.props(styles.show)}>
+                      <span {...stylex.props(styles.date)}><b {...stylex.props(styles.dateDay)}>{s.day}</b>{s.month}</span>
+                      <span {...stylex.props(styles.showText)}><span {...stylex.props(styles.showName)}>{s.name}</span><span>{s.place}</span><span>{s.note}</span></span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {tab === 'about' ? (
+                <div {...stylex.props(styles.about)}>
+                  <p {...stylex.props(styles.aboutText)}>I started with the backs of cereal boxes. Now it’s mostly 160 gram card, a scalpel, and a lamp I should have replaced years ago.</p>
+                  <p {...stylex.props(styles.aboutText)}>Every piece is cut by hand and stacked with foam between the sheets, so the shadows are real.</p>
+                  <p {...stylex.props(styles.aboutText)}>I take four commissions a season. Autumn is full. Winter opens October 1.</p>
                 </div>
-                <div style={styles.rowDivider} />
-                <div style={styles.aboutRow}>
-                  <span style={styles.aboutIcon}>
-                    <Icon icon={CalendarIcon} size="sm" color="inherit" />
-                  </span>
-                  <span style={styles.aboutLabel}>Joined</span>
-                  <span style={styles.aboutValue}>March 2021</span>
-                </div>
-                <div style={styles.rowDivider} />
-                <div style={styles.aboutRow}>
-                  <span style={styles.aboutIcon}>
-                    <Icon icon={LinkIcon} size="sm" color="inherit" />
-                  </span>
-                  <span style={styles.aboutLabel}>Link</span>
-                  <span style={{...styles.aboutValue, ...styles.aboutLink}}>halfmoon.studio</span>
-                </div>
-              </div>
-              <p style={styles.aboutPara}>
-                Building a 22-minute stop-motion short about a night-shift
-                mail carrier and the town that only exists after dark. Sets,
-                puppets, and 4,800 paper leaves — all by hand, all on camera.
-              </p>
-            </>
-          )}
-          <div style={styles.spacer24} />
+              ) : null}
+            </div>
+          </div>
         </div>
 
-        {/* TOAST DOCK — the single polite live region; new toast replaces */}
-        <div style={styles.dockWrap}>
-          <div style={styles.toastRegion} role="status" aria-live="polite">
-            {toast != null ? (
-              <div
-                key={toast.seq}
-                className={reducedMotion ? undefined : 'cph-toast-in'}
-                style={styles.toast}>
-                <span style={styles.toastText}>{toast.text}</span>
-                <span style={styles.toastHairline} aria-hidden />
-                <button
-                  type="button"
-                  className="cph-btn cph-focusable"
-                  style={styles.toastDismiss}
-                  onClick={() => setToast(null)}
-                  aria-label="Dismiss notification">
-                  <Icon icon={XIcon} size="sm" color="inherit" />
+        <header {...stylex.props(styles.bar, marks.solid && styles.barSolid)}>
+          <button type="button" aria-label="Back" {...stylex.props(styles.round, marks.solid && styles.roundPlain)} onClick={() => scroller.current?.scrollTo({top: 0, behavior: 'smooth'})}><Icon icon={ChevronLeftIcon} /></button>
+          <span aria-hidden="true" {...stylex.props(styles.barName, marks.name && styles.barNameOn)}>Ines Okafor</span>
+          {marks.follow ? <button type="button" aria-pressed={following} {...stylex.props(styles.barFollow, following && styles.barFollowOn)} onClick={() => setFollowing(!following)}>{following ? 'Following' : 'Follow'}</button> : null}
+          <button type="button" aria-label="Share profile" {...stylex.props(styles.round, marks.solid && styles.roundPlain)} onClick={() => setToast('Link copied')}><Icon icon={ShareIcon} /></button>
+        </header>
+        <span {...stylex.props(styles.face)}><Portrait /></span>
+
+        <div role="status" aria-live="polite" {...stylex.props(styles.toastDock)}>{toast ? <span {...stylex.props(styles.toast)}>{toast}</span> : null}</div>
+      </main>
+
+      <BottomSheet label={open?.title ?? 'Piece'} isOpen={open !== undefined} padding={0} height="tall" onOpenChange={o => { if (!o) setOpenId(null); }}>
+        {open ? (
+          <div style={TOKENS} {...stylex.props(styles.open)}>
+            <div {...stylex.props(styles.openArt)}><Art piece={open.id} /></div>
+            <div {...stylex.props(styles.openText)}>
+              <div {...stylex.props(styles.openTop)}>
+                <Heading level={2}>{open.title}</Heading>
+                <button type="button" aria-pressed={isLiked(open.id)} aria-label={`Like, ${open.likes + (isLiked(open.id) ? 1 : 0)}`} {...stylex.props(styles.like, isLiked(open.id) && styles.likeOn)} onClick={() => setLiked(now => (now.includes(open.id) ? now.filter(x => x !== open.id) : [...now, open.id]))}>
+                  <Icon icon={HeartIcon} fill={isLiked(open.id) ? 'currentColor' : 'none'} />{(open.likes + (isLiked(open.id) ? 1 : 0)).toLocaleString('en-US')}
                 </button>
               </div>
-            ) : null}
+              <p {...stylex.props(styles.aboutText)}>{open.about}</p>
+              <p {...stylex.props(styles.openMade)}>{open.sheets} sheets, {open.hours} hours. {open.made}.</p>
+            </div>
           </div>
-        </div>
-      </div>
+        ) : null}
+      </BottomSheet>
     </div>
   );
 }
+
+// ============= PAPER =============
+
+function Cover() {
+  return (
+    <div {...stylex.props(styles.cover)} aria-hidden="true">
+      <span {...stylex.props(styles.sheet)} style={{'--k': 0.62} as CSSProperties}>
+        <svg viewBox="0 0 430 280" preserveAspectRatio="xMidYMid slice" {...stylex.props(styles.fill)}><rect width="430" height="280" fill="#F3C57B" /><circle cx="306" cy="92" r="48" fill="#FBF0D8" /><circle cx="306" cy="92" r="72" fill="#FBF0D8" opacity=".3" /></svg>
+      </span>
+      <CoverSheet k={0.5} color="#E58E5A" d="M0 118Q52 84 98 112T196 96 292 120 430 92V280H0z" />
+      <CoverSheet k={0.36} color="#C9593B" d="M0 158L40 132 78 154 128 116 176 152 226 124 268 156 330 118 384 150 430 130V280H0z" />
+      <CoverSheet k={0.2} color="#2F6B73" d="M0 186Q34 160 72 176T146 170Q176 150 214 172T300 176Q340 154 376 172T430 166V280H0z">
+        <g fill="#2F6B73">{[[26, 170, 1], [58, 176, 0.7], [250, 172, 1.1], [398, 168, 1.2], [362, 174, 0.8]].map(([x, y, k]) => <path key={x} transform={`translate(${x} ${y}) scale(${k})`} d="M0 6L-12 6 -5 -8 -10 -8 -3 -22 -7 -22 0 -38 7 -22 3 -22 10 -8 5 -8 12 6z" />)}</g>
+      </CoverSheet>
+      <CoverSheet k={0} color="#17313B" d="M0 214Q60 196 120 210T250 206 350 212 430 200V280H0z">
+        <g fill="#17313B"><path d="M330 208v-46q0-7 4-15l5-10 4 10q3 8 3 15v46zM336 138l-22 4 24-10zM344 208h-3v26h3zM332 208h3v26h-3z" /><path d="M200 210q2-30 -6-46M200 210q8-22 18-34M196 210q-8-20-20-28" fill="none" stroke="#17313B" strokeWidth="3" strokeLinecap="round" /></g>
+      </CoverSheet>
+    </div>
+  );
+}
+
+function CoverSheet({k, color, d, children}: {k: number; color: string; d: string; children?: ReactNode}) {
+  return (
+    <span {...stylex.props(styles.sheet, styles.lift)} style={{'--k': k} as CSSProperties}>
+      <svg viewBox="0 0 430 280" preserveAspectRatio="xMidYMid slice" {...stylex.props(styles.fill)}><path d={d} fill={color} />{children}</svg>
+    </span>
+  );
+}
+
+function Portrait() {
+  return (
+    <svg viewBox="0 0 92 92" {...stylex.props(styles.fill)} role="img" aria-label="Ines Okafor">
+      <rect width="92" height="92" fill="#2F6B73" />
+      <circle cx="46" cy="36" r="27" fill="#1C1210" /><circle cx="25" cy="44" r="13" fill="#1C1210" /><circle cx="67" cy="44" r="13" fill="#1C1210" />
+      <path d="M10 96q4-28 36-28t36 28z" fill="#F0B24A" /><path d="M36 70q10 14 20 0l-3-6H39z" fill="#6E3F28" />
+      <rect x="38" y="56" width="16" height="16" rx="6" fill="#6E3F28" /><ellipse cx="46" cy="45" rx="17" ry="20" fill="#85502F" />
+      <path d="M28 42q1-19 18-19t18 19q-8-1-14-9-9 9-22 9z" fill="#1C1210" />
+      <circle cx="39" cy="46" r="2.200" fill="#1C1210" /><circle cx="53" cy="46" r="2.200" fill="#1C1210" />
+      <path d="M39 54q7 6 14 0" stroke="#fff" strokeWidth="2.600" strokeLinecap="round" fill="none" />
+      <circle cx="28" cy="54" r="3.500" fill="#E4572E" /><circle cx="64" cy="54" r="3.500" fill="#E4572E" />
+    </svg>
+  );
+}
+
+/** One sheet of card, with the shadow it throws on the sheet below. */
+function L({children}: {children: ReactNode}) {
+  return <g {...stylex.props(styles.lift)}>{children}</g>;
+}
+
+/** Each piece is a few flat shapes with a soft shadow between them, like stacked card. */
+function Art({piece}: {piece: Piece}) {
+  let art: ReactNode;
+  let ground = '#F6E8D0';
+  switch (piece) {
+    case 'heron':
+      ground = '#9CC5C9';
+      art = (<><L><path d="M0 170Q50 156 100 168T200 160V260H0z" fill="#5E9AA3" /></L><L><path d="M0 204Q60 190 120 204T200 198V260H0z" fill="#2F6B73" /></L><L><path d="M96 150v78M108 150v78" stroke="#17313B" strokeWidth="4" strokeLinecap="round" /><path d="M58 128Q74 96 110 104q32 8 30 34-20 18-46 16-30-4-36-26z" fill="#F4F1EA" /><path d="M58 128q20-8 46 2t36 8q-20 18-46 16-30-4-36-26z" fill="#8296A5" /></L><L><path d="M126 112Q148 92 136 66q-8-18 4-30l14 6q-12 12-4 28 14 32-14 52z" fill="#F4F1EA" /><path d="M150 36l38 10-36 4z" fill="#F0B24A" /><path d="M144 34q-16-2-24 4 12 2 22 4z" fill="#17313B" /><circle cx="147" cy="40" r="2" fill="#17313B" /></L><L><path d="M20 260Q22 200 34 172M34 260Q36 210 26 186M176 260q-4-40 6-66" stroke="#17313B" strokeWidth="4" fill="none" strokeLinecap="round" /></L></>);
+      break;
+    case 'moon':
+      ground = '#17313B';
+      art = (<><L><circle cx="104" cy="118" r="54" fill="#F4C95D" /></L><L><path d="M0 170L40 142 74 164 118 132 156 160 200 136V260H0z" fill="#2F6B73" /></L><L><path d="M0 210Q50 186 104 204T200 194V260H0z" fill="#0E1F26" /></L><g fill="#F6E8D0"><circle cx="30" cy="54" r="2.500" /><circle cx="168" cy="44" r="3" /><circle cx="60" cy="30" r="2" /><circle cx="150" cy="84" r="2" /></g></>);
+      break;
+    case 'fish':
+      ground = '#F0B24A';
+      art = <>{[[64, '#2F6B73'], [112, '#17313B'], [160, '#5E9AA3'], [208, '#C9593B']].map(([y, c], i) => <L key={String(y)}><g transform={`translate(${i % 2 ? 6 : -6} ${Number(y) - 20})`}><path d="M24 20Q66-6 130 14l30-14-6 20 6 20-30-14Q66 46 24 20z" fill={String(c)} /><path d="M56 11q6 9 0 18M72 8q7 12 0 24M88 8q7 12 0 24M104 9q6 11 0 22" stroke="#F6E8D0" strokeWidth="2.500" fill="none" strokeLinecap="round" /><circle cx="42" cy="17" r="3" fill="#F6E8D0" /></g></L>)}</>;
+      break;
+    case 'fox':
+      ground = '#DDE3C4';
+      art = (<><L><path d="M0 178Q60 164 120 178T200 172V260H0z" fill="#8AA86B" /></L><L><path d="M52 214q-6-52 30-72l36 2q34 22 28 70z" fill="#D65A2B" /><path d="M146 214q34 4 40-30 4-22-12-32 4 26-16 34-16 6-12 28z" fill="#D65A2B" /><path d="M186 184q4-22-12-32 0 14-6 22z" fill="#F6E8D0" /></L><L><path d="M62 84L68 54 90 74h22l22-20 6 30q0 34-38 58-40-24-40-58z" fill="#D65A2B" /><path d="M62 90q18 2 26 20 6 14 14 20 8-6 14-20 8-18 24-20 0 30-38 52-40-22-40-52z" fill="#F6E8D0" /><path d="M95 128h14l-7 9z" fill="#17313B" /><circle cx="84" cy="98" r="3.500" fill="#17313B" /><circle cx="120" cy="98" r="3.500" fill="#17313B" /></L><L><g stroke="#3F6B45" strokeWidth="7" strokeLinecap="round" fill="none"><path d="M20 262V204M20 208L6 178M20 208L34 172M64 262V214M64 218L50 190M64 218L80 188M150 262V212M150 216L136 188M150 216L166 186" /></g></L></>);
+      break;
+    case 'house':
+      ground = '#F4B183';
+      art = (<><L><path d="M0 120h40V88l22-20 22 20v32h34V70l20-22 20 22v50h42v140H0z" fill="#D9764F" /></L><L><path d="M6 132L34 106 62 132V260H6z" fill="#F6E8D0" /><path d="M138 128L168 98 198 128V260H138z" fill="#F0B24A" /><path d="M66 112L102 78 138 112V260H66z" fill="#2F6B73" /></L><L><g fill="#17313B"><rect x="16" y="146" width="14" height="20" /><rect x="40" y="146" width="14" height="20" /><rect x="150" y="142" width="14" height="22" /><rect x="174" y="142" width="14" height="22" /><rect x="112" y="128" width="16" height="22" /><rect x="24" y="196" width="20" height="64" /><rect x="158" y="196" width="20" height="64" /></g><rect x="76" y="128" width="16" height="22" fill="#FBE08A" /><rect x="90" y="192" width="24" height="68" fill="#F6E8D0" /></L><L><path d="M0 246h200v20H0z" fill="#17313B" /></L></>);
+      break;
+    case 'whale':
+      ground = '#CFE3E2';
+      art = (<><L><path d="M0 96Q25 84 50 96T100 96 150 96 200 96V260H0z" fill="#93BFC4" /></L><L><path d="M22 140Q50 98 108 106q44 6 60 34l22-20 2 34-20 8q-16 34-70 34Q40 194 22 140z" fill="#17313B" /><path d="M24 148q34 26 86 20 34-2 56-6-18 34-64 34Q42 194 24 148z" fill="#F6E8D0" /><circle cx="52" cy="142" r="3" fill="#F6E8D0" /></L><L><path d="M0 196Q25 182 50 196T100 196 150 196 200 196V260H0z" fill="#5E9AA3" /></L><L><path d="M0 224Q25 212 50 224T100 224 150 224 200 224V260H0z" fill="#2F6B73" /></L></>);
+      break;
+    case 'fern':
+      ground = '#C9593B';
+      art = (<><L><path d="M100 240Q96 130 110 36" stroke="#F6E8D0" strokeWidth="5" fill="none" strokeLinecap="round" /></L><L><g fill="#F6E8D0">{Array.from({length: 9}, (_, i) => { const y = 214 - i * 20; const w = 74 - i * 7; const x = 98 + i * 1.2; return <g key={i}><path d={`M${x} ${y}q${w * 0.5} -26 ${w} -24q-${w * 0.2} 22 -${w} 24z`} /><path d={`M${x} ${y}q-${w * 0.5} -26 -${w} -24q${w * 0.2} 22 ${w} 24z`} /></g>; })}</g></L></>);
+      break;
+    case 'boat':
+      ground = '#F3C57B';
+      art = (<><L><circle cx="50" cy="60" r="24" fill="#FBF0D8" /></L><L><path d="M0 158Q40 148 90 158T200 154V260H0z" fill="#5E9AA3" /></L><L><path d="M118 156V74l-44 76zM122 156V88l30 62z" fill="#F6E8D0" /><path d="M66 158h96q-8 24-28 24H92q-20 0-26-24z" fill="#C9593B" /></L><L><path d="M0 196Q50 184 100 196T200 192V260H0z" fill="#2F6B73" /></L><L><path d="M58 204V150l-28 48zM61 204v-44l20 40z" fill="#FBF0D8" /><path d="M24 206h66q-6 18-20 18H42q-14 0-18-18z" fill="#17313B" /></L></>);
+      break;
+    case 'owl':
+      ground = '#2F6B73';
+      art = (<><L><path d="M40 260V110q0-66 60-66t60 66v150z" fill="#C98B4A" /></L><L><path d="M60 260q-6-90 40-110 46 20 40 110z" fill="#F6E8D0" /><g fill="#C98B4A">{[[84, 190], [104, 190], [122, 196], [78, 212], [96, 212], [114, 214], [88, 234], [108, 236]].map(([x, y]) => <path key={`${x}${y}`} d={`M${x} ${y}q4 8 8 0z`} />)}</g></L><L><path d="M100 146Q46 138 54 88q8-26 46-8 38-18 46 8 8 50-46 58z" fill="#FBF0D8" /><circle cx="80" cy="104" r="9" fill="#17313B" /><circle cx="120" cy="104" r="9" fill="#17313B" /><path d="M95 112h10l-5 18z" fill="#E58E5A" /></L><L><path d="M0 236q60-10 200 0v24H0z" fill="#17313B" /><path d="M82 230v14M92 230v14M108 230v14M118 230v14" stroke="#F0B24A" strokeWidth="5" strokeLinecap="round" /></L></>);
+      break;
+    default:
+      ground = '#17313B';
+      art = (<><circle cx="100" cy="130" r="86" fill="#F4C95D" opacity=".16" /><circle cx="100" cy="130" r="60" fill="#F4C95D" opacity=".22" /><L><path d="M64 96h72l18 78H46z" fill="#F4C95D" /></L><L><path d="M46 174h108v10H46zM92 184h16v52H92zM66 236h68v10H66z" fill="#C9593B" /></L><L><path d="M84 150q16-34 32 0l-6 24H90z" fill="#C9593B" opacity=".85" /><path d="M96 126l4-12 4 12z" fill="#C9593B" /></L></>);
+  }
+  return (
+    <svg viewBox="0 0 200 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(styles.fill)}>
+      <rect width="200" height="260" fill={ground} />
+      {art}
+    </svg>
+  );
+}
+
+function Tick({on}: {on: boolean}) {
+  return (
+    <svg width={18} height="18" viewBox="0 0 18 18" aria-hidden="true" {...stylex.props(styles.tick, on && styles.tickOn)}>
+      <path d="M3.500 9.500l3.800 3.800 7.200-8" fill="none" stroke="currentColor" strokeWidth="2.400" strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray="1" strokeDashoffset={on ? 0 : 1} {...stylex.props(styles.tickPath)} />
+    </svg>
+  );
+}
+
+const focus = {outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '2px'} as const;
+const calm = '@media (prefers-reduced-motion: reduce)';
+const slideRight = stylex.keyframes({from: {opacity: 0, transform: 'translateX(28px)'}, to: {opacity: 1, transform: 'none'}});
+const slideLeft = stylex.keyframes({from: {opacity: 0, transform: 'translateX(-28px)'}, to: {opacity: 1, transform: 'none'}});
+const rise = stylex.keyframes({from: {opacity: 0, transform: 'translateY(12px)'}, to: {opacity: 1, transform: 'none'}});
+
+const styles = stylex.create({
+  page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)'},
+  phone: {position: 'relative', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border)'}},
+  scroll: {position: 'relative', height: '100%', overflowY: 'auto', overflowX: 'hidden'},
+  fill: {display: 'block', width: '100%', height: '100%'},
+  lift: {filter: 'drop-shadow(0 -1px 2.500px rgba(20, 12, 4, .38))'},
+  cover: {position: 'relative', height: `${COVER}px`, overflow: 'hidden', backgroundColor: '#17313B', transformOrigin: 'center bottom', transform: 'scale(calc(1 + max(0, var(--y, 0) * -1) / 232))'},
+  sheet: {position: 'absolute', insetInline: 0, top: 0, height: '280px', transform: {default: 'translateY(calc(var(--y, 0) * var(--k) * 1px))', [calm]: 'none'}},
+  bar: {position: 'absolute', top: 0, insetInline: 0, zIndex: 3, display: 'flex', alignItems: 'center', gap: '4px', height: `${BAR}px`, boxSizing: 'border-box', paddingInline: '4px', backgroundColor: 'transparent', transitionProperty: 'background-color', transitionDuration: '140ms'},
+  barSolid: {backgroundColor: 'var(--color-background-surface)'},
+  round: {position: 'relative', display: 'grid', placeItems: 'center', width: '44px', height: '44px', padding: 0, flexShrink: 0, borderWidth: 0, borderRadius: '50%', backgroundColor: 'transparent', color: '#17313B', cursor: 'pointer', transitionProperty: 'color', transitionDuration: '140ms', ...focus},
+  roundPlain: {color: 'var(--color-text-primary)'},
+  barName: {flex: 1, minWidth: 0, paddingInlineStart: '44px', fontSize: '17px', fontWeight: 650, opacity: 0, transform: 'translateY(8px)', transitionProperty: 'opacity, transform', transitionDuration: {default: '200ms', [calm]: '1ms'}, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
+  barNameOn: {opacity: 1, transform: 'none'},
+  barFollow: {height: '44px', paddingInline: '12px', borderWidth: 0, borderRadius: '22px', backgroundColor: 'transparent', color: 'var(--coral)', fontSize: '16px', fontWeight: 700, cursor: 'pointer', animationName: rise, animationDuration: '180ms', ...focus},
+  barFollowOn: {color: 'var(--color-text-secondary)', fontWeight: 550},
+  face: {
+    position: 'absolute', top: 0, left: 0, zIndex: 4, width: `${FACE}px`, height: `${FACE}px`, borderRadius: '50%', overflow: 'hidden', pointerEvents: 'none', transformOrigin: 'left top',
+    boxShadow: '0 0 0 4px var(--color-background-surface)',
+    transform: `translate(calc((${FACE_FROM.x} + ${FACE_TO.x - FACE_FROM.x} * var(--p, 0)) * 1px), calc(max(${FACE_TO.y}, ${FACE_FROM.y} - var(--y, 0)) * 1px)) scale(calc(1 - ${1 - SMALL / FACE} * var(--p, 0)))`,
+  },
+  hero: {paddingInline: '20px', paddingBottom: '14px'},
+  heroTop: {display: 'flex', justifyContent: 'flex-end', paddingTop: '12px'},
+  follow: {display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '112px', height: '44px', padding: 0, borderWidth: 0, borderRadius: '22px', backgroundColor: 'var(--ink)', color: 'var(--ink-on)', fontSize: '16px', fontWeight: 650, cursor: 'pointer', transitionProperty: 'width, background-color, color', transitionDuration: {default: '260ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.8,.2,1)', ...focus},
+  followOn: {width: '142px', backgroundColor: 'var(--color-background-muted)', color: 'var(--color-text-primary)'},
+  tick: {width: 0, transitionProperty: 'width, margin', transitionDuration: {default: '260ms', [calm]: '1ms'}},
+  tickOn: {width: '18px', marginInlineEnd: '6px'},
+  tickPath: {transitionProperty: 'stroke-dashoffset', transitionDuration: {default: '320ms', [calm]: '1ms'}, transitionDelay: '100ms'},
+  name: {margin: 0, paddingTop: '2px', fontSize: '30px', lineHeight: '37px', fontWeight: 750, letterSpacing: '-0.02em'},
+  bio: {margin: 0, paddingTop: '4px', fontSize: '16px', lineHeight: '23px', maxWidth: '330px'},
+  stats: {display: 'flex', gap: '24px', margin: 0, paddingTop: '14px'},
+  stat: {display: 'flex', alignItems: 'baseline', gap: '5px'},
+  statNumber: {margin: 0, fontSize: '17px', fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+  statName: {fontSize: '15px', color: 'var(--color-text-secondary)'},
+  body: {minHeight: `calc(100dvh - ${BAR}px)`},
+  tabs: {position: 'sticky', top: `${BAR}px`, zIndex: 2, display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', height: '48px', backgroundColor: 'var(--color-background-surface)', boxShadow: '0 1px 0 var(--color-border)', transitionProperty: 'box-shadow', transitionDuration: '160ms'},
+  tabsDocked: {boxShadow: '0 1px 0 var(--color-border), 0 6px 14px -6px rgba(0, 0, 0, .22)'},
+  tab: {borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontSize: '16px', fontWeight: 600, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '-4px'},
+  tabOn: {color: 'var(--color-text-primary)'},
+  underline: {position: 'absolute', bottom: 0, left: 0, width: 'calc(100% / 3)', height: '3px', backgroundColor: 'var(--coral)', transitionProperty: 'transform', transitionDuration: {default: '260ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.8,.2,1)'},
+  panel: {animationDuration: {default: '260ms', [calm]: '1ms'}, animationTimingFunction: 'cubic-bezier(.2,.8,.2,1)'},
+  fromRight: {animationName: slideRight},
+  fromLeft: {animationName: slideLeft},
+  wall: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '3px', paddingTop: '3px'},
+  column: {display: 'flex', flexDirection: 'column', gap: '3px'},
+  piece: {position: 'relative', display: 'block', width: '100%', aspectRatio: '1', padding: 0, borderWidth: 0, overflow: 'hidden', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'}, outlineOffset: '-3px'},
+  pieceTall: {aspectRatio: '10 / 13'},
+  pieceHeart: {position: 'absolute', right: '10px', bottom: '10px', display: 'flex', color: '#fff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.6))'},
+  shows: {margin: 0, padding: 0, listStyleType: 'none'},
+  show: {display: 'flex', gap: '18px', paddingInline: '20px', paddingBlock: '18px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  date: {display: 'flex', flexDirection: 'column', alignItems: 'center', width: '44px', fontSize: '14px', color: 'var(--color-text-secondary)'},
+  dateDay: {fontSize: '28px', lineHeight: '32px', fontWeight: 750, letterSpacing: '-0.02em', color: 'var(--coral)', fontVariantNumeric: 'tabular-nums'},
+  showText: {display: 'flex', flexDirection: 'column', fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)'},
+  showName: {fontSize: '18px', lineHeight: '25px', fontWeight: 650, color: 'var(--color-text-primary)'},
+  about: {display: 'flex', flexDirection: 'column', gap: '14px', padding: '20px'},
+  aboutText: {margin: 0, fontSize: '17px', lineHeight: '26px'},
+  open: {display: 'flex', flexDirection: 'column'},
+  openArt: {height: '400px', overflow: 'hidden'},
+  openText: {display: 'flex', flexDirection: 'column', gap: '8px', paddingInline: '20px', paddingTop: '14px', paddingBottom: '28px'},
+  openTop: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px'},
+  openMade: {margin: 0, fontSize: '15px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  like: {display: 'flex', alignItems: 'center', gap: '8px', height: '44px', paddingInline: '14px', borderWidth: 0, borderRadius: '22px', backgroundColor: 'var(--color-background-muted)', color: 'inherit', fontSize: '15px', fontWeight: 650, fontVariantNumeric: 'tabular-nums', cursor: 'pointer', ...focus},
+  likeOn: {color: 'var(--coral)'},
+  toastDock: {position: 'absolute', bottom: '24px', insetInline: 0, display: 'flex', justifyContent: 'center', zIndex: 5, pointerEvents: 'none'},
+  toast: {paddingBlock: '12px', paddingInline: '20px', borderRadius: '22px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', fontSize: '15px', fontWeight: 600, boxShadow: 'var(--shadow-high)', animationName: rise, animationDuration: '200ms'},
+});

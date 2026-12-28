@@ -3,1756 +3,611 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel notes app's chrome
- *   manifest: a SPECIMENS array of 17 entries {id, section, title, state,
- *   anatomy[]} across 8 sections (nav bars ×4, tab bars ×3, segmented ×2,
- *   FAB ×1, footer CTA ×2, sheet detents ×2, cover ×1, legend ×2); NAV
- *   fixtures (Note Details / Library / 'quarterly review' query /
- *   '3 Selected'); a 5-tab TABS roster (Home, Library·3, Capture,
- *   Activity·99+, Profile); SEGMENTS_3 All/Pinned/Archived; nine stress
- *   strings (the 'Reconciliation & Adjustments — Q3' title, the Lisbon
- *   search query, '248 Selected', 'New voice memo', the $1,284.00 CTA,
- *   the 'Filter, sort & display options' sheet title). No Date.now(), no
- *   Math.random(), no timers, no network media.
- * @output Kestrel — Mobile Chrome Gallery: the mobile kit's visual
- *   CONTRACT in the composer-state-gallery specimen tradition. A 390px
- *   shell whose own real chrome (52px sticky navBar with a LIVE Sun/Moon
- *   colorScheme toggle; sticky blurred sectionHeaders at top 52) frames
- *   17 labeled SpecimenFrames: each a 358px card with a caption row
- *   (13px/600 title + LIVE/FROZEN StatePill), a muted MiniStage rendering
- *   the primitive, and an AnnotationBlock of 11px/500 tabular-nums lines
- *   citing exact px anatomy. LIVE specimens are real controls (the 5-tab
- *   bar really moves its tint; the 3-segment control is a radiogroup with
- *   a 200ms thumb); FROZEN specimens are aria-hidden div stills (search
- *   flow, edit-mode flip, editToolbar, FABs, footer CTAs, both sheet
- *   detents, the cover). The theme toggle flips colorScheme on the shell,
- *   so every light-dark() token proves both themes by construction.
- * @position Page template; emitted by `astryx template mobile-chrome-gallery`
+ * Kestrel mobile chrome: the working reference for a phone app's fixed parts.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome: no status bar,
- *   notch, home indicator, or bezel — the gallery navBar at y=0 is the
- *   first pixel). Overlays in the SPECIMENS are absolute inside their
- *   MiniStage (isolation:'isolate' contains their z40–50 ladder);
- *   position:fixed is banned. No sheet ever actually opens, so the shell
- *   never scroll-locks. NO tabBar on the gallery itself — it is a single
- *   document, so nothing competes with the tabBar specimens.
- * Container policy: inset-grouped SpecimenFrames (marginInline 16, 12px
- *   radius, 1px border, card fill); frames stack at 12px gaps inside a
- *   section, 24px between sections; the two legend specimens are inset
- *   listCards with 44px rows and 16px-inset hairline dividers. No desktop
- *   Layout frames, no asides, no tables.
- * Color policy: token-pure chrome. ONE quarantined brand literal BRAND
- *   (Kestrel ember #C2410C — flowed into --color-brand on the shell so
- *   every var(--color-brand) in the specimens is the Kestrel accent); the
- *   sanctioned non-brand literals are BRAND_FILL_TEXT / BRAND_PRESSED /
- *   ERROR_FILL_TEXT / SCRIM, each a light-dark() pair with contrast math
- *   at the declaration. Icons use --color-text-primary /
- *   --color-text-secondary explicitly — var(--color-text) does not exist.
- * Density grid (MOBILE, repeated verbatim): 16px screen gutter · 12px
- *   card gaps · 24px section gaps · 8px chip gaps; navBar 52px sticky top
- *   z20 (paddingInline 8, grid '1fr auto 1fr', hairline ALWAYS ON — this
- *   template does not wire scroll-under; noted per contract); tabBar
- *   specimen 64px; rows 44px; sectionHeader 13px/600 uppercase 0.06em,
- *   sticky top 52 z15 on the navBar blur surface. GALLERY ADDITIONS:
- *   SpecimenFrame caption '12px 16px', frame-to-annotation hairlines,
- *   annotation 11px/500 tabular-nums, MiniStage inner width = frame inner
- *   (358 minus the 2px of frame borders — the annotations cite the 358
- *   design width). TYPE (Figtree via --font-family-body): 28/700 large
- *   title · 17/600 nav & sheet titles · 16/400 body rows · 15/600
- *   extended-FAB label · 13/400–600 secondary & captions · 11/500–600
- *   annotations, tab labels, badges, pills; nothing under 11px;
- *   tabular-nums on every counting numeral. Touch: every LIVE target
- *   ≥44×44 (toggle 44×44, tab items 64px-tall flex-1, segments 36px +
- *   4px block padding wrapper = 44); FROZEN stills are divs inside
- *   aria-hidden MiniStages and never enter tab order.
+ * Frame: one phone column. Title bar with two switches | section links | nine
+ * specimens, each a live piece of UI with its rule written under it.
  *
- * Responsive contract:
- * - Fluid 320–430px: frames are fluid (marginInline 16, no width
- *   literals); bars inside MiniStages span the stage; stress titles
- *   ellipsize harder, slots hold. overflowX:'clip' is backstop only.
- * - Desktop stage (~1045px): measured via useElementWidth on the wrapper
- *   (container width, not viewport) — at ≥720px the shell renders as a
- *   centered 390px column (maxWidth 390, marginInline auto, 1px border)
- *   on a muted page backdrop. NO reflow, NO multi-column regrouping: the
- *   px anatomy IS the contract and must measure identically at every
- *   viewport, so the shell never widens.
+ * The magenta lines are measured from the page, not typed in: every element
+ * marked `data-dim` is read after layout and drawn over with its real size in
+ * px. If a height is wrong here, it is wrong in the component.
  *
- * Deviations from spec (foundations override, both annotated in-frame):
- * - Medium sheet detent renders at 55% (spec's frame said 50%; the
- *   primitiveContracts fix MEDIUM = 55% of the locked shell).
- * - Large detent renders at calc(100% − 56px) (spec said −52px; the
- *   foundations fix LARGE = calc(100% − 56px), navBar peeking).
+ * Responsive contract: fills the screen up to 430px; wider than that the column
+ * stays 430px, so every measurement reads the same at any window size.
+ *
+ * Container policy: one framed stage per specimen, text outside the frame.
+ *
+ * Fixture policy: fixed labels and messages. No clocks, randomness or network.
  */
 
-import {useRef, useState} from 'react';
-import type {CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject} from 'react';
-import {useEffect} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Spinner} from '@astryxdesign/core/Spinner';
+import {Switch} from '@astryxdesign/core/Switch';
 import {
-  BellIcon,
+  ArchiveIcon,
+  CheckIcon,
   ChevronLeftIcon,
-  HouseIcon,
-  LibraryIcon,
+  InboxIcon,
   MoonIcon,
-  MoreHorizontalIcon,
-  PlusCircleIcon,
-  PlusIcon,
+  PencilIcon,
   SearchIcon,
   SunIcon,
+  Trash2Icon,
   UserIcon,
-  XCircleIcon,
   XIcon,
 } from 'lucide-react';
-import type {LucideIcon} from 'lucide-react';
 
-import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+const TOKENS = {
+  '--red': 'light-dark(#D6006C, #FF6FB5)',
+  '--red-tint': 'light-dark(rgba(214, 0, 108, 0.08), rgba(255, 111, 181, 0.14))',
+  '--red-on': 'light-dark(#FFFFFF, #2B0016)',
+  '--k': 'light-dark(#1F6F5C, #6FD0B6)',
+  '--k-on': 'light-dark(#FFFFFF, #06201A)',
+  '--stage': 'light-dark(#E9EDEC, #0B0D0D)',
+  '--paper': 'light-dark(#FFFFFF, #1B1E1E)',
+} as CSSProperties;
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
-
-// THE quarantined brand literal (Kestrel ember, spec hex #C2410C). Flowed
-// into --color-brand on the shell. #C2410C on #FFFFFF ≈ 5.2:1 (passes
-// 4.5:1); #FB923C on the dark card (~#1C1C1E) ≈ 7.5:1.
-const BRAND = 'light-dark(#C2410C, #FB923C)';
-// Text/glyphs over a BRAND fill. Light: #FFFFFF on #C2410C ≈ 5.2:1. Dark:
-// white on #FB923C fails (~2.3:1), so the dark side flips to a near-black
-// ember — #431407 on #FB923C ≈ 6.9:1.
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #431407)';
-// Pressed CTA fill (the busy-footer still). #FFFFFF on #9A3410 ≈ 7.4:1;
-// #431407 on #F97316 ≈ 5.6:1 — both clear 4.5:1.
-const BRAND_PRESSED = 'light-dark(#9A3410, #F97316)';
-// 12% brand wash for the LIVE StatePill and the Kestrel brand mark.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND} 12%, transparent)`;
-// Badge text over a --color-error fill (light-dark(#E3193B, #F5394F)):
-// #FFFFFF on #E3193B ≈ 4.7:1; white on #F5394F fails (~3.8:1), so the
-// dark side flips to #2B0505 on #F5394F ≈ 5.0:1.
-const ERROR_FILL_TEXT = 'light-dark(#FFFFFF, #2B0505)';
-// Sheet/cover scrim, verbatim from the mobile foundations.
-const SCRIM = 'light-dark(rgba(21, 17, 12, 0.32), rgba(0, 0, 0, 0.55))';
-
-// The navBar / tabBar / footer blur surface, verbatim from the foundations.
-const CHROME_SURFACE = 'color-mix(in srgb, var(--color-background-body) 86%, transparent)';
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, the segmented-thumb
-// and tab-tint transitions (transform/opacity/color only), the ONE legal
-// spinner's keyframes, the visually-hidden h1, and the reduced-motion
-// guard that collapses every transition and removes the spin entirely.
-// ---------------------------------------------------------------------------
-
-const KCG_CSS = `
-.kcg-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.kcg-btn:disabled { cursor: default; }
-.kcg-focusable:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
-.kcg-thumb { transition: transform 200ms ease; }
-.kcg-tint { transition: color 120ms ease; }
-@keyframes kcg-spin { to { transform: rotate(360deg); } }
-.kcg-spin { animation: kcg-spin 1s linear infinite; }
-.kcg-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  .kcg-thumb, .kcg-tint { transition: none; }
-  .kcg-spin { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Measured wrapper — useElementWidth watches CONTAINER width (the demo's
-  // desktop stage is ~1045px inside a 1440px window, so viewport queries
-  // alone cannot tell the two stages apart).
-  wrap: {width: '100%'},
-  // Desktop backdrop behind the centered phone column.
-  wrapDesktop: {background: 'var(--color-background-muted)'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // Desktop stage ≥720px container width: centered 390px column — the px
-  // anatomy is the contract, so the shell NEVER widens (maxWidth only; no
-  // width literals per the foundations).
-  shellDesktop: {
-    maxWidth: 390,
-    marginInline: 'auto',
-    border: '1px solid var(--color-border)',
-  },
-  // GALLERY NAV BAR — 52px sticky top z20; paddingInline 8 so the 44×44
-  // toggle optically aligns to the 16px gutter. Hairline ALWAYS ON.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start'},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end'},
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // 44×44 non-button brand slot holding the 28px Kestrel mark.
-  brandSlot: {width: 44, height: 44, display: 'grid', placeItems: 'center'},
-  brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    display: 'grid',
-    placeItems: 'center',
-    background: BRAND_TINT_12,
-    color: 'var(--color-brand)',
-    fontSize: 15,
-    fontWeight: 800,
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  main: {flex: 1, display: 'flex', flexDirection: 'column'},
-  // Intro caption at the 16px gutter.
-  intro: {
-    margin: '12px 0 20px',
-    paddingInline: 16,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    lineHeight: 1.5,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Sticky sectionHeader — 13/600 uppercase 0.06em, sticky below the 52px
-  // navBar (top 52, z15 < navBar z20), same blur surface.
-  sectionHeader: {
-    position: 'sticky',
-    top: 52,
-    zIndex: 15,
-    margin: 0,
-    padding: '10px 16px 8px',
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  sectionBlock: {marginBottom: 24},
-  frameStack: {display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 4},
-  // SPECIMEN FRAME — inset-grouped card at the 16px gutter, 12px radius.
-  frame: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  frameCaption: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    padding: '12px 16px',
-  },
-  frameTitle: {
-    fontSize: 13,
-    fontWeight: 600,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // StatePill — 11/600 pill labeling LIVE vs FROZEN.
-  pillLive: {
-    height: 20,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: 8,
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.04em',
-    background: BRAND_TINT_12,
-    color: 'var(--color-brand)',
-    flexShrink: 0,
-  },
-  pillFrozen: {
-    height: 20,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: 8,
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.04em',
-    background: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    border: '1px solid var(--color-border)',
-    flexShrink: 0,
-  },
-  // MINI STAGE — muted, checker-free, position:relative; isolation
-  // contains the specimen z40–50 ladder below the sticky chrome's z15/z20.
-  miniStage: {
-    position: 'relative',
-    overflow: 'hidden',
-    isolation: 'isolate',
-    width: '100%',
-    background: 'var(--color-background-muted)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  stageStack: {display: 'flex', flexDirection: 'column', gap: 8, paddingBottom: 12},
-  stagePad: {padding: 16, display: 'flex', flexDirection: 'column', gap: 12},
-  // 11/600 overline tag inside a stage ('EXPANDED', 'STRESS', …).
-  stageTag: {
-    padding: '10px 16px 4px',
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  // ANNOTATION BLOCK — 11/500 tabular-nums contract lines.
-  annotation: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    padding: '10px 16px 14px',
-    borderTop: '1px solid var(--color-border)',
-  },
-  annotationLine: {
-    fontSize: 11,
-    fontWeight: 500,
-    lineHeight: 1.5,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // ---- NAV BAR SPECIMENS (frozen divs) ----
-  specBar: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  specBarNoHairline: {borderBottom: 'none'},
-  specBackSlot: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    paddingInline: 2,
-    color: 'var(--color-brand)',
-  },
-  specBackLabel: {
-    fontSize: 13,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    maxWidth: 96,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  specIconSlot: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-  },
-  specTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Nav text buttons (Cancel 17/400, Done 17/600) — 44px-tall hits.
-  specTextBtn: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 8,
-    fontSize: 17,
-    fontWeight: 400,
-    color: 'var(--color-brand)',
-    whiteSpace: 'nowrap',
-  },
-  specTextBtnStrong: {fontWeight: 600},
-  // Large-title row — 52px block below the bar; 28/700 at the 16px gutter.
-  specLargeRow: {
-    height: 52,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 16,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-  },
-  specLargeTitle: {
-    fontSize: 28,
-    fontWeight: 700,
-    lineHeight: 1.1,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // Search bar — 52px in flow below the bar, same surface, NO own hairline.
-  specSearchBar: {
-    height: 52,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 16,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-  },
-  specSearchField: {
-    flex: 1,
-    minWidth: 0,
-    height: 36,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingLeft: 12,
-    borderRadius: 12,
-    background: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-  },
-  specSearchQuery: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    fontWeight: 400,
-    color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  specSearchClear: {
-    width: 44,
-    height: 36,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-  },
-  specSearchCancel: {
-    height: 44,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    marginLeft: 12,
-    fontSize: 17,
-    fontWeight: 400,
-    color: 'var(--color-brand)',
-    whiteSpace: 'nowrap',
-  },
-  // ---- TAB BAR SPECIMENS ----
-  tabBar: {
-    height: 64,
-    flexShrink: 0,
-    display: 'flex',
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  tabItem: {
-    flex: 1,
-    minWidth: 0,
-    height: 64,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    color: 'var(--color-text-secondary)',
-  },
-  tabItemActive: {color: 'var(--color-brand)'},
-  tabIconWrap: {position: 'relative', width: 24, height: 24, display: 'grid', placeItems: 'center'},
-  tabLabel: {
-    fontSize: 11,
-    fontWeight: 500,
-    maxWidth: '100%',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  tabLabelActive: {fontWeight: 600},
-  // Badge — min-width 18, height 18, radius 999, 11/600, error fill;
-  // offset top −4 / right −8 from the 24px icon.
-  tabBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -8,
-    minWidth: 18,
-    height: 18,
-    display: 'grid',
-    placeItems: 'center',
-    paddingInline: 4,
-    borderRadius: 999,
-    background: 'var(--color-error)',
-    color: ERROR_FILL_TEXT,
-    fontSize: 11,
-    fontWeight: 600,
-    lineHeight: 1,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // ---- EDIT TOOLBAR SPECIMEN ----
-  editToolbar: {
-    height: 64,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingInline: 16,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  toolbarBtn: {
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 8,
-    fontSize: 13,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-  },
-  toolbarDelete: {color: 'var(--color-error)'},
-  toolbarSelectAll: {fontWeight: 600, color: 'var(--color-brand)'},
-  toolbarMove: {color: 'var(--color-brand)'},
-  // Disabled until selection ≥ 1: secondary at 40% opacity.
-  toolbarDisabled: {color: 'var(--color-text-secondary)', opacity: 0.4},
-  // ---- SEGMENTED CONTROL ----
-  // 4px block padding lifts the 36px track to a 44px hit.
-  segWrap: {paddingBlock: 4},
-  segTrack: {
-    position: 'relative',
-    display: 'flex',
-    height: 36,
-    padding: 2,
-    borderRadius: 10,
-    background: 'var(--color-background-muted)',
-    border: '1px solid var(--color-border)',
-  },
-  segThumb: {
-    position: 'absolute',
-    top: 2,
-    bottom: 2,
-    left: 2,
-    borderRadius: 8,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    boxShadow: '0 1px 4px var(--color-shadow)',
-  },
-  segItem: {
-    position: 'relative',
-    zIndex: 1,
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    fontSize: 13,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  segItemActive: {fontWeight: 600, color: 'var(--color-text-primary)'},
-  segItemDisabled: {opacity: 0.35},
-  // ---- FAB SPECIMENS ----
-  fabStandard: {
-    width: 56,
-    height: 56,
-    borderRadius: 999,
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-brand)',
-    color: BRAND_FILL_TEXT,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  fabExtended: {
-    height: 48,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 20,
-    borderRadius: 999,
-    background: 'var(--color-brand)',
-    color: BRAND_FILL_TEXT,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-    fontSize: 15,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  // ---- STICKY FOOTER CTA SPECIMENS ----
-  footerChrome: {
-    padding: '12px 16px',
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  ctaBtn: {
-    height: 48,
-    width: '100%',
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingInline: 16,
-    borderRadius: 12,
-    background: 'var(--color-brand)',
-    color: BRAND_FILL_TEXT,
-    fontSize: 17,
-    fontWeight: 600,
-  },
-  ctaBtnPressed: {background: BRAND_PRESSED, transform: 'scale(0.98)'},
-  ctaLabel: {
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // The ONE legal spinner — 16px inline, inside the pressed CTA only.
-  spinner: {
-    width: 16,
-    height: 16,
-    flexShrink: 0,
-    borderRadius: 999,
-    border: `2px solid color-mix(in srgb, ${BRAND_FILL_TEXT} 30%, transparent)`,
-    borderTopColor: BRAND_FILL_TEXT,
-  },
-  // ---- SHEET SPECIMENS (frozen compositions) ----
-  sheetBackdropRow: {
-    height: 60,
-    marginInline: 16,
-    borderRadius: 12,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-  },
-  sheetScrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-card)',
-    borderRadius: '16px 16px 0 0',
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-  },
-  sheetGrabberZone: {height: 24, flexShrink: 0, display: 'flex', justifyContent: 'center', paddingTop: 8},
-  sheetGrabber: {width: 36, height: 5, borderRadius: 999, background: 'var(--color-border)'},
-  sheetHeader: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-  },
-  sheetTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    maxWidth: 240,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  sheetBody: {display: 'flex', flexDirection: 'column', gap: 12, padding: 16},
-  // Deterministic skeleton-convention placeholder bars (60/45/70%).
-  placeholderBar: {height: 12, borderRadius: 6, background: 'var(--color-background-muted)'},
-  // ---- COVER SPECIMEN ----
-  cover: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 50,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-body)',
-    borderRadius: 0,
-  },
-  coverField: {
-    height: 48,
-    borderRadius: 12,
-    background: 'var(--color-background-muted)',
-  },
-  coverFieldLabel: {fontSize: 13, fontWeight: 500, color: 'var(--color-text-secondary)', marginBottom: 8},
-  // ---- LEGEND SPECIMENS ----
-  legendCard: {
-    margin: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  legendRow: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingInline: 16,
-  },
-  legendName: {
-    fontSize: 16,
-    fontWeight: 400,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  legendValue: {
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-brand)',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  terminalCaption: {
-    margin: '16px 0 24px',
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// FIXTURES — deterministic by law: fixed strings, no clocks, no randomness.
-// ---------------------------------------------------------------------------
-
-// The fictional notes app whose chrome is specimened.
-const APP = 'Kestrel';
-
-const NAV_TITLES = {
-  plain: 'Note Details',
-  large: 'Library',
-  search: 'Search notes',
-  edit: '3 Selected',
-} as const;
-
-const SEARCH_QUERY = 'quarterly review';
-
-interface TabDef {
-  id: string;
-  label: string;
-  icon: LucideIcon;
-  badge?: string;
-}
-
-const TABS: TabDef[] = [
-  {id: 'home', label: 'Home', icon: HouseIcon},
-  {id: 'library', label: 'Library', icon: LibraryIcon, badge: '3'},
-  {id: 'capture', label: 'Capture', icon: PlusCircleIcon},
-  // Badge caps at '99+' — never a raw 4-digit count (stress fixture).
-  {id: 'activity', label: 'Activity', icon: BellIcon, badge: '99+'},
-  {id: 'profile', label: 'Profile', icon: UserIcon},
+const SECTIONS = [
+  {id: 'bars', name: 'Bars'},
+  {id: 'controls', name: 'Controls'},
+  {id: 'layers', name: 'Layers'},
 ];
 
-const SEGMENTS_3 = ['All', 'Pinned', 'Archived'];
-// Second segment renders disabled in the frozen frame.
-const SEGMENTS_2 = ['List', 'Board'];
-
-const TOOLBAR_ACTIONS = ['Delete', 'Select All', 'Move'] as const;
-
-const FAB_LABEL = 'New note';
-const CTA_LABEL = 'Continue';
-const SHEET_TITLE = 'Filter notes';
-const COVER_TITLE = 'Compose';
-
-// Clipping-point stress fixtures, cross-referenced from the frames that
-// render them (each gets a visible STRESS row + an annotation line).
-const STRESS = {
-  navTitle: 'Reconciliation & Adjustments — Q3',
-  largeTitle: 'Saved Conversation Transcripts',
-  searchQuery: 'meeting notes from the offsite in Lisbon',
-  editCount: '248 Selected',
-  fabLabel: 'New voice memo',
-  ctaLabel: 'Continue to checkout — Annual Pro plan · $1,284.00',
-  sheetTitle: 'Filter, sort & display options',
-} as const;
-
-// zIndex ladder + motion table for the closing legend specimens.
-const LAYER_LADDER = [
-  {name: 'navBar · tabBar · editToolbar', value: 'sticky · z 20'},
-  {name: 'toastDock (polite live region)', value: 'z 30'},
-  {name: 'sheetScrim', value: 'z 40'},
-  {name: 'sheet · actionSheet', value: 'z 41'},
-  {name: 'full-screen cover', value: 'z 50'},
-  {name: 'alertScrim', value: 'z 60'},
-  {name: 'alert', value: 'z 61'},
+const MAIL = [
+  {from: 'Ines Halloran', text: 'Site visit moved to Tuesday'},
+  {from: 'Paper Street Press', text: 'Your proofs are ready to check'},
+  {from: 'Tomas Lind', text: 'Quarterly review, two questions'},
+  {from: 'Library', text: 'Three books due on the 14th'},
+  {from: 'Ravi Menon', text: 'Photos from the quarry walk'},
+  {from: 'City Water', text: 'Quarterly statement'},
 ];
 
-const MOTION_RULES = [
-  {name: 'Push · sheet · cover · seg thumb', value: '200 ms'},
-  {name: 'Action sheet fade + slide', value: '200 ms'},
-  {name: 'Skeleton shimmer sweep', value: '1.6 s loop'},
-  {name: 'Reduced motion', value: 'instant / removed'},
-];
+export default function MobileChromeGallery() {
+  const [lines, setLines] = useState(true);
+  const [scheme, setScheme] = useState<'light' | 'dark' | null>(null);
+  const [isDark, setIsDark] = useState(false);
+  const [section, setSection] = useState('bars');
+  const scroller = useRef<HTMLDivElement>(null);
 
-// ---------------------------------------------------------------------------
-// SPECIMEN MANIFEST — the contract text lives in data, not JSX. The
-// terminal caption derives from SPECIMENS.length.
-// ---------------------------------------------------------------------------
-
-type SpecimenState = 'LIVE' | 'FROZEN';
-
-interface SpecimenDef {
-  id: string;
-  section: string;
-  title: string;
-  state: SpecimenState;
-  anatomy: string[];
-}
-
-interface SectionDef {
-  id: string;
-  title: string;
-}
-
-const SECTIONS: SectionDef[] = [
-  {id: 'nav', title: '§1 · Nav bars'},
-  {id: 'tab', title: '§2 · Tab bars'},
-  {id: 'seg', title: '§3 · Segmented control'},
-  {id: 'fab', title: '§4 · Floating action button'},
-  {id: 'footer', title: '§5 · Sticky footer CTA'},
-  {id: 'sheet', title: '§6 · Sheet detents'},
-  {id: 'cover', title: '§7 · Full-screen cover'},
-  {id: 'legend', title: '§8 · Layer & motion legend'},
-];
-
-const SPECIMENS: SpecimenDef[] = [
-  {
-    id: 'nav-plain',
-    section: 'nav',
-    title: 'Plain push bar',
-    state: 'FROZEN',
-    anatomy: [
-      'bar: 52px · paddingInline 8 · grid 1fr auto 1fr',
-      'leading: 44×44 back hit · 24px chevron + prior title 13px/500 ≤96px',
-      'title: 17px/600 centered · ellipsis at 200px max',
-      'trailing: one 44×44 icon button — never three',
-      'surface: body 86% + blur(12px) · 1px hairline (always-on variant)',
-      'stress: “Reconciliation & Adjustments — Q3” ellipsizes between fixed slots',
-    ],
-  },
-  {
-    id: 'nav-large',
-    section: 'nav',
-    title: 'Large title — expanded / collapsed',
-    state: 'FROZEN',
-    anatomy: [
-      'bar 52px + large-title row 52px = 104px total header',
-      'large title: 28px/700 at the 16px gutter · single line',
-      'expanded: center title hidden · no hairline until collapse',
-      'collapsed: title back to 17px/600 centered · hairline on',
-      'stress: “Saved Conversation Transcripts” 28px/700 ellipsis at 322px (354 frame-inner − 32)',
-    ],
-  },
-  {
-    id: 'nav-search',
-    section: 'nav',
-    title: 'Search flow — active',
-    state: 'FROZEN',
-    anatomy: [
-      'searchBar: 52px in flow below the bar · same blur · no own hairline',
-      'field: 36px · muted fill · radius 12 · paddingInline 12',
-      '16px SearchIcon · 8px gap · 16px/400 input (16 is the zoom floor)',
-      'clear: 16px XCircle inside a 44×36 hit · keeps focus',
-      'Cancel: 17px/400 brand · 44px-tall hit · 12px from the field',
-      'stress: “meeting notes from the offsite in Lisbon” ellipsizes — clear + Cancel hold width',
-    ],
-  },
-  {
-    id: 'nav-edit',
-    section: 'nav',
-    title: 'Edit mode — flipped',
-    state: 'FROZEN',
-    anatomy: [
-      'leading: Cancel 17px/400 — push stack frozen while editing',
-      'center: count 17px/600 tabular-nums · carries aria-live="polite" (the one sanctioned title region)',
-      'trailing: Done 17px/600 --color-brand',
-      'stress: “248 Selected” — tabular digits hold the center slot',
-    ],
-  },
-  {
-    id: 'tab-five',
-    section: 'tab',
-    title: 'Tab bar — 5 tabs',
-    state: 'LIVE',
-    anatomy: [
-      'bar: 64px · borderTop hairline · blur surface · sticky bottom z20',
-      'items: flex 1 · full 64px touch target · 5 × 70.8px (354px frame-inner)',
-      '24px icon over 11px/500 label · 4px gap',
-      'active: --color-brand + 600 weight · inactive: --color-text-secondary',
-      'LIVE: taps really move the tint — activeTab in the one state owner',
-      'stress: “Activity” at 11px/500 across 5 items · no wrap',
-    ],
-  },
-  {
-    id: 'tab-badges',
-    section: 'tab',
-    title: 'Tab bar — badges',
-    state: 'FROZEN',
-    anatomy: [
-      'badge: min-width 18px · height 18px · radius 999 · 11px/600',
-      '--color-error fill · text light-dark(#FFFFFF, #2B0505) — 4.7:1 / 5.0:1',
-      'offset top −4 · right −8 from the 24px icon',
-      'stress: counts cap at “99+” — never a raw 4-digit count',
-    ],
-  },
-  {
-    id: 'edit-toolbar',
-    section: 'tab',
-    title: 'editToolbar replaces tabBar',
-    state: 'FROZEN',
-    anatomy: [
-      'identical geometry: 64px · sticky bottom z20 · blur · borderTop hairline — nothing shifts',
-      'Delete at the LEADING end · --color-error — off the right-thumb arc',
-      'Select All 13px/600 between · Move at the TRAILING end',
-      'buttons: ≥44px tall · 13px/500 labels',
-      'disabled until selection ≥ 1: --color-text-secondary at 40% opacity',
-    ],
-  },
-  {
-    id: 'seg-live',
-    section: 'seg',
-    title: 'Segmented — 3 segments',
-    state: 'LIVE',
-    anatomy: [
-      'track: 36px · muted fill · radius 10 · 2px inner padding',
-      'thumb: card fill · radius 8 · shadow 0 1px 4px · 200ms transform',
-      'labels: selected 13px/600 primary · unselected 13px/500 secondary',
-      '44px hit via 4px block padding on the wrapper',
-      'LIVE: role radiogroup · arrow keys move · instant under reduced motion',
-      'stress: “Archived” at 13px/600 across 3 equal segments',
-    ],
-  },
-  {
-    id: 'seg-frozen',
-    section: 'seg',
-    title: 'Segmented — disabled segment',
-    state: 'FROZEN',
-    anatomy: [
-      '2 segments · same 36px track anatomy',
-      'disabled segment: 35% opacity · never focusable',
-    ],
-  },
-  {
-    id: 'fab',
-    section: 'fab',
-    title: 'FAB — standard / extended / pressed',
-    state: 'FROZEN',
-    anatomy: [
-      'standard: 56×56 circle · --color-brand fill · 24px glyph · radius 999',
-      'glyph light-dark(#FFFFFF, #431407) on brand — 5.2:1 / 6.9:1',
-      'shadow 0 4px 16px · shell coords: absolute right 16 · bottom 80 (64px tabBar + 16)',
-      'extended: 48px pill radius 999 · paddingInline 20 · 20px icon + 8px gap + 15px/600 label',
-      'pressed: frozen at 0.92 scale',
-      'stress: “New voice memo” pill stays clear of the 16px gutter',
-    ],
-  },
-  {
-    id: 'footer-default',
-    section: 'footer',
-    title: 'Sticky footer CTA',
-    state: 'FROZEN',
-    anatomy: [
-      'footer: sticky bottom · blur surface · borderTop hairline · padding 12px 16px',
-      'button: 48px full width · radius 12 · --color-brand · 17px/600',
-      'label light-dark(#FFFFFF, #431407) on brand — 5.2:1 / 6.9:1',
-      'stress: “Continue to checkout — Annual Pro plan · $1,284.00” single-line ellipsis inside 48px',
-    ],
-  },
-  {
-    id: 'footer-busy',
-    section: 'footer',
-    title: 'Footer CTA — busy',
-    state: 'FROZEN',
-    anatomy: [
-      'pressed still: 0.98 scale · darker brand fill',
-      '16px inline spinner beside the label — the ONE legal spinner',
-      'spinner: 2px ring · radius 999 · 1s linear · removed under reduced motion',
-      'page-level spinners are banned everywhere else',
-    ],
-  },
-  {
-    id: 'sheet-medium',
-    section: 'sheet',
-    title: 'Sheet — medium detent',
-    state: 'FROZEN',
-    anatomy: [
-      'scrim: light-dark(rgba(21,17,12,.32), rgba(0,0,0,.55)) · z 40',
-      'sheet: bottom-anchored · z 41 · height 55% of the locked 100dvh shell',
-      'top corners 16px · card fill · shadow 0 −8px 32px',
-      'grabber: 36×5 radius 999 · centered 8px from top · a real button in the live kit',
-      'header: 52px · title 17px/600 · 44×44 X trailing',
-      'deviation: spec frame said 50% — foundations fix MEDIUM = 55%',
-    ],
-  },
-  {
-    id: 'sheet-large',
-    section: 'sheet',
-    title: 'Sheet — large detent',
-    state: 'FROZEN',
-    anatomy: [
-      'height: calc(100% − 56px) — the navBar stays peeking',
-      'same anatomy · the one legal inner scroller lives in sheet content',
-      'never stack sheets: a sheet may open a cover, not another sheet',
-      'stress: “Filter, sort & display options” 17px/600 clears the grabber zone',
-      'deviation: spec said −52px — foundations fix LARGE = calc(100% − 56px)',
-    ],
-  },
-  {
-    id: 'cover',
-    section: 'cover',
-    title: 'Full-screen cover',
-    state: 'FROZEN',
-    anatomy: [
-      'inset 0 · z 50 · radius 0 — edge chrome never rounds the touching edge',
-      'own 52px bar: 44×44 X leading · Done 17px/600 trailing',
-      'slides up 200ms · plain fade under reduced motion',
-      'layer law: sheets 40/41 < cover 50 < alertScrim 60',
-    ],
-  },
-  {
-    id: 'legend-layers',
-    section: 'legend',
-    title: 'zIndex ladder',
-    state: 'FROZEN',
-    anatomy: [
-      'all overlays are absolute INSIDE shell — position:fixed is banned (escapes the stage)',
-      'toastDock: insetInline 16 · bottom 76 (64px tabBar + 12) · one toast · no auto-dismiss timers',
-      'Escape closes the topmost layer only · an alert never dismisses on scrim tap',
-    ],
-  },
-  {
-    id: 'legend-motion',
-    section: 'legend',
-    title: 'Motion & corner law',
-    state: 'FROZEN',
-    anatomy: [
-      'transitions animate transform/opacity only · all collapse under reduced motion',
-      'corners: 16 sheet+alert · 12 cards/CTA/field · 10 seg track · 8 seg thumb · 999 FAB/grabber/badge · 0 edge chrome',
-      'chrome that touches a stage edge never rounds the touching edge',
-    ],
-  },
-];
-
-// ---------------------------------------------------------------------------
-// HOOKS — container-width measurement (grid-feeder-console pattern): the
-// desktop stage is ~1045px inside a 1440px window, so only a
-// ResizeObserver on the wrapper can tell the two stages apart.
-// ---------------------------------------------------------------------------
-
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
   useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
+    const root = scroller.current;
+    if (!root) return;
+    const onScroll = () => {
+      let current = SECTIONS[0].id;
+      for (const s of SECTIONS) {
+        const el = root.querySelector<HTMLElement>(`#${s.id}`);
+        if (el && el.offsetTop - root.scrollTop < 160) current = s.id;
       }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
+      setSection(current);
+    };
+    root.addEventListener('scroll', onScroll, {passive: true});
+    return () => root.removeEventListener('scroll', onScroll);
+  }, []);
 
-// ---------------------------------------------------------------------------
-// GALLERY PRIMITIVES — SpecimenFrame / MiniStage / AnnotationBlock /
-// StatePill. Frozen stages are aria-hidden and built from divs; their
-// caption + annotation carry the accessible description instead.
-// ---------------------------------------------------------------------------
+  // The page around this one may already have picked light or dark.
+  useEffect(() => {
+    if (scheme !== null || !scroller.current) return;
+    const set = getComputedStyle(scroller.current).colorScheme;
+    setIsDark(set === 'dark' || (set !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches));
+  }, [scheme]);
 
-function StatePill({state}: {state: SpecimenState}) {
-  return <span style={state === 'LIVE' ? styles.pillLive : styles.pillFrozen}>{state}</span>;
-}
-
-function AnnotationBlock({lines}: {lines: string[]}) {
-  return (
-    <div style={styles.annotation}>
-      {lines.map(line => (
-        <div key={line} style={styles.annotationLine}>
-          ↳ {line}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function MiniStage({frozen, height, children}: {frozen: boolean; height?: number; children: ReactNode}) {
-  return (
-    <div style={height != null ? {...styles.miniStage, height} : styles.miniStage} aria-hidden={frozen || undefined}>
-      {children}
-    </div>
-  );
-}
-
-function SpecimenFrame({spec, children}: {spec: SpecimenDef; children: ReactNode}) {
-  const captionId = `kcg-cap-${spec.id}`;
-  return (
-    <section role="group" aria-labelledby={captionId} style={styles.frame}>
-      <div style={styles.frameCaption}>
-        <span id={captionId} style={styles.frameTitle}>
-          {spec.title}
-        </span>
-        <StatePill state={spec.state} />
-      </div>
-      {children}
-      <AnnotationBlock lines={spec.anatomy} />
-    </section>
-  );
-}
-
-// 11/600 overline tag inside a stage ('EXPANDED', 'STRESS', …).
-function StageTag({children}: {children: ReactNode}) {
-  return <div style={styles.stageTag}>{children}</div>;
-}
-
-// ---------------------------------------------------------------------------
-// NAV BAR SPECIMENS — frozen stills rendered from a variant prop. Every
-// interactive-looking element is a DIV (never <button>) because the
-// MiniStage is aria-hidden; the live kit's equivalents are real buttons.
-// ---------------------------------------------------------------------------
-
-type NavVariant = 'plain' | 'largeExpanded' | 'largeCollapsed' | 'search' | 'edit';
-
-function NavBarSpec({variant, title, query}: {variant: NavVariant; title: string; query?: string}) {
-  const hairline = variant !== 'largeExpanded' && variant !== 'search';
-  return (
-    <div>
-      <div style={hairline ? styles.specBar : {...styles.specBar, ...styles.specBarNoHairline}}>
-        <div style={styles.navLeading}>
-          {variant === 'edit' ? (
-            <div style={styles.specTextBtn}>Cancel</div>
-          ) : variant === 'plain' || variant === 'search' ? (
-            <div style={styles.specBackSlot}>
-              <Icon icon={ChevronLeftIcon} size="lg" color="inherit" />
-              <span style={styles.specBackLabel}>{NAV_TITLES.large}</span>
-            </div>
-          ) : (
-            <div style={styles.brandSlot}>
-              <span style={styles.brandMark}>K</span>
-            </div>
-          )}
-        </div>
-        <div style={variant === 'largeExpanded' ? {...styles.specTitle, opacity: 0} : styles.specTitle}>{title}</div>
-        <div style={styles.navTrailing}>
-          {variant === 'edit' ? (
-            <div style={{...styles.specTextBtn, ...styles.specTextBtnStrong}}>Done</div>
-          ) : (
-            <div style={styles.specIconSlot}>
-              <Icon icon={MoreHorizontalIcon} size="md" color="inherit" />
-            </div>
-          )}
-        </div>
-      </div>
-      {variant === 'largeExpanded' ? (
-        <div style={styles.specLargeRow}>
-          <span style={styles.specLargeTitle}>{title}</span>
-        </div>
-      ) : null}
-      {variant === 'search' ? (
-        <div style={styles.specSearchBar}>
-          <div style={styles.specSearchField}>
-            <Icon icon={SearchIcon} size="sm" color="inherit" />
-            <span style={styles.specSearchQuery}>{query}</span>
-            <span style={styles.specSearchClear}>
-              <Icon icon={XCircleIcon} size="sm" color="inherit" />
-            </span>
-          </div>
-          <div style={styles.specSearchCancel}>Cancel</div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// TAB BAR SPECIMEN — real buttons when live (aria-pressed + tint), inert
-// divs when frozen (badges frame).
-// ---------------------------------------------------------------------------
-
-function TabBarSpec({
-  activeId,
-  live,
-  withBadges,
-  onSelect,
-}: {
-  activeId: string;
-  live: boolean;
-  withBadges: boolean;
-  onSelect?: (id: string) => void;
-}) {
-  return (
-    <div style={styles.tabBar}>
-      {TABS.map(tab => {
-        const active = tab.id === activeId;
-        const itemStyle = active ? {...styles.tabItem, ...styles.tabItemActive} : styles.tabItem;
-        const inner = (
-          <>
-            <span style={styles.tabIconWrap}>
-              <Icon icon={tab.icon} size="lg" color="inherit" />
-              {withBadges && tab.badge != null ? <span style={styles.tabBadge}>{tab.badge}</span> : null}
-            </span>
-            <span style={active ? {...styles.tabLabel, ...styles.tabLabelActive} : styles.tabLabel}>{tab.label}</span>
-          </>
-        );
-        if (!live) {
-          return (
-            <div key={tab.id} className="kcg-tint" style={itemStyle}>
-              {inner}
-            </div>
-          );
-        }
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            className="kcg-btn kcg-focusable kcg-tint"
-            style={itemStyle}
-            aria-pressed={active}
-            onClick={() => onSelect?.(tab.id)}>
-            {inner}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// EDIT TOOLBAR SPECIMEN — 64px contextual toolbar; destructive at the
-// LEADING end, primary safe verb trailing (ergonomics law).
-// ---------------------------------------------------------------------------
-
-function EditToolbarSpec({enabled}: {enabled: boolean}) {
-  const [deleteLabel, selectAllLabel, moveLabel] = TOOLBAR_ACTIONS;
-  return (
-    <div style={styles.editToolbar}>
-      <div style={{...styles.toolbarBtn, ...(enabled ? styles.toolbarDelete : styles.toolbarDisabled)}}>{deleteLabel}</div>
-      <div style={{...styles.toolbarBtn, ...(enabled ? styles.toolbarSelectAll : styles.toolbarDisabled)}}>
-        {selectAllLabel}
-      </div>
-      <div style={{...styles.toolbarBtn, ...(enabled ? styles.toolbarMove : styles.toolbarDisabled)}}>{moveLabel}</div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SEGMENTED CONTROL — the real, live control: role radiogroup, 44px hits
-// (36px track + 4px block padding), arrow-key movement, 200ms thumb.
-// ---------------------------------------------------------------------------
-
-function SegmentedControl({
-  segments,
-  value,
-  onChange,
-  reducedMotion,
-  label,
-}: {
-  segments: string[];
-  value: number;
-  onChange: (index: number) => void;
-  reducedMotion: boolean;
-  label: string;
-}) {
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    const next =
-      event.key === 'ArrowRight' ? Math.min(value + 1, segments.length - 1) : Math.max(value - 1, 0);
-    if (next === value) return;
-    onChange(next);
-    const radios = event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]');
-    radios[next]?.focus({preventScroll: true});
+  const flip = () => {
+    setScheme(isDark ? 'light' : 'dark');
+    setIsDark(!isDark);
   };
+
   return (
-    <div role="radiogroup" aria-label={label} style={styles.segWrap} onKeyDown={handleKeyDown}>
-      <div style={styles.segTrack}>
-        <div
-          className={reducedMotion ? undefined : 'kcg-thumb'}
-          style={{
-            ...styles.segThumb,
-            width: `calc((100% - 4px) / ${segments.length})`,
-            transform: `translateX(${value * 100}%)`,
-          }}
-          aria-hidden
-        />
-        {segments.map((segment, index) => (
-          <button
-            key={segment}
-            type="button"
-            role="radio"
-            aria-checked={index === value}
-            tabIndex={index === value ? 0 : -1}
-            className="kcg-btn kcg-focusable"
-            style={index === value ? {...styles.segItem, ...styles.segItemActive} : styles.segItem}
-            onClick={() => onChange(index)}>
-            {segment}
+    <div style={{...TOKENS, ...(scheme ? {colorScheme: scheme} : {})}} {...stylex.props(styles.page)}>
+      <main {...stylex.props(styles.phone)}>
+        <header {...stylex.props(styles.bar)}>
+          <svg width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="Kestrel"><path d="M2 12q9-1 13 5 4-6 13-5-3 7-9 8l-4 7-4-7q-6-1-9-8z" fill="var(--k)" /><path d="M12 9.500q0-4 3.500-4 3 0 4 2.500l-3 1z" fill="var(--k)" /></svg>
+          <h1 {...stylex.props(styles.barTitle)}>Mobile chrome</h1>
+          <Switch label="Lines" labelPosition="start" size="sm" value={lines} onChange={setLines} />
+          <button type="button" aria-label="Switch light and dark" {...stylex.props(styles.icon44)} onClick={flip}>
+            <span {...stylex.props(styles.sun)}><Icon icon={isDark ? SunIcon : MoonIcon} /></span>
           </button>
-        ))}
-      </div>
+        </header>
+        <nav aria-label="Sections" {...stylex.props(styles.links)}>
+          {SECTIONS.map(s => (
+            <button key={s.id} type="button" aria-current={section === s.id ? 'true' : undefined} {...stylex.props(styles.link, section === s.id && styles.linkOn)} onClick={() => {
+              const root = scroller.current;
+              const el = root?.querySelector<HTMLElement>(`#${s.id}`);
+              if (root && el) root.scrollTo({top: el.offsetTop - 8, behavior: 'smooth'});
+            }}>{s.name}</button>
+          ))}
+        </nav>
+
+        <div ref={scroller} {...stylex.props(styles.scroll)}>
+          <section id="bars" aria-label="Bars" {...stylex.props(styles.section)}>
+            <Specimen lines={lines} name="Title bar" rule="A large title belongs to the first screen of a tab. Scroll the list and it shrinks into the bar.">
+              <TitleBar />
+            </Specimen>
+            <Specimen lines={lines} name="Search" rule="The field takes the whole bar and Cancel puts it back. Results change with every letter.">
+              <SearchBar />
+            </Specimen>
+            <Specimen lines={lines} name="Selecting" rule="The title counts, the tab bar steps aside, and Delete keeps to the far left, away from the thumb.">
+              <Selecting />
+            </Specimen>
+            <Specimen lines={lines} name="Tab bar" rule="Three to five places, never actions. A badge is a number people can clear, and stops at 99+.">
+              <TabBar />
+            </Specimen>
+          </section>
+
+          <section id="controls" aria-label="Controls" {...stylex.props(styles.section)}>
+            <Specimen lines={lines} name="Segments" rule="Two to four views of the same list. The words stay put; only the thumb moves.">
+              <Segments />
+            </Specimen>
+            <Specimen lines={lines} name="Floating button" rule="The one thing people come here to make. Scrolling down folds the label away, scrolling up brings it back.">
+              <FloatingButton />
+            </Specimen>
+            <Specimen lines={lines} name="Footer button" rule="Keeps its width while it works, so nothing under a thumb moves. Tap it.">
+              <FooterButton />
+            </Specimen>
+          </section>
+
+          <section id="layers" aria-label="Layers" {...stylex.props(styles.section)}>
+            <Specimen lines={lines} name="Sheet" rule="Rests at half and full height, and leaves when dragged below a quarter. Drag the handle or tap it.">
+              <Sheet />
+            </Specimen>
+            <Specimen lines={false} name="What covers what" rule="Tap a layer. Anything in a higher layer hides the ones under it, and only an alert may cover a full screen.">
+              <Stack />
+            </Specimen>
+          </section>
+        </div>
+      </main>
     </div>
   );
 }
 
-// Frozen 2-segment still with a 35%-opacity disabled segment.
-function SegmentedFrozen() {
+// ============= MEASURING =============
+
+interface Dim {
+  key: string;
+  side: 'h' | 'w' | 'box';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Reads every `data-dim` inside the stage. "h" draws the height just left of
+ * the element, "w" the width under the element, "box" outlines a touch target.
+ */
+function Specimen({name, rule, lines, children}: {name: string; rule: string; lines: boolean; children: ReactNode}) {
+  const stage = useRef<HTMLDivElement>(null);
+  const [dims, setDims] = useState<Dim[]>([]);
+
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el || !lines) return;
+    const measure = () => {
+      const frame = el.getBoundingClientRect();
+      const next = [...el.querySelectorAll<HTMLElement>('[data-dim]')].flatMap((node, i) => {
+        const r = node.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) return [];
+        return (node.dataset.dim ?? '').split(' ').map(side => ({
+          key: `${i}${side}`,
+          side: side as Dim['side'],
+          x: Math.round(r.left - frame.left),
+          y: Math.round(r.top - frame.top),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+        }));
+      });
+      setDims(old => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+    };
+    measure();
+    const timer = window.setInterval(measure, 60);
+    return () => window.clearInterval(timer);
+  }, [lines]);
+
   return (
-    <div style={styles.segWrap}>
-      <div style={styles.segTrack}>
-        <div style={{...styles.segThumb, width: 'calc((100% - 4px) / 2)'}} aria-hidden />
-        <div style={{...styles.segItem, ...styles.segItemActive}}>{SEGMENTS_2[0]}</div>
-        <div style={{...styles.segItem, ...styles.segItemDisabled}}>{SEGMENTS_2[1]}</div>
+    <article {...stylex.props(styles.specimen)}>
+      <h2 {...stylex.props(styles.name)}>{name}</h2>
+      <div ref={stage} {...stylex.props(styles.stage)}>
+        {children}
+        {lines ? (
+          <svg {...stylex.props(styles.redlines)} aria-hidden="true">
+            {dims.map(d => <Redline key={d.key} dim={d} />)}
+          </svg>
+        ) : null}
       </div>
-    </div>
+      <p {...stylex.props(styles.rule)}>{rule}</p>
+    </article>
   );
 }
 
-// ---------------------------------------------------------------------------
-// FAB / FOOTER / SHEET / COVER SPECIMENS — frozen stills.
-// ---------------------------------------------------------------------------
-
-function FabSpec({variant, label}: {variant: 'standard' | 'extended' | 'pressed'; label?: string}) {
-  if (variant === 'extended') {
+function Redline({dim: {side, x, y, w, h}}: {dim: Dim}) {
+  if (side === 'box') {
     return (
-      <div style={styles.fabExtended}>
-        <Icon icon={PlusIcon} size="md" color="inherit" />
-        <span>{label}</span>
-      </div>
+      <g>
+        <rect x={x + 0.5} y={y + 0.5} width={w - 1} height={h - 1} fill="var(--red-tint)" stroke="var(--red)" strokeDasharray="3 3" />
+      </g>
     );
   }
+  const text = String(side === 'h' ? h : w);
+  const pill = text.length * 7 + 9;
+  if (side === 'h') {
+    const cx = x - 16;
+    return (
+      <g>
+        <path d={`M${cx} ${y + 0.5}V${y + h - 0.5}M${cx - 4} ${y + 0.5}h8M${cx - 4} ${y + h - 0.5}h8`} stroke="var(--red)" fill="none" />
+        <rect x={cx - pill / 2} y={y + h / 2 - 9} width={pill} height="18" rx="4" fill="var(--red)" />
+        <text x={cx} y={y + h / 2 + 4.500} textAnchor="middle" fontSize="12" fontWeight="650" fill="var(--red-on)">{text}</text>
+      </g>
+    );
+  }
+  const cy = y + h + 12;
   return (
-    <div style={variant === 'pressed' ? {...styles.fabStandard, transform: 'scale(0.92)'} : styles.fabStandard}>
-      <Icon icon={PlusIcon} size="lg" color="inherit" />
-    </div>
+    <g>
+      <path d={`M${x + 0.5} ${cy}H${x + w - 0.5}M${x + 0.5} ${cy - 4}v8M${x + w - 0.5} ${cy - 4}v8`} stroke="var(--red)" fill="none" />
+      <rect x={x + w / 2 - pill / 2} y={cy - 9} width={pill} height="18" rx="4" fill="var(--red)" />
+      <text x={x + w / 2} y={cy + 4.500} textAnchor="middle" fontSize="12" fontWeight="650" fill="var(--red-on)">{text}</text>
+    </g>
   );
 }
 
-// The ONE legal spinner — 16px, inline, inside the pressed CTA only.
-function InlineSpinner() {
-  return <span className="kcg-spin" style={styles.spinner} />;
-}
+// ============= SPECIMENS =============
 
-function StickyFooterSpec({busy, label}: {busy: boolean; label: string}) {
-  return (
-    <div style={styles.footerChrome}>
-      <div style={busy ? {...styles.ctaBtn, ...styles.ctaBtnPressed} : styles.ctaBtn}>
-        {busy ? <InlineSpinner /> : null}
-        <span style={styles.ctaLabel}>{label}</span>
-      </div>
-    </div>
-  );
-}
-
-function SheetSpec({detent, title}: {detent: 'medium' | 'large'; title: string}) {
+function MailRows({rows, selected, onPick}: {rows: typeof MAIL; selected?: string[]; onPick?: (from: string) => void}) {
   return (
     <>
-      {/* Backdrop content the scrim dims — proves the layering visually. */}
-      <div style={{...styles.sheetBackdropRow, marginTop: 16}} />
-      <div style={{...styles.sheetBackdropRow, marginTop: 12}} />
-      <div style={{...styles.sheetBackdropRow, marginTop: 12}} />
-      <div style={styles.sheetScrim} />
-      <div style={{...styles.sheet, height: detent === 'medium' ? '55%' : 'calc(100% - 56px)'}}>
-        <div style={styles.sheetGrabberZone}>
-          <span style={styles.sheetGrabber} />
-        </div>
-        <div style={styles.sheetHeader}>
-          <span />
-          <span style={styles.sheetTitle}>{title}</span>
-          <span style={styles.navTrailing}>
-            <span style={styles.specIconSlot}>
-              <Icon icon={XIcon} size="md" color="inherit" />
-            </span>
-          </span>
-        </div>
-        <div style={styles.sheetBody}>
-          {/* Deterministic skeleton-convention widths: 60 / 45 / 70%. */}
-          <div style={{...styles.placeholderBar, width: '60%'}} />
-          <div style={{...styles.placeholderBar, width: '45%'}} />
-          <div style={{...styles.placeholderBar, width: '70%'}} />
-        </div>
-      </div>
+      {rows.map(m => {
+        const on = selected?.includes(m.from) ?? false;
+        const inner = (
+          <>
+            {selected ? <span {...stylex.props(styles.check, on && styles.checkOn)}>{on ? <Icon icon={CheckIcon} size="xsm" strokeWidth={3} /> : null}</span> : null}
+            <span {...stylex.props(styles.mailText)}><b {...stylex.props(styles.mailFrom)}>{m.from}</b>{m.text}</span>
+          </>
+        );
+        return onPick ? (
+          <button key={m.from} type="button" role="checkbox" aria-checked={on} {...stylex.props(styles.mail, styles.mailButton)} onClick={() => onPick(m.from)}>{inner}</button>
+        ) : (
+          <div key={m.from} {...stylex.props(styles.mail)}>{inner}</div>
+        );
+      })}
     </>
   );
 }
 
-function CoverSpec() {
+function TitleBar() {
+  const [top, setTop] = useState(0);
+  const small = top > 34;
   return (
-    <div style={styles.cover}>
-      <div style={styles.specBar}>
-        <div style={styles.navLeading}>
-          <div style={{...styles.specIconSlot, color: 'var(--color-text-primary)'}}>
-            <Icon icon={XIcon} size="lg" color="inherit" />
-          </div>
-        </div>
-        <div style={styles.specTitle}>{COVER_TITLE}</div>
-        <div style={styles.navTrailing}>
-          <div style={{...styles.specTextBtn, ...styles.specTextBtnStrong}}>Done</div>
-        </div>
+    <div {...stylex.props(styles.device)} style={{height: 236}}>
+      <div data-dim="h" {...stylex.props(styles.navBar, small && styles.navLine)}>
+        <span {...stylex.props(styles.navSide)}>
+          <span data-dim="box" {...stylex.props(styles.glyph44)}><Icon icon={ChevronLeftIcon} /></span>
+        </span>
+        <span {...stylex.props(styles.navTitle, small && styles.navTitleOn)}>Inbox</span>
+        <span data-dim="box" {...stylex.props(styles.glyph44)}><Icon icon={PencilIcon} /></span>
       </div>
-      <div style={{padding: 16}}>
-        <div style={styles.coverFieldLabel}>Title</div>
-        <div style={styles.coverField} />
-        <div style={{...styles.coverFieldLabel, marginTop: 16}}>Note</div>
-        <div style={{...styles.coverField, height: 96}} />
+      <div tabIndex={0} role="region" aria-label="Scrolling inbox" {...stylex.props(styles.inner)} onScroll={e => setTop(e.currentTarget.scrollTop)}>
+        <div data-dim={small ? undefined : 'h'} {...stylex.props(styles.large)}>Inbox</div>
+        <MailRows rows={MAIL} />
       </div>
     </div>
   );
 }
 
-function LegendList({rows}: {rows: {name: string; value: string}[]}) {
+function SearchBar() {
+  const [open, setOpen] = useState(true);
+  const [query, setQuery] = useState('quarterly');
+  const found = MAIL.filter(m => `${m.from} ${m.text}`.toLowerCase().includes(query.trim().toLowerCase()));
   return (
-    <div style={styles.legendCard}>
-      {rows.map((row, index) => (
-        <div key={row.name}>
-          {index > 0 ? <div style={styles.rowDivider} /> : null}
-          <div style={styles.legendRow}>
-            <span style={styles.legendName}>{row.name}</span>
-            <span style={styles.legendValue}>{row.value}</span>
-          </div>
+    <div {...stylex.props(styles.device)} style={{height: 208}}>
+      <div {...stylex.props(styles.navBar, styles.navLine, styles.searchBar)}>
+        <label data-dim="h" {...stylex.props(styles.search)}>
+          <Icon icon={SearchIcon} size="sm" />
+          <input aria-label="Search mail" value={query} placeholder="Search mail" onFocus={() => setOpen(true)} onChange={e => setQuery(e.target.value)} {...stylex.props(styles.searchInput)} />
+          {query !== '' ? <button type="button" aria-label="Clear" {...stylex.props(styles.clear)} onClick={() => setQuery('')}><span {...stylex.props(styles.clearDot)}><Icon icon={XIcon} size="xsm" /></span></button> : null}
+        </label>
+        {open ? <button type="button" {...stylex.props(styles.textButton)} onClick={() => { setOpen(false); setQuery(''); }}>Cancel</button> : null}
+      </div>
+      <div {...stylex.props(styles.inner)}>
+        {found.length === 0 ? <p {...stylex.props(styles.none)}>No mail matches “{query}”</p> : <MailRows rows={found} />}
+      </div>
+    </div>
+  );
+}
+
+function Selecting() {
+  const [on, setOn] = useState(true);
+  const [picked, setPicked] = useState(['Paper Street Press', 'Library']);
+  const [gone, setGone] = useState<string[]>([]);
+  const rows = MAIL.filter(m => !gone.includes(m.from)).slice(0, 3);
+  const clear = () => {
+    setGone(now => (now.length + picked.length >= MAIL.length ? [] : [...now, ...picked]));
+    setPicked([]);
+  };
+  return (
+    <div {...stylex.props(styles.device)} style={{height: 288}}>
+      <div {...stylex.props(styles.navBar, styles.navLine)}>
+        <button type="button" {...stylex.props(styles.textButton)} onClick={() => setPicked(picked.length === rows.length ? [] : rows.map(r => r.from))} style={{visibility: on ? 'visible' : 'hidden'}}>{picked.length === rows.length ? 'None' : 'All'}</button>
+        <span {...stylex.props(styles.navTitle, styles.navTitleOn)}>{!on ? 'Inbox' : picked.length === 0 ? 'Select mail' : `${picked.length} selected`}</span>
+        <button type="button" {...stylex.props(styles.textButton)} onClick={() => { setOn(!on); setPicked([]); }}>{on ? 'Done' : 'Select'}</button>
+      </div>
+      <div {...stylex.props(styles.inner)}>
+        <MailRows rows={rows} selected={on ? picked : undefined} onPick={on ? from => setPicked(now => (now.includes(from) ? now.filter(x => x !== from) : [...now, from])) : undefined} />
+      </div>
+      {on ? (
+        <div data-dim="h" {...stylex.props(styles.tools)}>
+          <button type="button" disabled={picked.length === 0} {...stylex.props(styles.tool, styles.toolDelete, picked.length === 0 && styles.toolOff)} onClick={clear}><Icon icon={Trash2Icon} />Delete</button>
+          <button type="button" disabled={picked.length === 0} {...stylex.props(styles.tool, picked.length === 0 && styles.toolOff)} onClick={clear}><Icon icon={ArchiveIcon} />Archive</button>
         </div>
+      ) : (
+        <Tabs value="inbox" onChange={() => undefined} badge={3} />
+      )}
+    </div>
+  );
+}
+
+function Tabs({value, onChange, badge, measured}: {value: string; onChange: (v: string) => void; badge: number; measured?: boolean}) {
+  return (
+    <div data-dim={measured ? 'h' : undefined} role="tablist" aria-label="Example tabs" {...stylex.props(styles.tabs)}>
+      {[{id: 'inbox', name: 'Inbox', icon: InboxIcon}, {id: 'search', name: 'Search', icon: SearchIcon}, {id: 'you', name: 'You', icon: UserIcon}].map(t => (
+        <button key={t.id} type="button" role="tab" aria-selected={value === t.id} {...stylex.props(styles.tab, value === t.id && styles.tabOn)} onClick={() => onChange(t.id)}>
+          <span {...stylex.props(styles.tabIcon)}>
+            <Icon icon={t.icon} size="lg" />
+            {t.id === 'inbox' && badge > 0 ? <span {...stylex.props(styles.badge)}>{badge > 99 ? '99+' : badge}</span> : null}
+          </span>
+          {t.name}
+        </button>
       ))}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-// The quarantined brand literal flowed into --color-brand for the whole
-// shell (custom property needs the CSSProperties cast).
-const brandVar = {'--color-brand': BRAND} as CSSProperties;
-
-interface GalleryState {
-  // null = inherit the demo scheme; the navBar toggle writes an explicit
-  // override so both themes are provable from inside the template.
-  scheme: 'light' | 'dark' | null;
-  segChoice: number;
-  activeTab: string;
+function TabBar() {
+  const [tab, setTab] = useState('inbox');
+  const [count, setCount] = useState(3);
+  return (
+    <div {...stylex.props(styles.device)}>
+      <div {...stylex.props(styles.badgeRow)}>
+        <span>Unread</span>
+        <span role="group" aria-label="Unread count" {...stylex.props(styles.badgeSet)}>
+          {[0, 3, 48, 120].map(n => <button key={n} type="button" aria-pressed={count === n} {...stylex.props(styles.count, count === n && styles.countOn)} onClick={() => setCount(n)}>{n}</button>)}
+        </span>
+      </div>
+      <Tabs value={tab} onChange={setTab} badge={count} measured />
+    </div>
+  );
 }
 
-export default function MobileChromeGalleryTemplate() {
-  // Container-width column decision: ≥720px of WRAPPER width → centered
-  // 390px phone column (desktop stage); viewport query is the first-frame
-  // fallback before the ResizeObserver reports.
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth >= 720 : isWideViewport;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-  const systemDark = useMediaQuery('(prefers-color-scheme: dark)');
-
-  // ONE state owner — deliberately tiny because specimens are frozen by
-  // default: {scheme, segChoice, activeTab} + one update(patch).
-  const [gallery, setGallery] = useState<GalleryState>({scheme: null, segChoice: 0, activeTab: 'home'});
-  const update = (patch: Partial<GalleryState>) => setGallery(prev => ({...prev, ...patch}));
-
-  const effectiveScheme: 'light' | 'dark' = gallery.scheme ?? (systemDark ? 'dark' : 'light');
-
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...brandVar,
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-    ...(gallery.scheme != null ? {colorScheme: gallery.scheme} : null),
-  };
-
-  const renderSpecimen = (spec: SpecimenDef): ReactNode => {
-    switch (spec.id) {
-      case 'nav-plain':
-        return (
-          <MiniStage frozen>
-            <div style={styles.stageStack}>
-              <NavBarSpec variant="plain" title={NAV_TITLES.plain} />
-              <StageTag>Stress — title vs two fixed 44px slots</StageTag>
-              <NavBarSpec variant="plain" title={STRESS.navTitle} />
-            </div>
-          </MiniStage>
-        );
-      case 'nav-large':
-        return (
-          <MiniStage frozen>
-            <div style={styles.stageStack}>
-              <StageTag>Expanded — no hairline yet</StageTag>
-              <NavBarSpec variant="largeExpanded" title={NAV_TITLES.large} />
-              <StageTag>Collapsed — hairline on</StageTag>
-              <NavBarSpec variant="largeCollapsed" title={NAV_TITLES.large} />
-              <StageTag>Stress — 28px/700 single-line ellipsis</StageTag>
-              <NavBarSpec variant="largeExpanded" title={STRESS.largeTitle} />
-            </div>
-          </MiniStage>
-        );
-      case 'nav-search':
-        return (
-          <MiniStage frozen>
-            <div style={styles.stageStack}>
-              <NavBarSpec variant="search" title={NAV_TITLES.search} query={SEARCH_QUERY} />
-              <StageTag>Stress — input ellipsis, fixed clear + Cancel</StageTag>
-              <NavBarSpec variant="search" title={NAV_TITLES.search} query={STRESS.searchQuery} />
-            </div>
-          </MiniStage>
-        );
-      case 'nav-edit':
-        return (
-          <MiniStage frozen>
-            <div style={styles.stageStack}>
-              <NavBarSpec variant="edit" title={NAV_TITLES.edit} />
-              <StageTag>Stress — tabular-nums center slot</StageTag>
-              <NavBarSpec variant="edit" title={STRESS.editCount} />
-            </div>
-          </MiniStage>
-        );
-      case 'tab-five':
-        return (
-          <MiniStage frozen={false}>
-            <div style={{paddingTop: 24}}>
-              <TabBarSpec
-                activeId={gallery.activeTab}
-                live
-                withBadges={false}
-                onSelect={id => update({activeTab: id})}
-              />
-            </div>
-          </MiniStage>
-        );
-      case 'tab-badges':
-        return (
-          <MiniStage frozen>
-            <div style={{paddingTop: 24}}>
-              <TabBarSpec activeId="home" live={false} withBadges />
-            </div>
-          </MiniStage>
-        );
-      case 'edit-toolbar':
-        return (
-          <MiniStage frozen>
-            <StageTag>Enabled — selection ≥ 1</StageTag>
-            <EditToolbarSpec enabled />
-            <StageTag>Disabled — selection = 0</StageTag>
-            <EditToolbarSpec enabled={false} />
-          </MiniStage>
-        );
-      case 'seg-live':
-        return (
-          <MiniStage frozen={false}>
-            <div style={styles.stagePad}>
-              <SegmentedControl
-                segments={SEGMENTS_3}
-                value={gallery.segChoice}
-                onChange={index => update({segChoice: index})}
-                reducedMotion={reducedMotion}
-                label="Filter notes"
-              />
-            </div>
-          </MiniStage>
-        );
-      case 'seg-frozen':
-        return (
-          <MiniStage frozen>
-            <div style={styles.stagePad}>
-              <SegmentedFrozen />
-            </div>
-          </MiniStage>
-        );
-      case 'fab':
-        return (
-          <MiniStage frozen height={220}>
-            <div style={{position: 'absolute', top: 16, right: 16}}>
-              <FabSpec variant="extended" label={STRESS.fabLabel} />
-            </div>
-            <div style={{position: 'absolute', right: 16, bottom: 84}}>
-              <FabSpec variant="extended" label={FAB_LABEL} />
-            </div>
-            <div style={{position: 'absolute', right: 16, bottom: 16}}>
-              <FabSpec variant="standard" />
-            </div>
-            <div style={{position: 'absolute', left: 16, bottom: 16}}>
-              <FabSpec variant="pressed" />
-            </div>
-          </MiniStage>
-        );
-      case 'footer-default':
-        return (
-          <MiniStage frozen>
-            <div style={{paddingTop: 20}}>
-              <StickyFooterSpec busy={false} label={CTA_LABEL} />
-            </div>
-            <StageTag>Stress — single-line ellipsis in 48px</StageTag>
-            <StickyFooterSpec busy={false} label={STRESS.ctaLabel} />
-          </MiniStage>
-        );
-      case 'footer-busy':
-        return (
-          <MiniStage frozen>
-            <div style={{paddingTop: 20}}>
-              <StickyFooterSpec busy label={CTA_LABEL} />
-            </div>
-          </MiniStage>
-        );
-      case 'sheet-medium':
-        return (
-          <MiniStage frozen height={320}>
-            <SheetSpec detent="medium" title={SHEET_TITLE} />
-          </MiniStage>
-        );
-      case 'sheet-large':
-        return (
-          <MiniStage frozen height={320}>
-            <SheetSpec detent="large" title={STRESS.sheetTitle} />
-          </MiniStage>
-        );
-      case 'cover':
-        return (
-          <MiniStage frozen height={320}>
-            <CoverSpec />
-          </MiniStage>
-        );
-      case 'legend-layers':
-        return (
-          <MiniStage frozen={false}>
-            <LegendList rows={LAYER_LADDER} />
-          </MiniStage>
-        );
-      case 'legend-motion':
-        return (
-          <MiniStage frozen={false}>
-            <LegendList rows={MOTION_RULES} />
-          </MiniStage>
-        );
-      default:
-        return null;
-    }
-  };
-
+function Segments() {
+  const [value, setValue] = useState(0);
+  const names = ['Unread', 'Starred', 'All'];
+  const lists = [MAIL.slice(0, 2), MAIL.slice(2, 4), MAIL.slice(1, 3)];
   return (
-    <div ref={wrapRef} style={isDesktopColumn ? {...styles.wrap, ...styles.wrapDesktop} : styles.wrap}>
-      <style>{KCG_CSS}</style>
-      <div style={shellStyle}>
-        <h1 className="kcg-vh">{APP} — mobile chrome gallery</h1>
-
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <div style={styles.brandSlot} aria-hidden>
-              <span style={styles.brandMark}>K</span>
-            </div>
-          </div>
-          <div style={styles.navTitle}>Chrome Gallery</div>
-          <div style={styles.navTrailing}>
-            {/* LIVE theme switch — flips colorScheme on the shell so every
-                light-dark() token proves both themes. */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={effectiveScheme === 'dark'}
-              aria-label="Dark theme"
-              className="kcg-btn kcg-focusable"
-              style={styles.iconBtn}
-              onClick={() => update({scheme: effectiveScheme === 'dark' ? 'light' : 'dark'})}>
-              <Icon icon={effectiveScheme === 'dark' ? MoonIcon : SunIcon} size="md" color="inherit" />
-            </button>
-          </div>
-        </header>
-
-        <main style={styles.main}>
-          <p style={styles.intro}>
-            Every px in this file is the contract — {SPECIMENS.length} specimens across {SECTIONS.length} sections;
-            the sun/moon toggle proves both themes on every frame.
-          </p>
-
-          {SECTIONS.map(section => (
-            <section key={section.id} style={styles.sectionBlock}>
-              <h2 style={styles.sectionHeader}>{section.title}</h2>
-              <div style={styles.frameStack}>
-                {SPECIMENS.filter(spec => spec.section === section.id).map(spec => (
-                  <SpecimenFrame key={spec.id} spec={spec}>
-                    {renderSpecimen(spec)}
-                  </SpecimenFrame>
-                ))}
-              </div>
-            </section>
+    <div {...stylex.props(styles.device)} style={{height: 212}}>
+      <div {...stylex.props(styles.segWrap)}>
+        <div data-dim="h" role="radiogroup" aria-label="Which mail" {...stylex.props(styles.seg)}>
+          <span aria-hidden="true" {...stylex.props(styles.segThumb)} style={{transform: `translateX(${value * 100}%)`}} />
+          {names.map((n, i) => (
+            <button key={n} type="button" role="radio" aria-checked={i === value} tabIndex={i === value ? 0 : -1} {...stylex.props(styles.segItem, i === value && styles.segOn)} onClick={() => setValue(i)} onKeyDown={e => {
+              const move = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+              if (move === 0) return;
+              const next = (value + move + 3) % 3;
+              setValue(next);
+              (e.currentTarget.parentElement?.querySelectorAll('button')[next] as HTMLButtonElement | undefined)?.focus();
+            }}>{n}</button>
           ))}
+        </div>
+      </div>
+      <div {...stylex.props(styles.inner)}><MailRows rows={lists[value]} /></div>
+    </div>
+  );
+}
 
-          <div style={styles.terminalCaption}>All {SPECIMENS.length} specimens</div>
-        </main>
+function FloatingButton() {
+  const [folded, setFolded] = useState(false);
+  const [made, setMade] = useState(0);
+  const last = useRef(0);
+  return (
+    <div {...stylex.props(styles.device)} style={{height: 238}}>
+      <div tabIndex={0} role="region" aria-label="Scrolling list" {...stylex.props(styles.inner)} onScroll={e => {
+        const y = e.currentTarget.scrollTop;
+        if (Math.abs(y - last.current) > 6) {
+          setFolded(y > last.current);
+          last.current = y;
+        }
+      }}>
+        <MailRows rows={[...Array.from({length: made}, (_, i) => ({from: `Draft ${made - i}`, text: 'New message'})), ...MAIL]} />
+      </div>
+      <button type="button" data-dim="h" aria-label="New message" {...stylex.props(styles.fab)} onClick={() => setMade(made + 1)}>
+        <Icon icon={PencilIcon} />
+        <span {...stylex.props(styles.fabLabel, folded && styles.fabFolded)}>New message</span>
+      </button>
+    </div>
+  );
+}
+
+function FooterButton() {
+  const [state, setState] = useState<'ready' | 'busy' | 'done'>('ready');
+  useEffect(() => {
+    if (state === 'ready') return;
+    const t = window.setTimeout(() => setState(state === 'busy' ? 'done' : 'ready'), 1600);
+    return () => window.clearTimeout(t);
+  }, [state]);
+  return (
+    <div {...stylex.props(styles.device)}>
+      <div {...stylex.props(styles.total)}><span>Two tickets, row F</span><b>$1,284.00</b></div>
+      <div {...stylex.props(styles.footer)}>
+        <button type="button" data-dim="h" aria-busy={state === 'busy'} {...stylex.props(styles.cta)} onClick={() => state === 'ready' && setState('busy')}>
+          {state === 'busy' ? <Spinner size="sm" shade="inherit" aria-label="Paying" /> : state === 'done' ? <><Icon icon={CheckIcon} />Paid</> : 'Pay $1,284.00'}
+        </button>
       </div>
     </div>
   );
 }
+
+const STAGE = 320;
+
+function Sheet() {
+  const [height, setHeight] = useState(176);
+  const [dragging, setDragging] = useState(false);
+  const from = useRef<{y: number; h: number; moved: boolean} | null>(null);
+  const stops = [176, 280];
+  const settle = (h: number) => setHeight(h < STAGE / 4 ? 0 : Math.abs(h - stops[0]) < Math.abs(h - stops[1]) ? stops[0] : stops[1]);
+  const down = (e: PointerEvent<HTMLButtonElement>) => {
+    from.current = {y: e.clientY, h: height, moved: false};
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragging(true);
+  };
+  const move = (e: PointerEvent) => {
+    if (!from.current) return;
+    const dy = from.current.y - e.clientY;
+    if (Math.abs(dy) > 4) from.current.moved = true;
+    if (from.current.moved) setHeight(Math.max(20, Math.min(stops[1] + 8, from.current.h + dy)));
+  };
+  const up = () => {
+    setDragging(false);
+    if (from.current?.moved) settle(height);
+  };
+  return (
+    <div {...stylex.props(styles.device)} style={{height: STAGE}}>
+      <div {...stylex.props(styles.sheetPage)}>
+        <button type="button" {...stylex.props(styles.sheetOpen)} onClick={() => setHeight(stops[0])}>Sort and filter</button>
+      </div>
+      <span aria-hidden="true" {...stylex.props(styles.scrim)} style={{opacity: Math.min(1, height / stops[0]), pointerEvents: height > 0 ? 'auto' : 'none'}} onClick={() => setHeight(0)} />
+      <div data-dim={height > 0 ? 'h' : undefined} {...stylex.props(styles.sheet, dragging && styles.sheetDrag)} style={{height}} inert={height === 0}>
+        <button type="button" aria-label={height > stops[0] ? 'Make the sheet smaller' : 'Make the sheet taller'} {...stylex.props(styles.grab)} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClick={() => {
+          if (!from.current?.moved) setHeight(height > stops[0] ? stops[0] : stops[1]);
+        }}><span {...stylex.props(styles.grabBar)} /></button>
+        {['Newest first', 'Oldest first', 'Largest first', 'By person', 'With photos'].map((s, i) => <div key={s} {...stylex.props(styles.sheetRow)}>{s}{i === 0 ? <Icon icon={CheckIcon} size="sm" /> : null}</div>)}
+      </div>
+    </div>
+  );
+}
+
+const LAYERS = [
+  {name: 'Page', use: 'Everything that scrolls.'},
+  {name: 'Bars', use: 'Title bar, tab bar, footer button. The page slides under them.'},
+  {name: 'Toast', use: 'Sits above the bars, never over a sheet. Gone in six seconds.'},
+  {name: 'Sheet', use: 'Brings a scrim that dims the page and the bars.'},
+  {name: 'Full screen', use: 'Camera, photo viewer. Hides everything, including the clock.'},
+  {name: 'Alert', use: 'Only when nothing else can happen first.'},
+];
+
+/** The same six layers, pulled apart. */
+function Stack() {
+  const [on, setOn] = useState(3);
+  return (
+    <div {...stylex.props(styles.stack)}>
+      <svg viewBox="0 0 340 268" width="100%" role="img" aria-label={`Layer ${on + 1} of 6: ${LAYERS[on].name}`}>
+        {LAYERS.map((l, i) => {
+          const y = 222 - i * 36 - (i > on ? 14 : 0);
+          const lit = i === on;
+          return (
+            <g key={l.name} transform={`translate(22 ${y})`} {...stylex.props(styles.layer)} onClick={() => setOn(i)}>
+              <path d="M88 -26L176 6 88 38 0 6z" fill={lit ? 'var(--k)' : 'var(--paper)'} stroke={lit ? 'var(--k)' : 'var(--color-border-emphasized)'} strokeWidth="1.500" strokeLinejoin="round" fillOpacity={lit ? 1 : 0.94} />
+              <path d={LAYER_ART[i]} fill={lit ? 'var(--k-on)' : 'var(--color-border-emphasized)'} />
+              <path d="M178 6H200" stroke={lit ? 'var(--k)' : 'var(--color-border-emphasized)'} strokeWidth="1.500" />
+              <text x="208" y="11" fontSize="15" fontWeight={lit ? 700 : 500} fill={lit ? 'var(--k)' : 'var(--color-text-secondary)'}>{l.name}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <div role="radiogroup" aria-label="Layer" {...stylex.props(styles.layerPick)}>
+        {LAYERS.map((l, i) => <button key={l.name} type="button" role="radio" aria-checked={i === on} aria-label={l.name} {...stylex.props(styles.layerDot, i === on && styles.layerDotOn)} onClick={() => setOn(i)}>{i + 1}</button>)}
+      </div>
+      <p {...stylex.props(styles.layerUse)}><b>{LAYERS[on].name}.</b> {LAYERS[on].use}</p>
+    </div>
+  );
+}
+
+/** What each layer holds, drawn on the same tilted square. */
+const LAYER_ART = [
+  'M44 4L88 -12 96 -9 52 7zM58 9L102 -7 110 -4 66 12zM72 14L116 -2 124 1 80 17z',
+  'M66 -14L88 -22 154 2 132 10zM22 2L30 -1 96 23 88 26z',
+  'M44 8L58 3 110 22 96 27z',
+  'M12 6L52 -8.500 128 19 88 34z',
+  'M12 6L88 -21.500 164 6 88 33.500z',
+  'M52 6L88 -7 124 6 88 19z',
+];
+
+const focus = {outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '-2px'} as const;
+const calm = '@media (prefers-reduced-motion: reduce)';
+
+const styles = stylex.create({
+  page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)'},
+  phone: {position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border)'}},
+  bar: {display: 'flex', alignItems: 'center', gap: '10px', height: '56px', flexShrink: 0, paddingInline: '16px 6px'},
+  barTitle: {flex: 1, margin: 0, fontSize: '19px', lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.01em'},
+  icon44: {display: 'grid', placeItems: 'center', width: '44px', height: '44px', padding: 0, borderWidth: 0, borderRadius: '50%', backgroundColor: 'transparent', color: 'inherit', cursor: 'pointer', ...focus},
+  sun: {display: 'flex'},
+  links: {display: 'flex', flexShrink: 0, paddingInline: '8px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  link: {position: 'relative', height: '44px', paddingInline: '12px', borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontSize: '15px', fontWeight: 550, cursor: 'pointer', borderRadius: '8px', ...focus},
+  linkOn: {color: 'var(--color-text-primary)', fontWeight: 700, boxShadow: 'inset 0 -2px 0 var(--k)', borderRadius: 0},
+  scroll: {position: 'relative', flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingBottom: '40px'},
+  section: {display: 'block'},
+  specimen: {paddingInline: '16px', paddingTop: '20px'},
+  name: {margin: 0, paddingBottom: '10px', fontSize: '17px', lineHeight: '22px', fontWeight: 650},
+  rule: {margin: 0, paddingTop: '10px', fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)'},
+  stage: {position: 'relative', paddingBlock: '14px', paddingInline: '36px 14px', borderRadius: '20px', backgroundColor: 'var(--stage)'},
+  redlines: {position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible', fontVariantNumeric: 'tabular-nums'},
+  device: {position: 'relative', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '10px', backgroundColor: 'var(--paper)'},
+  inner: {flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', ...focus},
+  navBar: {position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '52px', boxSizing: 'border-box', flexShrink: 0, paddingInline: '4px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'transparent'},
+  navLine: {borderBottomColor: 'var(--color-border)'},
+  navSide: {display: 'flex'},
+  navTitle: {position: 'absolute', left: '50%', transform: 'translateX(-50%)', fontSize: '17px', fontWeight: 650, whiteSpace: 'nowrap', opacity: 0, transitionProperty: 'opacity', transitionDuration: '160ms', fontVariantNumeric: 'tabular-nums'},
+  navTitleOn: {opacity: 1},
+  glyph44: {display: 'grid', placeItems: 'center', width: '44px', height: '44px', color: 'var(--k)'},
+  large: {boxSizing: 'border-box', height: '44px', paddingInlineStart: '16px', fontSize: '30px', lineHeight: '40px', fontWeight: 750, letterSpacing: '-0.02em'},
+  mail: {display: 'flex', alignItems: 'center', gap: '12px', minHeight: '58px', boxSizing: 'border-box', paddingInline: '16px 14px', fontSize: '14px', lineHeight: '19px', color: 'var(--color-text-secondary)', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  mailButton: {width: '100%', borderTopWidth: 0, borderInlineWidth: 0, backgroundColor: 'transparent', textAlign: 'start', cursor: 'pointer', ...focus},
+  mailText: {minWidth: 0},
+  mailFrom: {display: 'block', fontSize: '15px', fontWeight: 650, color: 'var(--color-text-primary)'},
+  check: {display: 'grid', placeItems: 'center', width: '22px', height: '22px', boxSizing: 'border-box', flexShrink: 0, borderRadius: '50%', borderWidth: '2px', borderStyle: 'solid', borderColor: 'var(--color-border-emphasized)', color: 'var(--k-on)'},
+  checkOn: {borderColor: 'var(--k)', backgroundColor: 'var(--k)'},
+  searchBar: {gap: '2px', paddingInlineStart: '12px'},
+  search: {display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0, height: '38px', paddingInlineStart: '12px', borderRadius: '12px', backgroundColor: 'var(--color-background-muted)', color: 'var(--color-text-secondary)'},
+  searchInput: {flex: 1, minWidth: 0, height: '100%', padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-primary)', fontFamily: 'inherit', fontSize: '16px', outline: 'none'},
+  clear: {display: 'grid', placeItems: 'center', width: '40px', height: '40px', padding: 0, borderWidth: 0, borderRadius: '50%', backgroundColor: 'transparent', cursor: 'pointer', ...focus},
+  clearDot: {display: 'grid', placeItems: 'center', width: '19px', height: '19px', borderRadius: '50%', backgroundColor: 'var(--color-text-secondary)', color: 'var(--paper)'},
+  textButton: {height: '44px', minWidth: '44px', paddingInline: '12px', borderWidth: 0, borderRadius: '10px', backgroundColor: 'transparent', color: 'var(--k)', fontSize: '16px', fontWeight: 600, cursor: 'pointer', ...focus},
+  none: {margin: 0, paddingTop: '48px', textAlign: 'center', fontSize: '15px', color: 'var(--color-text-secondary)'},
+  tools: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '64px', boxSizing: 'border-box', flexShrink: 0, paddingInline: '4px 4px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  tool: {display: 'flex', alignItems: 'center', gap: '8px', height: '44px', paddingInline: '12px', borderWidth: 0, borderRadius: '10px', backgroundColor: 'transparent', color: 'var(--k)', fontSize: '16px', fontWeight: 600, cursor: 'pointer', ...focus},
+  toolDelete: {color: 'var(--color-text-error)'},
+  toolOff: {opacity: 0.4, cursor: 'default'},
+  tabs: {display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', height: '64px', boxSizing: 'border-box', flexShrink: 0, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  tab: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px', padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontSize: '12px', fontWeight: 550, cursor: 'pointer', ...focus},
+  tabOn: {color: 'var(--k)', fontWeight: 700},
+  tabIcon: {position: 'relative', display: 'flex'},
+  badge: {position: 'absolute', top: '-4px', left: '14px', minWidth: '18px', height: '18px', boxSizing: 'border-box', paddingInline: '5px', borderRadius: '9px', backgroundColor: '#C4182D', color: '#fff', fontSize: '11px', lineHeight: '18px', fontWeight: 700, textAlign: 'center', boxShadow: '0 0 0 2px var(--paper)'},
+  badgeRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '68px', paddingInline: '16px 8px', fontSize: '15px', color: 'var(--color-text-secondary)'},
+  badgeSet: {display: 'flex'},
+  count: {minWidth: '46px', height: '44px', padding: 0, borderWidth: 0, borderRadius: '12px', backgroundColor: 'transparent', color: 'inherit', fontSize: '15px', fontVariantNumeric: 'tabular-nums', cursor: 'pointer', ...focus},
+  countOn: {backgroundColor: 'var(--color-background-muted)', color: 'var(--color-text-primary)', fontWeight: 700},
+  segWrap: {padding: '14px'},
+  seg: {position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', height: '44px', boxSizing: 'border-box', padding: '3px', borderRadius: '13px', backgroundColor: 'var(--color-background-muted)'},
+  segThumb: {position: 'absolute', top: '3px', bottom: '3px', left: '3px', width: 'calc((100% - 6px) / 3)', borderRadius: '10px', backgroundColor: 'var(--paper)', boxShadow: 'var(--shadow-low)', transitionProperty: 'transform', transitionDuration: {default: '220ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.8,.2,1)'},
+  segItem: {position: 'relative', borderWidth: 0, borderRadius: '10px', backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontSize: '15px', fontWeight: 600, cursor: 'pointer', ...focus},
+  segOn: {color: 'var(--color-text-primary)'},
+  fab: {position: 'absolute', right: '14px', bottom: '14px', display: 'flex', alignItems: 'center', height: '56px', paddingInline: '18px', borderWidth: 0, borderRadius: '18px', backgroundColor: 'var(--k)', color: 'var(--k-on)', fontSize: '16px', fontWeight: 650, cursor: 'pointer', boxShadow: 'var(--shadow-med)', transform: {default: 'none', ':active': 'scale(.95)'}, transitionProperty: 'transform', transitionDuration: '120ms', ...focus},
+  fabLabel: {maxWidth: '130px', paddingInlineStart: '10px', boxSizing: 'border-box', overflow: 'hidden', whiteSpace: 'nowrap', transitionProperty: 'max-width, padding, opacity', transitionDuration: {default: '240ms', [calm]: '1ms'}},
+  fabFolded: {maxWidth: 0, paddingInlineStart: 0, opacity: 0},
+  total: {display: 'flex', justifyContent: 'space-between', paddingInline: '16px', paddingBlock: '18px', fontSize: '15px', fontVariantNumeric: 'tabular-nums'},
+  footer: {padding: '10px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  cta: {display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%', height: '52px', borderWidth: 0, borderRadius: '16px', backgroundColor: 'var(--k)', color: 'var(--k-on)', fontSize: '17px', fontWeight: 650, fontVariantNumeric: 'tabular-nums', cursor: 'pointer', ...focus},
+  sheetPage: {display: 'grid', placeItems: 'start center', paddingTop: '16px'},
+  sheetOpen: {height: '44px', paddingInline: '18px', borderWidth: 0, borderRadius: '22px', backgroundColor: 'var(--color-background-muted)', color: 'inherit', fontSize: '15px', fontWeight: 600, cursor: 'pointer', ...focus},
+  scrim: {position: 'absolute', inset: 0, backgroundColor: 'rgba(0, 0, 0, .38)'},
+  sheet: {position: 'absolute', insetInline: 0, bottom: 0, overflow: 'hidden', borderRadius: '20px 20px 0 0', backgroundColor: 'var(--color-background-popover)', transitionProperty: 'height', transitionDuration: {default: '320ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.9,.25,1)'},
+  sheetDrag: {transitionDuration: '0ms'},
+  grab: {display: 'grid', placeItems: 'center', width: '100%', height: '44px', padding: 0, borderWidth: 0, backgroundColor: 'transparent', cursor: 'grab', touchAction: 'none', ...focus},
+  grabBar: {width: '38px', height: '5px', borderRadius: '3px', backgroundColor: 'var(--color-border-emphasized)'},
+  sheetRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '46px', paddingInline: '18px', fontSize: '16px'},
+  stack: {display: 'flex', flexDirection: 'column', alignItems: 'center'},
+  layer: {cursor: 'pointer', transitionProperty: 'transform', transitionDuration: {default: '280ms', [calm]: '1ms'}},
+  layerPick: {display: 'flex', gap: '2px'},
+  layerDot: {width: '44px', height: '44px', padding: 0, borderWidth: 0, borderRadius: '12px', backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontSize: '16px', fontWeight: 600, cursor: 'pointer', ...focus},
+  layerDotOn: {backgroundColor: 'var(--k)', color: 'var(--k-on)'},
+  layerUse: {margin: 0, minHeight: '42px', alignSelf: 'stretch', paddingInline: '8px', paddingTop: '10px', fontSize: '15px', lineHeight: '21px'},
+});

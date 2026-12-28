@@ -3,2324 +3,962 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Shoebox camera roll: 47 photos
- *   across 9 day-clusters in 3 months (June 19 = 7+5+6+1, May 17 = 8+5+4,
- *   April 11 = 6+5; 19+17+11 = 47 ✓), 4 near-duplicate sets referencing
- *   real photos (removable 3+2+2+1 = 8 ✓, reclaim 78+62+44+18 tenths =
- *   20.2 MB ✓), and 6 albums (24+57+18+41+12+9 = 161 ✓ — album counts
- *   span years beyond the Apr–Jun 2026 roll shown, so 161 intentionally
- *   ≠ 47; do not reconcile). No real photos exist: every thumbnail is a
- *   deterministic gradient derived from the photo's hueIndex — hue =
- *   (hueIndex*47)%360, linear-gradient(135deg, hsl(hue 55% 72%),
- *   hsl((hue+40)%360 60% 52%)). Content art, not chrome, so no
- *   light-dark() needed on the gradients. No Date.now(), no Math.random(),
- *   no network media.
- * @output Shoebox — Camera Roll Organizer: a 390px MOBILE triage app.
- *   Sticky navBar (ShoeboxMark · fading compact title · Select toggle)
- *   over a 52px 'Library' large-title row, a full-bleed month-sectioned
- *   photo grid where each day-cluster promotes its first shot to a 2×2
- *   feature tile with an overlaid day-caption chip (count DERIVED from
- *   live cluster length), a 3-tab tabBar (Library / Albums / Duplicates
- *   with a live count badge), fanned dupeStack cards with 'Keep best' /
- *   'Keep all' verdicts, a 72px selectionTray of removable 32px
- *   mini-thumbs, and a medium-detent album-picker sheet. Signature flow:
- *   Select → tap 3 thumbs → 'Add to album' → pick Hikes → the 3 tiles
- *   dissolve out of the grid (c-jun28 7→4, June 19→16, library 47→44),
- *   Hikes 24→27, Albums tab badge shows 3, tray empties, and the one
- *   aria-live region announces '3 photos moved to Hikes'.
- * @position Page template; emitted by `astryx template mobile-camera-roll-organizer`
+ * Shoebox: an unsorted camera roll that you empty one day at a time.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the
- *   390px stage IS the phone viewport (no simulated OS chrome: no status
- *   bar, notch, home indicator, or bezel — the navBar at y=0 is the first
- *   pixel). All overlays (sheetScrim z40, sheet z41, photoCover z50) are
- *   position:'absolute' INSIDE shell; position:fixed is banned. While a
- *   sheet or cover is open, shell locks to {height:'100dvh',
- *   overflow:'hidden'} and restores on close. The stage clips to
- *   --radius-container; shell paints full-bleed square. No width:390
- *   literals anywhere — clean 320–430px.
- * Container policy: inset-grouped mobile listCards (12px radius, 1px
- *   border, hairline rowDividers inset 16 / 68 for media rows) on the
- *   Albums and Duplicates tabs; the Library photo grid is deliberately
- *   FULL-BLEED (zero inline padding, 0px tile radius — a contact sheet
- *   of butted tiles with 2px gaps; the radius-0 exception and the 16px
- *   (not 32px) sectionHeader gutter are both grid-not-card deviations,
- *   noted at the styles). No desktop Layout frames, no side asides.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT (Shoebox pink) with a split-use law: brand FILL keeps
- *   #DB2777 in both schemes (white text/glyphs on it ≈ 4.9:1) while
- *   brand TEXT uses the light-dark pair (#DB2777 on light body ≈ 4.9:1,
- *   #F472B6 on dark body ≈ 5.6:1). The two sanctioned non-brand literals
- *   are the amber Star (best-shot) pair and the fixed dayChip scrim —
- *   contrast math at each declaration.
- * Density grid (MOBILE, repeated verbatim): 16px screen gutter · 12px
- *   card gaps · 24px section gaps · 8px chip gaps; navBar 52px sticky
- *   top z20 (paddingInline 8, grid '1fr auto 1fr', hairline WIRED to the
- *   IO sentinel — appears only once content has scrolled under);
- *   largeTitle row 52px (total large header 104px), 28px/700 title +
- *   13px/400 tabular '47 photos'; tabBar exactly 64px sticky bottom z20,
- *   3 tabs flex:1 (24px icon over 11px/500 label, 4px gap, 16px brand
- *   badge pill at top:-4 right:-8); PHOTO GRID full-bleed 'repeat(4,
- *   1fr)' + gap 2 + dense flow — at 390px tiles are (390−6)/4 = 96px
- *   squares, feature tile spans 2×2 = 194px; 78.5px at 320, 106px at
- *   430, all fluid fr units; dayChip 24px pill inset 8; check badge 22px
- *   circle inset 6; selection ring inset boxShadow (not border, so the
- *   2px grid never shifts); rows 44px utility / 60px two-line (sheet) /
- *   72px media (48px thumb r12); selectionTray 72px sticky bottom z21
- *   (replaces the tabBar — tabBar unmounts in selectMode), 44×44 chips
- *   around 32px minis (r8), 17px/700 tabular count, 36px brand button in
- *   a 44px hit box; sheet detents 55% medium / calc(100% − 56px) large,
- *   24px grabber zone (36×5 pill button), 52px sheet header, 60px album
- *   rows (40px thumb r8); toast sticky-in-flow at bottom 72 z30 (above
- *   the 64px tabBar + 8px — batch-1 amendment: shell-absolute pins to
- *   the DOCUMENT bottom on tall views). TYPE (Figtree via
- *   --font-family-body): 28/700 · 22/700 · 17/600 · 16/400 body floor ·
- *   13/400 meta · 11/500 overlines+badges; nothing under 11px;
- *   tabular-nums on every updating count. Touch: every target ≥44×44
- *   with ≥8px clearance or merged full-row; every gesture (long-press
- *   select, sheet drag) has a visible button path (Select toggle,
- *   clickable grabber + X, 44×44 chevron per dupeStack).
+ * Frame: one phone column. Title bar | scrolling photos | tab bar. In select
+ * mode the tab bar is replaced by a tray holding the picked photos.
  *
- * Responsive contract:
- * - Fluid 320–430px: 4-col fr grid, fanned stacks, tray, and sheet all
- *   scale; longest album name ellipsizes at 390 AND 320; tray chip rail
- *   overflows to horizontal scroll; overflowX:'clip' is backstop only.
- *   The demo's .preview-wrap owns scroll — shell never scrolls itself;
- *   the open sheet's album list is the one legal inner scroller.
- * - Desktop stage (~1045px): measured via useElementWidth on the shell
- *   wrapper (container width, not viewport) — above 520px the shell
- *   becomes a centered phone column (maxWidth 430, marginInline auto,
- *   borderInline hairline). Sticky chrome and absolute overlays anchor
- *   to shell, so they stay inside the column. No adaptive relayout —
- *   the contact-sheet anatomy is deliberately phone geometry.
+ * Filing a photo moves it out of the roll and into an album, so the count in
+ * the title goes down. Every day suggests an album; the button beside the date
+ * files the whole day. Tap Select and slide a finger sideways to pick a run.
+ *
+ * Responsive contract: fills the screen up to 430px; wider than that the column
+ * stays 430px and sits in the middle of the page. Sheets come up from the bottom.
+ *
+ * Container policy: photos run edge to edge with 2px gaps. No cards.
+ *
+ * Fixture policy: 33 unsorted and 14 filed photos, all drawn in SVG. No clocks, randomness or network.
  */
 
-import {useCallback, useEffect, useRef, useState} from 'react';
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-  RefObject,
-} from 'react';
+import {useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
 
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {
-  ChevronDownIcon,
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
-  FolderOpenIcon,
+  FolderIcon,
   HeartIcon,
-  ImageIcon,
+  ImagesIcon,
   PlusIcon,
-  StarIcon,
   XIcon,
 } from 'lucide-react';
 
-import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+// ============= PHOTOS =============
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each declared once.
-// ---------------------------------------------------------------------------
-
-// THE quarantined brand literal (Shoebox pink), split-use per spec:
-// BRAND TEXT — #DB2777 on the light body (near-white) ≈ 4.9:1; #F472B6 on
-// the dark body (~#1C1C1E) ≈ 5.6:1 — both clear 4.5:1.
-const BRAND_ACCENT = 'light-dark(#DB2777, #F472B6)';
-// BRAND FILL — buttons, badges, check circles keep the deep pink in BOTH
-// schemes so the white label stays legal: #FFFFFF on #DB2777 ≈ 4.9:1.
-// (#F472B6 fill would drop white text to ~1.9:1, so fill never flips.)
-const BRAND_FILL = '#DB2777';
-const BRAND_FILL_TEXT = '#FFFFFF';
-// Amber best-shot Star badge — explicit pair per spec. Light: white star
-// glyph on #B45309 ≈ 5.9:1. Dark: #451A03 glyph on #F59E0B ≈ 8.1:1.
-const STAR_FILL = 'light-dark(#B45309, #F59E0B)';
-const STAR_GLYPH = 'light-dark(#FFFFFF, #451A03)';
-// dayChip scrim — a FIXED rgba pill (not over raw gradient): the chip
-// anchors over the darker 52%-lightness end of the 135° tile gradient
-// (worst-case stop luminance ≈ 0.42); composited through rgba(0,0,0,0.55)
-// the backdrop luminance is ≤ 0.42×0.45 ≈ 0.19, so white 11px text reads
-// ≥ (1.05)/(0.24) ≈ 4.5:1. (Spec drafted 0.45 alpha; deepened to 0.55 so
-// the math clears 4.5:1 honestly — noted deviation.)
-const CHIP_SCRIM = 'rgba(0, 0, 0, 0.55)';
-const CHIP_TEXT = '#FFFFFF';
-// Sheet scrim per the mobile foundations.
-const SCRIM = 'light-dark(rgba(21, 17, 12, 0.32), rgba(0, 0, 0, 0.55))';
-// Brand washes for the utility-row icon slab.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-// ShoeboxMark bracket tone — lighter echo of the brand stroke.
-const MARK_FADE = `color-mix(in srgb, ${BRAND_ACCENT} 55%, transparent)`;
-// Chrome blur surface (navBar / tabBar / tray / cover footer).
-const CHROME_SURFACE = 'color-mix(in srgb, var(--color-background-body) 86%, transparent)';
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — the typed style-object idiom covers everything except
-// :focus-visible rings, the button reset, the visually-hidden headings, and
-// the reduced-motion guard. Transitions animate transform/opacity/color only
-// and collapse to instant under prefers-reduced-motion.
-// ---------------------------------------------------------------------------
-
-const SBX_CSS = `
-.sbx-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.sbx-btn:disabled { cursor: default; }
-.sbx-focusable:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
-.sbx-fade { transition: opacity 240ms ease; }
-.sbx-dissolve { transition: opacity 160ms ease, transform 160ms ease; }
-.sbx-hairline { transition: border-color 200ms ease; }
-@keyframes sbx-sheet-in {
-  from { transform: translateY(24px); opacity: 0.4; }
-  to { transform: none; opacity: 1; }
-}
-.sbx-sheet-in { animation: sbx-sheet-in 240ms ease; }
-@keyframes sbx-cover-in {
-  from { transform: translateY(32px); opacity: 0.3; }
-  to { transform: none; opacity: 1; }
-}
-.sbx-cover-in { animation: sbx-cover-in 240ms ease; }
-.sbx-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  .sbx-fade, .sbx-hairline { transition: none; }
-  .sbx-dissolve { transition: opacity 160ms ease; }
-  .sbx-sheet-in, .sbx-cover-in { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Measured wrapper — useElementWidth watches CONTAINER width (the demo's
-  // desktop stage is ~1045px inside a 1440px window, so viewport queries
-  // alone cannot tell the two stages apart).
-  wrap: {width: '100%'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // Scroll lock while a sheet/cover is open — absolute overlays anchor to
-  // the visible screen; restored on close.
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  // Desktop stage (>520px container width): centered phone column.
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20; paddingInline 8 so 44px targets
-  // optically align content to the 16px gutter. The bottom hairline is
-  // WIRED: transparent until the IO sentinel under the large title exits.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid transparent',
-  },
-  navBarHairlineOn: {borderBottom: '1px solid var(--color-border)'},
-  navLeading: {display: 'flex', justifyContent: 'flex-start', minWidth: 0},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end'},
-  // Compact center title — fades in as the large title scrolls under.
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    opacity: 1,
-  },
-  navTitleHidden: {opacity: 0},
-  brandSlot: {width: 44, height: 44, display: 'grid', placeItems: 'center'},
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  // Select / Cancel — brand TEXT (light-dark pair), 44px-tall hit box.
-  textBtn: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 12,
-    borderRadius: 12,
-    fontSize: 16,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    whiteSpace: 'nowrap',
-  },
-  // Pushed-screen back button — ChevronLeft 24px + previous title 13/500.
-  backBtn: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    paddingInlineEnd: 8,
-    borderRadius: 12,
-    color: BRAND_ACCENT,
-  },
-  backLabel: {
-    fontSize: 13,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    maxWidth: 96,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // LARGE TITLE row — 52px below the 52px navBar (total large header
-  // 104px); Library tab only; scrolls away under the sticky navBar.
-  largeTitle: {
-    height: 52,
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    paddingInline: 16,
-  },
-  largeTitleText: {fontSize: 28, fontWeight: 700, lineHeight: '34px', margin: 0},
-  largeTitleCount: {
-    fontSize: 13,
-    fontWeight: 400,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // 1px IntersectionObserver sentinel — drives compact title + hairline.
-  sentinel: {height: 1},
-  body: {flex: 1, display: 'flex', flexDirection: 'column'},
-  // Month sectionHeader — at the 16px gutter, NOT 32px: the photo grid is
-  // full-bleed, not card-inset (deliberate deviation from the card rule).
-  sectionHeader: {
-    display: 'flex',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    margin: '20px 0 8px',
-    paddingInline: 16,
-  },
-  sectionHeaderText: {
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    margin: 0,
-  },
-  sectionHeaderCount: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Month block — 12px between clusters inside a month, 24px between
-  // months (section gap).
-  monthBlock: {display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 24},
-  // CLUSTER GRID — full-bleed 4-col contact sheet: repeat(4, 1fr), 2px
-  // gaps, dense flow so thumbs pack around the 2×2 feature tile. At 390px
-  // tiles are (390−6)/4 = 96px squares; feature 194px.
-  clusterGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, 1fr)',
-    gap: 2,
-    gridAutoFlow: 'dense',
-  },
-  // Photo tile — 0px radius by design (butted contact-sheet grid; the 2px
-  // gap is the separator). Every tile is a real <button>.
-  tile: {
-    position: 'relative',
-    width: '100%',
-    aspectRatio: '1',
-    borderRadius: 0,
-    overflow: 'hidden',
-    display: 'block',
-  },
-  tileFeature: {gridColumn: 'span 2', gridRow: 'span 2'},
-  tileDissolving: {opacity: 0, transform: 'scale(0.85)', pointerEvents: 'none'},
-  // Feature-tile day chip — 24px pill, 8px inset, fixed scrim (math at
-  // CHIP_SCRIM).
-  dayChip: {
-    position: 'absolute',
-    left: 8,
-    bottom: 8,
-    height: 24,
-    display: 'inline-flex',
-    alignItems: 'center',
-    padding: '4px 10px',
-    borderRadius: 999,
-    background: CHIP_SCRIM,
-    color: CHIP_TEXT,
-    fontSize: 11,
-    fontWeight: 500,
-    letterSpacing: '0.02em',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-    maxWidth: 'calc(100% - 16px)',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // Selection check — 22px brand circle, 6px inset; white glyph on
-  // BRAND_FILL ≈ 4.9:1.
-  checkBadge: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 22,
-    height: 22,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-  },
-  // Favorite heart on the cover pane meta.
-  // TAB BAR — exactly 64px, 3 tabs; unmounts while selectMode.
-  tabBar: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 20,
-    display: 'flex',
-    height: 64,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  tabItem: {
-    flex: 1,
-    height: 64,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    color: 'var(--color-text-secondary)',
-  },
-  tabItemActive: {color: BRAND_ACCENT},
-  tabIconWrap: {position: 'relative', display: 'inline-flex'},
-  tabLabel: {fontSize: 11, fontWeight: 500, lineHeight: '13px', whiteSpace: 'nowrap'},
-  tabLabelActive: {fontWeight: 600},
-  tabBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -8,
-    minWidth: 16,
-    height: 16,
-    paddingInline: 4,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 999,
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-    fontSize: 10,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // SELECTION TRAY — 72px sticky bottom z21; replaces the tabBar while
-  // selectMode (tabBar unmounts). Chip rail scrolls horizontally past ~5
-  // chips at 390px.
-  tray: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 21,
-    height: 72,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  trayRail: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 4,
-    overflowX: 'auto',
-    height: 72,
-  },
-  trayChip: {
-    position: 'relative',
-    width: 44,
-    height: 44,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  trayThumb: {width: 32, height: 32, borderRadius: 8},
-  trayChipX: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    width: 16,
-    height: 16,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-    pointerEvents: 'none',
-  },
-  trayCount: {
-    fontSize: 17,
-    fontWeight: 700,
-    fontVariantNumeric: 'tabular-nums',
-    flexShrink: 0,
-  },
-  trayHint: {fontSize: 13, color: 'var(--color-text-secondary)', flex: 1, minWidth: 0},
-  // 'Add to album' — 36px button inside a 44px-tall hit box.
-  trayBtnHit: {height: 44, display: 'flex', alignItems: 'center', flexShrink: 0, borderRadius: 12},
-  trayBtn: {
-    height: 36,
-    paddingInline: 14,
-    display: 'flex',
-    alignItems: 'center',
-    borderRadius: 12,
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-    fontSize: 13,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  },
-  trayBtnDisabled: {
-    background: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-  },
-  // Inset-grouped listCard (Albums / Duplicates tabs).
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  cardStack: {display: 'flex', flexDirection: 'column', gap: 12},
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  rowDividerDeep: {height: 1, background: 'var(--color-border)', marginInlineStart: 68},
-  // Tab caption under the (visually hidden) h1 on Albums/Duplicates.
-  tabCaption: {
-    margin: '20px 0 8px',
-    paddingInline: 32,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // 72px album media row — 48px gradient key-thumb r12, two-line stack,
-  // trailing ChevronRight 16px.
-  albumRow: {
-    width: '100%',
-    height: 72,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  albumThumb: {width: 48, height: 48, borderRadius: 12, flexShrink: 0},
-  rowText: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2},
-  rowPrimary: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  rowSecondary: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  rowChevron: {color: 'var(--color-text-secondary)', flexShrink: 0, display: 'inline-flex'},
-  // 44px utility row — 'New album' (honest stub → toast).
-  utilityRow: {
-    width: '100%',
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-    fontSize: 16,
-    fontWeight: 500,
-    color: BRAND_ACCENT,
-  },
-  utilityIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: 8,
-    display: 'grid',
-    placeItems: 'center',
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-    flexShrink: 0,
-  },
-  // Duplicates summary — 60px two-line row.
-  summaryRow: {
-    minHeight: 60,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-    padding: '10px 16px',
-  },
-  // DUPE STACK card — collapsed: 96×96 fan + text + count pill + 44×44
-  // chevron (dual path: whole card is also a button).
-  dupeHead: {display: 'flex', alignItems: 'center', paddingInlineEnd: 4},
-  dupeHeadBtn: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    padding: '12px 0 12px 16px',
-  },
-  fanWrap: {position: 'relative', width: 96, height: 96, flexShrink: 0},
-  fanCard: {
-    position: 'absolute',
-    inset: 6,
-    borderRadius: 8,
-    border: '1px solid var(--color-border)',
-    boxShadow: '0 1px 4px var(--color-shadow)',
-  },
-  starBadge: {
-    position: 'absolute',
-    top: 2,
-    right: 2,
-    width: 16,
-    height: 16,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: STAR_FILL,
-    color: STAR_GLYPH,
-  },
-  dupeText: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2},
-  countPill: {
-    alignSelf: 'flex-start',
-    marginTop: 4,
-    height: 20,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: 8,
-    borderRadius: 999,
-    background: 'var(--color-background-muted)',
-    fontSize: 11,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  chevronBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  // Expanded shots — 4-col 2px grid inside the card, 8px-radius shots.
-  shotGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, 1fr)',
-    gap: 2,
-    padding: '0 12px 12px',
-  },
-  shotTile: {position: 'relative', width: '100%', aspectRatio: '1', borderRadius: 8, overflow: 'hidden'},
-  bestChip: {
-    position: 'absolute',
-    left: 4,
-    bottom: 4,
-    height: 16,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 2,
-    paddingInline: 5,
-    borderRadius: 999,
-    background: STAR_FILL,
-    color: STAR_GLYPH,
-    fontSize: 11,
-    fontWeight: 500,
-  },
-  dupeFooter: {display: 'flex', gap: 8, padding: '0 12px 12px'},
-  keepBestBtn: {
-    flex: 1,
-    height: 36,
-    borderRadius: 12,
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-    fontSize: 13,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-    whiteSpace: 'nowrap',
-  },
-  keepAllBtn: {
-    flex: 1,
-    height: 36,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-primary)',
-    whiteSpace: 'nowrap',
-  },
-  keptCaption: {
-    padding: '0 16px 12px',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // ALBUM DETAIL — uniform 4-col grid of seeded tiles (full-bleed like the
-  // library grid).
-  albumGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, 1fr)',
-    gap: 2,
-    marginTop: 12,
-  },
-  albumSeedTile: {width: '100%', aspectRatio: '1'},
-  // TOAST — sticky-in-flow dock (batch-1 amendment): height-0 sticky
-  // anchor at bottom 72 (above the 64px tabBar/tray + 8px); the pill is
-  // absolute within it. Always mounted for aria-live; NOT shell-absolute
-  // (that pins to the document bottom on tall scrolling views).
-  toastAnchor: {
-    position: 'sticky',
-    bottom: 72,
-    zIndex: 30,
-    height: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toastPill: {
-    position: 'absolute',
-    bottom: 8,
-    maxWidth: 'calc(100% - 48px)',
-    height: 36,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: 16,
-    borderRadius: 999,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    boxShadow: '0 4px 16px var(--color-shadow)',
-    fontSize: 13,
-    fontWeight: 500,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // SHEET — scrim z40 + sheet z41, absolute inside shell; medium 55% /
-  // large calc(100% − 56px).
-  sheetScrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-card)',
-    borderRadius: '16px 16px 0 0',
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-  },
-  sheetMedium: {height: '55%'},
-  sheetLarge: {height: 'calc(100% - 56px)'},
-  grabberZone: {
-    width: '100%',
-    height: 24,
-    flexShrink: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    paddingTop: 8,
-    touchAction: 'none',
-  },
-  grabberPill: {width: 36, height: 5, borderRadius: 999, background: 'var(--color-border)'},
-  sheetHeader: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '44px 1fr 44px',
-    alignItems: 'center',
-    paddingInline: 8,
-  },
-  sheetTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    textAlign: 'center',
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // The ONE legal inner scroller — the sheet's album list.
-  sheetList: {flex: 1, minHeight: 0, overflowY: 'auto', paddingBottom: 12},
-  sheetRow: {
-    width: '100%',
-    height: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  sheetThumb: {width: 40, height: 40, borderRadius: 8, flexShrink: 0},
-  // PHOTO COVER — absolute inset 0 z50 full-screen lightbox; the cover
-  // owns its own scroll (legal: it is an open overlay).
-  cover: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 50,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-body)',
-    overflowY: 'auto',
-  },
-  coverNav: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 2,
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-  },
-  coverPane: {width: '100%', aspectRatio: '3 / 4', flexShrink: 0},
-  coverMeta: {padding: '16px 16px 24px', display: 'flex', flexDirection: 'column', gap: 4},
-  coverSubject: {fontSize: 22, fontWeight: 700, lineHeight: '28px', margin: 0},
-  coverMetaLine: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  coverSpacer: {flex: 1},
-  coverFooter: {
-    position: 'sticky',
-    bottom: 0,
-    flexShrink: 0,
-    padding: 16,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  coverBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 12,
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  bottomSpacer: {height: 12},
-};
-
-// ---------------------------------------------------------------------------
-// FIXTURES — deterministic by law. Cross-check ledger (verified by hand):
-// June 2026 = 7+5+6+1 = 19 ✓ · May 2026 = 8+5+4 = 17 ✓ · April 2026 =
-// 6+5 = 11 ✓ · total 19+17+11 = 47 ✓ → large-title caption '47 photos'.
-// Dupe sets ⊂ the 47 (4≤8, 3≤5, 3≤6, 2≤5 per cluster ✓): removable
-// 3+2+2+1 = 8 ✓; reclaim 78+62+44+18 tenths = 202 tenths = 20.2 MB ✓.
-// Albums 24+57+18+41+12+9 = 161 ✓ — album counts span years beyond the
-// Apr–Jun 2026 roll shown, so 161 intentionally ≠ 47; do not reconcile.
-// SIGNATURE ARITHMETIC: filing 'Trail switchback' + 'Creek crossing' +
-// 'Hazy valley view' to Hikes ⇒ c-jun28 7→4, June 19→16, library 47→44,
-// Hikes 24→27, Albums badge 0→3, Duplicates badge unchanged 4, tray 3→0,
-// toast '3 photos moved to Hikes'. 'Keep best' on ds-a ⇒ c-may30 8→5,
-// May 17→14, library 44→41 (47→44 if run first), badge 4→3, summary 8→5
-// removable / 20.2→12.4 MB (62+44+18 = 124 tenths ✓), toast '3 duplicates
-// removed · 7.8 MB freed'. Sizes are dual-field (sizeTenths int +
-// sizeLabel string) so MB sums never float-drift.
-// ---------------------------------------------------------------------------
-
-interface PhotoDef {
-  s: string; // subject — the tile's accessible name
-  mb: number; // size in TENTHS of a MB (26 = 2.6 MB)
-  dupe?: string; // dupe-set membership
-  best?: boolean; // the set's algorithm-best shot
-  fav?: boolean;
-}
-
-interface ClusterDef {
-  id: string;
-  label: string;
-  month: string;
-  chip: string; // 'SAT, JUN 28' — live count appended at render
-  dateLabel: string; // 'Sat, Jun 28 2026' — cover meta
-  photos: PhotoDef[]; // first photo = the 2×2 feature tile
-}
-
-const CLUSTERS: ClusterDef[] = [
-  {
-    id: 'c-jun28',
-    label: 'Mission Peak hike',
-    month: 'June 2026',
-    chip: 'SAT, JUN 28',
-    dateLabel: 'Sat, Jun 28 2026',
-    photos: [
-      {s: 'Summit ridge at golden hour', mb: 34, fav: true},
-      {s: 'Trail switchback', mb: 26},
-      {s: 'Creek crossing', mb: 24},
-      {s: 'Juniper the trail dog', mb: 31},
-      {s: 'Boot-lace break', mb: 18},
-      {s: 'Summit sandwich', mb: 21},
-      {s: 'Hazy valley view', mb: 28},
-    ],
-  },
-  {
-    id: 'c-jun21',
-    label: 'Ferry Building farmers market',
-    month: 'June 2026',
-    chip: 'SAT, JUN 21',
-    dateLabel: 'Sat, Jun 21 2026',
-    photos: [
-      {s: 'Heirloom tomato pyramid', mb: 23},
-      {s: 'Sourdough haul', mb: 19},
-      {s: 'Bay Bridge from the pier', mb: 29},
-      {s: 'Flower stall dahlias', mb: 25, fav: true},
-      {s: 'Oyster stand line', mb: 17},
-    ],
-  },
-  {
-    id: 'c-jun14',
-    label: 'Café morning',
-    month: 'June 2026',
-    chip: 'SAT, JUN 14',
-    dateLabel: 'Sat, Jun 14 2026',
-    photos: [
-      // ds-c 'Latte art' 3-shot burst — best = shot 1; 2 discards × 2.2 MB
-      // = 4.4 MB ✓.
-      {s: 'Latte art rosetta — first pour', mb: 22, dupe: 'ds-c', best: true},
-      {s: 'Latte art rosetta — refocus', mb: 22, dupe: 'ds-c'},
-      {s: 'Latte art rosetta — hand in frame', mb: 22, dupe: 'ds-c'},
-      {s: 'Window seat crossword', mb: 16},
-      {s: 'Marble counter pastry case', mb: 20},
-      {s: 'Rainy sidewalk from the window', mb: 24},
-    ],
-  },
-  {
-    // STRESS FIXTURE (1): single-photo cluster — renders as the lone 2×2
-    // feature + chip 'THU, JUN 5 · 1' with no empty-track artifacts.
-    id: 'c-jun05',
-    label: 'Parking level 4 note',
-    month: 'June 2026',
-    chip: 'THU, JUN 5',
-    dateLabel: 'Thu, Jun 5 2026',
-    photos: [{s: 'Level 4, row K — by the blue pillar', mb: 12}],
-  },
-  {
-    // STRESS FIXTURE (2): 8-photo cluster — 4 feature cells + 7 thumbs =
-    // 11 grid cells; the ragged last row is correct dense-flow behavior.
-    id: 'c-may30',
-    label: 'Golden Gate overlook',
-    month: 'May 2026',
-    chip: 'FRI, MAY 30',
-    dateLabel: 'Fri, May 30 2026',
-    photos: [
-      {s: 'Fog line under the south tower', mb: 33, fav: true},
-      // ds-a 'Golden Gate overlook burst' — best = shot 2 (sharpest, eyes
-      // open); 3 discards × 2.6 MB = 7.8 MB ✓. STRESS (3): 4-shot set
-      // still fans only 3 cards + a '4 shots' pill.
-      {s: 'Bridge burst — frame 1', mb: 26, dupe: 'ds-a'},
-      {s: 'Bridge burst — frame 2, eyes open', mb: 26, dupe: 'ds-a', best: true},
-      {s: 'Bridge burst — frame 3', mb: 26, dupe: 'ds-a'},
-      {s: 'Bridge burst — frame 4', mb: 26, dupe: 'ds-a'},
-      {s: 'Vista point cyclists', mb: 22},
-      {s: 'Sailboat under the span', mb: 27},
-      {s: 'Wind-blown selfie attempt', mb: 19},
-    ],
-  },
-  {
-    id: 'c-may17',
-    label: "Dad's birthday",
-    month: 'May 2026',
-    chip: 'SAT, MAY 17',
-    dateLabel: 'Sat, May 17 2026',
-    photos: [
-      {s: 'Cake arriving at the patio table', mb: 29},
-      // ds-b 'Birthday candles' — best = shot 3 (mid-laugh); 2 discards ×
-      // 3.1 MB = 6.2 MB ✓.
-      {s: 'Candles burst — frame 1', mb: 31, dupe: 'ds-b'},
-      {s: 'Candles burst — frame 2', mb: 31, dupe: 'ds-b'},
-      {s: 'Candles burst — frame 3, mid-laugh', mb: 31, dupe: 'ds-b', best: true},
-      {s: 'Grandkids pile-on', mb: 24},
-    ],
-  },
-  {
-    id: 'c-may09',
-    label: 'Backyard planting',
-    month: 'May 2026',
-    chip: 'FRI, MAY 9',
-    dateLabel: 'Fri, May 9 2026',
-    photos: [
-      {s: 'Tomato starts in the bed', mb: 21},
-      {s: 'Trellis before the beans', mb: 18},
-      {s: 'Mud-caked gloves', mb: 23},
-      {s: 'First drip-line test', mb: 20},
-    ],
-  },
-  {
-    id: 'c-apr26',
-    label: 'Ocean Beach bonfire',
-    month: 'April 2026',
-    chip: 'SAT, APR 26',
-    dateLabel: 'Sat, Apr 26 2026',
-    photos: [
-      {s: 'Fire pit at dusk', mb: 28},
-      {s: 'Marshmallow roast', mb: 22},
-      {s: 'Low-tide silhouettes', mb: 30},
-      {s: 'Driftwood fort', mb: 19},
-      {s: 'Sparks long exposure', mb: 35},
-      {s: 'Sandy shoes lineup', mb: 17},
-    ],
-  },
-  {
-    id: 'c-apr12',
-    label: 'Sprint planning whiteboard',
-    month: 'April 2026',
-    chip: 'SAT, APR 12',
-    dateLabel: 'Sat, Apr 12 2026',
-    photos: [
-      {s: 'Sticky-note vote dots', mb: 15},
-      // ds-d 2-shot pair — STRESS (3) minimum fan (2 cards, −3°/+3°) and
-      // (5) the long subject: photoCover h2 wraps to 2 lines, dupeStack
-      // title ellipsizes to 1. Best = shot 2; 1 discard × 1.8 MB ✓.
-      {s: 'Whiteboard — Q3 roadmap swimlanes and the parking-lot column nobody reads', mb: 18, dupe: 'ds-d'},
-      {s: 'Whiteboard — Q3 roadmap, glare fixed', mb: 18, dupe: 'ds-d', best: true},
-      {s: 'Team retro doughnuts', mb: 16},
-      {s: 'Capacity math on the glass wall', mb: 14},
-    ],
-  },
-];
-
-const MONTH_ORDER = ['June 2026', 'May 2026', 'April 2026'];
+type Light = 'dawn' | 'noon' | 'gold' | 'dusk' | 'night' | 'fog';
+type Subject =
+  | 'ridge' | 'lake' | 'forest' | 'falls' | 'tent' | 'coast' | 'plate' | 'coffee'
+  | 'dog' | 'people' | 'street' | 'flower' | 'board' | 'trail';
 
 interface Photo {
   id: string;
-  subject: string;
-  clusterId: string;
-  hueIndex: number;
-  sizeTenths: number; // dual field — integer tenths of a MB
-  sizeLabel: string; // dual field — '2.6 MB'
-  favorite: boolean;
-  dupeSetId: string | null;
-  isBest: boolean;
-  // Runtime lifecycle — 'library' renders in the grid; 'filed' left via
-  // the album picker; 'removed' left via 'Keep best'.
-  status: 'library' | 'filed' | 'removed';
-  albumId: string | null;
+  name: string;
+  subject: Subject;
+  light: Light;
+  /** 0 to 1. Shifts the framing so two photos of one thing differ. */
+  shift: number;
+  /** Shots of the same moment share a set. */
+  set?: string;
+  album: string | null;
+  loved: boolean;
+  removed: boolean;
 }
 
-function fmtMb(tenths: number): string {
-  return `${(tenths / 10).toFixed(1)} MB`;
-}
-
-// 47 photos, ids p01–p47 in cluster order; hueIndex is the sequential
-// index, so every tile's art is reproducible from its own record.
-const INITIAL_PHOTOS: Photo[] = CLUSTERS.flatMap(cluster => cluster.photos.map(def => ({cluster, def}))).map(
-  ({cluster, def}, index) => ({
-    id: `p${String(index + 1).padStart(2, '0')}`,
-    subject: def.s,
-    clusterId: cluster.id,
-    hueIndex: index,
-    sizeTenths: def.mb,
-    sizeLabel: fmtMb(def.mb),
-    favorite: def.fav === true,
-    dupeSetId: def.dupe ?? null,
-    isBest: def.best === true,
-    status: 'library',
-    albumId: null,
-  }),
-);
-
-const CLUSTER_BY_ID: Record<string, ClusterDef> = Object.fromEntries(
-  CLUSTERS.map(cluster => [cluster.id, cluster]),
-);
-
-// DUPE SETS — identity meta; membership/best derive from the photos so
-// the two can never disagree.
-interface DupeSetMeta {
+interface Day {
   id: string;
-  title: string;
+  date: string;
+  place: string;
+  suggest: string;
+  photos: string[];
 }
 
-const DUPE_SETS: DupeSetMeta[] = [
-  {id: 'ds-a', title: 'Golden Gate overlook burst'},
-  {id: 'ds-b', title: 'Birthday candles'},
-  {id: 'ds-c', title: 'Latte art'},
-  // The one-line-ellipsis stress title (pairs with the cover-wrap subject).
-  {id: 'ds-d', title: 'Whiteboard — Q3 roadmap swimlanes and the parking-lot column nobody reads'},
+const DAYS: Day[] = [
+  {id: 'jun28', date: 'Saturday, June 28', place: 'Ramona Falls', suggest: 'hikes', photos: []},
+  {id: 'jun19', date: 'Thursday, June 19', place: 'Peninsula Park', suggest: 'family', photos: []},
+  {id: 'jun14', date: 'Saturday, June 14', place: 'Cannon Beach', suggest: 'coast', photos: []},
+  {id: 'jun5', date: 'Thursday, June 5', place: 'Work', suggest: 'keep', photos: []},
+  {id: 'may30', date: 'Friday, May 30', place: 'Lost Lake', suggest: 'camping', photos: []},
+  {id: 'may17', date: 'Saturday, May 17', place: 'Home', suggest: 'biscuit', photos: []},
 ];
 
-type DupeStatus = 'open' | 'resolved' | 'keptAll';
+type Shot = [name: string, subject: Subject, light: Light, shift: number, set?: string];
 
-// ALBUMS — identity consts. baseCount is the pre-session library beyond
-// the visible roll; live count = baseCount + photos filed this session.
+const SHOTS: Record<string, Shot[]> = {
+  jun28: [
+    ['Ramona Falls from the bridge', 'falls', 'noon', 0.35, 'falls'],
+    ['The falls, a step left', 'falls', 'noon', 0.45, 'falls'],
+    ['The falls, too bright', 'falls', 'fog', 0.4, 'falls'],
+    ['Mount Hood from the river', 'ridge', 'dawn', 0.2],
+    ['Sandy River trail', 'trail', 'noon', 0.6],
+    ['Old growth', 'forest', 'fog', 0.3],
+    ['Lunch on a log', 'people', 'noon', 0.2],
+    ['Biscuit, tired', 'dog', 'gold', 0.7],
+  ],
+  jun19: [
+    ['Everyone at the cookout', 'people', 'gold', 0.1, 'group'],
+    ['Everyone, Dad blinking', 'people', 'gold', 0.15, 'group'],
+    ['Peach cobbler', 'plate', 'gold', 0.3],
+    ['Roses by the bandstand', 'flower', 'noon', 0.2],
+    ['Aunt Bea and Theo', 'people', 'dusk', 0.7],
+    ['Rose garden, wide', 'flower', 'gold', 0.8],
+  ],
+  jun14: [
+    ['Haystack Rock at low tide', 'coast', 'fog', 0.4],
+    ['Haystack Rock at sunset', 'coast', 'gold', 0.5, 'rock'],
+    ['Sunset, a minute later', 'coast', 'gold', 0.58, 'rock'],
+    ['Sunset, last light', 'coast', 'dusk', 0.52, 'rock'],
+    ['Cortado before the drive', 'coffee', 'dawn', 0.4],
+  ],
+  jun5: [['Whiteboard from the planning meeting', 'board', 'noon', 0.3]],
+  may30: [
+    ['Lost Lake at first light', 'lake', 'dawn', 0.4],
+    ['Tent with the lantern on', 'tent', 'night', 0.5],
+    ['Canoe rental dock', 'lake', 'noon', 0.7],
+    ['Stars over the tent', 'tent', 'dusk', 0.2],
+    ['Hood across the lake', 'ridge', 'gold', 0.5],
+    ['Camp pancakes', 'plate', 'dawn', 0.7],
+    ['Fir trees in fog', 'forest', 'dawn', 0.6],
+    ['Walk out to the road', 'trail', 'gold', 0.3],
+  ],
+  may17: [
+    ['Biscuit on the porch', 'dog', 'noon', 0.3, 'porch'],
+    ['Biscuit, looking away', 'dog', 'noon', 0.4, 'porch'],
+    ['Peonies opened', 'flower', 'dawn', 0.5],
+    ['Alberta Street', 'street', 'dusk', 0.4],
+    ['Flat white', 'coffee', 'noon', 0.6],
+  ],
+};
+
+const PHOTOS: Photo[] = [];
+for (const day of DAYS) {
+  SHOTS[day.id].forEach(([name, subject, light, shift, set], i) => {
+    const id = `${day.id}-${i}`;
+    day.photos.push(id);
+    PHOTOS.push({id, name, subject, light, shift, set, album: null, loved: false, removed: false});
+  });
+}
+
+/** Photos that were already filed, so albums have covers from the start. */
+const FILED: [string, Shot][] = [
+  ['hikes', ['Angel’s Rest', 'ridge', 'gold', 0.8]],
+  ['hikes', ['Eagle Creek', 'forest', 'noon', 0.2]],
+  ['hikes', ['Dog Mountain', 'trail', 'dawn', 0.9]],
+  ['family', ['Easter table', 'plate', 'noon', 0.5]],
+  ['family', ['Theo and Mom', 'people', 'dawn', 0.9]],
+  ['family', ['The cousins', 'people', 'gold', 0.4]],
+  ['coast', ['Manzanita', 'coast', 'dawn', 0.2]],
+  ['coast', ['Yaquina Head', 'coast', 'night', 0.7]],
+  ['camping', ['Timothy Lake', 'lake', 'dusk', 0.2]],
+  ['camping', ['First night out', 'tent', 'night', 0.8]],
+  ['camping', ['Morning coffee', 'coffee', 'gold', 0.3]],
+  ['biscuit', ['Puppy class', 'dog', 'dawn', 0.5]],
+  ['biscuit', ['Bath day', 'dog', 'fog', 0.2]],
+  ['keep', ['Paint colors', 'board', 'gold', 0.6]],
+];
+FILED.forEach(([album, [name, subject, light, shift]], i) => {
+  PHOTOS.push({id: `old-${i}`, name, subject, light, shift, album, loved: i % 5 === 0, removed: false});
+});
+
 interface Album {
   id: string;
   name: string;
-  baseCount: number;
-  seed: number; // seeded key-thumb + detail-grid art: hueIndex = seed + i
 }
 
 const ALBUMS: Album[] = [
-  {id: 'al-hikes', name: 'Hikes', baseCount: 24, seed: 3},
-  {id: 'al-family', name: 'Family', baseCount: 57, seed: 9},
-  {id: 'al-food', name: 'Food', baseCount: 18, seed: 15},
-  {id: 'al-shots', name: 'Screenshots', baseCount: 41, seed: 22},
-  {id: 'al-favs', name: 'Favorites', baseCount: 12, seed: 30},
-  // STRESS FIXTURE (4): 72px-row ellipsis at 390 AND 320, and the 200px
-  // navBar title ellipsis when pushed.
-  {id: 'al-pnw', name: 'Pacific Northwest camping & fire lookout trips', baseCount: 9, seed: 38},
+  {id: 'hikes', name: 'Hikes'},
+  {id: 'family', name: 'Family'},
+  {id: 'coast', name: 'The coast'},
+  {id: 'camping', name: 'Camping'},
+  {id: 'biscuit', name: 'Biscuit'},
+  {id: 'keep', name: 'To remember'},
 ];
 
-const ALBUM_BY_ID: Record<string, Album> = Object.fromEntries(ALBUMS.map(album => [album.id, album]));
+const SETS = [
+  {id: 'falls', title: 'Ramona Falls', best: 'jun28-0', why: 'Sharpest, and the sky isn’t blown out'},
+  {id: 'rock', title: 'Haystack Rock at sunset', best: 'jun14-1', why: 'Most color in the sky'},
+  {id: 'group', title: 'The cookout', best: 'jun19-0', why: 'Everyone’s eyes are open'},
+  {id: 'porch', title: 'Biscuit on the porch', best: 'may17-0', why: 'Looking at the camera'},
+];
 
-// ---------------------------------------------------------------------------
-// TILE ART — the repo's poster-gradient law: no real photos exist, so every
-// thumbnail is a deterministic gradient derived from the item's numeric id.
-// hue = (hueIndex*47)%360; content art, not chrome, so no light-dark()
-// (the same gradient reads as a photo in both schemes).
-// ---------------------------------------------------------------------------
+// ============= DRAWN PHOTOS =============
 
-function artFor(hueIndex: number): string {
-  const hue = (hueIndex * 47) % 360;
-  return `linear-gradient(135deg, hsl(${hue} 55% 72%), hsl(${(hue + 40) % 360} 60% 52%))`;
-}
-
-// ---------------------------------------------------------------------------
-// ONE STATE OWNER — ShoeboxApp holds every mutable fact; ONE update(id,
-// patch) patches entity arrays (photos, dupe sets) by id; ALL counts
-// (cluster chips, month totals, '47 photos', tab badges, summary MB) are
-// DERIVED at render, never stored twice.
-// ---------------------------------------------------------------------------
-
-type Tab = 'library' | 'albums' | 'duplicates';
-
-interface UiState {
-  tab: Tab;
-  screen: 'root' | `album:${string}`;
-  selectMode: boolean;
-  selection: string[]; // photo ids, insertion order
-  sheet: null | 'picker';
-  sheetPhotoId: string | null; // null = multi (tray) mode
-  sheetDetent: 'medium' | 'large';
-  cover: string | null; // photo id
-  expandedSetId: string | null;
-  dissolvingIds: string[]; // 160ms exit transition, then commit
-  toast: {seq: number; text: string} | null;
-}
-
-interface ShoeboxState {
-  photos: Photo[];
-  setStatus: Record<string, DupeStatus>;
-  ui: UiState;
-}
-
-const INITIAL_STATE: ShoeboxState = {
-  photos: INITIAL_PHOTOS,
-  setStatus: {'ds-a': 'open', 'ds-b': 'open', 'ds-c': 'open', 'ds-d': 'open'},
-  ui: {
-    tab: 'library',
-    screen: 'root',
-    selectMode: false,
-    selection: [],
-    sheet: null,
-    sheetPhotoId: null,
-    sheetDetent: 'medium',
-    cover: null,
-    expandedSetId: null,
-    dissolvingIds: [],
-    toast: null,
-  },
+const LIGHTS: Record<Light, {top: string; low: string; sun: string; far: string; mid: string; near: string; water: string; land: string}> = {
+  dawn: {top: '#8FB0D6', low: '#F9D3B4', sun: '#FFF3DC', far: '#97A9C4', mid: '#5F7C90', near: '#2C4850', water: '#B3C6D6', land: '#D8C0A2'},
+  noon: {top: '#5FAEE3', low: '#D8EFFA', sun: '#FFFDEB', far: '#93B6C9', mid: '#5A9276', near: '#2A5E45', water: '#3C93BA', land: '#EAD8B0'},
+  gold: {top: '#EE9A52', low: '#FCE5AE', sun: '#FFF7D6', far: '#C08F74', mid: '#8B6047', near: '#46362B', water: '#DDA262', land: '#E3B679'},
+  dusk: {top: '#38487F', low: '#EC9C7B', sun: '#FFDDB8', far: '#6E6497', mid: '#444572', near: '#232646', water: '#8580AC', land: '#8F7C88'},
+  night: {top: '#0A142B', low: '#2E466E', sun: '#EEF3FF', far: '#243859', mid: '#172643', near: '#0A1323', water: '#1F3558', land: '#1C2A3D'},
+  fog: {top: '#C3CFD3', low: '#EEF1F0', sun: '#FBFCFB', far: '#B4C2C5', mid: '#879C9E', near: '#4F686A', water: '#A5B7BC', land: '#CBCDC4'},
 };
 
-function useShoeboxState() {
-  const [state, setState] = useState<ShoeboxState>(INITIAL_STATE);
-  // THE update(id, patch): patches a photo (by photo id) or a dupe set
-  // (by set id) in place; every surface funnels through it or through a
-  // named commit built on the same setState.
-  const update = useCallback((id: string, patch: Partial<Photo> | DupeStatus) => {
-    setState(prev => {
-      if (typeof patch === 'string') {
-        return {...prev, setStatus: {...prev.setStatus, [id]: patch}};
-      }
-      return {
-        ...prev,
-        photos: prev.photos.map(photo => (photo.id === id ? {...photo, ...patch} : photo)),
-      };
-    });
-  }, []);
-  const patchUi = useCallback((patch: Partial<UiState>) => {
-    setState(prev => ({...prev, ui: {...prev.ui, ...patch}}));
-  }, []);
-  return {state, setState, update, patchUi};
+const FIR = 'l4 -9 h-2.4 l3.6 -8 h-2 l3 -8 l3 8 h-2 l3.6 8 h-2.4 l4 9 z';
+
+function Scene({photo}: {photo: Photo}) {
+  const id = useId();
+  const c = LIGHTS[photo.light];
+  const s = photo.shift;
+  const x = (s - 0.5) * 40;
+  const sky = <rect width="100" height="100" fill={`url(#${id})`} />;
+  let art;
+  switch (photo.subject) {
+    case 'ridge':
+      art = (
+        <>
+          {sky}
+          <circle cx={74 - x} cy="24" r="7" fill={c.sun} />
+          <path d={`M${-20 + x} 78 L${22 + x} 44 L${38 + x} 26 L${46 + x} 20 L${55 + x} 30 L${74 + x} 50 L${130 + x} 80 V100 H-20z`} fill={c.far} />
+          <path d={`M${38 + x} 26 L${46 + x} 20 L${55 + x} 30 L${66 + x} 42 L${58 + x} 39 L${52 + x} 46 L${46 + x} 36 L${39 + x} 44 L${30 + x} 41z`} fill="#fff" opacity=".85" />
+          <path d="M-5 70 Q20 58 42 68 T105 62 V100 H-5z" fill={c.mid} />
+          <path d="M-5 86 Q30 74 60 84 T105 80 V100 H-5z" fill={c.near} />
+          {[6, 16, 25, 78, 88].map(px => <path key={px} d={`M${px} 94 ${FIR}`} fill={c.near} />)}
+        </>
+      );
+      break;
+    case 'lake':
+      art = (
+        <>
+          {sky}
+          <circle cx={30 + x} cy="26" r="6" fill={c.sun} />
+          <path d={`M-10 54 L${30 - x} 24 L${50 - x} 40 L${66 - x} 30 L112 54z`} fill={c.far} />
+          <path d="M-5 54 Q15 42 34 50 T70 47 T105 54z" fill={c.mid} />
+          <rect y="54" width="100" height="46" fill={c.water} />
+          <path d={`M-10 54 L${30 - x} 80 L${50 - x} 67 L${66 - x} 75 L112 54z`} fill={c.far} opacity=".4" />
+          <g stroke={c.sun} strokeWidth=".9" opacity=".55"><path d="M20 66h22M54 72h26M10 82h30M58 88h30" /></g>
+          <path d={`M${44 + x} 77 q14 7 28 0 q-3 7 -14 7 t-14 -7z`} fill="#B5402C" />
+          <path d={`M${57 + x} 77 v-9 q3 -3 5 0 v9z`} fill={c.near} />
+        </>
+      );
+      break;
+    case 'falls':
+      art = (
+        <>
+          {sky}
+          <path d="M0 14 Q26 6 50 12 T100 10 V100 H0z" fill={c.near} />
+          <path d={`M${26 + x} 18 H${70 + x} L${80 + x} 84 H${14 + x}z`} fill={c.mid} />
+          <g fill="#fff">
+            {[0, 1, 2, 3, 4, 5, 6].map(i => <path key={i} opacity={0.92 - (i % 3) * 0.16} d={`M${30 + x + i * 5.6} ${20 + (i % 2) * 3} q${(i - 3) * 1.2} 30 ${(i - 3) * 2.4} 62 h3.6 q${(3 - i) * 1.1} -30 ${(3 - i) * 2.2} -62z`} />)}
+          </g>
+          <ellipse cx={47 + x} cy="86" rx="40" ry="7" fill="#fff" opacity=".6" />
+          <path d="M0 88 Q24 82 50 89 T100 86 V100 H0z" fill={c.water} />
+          <path d="M-4 100 q8 -18 22 -8 q8 2 10 8zM76 100 q6 -14 18 -10 q8 2 12 10z" fill={c.near} />
+        </>
+      );
+      break;
+    case 'forest':
+      art = (
+        <>
+          {sky}
+          {[8, 24, 39, 55, 68, 84].map((px, i) => <rect key={px} x={px + x * 0.4} width={i % 2 ? 4 : 6} height="100" fill={i % 2 ? c.far : c.mid} />)}
+          <path d="M0 74 Q30 64 60 74 T100 70 V100 H0z" fill={c.mid} />
+          {[-2, 32, 74].map(px => <rect key={px} x={px + x} width="11" height="100" fill={c.near} />)}
+          <path d="M100 0 L38 100 H66 L100 40z" fill={c.sun} opacity=".28" />
+          <path d="M0 88 q8 -12 14 0 q8 -14 16 0 q10 -12 18 0 q8 -10 16 0 q8 -14 18 0 q8 -10 18 0 V100 H0z" fill={c.near} />
+        </>
+      );
+      break;
+    case 'trail':
+      art = (
+        <>
+          {sky}
+          <circle cx={72 + x * 0.5} cy="22" r="6" fill={c.sun} />
+          <path d="M-5 50 L28 30 L52 46 L80 34 L106 52 V100 H-5z" fill={c.far} />
+          <path d="M-5 58 Q30 44 60 54 T105 50 V100 H-5z" fill={c.mid} />
+          <path d={`M${54 + x} 54 q-14 8 -2 15 t-26 31 h44 q2 -20 -6 -30 t-4 -16z`} fill={c.land} />
+          {[4, 14, 82, 90].map((px, i) => <path key={px} d={`M${px} ${80 + i * 3} ${FIR}`} fill={c.near} />)}
+        </>
+      );
+      break;
+    case 'tent':
+      art = (
+        <>
+          {sky}
+          <g fill="#fff">{[[12, 12], [26, 24], [38, 9], [55, 18], [70, 8], [82, 26], [92, 14], [46, 30], [18, 38]].map(([sx, sy]) => <circle key={sx} cx={sx} cy={sy} r={sx % 3 ? 0.7 : 1.1} />)}</g>
+          {[2, 14, 74, 86].map((px, i) => <path key={px} transform={`translate(${px - 2} ${66 + (i % 2) * 4}) scale(1.5)`} d={`M0 0 ${FIR}`} fill={c.near} />)}
+          <path d="M0 74 Q40 68 100 74 V100 H0z" fill={c.near} />
+          <path d={`M${50 + x * 0.5} 50 L${22 + x * 0.5} 84 H${80 + x * 0.5}z`} fill="#F4A63A" />
+          <path d={`M${50 + x * 0.5} 50 L${43 + x * 0.5} 84 H${59 + x * 0.5}z`} fill="#FFE2A0" />
+          <path d={`M${50 + x * 0.5} 50 L${80 + x * 0.5} 84 H${66 + x * 0.5}z`} fill="#CE7D21" />
+        </>
+      );
+      break;
+    case 'coast':
+      art = (
+        <>
+          {sky}
+          <circle cx={26 + x * 0.6} cy="40" r="7" fill={c.sun} />
+          <rect y="52" width="100" height="22" fill={c.water} />
+          <path d={`M${44 + x} 62 q2 -26 14 -34 q6 -4 11 3 q10 12 13 31z`} fill={c.near} />
+          <path d={`M${34 + x} 62 q1 -10 4 -13 q4 3 5 13z`} fill={c.near} />
+          <path d="M0 68 q12 -4 25 0 t25 0 t25 0 t25 0 V76 H0z" fill="#fff" opacity=".7" />
+          <path d="M0 74 Q30 69 56 76 T100 73 V100 H0z" fill={c.land} />
+          <path d={`M${40 + x} 80 q20 -4 44 0 q-20 6 -44 0z`} fill={c.near} opacity=".25" />
+        </>
+      );
+      break;
+    case 'plate':
+      art = (
+        <>
+          <rect width="100" height="100" fill={photo.light === 'gold' ? '#7C5136' : '#6E8A8C'} />
+          <path d="M0 22h100M0 50h100M0 78h100" stroke="#000" strokeOpacity=".12" />
+          <circle cx={50 + x * 0.4} cy="52" r="36" fill="#F6F2EA" />
+          <circle cx={50 + x * 0.4} cy="52" r="27" fill="#E9E2D4" />
+          <circle cx={46 + x * 0.4} cy="50" r="19" fill="#D9964B" />
+          <circle cx={53 + x * 0.4} cy="55" r="18" fill="#E8AE62" />
+          <path d={`M${48 + x * 0.4} 48 h11 v10 h-11z`} fill="#FCE9A8" />
+          {[[38, 40], [44, 66], [66, 44], [36, 56]].map(([bx, by], i) => <circle key={bx} cx={bx + x * 0.4} cy={by} r="4" fill={i % 2 ? '#3B4A86' : '#B52F3E'} />)}
+        </>
+      );
+      break;
+    case 'coffee':
+      art = (
+        <>
+          <rect width="100" height="100" fill={photo.light === 'noon' ? '#DCE3E2' : '#C98F62'} />
+          <path d="M-10 90 L90 -10 H110 V20 L20 110 H-10z" fill="#fff" opacity=".22" />
+          <circle cx={48 + x * 0.4} cy="52" r="35" fill="#fff" opacity=".9" />
+          <circle cx={48 + x * 0.4} cy="52" r="24" fill="#2B4B57" />
+          <circle cx={48 + x * 0.4} cy="52" r="20" fill="#9B6238" />
+          <path d={`M${48 + x * 0.4} 66 q-15 -10 -12 -18 q5 -7 12 1 q7 -8 12 -1 q3 8 -12 18z`} fill="#F5E3C8" />
+          <path d={`M${70 + x * 0.4} 43 q13 -3 13 8 t-13 9`} fill="none" stroke="#2B4B57" strokeWidth="5" />
+        </>
+      );
+      break;
+    case 'dog':
+      art = (
+        <>
+          {sky}
+          <rect y="66" width="100" height="34" fill={c.land} />
+          <g transform={`translate(${x * 0.5} 4) rotate(${(s - 0.4) * 22} 50 50)`}>
+            <path d="M24 100 q0 -34 26 -34 t26 34z" fill="#C98544" />
+            <path d="M50 22 q24 0 24 26 q0 26 -24 26 t-24 -26 q0 -26 24 -26z" fill="#D9995A" />
+            <path d="M28 28 q-16 6 -11 30 q8 4 13 -8zM72 28 q16 6 11 30 q-8 4 -13 -8z" fill="#8E5526" />
+            <path d="M50 24 q8 14 7 26 q8 4 8 12 q-3 12 -15 12 t-15 -12 q0 -8 8 -12 q-1 -12 7 -26z" fill="#FBF3E7" />
+            <circle cx="40" cy="45" r="3" fill="#2A1A10" /><circle cx="60" cy="45" r="3" fill="#2A1A10" />
+            <path d="M44 56 h12 q0 7 -6 7 t-6 -7z" fill="#2A1A10" />
+            {s > 0.45 ? null : <path d="M46 66 h8 v6 q-4 5 -8 0z" fill="#E77982" />}
+          </g>
+        </>
+      );
+      break;
+    case 'people': {
+      const heads: [number, string, string, string][] = [
+        [22, '#7A4A2F', '#1E1512', '#D9483B'],
+        [44, '#A3683F', '#2B1B14', '#F2C14E'],
+        [66, '#5D3825', '#120D0B', '#3E7CB1'],
+        [86, '#8A5636', '#5B5B60', '#4F8A5B'],
+      ];
+      art = (
+        <>
+          {sky}
+          <path d="M-5 48 Q20 34 50 44 T105 40 V100 H-5z" fill={c.mid} />
+          {heads.slice(s > 0.6 ? 1 : 0, s > 0.6 ? 3 : 4).map(([hx, skin, hair, shirt], i) => {
+            const y = 52 + ((i * 7) % 10);
+            const k = s > 0.6 ? 1.5 : 1;
+            return (
+              <g key={hx} transform={`translate(${s > 0.6 ? 30 + i * 40 : hx + x * 0.2} ${y}) scale(${k})`}>
+                <path d="M-14 50 q0 -34 14 -34 t14 34z" fill={shirt} />
+                <rect x="-3" y="8" width="6" height="9" fill={skin} />
+                <path d="M-9.5 1 q-1 -13 9.500 -13 t9.500 13 v6 h-19z" fill={hair} />
+                <ellipse cy="2" rx="7.600" ry="9.200" fill={skin} />
+                <path d="M-7.600 -1 q2 -8 8 -7.400 t7.400 7 q-6 -3 -15.400 .4z" fill={hair} />
+                <path d="M-3 5.500 q3 3 6 0" stroke="#fff" strokeWidth="1.300" fill="none" strokeLinecap="round" />
+              </g>
+            );
+          })}
+        </>
+      );
+      break;
+    }
+    case 'street':
+      art = (
+        <>
+          {sky}
+          <path d="M0 26h26v60H0z" fill="#A6523F" /><path d="M26 16h30v70H26z" fill="#D9A441" /><path d="M56 32h22v54H56z" fill="#4F7F86" /><path d="M78 22h24v64H78z" fill="#7C4A5E" />
+          <g fill="#FFE9B0">{[5, 15, 31, 43, 61, 70, 83, 92].map((wx, i) => <rect key={wx} x={wx} y={38 + (i % 2) * 3} width="5" height="9" />)}</g>
+          <path d="M2 60h20l3 7H0zM29 60h24l3 7H26z" fill="#F3EFE4" /><path d="M58 60h18l3 7H55z" fill="#E36E4E" />
+          <path d="M0 84h100v16H0z" fill={c.near} /><path d="M10 92h18M44 92h18M78 92h18" stroke={c.low} strokeWidth="1.500" />
+        </>
+      );
+      break;
+    case 'flower':
+      art = (
+        <>
+          <rect width="100" height="100" fill={photo.light === 'dawn' ? '#40635A' : '#2F5A3E'} />
+          <path d="M20 100 Q34 70 48 52M84 100 Q76 78 72 34" stroke="#79A36A" strokeWidth="2.500" fill="none" />
+          <path d="M24 82 q-16 -2 -20 -16 q18 0 20 16zM80 74 q14 -4 18 -18 q-18 2 -18 18z" fill="#6A9860" />
+          {[[46 + x * 0.4, 46, 1.300], [74, 26, 0.700], [20, 24, 0.600]].map(([fx, fy, k]) => (
+            <g key={fx} transform={`translate(${fx} ${fy}) scale(${k})`}>
+              {[0, 60, 120, 180, 240, 300].map(a => <ellipse key={a} transform={`rotate(${a})`} cy="-12" rx="10" ry="13" fill={photo.light === 'dawn' ? '#F3B7C4' : '#E2564F'} />)}
+              {[30, 90, 150, 210, 270, 330].map(a => <ellipse key={a} transform={`rotate(${a})`} cy="-7" rx="6" ry="8" fill={photo.light === 'dawn' ? '#F9D7DD' : '#F08A74'} />)}
+              <circle r="4" fill="#F7D36B" />
+            </g>
+          ))}
+        </>
+      );
+      break;
+    default:
+      art = (
+        <>
+          <rect width="100" height="100" fill="#B9BDC1" />
+          <rect x="6" y="14" width="88" height="66" rx="2" fill="#FBFCFC" stroke="#8D9399" strokeWidth="2" />
+          <g fill="none" strokeWidth="1.800" strokeLinecap="round">
+            <path d="M14 26h30M14 34h22M14 42h26" stroke="#2D5FB8" />
+            <path d="M58 26h26v16H58zM71 42v12M58 54h26v14H58z" stroke="#C23B36" />
+            <path d="M14 56l8 8 14 -14" stroke="#2C8455" /><path d="M14 70h30" stroke="#3A3F44" />
+          </g>
+          {photo.light === 'gold' ? <rect x="50" y="20" width="40" height="54" fill="#E7C78D" opacity=".7" /> : null}
+        </>
+      );
+  }
+  return (
+    <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...stylex.props(styles.scene)}>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={c.top} />
+          <stop offset=".72" stopColor={c.low} />
+        </linearGradient>
+      </defs>
+      {art}
+    </svg>
+  );
+}
+
+// ============= STATE =============
+
+type Tab = 'roll' | 'alike' | 'albums';
+
+const TABS: {id: Tab; name: string; icon: typeof ImagesIcon}[] = [
+  {id: 'roll', name: 'Unsorted', icon: ImagesIcon},
+  {id: 'alike', name: 'Look-alikes', icon: CopyIcon},
+  {id: 'albums', name: 'Albums', icon: FolderIcon},
+];
+
+function plural(n: number, one: string, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 /**
- * Container-width hook (grid-feeder-console pattern): the desktop stage is
- * ~1045px inside a 1440px window, so only a ResizeObserver on the shell
- * wrapper can tell the 390px mobile stage from the desktop stage.
+ * How each photo in a day of `n` sits on the 4-wide grid. The first is 2 by 2;
+ * the next few are 2 wide, as many as it takes for the last row to come out full.
  */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
+function span(i: number, n: number): 'hero' | 'big' | 'wide' | 'one' {
+  if (n === 1) return 'hero';
+  if (n === 2) return 'big';
+  if (i === 0) return 'big';
+  const wides = (4 - ((n + 3) % 4)) % 4;
+  return i <= wides ? 'wide' : 'one';
+}
+
+const TOKENS = {
+  '--sb': 'light-dark(#1B4FD8, #8AABFF)',
+  '--sb-on': 'light-dark(#FFFFFF, #0A1430)',
+  '--sb-tint': 'light-dark(#E6EDFF, #1C2745)',
+} as CSSProperties;
+
+export default function MobileCameraRollOrganizer() {
+  const [tab, setTab] = useState<Tab>('roll');
+  const [photos, setPhotos] = useState(PHOTOS);
+  const [albums, setAlbums] = useState(ALBUMS);
+  const [keepers, setKeepers] = useState<Record<string, string>>(() => Object.fromEntries(SETS.map(s => [s.id, s.best])));
+  const [reviewed, setReviewed] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [leaving, setLeaving] = useState<string[]>([]);
+  const [filing, setFiling] = useState<string[] | null>(null);
+  const [newName, setNewName] = useState<string | null>(null);
+  const [openAlbum, setOpenAlbum] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const sweep = useRef<{adding: boolean; seen: Set<string>} | null>(null);
+
+  const byId = new Map(photos.map(p => [p.id, p]));
+  const inRoll = (id: string) => {
+    const p = byId.get(id);
+    return p !== undefined && p.album === null && !p.removed;
+  };
+  const days = DAYS.map(d => ({...d, photos: d.photos.filter(inRoll)})).filter(d => d.photos.length > 0);
+  const unsorted = days.reduce((n, d) => n + d.photos.length, 0);
+  const sets = SETS.map(s => ({...s, photos: photos.filter(p => p.set === s.id && !p.removed)})).filter(
+    s => s.photos.length > 1 && !reviewed.includes(s.id),
+  );
+  const albumPhotos = (id: string) => photos.filter(p => p.album === id && !p.removed);
+
   useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
+    if (leaving.length === 0) return;
+    const t = window.setTimeout(() => setLeaving([]), 220);
+    return () => window.clearTimeout(t);
+  }, [leaving]);
 
-// Focus trap — sheets and the cover trap Tab while open.
-function trapTabKey(event: ReactKeyboardEvent<HTMLDivElement>, container: HTMLElement | null): void {
-  if (event.key !== 'Tab' || container == null) return;
-  const focusables = container.querySelectorAll<HTMLElement>('button:not([disabled])');
-  if (focusables.length === 0) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === container)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
+  useEffect(() => {
+    if (toast === null) return;
+    const t = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
-// ---------------------------------------------------------------------------
-// SHOEBOX MARK — 24px flat two-tone SVG: open box outline (2px brand
-// stroke) with three photo-corner brackets peeking above the rim at
-// staggered heights (y offsets 2/0/3, 1.5px stroke in the lighter tone).
-// No gradients, no SVG text.
-// ---------------------------------------------------------------------------
-
-function ShoeboxMark() {
-  return (
-    <span style={styles.brandSlot} aria-hidden>
-      <svg width={24} height={24} viewBox="0 0 24 24" fill="none" aria-hidden>
-        {/* Open box: rim + tapered base. */}
-        <path
-          d="M3.5 10.5h17l-1.6 8.2a1.5 1.5 0 0 1-1.47 1.2H6.57a1.5 1.5 0 0 1-1.47-1.2L3.5 10.5Z"
-          stroke={BRAND_ACCENT}
-          strokeWidth={2}
-          strokeLinejoin="round"
-        />
-        {/* Photo-corner brackets above the rim — staggered y 2 / 0 / 3. */}
-        <path d="M6.5 9V6.5H9" stroke={MARK_FADE} strokeWidth={1.5} strokeLinecap="round" />
-        <path d="M10.75 7V4.5h2.5" stroke={MARK_FADE} strokeWidth={1.5} strokeLinecap="round" />
-        <path d="M15 9.5V7h2.5" stroke={MARK_FADE} strokeWidth={1.5} strokeLinecap="round" />
-      </svg>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PHOTO TILE — every tile a real <button> named by its subject. Normal tap
-// → photoCover; selectMode tap → toggle selection; long-press 450ms (8px
-// move cancels) enters selectMode + selects, with the navBar Select button
-// as the visible non-gesture path. Selected = 22px check badge + inset
-// brand ring (boxShadow inset, not border, so the 2px grid never shifts).
-// ---------------------------------------------------------------------------
-
-interface PhotoTileProps {
-  photo: Photo;
-  isFeature: boolean;
-  chipText: string | null;
-  isSelected: boolean;
-  isDissolving: boolean;
-  selectMode: boolean;
-  onTap: (photo: Photo, opener: HTMLElement) => void;
-  onLongPress: (photo: Photo) => void;
-}
-
-function PhotoTile({photo, isFeature, chipText, isSelected, isDissolving, selectMode, onTap, onLongPress}: PhotoTileProps) {
-  const pressTimer = useRef<number | null>(null);
-  const pressOrigin = useRef<{x: number; y: number} | null>(null);
-  const longPressFired = useRef(false);
-
-  const clearPress = () => {
-    if (pressTimer.current != null) {
-      window.clearTimeout(pressTimer.current);
-      pressTimer.current = null;
-    }
-    pressOrigin.current = null;
+  const goTo = (next: Tab) => {
+    setTab(next);
+    setToast(null);
+    setOpenAlbum(null);
+    setSelecting(false);
+    setPicked([]);
+    setScrolled(false);
+    scroller.current?.scrollTo({top: 0});
   };
 
-  const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (selectMode) return; // long-press only bootstraps selectMode
-    longPressFired.current = false;
-    pressOrigin.current = {x: event.clientX, y: event.clientY};
-    pressTimer.current = window.setTimeout(() => {
-      longPressFired.current = true;
-      onLongPress(photo);
-    }, 450);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const origin = pressOrigin.current;
-    if (origin == null) return;
-    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 8) clearPress();
+  const file = (ids: string[], albumId: string, name = albums.find(a => a.id === albumId)?.name ?? '') => {
+    const before = photos;
+    setFiling(null);
+    setNewName(null);
+    setViewing(null);
+    setLeaving(ids);
+    window.setTimeout(() => {
+      setPhotos(now => now.map(p => (ids.includes(p.id) ? {...p, album: albumId} : p)));
+      setPicked([]);
+      setSelecting(false);
+      setToast({text: `${plural(ids.length, 'photo')} filed in ${name}`, undo: () => setPhotos(before)});
+    }, 180);
   };
 
-  const tileStyle: CSSProperties = {
-    ...styles.tile,
-    ...(isFeature ? styles.tileFeature : null),
-    background: artFor(photo.hueIndex),
-    ...(isSelected ? {boxShadow: `inset 0 0 0 2px ${BRAND_ACCENT}`} : null),
-    ...(isDissolving ? styles.tileDissolving : null),
+  const createAlbum = () => {
+    const name = (newName ?? '').trim();
+    if (name === '' || filing === null) return;
+    const id = `new-${albums.length}`;
+    setAlbums(now => [{id, name}, ...now]);
+    file(filing, id, name);
   };
+
+  const keepOne = (setId: string) => {
+    const set = sets.find(s => s.id === setId);
+    if (!set) return;
+    const before = photos;
+    const drop = set.photos.filter(p => p.id !== keepers[setId]).map(p => p.id);
+    setPhotos(now => now.map(p => (drop.includes(p.id) ? {...p, removed: true} : p)));
+    setToast({text: `Kept one, deleted ${drop.length}`, undo: () => setPhotos(before)});
+  };
+
+  const toggle = (id: string) => setPicked(now => (now.includes(id) ? now.filter(x => x !== id) : [...now, id]));
+
+  const sweepOver = (e: PointerEvent) => {
+    const run = sweep.current;
+    if (!run) return;
+    const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-photo]');
+    const id = tile?.getAttribute('data-photo');
+    if (!id || run.seen.has(id)) return;
+    run.seen.add(id);
+    setPicked(now => (run.adding ? (now.includes(id) ? now : [...now, id]) : now.filter(x => x !== id)));
+  };
+
+  const startSweep = (e: PointerEvent) => {
+    if (!selecting || e.button !== 0) return;
+    const id = (e.target as Element).closest('[data-photo]')?.getAttribute('data-photo');
+    if (!id) return;
+    sweep.current = {adding: !picked.includes(id), seen: new Set([id])};
+    toggle(id);
+  };
+
+  const album = albums.find(a => a.id === openAlbum);
+  const viewed = viewing ? byId.get(viewing) : undefined;
+  const reel = viewed ? (viewed.album === null ? days.flatMap(d => d.photos) : albumPhotos(viewed.album).map(p => p.id)) : [];
+  const at = viewed ? reel.indexOf(viewed.id) : -1;
+  const title = album ? album.name : TABS.find(t => t.id === tab)?.name ?? '';
 
   return (
-    <button
-      type="button"
-      className="sbx-btn sbx-focusable sbx-dissolve"
-      style={tileStyle}
-      aria-label={`${photo.subject}, ${CLUSTER_BY_ID[photo.clusterId].dateLabel}`}
-      aria-pressed={selectMode ? isSelected : undefined}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={clearPress}
-      onPointerCancel={clearPress}
-      onClick={event => {
-        if (longPressFired.current) {
-          longPressFired.current = false;
-          return;
-        }
-        onTap(photo, event.currentTarget);
-      }}>
-      {chipText != null ? (
-        <span style={styles.dayChip} aria-hidden>
-          {chipText}
-        </span>
-      ) : null}
-      {isSelected ? (
-        <span style={styles.checkBadge} aria-hidden>
-          <svg width={14} height={14} viewBox="0 0 24 24" fill="none" aria-hidden>
-            <path d="M5 12.5 10 17.5 19 7" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CLUSTER GRID — the day-cluster contact sheet: first live photo promoted
-// to the 2×2 feature tile carrying the dayChip; the chip count DERIVES
-// from the live cluster length, so moves and dedupes update it in place.
-// ---------------------------------------------------------------------------
-
-interface ClusterGridProps {
-  cluster: ClusterDef;
-  photos: Photo[]; // live photos of this cluster, in fixture order
-  selection: string[];
-  dissolvingIds: string[];
-  selectMode: boolean;
-  onTap: (photo: Photo, opener: HTMLElement) => void;
-  onLongPress: (photo: Photo) => void;
-}
-
-function ClusterGrid({cluster, photos, selection, dissolvingIds, selectMode, onTap, onLongPress}: ClusterGridProps) {
-  return (
-    <div style={styles.clusterGrid} role="group" aria-label={`${cluster.label}, ${photos.length} photos`}>
-      {photos.map((photo, index) => (
-        <PhotoTile
-          key={photo.id}
-          photo={photo}
-          isFeature={index === 0}
-          chipText={index === 0 ? `${cluster.chip} · ${photos.length}` : null}
-          isSelected={selection.includes(photo.id)}
-          isDissolving={dissolvingIds.includes(photo.id)}
-          selectMode={selectMode}
-          onTap={onTap}
-          onLongPress={onLongPress}
-        />
-      ))}
-    </div>
-  );
-}
-
-function fmtShots(count: number): string {
-  return count === 1 ? '1 shot' : `${count} shots`;
-}
-
-function fmtPhotos(count: number): string {
-  return count === 1 ? '1 photo' : `${count} photos`;
-}
-
-// ---------------------------------------------------------------------------
-// DUPE STACK — fanned near-duplicate stack. Collapsed: up to 3 of the
-// set's live shots at −3°/0°/+3° with 3px translate offsets (2-shot sets
-// fan −3°/+3° — stress fixture 3), best shot on top with the amber Star
-// badge; title + '4 shots · save 7.8 MB' meta + count pill + 44×44
-// chevron (whole head is ALSO a button — dual path). Expanded: shots flat
-// in a 4-col 2px grid, best carries Star + 'Best' chip, footer = 36px
-// 'Keep best' brand button + 36px 'Keep all' ghost. Reviewed sets keep a
-// 13px caption and leave the removable math.
-// ---------------------------------------------------------------------------
-
-interface DupeStackCardProps {
-  meta: DupeSetMeta;
-  status: DupeStatus;
-  livePhotos: Photo[]; // set photos still in the library, fixture order
-  removableTenths: number;
-  isExpanded: boolean;
-  onToggle: () => void;
-  onKeepBest: () => void;
-  onKeepAll: () => void;
-}
-
-function DupeStackCard({meta, status, livePhotos, removableTenths, isExpanded, onToggle, onKeepBest, onKeepAll}: DupeStackCardProps) {
-  const best = livePhotos.find(photo => photo.isBest) ?? null;
-  // Fan: up to 3 cards with the best shot rendered last (on top).
-  const fanPhotos = [...livePhotos.filter(photo => !photo.isBest), ...(best != null ? [best] : [])].slice(-3);
-  const fanTransforms =
-    fanPhotos.length >= 3 ? ['rotate(-3deg) translate(-3px, 2px)', 'rotate(0deg)', 'rotate(3deg) translate(3px, -2px)']
-    : fanPhotos.length === 2 ? ['rotate(-3deg) translate(-3px, 2px)', 'rotate(3deg) translate(3px, -2px)']
-    : ['rotate(0deg)'];
-  const metaLine =
-    status === 'open'
-      ? `${fmtShots(livePhotos.length)} · save ${fmtMb(removableTenths)}`
-      : status === 'resolved'
-        ? `Best kept · ${fmtMb(removableTenths)} freed`
-        : `Kept all ${livePhotos.length}`;
-  const reviewed = status !== 'open';
-  return (
-    <div style={styles.listCard}>
-      <div style={styles.dupeHead}>
-        <button
-          type="button"
-          className="sbx-btn sbx-focusable"
-          style={styles.dupeHeadBtn}
-          aria-expanded={!reviewed ? isExpanded : undefined}
-          disabled={reviewed}
-          aria-label={`${meta.title}, ${metaLine}${reviewed ? ', reviewed' : isExpanded ? ', collapse' : ', expand'}`}
-          onClick={reviewed ? undefined : onToggle}>
-          <span style={styles.fanWrap} aria-hidden>
-            {fanPhotos.map((photo, index) => (
-              <span
-                key={photo.id}
-                style={{...styles.fanCard, background: artFor(photo.hueIndex), transform: fanTransforms[index]}}>
-                {photo.isBest ? (
-                  <span style={styles.starBadge}>
-                    <Icon icon={StarIcon} size="xsm" color="inherit" />
-                  </span>
-                ) : null}
-              </span>
-            ))}
-          </span>
-          <span style={styles.dupeText}>
-            <span style={styles.rowPrimary}>{meta.title}</span>
-            <span style={styles.rowSecondary}>{metaLine}</span>
-            <span style={styles.countPill}>{fmtShots(livePhotos.length)}</span>
-          </span>
-        </button>
-        {!reviewed ? (
-          <button
-            type="button"
-            className="sbx-btn sbx-focusable"
-            style={styles.chevronBtn}
-            aria-expanded={isExpanded}
-            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${meta.title}`}
-            onClick={onToggle}>
-            <span
-              className="sbx-fade"
-              style={{display: 'inline-flex', transform: isExpanded ? 'rotate(180deg)' : 'none'}}>
-              <Icon icon={ChevronDownIcon} size="md" color="inherit" />
-            </span>
-          </button>
-        ) : null}
-      </div>
-      {reviewed ? <div style={styles.keptCaption}>{status === 'keptAll' ? `Kept all ${livePhotos.length}` : `Kept the best shot · ${fmtMb(removableTenths)} freed`}</div> : null}
-      {isExpanded && !reviewed ? (
-        <>
-          <div style={styles.shotGrid}>
-            {livePhotos.map(photo => (
-              <div
-                key={photo.id}
-                style={{...styles.shotTile, background: artFor(photo.hueIndex)}}
-                role="img"
-                aria-label={`${photo.subject}${photo.isBest ? ' — best shot' : ''}`}>
-                {photo.isBest ? (
-                  <span style={styles.bestChip} aria-hidden>
-                    <Icon icon={StarIcon} size="xsm" color="inherit" />
-                    Best
-                  </span>
-                ) : null}
-              </div>
-            ))}
-          </div>
-          <div style={styles.dupeFooter}>
-            <button type="button" className="sbx-btn sbx-focusable" style={styles.keepBestBtn} onClick={onKeepBest}>
-              Keep best
-            </button>
-            <button type="button" className="sbx-btn sbx-focusable" style={styles.keepAllBtn} onClick={onKeepAll}>
-              Keep all
-            </button>
-          </div>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ALBUM PICKER SHEET — medium detent 55% (grabber toggles LARGE
-// calc(100% − 56px)); 24px grabber zone with the 36×5 pill inside a real
-// button; 52px header ('Add N photos to…' — count interpolated) with a
-// trailing 44×44 X; then the ONE legal inner scroller of 60px album rows
-// + the honest 'New album' stub. Pointer drag on the grabber is garnish
-// (>120px past medium closes); grabber click, X, scrim, and Escape are
-// the contract.
-// ---------------------------------------------------------------------------
-
-interface PickerSheetProps {
-  photoCount: number;
-  detent: 'medium' | 'large';
-  liveCounts: Record<string, number>;
-  sheetRef: RefObject<HTMLDivElement | null>;
-  closeBtnRef: RefObject<HTMLButtonElement | null>;
-  onDetentChange: (detent: 'medium' | 'large') => void;
-  onClose: () => void;
-  onPick: (albumId: string) => void;
-  onNewAlbum: () => void;
-}
-
-function PickerSheet({photoCount, detent, liveCounts, sheetRef, closeBtnRef, onDetentChange, onClose, onPick, onNewAlbum}: PickerSheetProps) {
-  const dragStartY = useRef<number | null>(null);
-  const dragMoved = useRef(false);
-  const onGrabberPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    dragStartY.current = event.clientY;
-    dragMoved.current = false;
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const onGrabberPointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const start = dragStartY.current;
-    dragStartY.current = null;
-    if (start == null) return;
-    const dy = event.clientY - start;
-    if (Math.abs(dy) > 8) dragMoved.current = true;
-    if (dy > 120) onClose();
-    else if (dy > 40) onDetentChange('medium');
-    else if (dy < -40) onDetentChange('large');
-  };
-  return (
-    <div
-      ref={sheetRef}
-      className="sbx-sheet-in"
-      style={{...styles.sheet, ...(detent === 'large' ? styles.sheetLarge : styles.sheetMedium)}}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sbx-picker-title"
-      tabIndex={-1}
-      onKeyDown={event => trapTabKey(event, event.currentTarget)}>
-      {/* Grabber — the whole 24px zone is the 'Resize sheet' button
-          (full sheet width, merged target per the ≥44px-or-merge rule). */}
-      <button
-        type="button"
-        className="sbx-btn sbx-focusable"
-        style={styles.grabberZone}
-        aria-label="Resize sheet"
-        onPointerDown={onGrabberPointerDown}
-        onPointerUp={onGrabberPointerUp}
-        onClick={() => {
-          if (dragMoved.current) {
-            dragMoved.current = false;
-            return;
-          }
-          onDetentChange(detent === 'medium' ? 'large' : 'medium');
-        }}>
-        <span style={styles.grabberPill} aria-hidden />
-      </button>
-      <div style={styles.sheetHeader}>
-        <span aria-hidden />
-        <h2 id="sbx-picker-title" style={styles.sheetTitle}>
-          Add {fmtPhotos(photoCount)} to…
-        </h2>
-        <button
-          type="button"
-          ref={closeBtnRef}
-          className="sbx-btn sbx-focusable"
-          style={styles.iconBtn}
-          aria-label="Close album picker"
-          onClick={onClose}>
-          <Icon icon={XIcon} size="md" color="inherit" />
-        </button>
-      </div>
-      <div style={styles.sheetList}>
-        {ALBUMS.map((album, index) => (
-          <div key={album.id}>
-            {index > 0 ? <div style={styles.rowDividerDeep} /> : null}
+    <div style={TOKENS} {...stylex.props(styles.page)}>
+      <main {...stylex.props(styles.phone)}>
+        <header {...stylex.props(styles.bar, scrolled && styles.barLine)}>
+          {album ? (
+            <IconButton label="Back to albums" variant="ghost" icon={<Icon icon={ChevronLeftIcon} />} style={TOUCH} onClick={() => setOpenAlbum(null)} />
+          ) : (
+            <BoxMark />
+          )}
+          <span {...stylex.props(styles.barTitle, scrolled && styles.barTitleOn)} aria-hidden="true">{title}</span>
+          {tab === 'roll' && unsorted > 0 ? (
             <button
               type="button"
-              className="sbx-btn sbx-focusable"
-              style={styles.sheetRow}
-              aria-label={`Add to ${album.name}, ${fmtPhotos(liveCounts[album.id])}`}
-              onClick={() => onPick(album.id)}>
-              <span style={{...styles.sheetThumb, background: artFor(album.seed)}} aria-hidden />
-              <span style={styles.rowText}>
-                <span style={styles.rowPrimary}>{album.name}</span>
-                <span style={styles.rowSecondary}>{fmtPhotos(liveCounts[album.id])}</span>
-              </span>
+              {...stylex.props(styles.textButton)}
+              onClick={() => {
+                setSelecting(!selecting);
+                setPicked([]);
+              }}>
+              {selecting ? 'Cancel' : 'Select'}
             </button>
-          </div>
-        ))}
-        <div style={styles.rowDividerDeep} />
-        <button type="button" className="sbx-btn sbx-focusable" style={styles.utilityRow} onClick={onNewAlbum}>
-          <span style={styles.utilityIcon}>
-            <Icon icon={PlusIcon} size="sm" color="inherit" />
-          </span>
-          New album
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PHOTO COVER — absolute inset-0 z50 lightbox: own navBar (44×44 X
-// leading, Heart favorite toggle trailing), 3:4 gradient pane, subject h2
-// (the ds-d long subject wraps to 2 lines — stress fixture 5), meta rows,
-// and a sticky 48px 'Move to album' footer. A cover may not stack a
-// sheet: 'Move to album' CLOSES the cover first, then opens the picker in
-// single-photo mode, keeping one overlay layer honest. Slides up 240ms;
-// plain fade under reduced motion (CSS guard).
-// ---------------------------------------------------------------------------
-
-interface PhotoCoverProps {
-  photo: Photo;
-  coverRef: RefObject<HTMLDivElement | null>;
-  closeBtnRef: RefObject<HTMLButtonElement | null>;
-  onClose: () => void;
-  onToggleFavorite: () => void;
-  onMove: (opener: HTMLElement) => void;
-}
-
-function PhotoCover({photo, coverRef, closeBtnRef, onClose, onToggleFavorite, onMove}: PhotoCoverProps) {
-  const cluster = CLUSTER_BY_ID[photo.clusterId];
-  return (
-    <div
-      ref={coverRef}
-      className="sbx-cover-in"
-      style={styles.cover}
-      role="dialog"
-      aria-modal="true"
-      aria-label={photo.subject}
-      tabIndex={-1}
-      onKeyDown={event => trapTabKey(event, event.currentTarget)}>
-      <div style={styles.coverNav}>
-        <div style={styles.navLeading}>
-          <button
-            type="button"
-            ref={closeBtnRef}
-            className="sbx-btn sbx-focusable"
-            style={styles.iconBtn}
-            aria-label="Close photo"
-            onClick={onClose}>
-            <Icon icon={XIcon} size="md" color="inherit" />
-          </button>
-        </div>
-        <span aria-hidden />
-        <div style={styles.navTrailing}>
-          <button
-            type="button"
-            className="sbx-btn sbx-focusable"
-            style={{...styles.iconBtn, ...(photo.favorite ? {color: BRAND_ACCENT} : null)}}
-            aria-pressed={photo.favorite}
-            aria-label={photo.favorite ? `Remove ${photo.subject} from favorites` : `Favorite ${photo.subject}`}
-            onClick={onToggleFavorite}>
-            <Icon icon={HeartIcon} size="md" color="inherit" />
-          </button>
-        </div>
-      </div>
-      {/* 0px radius — full-bleed pane within the cover (corner map). */}
-      <div style={{...styles.coverPane, background: artFor(photo.hueIndex)}} role="img" aria-label={photo.subject} />
-      <div style={styles.coverMeta}>
-        <h2 style={styles.coverSubject}>{photo.subject}</h2>
-        <span style={styles.coverMetaLine}>{cluster.dateLabel}</span>
-        <span style={styles.coverMetaLine}>{photo.sizeLabel}</span>
-        <span style={styles.coverMetaLine}>{cluster.label}</span>
-      </div>
-      <div style={styles.coverSpacer} />
-      <div style={styles.coverFooter}>
-        <button
-          type="button"
-          className="sbx-btn sbx-focusable"
-          style={styles.coverBtn}
-          onClick={event => onMove(event.currentTarget)}>
-          Move to album
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE — ShoeboxApp, the single state owner.
-// ---------------------------------------------------------------------------
-
-const TAB_META: Array<{id: Tab; label: string; icon: typeof ImageIcon}> = [
-  {id: 'library', label: 'Library', icon: ImageIcon},
-  {id: 'albums', label: 'Albums', icon: FolderOpenIcon},
-  {id: 'duplicates', label: 'Duplicates', icon: CopyIcon},
-];
-
-const NAV_TITLES: Record<Tab, string> = {library: 'Library', albums: 'Albums', duplicates: 'Duplicates'};
-
-export default function MobileCameraRollOrganizerTemplate() {
-  // Container-width column decision: >520px of WRAPPER width → centered
-  // 430px phone column (desktop stage); viewport query is the first-frame
-  // fallback before the ResizeObserver reports.
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth > 520 : isWideViewport;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  const {state, setState, update, patchUi} = useShoeboxState();
-  const {photos, setStatus, ui} = state;
-
-  // Focus plumbing — every overlay restores focus to its opener.
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const sheetCloseRef = useRef<HTMLButtonElement | null>(null);
-  const sheetOpenerRef = useRef<HTMLElement | null>(null);
-  const coverRef = useRef<HTMLDivElement | null>(null);
-  const coverCloseRef = useRef<HTMLButtonElement | null>(null);
-  const coverOpenerRef = useRef<HTMLElement | null>(null);
-  const selectBtnRef = useRef<HTMLButtonElement | null>(null);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const toastSeqRef = useRef(0);
-  const dissolveTimerRef = useRef<number | null>(null);
-
-  // Large-title collapse — IO sentinel drives compact-title opacity AND
-  // the wired navBar hairline; reduced motion collapses to opacity swap
-  // (the transition classes no-op under the media guard).
-  const [largeTitleGone, setLargeTitleGone] = useState(false);
-  const onLibraryRoot = ui.tab === 'library' && ui.screen === 'root';
-  useEffect(() => {
-    if (!onLibraryRoot) return undefined;
-    const sentinel = sentinelRef.current;
-    if (sentinel == null) return undefined;
-    const observer = new IntersectionObserver(entries => {
-      const entry = entries[0];
-      if (entry != null) setLargeTitleGone(!entry.isIntersecting);
-    });
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [onLibraryRoot]);
-
-  // -- DERIVED (never stored twice) ----------------------------------------
-  const libraryPhotos = photos.filter(photo => photo.status === 'library');
-  const totalCount = libraryPhotos.length;
-  const liveByCluster: Record<string, Photo[]> = {};
-  for (const photo of libraryPhotos) {
-    (liveByCluster[photo.clusterId] ??= []).push(photo);
-  }
-  // Months → clusters with live photos; empty clusters (and then empty
-  // months) unmount entirely — stress fixture 8.
-  const monthSections = MONTH_ORDER.map(month => {
-    const clusters = CLUSTERS.filter(cluster => cluster.month === month && (liveByCluster[cluster.id]?.length ?? 0) > 0);
-    const count = clusters.reduce((sum, cluster) => sum + liveByCluster[cluster.id].length, 0);
-    return {month, clusters, count};
-  }).filter(section => section.clusters.length > 0);
-
-  const filedCount = photos.filter(photo => photo.status === 'filed').length; // Albums tab badge
-  const albumLiveCounts: Record<string, number> = Object.fromEntries(
-    ALBUMS.map(album => [album.id, album.baseCount + photos.filter(photo => photo.albumId === album.id).length]),
-  );
-  const albumsTotal = ALBUMS.reduce((sum, album) => sum + albumLiveCounts[album.id], 0);
-
-  // Duplicates — reviewed sets leave the removable math; the badge counts
-  // unreviewed (open) sets only.
-  const setLivePhotos = (setId: string) => photos.filter(photo => photo.dupeSetId === setId && photo.status !== 'removed');
-  const openSets = DUPE_SETS.filter(meta => setStatus[meta.id] === 'open');
-  const removableShots = openSets.reduce(
-    (sum, meta) => sum + setLivePhotos(meta.id).filter(photo => !photo.isBest && photo.status === 'library').length,
-    0,
-  );
-  const removableTenthsTotal = openSets.reduce(
-    (sum, meta) =>
-      sum +
-      setLivePhotos(meta.id)
-        .filter(photo => !photo.isBest && photo.status === 'library')
-        .reduce((mb, photo) => mb + photo.sizeTenths, 0),
-    0,
-  );
-
-  const photoById = (id: string) => photos.find(photo => photo.id === id) ?? null;
-  const coverPhoto = ui.cover != null ? photoById(ui.cover) : null;
-  const isOverlayOpen = ui.sheet != null || ui.cover != null;
-
-  // -- toast (the ONE polite live region) -----------------------------------
-  const toastPatch = (text: string) => {
-    toastSeqRef.current += 1;
-    return {toast: {seq: toastSeqRef.current, text}};
-  };
-  useEffect(() => {
-    if (ui.toast == null) return undefined;
-    const timer = window.setTimeout(() => patchUi({toast: null}), 4000);
-    return () => window.clearTimeout(timer);
-  }, [ui.toast, patchUi]);
-
-  // Focus into an opening sheet/cover with preventScroll — plain .focus()
-  // scroll-reveals the animating overlay inside the locked overflow-hidden
-  // column and beaches it mid-screen (batch-1 amendment).
-  useEffect(() => {
-    if (ui.sheet != null) {
-      sheetCloseRef.current?.focus({preventScroll: true});
-      if (shellRef.current != null) shellRef.current.scrollTop = 0;
-    }
-  }, [ui.sheet]);
-  useEffect(() => {
-    if (ui.cover != null) {
-      coverCloseRef.current?.focus({preventScroll: true});
-      if (shellRef.current != null) shellRef.current.scrollTop = 0;
-    }
-  }, [ui.cover]);
-
-  useEffect(
-    () => () => {
-      if (dissolveTimerRef.current != null) window.clearTimeout(dissolveTimerRef.current);
-    },
-    [],
-  );
-
-  // -- overlay lifecycle -----------------------------------------------------
-  const closeSheet = (focusTarget?: HTMLElement | null) => {
-    patchUi({sheet: null, sheetPhotoId: null, sheetDetent: 'medium'});
-    (focusTarget ?? sheetOpenerRef.current)?.focus();
-  };
-  const closeCover = () => {
-    patchUi({cover: null});
-    coverOpenerRef.current?.focus();
-  };
-
-  // Escape closes the TOPMOST overlay only: cover (z50) > sheet (z41) >
-  // selectMode.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (ui.cover != null) closeCover();
-      else if (ui.sheet != null) closeSheet();
-      else if (ui.selectMode) exitSelectMode();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ui.cover, ui.sheet, ui.selectMode]);
-
-  // -- selection -------------------------------------------------------------
-  const exitSelectMode = () => patchUi({selectMode: false, selection: []});
-  const toggleSelectMode = () => {
-    if (ui.selectMode) exitSelectMode();
-    else patchUi({selectMode: true});
-  };
-  // (2) One owner, two surfaces, one truth: the tile badge and the tray
-  // chip toggle in the same render.
-  const toggleSelection = (photoId: string) => {
-    patchUi({
-      selection: ui.selection.includes(photoId)
-        ? ui.selection.filter(id => id !== photoId)
-        : [...ui.selection, photoId],
-    });
-  };
-  const removeFromTray = (photoId: string) => {
-    patchUi({selection: ui.selection.filter(id => id !== photoId), ...toastPatch('Removed from selection')});
-  };
-  const onTileLongPress = (photo: Photo) => {
-    // Long-press 450ms enters selectMode + selects; the navBar Select
-    // button is the visible non-gesture path.
-    patchUi({selectMode: true, selection: ui.selection.includes(photo.id) ? ui.selection : [...ui.selection, photo.id]});
-  };
-  const onTileTap = (photo: Photo, opener: HTMLElement) => {
-    if (ui.selectMode) {
-      toggleSelection(photo.id);
-    } else {
-      coverOpenerRef.current = opener;
-      patchUi({cover: photo.id});
-    }
-  };
-
-  // -- album picker ----------------------------------------------------------
-  const openPicker = (opener: HTMLElement | null, singlePhotoId: string | null) => {
-    sheetOpenerRef.current = opener ?? (document.activeElement as HTMLElement | null);
-    patchUi({sheet: 'picker', sheetPhotoId: singlePhotoId, sheetDetent: 'medium'});
-  };
-  // (5) THE SIGNATURE COMMIT — 160ms dissolve on the moving tiles
-  // (opacity+scale; plain opacity under reduced motion), then one setState
-  // beat: photos filed (grid, cluster chips, month counts, '47 photos'
-  // all re-derive), album count re-derives (Hikes 24→27), Albums badge
-  // appears, selectMode exits, tray unmounts, tabBar returns, and the one
-  // live region announces. Focus lands on the navBar Select button (the
-  // tray button's successor).
-  const chooseAlbum = (albumId: string) => {
-    const ids = ui.sheetPhotoId != null ? [ui.sheetPhotoId] : ui.selection;
-    if (ids.length === 0) return;
-    const albumName = ALBUM_BY_ID[albumId].name;
-    const commit = () => {
-      setState(prev => ({
-        ...prev,
-        photos: prev.photos.map(photo =>
-          ids.includes(photo.id) ? {...photo, status: 'filed' as const, albumId} : photo,
-        ),
-        ui: {
-          ...prev.ui,
-          sheet: null,
-          sheetPhotoId: null,
-          sheetDetent: 'medium',
-          selectMode: false,
-          selection: [],
-          dissolvingIds: [],
-          ...toastPatch(`${fmtPhotos(ids.length)} moved to ${albumName}`),
-        },
-      }));
-      selectBtnRef.current?.focus();
-    };
-    if (reducedMotion) {
-      commit();
-      return;
-    }
-    patchUi({sheet: null, sheetPhotoId: null, dissolvingIds: ids});
-    dissolveTimerRef.current = window.setTimeout(commit, 160);
-  };
-  const newAlbumStub = () => {
-    // Visible non-gesture affordance, honest stub.
-    patchUi(toastPatch('Album creation is next on the roadmap'));
-  };
-
-  // -- duplicates ------------------------------------------------------------
-  // (7) 'Keep best' removes non-best shots EVERYWHERE — grid, cluster
-  // chips, badge, MB summary — through the same photo records.
-  const keepBest = (setId: string) => {
-    const discards = setLivePhotos(setId).filter(photo => !photo.isBest && photo.status === 'library');
-    const freedTenths = discards.reduce((sum, photo) => sum + photo.sizeTenths, 0);
-    const discardIds = discards.map(photo => photo.id);
-    setState(prev => ({
-      ...prev,
-      photos: prev.photos.map(photo =>
-        discardIds.includes(photo.id) ? {...photo, status: 'removed' as const} : photo,
-      ),
-      setStatus: {...prev.setStatus, [setId]: 'resolved'},
-      ui: {
-        ...prev.ui,
-        expandedSetId: null,
-        ...toastPatch(`${discardIds.length} duplicates removed · ${fmtMb(freedTenths)} freed`),
-      },
-    }));
-  };
-  const keepAll = (setId: string) => {
-    const count = setLivePhotos(setId).length;
-    setState(prev => ({
-      ...prev,
-      setStatus: {...prev.setStatus, [setId]: 'keptAll'},
-      ui: {...prev.ui, expandedSetId: null, ...toastPatch(`Kept all ${count} — set marked reviewed`)},
-    }));
-  };
-
-  // -- navigation ------------------------------------------------------------
-  const selectTab = (tab: Tab) => {
-    patchUi({tab, screen: 'root', expandedSetId: null});
-  };
-  const onTabKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    const order = TAB_META.map(tab => tab.id);
-    const current = order.indexOf(ui.tab);
-    const next =
-      event.key === 'ArrowRight'
-        ? order[(current + 1) % order.length]
-        : order[(current + order.length - 1) % order.length];
-    selectTab(next);
-    document.getElementById(`sbx-tab-${next}`)?.focus();
-  };
-  const pushedAlbum = ui.screen.startsWith('album:') ? ALBUM_BY_ID[ui.screen.slice(6)] : null;
-
-  // -- chrome state ----------------------------------------------------------
-  // Compact title + wired hairline: always on off-Library (no large row);
-  // on Library they wait for the sentinel to scroll under the navBar.
-  const compactChromeOn = !onLibraryRoot || largeTitleGone;
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-    ...(isOverlayOpen ? styles.shellLocked : null),
-  };
-  const navTitleText = pushedAlbum != null ? pushedAlbum.name : NAV_TITLES[ui.tab];
-  const sheetCount = ui.sheetPhotoId != null ? 1 : ui.selection.length;
-
-  return (
-    <div ref={wrapRef} style={styles.wrap}>
-      <style>{SBX_CSS}</style>
-      <div ref={shellRef} style={shellStyle}>
-        {/* NAV BAR — 52px, three-zone grid, wired hairline. */}
-        <header
-          className="sbx-hairline"
-          style={{...styles.navBar, ...(compactChromeOn ? styles.navBarHairlineOn : null)}}>
-          <div style={styles.navLeading}>
-            {pushedAlbum != null ? (
-              <button
-                type="button"
-                className="sbx-btn sbx-focusable"
-                style={styles.backBtn}
-                aria-label="Back to Albums"
-                onClick={() => patchUi({screen: 'root'})}>
-                <Icon icon={ChevronLeftIcon} size="md" color="inherit" />
-                <span style={styles.backLabel}>Albums</span>
-              </button>
-            ) : (
-              <ShoeboxMark />
-            )}
-          </div>
-          <div
-            className="sbx-fade"
-            style={{...styles.navTitle, ...(compactChromeOn ? null : styles.navTitleHidden)}}
-            aria-hidden={!compactChromeOn}>
-            {navTitleText}
-          </div>
-          <div style={styles.navTrailing}>
-            {onLibraryRoot ? (
-              <button
-                type="button"
-                ref={selectBtnRef}
-                className="sbx-btn sbx-focusable"
-                style={styles.textBtn}
-                aria-pressed={ui.selectMode}
-                onClick={toggleSelectMode}>
-                {ui.selectMode ? 'Cancel' : 'Select'}
-              </button>
-            ) : null}
-          </div>
+          ) : (
+            <span {...stylex.props(styles.barSpace)} />
+          )}
         </header>
 
-        <main style={styles.body}>
-          {pushedAlbum != null ? (
-            // PUSHED ALBUM SCREEN — seeded 4-col grid; photos filed this
-            // session render as REAL tiles ahead of the seeded backfill.
-            <>
-              <h1 className="sbx-vh">{pushedAlbum.name}</h1>
-              <div style={styles.sectionHeader}>
-                <h2 style={styles.sectionHeaderText}>All photos</h2>
-                <span style={styles.sectionHeaderCount}>{fmtPhotos(albumLiveCounts[pushedAlbum.id])}</span>
-              </div>
-              <div style={styles.clusterGrid}>
-                {photos
-                  .filter(photo => photo.albumId === pushedAlbum.id)
-                  .map(photo => (
-                    <button
-                      key={photo.id}
-                      type="button"
-                      className="sbx-btn sbx-focusable"
-                      style={{...styles.tile, background: artFor(photo.hueIndex)}}
-                      aria-label={`${photo.subject} — added this session`}
-                      onClick={event => {
-                        coverOpenerRef.current = event.currentTarget;
-                        patchUi({cover: photo.id});
-                      }}
-                    />
-                  ))}
-                {Array.from({length: pushedAlbum.baseCount}, (_, index) => (
-                  <div
-                    key={`seed-${index}`}
-                    style={{...styles.albumSeedTile, background: artFor(pushedAlbum.seed + index)}}
-                    role="img"
-                    aria-label={`Photo ${index + 1} in ${pushedAlbum.name}`}
-                  />
-                ))}
-              </div>
-              <div style={styles.bottomSpacer} />
-            </>
-          ) : ui.tab === 'library' ? (
-            <>
-              {/* LARGE TITLE row (52px) + the 1px IO sentinel. */}
-              <div style={styles.largeTitle}>
-                <h1 style={styles.largeTitleText}>Library</h1>
-                <span style={styles.largeTitleCount}>{fmtPhotos(totalCount)}</span>
-              </div>
-              <div ref={sentinelRef} style={styles.sentinel} aria-hidden />
-              {monthSections.map(section => (
-                <section key={section.month}>
-                  <div style={styles.sectionHeader}>
-                    <h2 style={styles.sectionHeaderText}>{section.month}</h2>
-                    <span style={styles.sectionHeaderCount}>{section.count}</span>
-                  </div>
-                  <div style={styles.monthBlock}>
-                    {section.clusters.map(cluster => (
-                      <ClusterGrid
-                        key={cluster.id}
-                        cluster={cluster}
-                        photos={liveByCluster[cluster.id]}
-                        selection={ui.selection}
-                        dissolvingIds={ui.dissolvingIds}
-                        selectMode={ui.selectMode}
-                        onTap={onTileTap}
-                        onLongPress={onTileLongPress}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))}
-            </>
-          ) : ui.tab === 'albums' ? (
-            <>
-              <h1 className="sbx-vh">Albums</h1>
-              <div style={styles.tabCaption}>
-                {ALBUMS.length} albums · {albumsTotal} photos
-              </div>
-              <div style={styles.listCard}>
-                {ALBUMS.map((album, index) => (
-                  <div key={album.id}>
-                    {index > 0 ? <div style={styles.rowDividerDeep} /> : null}
-                    <button
-                      type="button"
-                      className="sbx-btn sbx-focusable"
-                      style={styles.albumRow}
-                      aria-label={`${album.name}, ${fmtPhotos(albumLiveCounts[album.id])}`}
-                      onClick={() => patchUi({screen: `album:${album.id}`})}>
-                      <span style={{...styles.albumThumb, background: artFor(album.seed)}} aria-hidden />
-                      <span style={styles.rowText}>
-                        <span style={styles.rowPrimary}>{album.name}</span>
-                        <span style={styles.rowSecondary}>{fmtPhotos(albumLiveCounts[album.id])}</span>
-                      </span>
-                      <span style={styles.rowChevron} aria-hidden>
-                        <Icon icon={ChevronRightIcon} size="sm" color="inherit" />
-                      </span>
-                    </button>
-                  </div>
-                ))}
-                <div style={styles.rowDividerDeep} />
-                <button type="button" className="sbx-btn sbx-focusable" style={styles.utilityRow} onClick={newAlbumStub}>
-                  <span style={styles.utilityIcon}>
-                    <Icon icon={PlusIcon} size="sm" color="inherit" />
-                  </span>
-                  New album
-                </button>
-              </div>
-              <div style={styles.bottomSpacer} />
-            </>
-          ) : (
-            <>
-              <h1 className="sbx-vh">Duplicates</h1>
-              {/* Summary — all three numbers DERIVE from unreviewed sets. */}
-              <div style={{...styles.listCard, marginTop: 20, marginBottom: 12}}>
-                <div style={styles.summaryRow}>
-                  <span style={{...styles.rowPrimary, fontVariantNumeric: 'tabular-nums'}}>
-                    {openSets.length} sets · {removableShots} removable shots
-                  </span>
-                  <span style={styles.rowSecondary}>
-                    Keeping only the best shots frees {fmtMb(removableTenthsTotal)}
-                  </span>
-                </div>
-              </div>
-              <div style={styles.cardStack}>
-                {DUPE_SETS.map(meta => {
-                  const live = setLivePhotos(meta.id).filter(photo => photo.status === 'library');
-                  const removable = live.filter(photo => !photo.isBest).reduce((sum, photo) => sum + photo.sizeTenths, 0);
-                  return (
-                    <DupeStackCard
-                      key={meta.id}
-                      meta={meta}
-                      status={setStatus[meta.id]}
-                      livePhotos={live}
-                      removableTenths={removable}
-                      isExpanded={ui.expandedSetId === meta.id}
-                      onToggle={() => patchUi({expandedSetId: ui.expandedSetId === meta.id ? null : meta.id})}
-                      onKeepBest={() => keepBest(meta.id)}
-                      onKeepAll={() => keepAll(meta.id)}
-                    />
-                  );
-                })}
-              </div>
-              <div style={{height: 24}} />
-            </>
-          )}
-        </main>
+        <div ref={scroller} {...stylex.props(styles.scroll)} onScroll={e => setScrolled(e.currentTarget.scrollTop > 34)}>
+          <div {...stylex.props(styles.titleBlock)}>
+            <h1 {...stylex.props(styles.title)}>{title}</h1>
+            <p {...stylex.props(styles.lede)}>
+              {tab === 'roll' ? (unsorted === 0 ? 'Nothing left to sort' : `${plural(unsorted, 'photo')} from ${plural(days.length, 'day')}`) : null}
+              {tab === 'alike' ? (sets.length === 0 ? 'No near-copies left' : `${plural(sets.length, 'moment')} you shot more than once`) : null}
+              {tab === 'albums' ? (album ? plural(albumPhotos(album.id).length, 'photo') : plural(albums.length, 'album')) : null}
+            </p>
+          </div>
 
-        {/* THE one polite live region — sticky-in-flow dock at bottom 72
-            (batch-1 amendment); always mounted, empty when idle. */}
-        <div style={styles.toastAnchor} aria-live="polite">
-          {ui.toast != null ? (
-            <div key={ui.toast.seq} className="sbx-fade" style={styles.toastPill}>
-              {ui.toast.text}
+          {tab === 'roll' && unsorted === 0 ? (
+            <Empty title="The box is empty" body="Every photo has a home. New ones will show up here." action="See your albums" onAction={() => goTo('albums')} />
+          ) : null}
+
+          {tab === 'roll' ? (
+            <div
+              {...stylex.props(selecting && styles.sweepable)}
+              onPointerDown={startSweep}
+              onPointerMove={sweepOver}
+              onPointerUp={() => (sweep.current = null)}
+              onPointerCancel={() => (sweep.current = null)}>
+              {days.map(day => {
+                const allPicked = day.photos.every(id => picked.includes(id));
+                const suggestion = albums.find(a => a.id === day.suggest);
+                return (
+                  <section key={day.id} aria-label={day.date}>
+                    <div {...stylex.props(styles.dayHead)}>
+                      <div {...stylex.props(styles.dayText)}>
+                        <h2 {...stylex.props(styles.dayPlace)}>{day.place}</h2>
+                        <span {...stylex.props(styles.dayDate)}>{day.date}</span>
+                      </div>
+                      {selecting ? (
+                        <button
+                          type="button"
+                          {...stylex.props(styles.dayFile)}
+                          onClick={() => setPicked(now => (allPicked ? now.filter(id => !day.photos.includes(id)) : [...new Set([...now, ...day.photos])]))}>
+                          {allPicked ? 'None' : 'All'}
+                        </button>
+                      ) : suggestion ? (
+                        <button type="button" {...stylex.props(styles.dayFile)} aria-label={`File all ${day.photos.length} in ${suggestion.name}`} onClick={() => file(day.photos, suggestion.id)}>
+                          <Icon icon={FolderIcon} size="sm" />
+                          <span {...stylex.props(styles.dayFileName)}>{suggestion.name}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                    <div {...stylex.props(styles.grid)}>
+                      {day.photos.map((id, i) => {
+                        const photo = byId.get(id);
+                        if (!photo) return null;
+                        const size = span(i, day.photos.length);
+                        const on = picked.includes(id);
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            data-photo={id}
+                            aria-label={photo.name}
+                            aria-pressed={selecting ? on : undefined}
+                            {...stylex.props(styles.tile, styles[size], leaving.includes(id) && styles.tileGone)}
+                            onClick={e => {
+                              if (!selecting) setViewing(id);
+                              else if (e.detail === 0) toggle(id);
+                            }}>
+                            <span {...stylex.props(styles.tileArt, on && styles.tileArtOn)}><Scene photo={photo} /></span>
+                            {photo.loved ? <span {...stylex.props(styles.tileHeart)}><Icon icon={HeartIcon} size="xsm" fill="currentColor" /></span> : null}
+                            {selecting ? <span {...stylex.props(styles.tick, on && styles.tickOn)}>{on ? <Icon icon={CheckIcon} size="xsm" strokeWidth={3} /> : null}</span> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {tab === 'alike' && sets.length === 0 ? (
+            <Empty title="One of each" body="When you take several shots of the same thing, they’ll be grouped here so you can keep the best." action="Back to unsorted" onAction={() => goTo('roll')} />
+          ) : null}
+
+          {tab === 'alike'
+            ? sets.map(set => {
+                const keeper = set.photos.find(p => p.id === keepers[set.id]) ?? set.photos[0];
+                const extra = set.photos.length - 1;
+                return (
+                  <section key={set.id} aria-label={set.title} {...stylex.props(styles.set)}>
+                    <div {...stylex.props(styles.setStage)}><Scene photo={keeper} /></div>
+                    <div {...stylex.props(styles.setStrip)} role="radiogroup" aria-label={`Which ${set.title} photo to keep`}>
+                      {set.photos.map(p => {
+                        const on = p.id === keeper.id;
+                        return (
+                          <button key={p.id} type="button" role="radio" aria-checked={on} aria-label={p.name} {...stylex.props(styles.setThumb, on && styles.setThumbOn)} onClick={() => setKeepers(now => ({...now, [set.id]: p.id}))}>
+                            <Scene photo={p} />
+                          </button>
+                        );
+                      })}
+                      <div {...stylex.props(styles.setText)}>
+                        <h2 {...stylex.props(styles.setTitle)}>{set.title}</h2>
+                        <span {...stylex.props(styles.setWhy)}>{keeper.id === set.best ? set.why : keeper.name}</span>
+                      </div>
+                    </div>
+                    <div {...stylex.props(styles.setActions)}>
+                      <Button label="Keep all" size="lg" style={TALL} onClick={() => {
+                        setReviewed(now => [...now, set.id]);
+                        setToast({text: `Kept all ${set.photos.length}`, undo: () => setReviewed(now => now.filter(x => x !== set.id))});
+                      }} />
+                      <button type="button" {...stylex.props(styles.primary)} onClick={() => keepOne(set.id)}>Keep this, delete {extra}</button>
+                    </div>
+                  </section>
+                );
+              })
+            : null}
+
+          {tab === 'albums' && !album ? (
+            <div {...stylex.props(styles.albumGrid)}>
+              {albums.map(a => {
+                const inside = albumPhotos(a.id);
+                const cover = inside.slice(-3).reverse();
+                return (
+                  <button key={a.id} type="button" {...stylex.props(styles.album)} onClick={() => setOpenAlbum(a.id)}>
+                    <span {...stylex.props(styles.pile)}>
+                      {cover.length === 0 ? <span {...stylex.props(styles.pileEmpty)}><Icon icon={ImagesIcon} /></span> : null}
+                      {cover[2] ? <span {...stylex.props(styles.sheet, styles.sheetC)}><Scene photo={cover[2]} /></span> : null}
+                      {cover[1] ? <span {...stylex.props(styles.sheet, styles.sheetB)}><Scene photo={cover[1]} /></span> : null}
+                      {cover[0] ? <span {...stylex.props(styles.sheet)}><Scene photo={cover[0]} /></span> : null}
+                    </span>
+                    <span {...stylex.props(styles.albumName)}>{a.name}</span>
+                    <span {...stylex.props(styles.albumCount)}>{inside.length}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {album ? (
+            <div {...stylex.props(styles.grid3)}>
+              {albumPhotos(album.id).map(p => (
+                <button key={p.id} type="button" aria-label={p.name} {...stylex.props(styles.tile)} onClick={() => setViewing(p.id)}>
+                  <span {...stylex.props(styles.tileArt)}><Scene photo={p} /></span>
+                  {p.loved ? <span {...stylex.props(styles.tileHeart)}><Icon icon={HeartIcon} size="xsm" fill="currentColor" /></span> : null}
+                </button>
+              ))}
             </div>
           ) : null}
         </div>
 
-        {/* selectionTray XOR tabBar — the tray replaces the tab bar while
-            selectMode; both are sticky bottom, so they swap in place. */}
-        {ui.selectMode ? (
-          <div style={styles.tray}>
-            {ui.selection.length === 0 ? (
-              // STRESS FIXTURE (7): zero-selection tray.
-              <span style={styles.trayHint}>Select photos</span>
-            ) : (
-              <div style={styles.trayRail} aria-label="Selected photos">
-                {ui.selection.map(id => {
-                  const photo = photoById(id);
-                  if (photo == null) return null;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className="sbx-btn sbx-focusable"
-                      style={styles.trayChip}
-                      aria-label={`Remove ${photo.subject} from selection`}
-                      onClick={() => removeFromTray(id)}>
-                      <span style={{...styles.trayThumb, background: artFor(photo.hueIndex)}} aria-hidden />
-                      <span style={styles.trayChipX} aria-hidden>
-                        <svg width={10} height={10} viewBox="0 0 24 24" fill="none" aria-hidden>
-                          <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth={3} strokeLinecap="round" />
-                        </svg>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {ui.selection.length > 0 ? <span style={styles.trayCount}>{ui.selection.length}</span> : null}
-            <div style={styles.trayBtnHit}>
-              <button
-                type="button"
-                className="sbx-btn sbx-focusable"
-                style={{...styles.trayBtn, ...(ui.selection.length === 0 ? styles.trayBtnDisabled : null)}}
-                disabled={ui.selection.length === 0}
-                aria-disabled={ui.selection.length === 0}
-                onClick={event => openPicker(event.currentTarget, null)}>
-                Add to album
-              </button>
+        <div role="status" aria-live="polite" {...stylex.props(styles.toastDock)}>
+          {toast ? (
+            <div {...stylex.props(styles.toast)}>
+              <span {...stylex.props(styles.toastText)}>{toast.text}</span>
+              {toast.undo ? <button type="button" {...stylex.props(styles.toastButton)} onClick={() => { toast.undo?.(); setToast(null); }}>Undo</button> : null}
+              <button type="button" aria-label="Dismiss" {...stylex.props(styles.toastButton, styles.toastClose)} onClick={() => setToast(null)}><Icon icon={XIcon} size="sm" /></button>
             </div>
+          ) : null}
+        </div>
+
+        {selecting ? (
+          <div {...stylex.props(styles.tray)}>
+            <div {...stylex.props(styles.trayPile)} aria-hidden="true">
+              {picked.length === 0 ? <span {...stylex.props(styles.trayBlank)} /> : null}
+              {picked.slice(-3).map((id, i, all) => {
+                const p = byId.get(id);
+                const back = all.length - 1 - i;
+                return p ? <span key={id} {...stylex.props(styles.trayShot, back === 1 && styles.trayShotB, back === 2 && styles.trayShotC)}><Scene photo={p} /></span> : null;
+              })}
+            </div>
+            <span {...stylex.props(styles.trayText)}>{picked.length === 0 ? 'Tap photos, or slide across a row' : `${picked.length} picked`}</span>
+            {picked.length > 0 ? <button type="button" {...stylex.props(styles.primary)} onClick={() => setFiling(picked)}>File</button> : null}
           </div>
         ) : (
-          <nav style={styles.tabBar} role="tablist" aria-label="Shoebox sections" onKeyDown={onTabKeyDown}>
-            {TAB_META.map(tab => {
-              const isActive = ui.tab === tab.id && pushedAlbum == null;
-              const badge =
-                tab.id === 'albums' ? filedCount : tab.id === 'duplicates' ? openSets.length : 0;
+          <nav aria-label="Sections" {...stylex.props(styles.tabs)}>
+            {TABS.map(t => {
+              const on = t.id === tab;
+              const badge = t.id === 'alike' ? sets.length : 0;
               return (
-                <button
-                  key={tab.id}
-                  id={`sbx-tab-${tab.id}`}
-                  type="button"
-                  role="tab"
-                  className="sbx-btn sbx-focusable"
-                  aria-selected={isActive}
-                  tabIndex={isActive ? 0 : -1}
-                  style={isActive ? {...styles.tabItem, ...styles.tabItemActive} : styles.tabItem}
-                  onClick={() => selectTab(tab.id)}>
-                  <span style={styles.tabIconWrap}>
-                    <Icon icon={tab.icon} size="lg" color="inherit" />
-                    {/* STRESS FIXTURE (9): badge at 0 renders nothing. */}
-                    {badge > 0 ? (
-                      <span style={styles.tabBadge} aria-label={`${badge} ${tab.id === 'albums' ? 'photos filed' : 'duplicate sets'}`}>
-                        {badge}
-                      </span>
-                    ) : null}
+                <button key={t.id} type="button" aria-current={on ? 'page' : undefined} {...stylex.props(styles.tab, on && styles.tabOn)} onClick={() => goTo(t.id)}>
+                  <span {...stylex.props(styles.tabIcon)}>
+                    <Icon icon={t.icon} size="lg" strokeWidth={on ? 2.2 : 1.8} />
+                    {badge > 0 ? <span {...stylex.props(styles.tabBadge)}>{badge}</span> : null}
                   </span>
-                  <span style={isActive ? {...styles.tabLabel, ...styles.tabLabelActive} : styles.tabLabel}>
-                    {tab.label}
-                  </span>
+                  {t.name}
                 </button>
               );
             })}
           </nav>
         )}
 
-        {/* OVERLAYS — absolute in shell only. */}
-        {ui.sheet != null ? <div style={styles.sheetScrim} onClick={() => closeSheet()} aria-hidden /> : null}
-        {ui.sheet === 'picker' ? (
-          <PickerSheet
-            photoCount={sheetCount}
-            detent={ui.sheetDetent}
-            liveCounts={albumLiveCounts}
-            sheetRef={sheetRef}
-            closeBtnRef={sheetCloseRef}
-            onDetentChange={detent => patchUi({sheetDetent: detent})}
-            onClose={() => closeSheet()}
-            onPick={chooseAlbum}
-            onNewAlbum={newAlbumStub}
-          />
+        {viewed ? (
+          <div role="dialog" aria-modal="true" aria-label={viewed.name} {...stylex.props(styles.viewer)} onKeyDown={e => {
+            if (e.key === 'Escape') setViewing(null);
+            if (e.key === 'ArrowRight' && at < reel.length - 1) setViewing(reel[at + 1]);
+            if (e.key === 'ArrowLeft' && at > 0) setViewing(reel[at - 1]);
+          }}>
+            <div {...stylex.props(styles.viewerBar)}>
+              <button type="button" autoFocus aria-label="Close photo" {...stylex.props(styles.viewerButton)} onClick={() => setViewing(null)}><Icon icon={XIcon} /></button>
+              <span {...stylex.props(styles.viewerCount)}>{at + 1} of {reel.length}</span>
+              <button type="button" aria-label="Love this photo" aria-pressed={viewed.loved} {...stylex.props(styles.viewerButton, viewed.loved && styles.viewerLoved)} onClick={() => setPhotos(now => now.map(p => (p.id === viewed.id ? {...p, loved: !p.loved} : p)))}>
+                <Icon icon={HeartIcon} fill={viewed.loved ? 'currentColor' : 'none'} />
+              </button>
+            </div>
+            <div {...stylex.props(styles.viewerArt)}><Scene photo={viewed} /></div>
+            <div {...stylex.props(styles.viewerFoot)}>
+              <button type="button" aria-label="Previous photo" disabled={at <= 0} {...stylex.props(styles.viewerButton)} onClick={() => setViewing(reel[at - 1])}><Icon icon={ChevronLeftIcon} /></button>
+              <span {...stylex.props(styles.viewerName)}>{viewed.name}</span>
+              <button type="button" aria-label="Next photo" disabled={at >= reel.length - 1} {...stylex.props(styles.viewerButton)} onClick={() => setViewing(reel[at + 1])}><Icon icon={ChevronRightIcon} /></button>
+            </div>
+            <button type="button" {...stylex.props(styles.viewerFile)} onClick={() => setFiling([viewed.id])}>{viewed.album === null ? 'File in an album' : 'Move to another album'}</button>
+          </div>
         ) : null}
-        {coverPhoto != null ? (
-          <PhotoCover
-            photo={coverPhoto}
-            coverRef={coverRef}
-            closeBtnRef={coverCloseRef}
-            onClose={closeCover}
-            onToggleFavorite={() => update(coverPhoto.id, {favorite: !coverPhoto.favorite})}
-            onMove={() => {
-              // One overlay layer honest: CLOSE the cover, THEN open the
-              // picker in single-photo mode.
-              patchUi({cover: null});
-              openPicker(selectBtnRef.current, coverPhoto.id);
-            }}
-          />
-        ) : null}
-      </div>
+      </main>
+
+      <BottomSheet
+        label="Choose an album"
+        isOpen={filing !== null}
+        onOpenChange={open => {
+          if (!open) {
+            setFiling(null);
+            setNewName(null);
+          }
+        }}>
+        <div style={TOKENS} {...stylex.props(styles.pick)}>
+          <Heading level={2}>File {plural(filing?.length ?? 0, 'photo')}</Heading>
+          {newName === null ? (
+            <button type="button" {...stylex.props(styles.pickRow)} onClick={() => setNewName('')}>
+              <span {...stylex.props(styles.pickThumb, styles.pickNew)}><Icon icon={PlusIcon} /></span>
+              <span {...stylex.props(styles.pickName)}>New album</span>
+            </button>
+          ) : (
+            <form {...stylex.props(styles.newForm)} onSubmit={e => { e.preventDefault(); createAlbum(); }}>
+              <TextInput label="Album name" value={newName} onChange={setNewName} size="lg" hasAutoFocus placeholder="Summer at the lake" width="100%" />
+              <button type="submit" disabled={newName.trim() === ''} {...stylex.props(styles.primary, newName.trim() === '' && styles.primaryOff)}>Create</button>
+            </form>
+          )}
+          {albums.map(a => {
+            const inside = albumPhotos(a.id);
+            const cover = inside.at(-1);
+            return (
+              <button key={a.id} type="button" {...stylex.props(styles.pickRow)} onClick={() => filing && file(filing, a.id)}>
+                <span {...stylex.props(styles.pickThumb)}>{cover ? <Scene photo={cover} /> : null}</span>
+                <span {...stylex.props(styles.pickName)}>{a.name}</span>
+                <span {...stylex.props(styles.albumCount)}>{inside.length}</span>
+              </button>
+            );
+          })}
+        </div>
+      </BottomSheet>
     </div>
   );
 }
+
+function BoxMark() {
+  return (
+    <svg width="30" height="30" viewBox="0 0 30 30" role="img" aria-label="Shoebox" {...stylex.props(styles.mark)}>
+      <path d="M8 9l3-6 9 3-1.200 3z" fill="currentColor" opacity=".45" />
+      <path d="M13 9l6.500-5 5 5z" fill="currentColor" opacity=".7" />
+      <path d="M2.500 9h25v5h-25z" fill="currentColor" />
+      <path d="M4 15.500h22V25a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" fill="currentColor" />
+      <rect x="11" y="18.500" width="8" height="4" rx="1" fill="var(--color-background-surface)" />
+    </svg>
+  );
+}
+
+function Empty({title, body, action, onAction}: {title: string; body: string; action: string; onAction: () => void}) {
+  return (
+    <div {...stylex.props(styles.empty)}>
+      <svg width="132" height="96" viewBox="0 0 132 96" aria-hidden="true">
+        <path d="M22 40h88v46a6 6 0 0 1-6 6H28a6 6 0 0 1-6-6z" fill="var(--sb)" />
+        <path d="M22 40h88l-9 13H31z" fill="var(--sb-on)" opacity=".22" />
+        <path d="M22 40L8 22h34l12 18zM110 40l14-18H90L78 40z" fill="var(--sb)" opacity=".5" />
+        <rect x="54" y="64" width="24" height="12" rx="2" fill="var(--sb-on)" />
+      </svg>
+      <Heading level={2}>{title}</Heading>
+      <p {...stylex.props(styles.emptyBody)}>{body}</p>
+      <button type="button" {...stylex.props(styles.primary)} onClick={onAction}>{action}</button>
+    </div>
+  );
+}
+
+const TOUCH: CSSProperties = {width: 44, height: 44};
+const TALL: CSSProperties = {height: 44};
+
+const focus = {outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '2px'} as const;
+
+const rise = stylex.keyframes({from: {opacity: 0, transform: 'translateY(12px)'}, to: {opacity: 1, transform: 'none'}});
+const appear = stylex.keyframes({from: {opacity: 0}, to: {opacity: 1}});
+
+const styles = stylex.create({
+  page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)'},
+  phone: {position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border)'}},
+  bar: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '52px', flexShrink: 0, paddingInline: '8px 4px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'transparent', transitionProperty: 'border-color', transitionDuration: '160ms'},
+  barLine: {borderBottomColor: 'var(--color-border)'},
+  barTitle: {position: 'absolute', left: '50%', transform: 'translateX(-50%)', fontSize: '17px', fontWeight: 600, opacity: 0, transitionProperty: 'opacity', transitionDuration: '160ms', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  barTitleOn: {opacity: 1},
+  barSpace: {width: '44px'},
+  mark: {color: 'var(--sb)', marginInlineStart: '8px'},
+  textButton: {height: '44px', paddingInline: '14px', borderWidth: 0, backgroundColor: 'transparent', color: 'var(--sb)', fontSize: '17px', fontWeight: 600, cursor: 'pointer', borderRadius: 'var(--radius-element)', ...focus},
+  scroll: {flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', paddingBottom: '20px', overscrollBehavior: 'contain', containerType: 'inline-size'},
+  titleBlock: {paddingInline: '16px', paddingBottom: '2px'},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: '34px', lineHeight: 1.12, fontWeight: 700, letterSpacing: '-0.02em'},
+  lede: {margin: 0, marginTop: '2px', fontSize: '15px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  sweepable: {touchAction: 'pan-y', userSelect: 'none'},
+  dayHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', paddingInline: '16px 8px', paddingTop: '16px', paddingBottom: '8px'},
+  dayText: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  dayPlace: {margin: 0, fontSize: '19px', lineHeight: '24px', fontWeight: 650, letterSpacing: '-0.01em'},
+  dayDate: {fontSize: '13px', color: 'var(--color-text-secondary)'},
+  dayFile: {display: 'flex', alignItems: 'center', gap: '6px', height: '44px', minWidth: '44px', justifyContent: 'center', maxWidth: '180px', paddingInline: '10px', borderWidth: 0, backgroundColor: {default: 'transparent', ':active': 'var(--sb-tint)'}, borderRadius: 'var(--radius-element)', color: 'var(--sb)', fontSize: '15px', fontWeight: 600, cursor: 'pointer', flexShrink: 0, ...focus},
+  dayFileName: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  grid: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gridAutoRows: 'calc((100cqw - 6px) / 4)', gridAutoFlow: 'dense', gap: '2px'},
+  grid3: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '2px', paddingTop: '12px'},
+  tile: {position: 'relative', aspectRatio: '1', padding: 0, borderWidth: 0, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden', cursor: 'pointer', transitionProperty: 'opacity, transform', transitionDuration: '180ms', outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'}, outlineOffset: '-3px'},
+  tileGone: {opacity: 0, transform: {default: 'scale(0.7) translateY(20px)', '@media (prefers-reduced-motion: reduce)': 'none'}},
+  one: {aspectRatio: 'auto'},
+  wide: {gridColumn: 'span 2', aspectRatio: 'auto'},
+  big: {gridColumn: 'span 2', gridRow: 'span 2', aspectRatio: 'auto'},
+  hero: {gridColumn: 'span 4', gridRow: 'span 2', aspectRatio: 'auto'},
+  tileArt: {position: 'absolute', inset: 0, overflow: 'hidden', transitionProperty: 'transform, border-radius', transitionDuration: '140ms'},
+  tileArtOn: {transform: 'scale(0.86)', borderRadius: '8px'},
+  scene: {display: 'block', width: '100%', height: '100%'},
+  tileHeart: {position: 'absolute', left: '7px', bottom: '6px', color: '#fff', display: 'flex', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.5))'},
+  tick: {position: 'absolute', right: '6px', bottom: '6px', width: '22px', height: '22px', boxSizing: 'border-box', display: 'grid', placeItems: 'center', borderRadius: '50%', borderWidth: '2px', borderStyle: 'solid', borderColor: '#fff', backgroundColor: 'rgba(0,0,0,.22)', color: 'var(--sb-on)'},
+  tickOn: {backgroundColor: 'var(--sb)'},
+  set: {paddingTop: '18px'},
+  setStage: {height: '246px', overflow: 'hidden'},
+  setStrip: {display: 'flex', alignItems: 'center', gap: '8px', paddingInline: '16px', paddingTop: '10px'},
+  setThumb: {width: '48px', height: '48px', flexShrink: 0, padding: 0, borderWidth: 0, borderRadius: '8px', overflow: 'hidden', cursor: 'pointer', opacity: 0.62, ...focus},
+  setThumbOn: {opacity: 1, boxShadow: '0 0 0 2px var(--color-background-surface), 0 0 0 4px var(--sb)'},
+  setText: {display: 'flex', flexDirection: 'column', minWidth: 0, paddingInlineStart: '6px'},
+  setTitle: {margin: 0, fontSize: '16px', lineHeight: '20px', fontWeight: 650},
+  setWhy: {fontSize: '13px', lineHeight: '17px', color: 'var(--color-text-secondary)'},
+  setActions: {display: 'flex', justifyContent: 'space-between', gap: '10px', paddingInline: '16px', paddingTop: '12px'},
+  primary: {display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: '44px', paddingInline: '20px', flexShrink: 0, borderWidth: 0, borderRadius: 'var(--radius-full)', backgroundColor: 'var(--sb)', color: 'var(--sb-on)', fontSize: '16px', fontWeight: 600, cursor: 'pointer', transform: {default: 'none', ':active': 'scale(0.97)'}, transitionProperty: 'transform', transitionDuration: '120ms', ...focus},
+  primaryOff: {opacity: 0.4, cursor: 'default'},
+  albumGrid: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: '20px', rowGap: '22px', paddingInline: '20px', paddingTop: '22px'},
+  album: {display: 'grid', gridTemplateColumns: '1fr auto', columnGap: '8px', padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', textAlign: 'start', cursor: 'pointer', borderRadius: '10px', ...focus},
+  pile: {position: 'relative', gridColumn: '1 / -1', aspectRatio: '1', marginBottom: '12px'},
+  pileEmpty: {position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', borderRadius: '6px', backgroundColor: 'var(--color-background-muted)', color: 'var(--color-text-secondary)'},
+  sheet: {position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: '4px', borderWidth: '4px', borderStyle: 'solid', borderColor: '#fff', boxShadow: '0 1px 5px rgba(0,0,0,.28)'},
+  sheetB: {transform: 'rotate(3.5deg)'},
+  sheetC: {transform: 'rotate(-4deg)'},
+  albumName: {fontSize: '16px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  albumCount: {fontSize: '15px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  toastDock: {position: 'relative', height: 0, zIndex: 3},
+  toast: {position: 'absolute', bottom: '10px', insetInline: '12px', display: 'flex', alignItems: 'center', minHeight: '48px', paddingInlineStart: '16px', paddingInlineEnd: '4px', borderRadius: '14px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', boxShadow: 'var(--shadow-high)', animationName: rise, animationDuration: {default: '220ms', '@media (prefers-reduced-motion: reduce)': '1ms'}},
+  toastText: {flex: 1, fontSize: '15px', fontWeight: 500},
+  toastButton: {height: '44px', minWidth: '44px', paddingInline: '12px', borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', fontSize: '15px', fontWeight: 700, cursor: 'pointer', borderRadius: '10px', outline: {default: 'none', ':focus-visible': '2px solid currentColor'}, outlineOffset: '-4px'},
+  toastClose: {display: 'grid', placeItems: 'center', paddingInline: 0, opacity: 0.7},
+  tabs: {display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', flexShrink: 0, height: '66px', paddingBottom: '6px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  tab: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '3px', borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontSize: '12px', fontWeight: 550, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '-4px'},
+  tabOn: {color: 'var(--sb)'},
+  tabIcon: {position: 'relative', display: 'flex'},
+  tabBadge: {position: 'absolute', top: '-4px', left: '15px', minWidth: '18px', height: '18px', boxSizing: 'border-box', paddingInline: '5px', borderRadius: '9px', backgroundColor: 'var(--sb)', color: 'var(--sb-on)', fontSize: '11px', lineHeight: '18px', fontWeight: 700, textAlign: 'center', boxShadow: '0 0 0 2px var(--color-background-surface)'},
+  tray: {display: 'flex', alignItems: 'center', gap: '14px', flexShrink: 0, height: '72px', paddingInline: '16px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  trayPile: {position: 'relative', width: '46px', height: '46px', flexShrink: 0},
+  trayBlank: {position: 'absolute', inset: '1px', borderRadius: '5px', borderWidth: '2px', borderStyle: 'dashed', borderColor: 'var(--color-border-emphasized)'},
+  trayShot: {position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: '4px', borderWidth: '2px', borderStyle: 'solid', borderColor: '#fff', boxShadow: '0 1px 4px rgba(0,0,0,.3)', animationName: rise, animationDuration: '180ms'},
+  trayShotB: {transform: 'rotate(8deg)'},
+  trayShotC: {transform: 'rotate(-8deg)'},
+  trayText: {flex: 1, fontSize: '16px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+  viewer: {position: 'absolute', inset: 0, zIndex: 5, display: 'flex', flexDirection: 'column', backgroundColor: '#0B0C0E', color: '#fff', animationName: appear, animationDuration: '160ms'},
+  viewerBar: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '56px', paddingInline: '6px'},
+  viewerButton: {display: 'grid', placeItems: 'center', width: '44px', height: '44px', borderWidth: 0, borderRadius: '50%', backgroundColor: {default: 'transparent', ':active': 'rgba(255,255,255,.16)'}, color: '#fff', cursor: 'pointer', opacity: {default: 1, ':disabled': 0.3}, outline: {default: 'none', ':focus-visible': '2px solid #fff'}},
+  viewerLoved: {color: '#FF6B81'},
+  viewerCount: {fontSize: '15px', fontVariantNumeric: 'tabular-nums', color: 'rgba(255,255,255,.72)'},
+  viewerArt: {flex: 1, minHeight: 0, overflow: 'hidden'},
+  viewerFoot: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInline: '6px', paddingTop: '10px'},
+  viewerName: {fontSize: '17px', fontWeight: 600, textAlign: 'center'},
+  viewerFile: {height: '48px', marginInline: '16px', marginTop: '10px', marginBottom: '22px', borderWidth: 0, borderRadius: '24px', backgroundColor: '#fff', color: '#0B0C0E', fontSize: '16px', fontWeight: 650, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid #fff'}, outlineOffset: '3px'},
+  pick: {display: 'flex', flexDirection: 'column', gap: '4px', paddingBottom: '8px'},
+  pickRow: {display: 'flex', alignItems: 'center', gap: '14px', minHeight: '60px', paddingInline: '4px 8px', borderWidth: 0, borderRadius: 'var(--radius-element)', backgroundColor: {default: 'transparent', ':active': 'var(--color-overlay-pressed)'}, color: 'inherit', textAlign: 'start', cursor: 'pointer', ...focus},
+  pickThumb: {display: 'grid', placeItems: 'center', width: '46px', height: '46px', flexShrink: 0, borderRadius: '8px', overflow: 'hidden', backgroundColor: 'var(--color-background-muted)'},
+  pickNew: {backgroundColor: 'var(--sb-tint)', color: 'var(--sb)'},
+  pickName: {flex: 1, minWidth: 0, fontSize: '17px', fontWeight: 550},
+  newForm: {display: 'flex', alignItems: 'flex-end', gap: '10px', paddingBlock: '8px'},
+  empty: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', paddingInline: '36px', paddingTop: '96px', textAlign: 'center'},
+  emptyBody: {margin: 0, marginBottom: '8px', fontSize: '16px', lineHeight: 1.45, color: 'var(--color-text-secondary)'},
+});

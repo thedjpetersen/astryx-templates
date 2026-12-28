@@ -3,2477 +3,586 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Shuttlebee school-run pod for
- *   'Week of Mar 2–6' (fixed string, no Date()): 4 families (Bennett = YOU,
- *   Nakamura, Osei, Delgado), 6 kids (3 boosters), 10 runs = 5 days × AM/PM.
- *   Pre-claim assignments B2+N3+O2+D2 = 9 claimed + 1 open (Thu PM) = 10 ✓;
- *   settled ledger given 6+9+7+6 = 28 = owed 8+7+7+6 ✓ (week-1 Mon holiday:
- *   30−2 = 28); nets −2/+2/0/0 sum 0 ✓. No Math.random(), no network media.
- * @output Shuttlebee — Carpool Week Coordinator: a 390px MOBILE fairness
- *   machine. 52px navBar over a 56px sticky Mon–Fri weekStrip (per-day
- *   status dots: solid disc covered · hollow ring open · triangle backup);
- *   body = AM/PM run cards each carrying a DriverSlotCoin ringed by a
- *   fairness arc, a RouteRibbon of id-derived gradient-roof house stops
- *   with +min offsets, and a SeatPillRow minivan cross-section with the
- *   booster-only-row-2 constraint. Signature: claiming Thursday PM (coin
- *   tap or the 48px 'Claim this run' button — both visible paths) flips 6
- *   surfaces from ONE weekStore transaction: coin → your avatar, every
- *   fairness arc rebalances (your pending tick appears, Nakamura's hatched
- *   provisional segment disappears), the SeatPillRow seats 4 kids with
- *   boosters forced to row 2, the RouteRibbon reorders to your stop order
- *   (School +0 → Osei +4 → Nakamura +9 → Delgado +13 → Bennett +17), Thu's
- *   red strip dot turns solid, and the Alerts badge drops 3→2 as
- *   'Thursday PM needs a driver' self-resolves. Undo-over-confirm
- *   throughout. Tabs: Week / My runs / Families / Alerts; two-detent
- *   claim/backup sheet (Fri PM's needs-backup coin reuses it).
- * @position Page template; emitted by `astryx template mobile-carpool-coordinator`
+ * Shuttlebee: four families, one school run, ten drives a week.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome — the navBar at
- *   y=0 is the first pixel). All overlays (scrim, sheet) are
- *   position:'absolute' INSIDE shell; position:fixed is banned. While the
- *   sheet is open, shell locks to {height:'100dvh', overflow:'hidden'} and
- *   restores on close. The toastDock is sticky-in-flow (bottom 76, above
- *   the 64px tabBar + 12px) per the house amendment — shell-absolute pins
- *   to the document bottom on tall scrolling views.
- * Container policy: inset-grouped mobile listCards (12px radius, 1px
- *   border, hairline rowDividers inset 16 / 68 for media rows); no desktop
- *   Layout frames, no side asides, no multi-column tables.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_FILL (#F5B62E honey, both schemes) with text-grade BRAND_ACCENT
- *   light-dark pair; sanctioned non-brand literals (open-red, backup-amber,
- *   ahead-green, ≥3:1 rest boundary) each carry contrast math at the
- *   declaration. Per the batch-2 amendment, interactive boundaries and
- *   meaningful rest fills (open-coin dashed ring, empty seat-pill border,
- *   arc rest track, pending arc segment) use explicit ≥3:1 pairs, NOT
- *   --color-border.
- * Density grid (MOBILE, repeated verbatim): 16px screen gutter · 12px card
- *   gaps · 24px section gaps · 8px chip gaps; navBar 52px sticky top z20
- *   (paddingInline 8, grid '1fr auto 1fr'); weekStrip 56px sticky top 52
- *   z19 (always-on hairline variant chosen), 5 dayCells flex:1 (358/5 =
- *   71.6px at 390, 57.6px at 320, both ≥44) — total sticky chrome 108px;
- *   tabBar 64px, 4 tabItems (24px icon / 4px gap / 11px/500 label), Alerts
- *   badge 16px-min brand pill top:-4 right:-8. Rows: 44px utility, 60px
- *   two-line (16/500 + 13/400, 2px gap), 72px media (40px avatar, 68px
- *   inset divider). Run card: 24px header row (11/500 overline + 22px
- *   status chip) → 12 → coin row (56px coin + 4px arc = 64px box in a
- *   72×72 button beside a 60px two-line driver stack) → 12 → RouteRibbon
- *   72px → 12 → SeatPillRow 96px (two 32px pill rows + 13px caption, 8px
- *   gaps) → 12 → 48px brand claim (open) / 36px 'Run details' (claimed).
- *   Sheet detents 55% / calc(100% − 56px); grabber 36×5 in 24px zone;
- *   sheet header 52px. toastDock sticky bottom 76 z30. TYPE (Figtree via
- *   --font-family-body): 28/700 large title (unused — compact title
- *   always visible, chosen variant) · 22/700 day heading · 17/600
- *   nav+card titles · 16/400 body floor · 13/400 meta · 11/500 overlines;
- *   tabular-nums on every count, offset, and ledger figure. Touch: every
- *   target ≥44×44 (dayCell 56, coin 72×72, dismiss 44×44) with ≥8px
- *   clearance or merged full-row.
+ * Frame: one phone column. Title | the week as a 5 by 2 board of drivers | the
+ * chosen drive (map, times, seats, action) | tab bar.
  *
- * Responsive contract:
- * - Fluid 320–430px, zero width literals: dayCells flex 1 (57.6px at 320
- *   ≥ 44 ✓); ribbon SVG scales via viewBox/preserveAspectRatio (11px SVG
- *   text fixed size); seat pills flex-basis 56 min 48, names ellipsize
- *   (row 3 at 320: 3×48 + 2×8 = 160 < 256 content width ✓); coin row =
- *   72px coin + 12 + minmax(0,1fr) stack — text truncates, never wraps
- *   the coin. overflowX:'clip' is backstop only.
- * - Desktop stage (~1045px): measured via useElementWidth ResizeObserver
- *   on the wrapper (container width, not viewport) — at ≥720px the shell
- *   renders as a centered 390–430px phone column (maxWidth 430,
- *   marginInline auto, borderInline hairline). No adaptive relayout.
+ * The route and every time on it are worked out from where the driver lives, so
+ * changing the driver redraws the map. Drives given are counted per family
+ * against an even share; taking a drive moves your count.
+ *
+ * Responsive contract: fills the screen up to 430px; wider than that the column
+ * stays 430px in the middle of the page. Asking for help is a bottom sheet.
+ *
+ * Container policy: the board and the map are the two objects. The rest is rows.
+ *
+ * Fixture policy: one fixed week, Monday March 2 to Friday March 6. "Now" is
+ * Thursday at noon.
  */
 
-import {useCallback, useEffect, useRef, useState} from 'react';
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-  ReactNode,
-  RefObject,
-} from 'react';
+import {useEffect, useState, type CSSProperties} from 'react';
 
-import {
-  ArmchairIcon,
-  BellIcon,
-  BellOffIcon,
-  CalendarDaysIcon,
-  CarFrontIcon,
-  CheckIcon,
-  LifeBuoyIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ArmchairIcon, BellIcon, CalendarDaysIcon, CheckIcon, ClockIcon, UsersIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
+// ============= THE CARPOOL =============
 
-// THE quarantined brand literal — Shuttlebee honey #F5B62E as a FILL in
-// both schemes (claim button, active-tab treatment uses text-grade accent).
-const BRAND_FILL = '#F5B62E';
-// Text over the BRAND_FILL: #3B2A06 on #F5B62E ≈ 7.6:1 (passes 4.5:1).
-const ON_BRAND_TEXT = '#3B2A06';
-// Text-grade brand accent: #9A6E08 on the light body ≈ 5.2:1; #F5C86A on
-// the dark body ≈ 9.8:1 — both pass 4.5:1 for 11px overlines and links.
-const BRAND_ACCENT = 'light-dark(#9A6E08, #F5C86A)';
-// 12% brand wash for tinted chips/pills (never carries text alone).
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-// Open-run red status dot / chip text: #C0392B on the light strip ≈ 5.1:1;
-// #FF7B6B on the dark strip ≈ 6.9:1 — both ≥3:1 vs their actual surface
-// and ≥4.5:1 for the 11px chip text.
-const DOT_OPEN = 'light-dark(#C0392B, #FF7B6B)';
-// Backup amber dot / needs-backup ring: #8A6100 on light ≈ 5.5:1; #F0B429
-// on the dark card ≈ 8.1:1 — both clear 3:1 vs surface.
-const DOT_BACKUP = 'light-dark(#8A6100, #F0B429)';
-// '+2 ahead' success chip text: #1E7A34 on the light card ≈ 4.7:1; #86D695
-// on the dark card ≈ 9.4:1.
-const AHEAD_GREEN = 'light-dark(#1E7A34, #86D695)';
-// ≥3:1 REST BOUNDARY (batch-2 amendment): interactive control boundaries
-// and meaningful rest fills may NOT use hairline tokens. #8B8474 vs the
-// white card ≈ 3.5:1; #96907F vs the dark card (~#1C1C1E) ≈ 5.0:1. Used
-// for: open-coin dashed ring, empty seat-pill dashed border, fairness-arc
-// rest track.
-const REST_BOUNDARY = 'light-dark(#8B8474, #96907F)';
-// Pending arc segment — spec said "40% opacity same hue", but 40% brand
-// over the white card blends to ≈1.7:1 (fails the ≥3:1 amendment), so the
-// pending segment is an explicit lighter-honey pair instead: #B8890F vs
-// white ≈ 3.2:1; #C79A2A vs the dark card ≈ 6.0:1. Deviation noted in the
-// final summary.
-const PENDING_ARC = 'light-dark(#B8890F, #C79A2A)';
-// Sheet scrim per the mobile foundations.
-const SCRIM = 'light-dark(rgba(21, 17, 12, 0.32), rgba(0, 0, 0, 0.55))';
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, visually-hidden text,
-// the needs-backup ring pulse and refresh spinner (both REMOVED under
-// prefers-reduced-motion: static amber ring / static glyph still encode
-// the state), and transform/opacity-only transitions.
-// ---------------------------------------------------------------------------
-
-const SHB_CSS = `
-.shb-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.shb-btn:disabled { cursor: default; }
-.shb-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.shb-anim { transition: transform 220ms ease, opacity 220ms ease; }
-.shb-fade { transition: opacity 200ms ease; }
-@keyframes shb-sheet-in {
-  from { transform: translateY(24px); opacity: 0.4; }
-  to { transform: none; opacity: 1; }
-}
-.shb-sheet-in { animation: shb-sheet-in 240ms ease; }
-@keyframes shb-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.45; }
-}
-.shb-pulse { animation: shb-pulse 2s ease-in-out infinite; }
-@keyframes shb-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-.shb-spin { animation: shb-spin 1s linear infinite; }
-.shb-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  .shb-anim, .shb-fade { transition: none; }
-  .shb-sheet-in { animation: none; }
-  .shb-pulse { animation: none; }
-  .shb-spin { animation: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Measured wrapper — useElementWidth watches CONTAINER width (the demo's
-  // desktop stage is ~1045px inside a 1440px window, so viewport queries
-  // alone cannot tell the two stages apart).
-  wrap: {width: '100%'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // Scroll lock while the sheet is open — absolute overlays anchor to the
-  // visible screen; restored on close.
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  // Desktop stage ≥720px container width: centered phone column.
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20; paddingInline 8 so 44×44 icon buttons
-  // optically align to the 16px gutter. Hairline + blur ALWAYS ON (this
-  // template does not wire scroll-under; noted per contract).
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start'},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end'},
-  navTitle: {
-    margin: 0,
-    maxWidth: 200,
-    fontSize: 17,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    textAlign: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  // WEEK STRIP — 56px sticky top 52 z19, same blur surface, always-on
-  // bottom hairline. 5 dayCell buttons flex 1 (71.6px at 390 ≥ 44 ✓).
-  weekStrip: {
-    position: 'sticky',
-    top: 52,
-    zIndex: 19,
-    height: 56,
-    flexShrink: 0,
-    display: 'flex',
-    paddingInline: 16,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  dayCell: {
-    position: 'relative',
-    flex: 1,
-    minWidth: 0,
-    height: 56,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  dayDot: {height: 10, display: 'grid', placeItems: 'center'},
-  dayName: {fontSize: 13, fontWeight: 600, lineHeight: 1.1},
-  dayDate: {
-    fontSize: 13,
-    fontWeight: 400,
-    lineHeight: 1.1,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  dayUnderline: {
-    position: 'absolute',
-    bottom: 0,
-    insetInline: 8,
-    height: 2,
-    background: BRAND_ACCENT,
-  },
-  main: {flex: 1, display: 'flex', flexDirection: 'column'},
-  // WEEK HEADER — 22/700 day heading (the visual h1) + 13px coverage
-  // caption; 16px gutter, 24px section gap below the strip.
-  weekHeader: {
-    padding: '20px 16px 12px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-  },
-  dayHeading: {margin: 0, fontSize: 22, fontWeight: 700, lineHeight: 1.2},
-  coverageCaption: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  updatedCaption: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-  },
-  // RUN CARD — listCard geometry (16px gutter inset, 12px radius, hairline
-  // border, 16px internal padding); 12px between stacked cards.
-  runCard: {
-    marginInline: 16,
-    marginBottom: 12,
-    padding: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-  },
-  runHeader: {
-    height: 24,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-  },
-  overline: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 11,
-    fontWeight: 500,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // 22px status chips — 11/500 text with explicit ≥4.5:1 pairs.
-  statusChip: {
-    height: 22,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 8,
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.06em',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  chipCovered: {color: BRAND_ACCENT, background: BRAND_TINT_12},
-  chipOpen: {color: DOT_OPEN, border: `1px solid ${DOT_OPEN}`},
-  chipBackup: {color: DOT_BACKUP, border: `1px solid ${DOT_BACKUP}`},
-  // COIN ROW — 72×72 coin button + 12px + minmax(0,1fr) 60px driver stack.
-  coinRow: {
-    display: 'grid',
-    gridTemplateColumns: '72px minmax(0, 1fr)',
-    gap: 12,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  coinBtn: {
-    width: 72,
-    height: 72,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: '50%',
-    position: 'relative',
-  },
-  coinBadge: {
-    position: 'absolute',
-    right: 0,
-    bottom: 0,
-    width: 20,
-    height: 20,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: '50%',
-    background: 'var(--color-background-card)',
-    border: `1px solid ${DOT_BACKUP}`,
-    color: DOT_BACKUP,
-  },
-  driverStack: {
-    height: 60,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  driverPrimary: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  driverSecondary: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // ROUTE RIBBON — 72px SVG, full card width; 12px below the coin row.
-  ribbonWrap: {marginBottom: 12},
-  ribbonCaption: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    marginTop: 2,
-  },
-  // SEAT PILL ROW — two 32px pill rows + 13px caption, 8px gaps ≈ 96px.
-  seatBlock: {display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12},
-  seatRow: {display: 'flex', justifyContent: 'center', gap: 8},
-  seatPill: {
-    flexBasis: 56,
-    minWidth: 48,
-    maxWidth: 96,
-    height: 32,
-    borderRadius: 999,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingInline: 6,
-    overflow: 'hidden',
-  },
-  // Empty pill — dashed 1px REST_BOUNDARY border (≥3:1 amendment; the
-  // hairline token would read ~1.3:1 against the muted fill's card).
-  seatPillEmpty: {
-    background: 'var(--color-background-muted)',
-    border: `1px dashed ${REST_BOUNDARY}`,
-  },
-  seatPillName: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: '#FFFFFF',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  seatCaption: {
-    fontSize: 13,
-    textAlign: 'center',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  waitingChips: {display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap'},
-  waitingChip: {
-    height: 24,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 10,
-    borderRadius: 999,
-    border: '1px solid var(--color-border)',
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    maxWidth: 140,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  ghosted: {opacity: 0.5},
-  // ACTIONS — 48px full-width brand primary / 36px secondary.
-  claimBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 12,
-    background: BRAND_FILL,
-    color: ON_BRAND_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  detailsBtn: {
-    width: '100%',
-    height: 36,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    fontSize: 16,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  // LIST LANGUAGE — inset-grouped cards + hairline dividers.
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  rowDividerDeep: {height: 1, background: 'var(--color-border)', marginInlineStart: 68},
-  // 72px media row (My runs, Families).
-  row72: {
-    width: '100%',
-    minHeight: 72,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  rowText: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-  },
-  rowPrimary: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  rowSecondary: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  rowMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  netChip: {
-    height: 24,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 10,
-    borderRadius: 999,
-    fontSize: 13,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  netBehind: {color: DOT_OPEN, border: `1px solid ${DOT_OPEN}`},
-  netAhead: {color: AHEAD_GREEN, border: `1px solid ${AHEAD_GREEN}`},
-  netEven: {color: 'var(--color-text-secondary)', border: '1px solid var(--color-border)'},
-  // Terminal caption — 13/400 centered, 16px below the card.
-  terminalCaption: {
-    margin: '16px 0 0',
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // 60px two-line alert row + trailing 44×44 dismiss.
-  alertRow: {
-    display: 'flex',
-    alignItems: 'center',
-    minHeight: 60,
-    paddingInlineStart: 16,
-    gap: 8,
-  },
-  resolvedGlyph: {color: BRAND_ACCENT, display: 'inline-flex', flexShrink: 0},
-  // SEGMENTED CONTROL — 36px track, muted fill, active card pill.
-  segmented: {
-    margin: '16px 16px 12px',
-    height: 36,
-    display: 'flex',
-    padding: 2,
-    gap: 2,
-    background: 'var(--color-background-muted)',
-    borderRadius: 'var(--radius-element, 12px)',
-  },
-  segmentBtn: {
-    flex: 1,
-    borderRadius: 10,
-    fontSize: 13,
-    fontWeight: 500,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-  },
-  segmentOn: {
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    color: 'var(--color-text-primary)',
-    fontWeight: 600,
-  },
-  // EMPTY STATE — filtered-empty variant (Alerts · Unresolved).
-  emptyState: {
-    maxWidth: 280,
-    marginInline: 'auto',
-    paddingBlock: 48,
-    textAlign: 'center',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  },
-  emptyCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    marginBottom: 16,
-  },
-  emptyTitle: {margin: 0, fontSize: 17, fontWeight: 600},
-  emptyBody: {
-    margin: '4px 0 16px',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-  },
-  emptyAction: {
-    height: 36,
-    paddingInline: 16,
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  // TAB BAR — 64px sticky bottom z20, 4 flex-1 tabItems.
-  tabBar: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 20,
-    height: 64,
-    flexShrink: 0,
-    display: 'flex',
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  tabItem: {
-    flex: 1,
-    minWidth: 0,
-    height: 64,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    color: 'var(--color-text-secondary)',
-  },
-  tabItemActive: {color: BRAND_ACCENT},
-  tabIconWrap: {position: 'relative', display: 'grid', placeItems: 'center'},
-  tabBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -8,
-    minWidth: 16,
-    height: 16,
-    paddingInline: 4,
-    borderRadius: 999,
-    background: BRAND_FILL,
-    color: ON_BRAND_TEXT,
-    fontSize: 10,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  tabLabel: {fontSize: 11, fontWeight: 500, whiteSpace: 'nowrap'},
-  tabLabelActive: {fontWeight: 600},
-  // TOAST DOCK — sticky-in-flow above the tabBar (house amendment: the
-  // shell grows with content, so absolute bottom:N pins to the DOCUMENT
-  // bottom on tall views; sticky bottom 76 stays above the 64px tabBar).
-  toastDock: {
-    position: 'sticky',
-    bottom: 76,
-    zIndex: 30,
-    marginInline: 16,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-    minHeight: 0,
-  },
-  toast: {
-    pointerEvents: 'auto',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 48,
-    maxWidth: '100%',
-    paddingInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastMsg: {
-    fontSize: 13,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  toastRule: {width: 1, height: 16, background: 'var(--color-border)', flexShrink: 0},
-  undoBtn: {
-    minWidth: 44,
-    height: 48,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    flexShrink: 0,
-  },
-  // SHEET — scrim z40 + sheet z41, absolute inside shell; two detents.
-  sheetScrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-card)',
-    borderRadius: '16px 16px 0 0',
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-  },
-  grabberZone: {
-    width: '100%',
-    height: 24,
-    flexShrink: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    paddingTop: 8,
-    touchAction: 'none',
-  },
-  grabberPill: {width: 36, height: 5, borderRadius: 999, background: 'var(--color-border)'},
-  sheetHeader: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '44px 1fr 44px',
-    alignItems: 'center',
-    paddingInline: 8,
-  },
-  sheetTitle: {
-    margin: 0,
-    fontSize: 17,
-    fontWeight: 600,
-    textAlign: 'center',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  sheetBody: {flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 16px 16px'},
-  sheetFooter: {
-    flexShrink: 0,
-    padding: 16,
-    borderTop: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-  },
-  sheetInfoRow: {
-    minHeight: 60,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  sheetSecondaryBtn: {
-    width: '100%',
-    height: 36,
-    marginTop: 16, // 16px dead space between the primary and the secondary
-    borderRadius: 12,
-    border: '1px solid var(--color-border)',
-    fontSize: 16,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  // SKELETON — identical run-card geometry, deterministic bar widths
-  // (60/45/70 primary · 40/55/30 secondary), no layout shift on resolve.
-  skelBar: {
-    height: 12,
-    borderRadius: 6,
-    background: 'var(--color-background-muted)',
-  },
-  skelCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: '50%',
-    background: 'var(--color-background-muted)',
-  },
-  skelBlock: {
-    borderRadius: 6,
-    background: 'var(--color-background-muted)',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// FIXTURES — identity consts, dual fields (id + display) throughout.
-// Cross-checks (verified by hand): pre-claim claimed runs B2+N3+O2+D2 = 9,
-// +1 open = 10 ✓; coverage 9 of 10 → 10 of 10 ✓; ledger given 6+9+7+6 = 28
-// = owed 8+7+7+6 ✓ (week 1 had a Mon holiday: 3 weeks × 10 − 2 = 28); nets
-// −2/+2/0/0 sum 0 ✓; pending arc ticks derive LIVE from runs (pre 2+3+2+2
-// = 9, post-claim 3+3+2+2 = 10 ✓); alerts badge 3 → 2 post-claim ✓.
-// ---------------------------------------------------------------------------
-
-const ME = 'fam-bennett';
-const WEEK_LABEL = 'Week of Mar 2–6';
+type FamilyId = 'you' | 'osei' | 'nakamura' | 'delgado';
 
 interface Family {
-  id: string;
+  id: FamilyId;
   name: string;
-  parentName: string;
-  vehicleName: string;
-  givenDrives: number; // weeks 1–3 settled ledger
-  owedDrives: number;
+  driver: string;
+  short: string;
+  color: string;
+  car: string;
+  /** Where the house is on the 358 by 210 map. */
+  at: [number, number];
+  /** Drives given since January. */
+  given: number;
 }
 
-// Ledger law: Σ given = Σ owed = 28 (28 drives settled · 28 owed).
 const FAMILIES: Family[] = [
-  {id: 'fam-bennett', name: 'Bennett', parentName: 'Dana Bennett', vehicleName: 'Honda Odyssey', givenDrives: 6, owedDrives: 8},
-  {id: 'fam-nakamura', name: 'Nakamura', parentName: 'Yuki Nakamura', vehicleName: 'Toyota Sienna', givenDrives: 9, owedDrives: 7},
-  {id: 'fam-osei', name: 'Osei', parentName: 'Kwame Osei', vehicleName: 'VW Atlas', givenDrives: 7, owedDrives: 7},
-  {id: 'fam-delgado', name: 'Delgado', parentName: 'Marisol Delgado', vehicleName: 'Kia Carnival', givenDrives: 6, owedDrives: 6},
+  {id: 'you', name: 'Bennett', driver: 'You', short: 'B', color: '#1F5FCC', car: 'Honda Odyssey', at: [52, 162], given: 11},
+  {id: 'osei', name: 'Osei', driver: 'Ama Osei', short: 'O', color: '#B93E12', car: 'Kia Carnival', at: [98, 52], given: 16},
+  {id: 'nakamura', name: 'Nakamura', driver: 'Jun Nakamura', short: 'N', color: '#0B7565', car: 'Toyota Sienna', at: [196, 124], given: 14},
+  {id: 'delgado', name: 'Delgado', driver: 'Rosa Delgado', short: 'D', color: '#7C3A9E', car: 'Honda Odyssey', at: [172, 184], given: 15},
 ];
-const FAMILY_BY_ID = new Map(FAMILIES.map(family => [family.id, family]));
+
+const SCHOOL: [number, number] = [308, 66];
 
 interface Kid {
   id: string;
-  name: string; // display name (first token renders in seat pills)
-  familyId: string;
-  age: number;
-  needsBooster: boolean;
+  name: string;
+  family: FamilyId;
+  booster: boolean;
 }
 
-// 6 kids, 3 boosters. kid-kenji's display name is STRESS FIXTURE 1 — the
-// long-name overflow: it must ellipsize inside a 56px seat pill and the
-// 60px driver-stack rider line without pushing the coin.
 const KIDS: Kid[] = [
-  {id: 'kid-milo', name: 'Milo Bennett', familyId: 'fam-bennett', age: 7, needsBooster: true},
-  {id: 'kid-kenji', name: 'Alexandra-Sofía Nakamura-Villanueva', familyId: 'fam-nakamura', age: 9, needsBooster: false},
-  {id: 'kid-aiko', name: 'Aiko Nakamura', familyId: 'fam-nakamura', age: 6, needsBooster: true},
-  {id: 'kid-ama', name: 'Ama Osei', familyId: 'fam-osei', age: 8, needsBooster: false},
-  {id: 'kid-lucia', name: 'Lucía Delgado', familyId: 'fam-delgado', age: 7, needsBooster: true},
-  {id: 'kid-mateo', name: 'Mateo Delgado', familyId: 'fam-delgado', age: 10, needsBooster: false},
+  {id: 'ada', name: 'Ada', family: 'you', booster: false},
+  {id: 'kofi', name: 'Kofi', family: 'osei', booster: false},
+  {id: 'abena', name: 'Abena', family: 'osei', booster: true},
+  {id: 'ren', name: 'Ren', family: 'nakamura', booster: true},
+  {id: 'milo', name: 'Milo', family: 'delgado', booster: false},
 ];
-const KID_BY_ID = new Map(KIDS.map(kid => [kid.id, kid]));
 
-interface Day {
+type Half = 'am' | 'pm';
+
+interface Drive {
   id: string;
-  short: string; // 13/600 day label in the strip
-  dateNum: string; // 13/400 tabular date under it
-  full: string; // 22/700 heading
+  day: number;
+  half: Half;
+  driver: FamilyId | null;
+  /** Kids not riding, with the reason. */
+  out: Record<string, string>;
+  /** The driver would like someone else to take it. */
+  wantsOut: boolean;
+  asked: FamilyId | null;
+  note?: string;
 }
 
-const DAYS: Day[] = [
-  {id: 'mon', short: 'Mon', dateNum: '2', full: 'Monday'},
-  {id: 'tue', short: 'Tue', dateNum: '3', full: 'Tuesday'},
-  {id: 'wed', short: 'Wed', dateNum: '4', full: 'Wednesday'},
-  {id: 'thu', short: 'Thu', dateNum: '5', full: 'Thursday'},
-  {id: 'fri', short: 'Fri', dateNum: '6', full: 'Friday'},
-];
-const TODAY_DAY_ID = 'thu'; // the demo's fixed "today"
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+const TODAY = 3;
 
-interface Run {
-  id: string;
-  dayId: string;
-  period: 'AM' | 'PM';
-  departLabel: string; // fixed string, no Date()
-  driverId: string | null;
-  riderIds: string[];
-  needsBackup: boolean; // Fri PM — Nakamura requested a backup
-  provisionalBackupId: string | null; // Nakamura's standing-backup hatch
-  backupRequested: boolean; // set by 'Request a backup instead'
-  backupOfferedBy: string | null; // set by the Fri PM offer commit
+const DRIVES: Drive[] = [
+  {id: '0am', day: 0, half: 'am', driver: 'osei', out: {}, wantsOut: false, asked: null},
+  {id: '0pm', day: 0, half: 'pm', driver: 'delgado', out: {ren: 'clarinet'}, wantsOut: false, asked: null},
+  {id: '1am', day: 1, half: 'am', driver: 'you', out: {}, wantsOut: false, asked: null},
+  {id: '1pm', day: 1, half: 'pm', driver: 'nakamura', out: {}, wantsOut: false, asked: null},
+  {id: '2am', day: 2, half: 'am', driver: 'nakamura', out: {}, wantsOut: false, asked: null},
+  {id: '2pm', day: 2, half: 'pm', driver: 'osei', out: {ada: 'soccer'}, wantsOut: false, asked: null},
+  {id: '3am', day: 3, half: 'am', driver: 'delgado', out: {}, wantsOut: false, asked: null},
+  {id: '3pm', day: 3, half: 'pm', driver: null, out: {kofi: 'chess club'}, wantsOut: false, asked: null},
+  {id: '4am', day: 4, half: 'am', driver: 'you', out: {}, wantsOut: false, asked: null},
+  {id: '4pm', day: 4, half: 'pm', driver: 'nakamura', out: {}, wantsOut: true, asked: null, note: 'Jun’s flight home might be late'},
+];
+
+function family(id: FamilyId): Family {
+  return FAMILIES.find(f => f.id === id) ?? FAMILIES[0];
 }
 
-// Rosters never exceed 5 seats and never carry >2 boosters (STRESS
-// FIXTURE 3: seatKids throws in dev if boosters > row-2 capacity; no live
-// run violates it — Fri AM rides FULL at 5/5 with boosters Milo+Aiko = 2 =
-// exactly row-2 capacity, and Lucía rides with her parent that morning).
-const RUNS: Run[] = [
-  {id: 'run-mon-am', dayId: 'mon', period: 'AM', departLabel: '7:35', driverId: 'fam-nakamura', riderIds: ['kid-kenji', 'kid-aiko', 'kid-milo', 'kid-ama'], needsBackup: false, provisionalBackupId: null, backupRequested: false, backupOfferedBy: null},
-  {id: 'run-mon-pm', dayId: 'mon', period: 'PM', departLabel: '3:10', driverId: 'fam-bennett', riderIds: ['kid-milo', 'kid-kenji', 'kid-ama', 'kid-mateo'], needsBackup: false, provisionalBackupId: null, backupRequested: false, backupOfferedBy: null},
-  {id: 'run-tue-am', dayId: 'tue', period: 'AM', departLabel: '7:35', driverId: 'fam-osei', riderIds: ['kid-ama', 'kid-lucia', 'kid-mateo', 'kid-kenji'], needsBackup: false, provisionalBackupId: null, backupRequested: false, backupOfferedBy: null},
-  {id: 'run-tue-pm', dayId: 'tue', period: 'PM', departLabel: '3:10', driverId: 'fam-delgado', riderIds: ['kid-lucia', 'kid-mateo', 'kid-milo', 'kid-ama'], needsBackup: false, provisionalBackupId: null, backupRequested: false, backupOfferedBy: null},
-  {id: 'run-wed-am', dayId: 'wed', period: 'AM', departLabel: '7:35', driverId: 'fam-bennett', riderIds: ['kid-milo', 'kid-kenji', 'kid-aiko', 'kid-ama'], needsBackup: false, provisionalBackupId: null, backupRequested: false, backupOfferedBy: null},
-  {id: 'run-wed-pm', dayId: 'wed', period: 'PM', departLabel: '3:10', driverId: 'fam-nakamura', riderIds: ['kid-kenji', 'kid-aiko', 'kid-ama', 'kid-mateo'], needsBackup: false, provisionalBackupId: null, backupRequested: false, backupOfferedBy: null},
-  {id: 'run-thu-am', dayId: 'thu', period: 'AM', departLabel: '7:35', driverId: 'fam-osei', riderIds: ['kid-ama', 'kid-milo', 'kid-kenji', 'kid-mateo'], needsBackup: false, provisionalBackupId: null, backupRequested: false, backupOfferedBy: null},
-  // THE open slot — 3 riders waiting; Nakamura carries the hatched
-  // provisional +1 (standing backup) until someone claims it.
-  {id: 'run-thu-pm', dayId: 'thu', period: 'PM', departLabel: '3:10', driverId: null, riderIds: ['kid-kenji', 'kid-ama', 'kid-lucia'], needsBackup: false, provisionalBackupId: 'fam-nakamura', backupRequested: false, backupOfferedBy: null},
-  // STRESS FIXTURE 2 — full van: 5 of 5 seats, 0 empty pills, boosters
-  // Milo+Aiko = 2 = row-2 capacity exactly met.
-  {id: 'run-fri-am', dayId: 'fri', period: 'AM', departLabel: '7:35', driverId: 'fam-delgado', riderIds: ['kid-milo', 'kid-kenji', 'kid-aiko', 'kid-ama', 'kid-mateo'], needsBackup: false, provisionalBackupId: null, backupRequested: false, backupOfferedBy: null},
-  // STRESS FIXTURE 4 — needs-backup: amber ring (static under reduced
-  // motion) + LifeBuoy badge; coin opens the sheet in backup-offer mode.
-  {id: 'run-fri-pm', dayId: 'fri', period: 'PM', departLabel: '3:10', driverId: 'fam-nakamura', riderIds: ['kid-kenji', 'kid-aiko', 'kid-ama', 'kid-milo'], needsBackup: true, provisionalBackupId: null, backupRequested: false, backupOfferedBy: null},
-];
+function minutesBetween(a: [number, number], b: [number, number]) {
+  return Math.max(2, Math.round((Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])) / 26));
+}
 
-interface AlertItem {
-  id: string;
+function clock(min: number) {
+  return `${((Math.floor(min / 60) + 11) % 12) + 1}:${String(min % 60).padStart(2, '0')}`;
+}
+
+interface Stop {
+  key: string;
+  at: [number, number];
+  time: number;
   title: string;
-  meta: string;
-  resolved: boolean;
-  dismissed: boolean;
+  family: Family | null;
 }
 
-// Badge = unresolved ∧ undismissed count: 3 pre-claim → 2 post-claim (al-1
-// self-resolves in the claim transaction) ✓.
-const ALERTS: AlertItem[] = [
-  {id: 'al-1', title: 'Thursday PM needs a driver', meta: 'Open since Sunday · 3 riders waiting', resolved: false, dismissed: false},
-  {id: 'al-2', title: 'Fri PM: Nakamura requested a backup', meta: 'Yuki has a 4:00 clinic pickup', resolved: false, dismissed: false},
-  {id: 'al-3', title: 'Booster check: Lucía needs a seat Thu PM', meta: 'Delgados left theirs in the other car', resolved: false, dismissed: false},
-];
-
-// ---------------------------------------------------------------------------
-// ROUTE GEOMETRY — stop order and offsets are a PURE function of driverId:
-// non-driver stops sort nearest-to-school first (STOP_RANK), the driver's
-// home is always last, and offsets accumulate strictly increasing leg
-// minutes. Bennett driving all four stops lands School +0 → Osei +4 →
-// Nakamura +9 → Delgado +13 → Bennett +17 (spec-exact ✓).
-// ---------------------------------------------------------------------------
-
-const STOP_RANK: Record<string, number> = {
-  'fam-osei': 1,
-  'fam-nakamura': 2,
-  'fam-delgado': 3,
-  'fam-bennett': 4,
-};
-const LEG_MIN: Record<string, number> = {
-  'fam-osei': 4,
-  'fam-nakamura': 5,
-  'fam-delgado': 4,
-  'fam-bennett': 4,
-};
-
-interface RouteStop {
-  familyId: string;
-  offsetMin: number;
-}
-
-/** Pure: rider families (driver last when set) with cumulative +min offsets. */
-function computeStops(riderIds: string[], driverId: string | null): RouteStop[] {
-  const famIds = new Set(riderIds.map(id => KID_BY_ID.get(id)?.familyId ?? ''));
-  if (driverId != null) famIds.add(driverId);
-  const mid = [...famIds].filter(id => id !== driverId).sort((a, b) => STOP_RANK[a] - STOP_RANK[b]);
-  const ordered = driverId != null ? [...mid, driverId] : mid;
-  let offset = 0;
-  return ordered.map(familyId => {
-    offset += LEG_MIN[familyId];
-    return {familyId, offsetMin: offset};
+/** Nearest house first. Mornings end at school at 8:05; afternoons leave it at 3:10. */
+function route(drive: Drive): Stop[] {
+  const riders = KIDS.filter(k => !drive.out[k.id]);
+  const homes = FAMILIES.filter(f => riders.some(k => k.family === f.id));
+  const names = (f: Family) => riders.filter(k => k.family === f.id).map(k => k.name).join(' and ');
+  const base = drive.driver ? family(drive.driver) : null;
+  let here: [number, number] = drive.half === 'pm' || !base ? SCHOOL : base.at;
+  const left = homes.filter(f => f.id !== base?.id);
+  const order: Family[] = [];
+  while (left.length > 0) {
+    left.sort((p, q) => minutesBetween(here, p.at) - minutesBetween(here, q.at));
+    const next = left.shift();
+    if (next) {
+      order.push(next);
+      here = next.at;
+    }
+  }
+  const points: Omit<Stop, 'time'>[] = order.map(f => ({key: f.id, at: f.at, title: names(f), family: f}));
+  const school = {key: 'school', at: SCHOOL, title: 'Alder Creek School', family: null};
+  if (drive.half === 'am') {
+    if (base) points.unshift({key: base.id, at: base.at, title: names(base) || base.driver, family: base});
+    points.push(school);
+  } else {
+    points.unshift(school);
+    if (base) points.push({key: base.id, at: base.at, title: names(base) || base.driver, family: base});
+  }
+  let t = 0;
+  const timed = points.map((p, i) => {
+    if (i > 0) t += minutesBetween(points[i - 1].at, p.at) + 1;
+    return {...p, time: t};
   });
+  const shift = drive.half === 'am' ? 485 - t : 910;
+  return timed.map(s => ({...s, time: s.time + shift}));
 }
 
-// ---------------------------------------------------------------------------
-// SEATING — pure seatKids(riders): boosters sort FIRST and may ONLY render
-// in row 2 (2 seats); row 3 holds 3. Throws in dev when boosters exceed
-// row-2 capacity — no shipped fixture violates it (max is 2, Fri AM).
-// ---------------------------------------------------------------------------
+const TOKENS = {
+  '--bee': '#FFC81F',
+  '--bee-on': '#1D1604',
+  '--bee-tint': 'light-dark(#FFF4CF, #3A2F0C)',
+  '--alarm': 'light-dark(#B42318, #FF8A7A)',
+  '--alarm-tint': 'light-dark(#FEECE9, #40201C)',
+  '--map-land': 'light-dark(#EDF1EC, #1B211E)',
+  '--map-road': 'light-dark(#FFFFFF, #323A36)',
+  '--map-park': 'light-dark(#CFE5C8, #26402C)',
+  '--map-water': 'light-dark(#C3DEEE, #1C3A4B)',
+} as CSSProperties;
 
-const ROW2_SEATS = 2;
-const ROW3_SEATS = 3;
+type Tab = 'week' | 'families' | 'updates';
 
-interface SeatPlan {
-  row2: (Kid | null)[]; // length 2, booster-capable
-  row3: (Kid | null)[]; // length 3
-  seated: number;
-  boosterCount: number;
-}
+// ============= SCREEN =============
 
-function seatKids(riderIds: string[]): SeatPlan {
-  const riders = riderIds.map(id => KID_BY_ID.get(id)).filter((kid): kid is Kid => kid != null);
-  const boosters = riders.filter(kid => kid.needsBooster);
-  const others = riders.filter(kid => !kid.needsBooster);
-  if (boosters.length > ROW2_SEATS) {
-    // Booster overflow guard (stress fixture 3): 3 boosters can never
-    // board one run — the pod rule is enforced at the fixture level.
-    throw new Error(`seatKids: ${boosters.length} boosters exceed row-2 capacity ${ROW2_SEATS}`);
-  }
-  const row2Kids: Kid[] = [...boosters];
-  const row3Kids: Kid[] = [];
-  for (const kid of others) {
-    if (row2Kids.length < ROW2_SEATS && row3Kids.length >= ROW3_SEATS) row2Kids.push(kid);
-    else if (row3Kids.length < ROW3_SEATS) row3Kids.push(kid);
-    else if (row2Kids.length < ROW2_SEATS) row2Kids.push(kid);
-  }
-  const row2: (Kid | null)[] = [0, 1].map(i => row2Kids[i] ?? null);
-  const row3: (Kid | null)[] = [0, 1, 2].map(i => row3Kids[i] ?? null);
-  return {row2, row3, seated: riders.length, boosterCount: boosters.length};
-}
+export default function MobileCarpoolCoordinator() {
+  const [tab, setTab] = useState<Tab>('week');
+  const [drives, setDrives] = useState(DRIVES);
+  const [openId, setOpenId] = useState('3pm');
+  const [asking, setAsking] = useState<string | null>(null);
+  const [cleared, setCleared] = useState<string[]>([]);
+  const [toast, setToast] = useState<{text: string; undo?: Drive[]} | null>(null);
 
-// ---------------------------------------------------------------------------
-// ID-DERIVED GRADIENTS — deterministic hash(familyId) → two HSL stops (no
-// real photos/maps). Lightness pinned at 38%/30% so the white 11px pill
-// text stays ≥4.5:1 on every derived hue (worst case ~5.1:1 at L38 yellow).
-// ---------------------------------------------------------------------------
-
-function hashHue(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360;
-  return h;
-}
-
-function gradStops(id: string): [string, string] {
-  const hue = hashHue(id);
-  return [`hsl(${hue} 55% 38%)`, `hsl(${(hue + 40) % 360} 60% 30%)`];
-}
-
-function gradCss(id: string): string {
-  const [a, b] = gradStops(id);
-  return `linear-gradient(135deg, ${a}, ${b})`;
-}
-
-// ---------------------------------------------------------------------------
-// FAIRNESS ARC MATH — r=30, circumference 2π·30 = 188.5. Segment degrees:
-// units = max(owed, given + pending + provisional) so the ring never
-// overflows 360°. Bennett pre-claim: units max(8, 6+2) = 8 → settled
-// 6/8·360 = 270° of 360 (spec-exact ✓), pending 2/8·360 = 90°. Nakamura
-// pre-claim: units max(7, 9+3+1) = 13 → settled 249.2°, pending 83.1°,
-// hatched provisional 27.7°; post-claim the provisional term drops.
-// ---------------------------------------------------------------------------
-
-const ARC_R = 30;
-const ARC_C = 2 * Math.PI * ARC_R; // 188.5
-
-interface ArcSegments {
-  settledDeg: number;
-  pendingDeg: number;
-  provisionalDeg: number;
-}
-
-function arcSegments(family: Family, pending: number, provisional: number): ArcSegments {
-  const units = Math.max(family.owedDrives, family.givenDrives + pending + provisional);
-  const per = units === 0 ? 0 : 360 / units;
-  return {
-    settledDeg: family.givenDrives * per,
-    pendingDeg: pending * per,
-    provisionalDeg: provisional * per,
-  };
-}
-
-/** SVG arc path on a circle of radius r centered (cx, cy); 0° at 12 o'clock, clockwise. */
-function arcPath(cx: number, cy: number, r: number, fromDeg: number, toDeg: number): string {
-  const clamp = Math.min(toDeg, fromDeg + 359.9);
-  const a0 = ((fromDeg - 90) * Math.PI) / 180;
-  const a1 = ((clamp - 90) * Math.PI) / 180;
-  const x0 = cx + r * Math.cos(a0);
-  const y0 = cy + r * Math.sin(a0);
-  const x1 = cx + r * Math.cos(a1);
-  const y1 = cy + r * Math.sin(a1);
-  const large = clamp - fromDeg > 180 ? 1 : 0;
-  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
-}
-
-function firstName(kid: Kid): string {
-  return kid.name.split(' ')[0];
-}
-
-function riderLine(riderIds: string[]): string {
-  return riderIds
-    .map(id => {
-      const kid = KID_BY_ID.get(id);
-      return kid != null ? firstName(kid) : '';
-    })
-    .filter(Boolean)
-    .join(', ');
-}
-
-// ---------------------------------------------------------------------------
-// HOOKS + FOCUS UTILITIES
-// ---------------------------------------------------------------------------
-
-/**
- * Container-width hook (grid-feeder-console pattern): the desktop stage is
- * ~1045px inside a 1440px window, so only a ResizeObserver on the wrapper
- * can tell the 390px mobile stage from the desktop stage.
- */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
   useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
+    if (toast === null) return;
+    const t = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
-function trapTabKey(event: ReactKeyboardEvent<HTMLDivElement>, container: HTMLElement | null): void {
-  if (event.key !== 'Tab' || container == null) return;
-  const focusables = container.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="-1"]');
-  const buttons = container.querySelectorAll<HTMLElement>('button:not([disabled])');
-  if (buttons.length === 0 || focusables.length === 0) return;
-  const first = buttons[0];
-  const last = buttons[buttons.length - 1];
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === container || !container.contains(active))) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
+  const drive = drives.find(d => d.id === openId) ?? drives[0];
+  const driver = drive.driver ? family(drive.driver) : null;
+  const stops = route(drive);
+  const riders = KIDS.filter(k => !drive.out[k.id]);
+  const past = drive.day < TODAY || (drive.day === TODAY && drive.half === 'am');
+  const open = drives.filter(d => d.driver === null || d.wantsOut);
+  const nameOf = (d: Drive) => `${DAY_NAMES[d.day]} ${d.half === 'am' ? 'morning' : 'afternoon'}`;
 
-/** Nearest scrollable ancestor (the demo's .preview-wrap owns page scroll). */
-function findScroller(el: HTMLElement | null): HTMLElement | null {
-  let node = el?.parentElement ?? null;
-  while (node != null) {
-    const {overflowY} = getComputedStyle(node);
-    if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight) {
-      return node;
-    }
-    node = node.parentElement;
-  }
-  return (document.scrollingElement as HTMLElement | null) ?? null;
-}
+  /** Settled drives, plus what changed hands this week. */
+  const count = (id: FamilyId) => family(id).given + drives.filter(d => d.driver === id).length - DRIVES.filter(d => d.driver === id).length;
+  const total = FAMILIES.reduce((n, f) => n + count(f.id), 0);
+  const share = total / FAMILIES.length;
 
-// ---------------------------------------------------------------------------
-// BEE MARK — 28px Shuttlebee glyph: two overlapping route-loop wings with
-// 3px stop dots, strokes BRAND_ACCENT; a REAL 44×44 button labeled
-// 'Shuttlebee' (pod-switcher stub, decorative brand anchor in v1).
-// ---------------------------------------------------------------------------
-
-function BeeMark() {
-  return (
-    <svg width={28} height={28} viewBox="0 0 28 28" fill="none" aria-hidden>
-      <path d="M6 18 C 2 12, 8 5, 14 11" stroke={BRAND_ACCENT} strokeWidth={2} strokeLinecap="round" />
-      <path d="M22 18 C 26 12, 20 5, 14 11" stroke={BRAND_ACCENT} strokeWidth={2} strokeLinecap="round" />
-      <path d="M9 21 C 11 17, 17 17, 19 21" stroke={BRAND_ACCENT} strokeWidth={2} strokeLinecap="round" />
-      <circle cx="6" cy="18" r="1.5" fill={BRAND_ACCENT} />
-      <circle cx="22" cy="18" r="1.5" fill={BRAND_ACCENT} />
-      <circle cx="14" cy="11" r="1.5" fill={BRAND_ACCENT} />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// STRIP STATUS DOT — color NEVER encodes alone: covered = solid disc
-// (brand text-grade pair), open = hollow ring (red pair), backup =
-// triangle badge (amber pair). All pairs ≥3:1 vs the strip surface (math
-// at the COLOR LITERALS block). Rendered inside the 56px dayCell hit.
-// ---------------------------------------------------------------------------
-
-type DayStatus = 'covered' | 'open' | 'backup';
-
-function dayStatusOf(runs: Run[]): DayStatus {
-  if (runs.some(run => run.driverId == null)) return 'open';
-  if (runs.some(run => run.needsBackup && run.backupOfferedBy == null)) return 'backup';
-  return 'covered';
-}
-
-function StatusDot({status}: {status: DayStatus}) {
-  if (status === 'open') {
-    return <span aria-hidden style={{width: 10, height: 10, borderRadius: '50%', border: `2px solid ${DOT_OPEN}`}} />;
-  }
-  if (status === 'backup') {
-    return (
-      <svg width={12} height={10} viewBox="0 0 12 10" aria-hidden>
-        <path d="M6 0 L12 10 L0 10 Z" fill={DOT_BACKUP} />
-      </svg>
-    );
-  }
-  return <span aria-hidden style={{width: 10, height: 10, borderRadius: '50%', background: BRAND_ACCENT}} />;
-}
-
-// ---------------------------------------------------------------------------
-// DRIVER SLOT COIN — 56px circle + 4px fairness arc (r=30, C=188.5) inside
-// a 72×72 button. open = dashed REST_BOUNDARY ring (≥3:1 amendment; spec
-// said --color-border — deviation noted) + 24px brand Plus + 'OPEN'
-// overline; claimed = initial on id-derived gradient with settled
-// (BRAND_ACCENT) / pending (PENDING_ARC pair) / hatched provisional
-// (DOT_BACKUP 4px dashes) segments; needs-backup adds the amber ring pulse
-// (2s opacity loop, REMOVED under reduced motion — static ring encodes it)
-// + 16px LifeBuoy badge bottom-right.
-// ---------------------------------------------------------------------------
-
-interface DriverSlotCoinProps {
-  run: Run;
-  pendingByFamily: Record<string, number>;
-  provisionalByFamily: Record<string, number>;
-  size?: number; // 64 default; 40 mini for Families rows
-  label: string;
-  onPressWithOpener?: (opener: HTMLElement) => void;
-}
-
-function CoinArc({family, pending, provisional, size}: {family: Family; pending: number; provisional: number; size: number}) {
-  const c = size / 2;
-  const r = (size / 2) - 2; // 4px stroke centered 2px inside
-  const scale = r / ARC_R; // keep the r=30 math in comments literal
-  void scale;
-  const seg = arcSegments(family, pending, provisional);
-  const settledEnd = seg.settledDeg;
-  const pendingEnd = settledEnd + seg.pendingDeg;
-  const provisionalEnd = pendingEnd + seg.provisionalDeg;
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} fill="none" aria-hidden style={{position: 'absolute', inset: 0}}>
-      {/* Rest track — meaningful rest fill, ≥3:1 REST_BOUNDARY pair. */}
-      <circle cx={c} cy={c} r={r} stroke={REST_BOUNDARY} strokeWidth={2} opacity={0.55} />
-      {seg.settledDeg > 0 ? (
-        <path d={arcPath(c, c, r, 0, settledEnd)} stroke={BRAND_ACCENT} strokeWidth={4} strokeLinecap="butt" />
-      ) : null}
-      {seg.pendingDeg > 0 ? (
-        <path d={arcPath(c, c, r, settledEnd, pendingEnd)} stroke={PENDING_ARC} strokeWidth={4} strokeLinecap="butt" />
-      ) : null}
-      {seg.provisionalDeg > 0 ? (
-        <path
-          d={arcPath(c, c, r, pendingEnd, provisionalEnd)}
-          stroke={DOT_BACKUP}
-          strokeWidth={4}
-          strokeLinecap="butt"
-          strokeDasharray="4 4"
-        />
-      ) : null}
-    </svg>
-  );
-}
-
-function DriverSlotCoin({run, pendingByFamily, provisionalByFamily, size = 64, label, onPressWithOpener}: DriverSlotCoinProps) {
-  const family = run.driverId != null ? FAMILY_BY_ID.get(run.driverId) : undefined;
-  const circle = size - 8; // 56px face inside the 64px arc box
-  const needsBackupLive = run.needsBackup && run.backupOfferedBy == null;
-  const face =
-    family != null ? (
-      <span
-        aria-hidden
-        style={{
-          width: circle,
-          height: circle,
-          borderRadius: '50%',
-          display: 'grid',
-          placeItems: 'center',
-          background: gradCss(family.id),
-          color: '#FFFFFF',
-          fontSize: size >= 64 ? 22 : 16,
-          fontWeight: 700,
-        }}>
-        {family.name.charAt(0)}
-      </span>
-    ) : (
-      <span
-        aria-hidden
-        style={{
-          width: circle,
-          height: circle,
-          borderRadius: '50%',
-          display: 'grid',
-          placeItems: 'center',
-          // Interactive boundary at rest — dashed ≥3:1 REST_BOUNDARY ring.
-          border: `2px dashed ${REST_BOUNDARY}`,
-          background: 'var(--color-background-muted)',
-          color: BRAND_ACCENT,
-        }}>
-        <Icon icon={PlusIcon} size="md" color="inherit" />
-      </span>
-    );
-  const body = (
-    <span style={{position: 'relative', width: size, height: size, display: 'grid', placeItems: 'center'}}>
-      {family != null ? (
-        <span className={needsBackupLive ? 'shb-pulse' : undefined} style={{position: 'absolute', inset: 0, display: 'grid', placeItems: 'center'}}>
-          <CoinArc
-            family={family}
-            pending={pendingByFamily[family.id] ?? 0}
-            provisional={provisionalByFamily[family.id] ?? 0}
-            size={size}
-          />
-        </span>
-      ) : null}
-      {needsBackupLive ? (
-        // Static amber ring alone encodes needs-backup under reduced
-        // motion (the pulse class is removed by the media guard).
-        <span aria-hidden style={{position: 'absolute', inset: 0, borderRadius: '50%', border: `2px solid ${DOT_BACKUP}`}} />
-      ) : null}
-      {face}
-      {needsBackupLive || run.backupRequested ? (
-        <span style={styles.coinBadge} aria-hidden>
-          <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4}>
-            <circle cx="12" cy="12" r="9" />
-            <circle cx="12" cy="12" r="3.6" />
-            <path d="M5.7 5.7 9.5 9.5M18.3 5.7 14.5 9.5M18.3 18.3 14.5 14.5M5.7 18.3 9.5 14.5" />
-          </svg>
-        </span>
-      ) : null}
-    </span>
-  );
-  if (onPressWithOpener == null) {
-    return <span style={{...styles.coinBtn, width: size + 8, height: size + 8}}>{body}</span>;
-  }
-  return (
-    <button
-      type="button"
-      className="shb-btn shb-focusable"
-      style={styles.coinBtn}
-      aria-label={label}
-      onClick={event => onPressWithOpener(event.currentTarget)}>
-      {body}
-      {family == null ? (
-        <span
-          style={{
-            position: 'absolute',
-            bottom: -2,
-            insetInline: 0,
-            fontSize: 11,
-            fontWeight: 500,
-            letterSpacing: '0.06em',
-            textAlign: 'center',
-            color: BRAND_ACCENT,
-          }}
-          aria-hidden>
-          OPEN
-        </span>
-      ) : null}
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SEAT PILL ROW — stylized minivan cross-section, pure divs: row 2 = 2
-// booster-capable pills (14px Armchair glyph baked into the leading edge),
-// row 3 = 3 pills. Pre-claim open runs ghost the grid at 50% behind 3
-// 'waiting' rider chips.
-// ---------------------------------------------------------------------------
-
-function SeatPill({kid, boosterSeat}: {kid: Kid | null; boosterSeat: boolean}) {
-  if (kid == null) {
-    return <span style={{...styles.seatPill, ...styles.seatPillEmpty}} aria-hidden />;
-  }
-  return (
-    <span style={{...styles.seatPill, background: gradCss(kid.familyId)}} title={kid.name}>
-      {boosterSeat && kid.needsBooster ? (
-        <span aria-hidden style={{display: 'inline-flex', color: '#FFFFFF', flexShrink: 0}}>
-          <Icon icon={ArmchairIcon} size="xsm" color="inherit" />
-        </span>
-      ) : null}
-      <span style={styles.seatPillName}>{firstName(kid)}</span>
-    </span>
-  );
-}
-
-function SeatPillRow({run}: {run: Run}) {
-  const isOpen = run.driverId == null;
-  const plan = seatKids(isOpen ? [] : run.riderIds);
-  const vehicle = run.driverId != null ? FAMILY_BY_ID.get(run.driverId)?.vehicleName : undefined;
-  const totalSeats = ROW2_SEATS + ROW3_SEATS;
-  const waiting = run.riderIds.map(id => KID_BY_ID.get(id)).filter((kid): kid is Kid => kid != null);
-  return (
-    <div style={styles.seatBlock}>
-      {isOpen ? (
-        <div style={styles.waitingChips}>
-          {waiting.map(kid => (
-            <span key={kid.id} style={styles.waitingChip}>
-              <span style={{overflow: 'hidden', textOverflow: 'ellipsis'}}>{firstName(kid)}</span>
-            </span>
-          ))}
-        </div>
-      ) : null}
-      <div style={isOpen ? {...styles.ghosted, display: 'flex', flexDirection: 'column', gap: 8} : {display: 'flex', flexDirection: 'column', gap: 8}} aria-hidden={isOpen}>
-        <div style={styles.seatRow}>
-          {plan.row2.map((kid, i) => (
-            <SeatPill key={kid?.id ?? `r2-${i}`} kid={kid} boosterSeat />
-          ))}
-        </div>
-        <div style={styles.seatRow}>
-          {plan.row3.map((kid, i) => (
-            <SeatPill key={kid?.id ?? `r3-${i}`} kid={kid} boosterSeat={false} />
-          ))}
-        </div>
-      </div>
-      <span style={styles.seatCaption}>
-        {isOpen
-          ? `${waiting.length} riders waiting · van set by driver`
-          : `${plan.seated} of ${totalSeats} seats · ${plan.boosterCount} booster${plan.boosterCount === 1 ? '' : 's'} in row 2${vehicle != null ? ` · ${vehicle}` : ''}`}
-      </span>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ROUTE RIBBON — 72px inline SVG, viewBox '0 0 358 72', width 100%: a 3px
-// path (BRAND_ACCENT at 45%) threading the stops left→right; school = flag
-// glyph at x≈14, each stop a 16px house whose roof is the id-derived
-// gradient; '+N min' 11px tabular labels underneath. Decorative
-// (aria-hidden) with a visually-hidden text equivalent. Open runs render
-// the path dashed with the 'Stop order set by driver' caption.
-// ---------------------------------------------------------------------------
-
-function RouteRibbon({run, driverOverride, gradientPrefix}: {run: Run; driverOverride?: string | null; gradientPrefix: string}) {
-  const driverId = driverOverride !== undefined ? driverOverride : run.driverId;
-  const riderIds = driverOverride === ME && !run.riderIds.includes('kid-milo') ? [...run.riderIds, 'kid-milo'] : run.riderIds;
-  const stops = computeStops(riderIds, driverId);
-  const isOpen = driverId == null;
-  const startX = 18;
-  // endX 330 keeps the last '+17 min' centered label (~38px wide) inside
-  // the 358 viewBox at every stop count.
-  const endX = 330;
-  const span = stops.length > 0 ? (endX - startX) / stops.length : 0;
-  const yPath = 34;
-  const text = isOpen
-    ? `Route pending a driver: ${stops.map(s => `${FAMILY_BY_ID.get(s.familyId)?.name} +${s.offsetMin} min`).join(', ')}`
-    : `Route: School, then ${stops.map(s => `${FAMILY_BY_ID.get(s.familyId)?.name} at +${s.offsetMin} min`).join(', ')}`;
-  return (
-    <div style={styles.ribbonWrap}>
-      <svg viewBox="0 0 358 72" width="100%" preserveAspectRatio="xMidYMid meet" aria-hidden style={{display: 'block'}}>
-        <defs>
-          {stops.map(stop => {
-            const [a, b] = gradStops(stop.familyId);
-            return (
-              <linearGradient key={stop.familyId} id={`${gradientPrefix}-${stop.familyId}`} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor={a} />
-                <stop offset="1" stopColor={b} />
-              </linearGradient>
-            );
-          })}
-        </defs>
-        <path
-          d={`M ${startX} ${yPath} ${stops.map((_, i) => `L ${(startX + span * (i + 1)).toFixed(1)} ${i % 2 === 0 ? yPath - 8 : yPath + 6}`).join(' ')}`}
-          stroke={BRAND_ACCENT}
-          strokeWidth={3}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={0.45}
-          fill="none"
-          strokeDasharray={isOpen ? '4 6' : undefined}
-        />
-        {/* School flag at the origin. */}
-        <g transform={`translate(${startX - 4}, ${yPath - 22})`}>
-          <path d="M2 0 v20" stroke="var(--color-text-secondary)" strokeWidth={2} strokeLinecap="round" />
-          <path d="M3 1 h10 l-3 4 3 4 h-10 z" fill={BRAND_ACCENT} />
-        </g>
-        <text x={startX - 4} y={yPath + 26} fontSize={11} fontWeight={500} fill="var(--color-text-secondary)" style={{fontVariantNumeric: 'tabular-nums'}}>
-          +0
-        </text>
-        {stops.map((stop, i) => {
-          const x = startX + span * (i + 1);
-          const y = i % 2 === 0 ? yPath - 8 : yPath + 6;
-          const family = FAMILY_BY_ID.get(stop.familyId);
-          return (
-            <g key={stop.familyId}>
-              {/* 16px house: roof = id-derived gradient, body = muted. */}
-              <g transform={`translate(${(x - 8).toFixed(1)}, ${(y - 14).toFixed(1)})`}>
-                <path d="M0 7 L8 0 L16 7 Z" fill={`url(#${gradientPrefix}-${stop.familyId})`} />
-                <rect x={2.5} y={7} width={11} height={8} rx={1} fill="var(--color-background-muted)" stroke={REST_BOUNDARY} strokeWidth={0.75} />
-              </g>
-              <text
-                x={x.toFixed(1)}
-                y={y + 16}
-                fontSize={11}
-                fontWeight={500}
-                textAnchor="middle"
-                fill="var(--color-text-secondary)"
-                style={{fontVariantNumeric: 'tabular-nums'}}>
-                +{stop.offsetMin} min
-              </text>
-              <title>{family?.name}</title>
-            </g>
-          );
-        })}
-      </svg>
-      <span className="shb-vh">{text}</span>
-      {isOpen ? <div style={styles.ribbonCaption}>Stop order set by driver</div> : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SHEET CHROME — two detents (55% / calc(100% − 56px)), grabber is a real
-// 'Resize sheet' button (click toggles; pointer drag between detents is
-// garnish, >120px past medium closes), 52px header with 44×44 X,
-// focus-trapped dialog; first focus lands on the sheet title
-// (preventScroll — the locked overflow-hidden shell would otherwise
-// scroll-reveal the animating sheet and beach it mid-screen).
-// ---------------------------------------------------------------------------
-
-interface SheetProps {
-  titleId: string;
-  title: string;
-  detent: 'medium' | 'large';
-  onDetentChange: (detent: 'medium' | 'large') => void;
-  onClose: () => void;
-  sheetRef: RefObject<HTMLDivElement | null>;
-  titleRef: RefObject<HTMLHeadingElement | null>;
-  reducedMotion: boolean;
-  footer: ReactNode;
-  children: ReactNode;
-}
-
-function Sheet({titleId, title, detent, onDetentChange, onClose, sheetRef, titleRef, reducedMotion, footer, children}: SheetProps) {
-  // Transient pointer-drag delta only — the detent itself lives in the
-  // single state owner.
-  const [dragY, setDragY] = useState<number | null>(null);
-  const startYRef = useRef(0);
-  const movedRef = useRef(false);
-
-  const onGrabberPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    startYRef.current = event.clientY;
-    movedRef.current = false;
-    setDragY(0);
-    event.currentTarget.setPointerCapture(event.pointerId);
+  const change = (id: string, patch: Partial<Drive>, text: string) => {
+    setToast({text, undo: drives});
+    setDrives(now => now.map(d => (d.id === id ? {...d, ...patch} : d)));
   };
-  const onGrabberPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (dragY == null) return;
-    const dy = event.clientY - startYRef.current;
-    if (Math.abs(dy) > 8) movedRef.current = true;
-    setDragY(dy);
-  };
-  const onGrabberPointerUp = () => {
-    if (dragY == null) return;
-    const dy = dragY;
-    setDragY(null);
-    if (!movedRef.current) return; // plain click → toggle handled by onClick
-    if (dy > 120 && detent === 'medium') onClose();
-    else if (dy > 60 && detent === 'large') onDetentChange('medium');
-    else if (dy < -60 && detent === 'medium') onDetentChange('large');
-  };
-  const onGrabberClick = () => {
-    if (movedRef.current) {
-      movedRef.current = false;
-      return;
-    }
-    onDetentChange(detent === 'medium' ? 'large' : 'medium');
-  };
+  const take = (d: Drive) => change(d.id, {driver: 'you', wantsOut: false, asked: null}, `You’re driving ${nameOf(d)}`);
 
-  const translate = dragY != null && dragY > 0 ? `translateY(${dragY}px)` : undefined;
-  return (
-    <div
-      ref={sheetRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      tabIndex={-1}
-      className="shb-sheet-in"
-      onKeyDown={event => trapTabKey(event, sheetRef.current)}
-      style={{
-        ...styles.sheet,
-        height: detent === 'medium' ? '55%' : 'calc(100% - 56px)',
-        transform: translate,
-        transition: dragY != null || reducedMotion ? 'none' : 'transform 240ms ease',
-      }}>
-      <button
-        type="button"
-        className="shb-btn shb-focusable"
-        style={styles.grabberZone}
-        aria-label="Resize sheet"
-        onPointerDown={onGrabberPointerDown}
-        onPointerMove={onGrabberPointerMove}
-        onPointerUp={onGrabberPointerUp}
-        onClick={onGrabberClick}>
-        <span style={styles.grabberPill} aria-hidden />
-      </button>
-      <div style={styles.sheetHeader}>
-        <span aria-hidden />
-        <h2 id={titleId} ref={titleRef} tabIndex={-1} style={styles.sheetTitle}>
-          {title}
-        </h2>
-        <button type="button" className="shb-btn shb-focusable" style={styles.iconBtn} aria-label="Close sheet" onClick={onClose}>
-          <Icon icon={XIcon} size="md" color="inherit" />
-        </button>
-      </div>
-      <div style={styles.sheetBody}>{children}</div>
-      <div style={styles.sheetFooter}>{footer}</div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RUN CARD — the Week tab's unit: 24px header (overline + 22px chip) →
-// coin row → RouteRibbon → SeatPillRow → 48px claim / 36px details.
-// ---------------------------------------------------------------------------
-
-interface RunCardProps {
-  run: Run;
-  day: Day;
-  pendingByFamily: Record<string, number>;
-  provisionalByFamily: Record<string, number>;
-  onOpenSheet: (runId: string, mode: 'claim' | 'backup' | 'details', opener: HTMLElement) => void;
-}
-
-function RunCard({run, day, pendingByFamily, provisionalByFamily, onOpenSheet}: RunCardProps) {
-  const isOpen = run.driverId == null;
-  const family = run.driverId != null ? FAMILY_BY_ID.get(run.driverId) : undefined;
-  const needsBackupLive = run.needsBackup && run.backupOfferedBy == null;
-  const chip = isOpen
-    ? {style: styles.chipOpen, label: run.backupRequested ? 'BACKUP ASKED' : 'NEEDS DRIVER'}
-    : needsBackupLive
-      ? {style: styles.chipBackup, label: 'BACKUP ASKED'}
-      : run.backupOfferedBy === ME
-        ? {style: styles.chipCovered, label: 'YOU BACK UP'}
-        : {style: styles.chipCovered, label: 'COVERED'};
-  const coinLabel = isOpen
-    ? `Claim ${day.full} ${run.period} run`
-    : `Driver: ${family?.name ?? ''}${needsBackupLive ? ', needs backup' : ''}`;
-  const coinMode: 'claim' | 'backup' | 'details' = isOpen ? 'claim' : needsBackupLive ? 'backup' : 'details';
-  return (
-    <section style={styles.runCard} aria-label={`${day.full} ${run.period} run`}>
-      <div style={styles.runHeader}>
-        <h2 style={{...styles.overline, margin: 0}}>
-          {run.period} RUN · DEPART {run.departLabel}
-        </h2>
-        <span style={{...styles.statusChip, ...chip.style}}>{chip.label}</span>
-      </div>
-      <div style={styles.coinRow}>
-        <DriverSlotCoin
-          run={run}
-          pendingByFamily={pendingByFamily}
-          provisionalByFamily={provisionalByFamily}
-          label={coinLabel}
-          onPressWithOpener={opener => onOpenSheet(run.id, coinMode, opener)}
-        />
-        <div style={styles.driverStack}>
-          <span style={styles.driverPrimary}>
-            {isOpen ? 'Needs a driver' : run.driverId === ME ? 'You drive' : `${family?.name} drives`}
-          </span>
-          <span style={styles.driverSecondary}>
-            {run.riderIds.length} riders · {riderLine(run.riderIds)}
-          </span>
-        </div>
-      </div>
-      <RouteRibbon run={run} gradientPrefix={`rr-${run.id}`} />
-      <SeatPillRow run={run} />
-      {isOpen ? (
-        <button
-          type="button"
-          className="shb-btn shb-focusable"
-          style={styles.claimBtn}
-          onClick={event => onOpenSheet(run.id, 'claim', event.currentTarget)}>
-          Claim this run
-        </button>
-      ) : (
-        <button
-          type="button"
-          className="shb-btn shb-focusable"
-          style={styles.detailsBtn}
-          onClick={event => onOpenSheet(run.id, 'details', event.currentTarget)}>
-          Run details
-        </button>
-      )}
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SKELETON RUN CARD — identical geometry to a loaded open-run card so
-// resolution causes ZERO layout shift; deterministic bar widths 60/45/70
-// primary · 40/55/30 secondary, never Math.random(). Shimmer omitted
-// entirely (static muted blocks alone encode 'loading' — reduced-motion
-// safe by construction).
-// ---------------------------------------------------------------------------
-
-function SkeletonRunCard({variant}: {variant: 0 | 1}) {
-  const primary = ['60%', '45%', '70%'];
-  const secondary = ['40%', '55%', '30%'];
-  const p = (i: number) => primary[(i + variant) % 3];
-  const s = (i: number) => secondary[(i + variant) % 3];
-  return (
-    <div style={styles.runCard} aria-hidden>
-      <div style={styles.runHeader}>
-        <span style={{...styles.skelBar, width: p(0)}} />
-      </div>
-      <div style={styles.coinRow}>
-        <span style={{...styles.skelCircle, margin: 4}} />
-        <div style={styles.driverStack}>
-          <span style={{...styles.skelBar, width: p(1)}} />
-          <span style={{...styles.skelBar, width: s(0)}} />
-        </div>
-      </div>
-      <div style={{...styles.skelBlock, height: 72, marginBottom: 12}} />
-      <div style={{display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center', marginBottom: 12}}>
-        <span style={{...styles.skelBar, width: s(1)}} />
-        <span style={{...styles.skelBar, width: p(2)}} />
-        <span style={{...styles.skelBar, width: s(2)}} />
-      </div>
-      <div style={{...styles.skelBlock, height: 48}} />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// FAMILY MINI COIN — 40px FairnessArc coin for the Families rows.
-// ---------------------------------------------------------------------------
-
-function FamilyMiniCoin({family, pending, provisional}: {family: Family; pending: number; provisional: number}) {
-  return (
-    <span style={{position: 'relative', width: 40, height: 40, display: 'grid', placeItems: 'center', flexShrink: 0}} aria-hidden>
-      <CoinArc family={family} pending={pending} provisional={provisional} size={40} />
-      <span
-        style={{
-          width: 28,
-          height: 28,
-          borderRadius: '50%',
-          display: 'grid',
-          placeItems: 'center',
-          background: gradCss(family.id),
-          color: '#FFFFFF',
-          fontSize: 12,
-          fontWeight: 700,
-        }}>
-        {family.name.charAt(0)}
-      </span>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// MINI RIBBON STRIP — decorative 84×12 stop-dot strip for My-runs rows.
-// ---------------------------------------------------------------------------
-
-function MiniRibbon({run}: {run: Run}) {
-  const stops = computeStops(run.riderIds, run.driverId);
-  return (
-    <svg width={84} height={12} viewBox="0 0 84 12" aria-hidden style={{flexShrink: 0}}>
-      <line x1={4} y1={6} x2={80} y2={6} stroke={BRAND_ACCENT} strokeWidth={2} opacity={0.35} />
-      {stops.map((stop, i) => (
-        <circle key={stop.familyId} cx={8 + (68 / Math.max(1, stops.length - 1)) * i} cy={6} r={3.5} fill={gradStops(stop.familyId)[0]} />
-      ))}
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ONE STATE OWNER — weekStore: runs + alerts entity maps and one ui slice,
-// mutated only via update('ui', patch) + the claimRun / requestBackup /
-// offerBackup / dismissAlert transactions. Undo restores the exact prior
-// runs/alerts snapshot (one toast at a time; a new mutation ends the prior
-// undo window).
-// ---------------------------------------------------------------------------
-
-type TabId = 'week' | 'runs' | 'families' | 'alerts';
-type SheetMode = 'claim' | 'backup' | 'details';
-
-interface ToastState {
-  seq: number;
-  text: string;
-  undoable: boolean;
-}
-
-interface UiState {
-  tab: TabId;
-  selectedDay: string;
-  sheet: {runId: string; mode: SheetMode; detent: 'medium' | 'large'} | null;
-  toast: ToastState | null;
-  refreshing: boolean;
-  refreshedOnce: boolean;
-  alertSegment: 'all' | 'unresolved';
-}
-
-interface WeekStore {
-  runs: Record<string, Run>;
-  runOrder: string[];
-  alerts: Record<string, AlertItem>;
-  alertOrder: string[];
-  ui: UiState;
-}
-
-const INITIAL_STORE: WeekStore = {
-  runs: Object.fromEntries(RUNS.map(run => [run.id, run])),
-  runOrder: RUNS.map(run => run.id),
-  alerts: Object.fromEntries(ALERTS.map(alert => [alert.id, alert])),
-  alertOrder: ALERTS.map(alert => alert.id),
-  ui: {
-    tab: 'week',
-    selectedDay: TODAY_DAY_ID,
-    sheet: null,
-    toast: null,
-    refreshing: false,
-    refreshedOnce: false,
-    alertSegment: 'all',
-  },
-};
-
-interface UndoSnapshot {
-  runs: Record<string, Run>;
-  alerts: Record<string, AlertItem>;
-  alertOrder: string[];
-  restoredText: string;
-}
-
-const NAV_TITLES: Record<TabId, string> = {
-  week: WEEK_LABEL,
-  runs: 'My runs',
-  families: 'Families',
-  alerts: 'Alerts',
-};
-
-const TABS: {id: TabId; label: string; icon: typeof CalendarDaysIcon}[] = [
-  {id: 'week', label: 'Week', icon: CalendarDaysIcon},
-  {id: 'runs', label: 'My runs', icon: CarFrontIcon},
-  {id: 'families', label: 'Families', icon: UsersIcon},
-  {id: 'alerts', label: 'Alerts', icon: BellIcon},
-];
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function MobileCarpoolCoordinatorTemplate() {
-  // Container-width column decision: ≥720px of WRAPPER width → centered
-  // 430px phone column (desktop stage); viewport query is the first-frame
-  // fallback before the ResizeObserver reports.
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth >= 720 : isWideViewport;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  const [store, setStore] = useState<WeekStore>(INITIAL_STORE);
-  const {runs, runOrder, alerts, alertOrder, ui} = store;
-
-  const updateUi = useCallback((patch: Partial<UiState>) => {
-    setStore(prev => ({...prev, ui: {...prev.ui, ...patch}}));
-  }, []);
-
-  // Focus + undo plumbing.
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const sheetTitleRef = useRef<HTMLHeadingElement | null>(null);
-  const sheetOpenerRef = useRef<HTMLElement | null>(null);
-  const undoRef = useRef<UndoSnapshot | null>(null);
-  const toastSeqRef = useRef(0);
-  const scrollPosRef = useRef<Record<TabId, number>>({week: 0, runs: 0, families: 0, alerts: 0});
-
-  const toastPatch = (text: string, undoable: boolean): Pick<UiState, 'toast'> => {
-    toastSeqRef.current += 1;
-    return {toast: {seq: toastSeqRef.current, text, undoable}};
-  };
-
-  // DERIVED — every aggregate derives live from the rows it summarizes.
-  const runsList = runOrder.map(id => runs[id]);
-  // Pending arc ticks = this week's claimed runs per family: pre-claim
-  // B2+N3+O2+D2 = 9 ✓; post-claim 3+3+2+2 = 10 ✓ (derived, so the law
-  // holds by construction).
-  const pendingByFamily: Record<string, number> = {};
-  for (const run of runsList) {
-    if (run.driverId != null) pendingByFamily[run.driverId] = (pendingByFamily[run.driverId] ?? 0) + 1;
-  }
-  // Nakamura's hatched +1 exists ONLY while the open slot stands.
-  const provisionalByFamily: Record<string, number> = {};
-  for (const run of runsList) {
-    if (run.driverId == null && run.provisionalBackupId != null) {
-      provisionalByFamily[run.provisionalBackupId] = (provisionalByFamily[run.provisionalBackupId] ?? 0) + 1;
-    }
-  }
-  const coveredCount = runsList.filter(run => run.driverId != null).length; // 9 → 10
-  const alertBadge = alertOrder.filter(id => !alerts[id].resolved && !alerts[id].dismissed).length; // 3 → 2
-  const myRuns = runsList.filter(run => run.driverId === ME); // day order via runOrder
-  const selectedDay = DAYS.find(day => day.id === ui.selectedDay) ?? DAYS[3];
-  const dayRuns = runsList.filter(run => run.dayId === selectedDay.id);
-  const sheetRun = ui.sheet != null ? runs[ui.sheet.runId] : null;
-  const sheetDay = sheetRun != null ? DAYS.find(day => day.id === sheetRun.dayId) ?? DAYS[3] : null;
-  const givenTotal = FAMILIES.reduce((sum, family) => sum + family.givenDrives, 0); // 28
-  const owedTotal = FAMILIES.reduce((sum, family) => sum + family.owedDrives, 0); // 28
-
-  // SHEET LIFECYCLE ----------------------------------------------------------
-
-  const openSheet = (runId: string, mode: SheetMode, opener: HTMLElement | null) => {
-    sheetOpenerRef.current = opener ?? (document.activeElement as HTMLElement | null);
-    updateUi({sheet: {runId, mode, detent: 'medium'}});
-  };
-  const closeSheet = () => {
-    updateUi({sheet: null});
-    sheetOpenerRef.current?.focus({preventScroll: true});
-  };
-
-  // First focus lands on the sheet TITLE with preventScroll (house
-  // amendment: plain .focus() scroll-reveals the animating sheet inside
-  // the locked overflow-hidden column and beaches it mid-screen).
-  useEffect(() => {
-    if (ui.sheet != null) {
-      sheetTitleRef.current?.focus({preventScroll: true});
-      if (shellRef.current != null) shellRef.current.scrollTop = 0;
-    }
-  }, [ui.sheet?.runId, ui.sheet?.mode, ui.sheet != null]);
-
-  // Escape closes the topmost overlay — the sheet is the only stacked one.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (ui.sheet != null) closeSheet();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ui.sheet != null]);
-
-  // TAB SWITCHING — per-tab state persists (selectedDay, alertSegment,
-  // scroll position all survive); the ONE legal reset is re-tapping the
-  // active tab: scroll to top + selectedDay back to today.
-  const selectTab = (tab: TabId) => {
-    const scroller = findScroller(shellRef.current);
-    if (tab === ui.tab) {
-      if (scroller != null) scroller.scrollTop = 0;
-      updateUi({selectedDay: TODAY_DAY_ID});
-      return;
-    }
-    if (scroller != null) scrollPosRef.current[ui.tab] = scroller.scrollTop;
-    updateUi({tab});
-  };
-  useEffect(() => {
-    const scroller = findScroller(shellRef.current);
-    if (scroller != null) scroller.scrollTop = scrollPosRef.current[ui.tab] ?? 0;
-  }, [ui.tab]);
-
-  // TRANSACTIONS — each snapshots runs+alerts for exact-restore Undo.
-  const snapshot = (restoredText: string) => {
-    undoRef.current = {runs: store.runs, alerts: store.alerts, alertOrder: store.alertOrder, restoredText};
-  };
-
-  // THE CLAIM — one transaction flips 6 surfaces: coin → your avatar, arcs
-  // rebalance (your pending tick + Nakamura's provisional relax), seats
-  // reseat with Milo aboard (boosters → row 2), ribbon reorders to your
-  // stop order, Thu strip dot error→solid, al-1 resolves (badge 3→2), the
-  // My-runs row inserts in day order — all derived from this ONE write.
-  const claimRun = (runId: string) => {
-    snapshot('Claim removed');
-    const day = DAYS.find(d => d.id === runs[runId].dayId) ?? DAYS[3];
-    setStore(prev => {
-      const run = prev.runs[runId];
-      const riderIds = run.riderIds.includes('kid-milo') ? run.riderIds : [...run.riderIds, 'kid-milo'];
-      return {
-        ...prev,
-        runs: {
-          ...prev.runs,
-          [runId]: {...run, driverId: ME, riderIds, provisionalBackupId: null, backupRequested: false},
-        },
-        alerts: {...prev.alerts, 'al-1': {...prev.alerts['al-1'], resolved: true}},
-        ui: {...prev.ui, sheet: null, ...toastPatch(`You're driving ${day.full} ${run.period}`, true)},
-      };
-    });
-    sheetOpenerRef.current?.focus({preventScroll: true});
-  };
-
-  // DECLINE path — posts al-4, badge +1, coin stays open with the badge.
-  const requestBackup = (runId: string) => {
-    snapshot('Request removed');
-    const day = DAYS.find(d => d.id === runs[runId].dayId) ?? DAYS[3];
-    setStore(prev => {
-      const alert: AlertItem = {
-        id: 'al-4',
-        title: `Backup requested for ${day.short} ${prev.runs[runId].period}`,
-        meta: 'Posted to the pod just now',
-        resolved: false,
-        dismissed: false,
-      };
-      return {
-        ...prev,
-        runs: {...prev.runs, [runId]: {...prev.runs[runId], backupRequested: true}},
-        alerts: {...prev.alerts, [alert.id]: alert},
-        alertOrder: prev.alertOrder.includes('al-4') ? prev.alertOrder : [...prev.alertOrder, 'al-4'],
-        ui: {...prev.ui, sheet: null, ...toastPatch(`Backup requested for ${day.full} ${prev.runs[runId].period}`, true)},
-      };
-    });
-    sheetOpenerRef.current?.focus({preventScroll: true});
-  };
-
-  // Fri PM's needs-backup coin proves the sheet's second use: the offer
-  // resolves al-2 and swaps the amber ring for a 'YOU BACK UP' chip.
-  const offerBackup = (runId: string) => {
-    snapshot('Offer removed');
-    const day = DAYS.find(d => d.id === runs[runId].dayId) ?? DAYS[3];
-    setStore(prev => ({
-      ...prev,
-      runs: {...prev.runs, [runId]: {...prev.runs[runId], backupOfferedBy: ME}},
-      alerts: {...prev.alerts, 'al-2': {...prev.alerts['al-2'], resolved: true}},
-      ui: {...prev.ui, sheet: null, ...toastPatch(`You're covering ${day.full} ${prev.runs[runId].period} as backup`, true)},
-    }));
-    sheetOpenerRef.current?.focus({preventScroll: true});
-  };
-
-  // Alert dismiss — executes immediately + Undo (never a confirm).
-  const dismissAlert = (id: string) => {
-    snapshot('Alert restored');
-    setStore(prev => {
-      const remaining = prev.alertOrder.filter(aid => aid !== id && !prev.alerts[aid].dismissed).length;
-      return {
-        ...prev,
-        alerts: {...prev.alerts, [id]: {...prev.alerts[id], dismissed: true}},
-        ui: {
-          ...prev.ui,
-          ...toastPatch(`Alert dismissed · ${remaining} alert${remaining === 1 ? '' : 's'} remaining`, true),
-        },
-      };
-    });
-  };
-
-  // UNDO — restores the exact prior runs/alerts snapshot in one
-  // assignment; the toast then reads the restoration text. Undo storm
-  // (stress fixture 7): claim → dismiss al-2 → Undo restores ONLY al-2,
-  // because the dismiss snapshot was taken AFTER the claim committed.
-  const undo = () => {
-    const snap = undoRef.current;
-    if (snap == null) return;
-    undoRef.current = null;
-    setStore(prev => ({
-      ...prev,
-      runs: snap.runs,
-      alerts: snap.alerts,
-      alertOrder: snap.alertOrder,
-      ui: {...prev.ui, ...toastPatch(snap.restoredText, false)},
-    }));
-  };
-
-  // REFRESH — press 1: skeleton cards + 'Loading' announced once via the
-  // dock (the 16px inline spinner in the pressed button is the one legal
-  // spinner); press 2: resolve + fixed 'Updated just now' caption.
-  const pressRefresh = () => {
-    if (!ui.refreshing) {
-      undoRef.current = null; // a new toast ends the prior undo window
-      updateUi({refreshing: true, ...toastPatch('Loading', false)});
-    } else {
-      updateUi({refreshing: false, refreshedOnce: true, ...toastPatch('Updated just now', false)});
-    }
-  };
-
-  const beeTap = () => updateUi(toastPatch('Shuttlebee pod · Maple Grove Elementary', false));
-
-  // Segmented control arrow keys (radiogroup contract).
-  const onSegmentKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    event.preventDefault();
-    const next = ui.alertSegment === 'all' ? 'unresolved' : 'all';
-    updateUi({alertSegment: next});
-  };
-
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(ui.sheet != null ? styles.shellLocked : null),
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-  };
-
-  // SHEET CONTENT ------------------------------------------------------------
-
-  let sheetNode: ReactNode = null;
-  if (ui.sheet != null && sheetRun != null && sheetDay != null) {
-    const mode = ui.sheet.mode;
-    const title = `${sheetDay.full} ${sheetRun.period} run`;
-    const isOfferMode = mode === 'backup' && sheetRun.needsBackup;
-    // Claim preview derives from the SAME pure functions the cards use.
-    const previewPlan = seatKids(sheetRun.riderIds.includes('kid-milo') ? sheetRun.riderIds : [...sheetRun.riderIds, 'kid-milo']);
-    const me = FAMILY_BY_ID.get(ME) as Family;
-    const netNow = me.givenDrives - me.owedDrives; // 6 − 8 = −2
-    const fmtNet = (value: number) => (value > 0 ? `+${value}` : `${value}`);
-    let body: ReactNode;
-    let footer: ReactNode;
-    if (mode === 'claim') {
-      body = (
-        <div>
-          <RouteRibbon run={sheetRun} driverOverride={ME} gradientPrefix="sheet-rr" />
-          <div style={styles.sheetInfoRow}>
-            <span style={styles.rowPrimary}>Milo joins · {previewPlan.seated} of 5 seats</span>
-            <span style={styles.rowSecondary}>Boosters ride row 2 · your {me.vehicleName}</span>
-          </div>
-          <div style={styles.rowDivider} />
-          <div style={styles.sheetInfoRow}>
-            {/* Fairness delta: given 6→7 vs owed 8 ⇒ −2 → −1 ✓ */}
-            <span style={{...styles.rowPrimary, fontVariantNumeric: 'tabular-nums'}}>
-              Your balance {fmtNet(netNow)} → {fmtNet(netNow + 1)}
-            </span>
-            <span style={styles.rowSecondary}>
-              Given {me.givenDrives} → {me.givenDrives + 1} vs owed {me.owedDrives}
-            </span>
-          </div>
-        </div>
-      );
-      footer = (
-        <div>
-          <button type="button" className="shb-btn shb-focusable" style={styles.claimBtn} onClick={() => claimRun(sheetRun.id)}>
-            Claim this run
-          </button>
-          {/* 16px dead space separates the primary from the decline path. */}
-          <button
-            type="button"
-            className="shb-btn shb-focusable"
-            style={styles.sheetSecondaryBtn}
-            onClick={() => updateUi({sheet: {...ui.sheet!, mode: 'backup'}})}>
-            Request a backup instead
-          </button>
-        </div>
-      );
-    } else if (mode === 'backup') {
-      body = (
-        <div>
-          <RouteRibbon run={sheetRun} gradientPrefix="sheet-rr" />
-          <div style={styles.sheetInfoRow}>
-            <span style={styles.rowPrimary}>
-              {isOfferMode
-                ? `${FAMILY_BY_ID.get(sheetRun.driverId ?? '')?.name ?? ''} drives · backup wanted`
-                : 'A backup keeps the slot covered if no one claims'}
-            </span>
-            <span style={styles.rowSecondary}>
-              {sheetRun.riderIds.length} riders · {riderLine(sheetRun.riderIds)}
-            </span>
-          </div>
-          <div style={styles.rowDivider} />
-          <div style={styles.sheetInfoRow}>
-            <span style={{...styles.rowPrimary, fontVariantNumeric: 'tabular-nums'}}>Your balance stays {fmtNet(netNow)}</span>
-            <span style={styles.rowSecondary}>Backing up only counts if you end up driving</span>
-          </div>
-        </div>
-      );
-      footer = (
-        <div>
-          <button
-            type="button"
-            className="shb-btn shb-focusable"
-            style={styles.claimBtn}
-            onClick={() => (isOfferMode ? offerBackup(sheetRun.id) : requestBackup(sheetRun.id))}>
-            {isOfferMode ? `Offer to cover ${sheetDay.short} ${sheetRun.period}` : 'Request a backup'}
-          </button>
-          {!isOfferMode ? (
-            <button
-              type="button"
-              className="shb-btn shb-focusable"
-              style={styles.sheetSecondaryBtn}
-              onClick={() => updateUi({sheet: {...ui.sheet!, mode: 'claim'}})}>
-              Back to claiming
-            </button>
-          ) : null}
-        </div>
-      );
-    } else {
-      const driver = FAMILY_BY_ID.get(sheetRun.driverId ?? '');
-      body = (
-        <div>
-          <div style={styles.sheetInfoRow}>
-            <span style={styles.rowPrimary}>
-              {sheetRun.driverId === ME ? 'You drive' : `${driver?.name ?? ''} drives`} · {driver?.vehicleName}
-            </span>
-            <span style={styles.rowSecondary}>Departs {sheetRun.departLabel} · {sheetRun.riderIds.length} riders</span>
-          </div>
-          <RouteRibbon run={sheetRun} gradientPrefix="sheet-rr" />
-          <SeatPillRow run={sheetRun} />
-        </div>
-      );
-      footer = (
-        <button type="button" className="shb-btn shb-focusable" style={styles.detailsBtn} onClick={closeSheet}>
-          Close
-        </button>
-      );
-    }
-    sheetNode = (
-      <Sheet
-        titleId="shb-sheet-title"
-        title={title}
-        detent={ui.sheet.detent}
-        onDetentChange={detent => updateUi({sheet: {...ui.sheet!, detent}})}
-        onClose={closeSheet}
-        sheetRef={sheetRef}
-        titleRef={sheetTitleRef}
-        reducedMotion={reducedMotion}
-        footer={footer}>
-        {body}
-      </Sheet>
-    );
-  }
-
-  // TAB BODIES -----------------------------------------------------------------
-
-  const visibleAlerts = alertOrder
-    .map(id => alerts[id])
-    .filter(alert => !alert.dismissed && (ui.alertSegment === 'all' || !alert.resolved));
+  const updates = [
+    ...open.map(d => ({
+      id: d.id,
+      drive: d as Drive | null,
+      title: d.driver === null ? `${nameOf(d)} has no driver` : `${family(d.driver).driver.split(' ')[0]} may need cover on ${nameOf(d)}`,
+      body: d.asked ? `Waiting to hear from ${family(d.asked).driver.split(' ')[0]}` : d.note ?? 'Four kids still need a ride home',
+    })),
+    {id: 'early', drive: null, title: 'Early pickup next Wednesday', body: 'School lets out at 1:15 on March 11'},
+    {id: 'booster', drive: null, title: 'Ren has a new booster seat', body: 'It clips in with the belt, no anchors needed'},
+  ].filter(u => !cleared.includes(u.id));
 
   return (
-    <div ref={wrapRef} style={styles.wrap}>
-      <style>{SHB_CSS}</style>
-      <div ref={shellRef} style={shellStyle}>
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <button type="button" className="shb-btn shb-focusable" style={styles.iconBtn} aria-label="Shuttlebee" onClick={beeTap}>
-              <BeeMark />
-            </button>
-          </div>
-          <p style={styles.navTitle}>{NAV_TITLES[ui.tab]}</p>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="shb-btn shb-focusable"
-              style={styles.iconBtn}
-              aria-label={ui.refreshing ? 'Finish refresh' : 'Refresh'}
-              onClick={pressRefresh}>
-              <span className={ui.refreshing ? 'shb-spin' : undefined} style={{display: 'inline-flex'}}>
-                <Icon icon={RefreshCwIcon} size="sm" color="inherit" />
-              </span>
-            </button>
-          </div>
-        </header>
-
-        {ui.tab === 'week' ? (
-          <nav style={styles.weekStrip} aria-label="Days of the week">
-            {DAYS.map(day => {
-              const status = dayStatusOf(runsList.filter(run => run.dayId === day.id));
-              const selected = day.id === ui.selectedDay;
-              const statusText = status === 'open' ? 'needs a driver' : status === 'backup' ? 'backup requested' : 'covered';
-              return (
-                <button
-                  key={day.id}
-                  type="button"
-                  className="shb-btn shb-focusable"
-                  style={styles.dayCell}
-                  aria-label={`${day.full} Mar ${day.dateNum}, ${statusText}`}
-                  aria-current={selected ? 'date' : undefined}
-                  onClick={() => updateUi({selectedDay: day.id})}>
-                  <span style={styles.dayDot}>
-                    <StatusDot status={status} />
-                  </span>
-                  <span style={styles.dayName}>{day.short}</span>
-                  <span style={styles.dayDate}>{day.dateNum}</span>
-                  {selected ? <span style={styles.dayUnderline} aria-hidden /> : null}
-                </button>
-              );
-            })}
-          </nav>
-        ) : null}
-
-        <main style={styles.main}>
-          {ui.tab === 'week' ? (
-            <>
-              <div style={styles.weekHeader}>
-                <h1 style={styles.dayHeading}>{selectedDay.full}</h1>
-                <span style={styles.coverageCaption}>
-                  {coveredCount} of {runsList.length} runs covered this week
-                  {ui.refreshedOnce ? <span style={styles.updatedCaption}> · Updated just now</span> : null}
-                </span>
-              </div>
-              <div aria-busy={ui.refreshing || undefined}>
-                {ui.refreshing ? (
-                  <>
-                    <SkeletonRunCard variant={0} />
-                    <SkeletonRunCard variant={1} />
-                  </>
-                ) : (
-                  dayRuns.map(run => (
-                    <RunCard
-                      key={run.id}
-                      run={run}
-                      day={selectedDay}
-                      pendingByFamily={pendingByFamily}
-                      provisionalByFamily={provisionalByFamily}
-                      onOpenSheet={openSheet}
-                    />
-                  ))
-                )}
-              </div>
-              <div style={{height: 12}} />
-            </>
-          ) : null}
-
-          {ui.tab === 'runs' ? (
-            <>
-              <h1 className="shb-vh">My runs</h1>
-              <div style={{height: 20}} />
-              <div style={styles.listCard}>
-                {myRuns.map((run, index) => {
-                  const day = DAYS.find(d => d.id === run.dayId) ?? DAYS[0];
-                  const stops = computeStops(run.riderIds, run.driverId);
-                  const lastOffset = stops.length > 0 ? stops[stops.length - 1].offsetMin : 0;
-                  return (
-                    <div key={run.id}>
-                      {index > 0 ? <div style={styles.rowDivider} /> : null}
-                      <button
-                        type="button"
-                        className="shb-btn shb-focusable"
-                        style={styles.row72}
-                        aria-label={`${day.full} ${run.period} run, departs ${run.departLabel}, plus ${lastOffset} minutes`}
-                        onClick={event => openSheet(run.id, 'details', event.currentTarget)}>
-                        <span style={styles.rowText}>
-                          <span style={styles.rowPrimary}>
-                            {day.full} {run.period} · Depart {run.departLabel}
-                          </span>
-                          <MiniRibbon run={run} />
-                        </span>
-                        <span style={styles.rowMeta}>+{lastOffset} min</span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-              <p style={styles.terminalCaption}>All {myRuns.length} runs</p>
-            </>
-          ) : null}
-
-          {ui.tab === 'families' ? (
-            <>
-              <h1 className="shb-vh">Families</h1>
-              <div style={{height: 20}} />
-              <div style={styles.listCard}>
-                {FAMILIES.map((family, index) => {
-                  const net = family.givenDrives - family.owedDrives;
-                  const chipStyle = net < 0 ? styles.netBehind : net > 0 ? styles.netAhead : styles.netEven;
-                  const chipLabel = net < 0 ? `${net} behind` : net > 0 ? `+${net} ahead` : 'even';
-                  return (
-                    <div key={family.id}>
-                      {index > 0 ? <div style={styles.rowDividerDeep} /> : null}
-                      <div style={styles.row72}>
-                        <FamilyMiniCoin
-                          family={family}
-                          pending={pendingByFamily[family.id] ?? 0}
-                          provisional={provisionalByFamily[family.id] ?? 0}
-                        />
-                        <span style={styles.rowText}>
-                          <span style={styles.rowPrimary}>
-                            {family.name}
-                            {family.id === ME ? ' · You' : ''}
-                          </span>
-                          <span style={styles.rowSecondary}>
-                            {family.givenDrives} given · {family.owedDrives} owed
-                          </span>
-                        </span>
-                        <span style={{...styles.netChip, ...chipStyle}}>{chipLabel}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              <p style={styles.terminalCaption}>
-                All {FAMILIES.length} families · {givenTotal} drives settled · {owedTotal} owed
+    <div style={TOKENS} {...stylex.props(styles.page)}>
+      <main {...stylex.props(styles.phone)}>
+        <div {...stylex.props(styles.scroll)} key={tab}>
+          <header {...stylex.props(styles.head)}>
+            <div>
+              <h1 {...stylex.props(styles.title)}>{tab === 'week' ? 'This week' : tab === 'families' ? 'Families' : 'Updates'}</h1>
+              <p {...stylex.props(styles.sub)}>
+                {tab === 'week' ? (open.length === 0 ? 'Every drive is covered' : `${10 - open.length} of 10 drives covered`) : null}
+                {tab === 'families' ? `An even share is ${share % 1 === 0 ? share : share.toFixed(1)} drives each` : null}
+                {tab === 'updates' ? (updates.length === 0 ? 'All caught up' : `${updates.length} to look at`) : null}
               </p>
-            </>
-          ) : null}
+            </div>
+            <Bee />
+          </header>
 
-          {ui.tab === 'alerts' ? (
+          {tab === 'week' ? (
             <>
-              <h1 className="shb-vh">Alerts</h1>
-              <div style={styles.segmented} role="radiogroup" aria-label="Alert filter" onKeyDown={onSegmentKey}>
-                {(['all', 'unresolved'] as const).map(segment => (
-                  <button
-                    key={segment}
-                    type="button"
-                    role="radio"
-                    aria-checked={ui.alertSegment === segment}
-                    className="shb-btn shb-focusable"
-                    style={{...styles.segmentBtn, ...(ui.alertSegment === segment ? styles.segmentOn : null)}}
-                    onClick={() => updateUi({alertSegment: segment})}>
-                    {segment === 'all' ? 'All' : 'Unresolved'}
-                  </button>
+              <div {...stylex.props(styles.board)} role="group" aria-label="Drives this week">
+                <span />
+                {DAY_NAMES.map((d, i) => (
+                  <span key={d} {...stylex.props(styles.dayName, i === TODAY && styles.dayToday)}>{d.slice(0, 3)}<b {...stylex.props(styles.dayNumber)}>{i + 2}</b></span>
+                ))}
+                {(['am', 'pm'] as Half[]).map(half => (
+                  <BoardRow key={half} half={half} drives={drives.filter(d => d.half === half)} openId={openId} onOpen={setOpenId} label={nameOf} />
                 ))}
               </div>
-              {visibleAlerts.length === 0 ? (
-                // Filtered-empty (stress fixture 6): BellOff variant, one
-                // action that clears the segment filter.
-                <div style={styles.emptyState}>
-                  <span style={styles.emptyCircle}>
-                    <Icon icon={BellOffIcon} size="lg" color="inherit" />
-                  </span>
-                  <h2 style={styles.emptyTitle}>No open alerts</h2>
-                  <p style={styles.emptyBody}>New driver gaps and backup requests appear here.</p>
-                  {ui.alertSegment === 'unresolved' ? (
-                    <button type="button" className="shb-btn shb-focusable" style={styles.emptyAction} onClick={() => updateUi({alertSegment: 'all'})}>
-                      Show all
-                    </button>
-                  ) : null}
+
+              <section aria-label={nameOf(drive)} {...stylex.props(styles.detail)}>
+                <div {...stylex.props(styles.detailHead)}>
+                  <div>
+                    <h2 {...stylex.props(styles.h2)}>{nameOf(drive)}</h2>
+                    <p {...stylex.props(styles.sub)}>
+                      {driver ? `${driver.driver}, in ${driver.id === 'you' ? 'your' : 'the'} ${driver.car}` : 'No one is driving yet'}
+                    </p>
+                  </div>
+                  {driver ? <Coin family={driver} size={44} /> : <span {...stylex.props(styles.noCoin)}>?</span>}
                 </div>
-              ) : (
-                <div style={styles.listCard}>
-                  {visibleAlerts.map((alert, index) => (
-                    <div key={alert.id}>
-                      {index > 0 ? <div style={styles.rowDivider} /> : null}
-                      <div style={styles.alertRow}>
-                        {alert.resolved ? (
-                          <span style={styles.resolvedGlyph} aria-hidden>
-                            <Icon icon={CheckIcon} size="sm" color="inherit" />
-                          </span>
-                        ) : null}
-                        <span style={styles.rowText}>
-                          <span style={{...styles.rowPrimary, ...(alert.resolved ? {color: 'var(--color-text-secondary)'} : null)}}>
-                            {alert.title}
-                          </span>
-                          <span style={styles.rowSecondary}>{alert.resolved ? 'Resolved · ' : ''}{alert.meta}</span>
-                        </span>
-                        <button
-                          type="button"
-                          className="shb-btn shb-focusable"
-                          style={styles.iconBtn}
-                          aria-label={`Dismiss alert: ${alert.title}`}
-                          onClick={() => dismissAlert(alert.id)}>
-                          <Icon icon={XIcon} size="sm" color="inherit" />
-                        </button>
-                      </div>
-                    </div>
+
+                <RouteMap stops={stops} driver={driver} />
+
+                <ol {...stylex.props(styles.stops)}>
+                  {stops.map((s, i) => (
+                    <li key={s.key} {...stylex.props(styles.stop)}>
+                      <span {...stylex.props(styles.stopTime)}>{clock(s.time)}</span>
+                      <span {...stylex.props(styles.stopTrack)} aria-hidden="true">
+                        {i > 0 ? <span {...stylex.props(styles.stopUp)} /> : null}
+                        {i < stops.length - 1 ? <span {...stylex.props(styles.stopDown)} /> : null}
+                        <span {...stylex.props(styles.stopDot)} style={{backgroundColor: s.family?.color ?? 'var(--bee)'}} />
+                      </span>
+                      <span {...stylex.props(styles.stopTitle)}>{s.title}</span>
+                    </li>
                   ))}
-                </div>
-              )}
+                </ol>
+
+                <Van riders={riders} driver={driver} />
+                {Object.entries(drive.out).map(([id, why]) => (
+                  <p key={id} {...stylex.props(styles.absent)}>{KIDS.find(k => k.id === id)?.name} isn’t riding: {why}</p>
+                ))}
+                {drive.note && drive.wantsOut ? <p {...stylex.props(styles.absent)}>{drive.note}</p> : null}
+              </section>
             </>
           ) : null}
-          <div style={{height: 24}} />
-        </main>
 
-        {/* THE one polite live region — sticky dock above the tabBar. */}
-        <div style={styles.toastDock} aria-live="polite">
-          {ui.toast != null ? (
-            <div key={ui.toast.seq} style={styles.toast} className="shb-fade">
-              <span style={styles.toastMsg}>{ui.toast.text}</span>
-              {ui.toast.undoable && undoRef.current != null ? (
-                <>
-                  <span style={styles.toastRule} aria-hidden />
-                  <button type="button" className="shb-btn shb-focusable" style={styles.undoBtn} onClick={undo}>
-                    Undo
-                  </button>
-                </>
-              ) : null}
+          {tab === 'families' ? (
+            <ul {...stylex.props(styles.list)}>
+              {[...FAMILIES].sort((a, b) => count(a.id) - count(b.id)).map(f => {
+                const n = count(f.id);
+                const diff = Math.round(n - share);
+                return (
+                  <li key={f.id} {...stylex.props(styles.fam)}>
+                    <Coin family={f} size={44} />
+                    <div {...stylex.props(styles.famBody)}>
+                      <div {...stylex.props(styles.famTop)}>
+                        <span {...stylex.props(styles.famName)}>{f.id === 'you' ? 'You' : f.name}</span>
+                        <span {...stylex.props(styles.famCount)}>{n} drives</span>
+                      </div>
+                      <div {...stylex.props(styles.ticks)} role="img" aria-label={`${n} drives, even share ${Math.round(share)}`}>
+                        {Array.from({length: 20}, (_, i) => (
+                          <span key={i} {...stylex.props(styles.mark)} style={i < n ? {backgroundColor: f.color} : undefined} />
+                        ))}
+                        <span {...stylex.props(styles.shareLine)} style={{left: `${(share / 20) * 100}%`}} />
+                      </div>
+                      <span {...stylex.props(styles.famNote)}>
+                        {KIDS.filter(k => k.family === f.id).map(k => k.name).join(' and ')}
+                        {diff === 0 ? ', right on share' : diff < 0 ? `, ${-diff} behind` : `, ${diff} ahead`}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+              <li {...stylex.props(styles.famFoot)}>Counted since January, with this week’s changes.</li>
+            </ul>
+          ) : null}
+
+          {tab === 'updates' ? (
+            updates.length === 0 ? (
+              <div {...stylex.props(styles.empty)}><Bee big /><Heading level={2}>Quiet hive</Heading><p {...stylex.props(styles.emptyText)}>If a drive opens up or a time changes, you’ll see it here.</p></div>
+            ) : (
+              <ul {...stylex.props(styles.list)}>
+                {updates.map(u => (
+                  <li key={u.id} {...stylex.props(styles.update)}>
+                    <span {...stylex.props(styles.updateIcon, u.drive !== null && styles.updateAlarm)}><Icon icon={u.drive ? ClockIcon : BellIcon} /></span>
+                    <div {...stylex.props(styles.updateText)}>
+                      <span {...stylex.props(styles.updateTitle)}>{u.title}</span>
+                      <span {...stylex.props(styles.updateBody)}>{u.body}</span>
+                      <div {...stylex.props(styles.updateActions)}>
+                        {u.drive ? (
+                          <button type="button" {...stylex.props(styles.pill)} onClick={() => { setOpenId(u.drive?.id ?? openId); setTab('week'); }}>See the drive</button>
+                        ) : (
+                          <button type="button" {...stylex.props(styles.pill)} onClick={() => setCleared(now => [...now, u.id])}>Got it</button>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : null}
+        </div>
+
+        <div role="status" aria-live="polite" {...stylex.props(styles.toastDock)}>
+          {toast ? (
+            <div {...stylex.props(styles.toast)}>
+              <Icon icon={CheckIcon} size="sm" />
+              <span {...stylex.props(styles.toastText)}>{toast.text}</span>
+              {toast.undo ? <button type="button" {...stylex.props(styles.toastButton)} onClick={() => { if (toast.undo) setDrives(toast.undo); setToast(null); }}>Undo</button> : null}
             </div>
           ) : null}
         </div>
 
-        <nav style={styles.tabBar} aria-label="Shuttlebee tabs">
-          {TABS.map(tab => {
-            const active = tab.id === ui.tab;
+        {tab === 'week' && !toast ? (
+          <div {...stylex.props(styles.action)}>
+            {past ? (
+              <span {...stylex.props(styles.doneNote)}><Icon icon={CheckIcon} size="sm" />Everyone got there</span>
+            ) : drive.driver === 'you' ? (
+              <button type="button" {...stylex.props(styles.secondary)} onClick={() => setAsking(drive.id)}>I can’t make this one</button>
+            ) : drive.driver === null || drive.wantsOut ? (
+              <>
+                <button type="button" {...stylex.props(styles.secondary)} onClick={() => setAsking(drive.id)}>{drive.asked ? `Asked ${family(drive.asked).driver.split(' ')[0]}` : 'Ask someone'}</button>
+                <button type="button" {...stylex.props(styles.primary)} onClick={() => take(drive)}>I’ll drive</button>
+              </>
+            ) : (
+              <button type="button" {...stylex.props(styles.secondary)} onClick={() => take(drive)}>Offer to take it</button>
+            )}
+          </div>
+        ) : null}
+
+        <nav aria-label="Sections" {...stylex.props(styles.tabs)}>
+          {([['week', 'Week', CalendarDaysIcon], ['families', 'Families', UsersIcon], ['updates', 'Updates', BellIcon]] as [Tab, string, typeof BellIcon][]).map(([id, name, icon]) => (
+            <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} {...stylex.props(styles.tab, tab === id && styles.tabOn)} onClick={() => setTab(id)}>
+              <span {...stylex.props(styles.tabIcon, tab === id && styles.tabIconOn)}>
+                <Icon icon={icon} size="md" />
+                {id === 'updates' && open.length > 0 ? <span {...stylex.props(styles.badge)}>{open.length}</span> : null}
+              </span>
+              {name}
+            </button>
+          ))}
+        </nav>
+      </main>
+
+      <BottomSheet label="Ask someone to drive" isOpen={asking !== null} onOpenChange={o => { if (!o) setAsking(null); }}>
+        <div style={TOKENS} {...stylex.props(styles.ask)}>
+          <Heading level={2}>Who could take {nameOf(drive)}?</Heading>
+          <p {...stylex.props(styles.sub)}>Furthest behind on drives first. They’ll get a message.</p>
+          {FAMILIES.filter(f => f.id !== 'you' && f.id !== drive.driver).sort((a, b) => count(a.id) - count(b.id)).map(f => {
+            const mine = drives.find(d => d.day === drive.day && d.id !== drive.id && d.driver === f.id);
+            const trip = route({...drive, driver: f.id});
             return (
-              <button
-                key={tab.id}
-                type="button"
-                className="shb-btn shb-focusable"
-                style={{...styles.tabItem, ...(active ? styles.tabItemActive : null)}}
-                aria-label={tab.id === 'alerts' && alertBadge > 0 ? `Alerts, ${alertBadge} unresolved` : tab.label}
-                aria-current={active ? 'page' : undefined}
-                onClick={() => selectTab(tab.id)}>
-                <span style={styles.tabIconWrap}>
-                  <Icon icon={tab.icon} size="md" color="inherit" />
-                  {tab.id === 'alerts' && alertBadge > 0 ? <span style={styles.tabBadge}>{alertBadge}</span> : null}
+              <button key={f.id} type="button" {...stylex.props(styles.askRow)} onClick={() => {
+                setAsking(null);
+                change(drive.id, drive.driver === 'you' ? {asked: f.id, wantsOut: true, note: 'You asked for cover'} : {asked: f.id}, `Asked ${f.driver}`);
+              }}>
+                <Coin family={f} size={44} />
+                <span {...stylex.props(styles.askText)}>
+                  <span {...stylex.props(styles.famName)}>{f.driver}</span>
+                  <span {...stylex.props(styles.famNote)}>{mine ? `Already driving that ${mine.half === 'am' ? 'morning' : 'afternoon'}` : drive.half === 'am' ? `Would leave at ${clock(trip[0].time)}` : `Would be home by ${clock(trip[trip.length - 1].time)}`}</span>
                 </span>
-                <span style={{...styles.tabLabel, ...(active ? styles.tabLabelActive : null)}}>{tab.label}</span>
+                <span {...stylex.props(styles.famCount)}>{count(f.id)} drives</span>
               </button>
             );
           })}
-        </nav>
-
-        {ui.sheet != null ? <div style={styles.sheetScrim} onClick={closeSheet} aria-hidden /> : null}
-        {sheetNode}
-      </div>
+        </div>
+      </BottomSheet>
     </div>
   );
 }
+
+function BoardRow({half, drives, openId, onOpen, label}: {half: Half; drives: Drive[]; openId: string; onOpen: (id: string) => void; label: (d: Drive) => string}) {
+  return (
+    <>
+      <span {...stylex.props(styles.halfName)}>{half === 'am' ? 'To' : 'Home'}</span>
+      {drives.map(d => {
+        const who = d.driver ? family(d.driver) : null;
+        const on = d.id === openId;
+        const past = d.day < TODAY || (d.day === TODAY && d.half === 'am');
+        return (
+          <button key={d.id} type="button" aria-pressed={on} aria-label={`${label(d)}, ${who ? `${who.driver} driving` : 'no driver'}${d.wantsOut ? ', needs cover' : ''}`} {...stylex.props(styles.cell, on && styles.cellOn)} onClick={() => onOpen(d.id)}>
+            {who ? <span {...stylex.props(past && !on && styles.faded)}><Coin family={who} size={38} /></span> : <span {...stylex.props(styles.gapCoin)}>?</span>}
+            {d.wantsOut ? <span {...stylex.props(styles.flag)}>!</span> : null}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+function Coin({family: f, size}: {family: Family; size: number}) {
+  return (
+    <span aria-hidden="true" {...stylex.props(styles.coin)} style={{width: size, height: size, backgroundColor: f.color, fontSize: size * 0.4}}>
+      {f.id === 'you' ? 'You' : f.short}
+    </span>
+  );
+}
+
+/** Streets run along the grid, so the line turns once between stops. */
+function RouteMap({stops, driver}: {stops: Stop[]; driver: Family | null}) {
+  const line = stops.map((s, i) => (i === 0 ? `M${s.at[0]} ${s.at[1]}` : `H${s.at[0]} V${s.at[1]}`)).join(' ');
+  return (
+    <svg viewBox="0 0 358 210" {...stylex.props(styles.map)} role="img" aria-label={`Route: ${stops.map(s => s.title).join(', then ')}`}>
+      <rect width="358" height="210" fill="var(--map-land)" />
+      <path d="M0 0h70q-10 26-34 30T0 58z" fill="var(--map-water)" />
+      <rect x="216" y="136" width="126" height="58" rx="8" fill="var(--map-park)" />
+      <rect x="112" y="66" width="72" height="44" rx="6" fill="var(--map-park)" />
+      <g stroke="var(--map-road)" strokeWidth="9" fill="none">
+        <path d="M0 52H358M0 124H358M0 162H200M0 184H200M52 40V210M98 0V210M196 0V210M308 0V124M172 124V210M250 0V124M0 66H98M196 66H358" />
+      </g>
+      <g stroke="var(--map-road)" strokeWidth="4" fill="none"><path d="M20 90H98M140 124V184M274 66V124M0 24H358M330 0V210M216 196H358" /></g>
+      <path d={line} fill="none" stroke="var(--bee-on)" strokeOpacity=".9" strokeWidth="8" strokeLinejoin="round" strokeLinecap="round" />
+      <path key={line} pathLength={1} d={line} fill="none" stroke="var(--bee)" strokeWidth="5" strokeLinejoin="round" strokeLinecap="round" {...stylex.props(driver ? styles.draw : styles.pending)} />
+      {stops.map(s =>
+        s.family ? (
+          <g key={s.key} transform={`translate(${s.at[0]} ${s.at[1]})`}>
+            <path d="M0 -20 L16 -7 V12 a3 3 0 0 1 -3 3 H-13 a3 3 0 0 1 -3 -3 V-7z" fill={s.family.color} stroke="#fff" strokeWidth="2.500" strokeLinejoin="round" />
+            <text y="9" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="700">{s.family.short}</text>
+          </g>
+        ) : (
+          <g key={s.key} transform={`translate(${s.at[0]} ${s.at[1]})`}>
+            <path d="M-24 16V-4L0 -20 24 -4V16z" fill="var(--bee)" stroke="var(--bee-on)" strokeWidth="2" strokeLinejoin="round" />
+            <path d="M-4.500 16V6h9v10M-16 1h6M10 1h6" fill="none" stroke="var(--bee-on)" strokeWidth="2" />
+            <path d="M0 -20v-11h11l-3 4 3 4H0" fill="var(--bee)" stroke="var(--color-text-primary)" strokeWidth="2" strokeLinejoin="round" />
+          </g>
+        ),
+      )}
+    </svg>
+  );
+}
+
+/** Seen from above: driver in front, two booster seats in the middle, three behind. */
+function Van({riders, driver}: {riders: Kid[]; driver: Family | null}) {
+  const sorted = [...riders].sort((a, b) => Number(b.booster) - Number(a.booster));
+  const seats: {x: number; y: number; kid: Kid | undefined}[] = [
+    {x: 118, y: 18, kid: sorted[0]}, {x: 118, y: 70, kid: sorted[1]},
+    {x: 196, y: 10, kid: sorted[2]}, {x: 196, y: 44, kid: sorted[3]}, {x: 196, y: 78, kid: sorted[4]},
+  ];
+  return (
+    <div {...stylex.props(styles.vanWrap)}>
+      <svg viewBox="0 0 280 124" {...stylex.props(styles.van)} role="img" aria-label={`Seats: ${sorted.map(k => k.name).join(', ')}. ${5 - sorted.length} free.`}>
+        <g fill="var(--color-text-primary)" opacity=".75"><rect x="40" y="-1" width="34" height="8" rx="3" /><rect x="40" y="117" width="34" height="8" rx="3" /><rect x="204" y="-1" width="34" height="8" rx="3" /><rect x="204" y="117" width="34" height="8" rx="3" /></g>
+        <path d="M30 4H252q18 0 20 18v80q-2 18-20 18H30Q8 118 6 62 8 6 30 4z" fill="var(--color-background-muted)" stroke="var(--color-border-emphasized)" strokeWidth="2" />
+        <path d="M42 14q-14 6-15 48t15 48l12-8q-7-10-7-40t7-40z" fill="var(--map-water)" />
+        <Seat x={62} y={66} w={42} h={40} fill={driver?.color} label={driver ? (driver.id === 'you' ? 'You' : driver.driver.split(' ')[0]) : 'Driver'} booster={false} />
+        {seats.map(s => <Seat key={`${s.x}${s.y}`} x={s.x} y={s.y} w={s.x === 118 ? 58 : 60} h={s.x === 118 ? 36 : 30} fill={s.kid ? family(s.kid.family).color : undefined} label={s.kid?.name ?? ''} booster={s.kid?.booster ?? false} />)}
+      </svg>
+      <p {...stylex.props(styles.vanNote)}><Icon icon={ArmchairIcon} size="sm" />{riders.length} riding, {riders.filter(k => k.booster).length} in boosters{riders.length === 5 ? ', van is full' : `, ${5 - riders.length} seat free`}</p>
+    </div>
+  );
+}
+
+function Seat({x, y, w, h, fill, label, booster}: {x: number; y: number; w: number; h: number; fill?: string; label: string; booster: boolean}) {
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <rect width={w} height={h} rx="8" fill={fill ?? 'transparent'} stroke={fill ? 'none' : 'var(--color-border-emphasized)'} strokeWidth="1.500" strokeDasharray={fill ? undefined : '4 3'} />
+      {booster ? <rect x={w - 7} y="5" width="3" height={h - 10} rx="1.500" fill="#fff" opacity=".7" /> : null}
+      <text x={w / 2 - (booster ? 2 : 0)} y={h / 2 + 4.500} textAnchor="middle" fontSize="12.500" fontWeight="650" fill={fill ? '#fff' : 'var(--color-text-secondary)'}>{label}</text>
+    </g>
+  );
+}
+
+function Bee({big = false}: {big?: boolean}) {
+  return (
+    <svg width={big ? 88 : 48} height={big ? 77 : 42} viewBox="0 0 48 42" role="img" aria-label="Shuttlebee" {...stylex.props(styles.bee)}>
+      <ellipse cx="22" cy="10" rx="7" ry="10" fill="var(--map-water)" transform="rotate(-24 22 10)" /><ellipse cx="33" cy="10" rx="6" ry="9" fill="var(--map-water)" transform="rotate(16 33 10)" />
+      <rect x="6" y="15" width="38" height="20" rx="9" fill="var(--bee)" /><path d="M16 15v20M25 15v20M34 15v20" stroke="var(--bee-on)" strokeWidth="4" />
+      <circle cx="14" cy="36" r="4.500" fill="var(--color-text-primary)" /><circle cx="35" cy="36" r="4.500" fill="var(--color-text-primary)" /><circle cx="10.500" cy="22" r="1.800" fill="var(--bee-on)" />
+    </svg>
+  );
+}
+
+const focus = {outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '2px'} as const;
+const rise = stylex.keyframes({from: {opacity: 0, transform: 'translateY(12px)'}, to: {opacity: 1, transform: 'none'}});
+const drawIn = stylex.keyframes({from: {strokeDashoffset: 1}, to: {strokeDashoffset: 0}});
+
+const styles = stylex.create({
+  page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)'},
+  phone: {position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border)'}},
+  scroll: {flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', paddingBottom: '24px'},
+  head: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInline: '16px', paddingTop: '14px', paddingBottom: '14px'},
+  title: {margin: 0, fontSize: '32px', lineHeight: '38px', fontWeight: 700, letterSpacing: '-0.02em'},
+  sub: {margin: 0, fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  bee: {display: 'block', flexShrink: 0},
+  board: {display: 'grid', gridTemplateColumns: '44px repeat(5, minmax(0, 1fr))', alignItems: 'center', rowGap: '4px', columnGap: '2px', paddingInline: '12px', paddingBottom: '14px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  dayName: {display: 'flex', flexDirection: 'column', alignItems: 'center', paddingBottom: '4px', fontSize: '13px', color: 'var(--color-text-secondary)'},
+  dayNumber: {fontSize: '17px', lineHeight: '26px', minWidth: '26px', textAlign: 'center', fontWeight: 600, color: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  dayToday: {color: 'var(--color-text-primary)', fontWeight: 700},
+  halfName: {fontSize: '13px', color: 'var(--color-text-secondary)', paddingInlineStart: '4px'},
+  cell: {position: 'relative', display: 'grid', placeItems: 'center', height: '52px', padding: 0, borderWidth: 0, borderRadius: '14px', backgroundColor: 'transparent', cursor: 'pointer', ...focus},
+  cellOn: {backgroundColor: 'var(--bee)'},
+  faded: {opacity: 0.45},
+  coin: {display: 'grid', placeItems: 'center', flexShrink: 0, borderRadius: '50%', color: '#fff', fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1},
+  gapCoin: {display: 'grid', placeItems: 'center', width: '38px', height: '38px', boxSizing: 'border-box', borderRadius: '50%', borderWidth: '2px', borderStyle: 'dashed', borderColor: 'var(--alarm)', backgroundColor: 'var(--color-background-surface)', color: 'var(--alarm)', fontSize: '18px', fontWeight: 700},
+  flag: {position: 'absolute', top: '3px', right: 'calc(50% - 24px)', display: 'grid', placeItems: 'center', width: '18px', height: '18px', borderRadius: '50%', backgroundColor: '#B42318', color: '#fff', fontSize: '12px', fontWeight: 800, boxShadow: '0 0 0 2px var(--color-background-surface)'},
+  detail: {paddingTop: '16px'},
+  detailHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInline: '16px', paddingBottom: '14px'},
+  h2: {margin: 0, fontSize: '21px', lineHeight: '27px', fontWeight: 650, letterSpacing: '-0.01em'},
+  noCoin: {display: 'grid', placeItems: 'center', width: '44px', height: '44px', boxSizing: 'border-box', borderRadius: '50%', borderWidth: '2px', borderStyle: 'dashed', borderColor: 'var(--alarm)', color: 'var(--alarm)', fontSize: '20px', fontWeight: 700},
+  map: {display: 'block', width: '100%'},
+  draw: {strokeDasharray: 1, animationName: {default: drawIn, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '900ms', animationTimingFunction: 'cubic-bezier(.3,.7,.2,1)'},
+  pending: {strokeDasharray: '0.012 0.02', strokeLinecap: 'butt'},
+  stops: {margin: 0, padding: 0, paddingInline: '16px', paddingTop: '10px', listStyleType: 'none'},
+  stop: {display: 'flex', alignItems: 'center', height: '40px', gap: '12px', fontSize: '16px'},
+  stopTime: {width: '40px', fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)', textAlign: 'end'},
+  stopTrack: {position: 'relative', width: '14px', height: '100%', flexShrink: 0},
+  stopUp: {position: 'absolute', left: '6px', top: 0, height: '50%', width: '2px', backgroundColor: 'var(--color-border-emphasized)'},
+  stopDown: {position: 'absolute', left: '6px', bottom: 0, height: '50%', width: '2px', backgroundColor: 'var(--color-border-emphasized)'},
+  stopDot: {position: 'absolute', top: '13px', left: 0, width: '14px', height: '14px', borderRadius: '50%', boxShadow: '0 0 0 3px var(--color-background-surface)'},
+  stopTitle: {fontWeight: 550},
+  vanWrap: {paddingInline: '16px', paddingTop: '14px'},
+  van: {display: 'block', width: '100%', overflow: 'visible'},
+  vanNote: {display: 'flex', alignItems: 'center', gap: '8px', margin: 0, paddingTop: '14px', fontSize: '15px', color: 'var(--color-text-secondary)'},
+  absent: {margin: 0, paddingInline: '40px 16px', paddingTop: '4px', fontSize: '15px', color: 'var(--color-text-secondary)'},
+  action: {display: 'flex', gap: '10px', flexShrink: 0, paddingInline: '16px', paddingBlock: '10px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  primary: {flex: 1.4, height: '50px', borderWidth: 0, borderRadius: '16px', backgroundColor: 'var(--bee)', color: 'var(--bee-on)', fontSize: '17px', fontWeight: 700, cursor: 'pointer', transform: {default: 'none', ':active': 'scale(0.98)'}, ...focus},
+  secondary: {flex: 1, height: '50px', borderWidth: 0, borderRadius: '16px', backgroundColor: 'var(--color-background-muted)', color: 'inherit', fontSize: '16px', fontWeight: 600, cursor: 'pointer', ...focus},
+  doneNote: {display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flex: 1, height: '50px', fontSize: '16px', color: 'var(--color-text-secondary)'},
+  tabs: {display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', flexShrink: 0, height: '68px', paddingBottom: '6px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  tab: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px', borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontSize: '12px', fontWeight: 550, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '-4px'},
+  tabOn: {color: 'var(--color-text-primary)', fontWeight: 700},
+  tabIcon: {position: 'relative', display: 'grid', placeItems: 'center', width: '52px', height: '28px', borderRadius: '14px'},
+  tabIconOn: {backgroundColor: 'var(--bee)', color: 'var(--bee-on)'},
+  badge: {position: 'absolute', top: '-3px', right: '5px', minWidth: '17px', height: '17px', borderRadius: '9px', backgroundColor: '#B42318', color: '#fff', fontSize: '11px', lineHeight: '17px', fontWeight: 700, textAlign: 'center'},
+  list: {margin: 0, padding: 0, listStyleType: 'none'},
+  fam: {display: 'flex', gap: '14px', paddingInline: '16px', paddingBlock: '16px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  famBody: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '8px'},
+  famTop: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline'},
+  famName: {fontSize: '17px', lineHeight: '22px', fontWeight: 650},
+  famCount: {fontSize: '15px', fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)'},
+  famNote: {fontSize: '14px', lineHeight: '19px', color: 'var(--color-text-secondary)'},
+  famFoot: {paddingInline: '16px', paddingBlock: '16px', fontSize: '14px', color: 'var(--color-text-secondary)', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  ticks: {position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(20, 1fr)', gap: '3px', height: '22px'},
+  mark: {borderRadius: '3px', backgroundColor: 'var(--color-background-muted)', transitionProperty: 'background-color', transitionDuration: '300ms'},
+  shareLine: {position: 'absolute', top: '-4px', bottom: '-4px', width: '2px', marginInlineStart: '-1px', backgroundColor: 'var(--color-text-primary)'},
+  update: {display: 'flex', gap: '14px', paddingInline: '16px', paddingTop: '16px', paddingBottom: '12px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  updateIcon: {display: 'grid', placeItems: 'center', width: '44px', height: '44px', flexShrink: 0, borderRadius: '50%', backgroundColor: 'var(--color-background-muted)'},
+  updateAlarm: {backgroundColor: 'var(--alarm-tint)', color: 'var(--alarm)'},
+  updateText: {display: 'flex', flexDirection: 'column', gap: '2px', flex: 1, minWidth: 0},
+  updateTitle: {fontSize: '16px', lineHeight: '22px', fontWeight: 650},
+  updateBody: {fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)'},
+  updateActions: {display: 'flex', paddingTop: '8px'},
+  pill: {height: '44px', paddingInline: '18px', borderWidth: 0, borderRadius: '14px', backgroundColor: 'var(--color-background-muted)', color: 'inherit', fontSize: '15px', fontWeight: 650, cursor: 'pointer', ...focus},
+  ask: {display: 'flex', flexDirection: 'column', gap: '4px', paddingBottom: '8px'},
+  askRow: {display: 'flex', alignItems: 'center', gap: '14px', minHeight: '68px', padding: 0, paddingInline: '4px', borderWidth: 0, borderRadius: '12px', backgroundColor: {default: 'transparent', ':active': 'var(--color-overlay-pressed)'}, color: 'inherit', textAlign: 'start', cursor: 'pointer', ...focus},
+  askText: {display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0},
+  empty: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', paddingInline: '40px', paddingTop: '110px', textAlign: 'center'},
+  emptyText: {margin: 0, fontSize: '16px', lineHeight: '23px', color: 'var(--color-text-secondary)'},
+  toastDock: {flexShrink: 0},
+  toast: {display: 'flex', alignItems: 'center', gap: '10px', minHeight: '50px', boxSizing: 'border-box', marginInline: '16px', marginBlock: '10px', paddingInline: '16px 4px', borderRadius: '16px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', animationName: rise, animationDuration: '220ms'},
+  toastText: {flex: 1, fontSize: '14px', lineHeight: '18px', fontWeight: 550},
+  toastButton: {height: '44px', paddingInline: '14px', borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', fontSize: '15px', fontWeight: 700, cursor: 'pointer', borderRadius: '12px', outline: {default: 'none', ':focus-visible': '2px solid currentColor'}, outlineOffset: '-4px'},
+});

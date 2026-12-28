@@ -3,2894 +3,601 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Choreo family's Saturday, Jul 4:
- *   three kids (Maya streak 11, Leo 4, Zoe 23), fifteen chores whose counts
- *   cross-check exactly (Maya 5/6 + Leo 2/5 + Zoe 4/4 = 11 of 15 done;
- *   points 40+20+25 = 85 of 50+45+25 = 120), three SwapTickets (SWP-01
- *   Awaiting parent, SWP-02/03 Offered → Swaps badge 3; 1 approval + 1
- *   parent check → Family badge 2), per-kid Sun–Sat streak ladders with two
- *   sick-day shields (Maya Tue, Zoe Wed → '2 left' of 4). No Date.now(), no
- *   Math.random(), no network media.
- * @output Choreo — Saturday Chore Streak Chart: a 390px MOBILE family chore
- *   surface. NavBar (Choreo check-with-footprints mark · fading 'Saturday
- *   chores' title · 44×44 Refresh) over a 52px large title, a pinned 84px
- *   KidRingSwitcher (48px per-chore completion rings around 36px initial
- *   discs), dense 60px checklist rows (44×44 check target · flex text ·
- *   flame chip · 44×44 ellipsis), a 72px two-sided perforated SwapTicket
- *   inline under its bound row, a hold-to-verify parent-check row, a
- *   Streaks tab of 7-day ladders with amber shield tokens, a Swaps tab with
- *   Approve-and-Undo tickets plus a sticky 'Propose swap' footer opening a
- *   two-detent sheet, and a Family tab whose Approvals row pushes a stacked
- *   screen. SIGNATURE: tapping 'Feed the dog' done moves five derived
- *   surfaces in one render — row flame count-up 11→12, Maya's ring fills
- *   its 6th segment (350ms dashoffset), the inline SWP-03 ticket flips to
- *   'Voided' with strikethrough, the Swaps badge drops 3→2, and Maya's Sat
- *   ladder dot fills — plus the header '11 of 15'→'12 of 15'; ONE Undo
- *   restores all of it from a single snapshot because every one of those
- *   surfaces derives from {chores, swaps}, never stored twice.
- * @position Page template; emitted by `astryx template mobile-chore-streak-chart`
+ * Choreo: the sticker chart from the fridge door, for three kids on a Saturday.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the 390px
- *   stage IS the phone viewport (no simulated OS chrome: no status bar,
- *   notch, home indicator, or bezel — the navBar at y=0 is the first
- *   pixel). All overlays (scrim, sheet, anchored menus) are
- *   position:'absolute' INSIDE shell; position:fixed is banned. While the
- *   swap sheet is open, shell locks to {height:'100dvh', overflow:'hidden'}
- *   and restores on close; focus enters the sheet with {preventScroll:true}
- *   so the animating sheet is never scroll-revealed mid-flight. The stage
- *   clips to --radius-container; shell paints full-bleed square. The
- *   toastDock is STICKY-IN-FLOW (bottom:76 above the 64px tabBar, height-0
- *   anchor) — shell-absolute would pin to the document bottom on tall
- *   scrolling tabs.
- * Container policy: inset-grouped mobile listCards (12px radius, 1px
- *   border, hairline rowDividers inset 16 / 68 where rows lead with the
- *   44px check control); no desktop Layout frames, no side asides, no
- *   multi-column tables.
- * Color policy: token-pure chrome. ONE quarantined brand accent (Choreo
- *   green) split per house rule into fill vs text values with contrast
- *   math at each declaration; the sanctioned non-brand literals are the
- *   amber claimed/shield pair and REST_GRAY — the amendment-mandated ≥3:1
- *   explicit pair for interactive control boundaries (unchecked check
- *   squares) and meaningful rest fills (pending ring segments, empty
- *   ladder dots); hairline tokens stay passive-separator-only.
- * Density grid (MOBILE, repeated verbatim): 16px screen gutter · 12px card
- *   gaps · 24px section gaps · 8px chip gaps; navBar 52px sticky top z20
- *   (paddingInline 8, grid '1fr auto 1fr', hairline ALWAYS ON — noted per
- *   contract; center title fades in via IntersectionObserver sentinel);
- *   largeTitle 52px in-flow (104px total header); kidSwitcher 84px sticky
- *   top:52 z19; tabBar exactly 64px sticky bottom z20; toastDock sticky
- *   bottom:76 (64 tabBar + 12; 156 on Swaps where the 80px sticky footer
- *   interposes). Chore rows 60px two-line (16px/500 primary + 13px/400
- *   meta, 2px gap); Family utility rows 44px; SwapTicket minHeight 72px;
- *   StreakLadder 32px × 7 day rows + 44px flame header. rowDivider 1px
- *   hairline inset 16 (68 where rows lead with the check control); last
- *   row none. sectionHeader 13px/600 uppercase 0.06em at 32px from the
- *   stage edge, 20px top / 8px bottom. TYPE (Figtree via
- *   --font-family-body): 28/700 large title · 22/700 streak numerals ·
- *   17/600 nav + card titles · 16/400–500 row primary + inputs (floor) ·
- *   13/400 meta · 11/500 tab labels, kid names, overlines; nothing under
- *   11px; tabular-nums on every count. Buttons: 48px sticky-footer
- *   primary, 36px secondary (Approve), 44×44 icon buttons. Touch: the
- *   chore row is NOT one button — it holds the 44×44 check/hold target,
- *   a central text button, and a trailing 44×44 ellipsis, each ≥44px with
- *   ≥8px clearance; every gesture (hold-to-verify, sheet drag) has a
- *   visible button path (ellipsis menu 'Mark verified'/'Mark done',
- *   clickable grabber + X).
+ * Frame: one phone column. Title | kid picker | the kid's chores | tab bar.
  *
- * Responsive contract:
- * - Fluid 320–430px, zero width literals: kidSwitcher buttons flex:1 with
- *   48px fixed rings and ellipsized names at min-width 0; chore-row text
- *   stack flex:1 minWidth:0 single-line ellipsis (l1's long title proves
- *   it at 320); SwapTicket halves each flex:1 minWidth:0 with ellipsized
- *   chore names, fixed 1px perforated divider, minHeight:72 (never
- *   height:72) so the state pill may wrap at 320. overflowX:'clip' on
- *   shell is backstop only.
- * - Desktop stage (~1045px): measured via useElementWidth ResizeObserver
- *   on the wrapper (container width, not viewport) — at ≥720px the shell
- *   renders as a centered 430px phone column with hairline borderInline;
- *   sticky chrome and absolute overlays stay inside because they anchor
- *   to shell. No adaptive relayout.
+ * Finishing a chore puts its sticker down. Every sticker is also a marble in
+ * the family jar, and a kid whose chores are all done gets today's star on the
+ * chart, which is what a streak counts. Chores a grown-up has to look at are
+ * pressed and held. Trades swap two chores between two lists.
  *
- * Spec deviations (cross-check laws kept exact, fixtures corrected):
- * - The spec ladder listed Zoe 'Sat empty' with streak 23 while z1–z4 are
- *   all done — non-reconciling with its own law 'Sat dot fills live when
- *   today completes'. Sat dots and displayed streaks DERIVE here
- *   (displayed = base + 1 when every chore is complete), so Zoe shows 24
- *   with Sat filled, Maya flips 11→12 on the signature, and Approve
- *   SWP-01 honestly drops Zoe to 23 / Sat empty until she does the new
- *   chore (stress fixture 4 round-trips it).
- * - Sheet default preselects the first pending chore (m2 'Feed the dog',
- *   acceptor Leo) so 'Send offer' is always valid — the submit never
- *   disables, per the inputControls contract.
+ * Responsive contract: fills the screen up to 430px; wider than that the column
+ * stays 430px in the middle of the page. New trades are made in a bottom sheet.
+ *
+ * Container policy: rows on a plain page. Only trade tickets and the jar are objects.
+ *
+ * Fixture policy: fixed on Saturday, July 4. Three kids, 15 chores, no clocks.
  */
 
-import {useCallback, useEffect, useRef, useState} from 'react';
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-  ReactNode,
-  RefObject,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties} from 'react';
 
-import {
-  AlertCircleIcon,
-  ArrowLeftRightIcon,
-  BadgeCheckIcon,
-  CheckCircle2Icon,
-  CheckIcon,
-  CheckSquareIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  FlameIcon,
-  MoreHorizontalIcon,
-  RefreshCwIcon,
-  ShieldIcon,
-  UsersIcon,
-  XIcon,
-} from 'lucide-react';
-
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {ArrowUpDownIcon, HandIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
-
-// THE quarantined brand accent (Choreo green) as a FILL/STROKE: #0E9F7E on
-// the white card ≈ 3.3:1 (passes the ≥3:1 graphics bar for ring segments,
-// ladder dots, active tab icons); #34D3A6 on the dark card (~#1C1C1E) ≈
-// 8.7:1. NOT used for text under 17px — see BRAND_TEXT.
-const BRAND_ACCENT = 'light-dark(#0E9F7E, #34D3A6)';
-// Brand-tinted TEXT (11px tab labels, kid names, Undo, flame-adjacent
-// counts) needs 4.5:1: #0B7A61 on white ≈ 5.3:1; #34D3A6 on the dark body
-// ≈ 9.5:1. (Spec's own math: white on #0E9F7E is only ~3.3:1, so small
-// text never sits on the raw brand hue.)
-const BRAND_TEXT = 'light-dark(#0B7A61, #34D3A6)';
-// Brand FILL for badges / primary buttons / filled check squares, per the
-// spec's darkened pair, with dark-on-light-fill text in dark scheme:
-// #FFFFFF on #0B7A61 ≈ 4.6:1; #06251C on #34D3A6 ≈ 9.0:1.
-const BRAND_FILL = 'light-dark(#0B7A61, #34D3A6)';
-const BRAND_FILL_TEXT = 'light-dark(#FFFFFF, #06251C)';
-// 12% brand wash (active ring hit, selected picker row). BRAND_TEXT on the
-// washed card still passes: light wash lum ≈ 0.91 → #0B7A61 ≈ 4.9:1.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-// Amber claimed/shield pair (kid-claimed ring segments, half-filled check,
-// 'Awaiting parent' pill, shield tokens): #B45309 on the white card ≈
-// 5.0:1; #FBBF24 on the dark card ≈ 10.2:1 — both clear the 4.5:1 text bar
-// too, so the 11px pill text may use it directly.
-const AMBER = 'light-dark(#B45309, #FBBF24)';
-const AMBER_TINT_14 = `color-mix(in srgb, ${AMBER} 14%, transparent)`;
-// AMENDMENT PAIR — interactive boundaries & meaningful rest fills must hit
-// ≥3:1 against their ACTUAL surface; hairline/muted tokens are passive
-// separators only. #767676 on the white card = 4.5:1; #8E8E8E on the dark
-// card (~#1C1C1E) ≈ 5.2:1 and on the dark body (~#151110) ≈ 5.5:1. Used
-// for: unchecked check-square borders, pending ring segments, empty
-// ladder-dot rings, the segmented-control resting boundary.
-const REST_GRAY = 'light-dark(#767676, #8E8E8E)';
-// Sheet scrim per the mobile foundations.
-const SCRIM = 'light-dark(rgba(21, 17, 12, 0.32), rgba(0, 0, 0, 0.55))';
-// Shared chrome blur surface.
-const CHROME_SURFACE = 'color-mix(in srgb, var(--color-background-body) 86%, transparent)';
-
-// ---------------------------------------------------------------------------
-// INJECTED CSS — :focus-visible rings, button reset, visually-hidden h1s,
-// ring-segment dashoffset transition, flame pop, skeleton shimmer, and the
-// reduced-motion guard (shimmer REMOVED entirely, fills snap).
-// ---------------------------------------------------------------------------
-
-const CHOREO_CSS = `
-.cho-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.cho-btn:disabled { cursor: default; }
-.cho-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.cho-fade { transition: opacity 200ms ease; }
-.cho-anim { transition: transform 240ms ease, opacity 240ms ease; }
-/* Ring segment fill — 350ms stroke-dashoffset sweep (pathLength=1). */
-.cho-seg { transition: stroke-dashoffset 350ms ease; }
-@keyframes cho-sheet-in {
-  from { transform: translateY(24px); opacity: 0.4; }
-  to { transform: none; opacity: 1; }
-}
-.cho-sheet-in { animation: cho-sheet-in 240ms ease; }
-@keyframes cho-flame-pop {
-  0% { transform: none; }
-  40% { transform: translateY(-2px); }
-  100% { transform: none; }
-}
-.cho-flame-pop { animation: cho-flame-pop 400ms ease; }
-/* One shared shimmer sweep across all skeleton blocks. */
-@keyframes cho-shimmer {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(250%); }
-}
-.cho-shimmer::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  transform: translateX(-100%);
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--color-background-card) 55%, transparent),
-    transparent
-  );
-  animation: cho-shimmer 1.6s linear infinite;
-}
-.cho-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  .cho-fade, .cho-anim, .cho-seg { transition: none; }
-  .cho-sheet-in, .cho-flame-pop { animation: none; }
-  .cho-shimmer::after { animation: none; content: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  // Scroll lock while the sheet is open (longhand axes — mixing the
-  // `overflow` shorthand with the base overflowX triggers a React style
-  // reconciliation warning).
-  shellLocked: {height: '100dvh', overflowX: 'hidden', overflowY: 'hidden'},
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20; hairline ALWAYS ON (noted per contract).
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', alignItems: 'center', justifyContent: 'flex-start', minWidth: 0},
-  navTrailing: {display: 'flex', alignItems: 'center', justifyContent: 'flex-end'},
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // 44×44 back button: ChevronLeft 24px + previous-title 13px/500.
-  backBtn: {
-    minWidth: 44,
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-    paddingInlineEnd: 8,
-  },
-  backLabel: {
-    fontSize: 13,
-    fontWeight: 500,
-    maxWidth: 96,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  brandSlot: {width: 44, height: 44, display: 'grid', placeItems: 'center'},
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  // LARGE TITLE — 52px in-flow block; 104px total large header.
-  largeTitle: {
-    height: 52,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: 16,
-  },
-  largeTitleText: {fontSize: 28, fontWeight: 700, lineHeight: 1.1, margin: 0},
-  headerCaption: {
-    paddingInline: 16,
-    paddingBottom: 8,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // KID SWITCHER — pinned sticky at top:52, 84px, same blur surface.
-  kidSwitcher: {
-    position: 'sticky',
-    top: 52,
-    zIndex: 19,
-    height: 84,
-    flexShrink: 0,
-    display: 'flex',
-    paddingInline: 8,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  kidRingButton: {
-    flex: 1,
-    minWidth: 44,
-    height: 84,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    borderRadius: 12,
-  },
-  kidRingWrap: {position: 'relative', width: 48, height: 48},
-  kidAvatarDisc: {
-    position: 'absolute',
-    inset: 6,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-background-muted)',
-    fontSize: 16,
-    fontWeight: 600,
-  },
-  kidName: {
-    maxWidth: '100%',
-    minWidth: 0,
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  kidNameActive: {fontWeight: 600, color: BRAND_TEXT},
-  // Content shared.
-  main: {flex: 1, display: 'flex', flexDirection: 'column'},
-  sectionHeader: {
-    margin: '20px 0 8px',
-    paddingInline: 32,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  // 68px inset where rows lead with the 44px check control (16 + 44 + 8).
-  rowDividerDeep: {height: 1, background: 'var(--color-border)', marginInlineStart: 68},
-  // CHORE ROW — 60px; NOT one button: check target + text button + ellipsis.
-  choreRow: {
-    position: 'relative',
-    minHeight: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInlineStart: 16,
-    paddingInlineEnd: 4,
-  },
-  // 44×44 check/hold target holding the 28px visual square.
-  checkTarget: {
-    width: 44,
-    height: 44,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    touchAction: 'none',
-  },
-  // 28px 8px-rounded square. Unchecked border = REST_GRAY (amendment: an
-  // interactive boundary at ≥3:1 vs the card — hairline tokens banned here).
-  checkSquare: {
-    position: 'relative',
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    border: `2px solid ${REST_GRAY}`,
-    display: 'grid',
-    placeItems: 'center',
-    overflow: 'hidden',
-  },
-  checkSquareDone: {
-    border: `2px solid ${BRAND_FILL}`,
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-  },
-  checkSquareClaimed: {
-    border: `2px solid ${AMBER}`,
-    background: `linear-gradient(to top, ${AMBER_TINT_14} 50%, transparent 50%)`,
-    color: AMBER,
-  },
-  // Circular conic sweep INSIDE the 8px square during a hold.
-  holdSweep: {
-    position: 'absolute',
-    inset: 0,
-    borderRadius: 6,
-    pointerEvents: 'none',
-  },
-  choreTextBtn: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 60,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-    borderRadius: 8,
-  },
-  choreTitle: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  choreTitleDone: {color: 'var(--color-text-secondary)'},
-  choreMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  choreMetaClaimed: {color: AMBER, fontWeight: 500},
-  // Flame chip — trailing, fixed; 16px Flame + tabular count.
-  flameChip: {
-    flexShrink: 0,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 3,
-    color: AMBER,
-    fontSize: 13,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Anchored ellipsis menu — 12px radius, 44px rows, z30 (below scrim z40).
-  anchoredMenu: {
-    position: 'absolute',
-    right: 12,
-    zIndex: 30,
-    minWidth: 210,
-    maxWidth: 'calc(100% - 24px)',
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-    overflow: 'hidden',
-  },
-  menuRow: {
-    width: '100%',
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    paddingInline: 12,
-    fontSize: 16,
-  },
-  menuRowText: {
-    flex: 1,
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // SWAP TICKET — two-sided perforated chip, minHeight 72 (wraps at 320).
-  ticket: {
-    position: 'relative',
-    width: '100%',
-    minHeight: 72,
-    display: 'flex',
-    alignItems: 'stretch',
-    overflow: 'hidden',
-  },
-  ticketHalf: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-    paddingBlock: 10,
-    paddingInline: 12,
-  },
-  ticketPersonRow: {display: 'flex', alignItems: 'center', gap: 6, minWidth: 0},
-  ticketAvatar: {
-    width: 24,
-    height: 24,
-    flexShrink: 0,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-background-muted)',
-    fontSize: 11,
-    fontWeight: 600,
-  },
-  ticketName: {
-    fontSize: 13,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  ticketOverline: {
-    fontSize: 11,
-    fontWeight: 500,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-  },
-  ticketChore: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  ticketChoreVoided: {textDecoration: 'line-through', color: 'var(--color-text-secondary)'},
-  ticketDividerCol: {
-    width: 1,
-    flexShrink: 0,
-    borderInlineStart: '1px dashed var(--color-border)',
-    position: 'relative',
-  },
-  // 8px-radius perforation notches punched at the divider's top/bottom.
-  ticketNotchTop: {
-    position: 'absolute',
-    top: -8,
-    left: -8,
-    width: 16,
-    height: 16,
-    borderRadius: '50%',
-    background: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
-  },
-  ticketNotchBottom: {
-    position: 'absolute',
-    bottom: -8,
-    left: -8,
-    width: 16,
-    height: 16,
-    borderRadius: '50%',
-    background: 'var(--color-background-body)',
-    border: '1px solid var(--color-border)',
-  },
-  statePillRow: {display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap'},
-  statePill: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    borderRadius: 999,
-    paddingInline: 8,
-    height: 18,
-    fontSize: 11,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-  },
-  ticketCaption: {fontSize: 11, color: 'var(--color-text-secondary)'},
-  ticketDetail: {
-    paddingInline: 16,
-    paddingBlock: 10,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-  },
-  approveBtn: {
-    height: 36,
-    paddingInline: 14,
-    borderRadius: 10,
-    border: `1px solid ${BRAND_TEXT}`,
-    color: BRAND_TEXT,
-    fontSize: 13,
-    fontWeight: 600,
-    display: 'inline-flex',
-    alignItems: 'center',
-    alignSelf: 'center',
-    flexShrink: 0,
-  },
-  // Terminal caption below a finished card ('All 4 done — 25 pts').
-  terminalCaption: {
-    margin: '8px 16px 0',
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // STREAK LADDER — 44px flame header + 7 × 32px day rows.
-  ladderHeader: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-  },
-  ladderKid: {flex: 1, minWidth: 0, fontSize: 17, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
-  ladderCount: {
-    display: 'inline-flex',
-    alignItems: 'baseline',
-    gap: 4,
-    color: AMBER,
-  },
-  ladderCountNum: {fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1},
-  ladderCountUnit: {fontSize: 13, color: 'var(--color-text-secondary)'},
-  ladderDayRow: {
-    height: 32,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  ladderDayInitial: {width: 14, fontSize: 13, fontWeight: 600, color: 'var(--color-text-secondary)'},
-  // 12px dot; empty ring = REST_GRAY per the amendment (a meaningful rest
-  // fill, not a passive separator).
-  ladderDot: {width: 12, height: 12, borderRadius: '50%', flexShrink: 0},
-  ladderDotDone: {background: BRAND_ACCENT},
-  ladderDotEmpty: {border: `1.5px solid ${REST_GRAY}`},
-  ladderShield: {color: AMBER, display: 'inline-flex', flexShrink: 0},
-  ladderDayMeta: {fontSize: 13, color: 'var(--color-text-secondary)'},
-  // FAMILY BEST summary row.
-  familyBestRow: {
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-    fontSize: 16,
-    fontWeight: 500,
-  },
-  // Family utility rows — 44px.
-  utilityRow: {
-    width: '100%',
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInline: 16,
-  },
-  utilityLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  utilityValue: {
-    fontSize: 16,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  utilityChevron: {color: 'var(--color-text-secondary)', display: 'inline-flex', flexShrink: 0},
-  utilityBadge: {
-    minWidth: 16,
-    height: 16,
-    paddingInline: 4,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 999,
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-    fontSize: 10,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Approvals screen action rows.
-  approvalRow: {
-    minHeight: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-    paddingBlock: 8,
-  },
-  approvalText: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2},
-  // EMPTY STATE (contract anatomy).
-  emptyState: {
-    maxWidth: 280,
-    marginInline: 'auto',
-    paddingBlock: 48,
-    textAlign: 'center',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  },
-  emptyCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-background-muted)',
-    color: 'var(--color-text-secondary)',
-    marginBottom: 16,
-  },
-  emptyTitle: {fontSize: 17, fontWeight: 600, margin: 0},
-  emptyBody: {fontSize: 13, color: 'var(--color-text-secondary)', margin: '4px 0 0'},
-  // SKELETON — 60px rows, deterministic staggered widths, radius 6.
-  skeletonRow: {
-    height: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInlineStart: 16,
-    paddingInlineEnd: 4,
-  },
-  skeletonSquare: {
-    width: 28,
-    height: 28,
-    marginInline: 8,
-    borderRadius: 8,
-    background: 'var(--color-background-muted)',
-    flexShrink: 0,
-  },
-  skeletonBars: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8},
-  skeletonBar: {height: 12, borderRadius: 6, background: 'var(--color-background-muted)'},
-  // TAB BAR — exactly 64px, sticky bottom z20.
-  tabBar: {
-    position: 'sticky',
-    bottom: 0,
-    zIndex: 20,
-    display: 'flex',
-    height: 64,
-    flexShrink: 0,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  tabItem: {
-    flex: 1,
-    height: 64,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    color: 'var(--color-text-secondary)',
-  },
-  tabIconWrap: {position: 'relative', display: 'inline-flex'},
-  tabLabel: {fontSize: 11, fontWeight: 500, lineHeight: '13px', whiteSpace: 'nowrap'},
-  tabBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -8,
-    minWidth: 16,
-    height: 16,
-    paddingInline: 4,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 999,
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-    fontSize: 10,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Sticky Swaps footer — 48px brand button, blur surface, above tabBar.
-  swapFooter: {
-    position: 'sticky',
-    bottom: 64,
-    zIndex: 18,
-    padding: 16,
-    background: CHROME_SURFACE,
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderTop: '1px solid var(--color-border)',
-  },
-  primaryBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 12,
-    background: BRAND_FILL,
-    color: BRAND_FILL_TEXT,
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  // TOAST DOCK — sticky-in-flow height-0 anchor above the tabBar; the one
-  // polite live region. Shell-absolute would pin to the DOCUMENT bottom on
-  // tall scrolling tabs (binding amendment).
-  toastAnchor: {
-    position: 'sticky',
-    bottom: 76,
-    zIndex: 30,
-    height: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    paddingInline: 16,
-    pointerEvents: 'none',
-  },
-  toast: {
-    position: 'absolute',
-    bottom: 0,
-    maxWidth: 'calc(100% - 32px)',
-    minHeight: 48,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-    pointerEvents: 'auto',
-  },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  toastRule: {width: 1, height: 16, background: 'var(--color-border)', flexShrink: 0},
-  toastUndoBtn: {
-    height: 48,
-    minWidth: 44,
-    paddingInline: 14,
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_TEXT,
-    flexShrink: 0,
-  },
-  // SHEET — scrim z40 + sheet z41; two detents.
-  sheetScrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    background: 'var(--color-background-card)',
-    borderRadius: '16px 16px 0 0',
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-  },
-  grabberZone: {
-    width: '100%',
-    height: 24,
-    flexShrink: 0,
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    paddingTop: 8,
-    touchAction: 'none',
-  },
-  grabberPill: {width: 36, height: 5, borderRadius: 999, background: 'var(--color-border)'},
-  sheetHeader: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '44px 1fr 44px',
-    alignItems: 'center',
-    paddingInline: 8,
-  },
-  sheetTitle: {fontSize: 17, fontWeight: 600, textAlign: 'center', margin: 0},
-  // The ONE legal inner scroller.
-  sheetBody: {flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 16px 16px'},
-  sheetFooter: {
-    flexShrink: 0,
-    padding: 16,
-    borderTop: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-  },
-  sheetSectionLabel: {
-    margin: '16px 0 8px',
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-  },
-  pickerCard: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  pickerRow: {
-    width: '100%',
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    paddingInline: 12,
-  },
-  pickerRowSelected: {background: BRAND_TINT_12},
-  pickerRadio: {
-    width: 20,
-    height: 20,
-    flexShrink: 0,
-    borderRadius: '50%',
-    border: `2px solid ${REST_GRAY}`,
-    display: 'grid',
-    placeItems: 'center',
-  },
-  pickerRadioOn: {border: `2px solid ${BRAND_FILL}`},
-  pickerRadioDot: {width: 10, height: 10, borderRadius: '50%', background: BRAND_FILL},
-  pickerTitle: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  pickerMeta: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  pickerKidTag: {
-    width: 20,
-    height: 20,
-    flexShrink: 0,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'var(--color-background-muted)',
-    fontSize: 11,
-    fontWeight: 600,
-  },
-  // Segmented sibling picker — 36px track, active pill card fill + hairline.
-  segmented: {
-    display: 'flex',
-    height: 36,
-    padding: 2,
-    borderRadius: 12,
-    background: 'var(--color-background-muted)',
-    border: `1px solid ${REST_GRAY}`,
-  },
-  segment: {
-    flex: 1,
-    minWidth: 0,
-    borderRadius: 10,
-    display: 'grid',
-    placeItems: 'center',
-    fontSize: 13,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  segmentOn: {
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    color: 'var(--color-text-primary)',
-    fontWeight: 600,
-  },
-  formField: {display: 'flex', flexDirection: 'column', gap: 8},
-  formLabel: {fontSize: 13, fontWeight: 500, color: 'var(--color-text-secondary)'},
-  formInput: {
-    height: 48,
-    borderRadius: 12,
-    border: 'none',
-    background: 'var(--color-background-muted)',
-    paddingInline: 16,
-    fontSize: 16,
-    fontFamily: 'inherit',
-    color: 'var(--color-text-primary)',
-    boxShadow: 'none',
-  },
-  fieldError: {
-    marginTop: 4,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    fontSize: 13,
-    color: 'var(--color-error)',
-  },
-  bottomSpacer: {height: 24},
-};
-
-// ---------------------------------------------------------------------------
-// FIXTURES — identity consts, dual fields, cross-checked aggregates.
-// ARITHMETIC LEDGER (verified by hand; claimed counts as done in counts):
-//   Maya 5/6 · Leo 2/5 · Zoe 4/4 → 11 of 15 (5+2+4=11; 6+5+4=15 ✓).
-//   Points done: Maya 5+10+5+5+15=40/50 · Leo 10+10=20/45 · Zoe 25/25 →
-//   family 85 of 120 (40+20+25=85; 50+45+25=120 ✓).
-//   Swaps badge 3 = SWP-01+02+03 pending ✓. Family badge 2 = 1 approval
-//   (SWP-01) + 1 verify (m4) ✓. Sick-day passes 4 − 2 used (Maya Tue, Zoe
-//   Wed — derived from shield days) = 2 left ✓.
-//   POST-SIGNATURE (m2 done): Maya 6/6 → 12 of 15 (6+2+4 ✓); Maya 50/50;
-//   family 95/120 (+10 ✓); Maya streak 11→12 (derived +1); Swaps badge 2;
-//   SWP-03 Voided (derived from its chore, never stored twice).
-// ---------------------------------------------------------------------------
+// ============= THE FAMILY =============
 
 type KidId = 'maya' | 'leo' | 'zoe';
-type DayState = 'done' | 'empty' | 'shield';
-type ChoreStatus = 'pending' | 'done' | 'claimed' | 'verified';
+type Art = 'bed' | 'dog' | 'plant' | 'dishes' | 'towel' | 'tub' | 'table' | 'recycle' | 'vacuum' | 'toys' | 'sock' | 'mail';
 
 interface Kid {
   id: KidId;
   name: string;
-  initial: string;
-  /** Streak through Friday; Saturday derives (+1 when every chore done). */
-  baseStreak: number;
-  /** Sun–Fri stored; Sat DERIVES from today's chores. */
-  week: [DayState, DayState, DayState, DayState, DayState, DayState];
+  age: number;
+  hair: string;
+  skin: string;
+  /** Sunday through Friday, then today is worked out. s star, c sick day, - missed. */
+  week: string;
+  /** Days in a row up to yesterday. */
+  streak: number;
 }
 
-const KIDS: Record<KidId, Kid> = {
-  maya: {id: 'maya', name: 'Maya', initial: 'M', baseStreak: 11, week: ['done', 'done', 'shield', 'done', 'done', 'done']},
-  leo: {id: 'leo', name: 'Leo', initial: 'L', baseStreak: 4, week: ['empty', 'empty', 'empty', 'done', 'done', 'done']},
-  zoe: {id: 'zoe', name: 'Zoe', initial: 'Z', baseStreak: 23, week: ['done', 'done', 'done', 'shield', 'done', 'done']},
-};
-const KID_ORDER: KidId[] = ['maya', 'leo', 'zoe'];
-const SICK_DAY_PASSES_MONTHLY = 4;
-const DAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const KIDS: Kid[] = [
+  {id: 'maya', name: 'Maya', age: 10, hair: '#3A2116', skin: '#C98B5E', week: 'sssscs', streak: 11},
+  {id: 'leo', name: 'Leo', age: 8, hair: '#2A1710', skin: '#B97A4E', week: 's-ssss', streak: 4},
+  {id: 'zoe', name: 'Zoe', age: 5, hair: '#5A3420', skin: '#D49A6C', week: 'ssssss', streak: 6},
+];
 
 interface Chore {
   id: string;
-  kidId: KidId;
-  title: string;
-  pts: number;
-  status: ChoreStatus;
-  parentCheck: boolean;
+  name: string;
+  art: Art;
+  kid: KidId;
+  done: boolean;
+  /** A grown-up has to look before it counts. */
+  check: boolean;
 }
 
-// l1 is the truncation stress — longest title, must single-line ellipsize
-// beside the flame chip at 320px.
-const CHORE_LIST: Chore[] = [
-  {id: 'm1', kidId: 'maya', title: 'Make bed', pts: 5, status: 'done', parentCheck: false},
-  {id: 'm2', kidId: 'maya', title: 'Feed the dog', pts: 10, status: 'pending', parentCheck: false},
-  {id: 'm3', kidId: 'maya', title: 'Unload dishwasher', pts: 10, status: 'done', parentCheck: false},
-  {id: 'm4', kidId: 'maya', title: 'Clean bathroom', pts: 15, status: 'claimed', parentCheck: true},
-  {id: 'm5', kidId: 'maya', title: 'Water plants', pts: 5, status: 'done', parentCheck: false},
-  {id: 'm6', kidId: 'maya', title: 'Take out recycling', pts: 5, status: 'done', parentCheck: false},
-  {id: 'l1', kidId: 'leo', title: 'Sweep porch and shake out the front-door mats', pts: 10, status: 'done', parentCheck: false},
-  {id: 'l2', kidId: 'leo', title: 'Fold laundry', pts: 10, status: 'done', parentCheck: false},
-  {id: 'l3', kidId: 'leo', title: 'Take out trash', pts: 5, status: 'pending', parentCheck: false},
-  {id: 'l4', kidId: 'leo', title: 'Vacuum living room', pts: 15, status: 'pending', parentCheck: true},
-  {id: 'l5', kidId: 'leo', title: 'Set the table', pts: 5, status: 'pending', parentCheck: false},
-  {id: 'z1', kidId: 'zoe', title: 'Feed the fish', pts: 5, status: 'done', parentCheck: false},
-  {id: 'z2', kidId: 'zoe', title: 'Tidy toy bins', pts: 10, status: 'done', parentCheck: false},
-  {id: 'z3', kidId: 'zoe', title: 'Wipe table', pts: 5, status: 'done', parentCheck: false},
-  {id: 'z4', kidId: 'zoe', title: 'Water herbs', pts: 5, status: 'done', parentCheck: false},
+const CHORES: Chore[] = [
+  {id: 'm1', name: 'Make the bed', art: 'bed', kid: 'maya', done: true, check: false},
+  {id: 'm2', name: 'Water the plants', art: 'plant', kid: 'maya', done: true, check: false},
+  {id: 'm3', name: 'Empty the dishwasher', art: 'dishes', kid: 'maya', done: true, check: false},
+  {id: 'm4', name: 'Fold the towels', art: 'towel', kid: 'maya', done: true, check: false},
+  {id: 'm5', name: 'Clean the bathtub', art: 'tub', kid: 'maya', done: false, check: true},
+  {id: 'm6', name: 'Feed Pickle', art: 'dog', kid: 'maya', done: false, check: false},
+  {id: 'l1', name: 'Make the bed', art: 'bed', kid: 'leo', done: true, check: false},
+  {id: 'l2', name: 'Set the table', art: 'table', kid: 'leo', done: true, check: false},
+  {id: 'l3', name: 'Sort the recycling', art: 'recycle', kid: 'leo', done: false, check: false},
+  {id: 'l4', name: 'Vacuum the hall', art: 'vacuum', kid: 'leo', done: false, check: true},
+  {id: 'l5', name: 'Bring in the mail', art: 'mail', kid: 'leo', done: false, check: false},
+  {id: 'z1', name: 'Make the bed', art: 'bed', kid: 'zoe', done: true, check: false},
+  {id: 'z2', name: 'Put the blocks away', art: 'toys', kid: 'zoe', done: true, check: false},
+  {id: 'z3', name: 'Socks in the hamper', art: 'sock', kid: 'zoe', done: true, check: false},
+  {id: 'z4', name: 'Napkins on the table', art: 'table', kid: 'zoe', done: true, check: false},
 ];
-const CHORE_ORDER = CHORE_LIST.map(chore => chore.id);
 
-type SwapState = 'offered' | 'awaiting' | 'approved';
-
-interface Swap {
+interface Trade {
   id: string;
-  choreId: string;
-  offererId: KidId;
-  acceptorId: KidId;
-  state: SwapState;
-  note: string | null;
-  sentLabel: string; // pre-computed relative string — no clock reads
+  from: string;
+  to: string;
+  why: string;
 }
 
-const SWAP_LIST: Swap[] = [
-  {id: 'SWP-01', choreId: 'l3', offererId: 'leo', acceptorId: 'zoe', state: 'awaiting', note: 'Zoe said yes at breakfast', sentLabel: 'Sent 9:05 AM'},
-  {id: 'SWP-02', choreId: 'l5', offererId: 'leo', acceptorId: 'maya', state: 'offered', note: null, sentLabel: 'Sent 9:12 AM'},
-  {id: 'SWP-03', choreId: 'm2', offererId: 'maya', acceptorId: 'leo', state: 'offered', note: 'Trade for table duty?', sentLabel: 'Sent 10:40 AM'},
-];
-const SWAP_ORDER = SWAP_LIST.map(swap => swap.id);
-
-// Deterministic ids for sheet-created offers, in commit order.
-const NEW_SWAP_IDS = ['SWP-04', 'SWP-05', 'SWP-06', 'SWP-07'];
-
-// Skeleton geometry — deterministic staggered widths (never Math.random):
-// primary 60/45/70/60%, secondary 40/55/30/40%.
-const SKELETON_PATTERN = [
-  {primary: '60%', secondary: '40%'},
-  {primary: '45%', secondary: '55%'},
-  {primary: '70%', secondary: '30%'},
-  {primary: '60%', secondary: '40%'},
+const TRADES: Trade[] = [
+  {id: 't1', from: 'l5', to: 'm6', why: 'Leo wants to feed Pickle'},
+  {id: 't2', from: 'l3', to: 'm5', why: 'Leo likes the tub, Maya doesn’t'},
 ];
 
-// ---------------------------------------------------------------------------
-// DERIVATIONS — every aggregate below derives from {chores, swaps}; nothing
-// is stored twice, which is what makes the one-snapshot Undo exact.
-// ---------------------------------------------------------------------------
-
-type ChoreMap = Record<string, Chore>;
-type SwapMap = Record<string, Swap>;
-
-/** 'claimed' counts as done in counts (spec law). */
-function isComplete(chore: Chore): boolean {
-  return chore.status !== 'pending';
-}
-
-function choresFor(chores: ChoreMap, kidId: KidId): Chore[] {
-  return CHORE_ORDER.map(id => chores[id]).filter(chore => chore.kidId === kidId);
-}
-
-function kidCounts(chores: ChoreMap, kidId: KidId): {done: number; total: number; ptsDone: number; ptsTotal: number} {
-  const list = choresFor(chores, kidId);
-  return {
-    done: list.filter(isComplete).length,
-    total: list.length,
-    ptsDone: list.filter(isComplete).reduce((sum, chore) => sum + chore.pts, 0),
-    ptsTotal: list.reduce((sum, chore) => sum + chore.pts, 0),
-  };
-}
-
-/** Displayed streak = base + 1 once today (Saturday) completes. */
-function kidStreak(chores: ChoreMap, kidId: KidId): number {
-  const {done, total} = kidCounts(chores, kidId);
-  return KIDS[kidId].baseStreak + (total > 0 && done === total ? 1 : 0);
-}
-
-/** Sat ladder dot derives from today's chores — never stored. */
-function kidSatDone(chores: ChoreMap, kidId: KidId): boolean {
-  const {done, total} = kidCounts(chores, kidId);
-  return total > 0 && done === total;
-}
-
-type TicketDisplayState = 'offered' | 'awaiting' | 'approved' | 'voided';
-
-/** Voiding DERIVES: an unapproved ticket whose chore got completed. */
-function ticketState(swap: Swap, chores: ChoreMap): TicketDisplayState {
-  if (swap.state === 'approved') return 'approved';
-  if (isComplete(chores[swap.choreId])) return 'voided';
-  return swap.state;
-}
-
-/** Swaps tab badge = live (offered + awaiting) tickets. 3 at rest ✓. */
-function pendingSwapCount(swaps: SwapMap, swapOrder: string[], chores: ChoreMap): number {
-  return swapOrder.filter(id => {
-    const state = ticketState(swaps[id], chores);
-    return state === 'offered' || state === 'awaiting';
-  }).length;
-}
-
-/** Family badge = parent inbox: awaiting-parent swaps + unverified claims. */
-function approvalCount(swaps: SwapMap, swapOrder: string[], chores: ChoreMap): number {
-  const awaitingSwaps = swapOrder.filter(id => ticketState(swaps[id], chores) === 'awaiting').length;
-  const claims = CHORE_ORDER.filter(id => chores[id].parentCheck && chores[id].status === 'claimed').length;
-  return awaitingSwaps + claims;
-}
-
-function shieldsUsed(): number {
-  return KID_ORDER.reduce((sum, kidId) => sum + KIDS[kidId].week.filter(day => day === 'shield').length, 0);
-}
-
-// ---------------------------------------------------------------------------
-// HOOKS & UTILITIES
-// ---------------------------------------------------------------------------
-
-/**
- * Container-width hook (grid-feeder-console pattern): the desktop stage is
- * ~1045px inside a 1440px window, so only a ResizeObserver on the wrapper
- * can tell the 390px mobile stage from the desktop stage.
- */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** Nearest scrollable ancestor — the demo's .preview-wrap owns page scroll. */
-function getScrollParent(node: HTMLElement | null): HTMLElement {
-  let el: HTMLElement | null = node?.parentElement ?? null;
-  while (el != null) {
-    const overflowY = window.getComputedStyle(el).overflowY;
-    if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight) {
-      return el;
-    }
-    el = el.parentElement;
-  }
-  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
-}
-
-function trapTabKey(event: ReactKeyboardEvent<HTMLDivElement>, container: HTMLElement | null): void {
-  if (event.key !== 'Tab' || container == null) return;
-  const focusables = container.querySelectorAll<HTMLElement>('button:not([disabled]), input');
-  if (focusables.length === 0) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === container)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
-/** Roving arrow-key movement for radiogroups / tablists. */
-function moveRovingFocus(event: ReactKeyboardEvent<HTMLElement>, onMove: (delta: 1 | -1) => void): void {
-  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-    event.preventDefault();
-    onMove(1);
-  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-    event.preventDefault();
-    onMove(-1);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// BRAND MARK — 24px Choreo checkmark whose tail curls into two footprint
-// dots; stroke follows --color-text-primary, footprints in the brand accent.
-// (SVG uses --color-text-primary — var(--color-text) does not exist.)
-// ---------------------------------------------------------------------------
-
-function ChoreoMark() {
-  return (
-    <span style={styles.brandSlot} aria-hidden>
-      <svg width={24} height={24} viewBox="0 0 24 24" fill="none" aria-hidden>
-        <path
-          d="M4 12.5l4.5 4.5L17 6.5c1.4-1.6 3.4-0.6 3 1.2"
-          stroke="var(--color-text-primary)"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx="18.4" cy="12.4" r="1.5" fill={BRAND_ACCENT} />
-        <circle cx="21" cy="16.2" r="1.5" fill={BRAND_ACCENT} />
-      </svg>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// StreakFlameCountUp — 16px Flame + tabular count; on increment runs a
-// 400ms rAF count-up with a translateY(-2px) pulse. Under reduced motion
-// the number swaps instantly (guard in-file); amber alone still encodes it.
-// ---------------------------------------------------------------------------
-
-interface FlameCountProps {
-  value: number;
-  reducedMotion: boolean;
-  numeralStyle?: CSSProperties;
-  iconSize?: 'sm' | 'md';
-  label: string;
-}
-
-function FlameCount({value, reducedMotion, numeralStyle, iconSize = 'sm', label}: FlameCountProps) {
-  const [display, setDisplay] = useState(value);
-  const [popSeq, setPopSeq] = useState(0);
-  const prevRef = useRef(value);
-  const rafRef = useRef(0);
-  useEffect(() => {
-    const from = prevRef.current;
-    prevRef.current = value;
-    if (from === value) return undefined;
-    if (reducedMotion) {
-      setDisplay(value);
-      return undefined;
-    }
-    setPopSeq(seq => seq + 1);
-    let start: number | null = null;
-    const step = (ts: number) => {
-      if (start == null) start = ts;
-      const t = Math.min(1, (ts - start) / 400);
-      setDisplay(Math.round(from + (value - from) * t));
-      if (t < 1) rafRef.current = requestAnimationFrame(step);
-    };
-    rafRef.current = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [value, reducedMotion]);
-  return (
-    <span style={styles.flameChip} aria-label={label} role="img">
-      <Icon icon={FlameIcon} size={iconSize} color="inherit" />
-      <span key={popSeq} className={popSeq > 0 ? 'cho-flame-pop' : undefined} style={numeralStyle}>
-        {display}
-      </span>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// KidRingSwitcher ring — 48px SVG, one arc segment per chore (3° gaps).
-// done/verified = brand stroke, claimed = amber, pending = REST_GRAY (the
-// amendment pair — a meaningful rest fill, ≥3:1 vs the blur body surface).
-// Fill animates via 350ms stroke-dashoffset (pathLength=1); instant under
-// reduced motion via the .cho-seg media guard.
-// ---------------------------------------------------------------------------
-
-const RING_C = 24;
-const RING_R = 20;
-
-function ringPolar(deg: number): {x: number; y: number} {
-  const rad = (deg * Math.PI) / 180;
-  return {x: RING_C + RING_R * Math.sin(rad), y: RING_C - RING_R * Math.cos(rad)};
-}
-
-function ringArcPath(fromDeg: number, toDeg: number): string {
-  const from = ringPolar(fromDeg);
-  const to = ringPolar(toDeg);
-  const largeArc = toDeg - fromDeg > 180 ? 1 : 0;
-  return `M ${from.x.toFixed(2)} ${from.y.toFixed(2)} A ${RING_R} ${RING_R} 0 ${largeArc} 1 ${to.x.toFixed(2)} ${to.y.toFixed(2)}`;
-}
-
-interface KidRingProps {
-  kid: Kid;
-  chores: Chore[];
-}
-
-function KidRing({kid, chores}: KidRingProps) {
-  const n = chores.length;
-  const sweep = 360 / n - 3;
-  return (
-    <span style={styles.kidRingWrap} aria-hidden>
-      <svg width={48} height={48} viewBox="0 0 48 48" fill="none" aria-hidden>
-        {chores.map((chore, index) => {
-          const start = index * (360 / n) + 1.5;
-          const path = ringArcPath(start, start + sweep);
-          const filled = isComplete(chore);
-          const color = chore.status === 'claimed' ? AMBER : BRAND_ACCENT;
-          return (
-            <g key={chore.id}>
-              <path d={path} stroke={REST_GRAY} strokeWidth={4} strokeLinecap="round" />
-              <path
-                d={path}
-                className="cho-seg"
-                stroke={color}
-                strokeWidth={4}
-                strokeLinecap="round"
-                pathLength={1}
-                strokeDasharray={1}
-                strokeDashoffset={filled ? 0 : 1}
-                opacity={filled ? 1 : 0}
-                style={{transitionProperty: 'stroke-dashoffset, opacity'}}
-              />
-            </g>
-          );
-        })}
-      </svg>
-      <span style={styles.kidAvatarDisc}>{kid.initial}</span>
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CHECK CONTROL — the 44×44 check/hold target. Plain rows toggle on tap;
-// parentCheck rows flagged 'claimed' run the 900ms press-and-hold radial
-// fill (rAF conic sweep; cancel on early release or 8px movement; reduced
-// motion: hold still required, fill snaps 0→100 at threshold). MANDATORY
-// visible path: the row's ellipsis menu carries 'Mark verified'/'Mark done'.
-// ---------------------------------------------------------------------------
-
+const MARBLES_BEFORE = {maya: 15, leo: 11, zoe: 10};
+const JAR_GOAL = 60;
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const HOLD_MS = 900;
 
-interface CheckControlProps {
-  chore: Chore;
-  reducedMotion: boolean;
-  onTap: () => void;
-  onHoldComplete: () => void;
+const TOKENS = {
+  '--maya': 'light-dark(#C9285F, #FF7FA8)',
+  '--maya-tint': 'light-dark(#FDE7EE, #3E1B29)',
+  '--leo': 'light-dark(#1B62C9, #7DB1FF)',
+  '--leo-tint': 'light-dark(#E3EEFD, #172B47)',
+  '--zoe': 'light-dark(#A85800, #FFB454)',
+  '--zoe-tint': 'light-dark(#FFEFD8, #3C2A11)',
+  '--leaf': 'light-dark(#1E7A3E, #6FD391)',
+  '--on-kid': 'light-dark(#FFFFFF, #15181A)',
+  '--flame': 'light-dark(#C2410C, #FF9A5C)',
+} as CSSProperties;
+
+type Tab = 'today' | 'chart' | 'trades';
+
+function kidOf(id: KidId): Kid {
+  return KIDS.find(k => k.id === id) ?? KIDS[0];
 }
 
-function CheckControl({chore, reducedMotion, onTap, onHoldComplete}: CheckControlProps) {
-  const [progress, setProgress] = useState(0);
-  const rafRef = useRef(0);
-  const startTsRef = useRef<number | null>(null);
-  const originRef = useRef({x: 0, y: 0});
-  const doneRef = useRef(false);
-  const holdable = chore.parentCheck && chore.status === 'claimed';
+// ============= SCREEN =============
 
-  const cancelHold = () => {
-    cancelAnimationFrame(rafRef.current);
-    startTsRef.current = null;
-    setProgress(0);
-  };
+export default function MobileChoreStreakChart() {
+  const [tab, setTab] = useState<Tab>('today');
+  const [kidId, setKidId] = useState<KidId>('maya');
+  const [chores, setChores] = useState(CHORES);
+  const [trades, setTrades] = useState(TRADES);
+  const [making, setMaking] = useState(false);
+  const [give, setGive] = useState<string | null>(null);
+  const [want, setWant] = useState<string | null>(null);
+  const [toast, setToast] = useState<{text: string; undo?: () => void} | null>(null);
 
-  const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!holdable) return;
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    originRef.current = {x: event.clientX, y: event.clientY};
-    doneRef.current = false;
-    const step = (ts: number) => {
-      if (startTsRef.current == null) startTsRef.current = ts;
-      const t = Math.min(1, (ts - startTsRef.current) / HOLD_MS);
-      // Reduced motion: hold still required, but no intermediate sweep —
-      // the fill snaps 0→100 only at the threshold.
-      setProgress(reducedMotion ? (t >= 1 ? 1 : 0) : t);
-      if (t >= 1) {
-        doneRef.current = true;
-        startTsRef.current = null;
-        setProgress(0);
-        onHoldComplete();
-        return;
-      }
-      rafRef.current = requestAnimationFrame(step);
-    };
-    rafRef.current = requestAnimationFrame(step);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (startTsRef.current == null) return;
-    const dx = event.clientX - originRef.current.x;
-    const dy = event.clientY - originRef.current.y;
-    if (Math.hypot(dx, dy) > 8) cancelHold();
-  };
-  const onPointerUp = () => {
-    if (startTsRef.current != null) cancelHold();
-  };
-  useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
-
-  const onClick = () => {
-    if (doneRef.current) {
-      doneRef.current = false;
-      return; // the hold already committed
-    }
-    onTap();
-  };
-
-  const isDone = chore.status === 'done' || chore.status === 'verified';
-  const squareStyle: CSSProperties = {
-    ...styles.checkSquare,
-    ...(isDone ? styles.checkSquareDone : null),
-    ...(chore.status === 'claimed' ? styles.checkSquareClaimed : null),
-  };
-  const label =
-    chore.status === 'pending'
-      ? chore.parentCheck
-        ? `Claim ${chore.title}`
-        : `Complete ${chore.title}`
-      : chore.status === 'claimed'
-        ? `Hold to verify ${chore.title}`
-        : `Undo ${chore.title}`;
-  return (
-    <button
-      type="button"
-      className="cho-btn cho-focusable"
-      style={styles.checkTarget}
-      aria-label={label}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onClick={onClick}>
-      <span style={squareStyle}>
-        {progress > 0 ? (
-          <span
-            style={{
-              ...styles.holdSweep,
-              background: `conic-gradient(${BRAND_ACCENT} ${Math.round(progress * 360)}deg, transparent 0deg)`,
-              opacity: 0.85,
-            }}
-            aria-hidden
-          />
-        ) : null}
-        {chore.status === 'verified' ? (
-          <Icon icon={BadgeCheckIcon} size="sm" color="inherit" />
-        ) : isDone ? (
-          <Icon icon={CheckIcon} size="sm" color="inherit" />
-        ) : chore.status === 'claimed' ? (
-          <Icon icon={CheckIcon} size="sm" color="inherit" />
-        ) : null}
-      </span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CHORE ROW — 60px; three targets ≥44×44 with ≥8px clearance: check/hold,
-// central text button, trailing ellipsis with the anchored fallback menu.
-// ---------------------------------------------------------------------------
-
-interface MenuAction {
-  id: string;
-  label: string;
-  run: () => void;
-}
-
-interface ChoreRowViewProps {
-  chore: Chore;
-  streak: number;
-  isLast: boolean;
-  menuOpen: boolean;
-  reducedMotion: boolean;
-  menuRef: RefObject<HTMLDivElement | null>;
-  menuActions: MenuAction[];
-  onCheckTap: () => void;
-  onHoldComplete: () => void;
-  onTextTap: () => void;
-  onToggleMenu: (opener: HTMLElement) => void;
-  inlineTicket: ReactNode;
-}
-
-function ChoreRowView({
-  chore,
-  streak,
-  isLast,
-  menuOpen,
-  reducedMotion,
-  menuRef,
-  menuActions,
-  onCheckTap,
-  onHoldComplete,
-  onTextTap,
-  onToggleMenu,
-  inlineTicket,
-}: ChoreRowViewProps) {
-  const isDone = chore.status === 'done' || chore.status === 'verified';
-  const meta =
-    chore.status === 'verified'
-      ? `${chore.pts} pts · Verified by a parent`
-      : chore.status === 'claimed'
-        ? 'Claimed — needs parent check'
-        : chore.parentCheck
-          ? `${chore.pts} pts · Parent check`
-          : `${chore.pts} pts`;
-  return (
-    <div style={{position: 'relative'}}>
-      <div style={styles.choreRow}>
-        <CheckControl chore={chore} reducedMotion={reducedMotion} onTap={onCheckTap} onHoldComplete={onHoldComplete} />
-        <button
-          type="button"
-          className="cho-btn cho-focusable"
-          style={styles.choreTextBtn}
-          aria-label={`${chore.title}, ${meta}`}
-          onClick={onTextTap}>
-          <span style={{...styles.choreTitle, ...(isDone ? styles.choreTitleDone : null)}}>{chore.title}</span>
-          <span style={{...styles.choreMeta, ...(chore.status === 'claimed' ? styles.choreMetaClaimed : null)}}>
-            {chore.status === 'claimed' ? (
-              <Icon icon={BadgeCheckIcon} size="xsm" color="inherit" />
-            ) : null}{' '}
-            {meta}
-          </span>
-        </button>
-        <FlameCount value={streak} reducedMotion={reducedMotion} label={`Streak ${streak} days`} />
-        <button
-          type="button"
-          className="cho-btn cho-focusable"
-          style={styles.iconBtn}
-          aria-label={`More actions for ${chore.title}`}
-          aria-expanded={menuOpen}
-          onClick={event => onToggleMenu(event.currentTarget)}>
-          <Icon icon={MoreHorizontalIcon} size="md" color="inherit" />
-        </button>
-      </div>
-      {menuOpen ? (
-        <div
-          ref={menuRef}
-          role="menu"
-          aria-label={`Actions for ${chore.title}`}
-          style={{...styles.anchoredMenu, top: 52}}
-          onKeyDown={event => {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-            event.preventDefault();
-            const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button'));
-            const index = items.indexOf(document.activeElement as HTMLElement);
-            const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
-            items[(next + items.length) % items.length]?.focus();
-          }}>
-          {menuActions.map((action, index) => (
-            <div key={action.id}>
-              {index > 0 ? <div style={styles.rowDivider} /> : null}
-              <button type="button" role="menuitem" className="cho-btn cho-focusable" style={styles.menuRow} onClick={action.run}>
-                <span style={styles.menuRowText}>{action.label}</span>
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      {inlineTicket != null ? (
-        <>
-          <div style={styles.rowDividerDeep} />
-          {inlineTicket}
-        </>
-      ) : null}
-      {isLast ? null : <div style={styles.rowDividerDeep} />}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SWAP TICKET — two-sided perforated chip (minHeight 72; the state pill
-// wraps below the acceptor at 320 and the ticket grows to ~88px). The whole
-// ticket is a button toggling its detail rows; the Approve path (parent
-// role) executes immediately + Undo — never a confirm.
-// ---------------------------------------------------------------------------
-
-const TICKET_STATE_LABEL: Record<TicketDisplayState, string> = {
-  offered: 'Offered',
-  awaiting: 'Awaiting parent',
-  approved: 'Approved',
-  voided: 'Voided',
-};
-
-interface SwapTicketViewProps {
-  swap: Swap;
-  chore: Chore;
-  displayState: TicketDisplayState;
-  expanded: boolean;
-  onToggle: () => void;
-  onApprove: (() => void) | null;
-}
-
-function SwapTicketView({swap, chore, displayState, expanded, onToggle, onApprove}: SwapTicketViewProps) {
-  const offerer = KIDS[swap.offererId];
-  const acceptor = KIDS[swap.acceptorId];
-  const voided = displayState === 'voided';
-  const pillStyle: CSSProperties = {
-    ...styles.statePill,
-    ...(displayState === 'awaiting'
-      ? {border: `1px solid ${AMBER}`, color: AMBER}
-      : displayState === 'approved'
-        ? {border: `1px solid ${BRAND_TEXT}`, color: BRAND_TEXT}
-        : {border: `1px solid ${REST_GRAY}`, color: 'var(--color-text-secondary)'}),
-  };
-  return (
-    <div>
-      <button
-        type="button"
-        className="cho-btn cho-focusable"
-        style={styles.ticket}
-        aria-expanded={expanded}
-        aria-label={`Swap ${swap.id}: ${offerer.name} offers ${chore.title} to ${acceptor.name}, ${TICKET_STATE_LABEL[displayState]}`}
-        onClick={onToggle}>
-        <span style={styles.ticketHalf}>
-          <span style={styles.ticketPersonRow}>
-            <span style={styles.ticketAvatar} aria-hidden>
-              {offerer.initial}
-            </span>
-            <span style={styles.ticketName}>{offerer.name}</span>
-          </span>
-          <span style={styles.ticketOverline}>offers</span>
-          <span style={{...styles.ticketChore, ...(voided ? styles.ticketChoreVoided : null)}}>{chore.title}</span>
-        </span>
-        <span style={styles.ticketDividerCol} aria-hidden>
-          <span style={styles.ticketNotchTop} />
-          <span style={styles.ticketNotchBottom} />
-        </span>
-        <span style={styles.ticketHalf}>
-          <span style={styles.ticketPersonRow}>
-            <span style={styles.ticketAvatar} aria-hidden>
-              {acceptor.initial}
-            </span>
-            <span style={styles.ticketName}>{acceptor.name}</span>
-          </span>
-          <span style={styles.statePillRow}>
-            <span style={pillStyle}>{TICKET_STATE_LABEL[displayState]}</span>
-          </span>
-          {voided ? <span style={styles.ticketCaption}>Voided — chore completed</span> : null}
-        </span>
-      </button>
-      {onApprove != null && displayState === 'awaiting' ? (
-        <>
-          <div style={styles.rowDivider} />
-          <div style={{...styles.utilityRow, minHeight: 52}}>
-            <span style={{...styles.choreMeta, flex: 1, minWidth: 0}}>Needs parent sign-off</span>
-            <button type="button" className="cho-btn cho-focusable" style={styles.approveBtn} onClick={onApprove}>
-              Approve
-            </button>
-          </div>
-        </>
-      ) : null}
-      {expanded ? (
-        <>
-          <div style={styles.rowDivider} />
-          <div style={styles.ticketDetail}>
-            <span>
-              {swap.id} · {swap.sentLabel} · {chore.pts} pts move with the chore
-            </span>
-            {swap.note != null ? <span>“{swap.note}” — {offerer.name}</span> : null}
-            {displayState === 'approved' ? <span>Approved — {chore.title} now belongs to {KIDS[chore.kidId].name}</span> : null}
-          </div>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// STREAK LADDER — 44px flame header + 7 × 32px day rows (Sun→Sat). Day
-// cells are decorative (aria-hidden); the card carries one summary
-// sentence. SHIELD days render the amber 16px shield + 'Sick-day pass',
-// encoding WHY the gap didn't break the streak. Sat derives live.
-// ---------------------------------------------------------------------------
-
-interface StreakLadderCardProps {
-  kid: Kid;
-  streak: number;
-  satDone: boolean;
-  reducedMotion: boolean;
-}
-
-function StreakLadderCard({kid, streak, satDone, reducedMotion}: StreakLadderCardProps) {
-  const days: DayState[] = [...kid.week, satDone ? 'done' : 'empty'];
-  const shieldDay = kid.week.findIndex(day => day === 'shield');
-  const summary =
-    `${kid.name} — ${streak} day streak` +
-    (shieldDay >= 0 ? `, shield used ${DAY_NAMES[shieldDay]}` : '') +
-    (satDone ? ', Saturday complete' : ', Saturday still open');
-  return (
-    <section style={styles.listCard} aria-label={summary}>
-      <div style={styles.ladderHeader}>
-        <h2 style={{...styles.ladderKid, margin: 0}}>{kid.name}</h2>
-        <FlameCount
-          value={streak}
-          reducedMotion={reducedMotion}
-          iconSize="md"
-          numeralStyle={styles.ladderCountNum}
-          label={`${kid.name} streak ${streak} days`}
-        />
-        <span style={styles.ladderCountUnit}>day streak</span>
-      </div>
-      <div style={styles.rowDivider} />
-      <div aria-hidden>
-        {days.map((day, index) => (
-          <div key={DAY_NAMES[index]} style={styles.ladderDayRow}>
-            <span style={styles.ladderDayInitial}>{DAY_INITIALS[index]}</span>
-            {day === 'shield' ? (
-              <>
-                <span style={styles.ladderShield}>
-                  <Icon icon={ShieldIcon} size="sm" color="inherit" />
-                </span>
-                <span style={styles.ladderDayMeta}>Sick-day pass</span>
-              </>
-            ) : (
-              <span
-                style={{
-                  ...styles.ladderDot,
-                  ...(day === 'done' ? styles.ladderDotDone : styles.ladderDotEmpty),
-                }}
-              />
-            )}
-            {index === 6 && day === 'done' ? <span style={styles.ladderDayMeta}>Today</span> : null}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SHEET CHROME — grabber zone (real 'Resize sheet' button: click toggles
-// medium/large; drag is garnish, >120px past medium closes), 52px header
-// with 44×44 X, focus-trapped dialog. Only one sheet mounts at a time.
-// ---------------------------------------------------------------------------
-
-interface SheetProps {
-  titleId: string;
-  title: string;
-  detent: 'medium' | 'large';
-  onDetentChange: (detent: 'medium' | 'large') => void;
-  onClose: () => void;
-  sheetRef: RefObject<HTMLDivElement | null>;
-  reducedMotion: boolean;
-  footer: ReactNode;
-  children: ReactNode;
-}
-
-function Sheet({titleId, title, detent, onDetentChange, onClose, sheetRef, reducedMotion, footer, children}: SheetProps) {
-  const [dragY, setDragY] = useState<number | null>(null);
-  const startYRef = useRef(0);
-  const movedRef = useRef(false);
-
-  const onGrabberPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    startYRef.current = event.clientY;
-    movedRef.current = false;
-    setDragY(0);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const onGrabberPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (dragY == null) return;
-    const dy = event.clientY - startYRef.current;
-    if (Math.abs(dy) > 8) movedRef.current = true;
-    setDragY(dy);
-  };
-  const onGrabberPointerUp = () => {
-    if (dragY == null) return;
-    const dy = dragY;
-    setDragY(null);
-    if (!movedRef.current) return;
-    if (dy > 120 && detent === 'medium') onClose();
-    else if (dy > 60 && detent === 'large') onDetentChange('medium');
-    else if (dy < -60 && detent === 'medium') onDetentChange('large');
-  };
-  const onGrabberClick = () => {
-    if (movedRef.current) {
-      movedRef.current = false;
-      return;
-    }
-    onDetentChange(detent === 'medium' ? 'large' : 'medium');
-  };
-
-  const translate = dragY != null && dragY > 0 ? `translateY(${dragY}px)` : undefined;
-  return (
-    <div
-      ref={sheetRef}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      tabIndex={-1}
-      className="cho-sheet-in"
-      onKeyDown={event => trapTabKey(event, sheetRef.current)}
-      style={{
-        ...styles.sheet,
-        height: detent === 'medium' ? '55%' : 'calc(100% - 56px)',
-        transform: translate,
-        transition: dragY != null || reducedMotion ? 'none' : 'transform 240ms ease, height 240ms ease',
-      }}>
-      <button
-        type="button"
-        className="cho-btn cho-focusable"
-        style={styles.grabberZone}
-        aria-label="Resize sheet"
-        onPointerDown={onGrabberPointerDown}
-        onPointerMove={onGrabberPointerMove}
-        onPointerUp={onGrabberPointerUp}
-        onClick={onGrabberClick}>
-        <span style={styles.grabberPill} aria-hidden />
-      </button>
-      <div style={styles.sheetHeader}>
-        <span aria-hidden />
-        <h2 id={titleId} style={styles.sheetTitle}>
-          {title}
-        </h2>
-        <button type="button" className="cho-btn cho-focusable" style={styles.iconBtn} aria-label="Close sheet" onClick={onClose}>
-          <Icon icon={XIcon} size="md" color="inherit" />
-        </button>
-      </div>
-      <div style={styles.sheetBody}>{children}</div>
-      <div style={styles.sheetFooter}>{footer}</div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SWAP SHEET BODY — 15-row chore picker (the sheet body is the ONE legal
-// inner scroller; at LARGE detent the picker scrolls), 36px segmented
-// sibling radiogroup with arrow keys, optional note formField validating
-// ON BLUR (never per keystroke; error clears the moment the value is valid).
-// ---------------------------------------------------------------------------
-
-interface SwapSheetBodyProps {
-  chores: ChoreMap;
-  selectedChoreId: string;
-  acceptorId: KidId;
-  note: string;
-  noteError: string | null;
-  onSelectChore: (choreId: string) => void;
-  onSelectAcceptor: (kidId: KidId) => void;
-  onNoteChange: (note: string) => void;
-  onNoteBlur: () => void;
-}
-
-const NOTE_MAX = 80;
-
-function SwapSheetBody({
-  chores,
-  selectedChoreId,
-  acceptorId,
-  note,
-  noteError,
-  onSelectChore,
-  onSelectAcceptor,
-  onNoteChange,
-  onNoteBlur,
-}: SwapSheetBodyProps) {
-  const offererId = chores[selectedChoreId].kidId;
-  const siblings = KID_ORDER.filter(kidId => kidId !== offererId);
-  const pickable = CHORE_ORDER.map(id => chores[id]);
-  return (
-    <div>
-      <div style={styles.sheetSectionLabel}>Chore to swap</div>
-      <div style={styles.pickerCard} role="radiogroup" aria-label="Chore to swap">
-        {pickable.map((chore, index) => {
-          const disabled = chore.status !== 'pending';
-          const selected = chore.id === selectedChoreId;
-          return (
-            <div key={chore.id}>
-              {index > 0 ? <div style={styles.rowDivider} /> : null}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                disabled={disabled}
-                aria-disabled={disabled}
-                className="cho-btn cho-focusable"
-                style={{
-                  ...styles.pickerRow,
-                  ...(selected ? styles.pickerRowSelected : null),
-                  ...(disabled ? {opacity: 0.45} : null),
-                }}
-                onClick={() => onSelectChore(chore.id)}
-                onKeyDown={event =>
-                  moveRovingFocus(event, delta => {
-                    const enabled = pickable.filter(item => item.status === 'pending');
-                    const at = enabled.findIndex(item => item.id === selectedChoreId);
-                    const next = enabled[(at + delta + enabled.length) % enabled.length];
-                    if (next != null) onSelectChore(next.id);
-                  })
-                }>
-                <span style={{...styles.pickerRadio, ...(selected ? styles.pickerRadioOn : null)}} aria-hidden>
-                  {selected ? <span style={styles.pickerRadioDot} /> : null}
-                </span>
-                <span style={styles.pickerKidTag} aria-hidden>
-                  {KIDS[chore.kidId].initial}
-                </span>
-                <span style={styles.pickerTitle}>{chore.title}</span>
-                <span style={styles.pickerMeta}>{disabled ? 'Done' : `${chore.pts} pts`}</span>
-              </button>
-            </div>
-          );
-        })}
-      </div>
-
-      <div style={styles.sheetSectionLabel}>Offer to</div>
-      <div style={styles.segmented} role="radiogroup" aria-label="Offer to">
-        {siblings.map(kidId => {
-          const on = kidId === acceptorId;
-          return (
-            <button
-              key={kidId}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              className="cho-btn cho-focusable"
-              style={{...styles.segment, ...(on ? styles.segmentOn : null)}}
-              onClick={() => onSelectAcceptor(kidId)}
-              onKeyDown={event =>
-                moveRovingFocus(event, delta => {
-                  const at = siblings.indexOf(acceptorId);
-                  onSelectAcceptor(siblings[(at + delta + siblings.length) % siblings.length]);
-                })
-              }>
-              {KIDS[kidId].name}
-            </button>
-          );
-        })}
-      </div>
-
-      <div style={{...styles.formField, marginTop: 16}}>
-        <label htmlFor="cho-swap-note" style={styles.formLabel}>
-          Note (optional)
-        </label>
-        <input
-          id="cho-swap-note"
-          type="text"
-          value={note}
-          placeholder="Sweeten the deal…"
-          style={{
-            ...styles.formInput,
-            boxShadow: noteError != null ? 'inset 0 0 0 2px var(--color-error)' : undefined,
-          }}
-          aria-invalid={noteError != null}
-          aria-describedby={noteError != null ? 'cho-swap-note-error' : undefined}
-          onChange={event => onNoteChange(event.target.value)}
-          onBlur={onNoteBlur}
-        />
-        {noteError != null ? (
-          <span id="cho-swap-note-error" style={styles.fieldError}>
-            <Icon icon={AlertCircleIcon} size="sm" color="inherit" />
-            {noteError}
-          </span>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SKELETON — 4 rows at exact 60px chore geometry; deterministic widths;
-// one shared 1.6s shimmer sweep, REMOVED entirely under reduced motion.
-// ---------------------------------------------------------------------------
-
-function SkeletonRows() {
-  return (
-    <>
-      {SKELETON_PATTERN.map((pattern, index) => (
-        <div key={pattern.primary + pattern.secondary + String(index)}>
-          {index > 0 ? <div style={styles.rowDividerDeep} /> : null}
-          <div style={styles.skeletonRow} aria-hidden>
-            <span className="cho-shimmer" style={{...styles.skeletonSquare, position: 'relative', overflow: 'hidden'}} />
-            <span style={styles.skeletonBars}>
-              <span className="cho-shimmer" style={{...styles.skeletonBar, width: pattern.primary, position: 'relative', overflow: 'hidden'}} />
-              <span className="cho-shimmer" style={{...styles.skeletonBar, width: pattern.secondary, position: 'relative', overflow: 'hidden'}} />
-            </span>
-          </div>
-        </div>
-      ))}
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// ONE STATE OWNER — App holds {chores, swaps, ui}; every surface calls one
-// of the handlers below and every visible aggregate (rings, header counts,
-// badges, ladder dots, ticket states) DERIVES. Undo restores the exact
-// prior {chores, swaps, swapOrder} snapshot in one assignment.
-// ---------------------------------------------------------------------------
-
-type TabId = 'today' | 'streaks' | 'swaps' | 'family';
-
-const TAB_DEFS: Array<{id: TabId; label: string; title: string}> = [
-  {id: 'today', label: 'Today', title: 'Saturday chores'},
-  {id: 'streaks', label: 'Streaks', title: 'Streaks'},
-  {id: 'swaps', label: 'Swaps', title: 'Swaps'},
-  {id: 'family', label: 'Family', title: 'Family'},
-];
-
-interface UndoSnapshot {
-  chores: ChoreMap;
-  swaps: SwapMap;
-  swapOrder: string[];
-}
-
-interface ToastState {
-  seq: number;
-  text: string;
-  snapshot: UndoSnapshot | null;
-}
-
-interface UiState {
-  tab: TabId;
-  activeKidToday: KidId;
-  familyScreen: 'root' | 'approvals';
-  scrollByTab: Record<TabId, number>;
-  expandedSwapIds: string[];
-  menuChoreId: string | null;
-  sheetOpen: boolean;
-  sheetDetent: 'medium' | 'large';
-  sheetChoreId: string;
-  sheetAcceptorId: KidId;
-  sheetNote: string;
-  sheetNoteError: string | null;
-  loading: boolean;
-  toast: ToastState | null;
-}
-
-interface ChoreoState {
-  chores: ChoreMap;
-  swaps: SwapMap;
-  swapOrder: string[];
-  ui: UiState;
-}
-
-const INITIAL_STATE: ChoreoState = {
-  chores: Object.fromEntries(CHORE_LIST.map(chore => [chore.id, chore])),
-  swaps: Object.fromEntries(SWAP_LIST.map(swap => [swap.id, swap])),
-  swapOrder: SWAP_ORDER,
-  ui: {
-    tab: 'today',
-    activeKidToday: 'maya',
-    familyScreen: 'root',
-    scrollByTab: {today: 0, streaks: 0, swaps: 0, family: 0},
-    expandedSwapIds: [],
-    menuChoreId: null,
-    sheetOpen: false,
-    sheetDetent: 'medium',
-    sheetChoreId: 'm2',
-    sheetAcceptorId: 'leo',
-    sheetNote: '',
-    sheetNoteError: null,
-    loading: false,
-    toast: null,
-  },
-};
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function MobileChoreStreakChartTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 720px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth >= 720 : isWideViewport;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  const [state, setState] = useState<ChoreoState>(INITIAL_STATE);
-  const {chores, swaps, swapOrder, ui} = state;
-
-  const shellRef = useRef<HTMLDivElement | null>(null);
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const sheetOpenerRef = useRef<HTMLElement | null>(null);
-  const menuOpenerRef = useRef<HTMLElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const toastSeqRef = useRef(0);
-
-  const patchUi = useCallback((patch: Partial<UiState>) => {
-    setState(prev => ({...prev, ui: {...prev.ui, ...patch}}));
-  }, []);
-
-  const nextToast = (text: string, snapshot: UndoSnapshot | null): ToastState => {
-    toastSeqRef.current += 1;
-    return {seq: toastSeqRef.current, text, snapshot};
-  };
-
-  /**
-   * Every reversible mutation flows through here: snapshot first, apply,
-   * toast with Undo. NO confirm dialogs anywhere — everything is one
-   * snapshot deep (undoOverConfirm).
-   */
-  const mutate = (
-    apply: (prev: ChoreoState) => Pick<ChoreoState, 'chores' | 'swaps' | 'swapOrder'>,
-    text: (next: ChoreoState) => string,
-    uiPatch?: Partial<UiState>,
-  ) => {
-    setState(prev => {
-      const snapshot: UndoSnapshot = {chores: prev.chores, swaps: prev.swaps, swapOrder: prev.swapOrder};
-      const applied = apply(prev);
-      const next: ChoreoState = {...prev, ...applied};
-      return {
-        ...next,
-        ui: {
-          ...prev.ui,
-          menuChoreId: null,
-          loading: false,
-          ...uiPatch,
-          toast: nextToast(text(next), snapshot),
-        },
-      };
-    });
-  };
-
-  /** ONE assignment restores {chores, swaps, swapOrder}; toast reads 'Restored'. */
-  const undo = () => {
-    setState(prev => {
-      const snapshot = prev.ui.toast?.snapshot;
-      if (snapshot == null) return prev;
-      return {
-        ...prev,
-        ...snapshot,
-        ui: {...prev.ui, toast: nextToast('Restored', null)},
-      };
-    });
-  };
-
-  // DERIVED — never stored twice.
-  const counts = Object.fromEntries(KID_ORDER.map(kidId => [kidId, kidCounts(chores, kidId)])) as Record<
-    KidId,
-    ReturnType<typeof kidCounts>
-  >;
-  const totalDone = KID_ORDER.reduce((sum, kidId) => sum + counts[kidId].done, 0);
-  const totalChores = KID_ORDER.reduce((sum, kidId) => sum + counts[kidId].total, 0);
-  const ptsDone = KID_ORDER.reduce((sum, kidId) => sum + counts[kidId].ptsDone, 0);
-  const ptsTotal = KID_ORDER.reduce((sum, kidId) => sum + counts[kidId].ptsTotal, 0);
-  const swapsBadge = pendingSwapCount(swaps, swapOrder, chores);
-  const familyBadge = approvalCount(swaps, swapOrder, chores);
-  const passesLeft = SICK_DAY_PASSES_MONTHLY - shieldsUsed();
-  const bestKid = KID_ORDER.reduce((best, kidId) => (kidStreak(chores, kidId) > kidStreak(chores, best) ? kidId : best), KID_ORDER[0]);
-  const activeKid = KIDS[ui.activeKidToday];
-  const activeKidChores = choresFor(chores, ui.activeKidToday);
-  const activeCounts = counts[ui.activeKidToday];
-  const tabDef = TAB_DEFS.find(def => def.id === ui.tab) ?? TAB_DEFS[0];
-  const navTitle = ui.tab === 'family' && ui.familyScreen === 'approvals' ? 'Approvals' : tabDef.title;
-
-  // LARGE-TITLE COLLAPSE — IntersectionObserver sentinel above the large
-  // title; the navBar center title fades in once the sentinel scrolls
-  // under the chrome. User-scroll driven, so it stays deterministic.
-  const [sentinelVisible, setSentinelVisible] = useState(true);
   useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (sentinel == null) return undefined;
-    const observer = new IntersectionObserver(
-      entries => {
-        const entry = entries[0];
-        if (entry != null) setSentinelVisible(entry.isIntersecting);
+    if (toast === null) return;
+    const t = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const kid = kidOf(kidId);
+  const listOf = (id: KidId) => chores.filter(c => c.kid === id);
+  const mine = listOf(kidId);
+  const left = mine.filter(c => !c.done).length;
+  const doneAll = chores.filter(c => c.done).length;
+  const allDone = (id: KidId) => listOf(id).every(c => c.done);
+  const streak = (k: Kid) => k.streak + (allDone(k.id) ? 1 : 0);
+  const openTrades = trades.filter(t => [t.from, t.to].every(id => chores.find(c => c.id === id)?.done === false));
+  const marbles = (id: KidId) => MARBLES_BEFORE[id] + listOf(id).filter(c => c.done).length;
+  const inJar = KIDS.reduce((n, k) => n + marbles(k.id), 0);
+
+  const setDone = (chore: Chore, done: boolean) => {
+    const before = chores;
+    setChores(now => now.map(c => (c.id === chore.id ? {...c, done} : c)));
+    const finishes = done && listOf(chore.kid).every(c => c.done || c.id === chore.id);
+    const who = kidOf(chore.kid);
+    setToast({
+      text: finishes ? `${who.name} is done for today. Day ${who.streak + 1}!` : done ? `${chore.name}, done` : `${chore.name} is back on the list`,
+      undo: () => setChores(before),
+    });
+  };
+
+  const accept = (t: Trade) => {
+    const before = chores;
+    const a = chores.find(c => c.id === t.from);
+    const b = chores.find(c => c.id === t.to);
+    if (!a || !b) return;
+    setChores(now => now.map(c => (c.id === a.id ? {...c, kid: b.kid} : c.id === b.id ? {...c, kid: a.kid} : c)));
+    setTrades(now => now.filter(x => x.id !== t.id));
+    setToast({
+      text: `${kidOf(a.kid).name} and ${kidOf(b.kid).name} traded`,
+      undo: () => {
+        setChores(before);
+        setTrades(trades);
       },
-      {rootMargin: '-56px 0px 0px 0px'},
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, []);
-  const compactTitleVisible = !sentinelVisible || (ui.tab === 'family' && ui.familyScreen === 'approvals');
-
-  // FOCUS PLUMBING — sheet focus enters with preventScroll (binding
-  // amendment: plain .focus() scroll-reveals the animating sheet inside
-  // the locked overflow-hidden column and beaches it mid-screen).
-  useEffect(() => {
-    if (ui.sheetOpen) sheetRef.current?.focus({preventScroll: true});
-  }, [ui.sheetOpen]);
-  useEffect(() => {
-    if (ui.menuChoreId != null) menuRef.current?.querySelector('button')?.focus({preventScroll: true});
-  }, [ui.menuChoreId]);
-
-  // Escape closes the TOPMOST overlay only: anchored menu > sheet.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      if (ui.menuChoreId != null) {
-        patchUi({menuChoreId: null});
-        menuOpenerRef.current?.focus();
-      } else if (ui.sheetOpen) {
-        patchUi({sheetOpen: false});
-        sheetOpenerRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [ui.menuChoreId, ui.sheetOpen, patchUi]);
-
-  // PER-TAB SCROLL — record on exit, restore on entry (the demo's outer
-  // scroller owns the page; sticky chrome is width-independent).
-  const switchTab = (tab: TabId) => {
-    const scroller = getScrollParent(shellRef.current);
-    if (tab === ui.tab) {
-      // The one legal reset: re-tap pops to root + scrolls top.
-      patchUi({familyScreen: ui.tab === 'family' ? 'root' : ui.familyScreen});
-      scroller.scrollTop = 0;
-      return;
-    }
-    const wasLoading = ui.loading;
-    setState(prev => ({
-      ...prev,
-      ui: {
-        ...prev.ui,
-        scrollByTab: {...prev.ui.scrollByTab, [prev.ui.tab]: scroller.scrollTop},
-        tab,
-        // Overlays close on tab switch; the toast dock persists.
-        sheetOpen: false,
-        menuChoreId: null,
-        loading: false,
-        toast: wasLoading ? nextToast('Updated just now', null) : prev.ui.toast,
-      },
-    }));
-  };
-  useEffect(() => {
-    const scroller = getScrollParent(shellRef.current);
-    scroller.scrollTop = ui.scrollByTab[ui.tab] ?? 0;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ui.tab]);
-
-  // MUTATIONS ----------------------------------------------------------------
-
-  const setChore = (prev: ChoreoState, choreId: string, patch: Partial<Chore>) => ({
-    chores: {...prev.chores, [choreId]: {...prev.chores[choreId], ...patch}},
-    swaps: prev.swaps,
-    swapOrder: prev.swapOrder,
-  });
-
-  /** Plain tap: pending→done (or →claimed on parentCheck rows). */
-  const completeChore = (choreId: string) => {
-    const chore = chores[choreId];
-    if (chore.status !== 'pending') return;
-    if (chore.parentCheck) {
-      mutate(
-        prev => setChore(prev, choreId, {status: 'claimed'}),
-        () => `${chore.title} claimed — needs parent check`,
-      );
-      return;
-    }
-    mutate(
-      prev => setChore(prev, choreId, {status: 'done'}),
-      next => {
-        const streak = kidStreak(next.chores, chore.kidId);
-        return kidSatDone(next.chores, chore.kidId)
-          ? `${chore.title} done — streak ${streak}`
-          : `${chore.title} done`;
-      },
-    );
-  };
-
-  const uncompleteChore = (choreId: string) => {
-    const chore = chores[choreId];
-    mutate(
-      prev => setChore(prev, choreId, {status: 'pending'}),
-      () => `${chore.title} marked not done`,
-    );
-  };
-
-  /** Hold-to-verify commit (also reachable via menu + Approvals screen). */
-  const verifyChore = (choreId: string) => {
-    const chore = chores[choreId];
-    mutate(
-      prev => setChore(prev, choreId, {status: 'verified'}),
-      () => `${chore.title} verified`,
-    );
-  };
-
-  /** Approve executes immediately + Undo, never a confirm. */
-  const approveSwap = (swapId: string) => {
-    const swap = swaps[swapId];
-    const chore = chores[swap.choreId];
-    mutate(
-      prev => ({
-        chores: {...prev.chores, [swap.choreId]: {...prev.chores[swap.choreId], kidId: swap.acceptorId}},
-        swaps: {...prev.swaps, [swapId]: {...prev.swaps[swapId], state: 'approved' as const}},
-        swapOrder: prev.swapOrder,
-      }),
-      () => `Swap approved — ${chore.title} moves to ${KIDS[swap.acceptorId].name}`,
-    );
-  };
-
-  const sendOffer = () => {
-    if (ui.sheetNote.length > NOTE_MAX) {
-      // Submit stays enabled; pressing it validates and focuses the fix.
-      patchUi({sheetNoteError: `Keep the note under ${NOTE_MAX} characters`});
-      document.getElementById('cho-swap-note')?.focus();
-      return;
-    }
-    const chore = chores[ui.sheetChoreId];
-    const acceptor = KIDS[ui.sheetAcceptorId];
-    const newId = NEW_SWAP_IDS[Math.min(swapOrder.length - SWAP_ORDER.length, NEW_SWAP_IDS.length - 1)];
-    mutate(
-      prev => ({
-        chores: prev.chores,
-        swaps: {
-          ...prev.swaps,
-          [newId]: {
-            id: newId,
-            choreId: chore.id,
-            offererId: chore.kidId,
-            acceptorId: acceptor.id,
-            state: 'offered' as const,
-            note: prev.ui.sheetNote.trim() === '' ? null : prev.ui.sheetNote.trim(),
-            sentLabel: 'Sent just now',
-          },
-        },
-        swapOrder: [...prev.swapOrder, newId],
-      }),
-      () => `Offer sent to ${acceptor.name}`,
-      {sheetOpen: false, sheetNote: '', sheetNoteError: null},
-    );
-    sheetOpenerRef.current?.focus();
-  };
-
-  const openSheet = (opener: HTMLElement | null) => {
-    sheetOpenerRef.current = opener;
-    const firstPending = CHORE_ORDER.find(id => chores[id].status === 'pending') ?? CHORE_ORDER[0];
-    const offerer = chores[firstPending].kidId;
-    patchUi({
-      sheetOpen: true,
-      sheetDetent: 'medium',
-      sheetChoreId: firstPending,
-      sheetAcceptorId: KID_ORDER.find(kidId => kidId !== offerer) ?? 'leo',
-      sheetNote: '',
-      sheetNoteError: null,
-      menuChoreId: null,
-    });
-  };
-  const closeSheet = () => {
-    patchUi({sheetOpen: false});
-    sheetOpenerRef.current?.focus();
-  };
-
-  const onRefresh = () => {
-    patchUi({loading: true, toast: nextToast('Loading', null)});
-  };
-  const selectKid = (kidId: KidId) => {
-    patchUi({
-      activeKidToday: kidId,
-      menuChoreId: null,
-      loading: false,
-      ...(ui.loading ? {toast: nextToast('Updated just now', null)} : null),
     });
   };
 
-  const toggleMenu = (choreId: string, opener: HTMLElement) => {
-    menuOpenerRef.current = opener;
-    patchUi({menuChoreId: ui.menuChoreId === choreId ? null : choreId});
+  const giving = chores.find(c => c.id === give);
+  const wanting = chores.find(c => c.id === want);
+  const offer = () => {
+    if (!giving || !wanting) return;
+    setTrades(now => [...now, {id: `t-${now.length}-${giving.id}`, from: giving.id, to: wanting.id, why: `${kidOf(giving.kid).name} asked`}]);
+    setMaking(false);
+    setToast({text: `Asked ${kidOf(wanting.kid).name}. A grown-up has to say yes.`});
   };
-
-  const toggleTicket = (swapId: string) => {
-    patchUi({
-      expandedSwapIds: ui.expandedSwapIds.includes(swapId)
-        ? ui.expandedSwapIds.filter(id => id !== swapId)
-        : [...ui.expandedSwapIds, swapId],
-    });
-  };
-
-  const menuActionsFor = (chore: Chore): MenuAction[] => {
-    const closeThen = (run: () => void) => () => {
-      run();
-      menuOpenerRef.current?.focus();
-    };
-    if (chore.status === 'pending' && chore.parentCheck) {
-      return [
-        {id: 'claim', label: 'Mark claimed', run: closeThen(() => completeChore(chore.id))},
-        {id: 'verify', label: 'Mark verified', run: closeThen(() => verifyChore(chore.id))},
-      ];
-    }
-    if (chore.status === 'pending') {
-      return [{id: 'done', label: 'Mark done', run: closeThen(() => completeChore(chore.id))}];
-    }
-    if (chore.status === 'claimed') {
-      return [
-        {id: 'verify', label: 'Mark verified', run: closeThen(() => verifyChore(chore.id))},
-        {id: 'undone', label: 'Return to to-do', run: closeThen(() => uncompleteChore(chore.id))},
-      ];
-    }
-    return [{id: 'undone', label: 'Mark not done', run: closeThen(() => uncompleteChore(chore.id))}];
-  };
-
-  // Live ticket bound to a chore (Today shows it inline under its row).
-  const ticketForChore = (choreId: string): Swap | null => {
-    const id = swapOrder.find(swapId => swaps[swapId].choreId === choreId && ticketState(swaps[swapId], chores) !== 'approved');
-    return id == null ? null : swaps[id];
-  };
-
-  const shellStyle: CSSProperties = {
-    ...styles.shell,
-    ...(ui.sheetOpen ? styles.shellLocked : null),
-    ...(isDesktopColumn ? styles.shellDesktop : null),
-  };
-
-  // TAB CONTENT ---------------------------------------------------------------
-
-  const todayContent = (
-    <>
-      <div style={styles.kidSwitcher} role="radiogroup" aria-label="Choose kid">
-        {KID_ORDER.map(kidId => {
-          const kid = KIDS[kidId];
-          const active = kidId === ui.activeKidToday;
-          const kidChores = choresFor(chores, kidId);
-          return (
-            <button
-              key={kidId}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              tabIndex={active ? 0 : -1}
-              className="cho-btn cho-focusable"
-              style={styles.kidRingButton}
-              aria-label={`${kid.name}, ${counts[kidId].done} of ${counts[kidId].total} done`}
-              onClick={() => selectKid(kidId)}
-              onKeyDown={event =>
-                moveRovingFocus(event, delta => {
-                  const at = KID_ORDER.indexOf(ui.activeKidToday);
-                  const next = KID_ORDER[(at + delta + KID_ORDER.length) % KID_ORDER.length];
-                  selectKid(next);
-                  const btn = document.getElementById(`cho-kid-${next}`);
-                  btn?.focus();
-                })
-              }
-              id={`cho-kid-${kidId}`}>
-              <KidRing kid={kid} chores={kidChores} />
-              <span style={{...styles.kidName, ...(active ? styles.kidNameActive : null)}}>{kid.name}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      <h2 style={styles.sectionHeader}>
-        {activeKid.name} — {activeCounts.done} of {activeCounts.total} done
-      </h2>
-      <div style={styles.listCard} aria-busy={ui.loading || undefined}>
-        {ui.loading ? (
-          <SkeletonRows />
-        ) : (
-          activeKidChores.map((chore, index) => {
-            const boundSwap = ticketForChore(chore.id);
-            return (
-              <ChoreRowView
-                key={chore.id}
-                chore={chore}
-                streak={kidStreak(chores, chore.kidId)}
-                isLast={index === activeKidChores.length - 1}
-                menuOpen={ui.menuChoreId === chore.id}
-                reducedMotion={reducedMotion}
-                menuRef={menuRef}
-                menuActions={menuActionsFor(chore)}
-                onCheckTap={() => {
-                  if (chore.status === 'pending') completeChore(chore.id);
-                  else if (chore.status === 'claimed') {
-                    patchUi({toast: nextToast('Hold the check to verify — or use the row menu', null)});
-                  } else uncompleteChore(chore.id);
-                }}
-                onHoldComplete={() => verifyChore(chore.id)}
-                onTextTap={() => {
-                  if (chore.status === 'pending' && !chore.parentCheck) completeChore(chore.id);
-                  else if (chore.status === 'done') uncompleteChore(chore.id);
-                  else patchUi({toast: nextToast(chore.status === 'claimed' ? 'Hold the check to verify — or use the row menu' : 'Verified — use the row menu to change', null)});
-                }}
-                onToggleMenu={opener => toggleMenu(chore.id, opener)}
-                inlineTicket={
-                  boundSwap != null ? (
-                    <SwapTicketView
-                      swap={boundSwap}
-                      chore={chores[boundSwap.choreId]}
-                      displayState={ticketState(boundSwap, chores)}
-                      expanded={ui.expandedSwapIds.includes(boundSwap.id)}
-                      onToggle={() => toggleTicket(boundSwap.id)}
-                      onApprove={null}
-                    />
-                  ) : null
-                }
-              />
-            );
-          })
-        )}
-      </div>
-      {!ui.loading && activeCounts.done === activeCounts.total ? (
-        <p style={styles.terminalCaption}>
-          All {activeCounts.total} done — {activeCounts.ptsDone} pts
-        </p>
-      ) : null}
-    </>
-  );
-
-  const streaksContent = (
-    <div style={{display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12}}>
-      {KID_ORDER.map(kidId => (
-        <StreakLadderCard
-          key={kidId}
-          kid={KIDS[kidId]}
-          streak={kidStreak(chores, kidId)}
-          satDone={kidSatDone(chores, kidId)}
-          reducedMotion={reducedMotion}
-        />
-      ))}
-      <h2 style={{...styles.sectionHeader, margin: '8px 0 -4px'}}>Family best</h2>
-      <div style={styles.listCard}>
-        <div style={styles.familyBestRow}>
-          <span style={{...styles.utilityLabel, fontWeight: 500}}>{KIDS[bestKid].name}</span>
-          <FlameCount
-            value={kidStreak(chores, bestKid)}
-            reducedMotion={reducedMotion}
-            label={`Family best ${kidStreak(chores, bestKid)} days`}
-          />
-          <span style={styles.ladderCountUnit}>days</span>
-        </div>
-      </div>
-    </div>
-  );
-
-  const swapsContent = (
-    <>
-      <h2 style={styles.sectionHeader}>Pending swaps</h2>
-      <div style={{display: 'flex', flexDirection: 'column', gap: 12}}>
-        {swapOrder.map(swapId => (
-          <div key={swapId} style={styles.listCard}>
-            <SwapTicketView
-              swap={swaps[swapId]}
-              chore={chores[swaps[swapId].choreId]}
-              displayState={ticketState(swaps[swapId], chores)}
-              expanded={ui.expandedSwapIds.includes(swapId)}
-              onToggle={() => toggleTicket(swapId)}
-              onApprove={() => approveSwap(swapId)}
-            />
-          </div>
-        ))}
-      </div>
-    </>
-  );
-
-  const approvalItems: Array<{id: string; title: string; meta: string; action: string; run: () => void}> = [
-    ...swapOrder
-      .filter(swapId => ticketState(swaps[swapId], chores) === 'awaiting')
-      .map(swapId => {
-        const swap = swaps[swapId];
-        return {
-          id: swapId,
-          title: `${KIDS[swap.offererId].name} → ${KIDS[swap.acceptorId].name} · ${chores[swap.choreId].title}`,
-          meta: `${swap.id} · both kids agreed`,
-          action: 'Approve',
-          run: () => approveSwap(swapId),
-        };
-      }),
-    ...CHORE_ORDER.filter(id => chores[id].parentCheck && chores[id].status === 'claimed').map(choreId => ({
-      id: choreId,
-      title: `${KIDS[chores[choreId].kidId].name} · ${chores[choreId].title}`,
-      meta: 'Claimed — needs your check',
-      action: 'Verify',
-      run: () => verifyChore(choreId),
-    })),
-  ];
-
-  const familyContent =
-    ui.familyScreen === 'approvals' ? (
-      <>
-        <h2 style={styles.sectionHeader}>Waiting on you</h2>
-        <div style={styles.listCard}>
-          {approvalItems.length === 0 ? (
-            <div style={styles.emptyState}>
-              <span style={styles.emptyCircle}>
-                <Icon icon={CheckCircle2Icon} size="lg" color="inherit" />
-              </span>
-              <h3 style={styles.emptyTitle}>All clear</h3>
-              <p style={styles.emptyBody}>Approvals and parent checks appear here.</p>
-            </div>
-          ) : (
-            approvalItems.map((item, index) => (
-              <div key={item.id}>
-                {index > 0 ? <div style={styles.rowDivider} /> : null}
-                <div style={styles.approvalRow}>
-                  <div style={styles.approvalText}>
-                    <span style={styles.choreTitle}>{item.title}</span>
-                    <span style={styles.choreMeta}>{item.meta}</span>
-                  </div>
-                  <button type="button" className="cho-btn cho-focusable" style={styles.approveBtn} onClick={item.run}>
-                    {item.action}
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </>
-    ) : (
-      <>
-        <h2 style={styles.sectionHeader}>Household</h2>
-        <div style={styles.listCard}>
-          <button
-            type="button"
-            className="cho-btn cho-focusable"
-            style={styles.utilityRow}
-            onClick={() => patchUi({familyScreen: 'approvals'})}>
-            <span style={styles.utilityLabel}>Approvals</span>
-            {familyBadge > 0 ? <span style={styles.utilityBadge}>{familyBadge}</span> : null}
-            <span style={styles.utilityChevron}>
-              <Icon icon={ChevronRightIcon} size="sm" color="inherit" />
-            </span>
-          </button>
-          <div style={styles.rowDivider} />
-          <button
-            type="button"
-            className="cho-btn cho-focusable"
-            style={styles.utilityRow}
-            onClick={() => patchUi({tab: 'streaks', menuChoreId: null})}>
-            <span style={styles.utilityLabel}>Sick-day passes</span>
-            <span style={styles.utilityValue}>{passesLeft} left</span>
-            <span style={styles.utilityChevron}>
-              <Icon icon={ChevronRightIcon} size="sm" color="inherit" />
-            </span>
-          </button>
-          <div style={styles.rowDivider} />
-          <button
-            type="button"
-            className="cho-btn cho-focusable"
-            style={styles.utilityRow}
-            onClick={() => patchUi({toast: nextToast(`Points this week: ${ptsDone} of ${ptsTotal}`, null)})}>
-            <span style={styles.utilityLabel}>Points this week</span>
-            <span style={styles.utilityValue}>
-              {ptsDone} of {ptsTotal} pts
-            </span>
-          </button>
-          <div style={styles.rowDivider} />
-          <button
-            type="button"
-            className="cho-btn cho-focusable"
-            style={styles.utilityRow}
-            onClick={() => patchUi({toast: nextToast('Manage kids lives in parent settings', null)})}>
-            <span style={styles.utilityLabel}>Manage kids</span>
-            <span style={styles.utilityChevron}>
-              <Icon icon={ChevronRightIcon} size="sm" color="inherit" />
-            </span>
-          </button>
-        </div>
-      </>
-    );
-
-  const TAB_ICONS: Record<TabId, typeof CheckSquareIcon> = {
-    today: CheckSquareIcon,
-    streaks: FlameIcon,
-    swaps: ArrowLeftRightIcon,
-    family: UsersIcon,
-  };
-  const tabBadges: Partial<Record<TabId, number>> = {swaps: swapsBadge, family: familyBadge};
 
   return (
-    <div ref={wrapRef} style={styles.wrap}>
-      <style>{CHOREO_CSS}</style>
-      <div ref={shellRef} style={shellStyle}>
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            {ui.tab === 'family' && ui.familyScreen === 'approvals' ? (
-              <button
-                type="button"
-                className="cho-btn cho-focusable"
-                style={styles.backBtn}
-                onClick={() => patchUi({familyScreen: 'root'})}>
-                <Icon icon={ChevronLeftIcon} size="md" color="inherit" />
-                <span style={styles.backLabel}>Family</span>
-              </button>
-            ) : (
-              <ChoreoMark />
-            )}
-          </div>
-          <span className="cho-fade" style={{...styles.navTitle, opacity: compactTitleVisible ? 1 : 0}} aria-hidden={!compactTitleVisible}>
-            {navTitle}
-          </span>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="cho-btn cho-focusable"
-              style={styles.iconBtn}
-              aria-label="Refresh"
-              onClick={onRefresh}>
-              <Icon icon={RefreshCwIcon} size="md" color="inherit" />
-            </button>
-          </div>
-        </header>
-
-        <main style={styles.main}>
-          {/* Sentinel for the large-title collapse (0 height, above title). */}
-          <div ref={sentinelRef} aria-hidden />
-          {ui.tab === 'family' && ui.familyScreen === 'approvals' ? (
-            <h1 className="cho-vh">Approvals</h1>
-          ) : (
-            <div style={styles.largeTitle}>
-              <h1 style={styles.largeTitleText}>{tabDef.title}</h1>
-            </div>
-          )}
-          {ui.tab === 'today' ? (
-            <p style={styles.headerCaption}>
-              Sat Jul 4 · {totalDone} of {totalChores} done · {ptsDone} of {ptsTotal} pts
+    <div style={TOKENS} {...stylex.props(styles.page)}>
+      <main {...stylex.props(styles.phone)}>
+        <div {...stylex.props(styles.scroll)} key={tab}>
+          <header {...stylex.props(styles.head)}>
+            <h1 {...stylex.props(styles.title)}>{tab === 'today' ? 'Saturday chores' : tab === 'chart' ? 'This week' : 'Trades'}</h1>
+            <p {...stylex.props(styles.sub)}>
+              {tab === 'today' ? `${doneAll} of ${chores.length} done around the house` : null}
+              {tab === 'chart' ? 'A star for every day with nothing left' : null}
+              {tab === 'trades' ? (openTrades.length === 0 ? 'No one’s asking' : `${openTrades.length} waiting for a grown-up`) : null}
             </p>
+          </header>
+
+          {tab === 'today' ? (
+            <>
+              <div role="radiogroup" aria-label="Kid" {...stylex.props(styles.kids)}>
+                {KIDS.map(k => {
+                  const list = listOf(k.id);
+                  const on = k.id === kidId;
+                  return (
+                    <button key={k.id} type="button" role="radio" aria-checked={on} aria-label={`${k.name}, ${list.filter(c => c.done).length} of ${list.length} done`} {...stylex.props(styles.kid)} onClick={() => setKidId(k.id)}>
+                      <Ring kid={k} chores={list} on={on} />
+                      <span {...stylex.props(styles.kidName, on && styles.kidNameOn)}>{k.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <section aria-label={`${kid.name}’s chores`} style={kidVars(kid.id)} {...stylex.props(styles.board)}>
+                <div {...stylex.props(styles.boardHead)}>
+                  <h2 {...stylex.props(styles.h2)}>{left === 0 ? `${kid.name} is all done` : `${kid.name} has ${left} left`}</h2>
+                  <Streak days={streak(kid)} lit={allDone(kid.id)} />
+                </div>
+                <ul {...stylex.props(styles.list)}>
+                  {mine.map((c, i) => <ChoreRow key={c.id} chore={c} tilt={((i * 37) % 17) - 8} onDone={done => setDone(c, done)} />)}
+                </ul>
+              </section>
+            </>
           ) : null}
 
-          {ui.tab === 'today' ? todayContent : null}
-          {ui.tab === 'streaks' ? streaksContent : null}
-          {ui.tab === 'swaps' ? swapsContent : null}
-          {ui.tab === 'family' ? familyContent : null}
-          <div style={styles.bottomSpacer} />
-        </main>
+          {tab === 'chart' ? (
+            <>
+              <div {...stylex.props(styles.chart)} role="table" aria-label="Stars this week">
+                <div role="row" {...stylex.props(styles.chartRow)}>
+                  <span role="columnheader" {...stylex.props(styles.hidden)}>Kid</span><span aria-hidden="true" />
+                  {DAYS.map((d, i) => <span key={d} role="columnheader" {...stylex.props(styles.day, i === 6 && styles.dayToday)}>{d}</span>)}
+                </div>
+                {KIDS.map((k, row) => (
+                  <div key={k.id} role="row" style={kidVars(k.id)} {...stylex.props(styles.chartRow, styles.chartKid)}>
+                    <span role="rowheader" {...stylex.props(styles.chartFace)}><Face kid={k} size={40} /><span {...stylex.props(styles.hidden)}>{k.name}</span></span>
+                    {[...k.week, allDone(k.id) ? 's' : 'o'].map((mark, i) => <Mark key={i} mark={mark} tilt={((i * 29 + row * 13) % 23) - 11} today={i === 6} />)}
+                  </div>
+                ))}
+              </div>
+              <ul {...stylex.props(styles.streaks)}>
+                {KIDS.map(k => (
+                  <li key={k.id} style={kidVars(k.id)} {...stylex.props(styles.streakRow)}>
+                    <span {...stylex.props(styles.streakName)}>{k.name}</span>
+                    <span {...stylex.props(styles.streakNote)}>
+                      {allDone(k.id) ? 'Today counts' : `${listOf(k.id).filter(c => !c.done).length} to go to keep it`}
+                      {k.week.includes('c') ? ', sick day skipped' : ''}
+                    </span>
+                    <Streak days={streak(k)} lit={allDone(k.id)} />
+                  </li>
+                ))}
+              </ul>
+              <section aria-label="Family jar" {...stylex.props(styles.jarRow)}>
+                <Jar counts={KIDS.map(k => ({id: k.id, n: marbles(k.id)}))} />
+                <div>
+                  <h2 {...stylex.props(styles.h2)}>Pizza night</h2>
+                  <p {...stylex.props(styles.jarCount)}>{inJar}<span {...stylex.props(styles.jarOf)}> of {JAR_GOAL}</span></p>
+                  <p {...stylex.props(styles.sub)}>One marble per chore, from everyone.</p>
+                </div>
+              </section>
+            </>
+          ) : null}
 
-        {ui.tab === 'swaps' ? (
-          <div style={styles.swapFooter}>
-            <button
-              type="button"
-              className="cho-btn cho-focusable"
-              style={styles.primaryBtn}
-              onClick={event => openSheet(event.currentTarget)}>
-              Propose swap
-            </button>
-          </div>
-        ) : null}
-
-        {/* THE one polite live region — sticky-in-flow above the tabBar. */}
-        <div
-          style={{...styles.toastAnchor, bottom: ui.tab === 'swaps' ? 156 : 76}}
-          aria-live="polite">
-          {ui.toast != null ? (
-            <div key={ui.toast.seq} style={styles.toast} className="cho-fade">
-              <span style={styles.toastText}>{ui.toast.text}</span>
-              {ui.toast.snapshot != null ? (
-                <>
-                  <span style={styles.toastRule} aria-hidden />
-                  <button type="button" className="cho-btn cho-focusable" style={styles.toastUndoBtn} onClick={undo}>
-                    Undo
-                  </button>
-                </>
+          {tab === 'trades' ? (
+            <div {...stylex.props(styles.tickets)}>
+              {openTrades.length === 0 ? (
+                <div {...stylex.props(styles.empty)}>
+                  <Heading level={2}>Everyone’s keeping their own</Heading>
+                  <p {...stylex.props(styles.sub)}>Two kids can trade any chores that aren’t done yet.</p>
+                </div>
               ) : null}
+              {openTrades.map(t => {
+                const a = chores.find(c => c.id === t.from);
+                const b = chores.find(c => c.id === t.to);
+                if (!a || !b) return null;
+                return (
+                  <article key={t.id} {...stylex.props(styles.ticket)} aria-label={t.why}>
+                    <div style={kidVars(a.kid)} {...stylex.props(styles.half)}>
+                      <Sticker art={a.art} size={46} />
+                      <span {...stylex.props(styles.halfText)}><b {...stylex.props(styles.halfKid)}>{kidOf(a.kid).name} gives</b>{a.name}</span>
+                    </div>
+                    <span {...stylex.props(styles.swapDot)} aria-hidden="true"><Icon icon={ArrowUpDownIcon} size="sm" /></span>
+                    <div style={kidVars(b.kid)} {...stylex.props(styles.half, styles.halfLow)}>
+                      <Sticker art={b.art} size={46} />
+                      <span {...stylex.props(styles.halfText)}><b {...stylex.props(styles.halfKid)}>{kidOf(b.kid).name} gives</b>{b.name}</span>
+                    </div>
+                    <div {...stylex.props(styles.ticketFoot)}>
+                      <button type="button" {...stylex.props(styles.no)} onClick={() => { const before = trades; setTrades(now => now.filter(x => x.id !== t.id)); setToast({text: 'Trade turned down', undo: () => setTrades(before)}); }}>No</button>
+                      <button type="button" {...stylex.props(styles.yes)} onClick={() => accept(t)}>Yes, trade</button>
+                    </div>
+                  </article>
+                );
+              })}
+              <button type="button" {...stylex.props(styles.ask)} onClick={() => { setGive(null); setWant(null); setMaking(true); }}>Ask for a trade</button>
             </div>
           ) : null}
         </div>
 
-        <nav style={styles.tabBar} role="tablist" aria-label="Choreo tabs">
-          {TAB_DEFS.map(def => {
-            const active = def.id === ui.tab;
-            const badge = tabBadges[def.id];
-            return (
-              <button
-                key={def.id}
-                type="button"
-                role="tab"
-                id={`cho-tab-${def.id}`}
-                aria-selected={active}
-                tabIndex={active ? 0 : -1}
-                className="cho-btn cho-focusable"
-                style={{...styles.tabItem, ...(active ? {color: BRAND_TEXT} : null)}}
-                onClick={() => switchTab(def.id)}
-                onKeyDown={event =>
-                  moveRovingFocus(event, delta => {
-                    const at = TAB_DEFS.findIndex(item => item.id === ui.tab);
-                    const next = TAB_DEFS[(at + delta + TAB_DEFS.length) % TAB_DEFS.length];
-                    switchTab(next.id);
-                    document.getElementById(`cho-tab-${next.id}`)?.focus();
-                  })
-                }>
-                <span style={styles.tabIconWrap}>
-                  <Icon icon={TAB_ICONS[def.id]} size="md" color="inherit" />
-                  {badge != null && badge > 0 ? <span style={styles.tabBadge}>{badge}</span> : null}
-                </span>
-                <span style={{...styles.tabLabel, ...(active ? {fontWeight: 600} : null)}}>{def.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <div role="status" aria-live="polite" {...stylex.props(styles.toastDock)}>
+          {toast ? (
+            <div {...stylex.props(styles.toast)}>
+              <span {...stylex.props(styles.toastText)}>{toast.text}</span>
+              {toast.undo ? <button type="button" {...stylex.props(styles.toastButton)} onClick={() => { toast.undo?.(); setToast(null); }}>Undo</button> : null}
+            </div>
+          ) : null}
+        </div>
 
-        {ui.sheetOpen ? <div style={styles.sheetScrim} onClick={closeSheet} aria-hidden /> : null}
-        {ui.sheetOpen ? (
-          <Sheet
-            titleId="cho-swap-sheet-title"
-            title="New swap"
-            detent={ui.sheetDetent}
-            onDetentChange={detent => patchUi({sheetDetent: detent})}
-            onClose={closeSheet}
-            sheetRef={sheetRef}
-            reducedMotion={reducedMotion}
-            footer={
-              <button type="button" className="cho-btn cho-focusable" style={styles.primaryBtn} onClick={sendOffer}>
-                Send offer
-              </button>
-            }>
-            <SwapSheetBody
-              chores={chores}
-              selectedChoreId={ui.sheetChoreId}
-              acceptorId={ui.sheetAcceptorId}
-              note={ui.sheetNote}
-              noteError={ui.sheetNoteError}
-              onSelectChore={choreId => {
-                const offerer = chores[choreId].kidId;
-                patchUi({
-                  sheetChoreId: choreId,
-                  sheetAcceptorId:
-                    ui.sheetAcceptorId === offerer
-                      ? (KID_ORDER.find(kidId => kidId !== offerer) ?? ui.sheetAcceptorId)
-                      : ui.sheetAcceptorId,
-                });
-              }}
-              onSelectAcceptor={kidId => patchUi({sheetAcceptorId: kidId})}
-              onNoteChange={note =>
-                patchUi({
-                  sheetNote: note,
-                  // Reward the fix immediately: clear once valid while typing.
-                  sheetNoteError: note.length <= NOTE_MAX ? null : ui.sheetNoteError,
-                })
-              }
-              onNoteBlur={() =>
-                patchUi({sheetNoteError: ui.sheetNote.length > NOTE_MAX ? `Keep the note under ${NOTE_MAX} characters` : null})
-              }
-            />
-          </Sheet>
-        ) : null}
-      </div>
+        <nav aria-label="Sections" {...stylex.props(styles.tabs)}>
+          {([['today', 'Today'], ['chart', 'Chart'], ['trades', 'Trades']] as [Tab, string][]).map(([id, name]) => (
+            <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} {...stylex.props(styles.tab, tab === id && styles.tabOn)} onClick={() => { setTab(id); setToast(null); }}>
+              <span {...stylex.props(styles.tabIcon)}><TabGlyph id={id} />{id === 'trades' && openTrades.length > 0 ? <span {...stylex.props(styles.badge)}>{openTrades.length}</span> : null}</span>
+              {name}
+            </button>
+          ))}
+        </nav>
+      </main>
+
+      <BottomSheet label="Ask for a trade" isOpen={making} onOpenChange={setMaking}>
+        <div style={TOKENS} {...stylex.props(styles.sheet)}>
+          <Heading level={2}>{giving ? `What does ${kidOf(giving.kid).name} want instead?` : 'Which chore would you give away?'}</Heading>
+          {chores.filter(c => !c.done && (giving ? c.kid !== giving.kid : true)).map(c => (
+            <button key={c.id} type="button" aria-pressed={c.id === want} style={kidVars(c.kid)} {...stylex.props(styles.pick, c.id === want && styles.pickOn)} onClick={() => (giving ? setWant(c.id) : setGive(c.id))}>
+              <Sticker art={c.art} size={40} />
+              <span {...stylex.props(styles.halfText)}><b {...stylex.props(styles.halfKid)}>{kidOf(c.kid).name}</b>{c.name}</span>
+            </button>
+          ))}
+          {giving ? (
+            <div {...stylex.props(styles.ticketFoot, styles.sheetFoot)}>
+              <button type="button" {...stylex.props(styles.no)} onClick={() => { setGive(null); setWant(null); }}>Back</button>
+              <button type="button" disabled={!wanting} {...stylex.props(styles.yes, !wanting && styles.off)} onClick={offer}>Ask</button>
+            </div>
+          ) : null}
+        </div>
+      </BottomSheet>
     </div>
   );
 }
+
+function kidVars(id: KidId) {
+  return {'--kid': `var(--${id})`, '--kid-tint': `var(--${id}-tint)`} as CSSProperties;
+}
+
+function ChoreRow({chore, tilt, onDone}: {chore: Chore; tilt: number; onDone: (done: boolean) => void}) {
+  const [hold, setHold] = useState(0);
+  const [hint, setHint] = useState(false);
+  const frame = useRef(0);
+  const started = useRef(0);
+  /** The click that ends a finished hold must not undo it. */
+  const held = useRef(false);
+
+  useEffect(() => () => window.cancelAnimationFrame(frame.current), []);
+
+  const stop = () => {
+    window.cancelAnimationFrame(frame.current);
+    setHold(0);
+  };
+  const start = () => {
+    held.current = false;
+    if (!chore.check || chore.done) return;
+    started.current = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - started.current) / HOLD_MS);
+      setHold(p);
+      if (p < 1) frame.current = window.requestAnimationFrame(step);
+      else {
+        setHold(0);
+        setHint(false);
+        held.current = true;
+        onDone(true);
+      }
+    };
+    frame.current = window.requestAnimationFrame(step);
+  };
+
+  return (
+    <li>
+      <button
+        type="button"
+        aria-pressed={chore.done}
+        aria-label={`${chore.name}${chore.check && !chore.done ? ', press and hold when a grown-up has looked' : ''}`}
+        {...stylex.props(styles.row)}
+        onPointerDown={start}
+        onPointerUp={stop}
+        onPointerLeave={stop}
+        onPointerCancel={stop}
+        onContextMenu={e => chore.check && e.preventDefault()}
+        onClick={e => {
+          if (held.current) held.current = false;
+          else if (chore.done) onDone(false);
+          else if (!chore.check || e.detail === 0) onDone(true);
+          else setHint(true);
+        }}>
+        <span {...stylex.props(styles.slot)}>
+          {chore.done ? (
+            <span {...stylex.props(styles.stuck)} style={{rotate: `${tilt}deg`}}><Sticker art={chore.art} size={52} /></span>
+          ) : (
+            <svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true">
+              <circle cx="26" cy="26" r="22" fill="var(--color-background-surface)" stroke="var(--kid)" strokeWidth="2" strokeDasharray="4 4.600" />
+              {hold > 0 ? <circle cx="26" cy="26" r="22" fill="none" stroke="var(--kid)" strokeWidth="5" strokeLinecap="round" pathLength={1} strokeDasharray={`${hold} 1`} transform="rotate(-90 26 26)" /> : null}
+            </svg>
+          )}
+        </span>
+        <span {...stylex.props(styles.rowText)}>
+          <span {...stylex.props(styles.rowName, chore.done && styles.rowDone)}>{chore.name}</span>
+          {chore.check && !chore.done ? <span {...stylex.props(styles.rowNote, hint && styles.rowHint)}><Icon icon={HandIcon} size="xsm" />{hint ? 'Keep holding until the ring closes' : 'Hold when a grown-up has looked'}</span> : null}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** One arc per chore, so the ring shows how many there are as well as how many are left. */
+function Ring({kid, chores, on}: {kid: Kid; chores: Chore[]; on: boolean}) {
+  const n = chores.length;
+  const sorted = [...chores].sort((a, b) => Number(b.done) - Number(a.done));
+  const gap = 0.022;
+  return (
+    <span style={kidVars(kid.id)} {...stylex.props(styles.ring, on && styles.ringOn)}>
+      <svg width="84" height="84" viewBox="0 0 84 84" aria-hidden="true">
+        {sorted.map((c, i) => (
+          <circle key={i} cx="42" cy="42" r="38" fill="none" strokeWidth="6" strokeLinecap="butt" pathLength={1} stroke={c.done ? 'var(--kid)' : 'var(--color-border-emphasized)'} strokeDasharray={`${1 / n - gap} ${1 - 1 / n + gap}`} transform={`rotate(${-90 + (i * 360) / n + (gap / 2) * 360} 42 42)`} {...stylex.props(styles.arc)} />
+        ))}
+      </svg>
+      <span {...stylex.props(styles.ringFace)}><Face kid={kid} size={60} /></span>
+    </span>
+  );
+}
+
+function Face({kid, size}: {kid: Kid; size: number}) {
+  const {hair, skin, id} = kid;
+  return (
+    <svg width={size} height={size} viewBox="0 0 60 60" aria-hidden="true" {...stylex.props(styles.face)}>
+      <rect width="60" height="60" fill={id === 'maya' ? '#F7B4CB' : id === 'leo' ? '#A9CBF7' : '#FFD08A'} />
+      {id === 'maya' ? <path d="M14 54V26Q14 9 30 9t16 17v28z" fill={hair} /> : null}
+      {id === 'zoe' ? <><circle cx="13" cy="24" r="8" fill={hair} /><circle cx="47" cy="24" r="8" fill={hair} /></> : null}
+      <path d="M10 62q2-14 20-14t20 14z" fill={id === 'maya' ? '#C9285F' : id === 'leo' ? '#1B62C9' : '#D97A0B'} />
+      <rect x="25" y="40" width="10" height="11" rx="4" fill={skin} />
+      <circle cx="30" cy="30" r="14.500" fill={skin} />
+      {id === 'maya' ? <path d="M15 30Q14 13 30 12.500T45 30Q40 27 37 19 30 27 15 30z" fill={hair} /> : null}
+      {id === 'leo' ? <path d="M15 27q-1-7 3-10l2 1 2-5 4 2 4-5 4 4 5-2 1 5 4 1q3 3 1 9-4-6-9-6-13 1-21 6z" fill={hair} /> : null}
+      {id === 'zoe' ? <path d="M15.500 28Q15 14 30 14t14.500 14Q38 20 30 20.500T15.500 28z" fill={hair} /> : null}
+      <circle cx="24.500" cy="31" r="2" fill="#24140C" /><circle cx="35.500" cy="31" r="2" fill="#24140C" />
+      <path d="M24 36.500q6 5.500 12 0" stroke="#24140C" strokeWidth="2" strokeLinecap="round" fill="none" />
+      {id === 'leo' ? <><circle cx="24.500" cy="31" r="5" fill="none" stroke="#24140C" strokeWidth="1.500" /><circle cx="35.500" cy="31" r="5" fill="none" stroke="#24140C" strokeWidth="1.500" /></> : null}
+    </svg>
+  );
+}
+
+/** Die-cut sticker: white edge, kid's color, one drawing. */
+function Sticker({art, size}: {art: Art; size: number}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 52 52" aria-hidden="true" {...stylex.props(styles.sticker)}>
+      <circle cx="26" cy="26" r="25" fill="#fff" />
+      <circle cx="26" cy="26" r="21.500" fill="var(--kid)" />
+      <g fill="var(--on-kid)" stroke="var(--on-kid)" strokeWidth="2.400" strokeLinejoin="round" strokeLinecap="round">
+        {art === 'bed' ? <><path d="M12 18v18M12 31h28M40 36v-9q0-3-3-3H22v7" fill="none" /><rect x="14.500" y="24.500" width="5" height="4" rx="1.500" /></> : null}
+        {art === 'dog' ? <><ellipse cx="26" cy="31" rx="6.500" ry="5.500" /><circle cx="16.500" cy="25" r="2.200" /><circle cx="22.500" cy="19" r="2.400" /><circle cx="29.500" cy="19" r="2.400" /><circle cx="35.500" cy="25" r="2.200" /></> : null}
+        {art === 'plant' ? <><path d="M19 30h14l-2 8H21z" /><path d="M26 29V19" fill="none" /><path d="M26 22q-8 0-9-8 8 0 9 8zM26 19q1-7 9-7-1 8-9 7z" /></> : null}
+        {art === 'dishes' ? <><circle cx="26" cy="26" r="11" fill="none" /><circle cx="26" cy="26" r="4.500" fill="none" /></> : null}
+        {art === 'towel' ? <><path d="M15 21h22v5H15zM15 28h22v5H15z" /><path d="M15 17h22" fill="none" /></> : null}
+        {art === 'tub' ? <><path d="M12 27h28q0 9-7 9H19q-7 0-7-9z" /><path d="M16 26v-9q0-3 3-3t3 3" fill="none" /><circle cx="30" cy="20" r="1.600" /><circle cx="35" cy="16.500" r="1" /></> : null}
+        {art === 'table' ? <><path d="M18 14v8q0 3 2.500 3t2.500-3v-8M20.500 25v13" fill="none" /><path d="M32 38V14q-5 3-4 13h4" /></> : null}
+        {art === 'recycle' ? <path d="M20 22l6-10 6 10M35 25l5 10H29M17 25l-5 10h11M26 12l-4 .5M40 35l-2-4M12 35l2-4" fill="none" /> : null}
+        {art === 'vacuum' ? <><path d="M20 13q-5 0-5 5v16" fill="none" /><path d="M11 38h9l-1-5h-6z" /><circle cx="31" cy="31" r="7" /><path d="M20 13h4q7 0 7 11" fill="none" /></> : null}
+        {art === 'toys' ? <><rect x="13" y="27" width="11" height="11" rx="1" /><rect x="28" y="27" width="11" height="11" rx="1" /><path d="M20 24l6-10 6 10z" /></> : null}
+        {art === 'sock' ? <path d="M21 13h11v13q0 3-3 5l-7 6q-4 3-7-1t1-7l5-4z" /> : null}
+        {art === 'mail' ? <><rect x="13" y="18" width="26" height="17" rx="2" fill="none" /><path d="M14 20l12 9 12-9" fill="none" /></> : null}
+      </g>
+    </svg>
+  );
+}
+
+function Mark({mark, tilt, today}: {mark: string; tilt: number; today: boolean}) {
+  const label = mark === 's' ? 'star' : mark === 'c' ? 'sick day' : mark === '-' ? 'missed' : 'not yet';
+  return (
+    <span role="cell" aria-label={label} {...stylex.props(styles.cell, today && styles.cellToday)}>
+      {mark === 's' ? <svg key="s" width="34" height="34" viewBox="0 0 36 36" aria-hidden="true" style={{rotate: `${tilt}deg`}} {...stylex.props(styles.star)}><path d="M18 3l4.300 9.300 10.200 1.200-7.500 7 2 10L18 25.500 9 30.500l2-10-7.500-7 10.200-1.200z" fill="var(--kid)" stroke="#fff" strokeWidth="3" strokeLinejoin="round" /></svg> : null}
+      {mark === 'c' ? <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><g transform="rotate(-38 18 18)"><rect x="4" y="12" width="28" height="12" rx="6" fill="#E9B98C" stroke="#fff" strokeWidth="2" /><rect x="13" y="12.500" width="10" height="11" fill="#D79E69" /><path d="M16 16h.1M20 16h.1M16 20h.1M20 20h.1" stroke="#8C5A2C" strokeWidth="1.800" strokeLinecap="round" /></g></svg> : null}
+      {mark === '-' ? <span {...stylex.props(styles.missed)} /> : null}
+      {mark === 'o' ? <span {...stylex.props(styles.pending)} /> : null}
+    </span>
+  );
+}
+
+function Streak({days, lit}: {days: number; lit: boolean}) {
+  return (
+    <span {...stylex.props(styles.streak, lit && styles.streakLit)} aria-label={`${days} days in a row`}>
+      <svg width="18" height="22" viewBox="0 0 18 22" aria-hidden="true"><path d="M9.500 1Q10 6 13.500 9T17 15q0 6.500-8 6.500T1 15q0-4 3-7 .5 3 2.500 3.500Q5.500 5 9.500 1z" fill="currentColor" />{lit ? <path d="M9 12q3.500 2.500 3.500 5 0 3-3.500 3t-3.500-3q0-2.500 3.500-5z" fill="#FFD35C" /> : null}</svg>
+      <span key={days} {...stylex.props(styles.streakNumber)}>{days} days</span>
+    </span>
+  );
+}
+
+function Jar({counts}: {counts: {id: KidId; n: number}[]}) {
+  const pool = counts.map(c => ({...c}));
+  const marbles: KidId[] = [];
+  while (pool.some(p => p.n > 0)) for (const p of pool) if (p.n-- > 0) marbles.push(p.id);
+  const perRow = 8;
+  return (
+    <svg width="148" height="176" viewBox="0 0 148 176" role="img" aria-label={`${marbles.length} marbles in the jar`}>
+      <path d="M30 26h88q18 10 18 30v92q0 20-20 20H32q-20 0-20-20V56q0-20 18-30z" fill="var(--color-background-muted)" />
+      {marbles.map((id, i) => {
+        const row = Math.floor(i / perRow);
+        const x = 24.500 + (i % perRow) * 14 + (row % 2 ? 1.500 : -0.500);
+        const y = 158 - row * 13;
+        return <g key={i}><circle cx={x} cy={y} r="6.800" fill={`var(--${id})`} /><circle cx={x - 2.200} cy={y - 2.400} r="1.800" fill="#fff" opacity=".65" /></g>;
+      })}
+      <path d={`M14 ${158 - (JAR_GOAL / perRow) * 13 + 4}h120`} stroke="var(--color-text-primary)" strokeWidth="1.500" strokeDasharray="4 4" />
+      <path d="M30 26h88q18 10 18 30v92q0 20-20 20H32q-20 0-20-20V56q0-20 18-30z" fill="none" stroke="var(--color-border-emphasized)" strokeWidth="3" />
+      <rect x="26" y="8" width="96" height="18" rx="5" fill="var(--leaf)" />
+    </svg>
+  );
+}
+
+function TabGlyph({id}: {id: Tab}) {
+  return (
+    <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {id === 'today' ? <><circle cx="13" cy="13" r="9.500" /><path d="M8.500 13.500l3 3 6-6.500" /></> : null}
+      {id === 'chart' ? <path d="M13 3l3 6.500 7 .8-5.200 4.900 1.400 7L13 18.700l-6.200 3.500 1.400-7L3 10.300l7-.8z" /> : null}
+      {id === 'trades' ? <path d="M4 9h16M16 5l4 4-4 4M22 17H6M10 13l-4 4 4 4" /> : null}
+    </svg>
+  );
+}
+
+const focus = {outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '2px'} as const;
+const calm = '@media (prefers-reduced-motion: reduce)';
+const slap = stylex.keyframes({'0%': {transform: 'scale(1.9) rotate(-14deg)', opacity: 0}, '55%': {transform: 'scale(.9)', opacity: 1}, '100%': {transform: 'none'}});
+const rise = stylex.keyframes({from: {opacity: 0, transform: 'translateY(12px)'}, to: {opacity: 1, transform: 'none'}});
+const tick = stylex.keyframes({from: {opacity: 0, transform: 'translateY(-8px)'}, to: {opacity: 1, transform: 'none'}});
+
+const styles = stylex.create({
+  page: {display: 'flex', justifyContent: 'center', height: '100dvh', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)'},
+  phone: {position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '430px', height: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-surface)', boxShadow: {default: 'none', '@media (min-width: 480px)': '0 0 0 1px var(--color-border)'}},
+  scroll: {flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', paddingBottom: '24px'},
+  head: {paddingInline: '20px', paddingTop: '18px'},
+  title: {margin: 0, fontSize: '32px', lineHeight: '38px', fontWeight: 750, letterSpacing: '-0.02em'},
+  sub: {margin: 0, fontSize: '15px', lineHeight: '21px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  hidden: {position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)'},
+  kids: {display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', paddingInline: '12px', paddingTop: '18px', paddingBottom: '16px'},
+  kid: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', padding: 0, borderWidth: 0, borderRadius: '20px', backgroundColor: 'transparent', color: 'inherit', cursor: 'pointer', ...focus},
+  kidName: {fontSize: '15px', lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  kidNameOn: {fontWeight: 700, color: 'var(--color-text-primary)'},
+  ring: {position: 'relative', display: 'grid', placeItems: 'center', width: '84px', height: '84px', opacity: 0.62, transform: 'scale(.86)', transitionProperty: 'transform, opacity', transitionDuration: {default: '260ms', [calm]: '1ms'}, transitionTimingFunction: 'cubic-bezier(.2,.9,.3,1.200)'},
+  ringOn: {opacity: 1, transform: 'none'},
+  ringFace: {position: 'absolute', inset: '12px'},
+  arc: {transitionProperty: 'stroke', transitionDuration: '300ms'},
+  face: {display: 'block', borderRadius: '50%'},
+  board: {backgroundColor: 'var(--kid-tint)', paddingTop: '16px', paddingBottom: '10px'},
+  boardHead: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingInline: '20px', paddingBottom: '6px'},
+  h2: {margin: 0, fontSize: '20px', lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.01em'},
+  list: {margin: 0, padding: 0, listStyleType: 'none'},
+  row: {display: 'flex', alignItems: 'center', gap: '14px', width: '100%', minHeight: '64px', paddingBlock: '4px', paddingInline: '18px', borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', textAlign: 'start', cursor: 'pointer', touchAction: 'pan-y', userSelect: 'none', WebkitTouchCallout: 'none', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '-3px'},
+  slot: {display: 'grid', placeItems: 'center', width: '52px', height: '52px', flexShrink: 0},
+  stuck: {display: 'block', height: '52px', animationName: {default: slap, [calm]: 'none'}, animationDuration: '340ms', animationTimingFunction: 'cubic-bezier(.3,.8,.4,1)'},
+  sticker: {display: 'block', flexShrink: 0, filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.28))'},
+  rowText: {display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0},
+  rowName: {fontSize: '18px', lineHeight: '24px', fontWeight: 600},
+  rowDone: {color: 'var(--color-text-secondary)', fontWeight: 500},
+  rowNote: {display: 'flex', alignItems: 'center', gap: '5px', fontSize: '14px', lineHeight: '19px', color: 'var(--color-text-secondary)'},
+  rowHint: {color: 'var(--kid)', fontWeight: 600},
+  streak: {display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--color-text-secondary)', fontSize: '16px', fontWeight: 650, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  streakLit: {color: 'var(--flame)'},
+  streakNumber: {display: 'inline-block', animationName: {default: tick, [calm]: 'none'}, animationDuration: '260ms'},
+  chart: {marginTop: '16px', paddingInline: '10px'},
+  chartRow: {position: 'relative', display: 'grid', gridTemplateColumns: '52px repeat(7, minmax(0, 1fr))', alignItems: 'center'},
+  chartKid: {height: '64px', borderRadius: '16px', backgroundColor: 'var(--kid-tint)', marginBottom: '8px'},
+  chartFace: {display: 'grid', placeItems: 'center'},
+  day: {textAlign: 'center', fontSize: '13px', lineHeight: '28px', color: 'var(--color-text-secondary)'},
+  dayToday: {color: 'var(--color-text-primary)', fontWeight: 750},
+  cell: {display: 'grid', placeItems: 'center', height: '100%'},
+  cellToday: {borderInlineStartWidth: '2px', borderInlineStartStyle: 'dashed', borderInlineStartColor: 'var(--color-background-surface)'},
+  star: {filter: 'drop-shadow(0 1px 1.500px rgba(0,0,0,.25))', animationName: {default: slap, [calm]: 'none'}, animationDuration: '320ms'},
+  missed: {width: '14px', height: '3px', borderRadius: '2px', backgroundColor: 'var(--color-text-secondary)', opacity: 0.6},
+  pending: {width: '24px', height: '24px', boxSizing: 'border-box', borderRadius: '50%', borderWidth: '2px', borderStyle: 'dashed', borderColor: 'var(--kid)'},
+  streaks: {margin: 0, padding: 0, listStyleType: 'none', paddingInline: '20px', paddingTop: '8px'},
+  streakRow: {display: 'flex', alignItems: 'center', gap: '10px', minHeight: '48px', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)'},
+  streakName: {width: '44px', fontSize: '16px', fontWeight: 650},
+  streakNote: {flex: 1, minWidth: 0, fontSize: '14px', color: 'var(--color-text-secondary)'},
+  jarRow: {display: 'flex', alignItems: 'center', gap: '22px', paddingInline: '20px', paddingTop: '24px'},
+  jarCount: {margin: 0, fontSize: '40px', lineHeight: '48px', fontWeight: 750, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  jarOf: {fontSize: '18px', fontWeight: 500, letterSpacing: 0, color: 'var(--color-text-secondary)'},
+  tickets: {display: 'flex', flexDirection: 'column', gap: '16px', paddingInline: '16px', paddingTop: '18px'},
+  ticket: {position: 'relative', borderRadius: '20px', overflow: 'hidden', boxShadow: '0 0 0 1px var(--color-border)'},
+  half: {display: 'flex', alignItems: 'center', gap: '14px', height: '78px', paddingInline: '16px', backgroundColor: 'var(--kid-tint)'},
+  halfLow: {borderTopWidth: '2px', borderTopStyle: 'dashed', borderTopColor: 'var(--color-background-surface)'},
+  halfText: {display: 'flex', flexDirection: 'column', fontSize: '17px', lineHeight: '23px', fontWeight: 550},
+  halfKid: {fontSize: '14px', lineHeight: '19px', fontWeight: 650, color: 'var(--kid)'},
+  swapDot: {position: 'absolute', right: '20px', top: '58px', display: 'grid', placeItems: 'center', width: '40px', height: '40px', borderRadius: '50%', backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  ticketFoot: {display: 'flex', gap: '10px', padding: '12px'},
+  sheetFoot: {paddingInline: 0, paddingBottom: 0},
+  no: {flex: 1, height: '48px', borderWidth: 0, borderRadius: '14px', backgroundColor: 'var(--color-background-muted)', color: 'inherit', fontSize: '16px', fontWeight: 650, cursor: 'pointer', ...focus},
+  yes: {flex: 2, height: '48px', borderWidth: 0, borderRadius: '14px', backgroundColor: 'var(--leaf)', color: 'var(--on-kid)', fontSize: '16px', fontWeight: 700, cursor: 'pointer', ...focus},
+  off: {opacity: 0.4, cursor: 'default'},
+  ask: {height: '52px', borderWidth: '2px', borderStyle: 'dashed', borderColor: 'var(--color-border-emphasized)', borderRadius: '18px', backgroundColor: 'transparent', color: 'inherit', fontSize: '16px', fontWeight: 650, cursor: 'pointer', ...focus},
+  sheet: {display: 'flex', flexDirection: 'column', gap: '6px', paddingBottom: '8px'},
+  pick: {display: 'flex', alignItems: 'center', gap: '14px', minHeight: '62px', paddingInline: '10px', borderWidth: 0, borderRadius: '16px', backgroundColor: 'transparent', color: 'inherit', textAlign: 'start', cursor: 'pointer', ...focus},
+  pickOn: {backgroundColor: 'var(--kid-tint)', boxShadow: 'inset 0 0 0 2px var(--kid)'},
+  empty: {paddingBlock: '56px 24px', textAlign: 'center'},
+  toastDock: {position: 'relative', height: 0, zIndex: 3},
+  toast: {position: 'absolute', bottom: '10px', insetInline: '12px', display: 'flex', alignItems: 'center', minHeight: '50px', paddingInline: '18px 6px', borderRadius: '16px', backgroundColor: 'var(--color-background-inverted)', color: 'var(--color-background-surface)', boxShadow: 'var(--shadow-high)', animationName: rise, animationDuration: '220ms'},
+  toastText: {flex: 1, fontSize: '15px', lineHeight: '20px', fontWeight: 550},
+  toastButton: {height: '44px', paddingInline: '14px', borderWidth: 0, borderRadius: '12px', backgroundColor: 'transparent', color: 'inherit', fontSize: '15px', fontWeight: 750, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid currentColor'}, outlineOffset: '-4px'},
+  tabs: {display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', flexShrink: 0, height: '68px', paddingBottom: '6px', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  tab: {display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px', borderWidth: 0, backgroundColor: 'transparent', color: 'var(--color-text-secondary)', fontSize: '12px', fontWeight: 550, cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: '-4px'},
+  tabOn: {color: 'var(--leaf)', fontWeight: 700},
+  tabIcon: {position: 'relative', display: 'flex'},
+  badge: {position: 'absolute', top: '-4px', left: '17px', minWidth: '18px', height: '18px', borderRadius: '9px', backgroundColor: 'var(--leaf)', color: 'var(--on-kid)', fontSize: '11px', lineHeight: '18px', fontWeight: 750, textAlign: 'center'},
+});
