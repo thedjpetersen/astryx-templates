@@ -3,893 +3,1309 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (workspace sessions, slash commands,
- *   help topics — fixed ISO timestamps, no network assets)
- * @output Command palette launcher: a minimal AI-workspace page (TopNav with
- *   workspace Selector + nav links, a grid of session Cards) dimmed under an
- *   Overlay scrim, with a keyboard-driven CommandPalette open at ~18vh —
- *   typed query with fuzzy-match highlighting, grouped results (Recent
- *   sessions / Commands / Help), an async "searching remote" row, and a
- *   footer with Kbd navigation hints and prefix cheatsheet
- * @position Page template; emitted by `astryx template command-palette-launcher`
+ * Command Palette Launcher: run anything in a live issue list from one box.
  *
- * Interaction contract:
- * - The palette opens by default with the query "dep" typed and the second
- *   result carrying the keyboard-selection highlight.
- * - ArrowUp/ArrowDown move the highlight (wrapping); Enter runs the entry
- *   (announced via a visually-hidden aria-live region) and closes; Escape
- *   or a scrim click closes to reveal the background page; mod+K (and the
- *   header Search button) reopens.
- * - Typing filters sections live. Prefixes scope the search the way the
- *   footer hints advertise: plain text fuzzy-matches session titles,
- *   ":" filters sessions by workspace, "/" filters commands, "?" filters
- *   help topics. Typing resets the highlight to the first row.
+ * Frame: LayoutHeader (mark, search button) | LayoutPanel start 224: views |
+ * LayoutContent: issues grouped by status. Over it, a 640px palette near the
+ * top of the window.
+ *
+ * The palette is a tree. Typing at the top searches every level at once, so
+ * "rev" finds the In review status two steps down and shows the path to it.
+ * Every command changes the list behind it and can be undone.
+ *
+ * Keys: Command K opens; arrows and Enter work the list; Backspace in an empty
+ * box or Escape goes back a level. With the palette shut, arrows pick an issue
+ * and S, A, P or L open its status, assignee, priority or labels.
  *
  * Responsive contract:
- * - Palette: 640px wide, capped at 100vw minus a spacing-4 gutter; top edge
- *   pinned at 18vh at every breakpoint; result list scrolls internally
- *   beyond 48vh.
- * - <=640px: the footer's prefix cheatsheet is hidden; the Kbd navigation
- *   hints keep the row.
- * - <=640px TopNav: the header Search button collapses to an icon-only
- *   IconButton (the "Search" text and mod+k Kbd are dropped) so the
- *   tap target that reopens the palette stays on screen, and the
- *   workspace Selector and inline nav links (Sessions/Deploys/Models/
- *   Docs) are hidden to keep the bar from overflowing.
- * - Background session cards: Grid columns={{minWidth: 280, max: 3}} —
- *   3-up on wide viewports, reflowing to 2-up and 1-up as space narrows.
+ * - >=900px: views on the left, issue rows show labels and due date.
+ * - <900px: views leave (they are commands too); rows keep title and assignee.
+ * - <640px: palette fills the width and drops its key hints.
+ *
+ * Container policy: rows only; the palette is the one floating surface.
+ *
+ * Color policy: violet for selection and matched letters; status and priority
+ * have their own glyphs so color is never the only signal.
+ *
+ * Fixture policy: invented people and issues, no clock, no network.
  */
 
-import {useEffect, useMemo, useState, type CSSProperties} from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 
-import {
-  VStack,
-  HStack,
-  StackItem,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {
-  CommandPaletteEmpty,
-  CommandPaletteFooter,
-  CommandPaletteGroup,
-  CommandPaletteInput,
-  CommandPaletteItem,
-  CommandPaletteList,
-} from '@astryxdesign/core/CommandPalette';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
-import {Icon} from '@astryxdesign/core/Icon';
-import {IconButton} from '@astryxdesign/core/IconButton';
-import {Kbd} from '@astryxdesign/core/Kbd';
-import {Overlay} from '@astryxdesign/core/Overlay';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Spinner} from '@astryxdesign/core/Spinner';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {TopNav, TopNavHeading, TopNavItem} from '@astryxdesign/core/TopNav';
+import {Dialog} from '@astryxdesign/core/Dialog';
+import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {MediaTheme, useTheme} from '@astryxdesign/core/theme';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Kbd} from '@astryxdesign/core/Kbd';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
 import {
-  CommandIcon,
-  EraserIcon,
-  HashIcon,
-  KeyboardIcon,
-  RocketIcon,
+  ChevronRightIcon,
+  CircleDashedIcon,
+  EyeIcon,
+  LayersIcon,
+  MoonIcon,
+  PlusIcon,
   SearchIcon,
-  SettingsIcon,
-  UsersIcon,
+  SignalIcon,
+  SunIcon,
+  SunMoonIcon,
+  TagIcon,
+  UserIcon,
+  UserRoundIcon,
+  type LucideIcon,
 } from 'lucide-react';
 
-// ============= STYLES =============
+// ============= ISSUES =============
 
-const styles: Record<string, CSSProperties> = {
-  root: {
-    height: '100dvh',
-    width: '100%',
-  },
-  overlay: {
-    display: 'block',
-    height: '100%',
-    width: '100%',
-  },
-  // Positions the palette at ~18vh; clicking the empty area closes it.
-  paletteLayer: {
-    display: 'flex',
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    height: '100%',
-    width: '100%',
-    paddingTop: '18vh',
-    paddingInline: 'var(--spacing-4)',
-    boxSizing: 'border-box',
-  },
-  paletteCard: {
-    overflow: 'hidden',
-  },
-  resultList: {
-    maxHeight: '48vh',
-    overflowY: 'auto',
-    // Breathing room so the last row is not sliced flush against the footer.
-    paddingBottom: 'var(--spacing-3)',
-  },
-  // Fade mask lives on this NON-scrolling wrapper: a mask on the scroll
-  // container itself stretches over the full scrollHeight and scrolls with
-  // the content, so the fade would sit at the content bottom instead of the
-  // visible clip edge. On the static wrapper it pins to the footer divider,
-  // dissolving whichever row the scroll edge clips.
-  resultListMask: {
-    maskImage:
-      'linear-gradient(to bottom, black calc(100% - var(--spacing-5)), transparent 100%)',
-    WebkitMaskImage:
-      'linear-gradient(to bottom, black calc(100% - var(--spacing-5)), transparent 100%)',
-  },
-  // Non-selectable async row at the bottom of the sessions section.
-  searchingRow: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  // Anchor the 8px status dot to the center of the 20px title line.
-  sessionDot: {
-    marginTop: 'var(--spacing-1-5)',
-  },
-  // Align the 16px-leading timestamp with the 20px title line.
-  sessionTimestamp: {
-    marginTop: 'var(--spacing-0-5)',
-  },
-  // Fuzzy-match highlight — token background, inherits the row's text color.
-  matchHighlight: {
-    backgroundColor: 'var(--color-accent-muted)',
-    color: 'inherit',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
+type Status = 'backlog' | 'todo' | 'doing' | 'review' | 'done';
+type Priority = 0 | 1 | 2 | 3;
 
-// ============= DATA =============
-
-type SessionStatus = 'running' | 'complete' | 'error';
-
-interface WorkspaceSession {
+interface Issue {
   id: string;
   title: string;
-  workspace: string;
-  model: string;
-  status: SessionStatus;
-  /** Fixed ISO timestamp — rendered relatively via <Timestamp>. */
-  updatedAt: string;
-  preview: string;
+  status: Status;
+  priority: Priority;
+  who: string | null;
+  labels: string[];
+  due?: string;
 }
 
-interface SlashCommand {
-  id: string;
-  name: string;
-  description: string;
-  icon: typeof RocketIcon;
-  keys: string;
-}
-
-interface HelpTopic {
-  id: string;
-  title: string;
-  description: string;
-  icon: typeof KeyboardIcon;
-}
-
-const STATUS_DOT: Record<
-  SessionStatus,
-  {variant: 'accent' | 'success' | 'error'; label: string; isPulsing: boolean}
-> = {
-  running: {variant: 'accent', label: 'Running', isPulsing: true},
-  complete: {variant: 'success', label: 'Complete', isPulsing: false},
-  error: {variant: 'error', label: 'Failed', isPulsing: false},
-};
-
-const WORKSPACE_OPTIONS = [
-  {value: 'platform', label: 'Platform Eng'},
-  {value: 'growth', label: 'Growth'},
-  {value: 'personal', label: 'Personal'},
+const STATUSES: {id: Status; name: string}[] = [
+  {id: 'review', name: 'In review'},
+  {id: 'doing', name: 'In progress'},
+  {id: 'todo', name: 'To do'},
+  {id: 'backlog', name: 'Backlog'},
+  {id: 'done', name: 'Done'},
 ];
 
-// Session titles are chosen so the seeded query "dep" exercises both match
-// paths: contiguous ("depot", "dependency") and subsequence ("Debug
-// payment…"), while the last two rows fall out of the filtered list.
-const SESSIONS: WorkspaceSession[] = [
-  {
-    id: 'ses-401',
-    title: 'Deploy checkout-api to staging',
-    workspace: 'Platform Eng',
-    model: 'loom-4',
-    status: 'running',
-    updatedAt: '2026-07-02T08:47:00',
-    preview: 'Canary at 25% — watching error budget before full rollout.',
-  },
-  {
-    id: 'ses-398',
-    title: 'Debug payment webhook retries',
-    workspace: 'Platform Eng',
-    model: 'loom-4',
-    status: 'complete',
-    updatedAt: '2026-07-02T07:12:00',
-    preview: 'Traced duplicate retries to a stale idempotency key TTL.',
-  },
-  {
-    id: 'ses-395',
-    title: 'Rollback depot-sync deploy',
-    workspace: 'Platform Eng',
-    model: 'loom-4-mini',
-    status: 'error',
-    updatedAt: '2026-07-01T22:30:00',
-    preview: 'Rollback halted — schema migration is not reversible.',
-  },
-  {
-    id: 'ses-390',
-    title: 'Update dependency audit workflow',
-    workspace: 'Growth',
-    model: 'loom-4-mini',
-    status: 'complete',
-    updatedAt: '2026-07-01T18:05:00',
-    preview: 'Weekly audit now opens one rollup PR instead of twelve.',
-  },
-  {
-    id: 'ses-386',
-    title: 'Summarize churn cohort analysis',
-    workspace: 'Growth',
-    model: 'loom-4',
-    status: 'complete',
-    updatedAt: '2026-07-01T15:40:00',
-    preview: 'Q2 cohorts churn 2.1pp less after the onboarding rework.',
-  },
-  {
-    id: 'ses-382',
-    title: 'Rewrite onboarding email sequence',
-    workspace: 'Personal',
-    model: 'loom-4-mini',
-    status: 'complete',
-    updatedAt: '2026-06-30T11:20:00',
-    preview: 'Five-touch sequence drafted; day-3 nudge still needs copy.',
-  },
+const PRIORITIES: {id: Priority; name: string}[] = [
+  {id: 3, name: 'Urgent'},
+  {id: 2, name: 'High'},
+  {id: 1, name: 'Low'},
+  {id: 0, name: 'No priority'},
 ];
 
-const COMMANDS: SlashCommand[] = [
-  {
-    id: 'cmd-deploy',
-    name: '/deploy',
-    description: 'Ship the active session branch to an environment',
-    icon: RocketIcon,
-    keys: 'mod+shift+d',
-  },
-  {
-    id: 'cmd-model',
-    name: '/model',
-    description: 'Switch the model for this session',
-    icon: SettingsIcon,
-    keys: 'mod+shift+m',
-  },
-  {
-    id: 'cmd-clear',
-    name: '/clear',
-    description: 'Clear the session transcript and context window',
-    icon: EraserIcon,
-    keys: 'mod+shift+x',
-  },
-  {
-    id: 'cmd-share',
-    name: '/share',
-    description: 'Invite workspace members to this session',
-    icon: UsersIcon,
-    keys: 'mod+shift+s',
-  },
+const PEOPLE = [
+  {id: 'trevor', name: 'Trevor Ames', ink: '#B4552D'},
+  {id: 'noor', name: 'Noor Haddad', ink: '#2F6F8F'},
+  {id: 'ines', name: 'Inês Carvalho', ink: '#7A4FB5'},
+  {id: 'kofi', name: 'Kofi Mensah', ink: '#3B7A4B'},
+  {id: 'revathi', name: 'Revathi Iyer', ink: '#A33A62'},
 ];
 
-const HELP_TOPICS: HelpTopic[] = [
+const ME = 'noor';
+const LABELS = ['Bug', 'Mobile', 'Search', 'Billing', 'Polish'];
+
+const ISSUES: Issue[] = [
   {
-    id: 'help-shortcuts',
-    title: 'Keyboard shortcuts',
-    description: 'Every palette and session hotkey',
-    icon: KeyboardIcon,
+    id: 'TRN-482',
+    title: 'Offline edits vanish when two tabs reconnect',
+    status: 'review',
+    priority: 3,
+    who: 'noor',
+    labels: ['Bug'],
+    due: 'Mar 12',
   },
   {
-    id: 'help-syntax',
-    title: 'Search syntax',
-    description: 'Prefixes, workspace filters, and fuzzy matching',
-    icon: HashIcon,
+    id: 'TRN-479',
+    title: 'Show a preview when a link is pasted',
+    status: 'review',
+    priority: 1,
+    who: 'ines',
+    labels: ['Polish'],
+  },
+  {
+    id: 'TRN-485',
+    title: 'Search ignores accents in names',
+    status: 'doing',
+    priority: 2,
+    who: 'noor',
+    labels: ['Search'],
+    due: 'Mar 14',
+  },
+  {
+    id: 'TRN-477',
+    title: 'Swipe to archive on small phones',
+    status: 'doing',
+    priority: 1,
+    who: 'kofi',
+    labels: ['Mobile'],
+  },
+  {
+    id: 'TRN-471',
+    title: 'Move receipts to the new billing pages',
+    status: 'doing',
+    priority: 2,
+    who: 'trevor',
+    labels: ['Billing'],
+    due: 'Mar 18',
+  },
+  {
+    id: 'TRN-490',
+    title: 'Reverse the sort order from the column header',
+    status: 'todo',
+    priority: 1,
+    who: null,
+    labels: ['Polish'],
+  },
+  {
+    id: 'TRN-488',
+    title: 'Keep the scroll position after going back',
+    status: 'todo',
+    priority: 2,
+    who: 'revathi',
+    labels: ['Mobile'],
+  },
+  {
+    id: 'TRN-486',
+    title: 'Refund button does nothing on partial refunds',
+    status: 'todo',
+    priority: 3,
+    who: 'trevor',
+    labels: ['Billing', 'Bug'],
+    due: 'Mar 13',
+  },
+  {
+    id: 'TRN-468',
+    title: 'Rename a view without leaving it',
+    status: 'backlog',
+    priority: 0,
+    who: null,
+    labels: [],
+  },
+  {
+    id: 'TRN-459',
+    title: 'Import from a spreadsheet',
+    status: 'backlog',
+    priority: 1,
+    who: null,
+    labels: [],
+  },
+  {
+    id: 'TRN-464',
+    title: 'Faster first load for large teams',
+    status: 'done',
+    priority: 2,
+    who: 'kofi',
+    labels: ['Search'],
   },
 ];
 
-// ============= FUZZY MATCHING =============
+type View = 'cycle' | 'mine' | 'review' | 'backlog';
 
-interface MatchSegment {
-  text: string;
-  isMatch: boolean;
+const VIEWS: {id: View; name: string; icon: LucideIcon; has: (issue: Issue) => boolean}[] = [
+  {id: 'cycle', name: 'This cycle', icon: LayersIcon, has: issue => issue.status !== 'backlog'},
+  {id: 'mine', name: 'My issues', icon: UserIcon, has: issue => issue.who === ME},
+  {id: 'review', name: 'Ready to review', icon: EyeIcon, has: issue => issue.status === 'review'},
+  {
+    id: 'backlog',
+    name: 'Backlog',
+    icon: CircleDashedIcon,
+    has: issue => issue.status === 'backlog',
+  },
+];
+
+// ============= SEARCH =============
+
+interface Match {
+  score: number;
+  /** Which letters of the title matched. */
+  at: number[];
 }
 
 /**
- * Contiguous match first (indexOf), then character subsequence. Returns the
- * text split into highlight segments, or null when the term does not match.
+ * Letters must appear in order. Whole runs and word starts score highest, so
+ * "rev" prefers "In review" to "Remove a view".
  */
-function fuzzySegments(text: string, term: string): MatchSegment[] | null {
-  if (!term) {
-    return [{text, isMatch: false}];
+function match(query: string, title: string): Match | null {
+  const wanted = query.toLowerCase().replace(/\s+/g, '');
+  const text = title.toLowerCase();
+  if (!wanted) return {score: 0, at: []};
+  const run = text.indexOf(query.toLowerCase().trim());
+  if (run >= 0) {
+    const isWordStart = run === 0 || text[run - 1] === ' ';
+    return {
+      score: 100 + (isWordStart ? 50 : 0) - run * 0.3 - text.length * 0.1,
+      at: Array.from({length: query.trim().length}, (_, i) => run + i),
+    };
   }
-  const lower = text.toLowerCase();
-  const query = term.toLowerCase();
-
-  const start = lower.indexOf(query);
-  if (start >= 0) {
-    const segments: MatchSegment[] = [];
-    if (start > 0) {
-      segments.push({text: text.slice(0, start), isMatch: false});
-    }
-    segments.push({text: text.slice(start, start + query.length), isMatch: true});
-    if (start + query.length < text.length) {
-      segments.push({text: text.slice(start + query.length), isMatch: false});
-    }
-    return segments;
+  // Loose matches need three letters, or almost anything would qualify.
+  if (wanted.length < 3) return null;
+  const at: number[] = [];
+  let score = 0;
+  let from = 0;
+  for (const letter of wanted) {
+    const word = text.indexOf(` ${letter}`, Math.max(0, from - 1));
+    const any = text.indexOf(letter, from);
+    if (any < 0) return null;
+    const isNext = at.length > 0 && any === at[at.length - 1] + 1;
+    const found = isNext || word < 0 ? any : word + 1;
+    score += isNext ? 6 : found === 0 || text[found - 1] === ' ' ? 9 : 0;
+    at.push(found);
+    from = found + 1;
   }
-
-  // Subsequence pass — mark each matched character, then merge runs.
-  const matched = new Array<boolean>(text.length).fill(false);
-  let queryIndex = 0;
-  for (let i = 0; i < text.length && queryIndex < query.length; i++) {
-    if (lower[i] === query[queryIndex]) {
-      matched[i] = true;
-      queryIndex++;
-    }
-  }
-  if (queryIndex < query.length) {
-    return null;
-  }
-  const segments: MatchSegment[] = [];
-  let run = text[0];
-  let runIsMatch = matched[0];
-  for (let i = 1; i < text.length; i++) {
-    if (matched[i] === runIsMatch) {
-      run += text[i];
-    } else {
-      segments.push({text: run, isMatch: runIsMatch});
-      run = text[i];
-      runIsMatch = matched[i];
-    }
-  }
-  segments.push({text: run, isMatch: runIsMatch});
-  return segments;
+  const spread = at[at.length - 1] - at[0];
+  if (score < wanted.length * 4 || spread > 30) return null;
+  return {score: score - spread * 0.4, at};
 }
 
-function HighlightedText({segments}: {segments: MatchSegment[]}) {
+// ============= COMMANDS =============
+
+interface Command {
+  id: string;
+  title: string;
+  section: string;
+  mark: ReactNode;
+  /** Shown on the right, for example the current value. */
+  note?: string;
+  keys?: string;
+  isOn?: boolean;
+  children?: Command[];
+  run?: () => void;
+}
+
+interface Row {
+  command: Command;
+  path?: string;
+  at: number[];
+}
+
+/** Every command below this level, each knowing the path that leads to it. */
+function flatten(commands: Command[], path?: string): Row[] {
+  return commands.flatMap(command => [
+    {command, path, at: []},
+    ...(command.children ? flatten(command.children, command.title) : []),
+  ]);
+}
+
+function search(commands: Command[], query: string): Row[] {
+  if (!query.trim()) return commands.map(command => ({command, at: []}));
+  return flatten(commands)
+    .map(row => ({row, found: match(query, row.command.title)}))
+    .filter((one): one is {row: Row; found: Match} => one.found !== null)
+    .sort((a, b) => b.found.score - a.found.score)
+    .slice(0, 9)
+    .map(({row, found}) => ({...row, at: found.at}));
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#5B45C9, #B3A4FF)',
+  '--color-text-accent': 'light-dark(#5B45C9, #B3A4FF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #1C1340)',
+  '--color-accent-muted': 'light-dark(#EFECFC, #2A2546)',
+  '--color-background-body': 'light-dark(#FFFFFF, #131316)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #131316)',
+  '--color-text-secondary': 'light-dark(#5F6069, #A4A5B0)',
+  '--cmd-box': 'light-dark(#FFFFFF, #1D1D22)',
+  '--cmd-edge': 'light-dark(rgba(20, 18, 40, 0.1), rgba(255, 255, 255, 0.12))',
+  '--cmd-shadow': 'light-dark(rgba(24, 18, 60, 0.26), rgba(0, 0, 0, 0.6))',
+  '--cmd-scrim': 'light-dark(rgba(30, 26, 56, 0.16), rgba(0, 0, 0, 0.45))',
+  '--cmd-doing': 'light-dark(#C98412, #EBB04A)',
+  '--cmd-review': 'light-dark(#2F8452, #6CCB93)',
+  '--cmd-done': 'light-dark(#5B45C9, #B3A4FF)',
+  '--cmd-idle': 'light-dark(#8D8F9B, #82848F)',
+  '--cmd-urgent': 'light-dark(#C4432F, #F08672)',
+} as CSSProperties;
+
+const STATUS_INK: Record<Status, string> = {
+  backlog: 'var(--cmd-idle)',
+  todo: 'var(--cmd-idle)',
+  doing: 'var(--cmd-doing)',
+  review: 'var(--cmd-review)',
+  done: 'var(--cmd-done)',
+};
+
+const NARROW = '@media (max-width: 899px)';
+const PHONE = '@media (max-width: 639px)';
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 36},
+  brand: {fontSize: 16, lineHeight: '20px', fontWeight: 600},
+  open: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    marginInlineStart: 'auto',
+    height: 36,
+    width: {default: 320, [PHONE]: 200},
+    paddingInline: 12,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {
+      default: 'var(--color-background-muted)',
+      ':hover': 'var(--color-overlay-pressed)',
+    },
+    color: 'var(--color-text-secondary)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+  },
+  openWord: {marginInlineEnd: 'auto'},
+  openKey: {display: {default: 'flex', [PHONE]: 'none'}},
+
+  // ---- views ----
+  views: {display: 'grid', gap: 2, padding: 8},
+  view: {
+    display: 'grid',
+    gridTemplateColumns: '20px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 10,
+    height: 36,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  viewOn: {backgroundColor: 'var(--color-accent-muted)', fontWeight: 600},
+  count: {fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 400},
+
+  // ---- issues ----
+  main: {paddingBlock: 20, paddingInline: {default: 20, [PHONE]: 4}},
+  title: {fontSize: 22, lineHeight: '28px', letterSpacing: '-0.015em', paddingInline: 12},
+  group: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    marginBlockStart: 18,
+    marginBlockEnd: 2,
+    paddingInline: 12,
+    height: 32,
+    fontSize: 14,
+    fontWeight: 600,
+  },
+  issues: {margin: 0, padding: 0, listStyle: 'none'},
+  issue: {
+    display: 'grid',
+    gridTemplateColumns: {
+      default: '28px 66px minmax(0, 1fr) auto 60px 32px',
+      [NARROW]: '28px minmax(0, 1fr) 32px',
+    },
+    alignItems: 'center',
+    columnGap: 8,
+    minHeight: 44,
+    paddingInline: 6,
+    borderRadius: 'var(--radius-inner)',
+    fontSize: 14,
+    lineHeight: '20px',
+    cursor: 'default',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  issueOn: {backgroundColor: 'var(--color-accent-muted)'},
+  glyphButton: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 32,
+    height: 32,
+    marginInline: -2,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-inner)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-pressed)'},
+    color: 'inherit',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  issueId: {
+    display: {default: 'block', [NARROW]: 'none'},
+    color: 'var(--color-text-secondary)',
+    fontSize: 13,
+  },
+  issueTitle: {
+    minWidth: 0,
+    paddingBlock: 8,
+    paddingInline: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    borderRadius: 4,
+  },
+  labels: {display: {default: 'flex', [NARROW]: 'none'}, gap: 6},
+  label: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    height: 24,
+    paddingInline: 9,
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border-emphasized)',
+    borderRadius: 'var(--radius-full)',
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+  },
+  due: {
+    display: {default: 'block', [NARROW]: 'none'},
+    textAlign: 'end',
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+  },
+
+  // ---- palette ----
+  dialog: {
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--cmd-edge)',
+    borderRadius: 14,
+    backgroundColor: 'var(--cmd-box)',
+    boxShadow: '0 24px 70px -10px var(--cmd-shadow), 0 2px 6px rgba(0, 0, 0, 0.08)',
+    overflow: 'hidden',
+    fontVariantNumeric: 'tabular-nums',
+    animationName: 'none',
+    '::backdrop': {
+      backgroundColor: 'var(--cmd-scrim)',
+      backdropFilter: 'none',
+      animationName: 'none',
+    },
+  },
+  box: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    height: 56,
+    paddingInline: 18,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  boxIcon: {display: 'flex', color: 'var(--color-text-secondary)'},
+  crumb: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    height: 28,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 7,
+    backgroundColor: 'var(--color-accent-muted)',
+    color: 'var(--color-text-accent)',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    fontWeight: 600,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  input: {
+    flexGrow: 1,
+    minWidth: 0,
+    height: 54,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'inherit',
+    fontSize: 17,
+    outline: 'none',
+    '::placeholder': {color: 'var(--color-text-secondary)'},
+  },
+  results: {
+    maxHeight: 'min(432px, 58dvh)',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
+    padding: 8,
+    scrollPaddingBlock: 40,
+  },
+  section: {
+    paddingInline: 10,
+    paddingBlockStart: 10,
+    paddingBlockEnd: 4,
+    fontSize: 13,
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+  },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '22px minmax(0, 1fr) auto',
+    alignItems: 'center',
+    columnGap: 12,
+    minHeight: 42,
+    paddingInline: 10,
+    borderRadius: 9,
+    fontSize: 15,
+    lineHeight: '20px',
+    cursor: 'pointer',
+  },
+  rowOn: {backgroundColor: 'var(--color-accent-muted)'},
+  rowMark: {display: 'grid', placeItems: 'center', color: 'var(--color-text-secondary)'},
+  rowTitle: {paddingBlock: 6},
+  path: {color: 'var(--color-text-secondary)'},
+  hit: {backgroundColor: 'transparent', color: 'var(--color-text-accent)', fontWeight: 700},
+  rowEnd: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+  },
+  rowKeys: {display: {default: 'flex', [PHONE]: 'none'}},
+  empty: {paddingBlock: 28},
+  foot: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 18,
+    minHeight: 44,
+    paddingInline: 18,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+  },
+  footIssue: {
+    marginInlineEnd: 'auto',
+    minWidth: 0,
+    paddingBlock: 8,
+    lineHeight: '18px',
+    textWrap: 'pretty',
+  },
+  footKey: {
+    display: {default: 'inline-flex', [PHONE]: 'none'},
+    alignItems: 'center',
+    gap: 6,
+    whiteSpace: 'nowrap',
+  },
+
+  // ---- notice ----
+  notice: {
+    position: 'fixed',
+    insetBlockEnd: 24,
+    insetInlineStart: '50%',
+    transform: 'translateX(-50%)',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 14,
+    width: 'max-content',
+    maxWidth: 'calc(100vw - 32px)',
+    boxSizing: 'border-box',
+    paddingBlock: 8,
+    paddingInlineStart: 18,
+    paddingInlineEnd: 8,
+    borderRadius: 'var(--radius-element)',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--cmd-edge)',
+    backgroundColor: 'var(--cmd-box)',
+    boxShadow: '0 10px 30px -6px var(--cmd-shadow)',
+    fontSize: 14,
+    lineHeight: '20px',
+  },
+});
+
+// ============= GLYPHS =============
+
+function Mark() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path
+        d="M5.500 12c3.200-2.600 6-2 8.500 2.600C16.500 10 19.300 9.400 22.500 12c-3-.500-5.500.900-8.500 6.500C11 12.900 8.500 11.500 5.500 12Z"
+        fill="var(--color-on-accent)"
+      />
+    </svg>
+  );
+}
+
+/** A ring that fills as work moves along. */
+function StatusGlyph({status}: {status: Status}) {
+  const ink = STATUS_INK[status];
+  const fill = {backlog: 0, todo: 0, doing: 0.5, review: 0.75, done: 1}[status];
+  const angle = fill * Math.PI * 2 - Math.PI / 2;
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+      <circle
+        cx="9"
+        cy="9"
+        r="7"
+        fill={fill === 1 ? ink : 'none'}
+        stroke={ink}
+        strokeWidth="1.800"
+        strokeDasharray={status === 'backlog' ? '2.400 2' : undefined}
+      />
+      {fill > 0 && fill < 1 && (
+        <path
+          d={`M9 9V4.700A4.300 4.300 0 ${fill > 0.5 ? 1 : 0} 1 ${9 + Math.cos(angle) * 4.3} ${9 + Math.sin(angle) * 4.3}Z`}
+          fill={ink}
+        />
+      )}
+      {fill === 1 && (
+        <path
+          d="m5.800 9.200 2.200 2.200 4.200-4.500"
+          fill="none"
+          stroke="var(--color-background-surface)"
+          strokeWidth="1.800"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
+  );
+}
+
+function PriorityGlyph({priority}: {priority: Priority}) {
+  if (priority === 3) {
+    return (
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+        <rect x="2" y="2" width="14" height="14" rx="4" fill="var(--cmd-urgent)" />
+        <path
+          d="M9 5.200v4.600M9 12.600v.100"
+          stroke="var(--color-background-surface)"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" fill="currentColor">
+      {priority === 0 ? (
+        <path d="M3 8.200h3v1.600H3zM7.500 8.200h3v1.600h-3zM12 8.200h3v1.600h-3z" />
+      ) : (
+        [0, 1, 2].map(i => (
+          <rect
+            key={i}
+            x={3 + i * 4.5}
+            y={11 - i * 3.5}
+            width="3"
+            height={4 + i * 3.5}
+            rx="1"
+            opacity={i <= priority ? 1 : 0.28}
+          />
+        ))
+      )}
+    </svg>
+  );
+}
+
+function Face({who, size = 24}: {who: string | null; size?: number}) {
+  const person = PEOPLE.find(one => one.id === who);
+  if (!person) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+        <circle
+          cx="12"
+          cy="12"
+          r="10.500"
+          fill="none"
+          stroke="var(--cmd-idle)"
+          strokeWidth="1.500"
+          strokeDasharray="3 2.500"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="12" fill={person.ink} />
+      <text x="12" y="16" textAnchor="middle" fontSize="10.500" fontWeight="600" fill="#FFFFFF">
+        {person.name
+          .split(' ')
+          .map(word => word[0])
+          .join('')}
+      </text>
+    </svg>
+  );
+}
+
+function Lit({text, at}: {text: string; at: number[]}) {
+  if (at.length === 0) return <>{text}</>;
+  const hits = new Set(at);
+  const parts: {text: string; isHit: boolean}[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const last = parts[parts.length - 1];
+    if (last && last.isHit === hits.has(i)) last.text += text[i];
+    else parts.push({text: text[i], isHit: hits.has(i)});
+  }
   return (
     <>
-      {segments.map((segment, index) =>
-        segment.isMatch ? (
-          <mark key={index} style={styles.matchHighlight}>
-            {segment.text}
+      {parts.map((part, i) =>
+        part.isHit ? (
+          <mark key={i} {...stylex.props(s.hit)}>
+            {part.text}
           </mark>
         ) : (
-          <span key={index}>{segment.text}</span>
+          <span key={i}>{part.text}</span>
         ),
       )}
     </>
   );
 }
 
-// ============= RESULT MODEL =============
+// ============= PALETTE =============
 
-type PaletteEntry =
-  | {kind: 'session'; id: string; session: WorkspaceSession; segments: MatchSegment[]}
-  | {kind: 'command'; id: string; command: SlashCommand; segments: MatchSegment[]}
-  | {kind: 'help'; id: string; topic: HelpTopic};
-
-interface PaletteSection {
-  id: string;
-  heading: string;
-  entries: PaletteEntry[];
-  /** Async-state row: remote search still in flight for this section. */
-  isSearchingRemote?: boolean;
+interface LauncherProps {
+  commands: Command[];
+  startAt: string | null;
+  startQuery: string;
+  about: string;
+  onCreate: (title: string) => void;
+  onClose: () => void;
 }
 
-/**
- * Prefix-scoped filtering, matching the footer cheatsheet: plain text
- * fuzzy-matches session titles (commands and help stay listed as quick
- * actions), ":" filters sessions by workspace, "/" filters commands,
- * "?" filters help topics.
- */
-function buildSections(query: string): PaletteSection[] {
-  const trimmed = query.trim();
-  const prefix =
-    trimmed.startsWith('/') || trimmed.startsWith(':') || trimmed.startsWith('?')
-      ? trimmed[0]
-      : '';
-  const term = prefix ? trimmed.slice(1).trim() : trimmed;
-  const sections: PaletteSection[] = [];
+function Launcher({commands, startAt, startQuery, about, onCreate, onClose}: LauncherProps) {
+  const [levelId, setLevelId] = useState(startAt);
+  const [query, setQuery] = useState(startQuery);
+  const [picked, setPicked] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
 
-  if (prefix === '' || prefix === ':') {
-    const entries: PaletteEntry[] = [];
-    for (const session of SESSIONS) {
-      if (prefix === ':') {
-        if (session.workspace.toLowerCase().includes(term.toLowerCase())) {
-          entries.push({
-            kind: 'session',
-            id: session.id,
-            session,
-            segments: [{text: session.title, isMatch: false}],
-          });
-        }
-        continue;
-      }
-      const segments = fuzzySegments(session.title, term);
-      if (segments) {
-        entries.push({kind: 'session', id: session.id, session, segments});
-      }
-    }
-    if (entries.length > 0) {
-      sections.push({
-        id: 'sessions',
-        heading: 'Recent sessions',
-        entries,
-        isSearchingRemote: true,
-      });
-    }
+  const level = commands.find(command => command.id === levelId);
+  const rows = search(level?.children ?? commands, query);
+  if (!level && query.trim()) {
+    rows.push({
+      command: {
+        id: 'create',
+        title: `New issue “${query.trim()}”`,
+        section: 'Create',
+        mark: <Icon icon={PlusIcon} size="sm" color="inherit" />,
+        run: () => onCreate(query.trim()),
+      },
+      at: [],
+    });
   }
+  const index = Math.min(picked, rows.length - 1);
 
-  if (prefix === '' || prefix === '/') {
-    const entries: PaletteEntry[] = [];
-    for (const command of COMMANDS) {
-      // Plain queries keep every command listed as a quick action; only the
-      // "/" prefix narrows this section.
-      const segments =
-        prefix === '/'
-          ? fuzzySegments(command.name.slice(1), term)
-          : fuzzySegments(command.name.slice(1), '');
-      if (segments) {
-        entries.push({kind: 'command', id: command.id, command, segments});
-      }
-    }
-    if (entries.length > 0) {
-      sections.push({id: 'commands', heading: 'Commands', entries});
-    }
-  }
+  useEffect(() => {
+    input.current?.focus();
+    input.current?.select();
+  }, []);
 
-  if (prefix === '' || prefix === '?') {
-    const entries: PaletteEntry[] = HELP_TOPICS.filter(
-      topic =>
-        prefix === '' ||
-        topic.title.toLowerCase().includes(term.toLowerCase()) ||
-        topic.description.toLowerCase().includes(term.toLowerCase()),
-    ).map(topic => ({kind: 'help' as const, id: topic.id, topic}));
-    if (entries.length > 0) {
-      sections.push({id: 'help', heading: 'Help', entries});
-    }
-  }
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block: 'nearest'});
+  }, [index, levelId]);
 
-  return sections;
-}
+  const goTo = (id: string | null) => {
+    setLevelId(id);
+    setQuery('');
+    setPicked(0);
+    input.current?.focus();
+  };
 
-// ============= ROWS =============
+  const act = (command: Command) => {
+    if (command.children) return goTo(command.id);
+    command.run?.();
+    onClose();
+  };
 
-function SessionRow({
-  session,
-  segments,
-}: {
-  session: WorkspaceSession;
-  segments: MatchSegment[];
-}) {
-  const dot = STATUS_DOT[session.status];
+  const onKey = (event: ReactKeyboardEvent) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'ArrowDown') setPicked((index + 1) % Math.max(1, rows.length));
+    else if (event.key === 'ArrowUp')
+      setPicked((index - 1 + rows.length) % Math.max(1, rows.length));
+    else if (event.key === 'Enter' && rows[index]) act(rows[index].command);
+    else if (event.key === 'Escape' && level) goTo(null);
+    else if (event.key === 'Backspace' && query === '' && level) goTo(null);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   return (
-    // width 100% + vAlign start: timestamps share the row's right edge and
-    // dot/timestamp anchor to the title line instead of floating mid-row.
-    <HStack gap={3} vAlign="start" width="100%">
-      <StatusDot
-        variant={dot.variant}
-        label={dot.label}
-        isPulsing={dot.isPulsing}
-        style={styles.sessionDot}
-      />
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="body" maxLines={1}>
-            <HighlightedText segments={segments} />
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {session.workspace} · {session.model}
-          </Text>
-        </VStack>
-      </StackItem>
-      <Timestamp
-        value={session.updatedAt}
-        format="relative"
-        type="supporting"
-        color="secondary"
-        style={styles.sessionTimestamp}
-      />
-    </HStack>
-  );
-}
-
-function CommandRow({
-  command,
-  segments,
-}: {
-  command: SlashCommand;
-  segments: MatchSegment[];
-}) {
-  return (
-    <HStack gap={3} vAlign="center" width="100%">
-      <Icon icon={command.icon} size="sm" color="secondary" />
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="code">
-            /<HighlightedText segments={segments} />
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {command.description}
-          </Text>
-        </VStack>
-      </StackItem>
-      <Kbd keys={command.keys} />
-    </HStack>
-  );
-}
-
-function HelpRow({topic}: {topic: HelpTopic}) {
-  return (
-    <HStack gap={3} vAlign="center" width="100%">
-      <Icon icon={topic.icon} size="sm" color="secondary" />
-      <StackItem size="fill">
-        <Text type="body">{topic.title}</Text>
-      </StackItem>
-      <Text type="supporting" color="secondary" maxLines={1}>
-        {topic.description}
-      </Text>
-    </HStack>
+    <div>
+      <div {...stylex.props(s.box)}>
+        {level ? (
+          <button
+            type="button"
+            aria-label={`Back from ${level.title}`}
+            onClick={() => goTo(null)}
+            {...stylex.props(s.crumb)}>
+            {level.title}
+          </button>
+        ) : (
+          <span {...stylex.props(s.boxIcon)}>
+            <Icon icon={SearchIcon} size="md" color="inherit" />
+          </span>
+        )}
+        <input
+          ref={input}
+          role="combobox"
+          aria-label="Command"
+          aria-expanded="true"
+          aria-controls="launcher-results"
+          aria-activedescendant={rows[index] ? `launcher-${rows[index].command.id}` : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={level ? 'Pick one' : 'Search or run a command'}
+          value={query}
+          onChange={event => {
+            setQuery(event.target.value);
+            setPicked(0);
+          }}
+          onKeyDown={onKey}
+          {...stylex.props(s.input)}
+        />
+      </div>
+      <div
+        ref={list}
+        id="launcher-results"
+        role="listbox"
+        aria-label="Results"
+        {...stylex.props(s.results)}>
+        {rows.length === 0 && (
+          <div {...stylex.props(s.empty)}>
+            <EmptyState
+              isCompact
+              title={`Nothing here matches “${query}”`}
+              actions={
+                <Button label="Search everything" size="sm" onClick={() => setLevelId(null)} />
+              }
+            />
+          </div>
+        )}
+        {rows.map((row, i) => {
+          const isOn = i === index;
+          const {command} = row;
+          const hasHead = !query && !level && command.section !== rows[i - 1]?.command.section;
+          return (
+            <div key={command.id} role="presentation">
+              {hasHead && <div {...stylex.props(s.section)}>{command.section}</div>}
+              <div
+                id={`launcher-${command.id}`}
+                role="option"
+                aria-selected={isOn}
+                onPointerMove={() => i !== picked && setPicked(i)}
+                onClick={() => act(command)}
+                {...stylex.props(s.row, isOn && s.rowOn)}>
+                <span {...stylex.props(s.rowMark)}>{command.mark}</span>
+                <span {...stylex.props(s.rowTitle)}>
+                  {row.path && <span {...stylex.props(s.path)}>{row.path} › </span>}
+                  <Lit text={command.title} at={row.at} />
+                </span>
+                <span {...stylex.props(s.rowEnd)}>
+                  {command.isOn ? 'Now' : command.note}
+                  {command.keys && (
+                    <span {...stylex.props(s.rowKeys)}>
+                      <Kbd keys={command.keys} />
+                    </span>
+                  )}
+                  {command.children && <Icon icon={ChevronRightIcon} size="sm" color="inherit" />}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div {...stylex.props(s.foot)}>
+        <span {...stylex.props(s.footIssue)}>{about}</span>
+        <span {...stylex.props(s.footKey)}>
+          <Kbd keys="enter" /> {rows[index]?.command.children ? 'Open' : 'Run'}
+        </span>
+        <span {...stylex.props(s.footKey)}>
+          <Kbd keys="escape" /> {level ? 'Back' : 'Close'}
+        </span>
+      </div>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function CommandPaletteLauncherPage() {
-  const [isPaletteOpen, setIsPaletteOpen] = useState(true);
-  // Seeded mid-search: "dep" typed, keyboard highlight on the second row.
-  const [query, setQuery] = useState('dep');
-  const [selectedIndex, setSelectedIndex] = useState(1);
-  const [workspace, setWorkspace] = useState('platform');
-  const [announcement, setAnnouncement] = useState('');
-  const isNarrow = useMediaQuery('(max-width: 640px)');
-  // Resolved page scheme — re-anchors the palette under the dark scrim.
-  const {mode: colorMode} = useTheme();
+interface Notice {
+  text: string;
+  before: Issue[];
+}
 
-  const sections = useMemo(() => buildSections(query), [query]);
-  const flatEntries = useMemo(
-    () => sections.flatMap(section => section.entries),
-    [sections],
-  );
-  // Derived clamp (no effect): filters can shrink the list under the index.
-  const highlightedIndex = Math.min(
-    Math.max(selectedIndex, 0),
-    Math.max(flatEntries.length - 1, 0),
+export default function CommandPaletteLauncher() {
+  const hasViews = useMediaQuery('(min-width: 900px)', true);
+  const isPhone = useMediaQuery('(max-width: 639px)', false);
+  const [issues, setIssues] = useState(ISSUES);
+  const [viewId, setViewId] = useState<View>('cycle');
+  const [issueId, setIssueId] = useState('TRN-482');
+  const [theme, setTheme] = useState<'auto' | 'light' | 'dark'>('auto');
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [open, setOpen] = useState<{at: string | null; query: string} | null>({
+    at: null,
+    query: 'rev',
+  });
+
+  const view = VIEWS.find(one => one.id === viewId)!;
+  const shown = STATUSES.map(status => ({
+    status,
+    issues: issues.filter(issue => view.has(issue) && issue.status === status.id),
+  })).filter(group => group.issues.length > 0);
+  const order = shown.flatMap(group => group.issues);
+  const issue = issues.find(one => one.id === issueId) ?? issues[0];
+
+  const change = (id: string, patch: Partial<Issue>, text: string) => {
+    setNotice({text, before: issues});
+    setIssues(issues.map(one => (one.id === id ? {...one, ...patch} : one)));
+  };
+
+  const commands: Command[] = useMemo(
+    () => [
+      {
+        id: 'status',
+        title: 'Set status',
+        section: issue.id,
+        keys: 's',
+        note: STATUSES.find(one => one.id === issue.status)!.name,
+        mark: <StatusGlyph status={issue.status} />,
+        children: STATUSES.map(one => ({
+          id: `status-${one.id}`,
+          title: one.name,
+          section: '',
+          isOn: one.id === issue.status,
+          mark: <StatusGlyph status={one.id} />,
+          run: () =>
+            change(issue.id, {status: one.id}, `${issue.id} is now ${one.name.toLowerCase()}`),
+        })),
+      },
+      {
+        id: 'who',
+        title: 'Assign to',
+        section: issue.id,
+        keys: 'a',
+        note: PEOPLE.find(one => one.id === issue.who)?.name ?? 'Nobody',
+        mark: <Icon icon={UserRoundIcon} size="sm" color="inherit" />,
+        children: [
+          ...PEOPLE.map(one => ({
+            id: `who-${one.id}`,
+            title: one.name,
+            section: '',
+            isOn: one.id === issue.who,
+            note: one.id === ME ? 'You' : undefined,
+            mark: <Face who={one.id} size={22} />,
+            run: () => change(issue.id, {who: one.id}, `${issue.id} assigned to ${one.name}`),
+          })),
+          {
+            id: 'who-none',
+            title: 'Nobody',
+            section: '',
+            isOn: issue.who === null,
+            mark: <Face who={null} size={22} />,
+            run: () => change(issue.id, {who: null}, `${issue.id} is unassigned`),
+          },
+        ],
+      },
+      {
+        id: 'priority',
+        title: 'Set priority',
+        section: issue.id,
+        keys: 'p',
+        note: PRIORITIES.find(one => one.id === issue.priority)!.name,
+        mark: <Icon icon={SignalIcon} size="sm" color="inherit" />,
+        children: PRIORITIES.map(one => ({
+          id: `priority-${one.id}`,
+          title: one.name,
+          section: '',
+          isOn: one.id === issue.priority,
+          mark: <PriorityGlyph priority={one.id} />,
+          run: () =>
+            change(issue.id, {priority: one.id}, `${issue.id} set to ${one.name.toLowerCase()}`),
+        })),
+      },
+      {
+        id: 'label',
+        title: 'Add or remove a label',
+        section: issue.id,
+        keys: 'l',
+        note: issue.labels.join(', ') || 'None',
+        mark: <Icon icon={TagIcon} size="sm" color="inherit" />,
+        children: LABELS.map(label => {
+          const has = issue.labels.includes(label);
+          return {
+            id: `label-${label}`,
+            title: label,
+            section: '',
+            note: has ? 'Remove' : undefined,
+            mark: <Icon icon={TagIcon} size="sm" color="inherit" />,
+            run: () =>
+              change(
+                issue.id,
+                {
+                  labels: has
+                    ? issue.labels.filter(one => one !== label)
+                    : [...issue.labels, label],
+                },
+                `${label} ${has ? 'removed from' : 'added to'} ${issue.id}`,
+              ),
+          };
+        }),
+      },
+      ...VIEWS.map(one => ({
+        id: `view-${one.id}`,
+        title: one.name,
+        section: 'Go to',
+        isOn: one.id === viewId,
+        note: `${issues.filter(one.has).length}`,
+        mark: <Icon icon={one.icon} size="sm" color="inherit" />,
+        run: () => setViewId(one.id),
+      })),
+      {
+        id: 'theme',
+        title: 'Change theme',
+        section: 'Settings',
+        mark: <Icon icon={SunMoonIcon} size="sm" color="inherit" />,
+        children: (
+          [
+            ['auto', 'Match my computer', SunMoonIcon],
+            ['light', 'Light', SunIcon],
+            ['dark', 'Dark', MoonIcon],
+          ] as const
+        ).map(([id, name, icon]) => ({
+          id: `theme-${id}`,
+          title: name,
+          section: '',
+          isOn: theme === id,
+          mark: <Icon icon={icon} size="sm" color="inherit" />,
+          run: () => setTheme(id),
+        })),
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [issue, issues, viewId, theme],
   );
 
-  // mod+K toggles the palette from anywhere on the page.
+  /** Issues only join in once something is typed. */
+  const jumps: Command[] = issues.map(one => ({
+    id: one.id,
+    title: one.title,
+    section: 'Issues',
+    note: one.id,
+    mark: <StatusGlyph status={one.status} />,
+    run: () => {
+      if (!view.has(one)) setViewId(one.status === 'backlog' ? 'backlog' : 'cycle');
+      setIssueId(one.id);
+    },
+  }));
+
+  const create = (title: string) => {
+    const id = `TRN-${Math.max(...issues.map(one => Number(one.id.slice(4)))) + 1}`;
+    setNotice({text: `${id} created in To do`, before: issues});
+    setIssues([
+      ...issues,
+      {
+        id,
+        title: title[0].toUpperCase() + title.slice(1),
+        status: 'todo',
+        priority: 0,
+        who: ME,
+        labels: [],
+      },
+    ]);
+    setViewId('cycle');
+    setIssueId(id);
+  };
+
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
+    const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setIsPaletteOpen(previous => !previous);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  const runEntry = (entry: PaletteEntry) => {
-    if (entry.kind === 'session') {
-      setAnnouncement(`Opened session "${entry.session.title}"`);
-    } else if (entry.kind === 'command') {
-      setAnnouncement(`Ran ${entry.command.name}`);
-    } else {
-      setAnnouncement(`Opened help: ${entry.topic.title}`);
-    }
-    setIsPaletteOpen(false);
-  };
-
-  const handleInputKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      if (flatEntries.length === 0) {
+        setOpen(now => (now ? null : {at: null, query: ''}));
         return;
       }
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      setSelectedIndex(
-        (highlightedIndex + step + flatEntries.length) % flatEntries.length,
-      );
-      return;
-    }
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      const entry = flatEntries[highlightedIndex];
-      if (entry) {
-        runEntry(entry);
+      if (open || event.metaKey || event.ctrlKey || event.altKey) return;
+      const at = {s: 'status', a: 'who', p: 'priority', l: 'label'}[event.key.toLowerCase()];
+      if (at) {
+        event.preventDefault();
+        setOpen({at, query: ''});
       }
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      setIsPaletteOpen(false);
-    }
-  };
-
-  const handleQueryChange = (value: string) => {
-    setQuery(value);
-    setSelectedIndex(0);
-  };
-
-  // ----- Background workspace page (dimmed while the palette is open) -----
-
-  const workspacePage = (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader padding={0} hasDivider>
-          <TopNav
-            label="Workspace navigation"
-            heading={<TopNavHeading heading="Waypoint" headingHref="#" />}
-            startContent={
-              // Phone fallback: four labeled links plus the end cluster
-              // cannot fit a 375px bar, and endContent (the only tap target
-              // that reopens the palette) must stay on screen.
-              isNarrow ? undefined : (
-                <>
-                  <TopNavItem label="Sessions" href="#" isSelected />
-                  <TopNavItem label="Deploys" href="#" />
-                  <TopNavItem label="Models" href="#" />
-                  <TopNavItem label="Docs" href="#" />
-                </>
-              )
-            }
-            endContent={
-              <HStack gap={3} vAlign="center">
-                {!isNarrow && (
-                  <Selector
-                    label="Workspace"
-                    isLabelHidden
-                    size="sm"
-                    options={WORKSPACE_OPTIONS}
-                    value={workspace}
-                    onChange={setWorkspace}
-                  />
-                )}
-                {isNarrow ? (
-                  <IconButton
-                    label="Search sessions and commands"
-                    variant="secondary"
-                    size="sm"
-                    icon={<Icon icon={SearchIcon} size="sm" />}
-                    onClick={() => setIsPaletteOpen(true)}
-                  />
-                ) : (
-                  <Button
-                    label="Search sessions and commands"
-                    variant="secondary"
-                    size="sm"
-                    icon={<Icon icon={SearchIcon} size="sm" />}
-                    endContent={<Kbd keys="mod+k" />}
-                    onClick={() => setIsPaletteOpen(true)}>
-                    Search
-                  </Button>
-                )}
-                <Avatar name="Ana Weiss" size="md" />
-              </HStack>
-            }
-          />
-        </LayoutHeader>
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const from = order.findIndex(one => one.id === issueId);
+        const next =
+          order[
+            Math.max(0, Math.min(order.length - 1, from + (event.key === 'ArrowDown' ? 1 : -1)))
+          ];
+        if (next) setIssueId(next.id);
       }
-      content={
-        <LayoutContent>
-          <VStack gap={4}>
-            <HStack gap={2} vAlign="center">
-              <Heading level={2}>Today</Heading>
-              <Text type="supporting" color="secondary">
-                {SESSIONS.length} sessions
-              </Text>
-            </HStack>
-            <Grid columns={{minWidth: 280, max: 3}} gap={3}>
-              {SESSIONS.slice(0, 3).map(session => {
-                const dot = STATUS_DOT[session.status];
-                return (
-                  <Card key={session.id} padding={4}>
-                    <VStack gap={2}>
-                      <HStack gap={2} vAlign="center">
-                        <StatusDot
-                          variant={dot.variant}
-                          label={dot.label}
-                          isPulsing={dot.isPulsing}
-                        />
-                        <StackItem size="fill">
-                          <Text type="label" maxLines={1}>
-                            {session.title}
-                          </Text>
-                        </StackItem>
-                      </HStack>
-                      <Text type="supporting" color="secondary" maxLines={2}>
-                        {session.preview}
-                      </Text>
-                      <HStack gap={2} vAlign="center">
-                        <Text type="code" size="sm" color="secondary">
-                          {session.model}
-                        </Text>
-                        <StackItem size="fill" />
-                        <Timestamp
-                          value={session.updatedAt}
-                          format="relative"
-                          type="supporting"
-                          color="secondary"
-                        />
-                      </HStack>
-                    </VStack>
-                  </Card>
-                );
-              })}
-            </Grid>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={CommandIcon} size="sm" color="secondary" />
-              <Text type="supporting" color="secondary">
-                Press <Kbd keys="mod+k" /> to search sessions or run a command.
-              </Text>
-            </HStack>
-          </VStack>
-        </LayoutContent>
-      }
-    />
-  );
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
-  // ----- Foreground palette, pinned at ~18vh over the scrim -----
-
-  let flatIndex = -1;
-  const palette = (
-    // Clicking the dimmed area (not the palette itself) closes.
-    <div
-      style={styles.paletteLayer}
-      onClick={event => {
-        if (event.target === event.currentTarget) {
-          setIsPaletteOpen(false);
-        }
-      }}>
-      <Card
-        width={640}
-        maxWidth="100%"
-        padding={0}
-        style={styles.paletteCard}
-        role="dialog"
-        aria-label="Command palette">
-        <CommandPaletteInput
-          value={query}
-          onValueChange={handleQueryChange}
-          placeholder="Search sessions, : workspace, / commands, ? help…"
-          onKeyDown={handleInputKeyDown}
-          endContent={<Kbd keys="mod+k" />}
-        />
-        <Divider />
-        <div style={styles.resultListMask}>
-          <CommandPaletteList label="Search results" style={styles.resultList}>
-            {flatEntries.length === 0 ? (
-              <CommandPaletteEmpty>
-                No sessions, commands, or help topics match “{query.trim()}”.
-              </CommandPaletteEmpty>
-            ) : (
-              sections.map(section => (
-                <CommandPaletteGroup key={section.id} heading={section.heading}>
-                  {section.entries.map(entry => {
-                    flatIndex += 1;
-                    const index = flatIndex;
-                    return (
-                      <CommandPaletteItem
-                        key={entry.id}
-                        value={entry.id}
-                        isHighlighted={index === highlightedIndex}
-                        onSelect={() => runEntry(entry)}
-                        onMouseEnter={() => setSelectedIndex(index)}>
-                        {entry.kind === 'session' ? (
-                          <SessionRow
-                            session={entry.session}
-                            segments={entry.segments}
-                          />
-                        ) : entry.kind === 'command' ? (
-                          <CommandRow
-                            command={entry.command}
-                            segments={entry.segments}
-                          />
-                        ) : (
-                          <HelpRow topic={entry.topic} />
-                        )}
-                      </CommandPaletteItem>
-                    );
-                  })}
-                  {section.isSearchingRemote && (
-                    <div style={styles.searchingRow}>
-                      <HStack gap={2} vAlign="center">
-                        <Spinner size="sm" shade="subtle" />
-                        <Text type="supporting" color="secondary">
-                          Searching remote sessions…
-                        </Text>
-                      </HStack>
-                    </div>
-                  )}
-                </CommandPaletteGroup>
-              ))
-            )}
-          </CommandPaletteList>
-        </div>
-        <Divider />
-        <CommandPaletteFooter>
-          <HStack gap={3} vAlign="center">
-            <HStack gap={1} vAlign="center">
-              <Kbd keys="up" />
-              <Kbd keys="down" />
-              <Text type="inherit">navigate</Text>
-            </HStack>
-            <HStack gap={1} vAlign="center">
-              <Kbd keys="enter" />
-              <Text type="inherit">select</Text>
-            </HStack>
-            <HStack gap={1} vAlign="center">
-              <Kbd keys="escape" />
-              <Text type="inherit">close</Text>
-            </HStack>
-            <StackItem size="fill" />
-            {!isNarrow && (
-              <>
-                <HStack gap={1} vAlign="center">
-                  <Kbd keys=":" />
-                  <Text type="inherit">workspace</Text>
-                </HStack>
-                <HStack gap={1} vAlign="center">
-                  <Kbd keys="/" />
-                  <Text type="inherit">commands</Text>
-                </HStack>
-                <HStack gap={1} vAlign="center">
-                  <Kbd keys="?" />
-                  <Text type="inherit">help</Text>
-                </HStack>
-              </>
-            )}
-          </HStack>
-        </CommandPaletteFooter>
-      </Card>
-    </div>
-  );
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   return (
-    <div style={styles.root}>
-      <div aria-live="polite" style={styles.visuallyHidden}>
-        {announcement}
-      </div>
-      {isPaletteOpen ? (
-        <Overlay
-          isOpen
-          scrim="dark"
-          position="fill"
-          align="start"
-          style={styles.overlay}
-          // The dark scrim flips the overlay layer into media-dark theming;
-          // the palette should follow the page scheme, so re-anchor it.
-          content={<MediaTheme mode={colorMode}>{palette}</MediaTheme>}>
-          {workspacePage}
-        </Overlay>
-      ) : (
-        workspacePage
+    <div
+      {...stylex.props(s.page)}
+      style={{...PALETTE, colorScheme: theme === 'auto' ? undefined : theme}}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <span {...stylex.props(s.brand)}>Tern</span>
+              <button
+                type="button"
+                onClick={() => setOpen({at: null, query: ''})}
+                {...stylex.props(s.open)}>
+                <Icon icon={SearchIcon} size="sm" color="inherit" />
+                <span {...stylex.props(s.openWord)}>Search or run</span>
+                <span {...stylex.props(s.openKey)}>
+                  <Kbd keys="mod+k" />
+                </span>
+              </button>
+            </div>
+          </LayoutHeader>
+        }
+        start={
+          hasViews ? (
+            <LayoutPanel hasDivider width={224} padding={0} label="Views" role="navigation">
+              <div {...stylex.props(s.views)}>
+                {VIEWS.map(one => (
+                  <button
+                    key={one.id}
+                    type="button"
+                    aria-current={one.id === viewId}
+                    onClick={() => setViewId(one.id)}
+                    {...stylex.props(s.view, one.id === viewId && s.viewOn)}>
+                    <Icon icon={one.icon} size="sm" color="inherit" />
+                    {one.name}
+                    <span {...stylex.props(s.count)}>{issues.filter(one.has).length}</span>
+                  </button>
+                ))}
+              </div>
+            </LayoutPanel>
+          ) : undefined
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Issues">
+            <div {...stylex.props(s.main)}>
+              <Heading level={1} xstyle={s.title}>
+                {view.name}
+              </Heading>
+              {shown.length === 0 && (
+                <EmptyState
+                  title="Nothing here"
+                  description="Issues show up as soon as one fits this view."
+                />
+              )}
+              {shown.map(group => (
+                <section key={group.status.id} aria-label={group.status.name}>
+                  <div {...stylex.props(s.group)}>
+                    <StatusGlyph status={group.status.id} />
+                    {group.status.name}
+                    <span {...stylex.props(s.count)}>{group.issues.length}</span>
+                  </div>
+                  <ul {...stylex.props(s.issues)}>
+                    {group.issues.map(one => {
+                      const openAt = (at: string) => {
+                        setIssueId(one.id);
+                        setOpen({at, query: ''});
+                      };
+                      return (
+                        <li
+                          key={one.id}
+                          {...stylex.props(s.issue, one.id === issue.id && s.issueOn)}>
+                          <button
+                            type="button"
+                            aria-label={`Priority of ${one.id}: ${PRIORITIES.find(p => p.id === one.priority)!.name}`}
+                            onClick={() => openAt('priority')}
+                            {...stylex.props(s.glyphButton)}>
+                            <PriorityGlyph priority={one.priority} />
+                          </button>
+                          <span {...stylex.props(s.issueId)}>{one.id}</span>
+                          <button
+                            type="button"
+                            aria-pressed={one.id === issue.id}
+                            onClick={() => setIssueId(one.id)}
+                            {...stylex.props(s.issueTitle)}>
+                            {one.title}
+                          </button>
+                          <span {...stylex.props(s.labels)}>
+                            {one.labels.map(label => (
+                              <span key={label} {...stylex.props(s.label)}>
+                                {label}
+                              </span>
+                            ))}
+                          </span>
+                          <span {...stylex.props(s.due)}>{one.due}</span>
+                          <button
+                            type="button"
+                            aria-label={`Assignee of ${one.id}: ${PEOPLE.find(p => p.id === one.who)?.name ?? 'nobody'}`}
+                            onClick={() => openAt('who')}
+                            {...stylex.props(s.glyphButton)}>
+                            <Face who={one.who} />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          </LayoutContent>
+        }
+      />
+
+      {notice && (
+        <div role="status" {...stylex.props(s.notice)}>
+          {notice.text}
+          <Button
+            label="Undo"
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setIssues(notice.before);
+              setNotice(null);
+            }}
+          />
+        </div>
       )}
+
+      <Dialog
+        isOpen={open !== null}
+        onOpenChange={isOpen => !isOpen && setOpen(null)}
+        width={isPhone ? 'calc(100vw - 32px)' : 640}
+        position={
+          isPhone ? {top: 12, start: 16} : {top: '14vh', start: 'max(16px, calc(50vw - 320px))'}
+        }
+        padding={0}
+        purpose="info"
+        aria-label="Commands"
+        xstyle={s.dialog}>
+        {open && (
+          <Launcher
+            key={`${open.at}`}
+            commands={commands.concat(jumps)}
+            startAt={open.at}
+            startQuery={open.query}
+            about={`${issue.id} ${issue.title}`}
+            onCreate={create}
+            onClose={() => setOpen(null)}
+          />
+        )}
+      </Dialog>
     </div>
   );
 }
