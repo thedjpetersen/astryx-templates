@@ -3,1907 +3,1071 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one shared "Nimbus" marketing nav
- *   fixture reused by all three navbar treatments: five primary links
- *   [Product, Features, Pricing, Customers, Company], ten Product entries
- *   grouped Platform/Solutions/Resources with icons and one-line
- *   descriptions and five of them flagged core, a featured playbook post
- *   for the mega menu, and a two-tier eyebrow row's utility links, status
- *   dot, phone number, and locale label)
- * @output Interactive marketing showcase of three navbar variants stacked
- *   in framed viewports: a light navbar with centered links and a trailing
- *   Sign in / Get started CTA pair, a dark transparent navbar floated over
- *   a gradient hero that gains a solid background as a "Simulated scroll"
- *   Slider advances, and a two-tier navbar with an eyebrow utility row
- *   above the main bar. Each bar's Product item opens a working flyout on
- *   click — variant one a 5-link dropdown with icon discs and
- *   descriptions, variant two a full-width mega menu with three group
- *   columns plus a featured-post cell, variant three a compact two-column
- *   flyout with a footer action bar — all dismissing on Escape (focus
- *   returns to the trigger) and on outside click. A per-frame 375px
- *   preview Switch (plus a preview-all toolbar button) collapses each bar
- *   into a hamburger that opens a real slide-in drawer with a Product
- *   accordion. Every link and CTA fires a corner Toast naming its bar.
- * @position Page template; emitted by `astryx template marketing-navbar-flyouts`
+ * Navbars & Flyouts — three ways into Tessel, a shop that sells eight
+ * handmade tiles.
  *
- * Frame: Layout height="fill". LayoutHeader is the demo toolbar —
- * showcase title on the left, a menu-state Badge plus a "Preview all at
- * 375px" toggle Button on the right. LayoutContent (padding 0) scrolls a
- * centered 1040px column of three sections; each section is a header
- * (kicker Token + title + supporting copy), a controls row (the 375px
- * preview Switch, and for the dark variant the Simulated scroll Slider
- * with a live percent Token), and a framed viewport — a bordered,
- * overflow-hidden panel whose inner viewport shrinks to 375px between
- * dashed gutters when phone preview is on. Flyouts and drawers are
- * absolutely positioned inside their viewport so the frames never leak.
+ * Frame: LayoutHeader (name, Desktop / Phone) | LayoutContent, one scroll of
+ * three working site fronts. Phone view stands all three side by side.
  *
- * Interaction contract:
- * - Product triggers are real buttons (aria-expanded, rotating chevron)
- *   that open on click/tap — never hover. One overlay is open at a time;
- *   Escape closes it and restores focus to its trigger, pointerdown
- *   outside its data-overlay-scope closes it, and opening moves focus to
- *   the panel's first link. Choosing any flyout link closes the menu,
- *   restores trigger focus, and fires a Toast naming menu and link.
- * - The Simulated scroll Slider (0-100%) drives the dark navbar from
- *   fully transparent to a solid #090D1A bar with a hairline border and
- *   shadow, and parallax-nudges the hero copy up so the scroll reads.
- * - Each frame's 375px preview Switch (and the toolbar preview-all
- *   Button) swaps the bar for brand + 40px hamburger; the hamburger opens
- *   a right-anchored drawer over a scrim with 44px nav rows, a Product
- *   accordion revealing the core links, and the CTA pair. The drawer
- *   dismisses via its X, Escape, or scrim tap — same overlay contract.
- * - Non-Product nav links (desktop and drawer) set that bar's active link
- *   (aria-current="page") so switching state is visible per frame; all
- *   CTA buttons and hero buttons fire receipt Toasts. No dead controls.
- * - Toggling preview or crossing the 900px breakpoint force-closes any
- *   open overlay so a menu never floats over chrome that unmounted.
+ * Bars:
+ * - Glide: one panel slides and resizes between four menus. The help menu
+ *   works out how many boxes you need.
+ * - Unfold: the bar itself opens. Pointing at a tile lays it across the page.
+ * - Rooms: a utility row over a row of rooms, each menu a small shopping list.
+ *
+ * Behaviour, shared through `useFlyout`: a mouse opens on hover and closes
+ * after a short grace period; touch, pen and keyboard open on press. Arrow
+ * Down moves into the panel, Escape closes it and focuses the trigger, a press
+ * outside closes it. The sample box is one list, shown in all three bars.
  *
  * Responsive contract:
- * - >900px: frames render full desktop bars (centered links, mega menu
- *   width = frame width, two-tier eyebrow with all utility links) unless
- *   their preview Switch narrows them to 375px.
- * - <=900px: real viewport can no longer fit five labeled links plus CTA
- *   clusters inside the frames, so every frame auto-collapses to the
- *   mobile hamburger chrome; the preview Switches are replaced by an
- *   "auto at this width" note and the toolbar preview-all button hides.
- * - <=640px: column padding tightens, section control rows wrap, the
- *   eyebrow row trims to status + phone, and the toolbar stacks. Drawer
- *   rows are 44px and the hamburger/close/trigger buttons are 40px, so
- *   the page holds at 375px with no horizontal overflow — viewports are
- *   overflow-hidden and every chrome row wraps.
- * - Nothing is hover-only: flyouts, drawers, and accordions are
- *   click/tap-driven with Escape and outside-click dismissal.
+ * - >=1000px: Desktop or Phone, chosen in the header.
+ * - <1000px: always the phone bars, because five links and a panel do not fit.
+ *   Glide drills down a level, Unfold fills the screen, Rooms is an accordion.
  *
- * Container policy (marketing-showcase archetype): page chrome is
- * frame-first; each navbar variant lives in its own framed viewport panel
- * with painted hero mocks (layered CSS gradients locked via colorScheme
- * for the dark surfaces) standing in for page content. Fixtures are
- * fixed — no Date.now, no randomness, no network assets or real imagery;
- * the featured-post thumb and hero art are gradient panels.
+ * Container policy: each site front is framed once. Menus hold rows and
+ * swatches, never cards.
  *
- * Color policy: token/light-dark hybrid. The dark-variant surfaces (the
- * overlay bar, gradient hero, mega menu, eyebrow row, and dark drawer —
- * all the DARK_* / EYEBROW_BG constants) are deliberately scheme-locked
- * with colorScheme:'dark' so the "dark navbar over hero" exhibit reads
- * identically in both app themes; text and hairlines on those surfaces
- * use literals too so they stay readable. The Nimbus brand-mark gradient
- * (indigo→sky with a white glyph) is brand art, likewise locked. All
- * other chrome — light bars, flyout panels, icon discs, scrims, and
- * shadows — uses Astryx tokens or explicit light-dark() pairs.
+ * Fixture policy: fixed tiles, prices and rooms. Tile art is SVG patterns. No
+ * clocks, randomness or network assets.
  */
 
-import {useEffect, useRef, useState, type CSSProperties} from 'react';
+import {useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Icon} from '@astryxdesign/core/Icon';
-import {Slider} from '@astryxdesign/core/Slider';
-import {Switch} from '@astryxdesign/core/Switch';
-import {Toast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
+import {Collapsible} from '@astryxdesign/core/Collapsible';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowRightIcon,
-  BlocksIcon,
-  BookOpenIcon,
-  Building2Icon,
-  ChartColumnIcon,
-  ChevronDownIcon,
-  GlobeIcon,
-  GraduationCapIcon,
-  LifeBuoyIcon,
-  MenuIcon,
-  PhoneIcon,
-  PlayIcon,
-  RocketIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-  SparklesIcon,
-  UsersIcon,
-  WorkflowIcon,
-  XIcon,
-} from 'lucide-react';
-import type {ComponentType, SVGProps} from 'react';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
+import {ArrowLeftIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, MenuIcon, PlusIcon, XIcon} from 'lucide-react';
 
-// ============= PAINT CONSTANTS =============
-// Dark navbar/hero/mega surfaces use literal fixture colors locked with
-// colorScheme:'dark' so they read identically in both app themes (see
-// the Color policy note in the header doc).
+// ============= FIXTURES =============
 
-const DARK_TEXT = '#FFFFFF';
-const DARK_TEXT_SOFT = 'rgba(226, 232, 240, 0.84)';
-const DARK_TEXT_FAINT = 'rgba(226, 232, 240, 0.62)';
-const DARK_SURFACE = '#0B1220';
-const DARK_HAIRLINE = 'rgba(148, 163, 184, 0.22)';
-const EYEBROW_BG = '#0F172A';
-// The "light-tone" disc sits on scheme-adaptive token surfaces, so it
-// carries an explicit light-dark() pair; the DARK variants live only on
-// the colorScheme:'dark' locked surfaces above and stay literal.
-const ACCENT_DISC_LIGHT_BG =
-  'light-dark(rgba(99, 102, 241, 0.12), rgba(129, 140, 248, 0.18))';
-const ACCENT_DISC_LIGHT_FG = 'light-dark(#4F46E5, #A5B4FC)';
-const ACCENT_DISC_DARK_BG = 'rgba(255, 255, 255, 0.08)';
-const ACCENT_DISC_DARK_FG = '#A5B4FC';
+type TileId = 'zellige' | 'herringbone' | 'terrazzo' | 'penny' | 'kitkat' | 'checker' | 'scallop' | 'hexagon';
+type RoomId = 'kitchen' | 'bathroom' | 'hallway' | 'outside';
 
-// ============= STYLES =============
+interface TileInfo {
+  id: TileId;
+  name: string;
+  from: string;
+  price: number;
+  rooms: RoomId[];
+}
 
-const styles: Record<string, CSSProperties> = {
-  // Document column: 1040px cap so the mega-menu frame reads full-width.
-  column: {
-    width: '100%',
-    maxWidth: 1040,
-    marginInline: 'auto',
-    padding: 'var(--spacing-6)',
-    boxSizing: 'border-box',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-7)',
+const TILES: TileInfo[] = [
+  {id: 'zellige', name: 'Zellige', from: 'Glazed by hand in Fez, so no two match', price: 94, rooms: ['kitchen', 'bathroom']},
+  {id: 'scallop', name: 'Scallop', from: 'Pressed in Porto, one mould since 1961', price: 88, rooms: ['bathroom', 'kitchen']},
+  {id: 'terrazzo', name: 'Terrazzo', from: 'Marble chips from Verona, set in lime', price: 76, rooms: ['hallway', 'kitchen', 'outside']},
+  {id: 'penny', name: 'Penny round', from: 'Unglazed porcelain, safe when wet', price: 62, rooms: ['bathroom', 'outside']},
+  {id: 'herringbone', name: 'Herringbone', from: 'Red clay from Siena, wood fired', price: 71, rooms: ['hallway', 'outside']},
+  {id: 'kitkat', name: 'Kit-kat', from: 'Finger tiles from Seto, Japan', price: 118, rooms: ['bathroom', 'kitchen']},
+  {id: 'checker', name: 'Checker', from: 'Encaustic cement, colour all the way through', price: 69, rooms: ['hallway', 'kitchen']},
+  {id: 'hexagon', name: 'Hexagon', from: 'Bluestone from Hainaut, sawn and honed', price: 82, rooms: ['outside', 'hallway']},
+];
+const tile = (id: TileId) => TILES.find(item => item.id === id) as TileInfo;
+
+const ROOMS: {id: RoomId; name: string; note: string; wall: TileId; floor: TileId}[] = [
+  {id: 'kitchen', name: 'Kitchen', note: 'Wipes clean, stands up to heat', wall: 'zellige', floor: 'checker'},
+  {id: 'bathroom', name: 'Bathroom', note: 'Holds its grip when wet', wall: 'scallop', floor: 'penny'},
+  {id: 'hallway', name: 'Hallway', note: 'Hides boots, dogs and bicycles', wall: 'kitkat', floor: 'terrazzo'},
+  {id: 'outside', name: 'Outside', note: 'Survives ten winters of frost', wall: 'herringbone', floor: 'hexagon'},
+];
+
+const COMPANY = [
+  {name: 'The eight workshops', note: 'Who makes what, and where'},
+  {name: 'Showrooms', note: 'Ghent, Lyon and Utrecht'},
+  {name: 'Fitters we trust', note: '140 of them, by town'},
+  {name: 'Seconds', note: 'Slightly wrong, half the price'},
+];
+
+const MENUS = [
+  {id: 'tiles', name: 'Tiles', width: 640, height: 374},
+  {id: 'rooms', name: 'Rooms', width: 560, height: 480},
+  {id: 'help', name: 'How much do I need?', width: 400, height: 222},
+  {id: 'company', name: 'Company', width: 336, height: 288},
+] as const;
+type MenuId = (typeof MENUS)[number]['id'];
+
+const BOX_LIMIT = 5;
+const BOX_SIZE = 0.5;
+const SPARE = 1.1;
+
+const euro = (value: number) => `€${value.toLocaleString('en-GB', {maximumFractionDigits: 0})}`;
+
+// ============= TILE ART =============
+
+const pick = (colors: string[], index: number) => colors[(index * 7 + (index >> 2) * 3) % colors.length];
+const GREENS = ['#1C6B52', '#23785D', '#175C46', '#2C8769', '#1F7157'];
+const CLAYS = ['#C25A3A', '#B54E31', '#CE6A47', '#A94529'];
+const BLUES = ['#3463B4', '#2B549D', '#4474C6'];
+const BUTTERS = ['#F5D886', '#EFCB6B', '#F9E3A3', '#F2D178'];
+const TEALS = ['#7FC4C0', '#69B2B0', '#94D2CC'];
+const STONES = ['#8C93A8', '#7D8499', '#9CA3B6'];
+const CHIPS = ['#D9694B', '#3C6E63', '#E3B04B', '#7B5E9A', '#3F5F92', '#B9A58F'];
+const CHIP_SHAPES = ['M6 8l9-4 6 7-5 8-9-2z', 'M34 4l8 3 1 8-9 2-4-7z', 'M62 10l10-3 5 9-8 6-8-4z', 'M20 28l7-4 8 6-3 8-10-1z', 'M48 26l11 1 3 8-7 7-9-6z', 'M74 34l8 3-1 10-10 1-3-8z', 'M4 40l8-3 6 8-6 7-8-4z', 'M30 50l10-3 7 7-6 9-11-5z', 'M58 54l8-3 6 6-4 9-10-3z', 'M10 66l9-2 4 9-8 6-7-5z', 'M44 74l9-4 6 6-3 7-11 0z', 'M74 70l8-2 3 9-7 5-7-5z', 'M26 74l5 2-1 6-7 0z', 'M46 12l4 1-1 5-5-1z', 'M16 56l4 2-2 4-4-2z'];
+const FOUR = [0, 1, 2, 3];
+
+/** One repeat of each tile, drawn at its own size. */
+const REPEATS: Record<TileId, {width: number; height: number; turn?: number; art: ReactNode}> = {
+  zellige: {
+    width: 80,
+    height: 80,
+    art: (
+      <>
+        <rect width="80" height="80" fill="#E9E4D6" />
+        {FOUR.flatMap(row => FOUR.map(col => <rect key={`${row}${col}`} x={col * 20 + 0.6} y={row * 20 + 0.6} width="18.800" height="18.800" rx="0.800" fill={pick(GREENS, row * 5 + col * 3)} />))}
+      </>
+    ),
   },
-  columnCompact: {
-    padding: 'var(--spacing-4)',
-    gap: 'var(--spacing-6)',
-  },
-  section: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-  },
-  // ---- framed viewport ----
-  frameOuter: {
-    borderRadius: 16,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  viewport: {
-    position: 'relative',
-    overflow: 'hidden',
-    width: '100%',
-    marginInline: 'auto',
-    minHeight: 460,
-    display: 'flex',
-    flexDirection: 'column',
-    backgroundColor: 'var(--color-background-body)',
-    boxSizing: 'border-box',
-  },
-  // Phone preview: shrink the viewport to 375px between dashed gutters.
-  viewportPhone: {
-    maxWidth: 375,
-    borderInline: '1.5px dashed var(--color-border)',
-  },
-  // ---- shared bar pieces ----
-  bar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
+  herringbone: {
+    width: 64,
     height: 64,
-    paddingInline: 'var(--spacing-5)',
-    boxSizing: 'border-box',
-    position: 'relative',
-    zIndex: 20,
-    flexShrink: 0,
+    turn: 45,
+    art: (
+      <>
+        <rect width="64" height="64" fill="#F0DDCB" />
+        {FOUR.flatMap(step =>
+          [0, -64].flatMap(shift => [
+            <rect key={`h${step}${shift}`} x={step * 16 + shift + 0.8} y={step * 16 + 0.8} width="30.400" height="14.400" fill={pick(CLAYS, step + 1)} />,
+            <rect key={`v${step}${shift}`} x={((step + 3) % 4) * 16 + 0.8} y={step * 16 + shift + 0.8} width="14.400" height="30.400" fill={pick(CLAYS, step + 6)} />,
+          ]),
+        )}
+      </>
+    ),
   },
-  barLight: {
-    borderBottom: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
+  terrazzo: {
+    width: 88,
+    height: 86,
+    art: (
+      <>
+        <rect width="88" height="86" fill="#EDEAE4" />
+        {CHIP_SHAPES.map((shape, index) => <path key={shape} d={shape} fill={CHIPS[index % CHIPS.length]} />)}
+      </>
+    ),
   },
-  // The dark bar floats over the hero; background/border/shadow are
-  // computed from the simulated-scroll percentage at render time.
-  barOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    borderBottom: '1px solid transparent',
-    transition:
-      'background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease',
+  penny: {
+    width: 60,
+    height: 34.64,
+    art: (
+      <>
+        <rect width="60" height="34.640" fill="#DCE5F3" />
+        {[[0, 0], [20, 0], [40, 0], [60, 0], [10, 17.32], [30, 17.32], [50, 17.32], [0, 34.64], [20, 34.64], [40, 34.64], [60, 34.64]].map(([x, y]) => <circle key={`${x}.${y}`} cx={x} cy={y} r="9" fill={BLUES[(Math.round(x / 10) + (y === 17.32 ? 1 : 0)) % 3 === 0 ? 0 : x === 20 || x === 30 ? 1 : 2]} />)}
+      </>
+    ),
   },
-  barSide: {
-    flex: '1 1 0',
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
+  kitkat: {
+    width: 72,
+    height: 88,
+    art: (
+      <>
+        <rect width="72" height="88" fill="#FFFDF5" />
+        {Array.from({length: 9}, (_, col) => [0, 44].map(y => <rect key={`${col}${y}`} x={col * 8 + 0.6} y={y + 0.8} width="6.800" height="42.400" rx="1.400" fill={pick(BUTTERS, col + y)} />))}
+      </>
+    ),
   },
-  barSideEnd: {
-    justifyContent: 'flex-end',
+  checker: {
+    width: 56,
+    height: 56,
+    art: (
+      <>
+        <rect width="56" height="56" fill="#F3C6D0" />
+        <path d="M0 0h28v28H0zM28 28h28v28H28z" fill="#5D1A3F" />
+        <path d="M28 0v56M0 28h56M0 0h56M0 0v56" stroke="#FBEFF1" strokeWidth="0.800" />
+      </>
+    ),
   },
-  barCenter: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    flexShrink: 0,
-  },
-  brand: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 10,
-    fontWeight: 700,
-    fontSize: 16,
-    whiteSpace: 'nowrap',
-    color: 'inherit',
-  },
-  // Brand art: the Nimbus gradient mark is scheme-locked so the logo is
-  // identical in both themes (see Color policy); glyph literal to match.
-  brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    colorScheme: 'dark',
-    color: '#FFFFFF',
-    backgroundImage: 'linear-gradient(135deg, #6366F1, #0EA5E9)',
-    flexShrink: 0,
-  },
-  // ---- nav links + product trigger (custom buttons: 40px targets,
-  // refs for focus restore, aria-expanded) ----
-  navLink: {
-    height: 40,
-    paddingInline: 12,
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    font: 'inherit',
-    fontSize: 14,
-    fontWeight: 500,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    whiteSpace: 'nowrap',
-    color: 'var(--color-text-secondary)',
-  },
-  navLinkActive: {
-    color: 'var(--color-text)',
-    fontWeight: 600,
-  },
-  navLinkOnDark: {
-    color: DARK_TEXT_SOFT,
-  },
-  navLinkOnDarkActive: {
-    color: DARK_TEXT,
-    fontWeight: 600,
-  },
-  chevron: {
-    display: 'inline-flex',
-    transition: 'transform 140ms ease',
-  },
-  chevronOpen: {
-    transform: 'rotate(180deg)',
-  },
-  // 40px square icon buttons (hamburger, drawer close, eyebrow search).
-  squareButton: {
+  scallop: {
     width: 40,
     height: 40,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    padding: 0,
-    flexShrink: 0,
-    color: 'inherit',
+    art: (
+      <>
+        {[[0, 60], [20, 60], [40, 60], [-20, 40], [20, 40], [60, 40], [0, 20], [40, 20], [20, 0], [-20, 0], [60, 0], [0, -20], [40, -20]].map(([x, y], index) => (y % 40 === 0 ? x % 40 !== 0 : x % 40 === 0) && <circle key={`${x}.${y}`} cx={x} cy={y} r="20" fill={y % 40 === 0 ? TEALS[0] : TEALS[index % 2 === 0 ? 1 : 1]} stroke="#F1F8F7" strokeWidth="1.400" />)}
+      </>
+    ),
   },
-  // ---- variant 1: simple dropdown flyout ----
-  dropdownWrap: {
-    position: 'relative',
-    display: 'inline-flex',
-  },
-  dropdownPanel: {
-    position: 'absolute',
-    top: 'calc(100% + 10px)',
-    left: '50%',
-    transform: 'translateX(-50%)',
-    width: 340,
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow:
-      'var(--shadow-high, 0 18px 40px light-dark(rgba(15, 23, 42, 0.16), rgba(0, 0, 0, 0.5)))',
-    padding: 'var(--spacing-2)',
-    zIndex: 30,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-  },
-  flyoutRow: {
-    display: 'flex',
-    gap: 12,
-    alignItems: 'flex-start',
-    width: '100%',
-    padding: '10px 12px',
-    borderRadius: 10,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    textAlign: 'left',
-    font: 'inherit',
-    color: 'inherit',
-    boxSizing: 'border-box',
-  },
-  iconDisc: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    backgroundColor: ACCENT_DISC_LIGHT_BG,
-    color: ACCENT_DISC_LIGHT_FG,
-  },
-  iconDiscDark: {
-    backgroundColor: ACCENT_DISC_DARK_BG,
-    color: ACCENT_DISC_DARK_FG,
-  },
-  iconDiscSm: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-  },
-  rowLabel: {
-    fontSize: 14,
-    fontWeight: 600,
-    lineHeight: '20px',
-    margin: 0,
-  },
-  rowDescription: {
-    fontSize: 12.5,
-    lineHeight: '17px',
-    margin: 0,
-    color: 'var(--color-text-secondary)',
-  },
-  rowDescriptionOnDark: {
-    color: DARK_TEXT_FAINT,
-  },
-  // ---- variant 2: dark hero + full-width mega menu ----
-  hero: {
-    position: 'relative',
-    flex: 1,
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    overflow: 'hidden',
-    backgroundImage: [
-      'radial-gradient(70% 90% at 85% 0%, rgba(14, 165, 233, 0.28), transparent 55%)',
-      'radial-gradient(60% 80% at 8% 90%, rgba(129, 140, 248, 0.24), transparent 55%)',
-      'linear-gradient(160deg, #0B1220 0%, #101A33 55%, #1E1B4B 100%)',
-    ].join(', '),
-    padding: '104px var(--spacing-6) var(--spacing-6)',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  heroInner: {
-    maxWidth: 560,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    transition: 'transform 120ms linear',
-  },
-  heroHeadline: {
-    fontSize: 34,
-    fontWeight: 700,
-    lineHeight: 1.15,
-    letterSpacing: '-0.02em',
-    margin: 0,
-  },
-  heroHeadlineCompact: {
-    fontSize: 26,
-  },
-  heroSub: {
-    fontSize: 15,
-    lineHeight: 1.55,
-    margin: 0,
-    color: DARK_TEXT_SOFT,
-  },
-  heroChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '4px 12px',
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.10)',
-    border: `1px solid ${DARK_HAIRLINE}`,
-    fontSize: 12.5,
-    fontWeight: 600,
-    lineHeight: '18px',
-    whiteSpace: 'nowrap',
-    alignSelf: 'flex-start',
-  },
-  megaPanel: {
-    position: 'absolute',
-    top: 64,
-    left: 0,
-    right: 0,
-    zIndex: 30,
-    colorScheme: 'dark',
-    color: DARK_TEXT,
-    backgroundColor: DARK_SURFACE,
-    borderBottom: `1px solid ${DARK_HAIRLINE}`,
-    boxShadow: '0 24px 48px rgba(2, 6, 23, 0.5)',
-    padding: 'var(--spacing-5)',
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr 1fr 1.15fr',
-    gap: 'var(--spacing-5)',
-    boxSizing: 'border-box',
-  },
-  megaColumn: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    minWidth: 0,
-  },
-  megaGroupTitle: {
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: DARK_TEXT_FAINT,
-    margin: 0,
-    padding: '0 8px 8px',
-  },
-  featuredCell: {
-    borderRadius: 12,
-    border: `1px solid ${DARK_HAIRLINE}`,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    padding: 'var(--spacing-3)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    minWidth: 0,
-  },
-  featuredThumb: {
-    height: 84,
-    borderRadius: 8,
-    backgroundImage:
-      'linear-gradient(120deg, rgba(99, 102, 241, 0.8), rgba(14, 165, 233, 0.55))',
-    border: '1px solid rgba(255, 255, 255, 0.14)',
-  },
-  featuredTitle: {
-    fontSize: 14,
-    fontWeight: 600,
-    lineHeight: 1.35,
-    margin: 0,
-  },
-  // ---- variant 3: two-tier eyebrow + compact flyout ----
-  eyebrow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    minHeight: 36,
-    paddingInline: 'var(--spacing-5)',
-    colorScheme: 'dark',
-    color: DARK_TEXT_SOFT,
-    backgroundColor: EYEBROW_BG,
-    fontSize: 12,
-    flexWrap: 'wrap',
-    flexShrink: 0,
-  },
-  eyebrowLink: {
-    height: 32,
-    paddingInline: 8,
-    borderRadius: 6,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    font: 'inherit',
-    fontSize: 12,
-    fontWeight: 500,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    whiteSpace: 'nowrap',
-    color: 'inherit',
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: '50%',
-    backgroundColor: '#34D399',
-    flexShrink: 0,
-  },
-  compactPanel: {
-    position: 'absolute',
-    top: 'calc(100% + 10px)',
-    left: 0,
-    width: 460,
-    borderRadius: 14,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow:
-      'var(--shadow-high, 0 18px 40px light-dark(rgba(15, 23, 42, 0.16), rgba(0, 0, 0, 0.5)))',
-    overflow: 'hidden',
-    zIndex: 30,
-  },
-  compactBody: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: 2,
-    padding: 'var(--spacing-2)',
-  },
-  compactFooter: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    borderTop: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  // ---- mock content strips (tiered + light frames) ----
-  contentStrip: {
-    flex: 1,
-    padding: 'var(--spacing-6) var(--spacing-5)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-    alignItems: 'center',
-    textAlign: 'center',
-  },
-  mockCards: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    width: '100%',
-    maxWidth: 720,
-  },
-  mockCard: {
-    flex: 1,
-    height: 96,
-    borderRadius: 10,
-    border: '1px solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // ---- mobile drawer ----
-  drawerRoot: {
-    position: 'absolute',
-    inset: 0,
-    zIndex: 40,
-    display: 'flex',
-    justifyContent: 'flex-end',
-  },
-  drawerScrim: {
-    position: 'absolute',
-    inset: 0,
-    backgroundColor: 'light-dark(rgba(15, 23, 42, 0.48), rgba(2, 6, 23, 0.64))',
-  },
-  drawerPanel: {
-    position: 'relative',
-    width: 'min(320px, 88%)',
-    height: '100%',
-    boxSizing: 'border-box',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: '-16px 0 40px light-dark(rgba(2, 6, 23, 0.3), rgba(0, 0, 0, 0.55))',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3)',
-  },
-  drawerPanelDark: {
-    colorScheme: 'dark',
-    backgroundColor: EYEBROW_BG,
-    color: DARK_TEXT,
-  },
-  drawerLink: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    width: '100%',
-    minHeight: 44,
-    paddingInline: 12,
-    borderRadius: 10,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    font: 'inherit',
-    fontSize: 15,
-    fontWeight: 500,
-    textAlign: 'left',
-    color: 'inherit',
-    boxSizing: 'border-box',
-  },
-  drawerLinkActive: {
-    backgroundColor: 'var(--color-background-muted)',
-    fontWeight: 600,
-  },
-  drawerLinkActiveDark: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    fontWeight: 600,
-  },
-  drawerSubLink: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    width: '100%',
-    minHeight: 44,
-    paddingInline: 12,
-    borderRadius: 10,
-    border: 'none',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    font: 'inherit',
-    fontSize: 14,
-    fontWeight: 500,
-    textAlign: 'left',
-    color: 'inherit',
-    boxSizing: 'border-box',
-  },
-  drawerDivider: {
-    height: 1,
-    backgroundColor: 'var(--color-border)',
-    border: 'none',
-    margin: 'var(--spacing-2) 0',
-    flexShrink: 0,
-  },
-  drawerDividerDark: {
-    backgroundColor: DARK_HAIRLINE,
-  },
-  // ---- toast ----
-  toastWrap: {
-    position: 'fixed',
-    bottom: 'var(--spacing-5)',
-    right: 'var(--spacing-5)',
-    width: 352,
-    maxWidth: 'calc(100vw - 2 * var(--spacing-5))',
-    zIndex: 60,
+  hexagon: {
+    width: 69.28,
+    height: 60,
+    art: (
+      <>
+        <rect width="69.280" height="60" fill="#D9DCE6" />
+        {[[0, 0, 0], [34.64, 0, 1], [69.28, 0, 0], [17.32, 30, 2], [51.96, 30, 0], [-17.32, 30, 0], [0, 60, 0], [34.64, 60, 1], [69.28, 60, 0]].map(([x, y, tone]) => <path key={`${x}.${y}`} transform={`translate(${x} ${y})`} d="M0-19 16.450-9.500v19L0 19-16.450 9.500v-19Z" fill={STONES[tone]} />)}
+      </>
+    ),
   },
 };
 
-// ============= DATA =============
-// One shared nav fixture powers all three treatments so they compare
-// directly. Deterministic: fixed copy, no clocks, no randomness.
-
-type LucideGlyph = ComponentType<SVGProps<SVGSVGElement>>;
-
-type FrameId = 'light' | 'dark' | 'tiered';
-
-interface FrameMeta {
-  id: FrameId;
-  kicker: string;
-  title: string;
-  description: string;
-  /** Prefix used in toast receipts, e.g. "Light navbar". */
-  toastName: string;
-}
-
-const FRAMES: readonly FrameMeta[] = [
-  {
-    id: 'light',
-    kicker: 'Variant 01',
-    title: 'Light navbar — centered links, CTA pair',
-    description:
-      'Brand left, five centered links, Sign in / Get started on the right. Product opens a five-link dropdown with icon discs and one-line descriptions.',
-    toastName: 'Light navbar',
-  },
-  {
-    id: 'dark',
-    kicker: 'Variant 02',
-    title: 'Dark over hero — solid on scroll, mega menu',
-    description:
-      'Transparent bar floated over the hero. Drag the simulated-scroll slider to watch it gain a solid background; Product opens a full-width mega menu with three columns and a featured post.',
-    toastName: 'Dark navbar',
-  },
-  {
-    id: 'tiered',
-    kicker: 'Variant 03',
-    title: 'Two-tier — eyebrow utility row',
-    description:
-      'A slim utility eyebrow (docs, support, status, phone, locale) above the main bar. Product opens a compact two-column flyout with a footer action bar.',
-    toastName: 'Two-tier navbar',
-  },
-];
-
-interface NavLink {
-  id: string;
-  label: string;
-}
-
-// Shared primary links; "product" is the flyout trigger in every bar.
-const NAV_LINKS: readonly NavLink[] = [
-  {id: 'product', label: 'Product'},
-  {id: 'features', label: 'Features'},
-  {id: 'pricing', label: 'Pricing'},
-  {id: 'customers', label: 'Customers'},
-  {id: 'company', label: 'Company'},
-];
-
-type ProductGroupId = 'platform' | 'solutions' | 'resources';
-
-interface ProductLink {
-  id: string;
-  label: string;
-  description: string;
-  icon: LucideGlyph;
-  group: ProductGroupId;
-  /** Core links appear in the 5-link dropdown and the drawer accordion. */
-  isCore: boolean;
-}
-
-const PRODUCT_LINKS: readonly ProductLink[] = [
-  {
-    id: 'automations',
-    label: 'Automations',
-    description: 'Design multi-step journeys with branching and delays.',
-    icon: WorkflowIcon,
-    group: 'platform',
-    isCore: true,
-  },
-  {
-    id: 'analytics',
-    label: 'Analytics',
-    description: 'Funnel, retention, and revenue reporting in one place.',
-    icon: ChartColumnIcon,
-    group: 'platform',
-    isCore: true,
-  },
-  {
-    id: 'integrations',
-    label: 'Integrations',
-    description: 'Connect 90+ tools with two-way sync and webhooks.',
-    icon: BlocksIcon,
-    group: 'platform',
-    isCore: true,
-  },
-  {
-    id: 'security',
-    label: 'Security & compliance',
-    description: 'SSO, SCIM, audit logs, and regional data residency.',
-    icon: ShieldCheckIcon,
-    group: 'platform',
-    isCore: true,
-  },
-  {
-    id: 'startups',
-    label: 'For startups',
-    description: 'Launch on the free tier and scale when revenue does.',
-    icon: RocketIcon,
-    group: 'solutions',
-    isCore: false,
-  },
-  {
-    id: 'enterprise',
-    label: 'For enterprise',
-    description: 'Controls, SLAs, and a named success architect.',
-    icon: Building2Icon,
-    group: 'solutions',
-    isCore: false,
-  },
-  {
-    id: 'agencies',
-    label: 'For agencies',
-    description: 'Run every client workspace from one dashboard.',
-    icon: UsersIcon,
-    group: 'solutions',
-    isCore: false,
-  },
-  {
-    id: 'docs',
-    label: 'Documentation',
-    description: 'API reference, SDKs, and copy-paste recipes.',
-    icon: BookOpenIcon,
-    group: 'resources',
-    isCore: true,
-  },
-  {
-    id: 'academy',
-    label: 'Nimbus Academy',
-    description: 'Courses and certifications for operators.',
-    icon: GraduationCapIcon,
-    group: 'resources',
-    isCore: false,
-  },
-  {
-    id: 'help',
-    label: 'Help center',
-    description: 'Support articles, live chat, and office hours.',
-    icon: LifeBuoyIcon,
-    group: 'resources',
-    isCore: false,
-  },
-];
-
-const PRODUCT_GROUPS: readonly {id: ProductGroupId; label: string}[] = [
-  {id: 'platform', label: 'Platform'},
-  {id: 'solutions', label: 'Solutions'},
-  {id: 'resources', label: 'Resources'},
-];
-
-const CORE_LINKS = PRODUCT_LINKS.filter(link => link.isCore);
-
-const FEATURED_POST = {
-  tag: 'Playbook',
-  title: 'How Fieldstone cut onboarding time 38% with Nimbus flows',
-  meta: '9 min read · Customer stories',
-};
-
-const EYEBROW_LINKS: readonly string[] = ['Docs', 'Support', 'Changelog'];
-
-const EYEBROW_PHONE = '+1 (415) 555-0114';
-const EYEBROW_LOCALE = 'EN · US';
-
-const HERO = {
-  chip: 'New: Nimbus Flows 2.0',
-  headline: 'Marketing automation that ships itself',
-  sub:
-    'Design the journey once and Nimbus handles the sends, the splits, ' +
-    'and the reporting — while the navbar above stays out of the way.',
-};
-
-// Overlay ids: one open at a time; `-product` = flyout, `-drawer` = drawer.
-type OverlayId =
-  | 'light-product'
-  | 'dark-product'
-  | 'tiered-product'
-  | 'light-drawer'
-  | 'dark-drawer'
-  | 'tiered-drawer';
-
-// ============= SMALL PIECES =============
-
-/** Section header: title + archetype Token kicker + supporting copy. */
-function SectionHeader({frame}: {frame: FrameMeta}) {
+function TileArt({id, scale = 1}: {id: TileId; scale?: number}) {
+  const key = useId();
+  const repeat = REPEATS[id];
   return (
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Heading level={2}>{frame.title}</Heading>
-        <Token label={frame.kicker} size="sm" color="purple" />
-      </HStack>
-      <Text type="supporting" color="secondary">
-        {frame.description}
-      </Text>
-    </VStack>
+    <svg aria-hidden="true" width="100%" height="100%" {...stylex.props(s.art)}>
+      <defs>
+        <pattern id={key} width={repeat.width} height={repeat.height} patternUnits="userSpaceOnUse" patternTransform={`scale(${scale}) rotate(${repeat.turn ?? 0})`}>{repeat.art}</pattern>
+      </defs>
+      <rect width="100%" height="100%" fill={`url(#${key})`} />
+    </svg>
   );
 }
 
-/** Shared Nimbus brand lockup; inherits color from its bar. */
-function BrandMark({subLabel}: {subLabel?: string}) {
+const FURNITURE: Record<RoomId, ReactNode> = {
+  kitchen: (
+    <>
+      <path d="M0 64h200v8H0z" fill="#F7F2E8" />
+      <path d="M0 72h200v34H0z" fill="#5D1A3F" />
+      <path d="M50 72v34M100 72v34M150 72v34" stroke="#7D3259" strokeWidth="2" />
+      <path d="M118 64v-22q0-9 9-9t9 9v4" stroke="#D8B25A" strokeWidth="5" strokeLinecap="round" fill="none" />
+      <path d="M34 44h32v20H34z" fill="#E9684A" /><path d="M30 42h40M66 50h10v8H66" stroke="#E9684A" strokeWidth="4" strokeLinecap="round" fill="none" />
+    </>
+  ),
+  bathroom: (
+    <>
+      <path d="M34 66h136q0 34-30 34H64q-30 0-30-34Z" fill="#FFFFFF" />
+      <path d="M26 60h152v8H26z" fill="#FFFFFF" />
+      <path d="M60 100l-6 10M144 100l6 10M156 60V32q0-8-8-8t-8 8" stroke="#D8B25A" strokeWidth="5" strokeLinecap="round" fill="none" />
+    </>
+  ),
+  hallway: (
+    <>
+      <path d="M22 18h54v88H22z" fill="#1F5F4C" /><path d="M30 26h38v30H30zM30 64h38v34H30z" fill="#2B7862" /><circle cx="68" cy="66" r="3" fill="#D8B25A" />
+      <path d="M104 78h74v7h-74zM110 85v21M172 85v21" fill="#8A5A3A" stroke="#8A5A3A" strokeWidth="5" />
+      <path d="M116 78V62h16v16M136 78V66h14v12" fill="#E9684A" />
+    </>
+  ),
+  outside: (
+    <>
+      <path d="M126 40h30l-5 26h-20z" fill="#1F5F4C" /><path d="M141 42q-22-10-20-32 18 6 20 28 2-22 22-26 0 20-22 30Z" fill="#3C8F6E" />
+      <path d="M118 62h46l-6 44h-34z" fill="#F7F2E8" />
+      <path d="M30 60h60v6H30zM36 66l-6 40M84 66l6 40M36 86h50" stroke="#5D1A3F" strokeWidth="5" strokeLinecap="round" fill="none" />
+    </>
+  ),
+};
+
+function RoomArt({id}: {id: RoomId}) {
+  const room = ROOMS.find(item => item.id === id) as (typeof ROOMS)[number];
   return (
-    <span style={styles.brand}>
-      <span style={styles.brandMark} aria-hidden>
-        <Icon icon={SparklesIcon} size="sm" color="inherit" />
-      </span>
-      Nimbus
-      {subLabel !== undefined && (
-        <Text type="supporting" color="secondary" size="xsm">
-          {subLabel}
-        </Text>
-      )}
+    <span {...stylex.props(s.room)}>
+      <span {...stylex.props(s.roomWall)}><TileArt id={room.wall} scale={0.42} /></span>
+      <span {...stylex.props(s.roomFloor)}><TileArt id={room.floor} scale={0.42} /></span>
+      <svg viewBox="0 0 200 122" preserveAspectRatio="xMidYMax slice" aria-hidden="true" {...stylex.props(s.furniture)}>{FURNITURE[id]}</svg>
     </span>
   );
 }
 
-/** Icon disc + label + description row used by all three flyouts. */
-function FlyoutLinkRow({
-  link,
-  tone,
-  isCompact,
-  onSelect,
-}: {
-  link: ProductLink;
-  tone: 'light' | 'dark';
-  isCompact?: boolean;
-  onSelect: (link: ProductLink) => void;
-}) {
+function Logo() {
   return (
-    <button
-      type="button"
-      style={styles.flyoutRow}
-      onClick={() => onSelect(link)}>
-      <span
-        style={{
-          ...styles.iconDisc,
-          ...(tone === 'dark' ? styles.iconDiscDark : null),
-          ...(isCompact ? styles.iconDiscSm : null),
-        }}
-        aria-hidden>
-        <Icon icon={link.icon} size={isCompact ? 'xsm' : 'sm'} color="inherit" />
-      </span>
-      <span style={{minWidth: 0}}>
-        <p style={styles.rowLabel}>{link.label}</p>
-        <p
-          style={{
-            ...styles.rowDescription,
-            ...(tone === 'dark' ? styles.rowDescriptionOnDark : null),
-          }}>
-          {link.description}
-        </p>
+    <span {...stylex.props(s.logo)}>
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M0 0h11v11H0z" fill="var(--color-accent)" />
+        <path d="M13 0h11a11 11 0 0 1-11 11Z" fill="var(--ts-pink)" />
+        <path d="M0 24a11 11 0 0 1 11-11v11Z" fill="var(--ts-pink)" />
+        <path d="M13 13h11v11H13z" fill="var(--color-accent)" />
+      </svg>
+      Tessel
+    </span>
+  );
+}
+
+// ============= STYLES =============
+
+const theme = {
+  '--color-accent': 'light-dark(#5D1A3F, #F3C6D0)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A0F27)',
+  '--color-text-accent': 'light-dark(#5D1A3F, #F3C6D0)',
+  '--color-background-body': 'light-dark(#F7F4F6, #151115)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #201A20)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #272027)',
+  '--ts-pink': 'light-dark(#E58FA5, #B65A78)',
+  '--ts-plum': 'light-dark(#5D1A3F, #4A1532)',
+} as CSSProperties;
+
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const NARROW = '@media (max-width: 999px)';
+const PHONE = '@media (max-width: 640px)';
+const GLIDE = 'cubic-bezier(0.3, 0.9, 0.3, 1)';
+
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 16, lineHeight: '24px'},
+  top: {display: 'flex', alignItems: 'center', gap: 16, minHeight: 40, width: '100%', maxWidth: 1328, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 24, [PHONE]: 0}},
+  title: {margin: 0, marginInlineEnd: 'auto', color: 'inherit', fontSize: 18, lineHeight: '24px', fontWeight: 700, letterSpacing: '-0.02em'},
+  wrap: {width: '100%', maxWidth: 1360, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 40, [PHONE]: 16}, paddingBlockEnd: 72},
+  phones: {display: 'grid', gridTemplateColumns: {default: 'repeat(3, 390px)', '@media (max-width: 1290px)': '390px', '@media (max-width: 430px)': 'minmax(0, 1fr)'}, justifyContent: {default: 'space-between', '@media (max-width: 1290px)': 'center'}},
+  caption: {display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 16, rowGap: 2, paddingBlockStart: 24, paddingBlockEnd: 16},
+  captionLater: {paddingBlockStart: {default: 72, [NARROW]: 56}},
+  captionPhone: {minHeight: 80, boxSizing: 'border-box', alignContent: 'start'},
+  captionName: {margin: 0, color: 'inherit', fontSize: 22, lineHeight: '28px', fontWeight: 700, letterSpacing: '-0.025em'},
+  quiet: {margin: 0, color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  small: {fontSize: 14, lineHeight: '20px'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+
+  // ---- frame ----
+  site: {position: 'relative', height: 640, overflow: 'hidden', borderRadius: 20, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border), var(--shadow-med)'},
+  sitePhone: {height: 720, borderRadius: 32},
+  art: {display: 'block'},
+  fill: {position: 'absolute', inset: 0},
+  logo: {display: 'flex', alignItems: 'center', gap: 9, fontSize: 21, lineHeight: '24px', fontWeight: 800, letterSpacing: '-0.04em'},
+  bar: {position: 'relative', zIndex: 3, display: 'flex', alignItems: 'center', gap: 4, height: 72, boxSizing: 'border-box', paddingInlineStart: 24, paddingInlineEnd: 20, backgroundColor: 'var(--color-background-surface)'},
+  barPhone: {height: 64, paddingInlineStart: 18, paddingInlineEnd: 12},
+  push: {marginInlineEnd: 'auto'},
+  gap: {marginInlineEnd: 28},
+  tab: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    height: 40,
+    paddingInline: 14,
+    borderWidth: 0,
+    borderRadius: 'var(--radius-full)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    font: 'inherit',
+    fontWeight: 550,
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+  },
+  tabOn: {backgroundColor: {default: 'var(--color-overlay-pressed)', ':hover': 'var(--color-overlay-pressed)'}},
+  chevron: {display: 'inline-flex', transitionProperty: 'transform', transitionDuration: {default: '180ms', [REDUCED]: '0ms'}},
+  chevronOn: {transform: 'rotate(180deg)'},
+  row: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: 8,
+    borderWidth: 0,
+    borderRadius: 12,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+  },
+  rowOn: {backgroundColor: {default: 'var(--color-overlay-pressed)', ':hover': 'var(--color-overlay-pressed)'}},
+  grow: {flexGrow: 1, minWidth: 0},
+  name: {display: 'block', fontWeight: 650},
+  swatch: {display: 'block', width: 56, height: 56, flexShrink: 0, borderRadius: 8, overflow: 'hidden'},
+  swatchSmall: {width: 40, height: 40, borderRadius: 6},
+
+  // ---- glide ----
+  strips: {position: 'absolute', insetInline: 0, insetBlockStart: 72, insetBlockEnd: 148, display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))'},
+  stripsPhone: {insetBlockStart: 64, insetBlockEnd: 236, gridTemplateColumns: 'repeat(4, minmax(0, 1fr))'},
+  strip: {minWidth: 0, overflow: 'hidden'},
+  lead: {position: 'absolute', insetInline: 0, insetBlockEnd: 0, height: 148, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 24, paddingInline: 32},
+  leadPhone: {height: 236, flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 16, paddingInline: 18},
+  leadTitle: {margin: 0, color: 'inherit', fontSize: 52, lineHeight: '54px', fontWeight: 800, letterSpacing: '-0.045em', textWrap: 'balance'},
+  leadTitlePhone: {fontSize: 38, lineHeight: '40px'},
+  panel: {
+    position: 'absolute',
+    zIndex: 4,
+    insetBlockStart: 78,
+    insetInlineStart: 0,
+    overflow: 'hidden',
+    borderRadius: 20,
+    backgroundColor: 'var(--color-background-popover)',
+    boxShadow: '0 0 0 1px var(--color-border), var(--shadow-high)',
+    transitionProperty: 'transform, width, height, opacity, visibility',
+    transitionDuration: {default: '260ms', [REDUCED]: '0ms'},
+    transitionTimingFunction: GLIDE,
+  },
+  panelAt: (left: number, width: number, height: number) => ({transform: `translateX(${left}px)`, width, height}),
+  panelShut: {opacity: 0, visibility: 'hidden', pointerEvents: 'none'},
+  page: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, boxSizing: 'border-box', padding: 16, transitionProperty: 'opacity, transform, visibility', transitionDuration: {default: '220ms', [REDUCED]: '0ms'}, transitionTimingFunction: GLIDE},
+  pageSize: (width: number, height: number) => ({width, height}),
+  pageBefore: {opacity: 0, visibility: 'hidden', transform: 'translateX(-48px)'},
+  pageAfter: {opacity: 0, visibility: 'hidden', transform: 'translateX(48px)'},
+  tileGrid: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 8, rowGap: 0},
+  panelFoot: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBlockStart: 8, paddingBlockStart: 12, paddingInline: 8, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  roomGrid: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 4},
+  roomLink: {display: 'block'},
+  room: {position: 'relative', display: 'block', aspectRatio: '200 / 122', borderRadius: 10, overflow: 'hidden', marginBlockEnd: 8},
+  roomWall: {position: 'absolute', insetInline: 0, insetBlockStart: 0, height: '80%'},
+  roomFloor: {position: 'absolute', insetInline: 0, insetBlockEnd: 0, height: '20%'},
+  furniture: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  sums: {display: 'flex', flexDirection: 'column', gap: 16, padding: 8},
+  sizes: {display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12},
+  answer: {fontSize: 40, lineHeight: '42px', fontWeight: 800, letterSpacing: '-0.045em', fontVariantNumeric: 'tabular-nums'},
+
+  // ---- unfold ----
+  slab: {position: 'absolute', zIndex: 3, insetBlockStart: 20, insetInline: 20, borderRadius: 20, backgroundColor: 'var(--color-background-surface)', boxShadow: 'var(--shadow-high)', overflow: 'hidden'},
+  slabPhone: {insetBlockStart: 12, insetInline: 12, borderRadius: 22},
+  slabBar: {height: 64, borderRadius: 20},
+  fold: {display: 'grid', gridTemplateRows: '0fr', transitionProperty: 'grid-template-rows, visibility', transitionDuration: {default: '320ms', [REDUCED]: '0ms'}, transitionTimingFunction: GLIDE, visibility: 'hidden'},
+  foldOpen: {gridTemplateRows: '1fr', visibility: 'visible'},
+  foldInner: {minHeight: 0, overflow: 'hidden'},
+  unfoldGrid: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', columnGap: 40, paddingBlockStart: 20, paddingBlockEnd: 24, paddingInline: 24},
+  bigNames: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridAutoFlow: 'row', columnGap: 24, margin: 0, padding: 0, listStyle: 'none'},
+  bigName: {display: 'block', width: '100%', paddingBlock: 6, paddingInline: 0, borderWidth: 0, backgroundColor: 'transparent', color: {default: 'var(--color-text-secondary)', ':hover': 'var(--color-text-primary)'}, font: 'inherit', fontSize: 34, lineHeight: '40px', fontWeight: 750, letterSpacing: '-0.035em', textAlign: 'start', cursor: 'pointer', borderRadius: 6, outlineWidth: {default: 0, ':focus-visible': 2}, outlineStyle: 'solid', outlineColor: 'var(--color-accent)'},
+  bigNameOn: {color: {default: 'var(--color-text-primary)', ':hover': 'var(--color-text-primary)'}},
+  detail: {display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4, paddingInlineStart: 32, borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border)'},
+  detailActions: {display: 'flex', gap: 8, marginBlockStart: 'auto', paddingBlockStart: 16},
+  sign: {position: 'absolute', zIndex: 1, insetInlineStart: 20, insetBlockEnd: 20, paddingBlock: 18, paddingInline: 24, borderRadius: 20, backgroundColor: 'var(--color-background-surface)', boxShadow: 'var(--shadow-med)', maxWidth: 420},
+  signPhone: {insetInlineStart: 12, insetInlineEnd: 12, insetBlockEnd: 12},
+
+  // ---- rooms ----
+  utility: {position: 'relative', zIndex: 5, display: 'flex', alignItems: 'center', gap: 20, height: 40, boxSizing: 'border-box', paddingInline: 24, backgroundColor: 'var(--ts-plum)', color: '#FFFFFF', colorScheme: 'dark', fontSize: 14, lineHeight: '20px'},
+  utilityPhone: {paddingInline: 18},
+  open: {display: 'inline-flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap'},
+  plain: {padding: 0, borderWidth: 0, backgroundColor: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer', textDecorationLine: {default: 'none', ':hover': 'underline'}, textUnderlineOffset: 4, borderRadius: 4, outlineWidth: {default: 0, ':focus-visible': 2}, outlineStyle: 'solid', outlineColor: 'currentColor', outlineOffset: 3},
+  search: {width: 220},
+  sheet: {position: 'absolute', zIndex: 4, insetInline: 0, insetBlockStart: 112, backgroundColor: 'var(--color-background-popover)', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', boxShadow: 'var(--shadow-high)', transitionProperty: 'opacity, transform, visibility', transitionDuration: {default: '180ms', [REDUCED]: '0ms'}, transitionTimingFunction: GLIDE},
+  sheetShut: {opacity: 0, visibility: 'hidden', transform: 'translateY(-8px)'},
+  sheetGrid: {display: 'grid', gridTemplateColumns: '380px minmax(0, 1fr)', columnGap: 32, padding: 24, alignItems: 'start'},
+  sheetRoom: {fontSize: 24, lineHeight: '30px', fontWeight: 750, letterSpacing: '-0.03em', margin: 0, color: 'inherit'},
+  shopRow: {display: 'flex', alignItems: 'center', gap: 14, paddingBlock: 10, borderBlockEndWidth: {default: 1, ':last-child': 0}, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  empty: {paddingBlock: 24},
+  half: {position: 'absolute', insetInline: 0, insetBlockStart: 112, insetBlockEnd: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)'},
+  halfPhone: {insetBlockStart: 104, gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr) auto'},
+  halfText: {display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'flex-start', gap: 20, paddingInline: 40},
+  halfTextPhone: {order: 1, gap: 14, paddingInline: 18, paddingBlock: 24},
+
+  // ---- phone menus ----
+  drawer: {position: 'absolute', zIndex: 6, inset: 0, display: 'flex', flexDirection: 'column', backgroundColor: 'var(--color-background-surface)', transitionProperty: 'transform, visibility', transitionDuration: {default: '280ms', [REDUCED]: '0ms'}, transitionTimingFunction: GLIDE},
+  drawerShut: {transform: 'translateX(100%)', visibility: 'hidden'},
+  drawerBody: {position: 'relative', flexGrow: 1, minHeight: 0, overflow: 'hidden'},
+  level: {position: 'absolute', inset: 0, boxSizing: 'border-box', overflowY: 'auto', paddingInline: 10, paddingBlockEnd: 20, transitionProperty: 'transform, opacity, visibility', transitionDuration: {default: '240ms', [REDUCED]: '0ms'}, transitionTimingFunction: GLIDE},
+  levelBefore: {transform: 'translateX(-30%)', opacity: 0, visibility: 'hidden'},
+  levelAfter: {transform: 'translateX(100%)', opacity: 0, visibility: 'hidden'},
+  bigRow: {minHeight: 56, fontSize: 22, lineHeight: '28px', fontWeight: 700, letterSpacing: '-0.025em'},
+  phoneFold: {maxHeight: 632, overflowY: 'auto', paddingInline: 18, paddingBlockEnd: 18},
+  accordion: {paddingInline: 18, overflowY: 'auto', flexGrow: 1},
+  accordionItem: {borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  accordionName: {display: 'flex', alignItems: 'center', minHeight: 56, fontSize: 20, lineHeight: '28px', fontWeight: 700, letterSpacing: '-0.025em'},
+  count: {display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 20, height: 20, boxSizing: 'border-box', paddingInline: 6, borderRadius: 10, backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)', fontSize: 13, lineHeight: '20px', fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
+});
+
+// ============= FLYOUT BEHAVIOUR =============
+
+const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled])';
+
+/** Hover for mice, press for everything else, one menu open at a time. */
+function useFlyout(initial: string | null = null) {
+  const [open, setOpen] = useState(initial);
+  const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const timer = useRef(0);
+  const justHovered = useRef(false);
+
+  useEffect(() => {
+    if (open === null) return;
+    const press = (event: globalThis.PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(null);
+    };
+    // On the document, because a hovered menu opens without taking focus.
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      root.current?.querySelector<HTMLElement>(`[data-menu="${open}"]`)?.focus();
+      setOpen(null);
+    };
+    document.addEventListener('pointerdown', press);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', press);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const stay = () => window.clearTimeout(timer.current);
+
+  return {
+    open,
+    setOpen,
+    root,
+    panel,
+    trigger: (id: string) => ({
+      'data-menu': id,
+      'aria-expanded': open === id,
+      onPointerEnter: (event: PointerEvent) => {
+        if (event.pointerType !== 'mouse') return;
+        stay();
+        justHovered.current = open !== id;
+        setOpen(id);
+      },
+      onClick: () => {
+        // The hover that came with this click already opened the menu.
+        setOpen(open === id && !justHovered.current ? null : id);
+        justHovered.current = false;
+      },
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        setOpen(id);
+        window.setTimeout(() => panel.current?.querySelector<HTMLElement>(`[data-page="${id}"]`)?.querySelector<HTMLElement>(FOCUSABLE)?.focus(), 60);
+      },
+    }),
+    area: {
+      onPointerEnter: stay,
+      onPointerLeave: (event: PointerEvent) => {
+        if (event.pointerType !== 'mouse' || root.current?.contains(document.activeElement?.closest('input') ?? null)) return;
+        stay();
+        timer.current = window.setTimeout(() => setOpen(null), 260);
+      },
+    },
+  };
+}
+
+/** Phone menus: focus moves in on open and back to the menu button on close. */
+function usePhoneMenu() {
+  const [isOpen, setIsOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const shut = useRef<HTMLButtonElement>(null);
+  const change = (next: boolean) => {
+    setIsOpen(next);
+    window.setTimeout(() => (next ? shut : button).current?.focus(), 60);
+  };
+  return {
+    isOpen,
+    button,
+    shut,
+    change,
+    keys: {
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key === 'Escape' && isOpen) change(false);
+      },
+    },
+  };
+}
+
+// ============= SHARED PARTS =============
+
+interface Shop {
+  samples: TileId[];
+  toggleSample: (id: TileId) => void;
+  go: (place: string) => void;
+}
+interface BarProps {
+  shop: Shop;
+}
+
+function Chevron({isOn}: {isOn: boolean}) {
+  return <span {...stylex.props(s.chevron, isOn && s.chevronOn)}><Icon icon={ChevronDownIcon} size="xsm" color="inherit" /></span>;
+}
+
+function SampleButton({shop, isCompact = false}: BarProps & {isCompact?: boolean}) {
+  const count = shop.samples.length;
+  return (
+    <button type="button" aria-label={`Sample box, ${count} of ${BOX_LIMIT}`} onClick={() => shop.go('The sample box')} {...stylex.props(s.tab)}>
+      {isCompact ? 'Samples' : 'Sample box'}
+      <span {...stylex.props(s.count)}>{count}</span>
+    </button>
+  );
+}
+
+function AddSample({shop, id}: BarProps & {id: TileId}) {
+  const isIn = shop.samples.includes(id);
+  return (
+    <Button
+      label={isIn ? `${tile(id).name}: remove the sample` : `${tile(id).name}: add a sample`}
+      variant={isIn ? 'ghost' : 'secondary'}
+      size="sm"
+      icon={<Icon icon={isIn ? CheckIcon : PlusIcon} size="xsm" color="inherit" />}
+      onClick={() => shop.toggleSample(id)}>
+      {isIn ? 'Added' : 'Sample'}
+    </Button>
+  );
+}
+
+function TileRow({info, onPress, isSmall = false}: {info: TileInfo; onPress: () => void; isSmall?: boolean}) {
+  return (
+    <button type="button" onClick={onPress} {...stylex.props(s.row)}>
+      <span {...stylex.props(s.swatch, isSmall && s.swatchSmall)}><TileArt id={info.id} scale={isSmall ? 0.5 : 0.62} /></span>
+      <span {...stylex.props(s.grow)}>
+        <span {...stylex.props(s.name)}>{info.name}</span>
+        <span {...stylex.props(s.quiet, s.small, s.num)}>{euro(info.price)} per m²</span>
       </span>
     </button>
   );
 }
 
-/** 40px square icon button (hamburger, close, eyebrow search). */
-function SquareIconButton({
-  label,
-  icon,
-  buttonRef,
-  scope,
-  isExpanded,
-  onClick,
-}: {
-  label: string;
-  icon: LucideGlyph;
-  buttonRef?: (node: HTMLButtonElement | null) => void;
-  scope?: string;
-  isExpanded?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      ref={buttonRef}
-      aria-label={label}
-      aria-expanded={isExpanded}
-      data-overlay-scope={scope}
-      style={styles.squareButton}
-      onClick={onClick}>
-      <Icon icon={icon} size="sm" color="inherit" />
+function RoomLinks({shop}: BarProps) {
+  return ROOMS.map(room => (
+    <button key={room.id} type="button" onClick={() => shop.go(room.name)} {...stylex.props(s.row, s.roomLink)}>
+      <RoomArt id={room.id} />
+      <span {...stylex.props(s.name)}>{room.name}</span>
+      <span {...stylex.props(s.quiet, s.small)}>{room.note}</span>
     </button>
+  ));
+}
+
+/** Boxes hold half a square metre; the sum adds a tenth for cuts. */
+function BoxSums() {
+  const [wide, setWide] = useState('3.2');
+  const [high, setHigh] = useState('0.6');
+  const area = Number(wide.replace(',', '.')) * Number(high.replace(',', '.'));
+  const isGood = Number.isFinite(area) && area > 0 && area < 1000;
+  const boxes = isGood ? Math.ceil((area * SPARE) / BOX_SIZE) : 0;
+  return (
+    <div {...stylex.props(s.sums)}>
+      <div {...stylex.props(s.sizes)}>
+        <TextInput label="Width in metres" size="lg" width="100%" value={wide} onChange={setWide} />
+        <TextInput label="Height in metres" size="lg" width="100%" value={high} onChange={setHigh} />
+      </div>
+      <div aria-live="polite">
+        <div {...stylex.props(s.answer)}>{isGood ? `${boxes} ${boxes === 1 ? 'box' : 'boxes'}` : 'No sum yet'}</div>
+        <p {...stylex.props(s.quiet)}>{isGood ? `For ${area.toLocaleString('en-GB', {maximumFractionDigits: 2})} m², plus a tenth for cuts and breakages.` : 'Type both sizes as numbers, like 2.4.'}</p>
+      </div>
+      <p {...stylex.props(s.quiet, s.small)}>From {euro(boxes * BOX_SIZE * 62)} in Penny round to {euro(boxes * BOX_SIZE * 118)} in Kit-kat.</p>
+    </div>
+  );
+}
+
+function CompanyLinks({shop}: BarProps) {
+  return COMPANY.map(item => (
+    <button key={item.name} type="button" onClick={() => shop.go(item.name)} {...stylex.props(s.row)}>
+      <span {...stylex.props(s.grow)}>
+        <span {...stylex.props(s.name)}>{item.name}</span>
+        <span {...stylex.props(s.quiet, s.small)}>{item.note}</span>
+      </span>
+    </button>
+  ));
+}
+
+function MenuPage({id, shop}: BarProps & {id: MenuId}) {
+  if (id === 'tiles') return TILES.map(info => <TileRow key={info.id} info={info} onPress={() => shop.go(info.name)} />);
+  if (id === 'rooms') return <RoomLinks shop={shop} />;
+  if (id === 'help') return <BoxSums />;
+  return <CompanyLinks shop={shop} />;
+}
+
+// ============= GLIDE =============
+
+function GlideFront({isPhone}: {isPhone: boolean}) {
+  return (
+    <div {...stylex.props(s.strips, isPhone && s.stripsPhone)}>
+      {TILES.map(info => <div key={info.id} {...stylex.props(s.strip)}><TileArt id={info.id} scale={isPhone ? 0.8 : 1.3} /></div>)}
+    </div>
+  );
+}
+
+function GlideBar({shop}: BarProps) {
+  const flyout = useFlyout('tiles');
+  const [left, setLeft] = useState(148);
+  const at = MENUS.findIndex(menu => menu.id === flyout.open);
+  const last = useRef(0);
+  useEffect(() => {
+    if (at >= 0) last.current = at;
+  }, [at]);
+  const shown = MENUS[at >= 0 ? at : last.current];
+
+  useEffect(() => {
+    const trigger = flyout.root.current?.querySelector<HTMLElement>(`[data-menu="${flyout.open}"]`);
+    if (!trigger) return;
+    const menu = MENUS.find(item => item.id === flyout.open);
+    const room = (flyout.root.current?.clientWidth ?? 0) - (menu?.width ?? 0) - 16;
+    setLeft(Math.max(16, Math.min(room, trigger.offsetLeft - 8)));
+  }, [flyout.open, flyout.root]);
+
+  return (
+    <div {...stylex.props(s.site)}>
+      <div ref={flyout.root} {...flyout.area}>
+        <nav aria-label="Glide" {...stylex.props(s.bar)}>
+          <span {...stylex.props(s.gap)}><Logo /></span>
+          {MENUS.map(menu => (
+            <button key={menu.id} type="button" {...flyout.trigger(menu.id)} {...stylex.props(s.tab, flyout.open === menu.id && s.tabOn)}>
+              {menu.name}
+              <Chevron isOn={flyout.open === menu.id} />
+            </button>
+          ))}
+          <span {...stylex.props(s.push)} />
+          <SampleButton shop={shop} />
+          <Button label="Visit a showroom" variant="primary" size="lg" onClick={() => shop.go('Showrooms')} />
+        </nav>
+        <div ref={flyout.panel} {...stylex.props(s.panel, s.panelAt(left, shown.width, shown.height), flyout.open === null && s.panelShut)}>
+          {MENUS.map((menu, index) => {
+            const now = at >= 0 ? at : last.current;
+            return (
+              <div key={menu.id} data-page={menu.id} inert={flyout.open !== menu.id} {...stylex.props(s.page, s.pageSize(menu.width, menu.height), index < now && s.pageBefore, index > now && s.pageAfter)}>
+                <div {...stylex.props(menu.id === 'tiles' && s.tileGrid, menu.id === 'rooms' && s.roomGrid)}><MenuPage id={menu.id} shop={shop} /></div>
+                {menu.id === 'tiles' && (
+                  <div {...stylex.props(s.panelFoot)}>
+                    <span {...stylex.props(s.quiet)}>Five samples, free, in the post tomorrow</span>
+                    <Button label="Order samples" variant="secondary" onClick={() => shop.go('The sample box')} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <GlideFront isPhone={false} />
+      <div {...stylex.props(s.lead)}>
+        <h3 {...stylex.props(s.leadTitle, s.push)}>Eight tiles. All of them good</h3>
+        <Button label="See them on a wall" variant="secondary" size="lg" onClick={() => shop.go('Rooms')} />
+      </div>
+    </div>
+  );
+}
+
+function GlidePhone({shop}: BarProps) {
+  const menu = usePhoneMenu();
+  const [level, setLevel] = useState<MenuId | null>(null);
+  const [last, setLast] = useState<MenuId>('tiles');
+  return (
+    <div {...menu.keys} {...stylex.props(s.site, s.sitePhone)}>
+      <nav aria-label="Glide, phone" {...stylex.props(s.bar, s.barPhone)}>
+        <span {...stylex.props(s.push)}><Logo /></span>
+        <SampleButton shop={shop} isCompact />
+        <IconButton ref={menu.button} label="Open menu" variant="ghost" size="lg" icon={<Icon icon={MenuIcon} size="sm" />} onClick={() => menu.change(true)} />
+      </nav>
+      <GlideFront isPhone />
+      <div {...stylex.props(s.lead, s.leadPhone)}>
+        <h3 {...stylex.props(s.leadTitle, s.leadTitlePhone)}>Eight tiles. All of them good</h3>
+        <Button label="See them on a wall" variant="secondary" size="lg" onClick={() => shop.go('Rooms')} />
+      </div>
+      <div role="dialog" aria-label="Menu" inert={!menu.isOpen} {...stylex.props(s.drawer, !menu.isOpen && s.drawerShut)}>
+        <div {...stylex.props(s.bar, s.barPhone)}>
+          {level === null ? <Logo /> : <Button label="Back" variant="ghost" size="lg" icon={<Icon icon={ArrowLeftIcon} size="sm" />} onClick={() => setLevel(null)} />}
+          <span {...stylex.props(s.push)} />
+          <IconButton ref={menu.shut} label="Close menu" variant="ghost" size="lg" icon={<Icon icon={XIcon} size="sm" />} onClick={() => menu.change(false)} />
+        </div>
+        <div {...stylex.props(s.drawerBody)}>
+          <div inert={level !== null} {...stylex.props(s.level, level !== null && s.levelBefore)}>
+            {MENUS.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setLast(item.id);
+                  setLevel(item.id);
+                }}
+                {...stylex.props(s.row, s.bigRow)}>
+                <span {...stylex.props(s.grow)}>{item.name}</span>
+                <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
+              </button>
+            ))}
+          </div>
+          <div inert={level === null} {...stylex.props(s.level, level === null && s.levelAfter)}><MenuPage id={last} shop={shop} /></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============= UNFOLD =============
+
+function useLaid() {
+  const [laid, setLaid] = useState<TileId>('scallop');
+  return {laid, setLaid, info: tile(laid)};
+}
+
+function Sign({info, isPhone = false}: {info: TileInfo; isPhone?: boolean}) {
+  return (
+    <div {...stylex.props(s.sign, isPhone && s.signPhone)}>
+      <h3 {...stylex.props(s.sheetRoom)}>{info.name}</h3>
+      <p {...stylex.props(s.quiet)}>{info.from}</p>
+    </div>
+  );
+}
+
+function UnfoldBar({shop}: BarProps) {
+  const flyout = useFlyout();
+  const {laid, setLaid, info} = useLaid();
+  const isOpen = flyout.open === 'tiles';
+  return (
+    <div {...stylex.props(s.site)}>
+      <div {...stylex.props(s.fill)}><TileArt id={laid} scale={2.2} /></div>
+      <div ref={flyout.root} {...flyout.area} {...stylex.props(s.slab)}>
+        <nav aria-label="Unfold" {...stylex.props(s.bar, s.slabBar)}>
+          <span {...stylex.props(s.gap)}><Logo /></span>
+          <button type="button" {...flyout.trigger('tiles')} {...stylex.props(s.tab, isOpen && s.tabOn)}>
+            Lay a tile
+            <Chevron isOn={isOpen} />
+          </button>
+          {['Showrooms', 'Fitters', 'Seconds'].map(place => (
+            <button key={place} type="button" onClick={() => shop.go(place)} onPointerEnter={() => flyout.setOpen(null)} {...stylex.props(s.tab)}>{place}</button>
+          ))}
+          <span {...stylex.props(s.push)} />
+          <SampleButton shop={shop} />
+        </nav>
+        <div ref={flyout.panel} inert={!isOpen} {...stylex.props(s.fold, isOpen && s.foldOpen)}>
+          <div {...stylex.props(s.foldInner)}>
+            <div data-page="tiles" {...stylex.props(s.unfoldGrid)}>
+              <ul {...stylex.props(s.bigNames)}>
+                {TILES.map(item => (
+                  <li key={item.id}>
+                    <button type="button" aria-pressed={laid === item.id} onPointerEnter={() => setLaid(item.id)} onFocus={() => setLaid(item.id)} onClick={() => setLaid(item.id)} {...stylex.props(s.bigName, laid === item.id && s.bigNameOn)}>{item.name}</button>
+                  </li>
+                ))}
+              </ul>
+              <div aria-live="polite" {...stylex.props(s.detail)}>
+                <span {...stylex.props(s.answer)}>{euro(info.price)}</span>
+                <span {...stylex.props(s.quiet)}>per m²</span>
+                <p {...stylex.props(s.quiet)} style={{marginBlockStart: 8}}>{info.from}</p>
+                <div {...stylex.props(s.detailActions)}>
+                  <Button label={`See ${info.name}`} variant="primary" size="lg" onClick={() => shop.go(info.name)} />
+                  <Button label={shop.samples.includes(laid) ? 'Sample added' : 'Add a sample'} variant="secondary" size="lg" onClick={() => shop.toggleSample(laid)} />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <Sign info={info} />
+    </div>
+  );
+}
+
+function UnfoldPhone({shop}: BarProps) {
+  const menu = usePhoneMenu();
+  const {laid, setLaid, info} = useLaid();
+  return (
+    <div {...menu.keys} {...stylex.props(s.site, s.sitePhone)}>
+      <div {...stylex.props(s.fill)}><TileArt id={laid} scale={1.5} /></div>
+      <div {...stylex.props(s.slab, s.slabPhone)}>
+        <nav aria-label="Unfold, phone" {...stylex.props(s.bar, s.barPhone)}>
+          <span {...stylex.props(s.push)}><Logo /></span>
+          <SampleButton shop={shop} isCompact />
+          <IconButton ref={menu.button} label={menu.isOpen ? 'Close menu' : 'Open menu'} aria-expanded={menu.isOpen} variant="ghost" size="lg" icon={<Icon icon={menu.isOpen ? XIcon : MenuIcon} size="sm" />} onClick={() => menu.change(!menu.isOpen)} />
+        </nav>
+        <div inert={!menu.isOpen} {...stylex.props(s.fold, menu.isOpen && s.foldOpen)}>
+          <div {...stylex.props(s.foldInner)}>
+            <div {...stylex.props(s.phoneFold)}>
+              {TILES.map(item => (
+                <button key={item.id} type="button" aria-pressed={laid === item.id} onClick={() => setLaid(item.id)} {...stylex.props(s.bigName, laid === item.id && s.bigNameOn)}>{item.name}</button>
+              ))}
+              <div {...stylex.props(s.detailActions)}>
+                <Button label={shop.samples.includes(laid) ? 'Sample added' : 'Add a sample'} variant="primary" size="lg" onClick={() => shop.toggleSample(laid)} />
+                <Button label="Showrooms" variant="secondary" size="lg" onClick={() => shop.go('Showrooms')} />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      {!menu.isOpen && <Sign info={info} isPhone />}
+    </div>
+  );
+}
+
+// ============= ROOMS =============
+
+function ShoppingList({shop, tiles}: BarProps & {tiles: TileInfo[]}) {
+  return (
+    <ul {...stylex.props(s.list)}>
+      {tiles.map(info => (
+        <li key={info.id} {...stylex.props(s.shopRow)}>
+          <span {...stylex.props(s.swatch, s.swatchSmall)}><TileArt id={info.id} scale={0.5} /></span>
+          <span {...stylex.props(s.grow)}>
+            <button type="button" onClick={() => shop.go(info.name)} {...stylex.props(s.plain, s.name)}>{info.name}</button>
+            <span {...stylex.props(s.quiet, s.small, s.num)}>{euro(info.price)} per m²</span>
+          </span>
+          <AddSample shop={shop} id={info.id} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Utility({shop, isPhone = false}: BarProps & {isPhone?: boolean}) {
+  return (
+    <div {...stylex.props(s.utility, isPhone && s.utilityPhone)} style={{'--color-success': '#7FDC9A'} as CSSProperties}>
+      <span {...stylex.props(s.open, s.push)}><StatusDot variant="success" label="Open" />Ghent is open until 18:00</span>
+      {!isPhone && <button type="button" onClick={() => shop.go('Fitters')} {...stylex.props(s.plain)}>Find a fitter</button>}
+      {!isPhone && <button type="button" onClick={() => shop.go('Your orders')} {...stylex.props(s.plain)}>Your orders</button>}
+      <button type="button" onClick={() => shop.go('A call to the shop')} {...stylex.props(s.plain)}>{isPhone ? 'Call us' : '+32 9 555 01 48'}</button>
+    </div>
+  );
+}
+
+function RoomsFront({shop, isPhone = false}: BarProps & {isPhone?: boolean}) {
+  return (
+    <div {...stylex.props(s.half, isPhone && s.halfPhone)}>
+      <div {...stylex.props(s.halfText, isPhone && s.halfTextPhone)}>
+        <h3 {...stylex.props(s.leadTitle, isPhone && s.leadTitlePhone)}>Start with the room, not the tile</h3>
+        <Button label="Take the two-minute quiz" variant="primary" size="lg" onClick={() => shop.go('The quiz')} />
+      </div>
+      <div><TileArt id="herringbone" scale={isPhone ? 1 : 1.7} /></div>
+    </div>
+  );
+}
+
+function RoomsBar({shop}: BarProps) {
+  const flyout = useFlyout();
+  const [query, setQuery] = useState('');
+  const [last, setLast] = useState<RoomId>('kitchen');
+  const room = ROOMS.find(item => item.id === (flyout.open ?? last));
+  const isSearch = flyout.open === 'search';
+  const words = query.trim().toLowerCase();
+  const found = TILES.filter(info => words === '' || `${info.name} ${info.from}`.toLowerCase().includes(words));
+  const list = isSearch ? found : TILES.filter(info => room !== undefined && info.rooms.includes(room.id));
+
+  return (
+    <div {...stylex.props(s.site)}>
+      <Utility shop={shop} />
+      <div ref={flyout.root} {...flyout.area}>
+        <nav aria-label="Rooms" {...stylex.props(s.bar)}>
+          <span {...stylex.props(s.gap)}><Logo /></span>
+          {ROOMS.map(item => {
+            const trigger = flyout.trigger(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                {...trigger}
+                onPointerEnter={event => {
+                  trigger.onPointerEnter(event);
+                  setLast(item.id);
+                }}
+                {...stylex.props(s.tab, flyout.open === item.id && s.tabOn)}>
+                {item.name}
+              </button>
+            );
+          })}
+          <span {...stylex.props(s.push)} />
+          <span {...stylex.props(s.search)}>
+            <TextInput
+              label="Search tiles"
+              isLabelHidden
+              size="lg"
+              width="100%"
+              placeholder="Search tiles"
+              hasClear
+              value={query}
+              data-menu="search"
+              onFocus={() => flyout.setOpen('search')}
+              onChange={value => {
+                setQuery(value);
+                flyout.setOpen('search');
+              }}
+            />
+          </span>
+          <SampleButton shop={shop} />
+        </nav>
+        <div ref={flyout.panel} inert={flyout.open === null} {...stylex.props(s.sheet, flyout.open === null && s.sheetShut)}>
+          <div data-page={flyout.open ?? last} {...stylex.props(s.sheetGrid)}>
+            {isSearch || room === undefined ? (
+              <div aria-live="polite">
+                <h3 {...stylex.props(s.sheetRoom)}>{found.length === 1 ? '1 tile' : `${found.length} tiles`}</h3>
+                <p {...stylex.props(s.quiet)}>{words === '' ? 'Try a place, a colour or a shape.' : `Matching “${query.trim()}”`}</p>
+              </div>
+            ) : (
+              <div>
+                <RoomArt id={room.id} />
+                <h3 {...stylex.props(s.sheetRoom)}>{room.name}</h3>
+                <p {...stylex.props(s.quiet)}>{room.note}</p>
+              </div>
+            )}
+            {list.length > 0 ? <ShoppingList shop={shop} tiles={list.slice(0, 4)} /> : <p {...stylex.props(s.quiet, s.empty)}>We only make eight, and none of them is that. Try “marble” or “Japan”.</p>}
+          </div>
+        </div>
+      </div>
+      <RoomsFront shop={shop} />
+    </div>
+  );
+}
+
+function RoomsPhone({shop}: BarProps) {
+  const menu = usePhoneMenu();
+  const [open, setOpen] = useState<RoomId | null>('kitchen');
+  return (
+    <div {...menu.keys} {...stylex.props(s.site, s.sitePhone)}>
+      <Utility shop={shop} isPhone />
+      <nav aria-label="Rooms, phone" {...stylex.props(s.bar, s.barPhone)}>
+        <span {...stylex.props(s.push)}><Logo /></span>
+        <SampleButton shop={shop} isCompact />
+        <IconButton ref={menu.button} label="Open menu" variant="ghost" size="lg" icon={<Icon icon={MenuIcon} size="sm" />} onClick={() => menu.change(true)} />
+      </nav>
+      <RoomsFront shop={shop} isPhone />
+      <div role="dialog" aria-label="Menu" inert={!menu.isOpen} {...stylex.props(s.drawer, !menu.isOpen && s.drawerShut)}>
+        <div {...stylex.props(s.bar, s.barPhone)}>
+          <span {...stylex.props(s.push)}><Logo /></span>
+          <SampleButton shop={shop} isCompact />
+          <IconButton ref={menu.shut} label="Close menu" variant="ghost" size="lg" icon={<Icon icon={XIcon} size="sm" />} onClick={() => menu.change(false)} />
+        </div>
+        <div {...stylex.props(s.accordion)}>
+          {ROOMS.map(room => (
+            <div key={room.id} {...stylex.props(s.accordionItem)}>
+              <Collapsible isOpen={open === room.id} onOpenChange={next => setOpen(next ? room.id : null)} trigger={<span {...stylex.props(s.accordionName)}>{room.name}</span>}>
+                <ShoppingList shop={shop} tiles={TILES.filter(info => info.rooms.includes(room.id))} />
+              </Collapsible>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function MarketingNavbarFlyoutsTemplate() {
-  // ---- overlay bookkeeping: one flyout or drawer open at a time ----
-  const [openOverlay, setOpenOverlay] = useState<OverlayId | null>(null);
-  const triggerRefs = useRef<Partial<Record<OverlayId, HTMLButtonElement | null>>>(
-    {},
-  );
+const BARS = [
+  {id: 'glide', name: 'Glide', note: 'One panel slides between menus and takes the size of each.', short: 'Drills down a level at a time.', Desktop: GlideBar, Phone: GlidePhone},
+  {id: 'unfold', name: 'Unfold', note: 'The bar opens. Point at a tile and the whole page is laid with it.', short: 'Opens over the page and lays the tile you press.', Desktop: UnfoldBar, Phone: UnfoldPhone},
+  {id: 'rooms', name: 'Rooms', note: 'A utility row on top, then a menu for each room that you can order from.', short: 'One room open at a time, samples on every row.', Desktop: RoomsBar, Phone: RoomsPhone},
+];
 
-  // ---- per-frame state ----
-  const [activeLink, setActiveLink] = useState<Record<FrameId, string | null>>({
-    light: null,
-    dark: null,
-    tiered: null,
-  });
-  const [mobilePreview, setMobilePreview] = useState<Record<FrameId, boolean>>({
-    light: false,
-    dark: false,
-    tiered: false,
-  });
-  const [drawerProductOpen, setDrawerProductOpen] = useState<
-    Record<FrameId, boolean>
-  >({light: false, dark: false, tiered: false});
+function Showcase() {
+  const toast = useToast();
+  const isNarrow = useMediaQuery('(max-width: 999px)');
+  const [view, setView] = useState('desktop');
+  const [samples, setSamples] = useState<TileId[]>(['terrazzo', 'penny']);
+  const isPhone = isNarrow || view === 'phone';
+  const say = (body: string) => toast({body, uniqueID: 'shop', collisionBehavior: 'overwrite'});
 
-  // ---- simulated scroll for the dark transparent bar ----
-  const [scrollPct, setScrollPct] = useState(0);
-
-  // ---- toast: keyed so back-to-back clicks re-announce ----
-  const [toast, setToast] = useState<{key: number; message: string} | null>(
-    null,
-  );
-
-  // Responsive contract: <=900px frames auto-collapse to mobile chrome;
-  // <=640px trims paddings, wraps control rows, and stacks the toolbar.
-  const isCompact = useMediaQuery('(max-width: 900px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-
-  // Force-close any open overlay when the breakpoint crosses so a menu
-  // never floats over chrome that just unmounted.
-  useEffect(() => {
-    setOpenOverlay(null);
-  }, [isCompact]);
-
-  // Escape closes the open overlay and restores trigger focus;
-  // pointerdown outside its data-overlay-scope closes without stealing
-  // focus. Both trigger and panel carry the same scope attribute, so any
-  // panel placement (anchored dropdown, full-width mega, drawer) works.
-  useEffect(() => {
-    if (openOverlay === null) {
-      return;
-    }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        triggerRefs.current[openOverlay]?.focus();
-        setOpenOverlay(null);
-      }
-    };
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        target.closest(`[data-overlay-scope="${openOverlay}"]`) === null
-      ) {
-        setOpenOverlay(null);
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('pointerdown', handlePointerDown);
-    };
-  }, [openOverlay]);
-
-  // Focus handling: opening an overlay moves focus to its first link.
-  useEffect(() => {
-    if (openOverlay === null) {
-      return;
-    }
-    const panel = document.querySelector<HTMLElement>(
-      `[data-overlay-panel="${openOverlay}"]`,
-    );
-    panel?.querySelector<HTMLElement>('button, a')?.focus();
-  }, [openOverlay]);
-
-  // ---- interactions ----
-  const fireToast = (message: string) => {
-    setToast(previous => ({key: (previous?.key ?? 0) + 1, message}));
+  const shop: Shop = {
+    samples,
+    go: place => say(`${place} would open here`),
+    toggleSample: id => {
+      if (samples.includes(id)) return setSamples(samples.filter(item => item !== id));
+      if (samples.length === BOX_LIMIT) return say(`The box holds ${BOX_LIMIT}. Take one out first`);
+      setSamples([...samples, id]);
+    },
   };
-
-  const registerTrigger =
-    (id: OverlayId) => (node: HTMLButtonElement | null) => {
-      triggerRefs.current[id] = node;
-    };
-
-  const toggleOverlay = (id: OverlayId) => {
-    setOpenOverlay(previous => (previous === id ? null : id));
-  };
-
-  /** Close the open overlay, returning focus to its trigger. */
-  const closeOverlayWithFocus = () => {
-    if (openOverlay !== null) {
-      triggerRefs.current[openOverlay]?.focus();
-    }
-    setOpenOverlay(null);
-  };
-
-  const isMobileFrame = (id: FrameId) => mobilePreview[id] || isCompact;
-
-  const chooseNavLink = (frame: FrameMeta, link: NavLink) => {
-    setActiveLink(previous => ({...previous, [frame.id]: link.id}));
-    setOpenOverlay(null);
-    fireToast(`${frame.toastName} — ${link.label} link clicked.`);
-  };
-
-  const chooseFlyoutLink = (menuName: string, link: ProductLink) => {
-    closeOverlayWithFocus();
-    fireToast(`${menuName} — ${link.label} selected.`);
-  };
-
-  const chooseDrawerNavLink = (frame: FrameMeta, link: NavLink) => {
-    setActiveLink(previous => ({...previous, [frame.id]: link.id}));
-    closeOverlayWithFocus();
-    fireToast(`${frame.toastName} drawer — ${link.label} link clicked.`);
-  };
-
-  const togglePreview = (id: FrameId, value: boolean) => {
-    setMobilePreview(previous => ({...previous, [id]: value}));
-    setOpenOverlay(null);
-  };
-
-  const allPreviewOn = FRAMES.every(frame => mobilePreview[frame.id]);
-  const togglePreviewAll = () => {
-    const next = !allPreviewOn;
-    setMobilePreview({light: next, dark: next, tiered: next});
-    setOpenOverlay(null);
-  };
-
-  // ---- shared bar pieces ----
-
-  /** Custom nav link button; Product renders via ProductTrigger instead. */
-  const renderNavLink = (frame: FrameMeta, link: NavLink, tone: 'light' | 'dark') => {
-    const isActive = activeLink[frame.id] === link.id;
-    return (
-      <button
-        key={link.id}
-        type="button"
-        aria-current={isActive ? 'page' : undefined}
-        style={{
-          ...styles.navLink,
-          ...(tone === 'dark' ? styles.navLinkOnDark : null),
-          ...(isActive
-            ? tone === 'dark'
-              ? styles.navLinkOnDarkActive
-              : styles.navLinkActive
-            : null),
-        }}
-        onClick={() => chooseNavLink(frame, link)}>
-        {link.label}
-      </button>
-    );
-  };
-
-  /** Product trigger: aria-expanded button with a rotating chevron. */
-  const renderProductTrigger = (
-    overlayId: OverlayId,
-    tone: 'light' | 'dark',
-  ) => {
-    const isOpen = openOverlay === overlayId;
-    return (
-      <button
-        type="button"
-        ref={registerTrigger(overlayId)}
-        aria-expanded={isOpen}
-        aria-haspopup="true"
-        style={{
-          ...styles.navLink,
-          ...(tone === 'dark' ? styles.navLinkOnDark : null),
-          ...(isOpen
-            ? tone === 'dark'
-              ? styles.navLinkOnDarkActive
-              : styles.navLinkActive
-            : null),
-        }}
-        onClick={() => toggleOverlay(overlayId)}>
-        Product
-        <span
-          aria-hidden
-          style={{...styles.chevron, ...(isOpen ? styles.chevronOpen : null)}}>
-          <Icon icon={ChevronDownIcon} size="xsm" color="inherit" />
-        </span>
-      </button>
-    );
-  };
-
-  /** Mobile drawer shared by all three frames; tone matches the bar. */
-  const renderDrawer = (
-    frame: FrameMeta,
-    tone: 'light' | 'dark',
-    includeUtility: boolean,
-  ) => {
-    const overlayId = `${frame.id}-drawer` as OverlayId;
-    if (openOverlay !== overlayId) {
-      return null;
-    }
-    const isDark = tone === 'dark';
-    const isAccordionOpen = drawerProductOpen[frame.id];
-    const dividerStyle = {
-      ...styles.drawerDivider,
-      ...(isDark ? styles.drawerDividerDark : null),
-    };
-    return (
-      <div style={styles.drawerRoot}>
-        {/* Scrim is outside the overlay scope, so tapping it closes. */}
-        <div style={styles.drawerScrim} aria-hidden />
-        <div
-          role="dialog"
-          aria-label={`${frame.toastName} menu`}
-          data-overlay-scope={overlayId}
-          data-overlay-panel={overlayId}
-          style={{
-            ...styles.drawerPanel,
-            ...(isDark ? styles.drawerPanelDark : null),
-          }}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <BrandMark />
-            </StackItem>
-            <SquareIconButton
-              label="Close menu"
-              icon={XIcon}
-              onClick={closeOverlayWithFocus}
-            />
-          </HStack>
-          <hr style={dividerStyle} />
-
-          {/* Product accordion: reveals the shared core links. */}
-          <button
-            type="button"
-            aria-expanded={isAccordionOpen}
-            style={styles.drawerLink}
-            onClick={() =>
-              setDrawerProductOpen(previous => ({
-                ...previous,
-                [frame.id]: !previous[frame.id],
-              }))
-            }>
-            Product
-            <span
-              aria-hidden
-              style={{
-                ...styles.chevron,
-                ...(isAccordionOpen ? styles.chevronOpen : null),
-              }}>
-              <Icon icon={ChevronDownIcon} size="xsm" color="inherit" />
-            </span>
-          </button>
-          {isAccordionOpen &&
-            CORE_LINKS.map(link => (
-              <button
-                key={link.id}
-                type="button"
-                style={styles.drawerSubLink}
-                onClick={() =>
-                  chooseFlyoutLink(`${frame.toastName} drawer`, link)
-                }>
-                <span
-                  style={{
-                    ...styles.iconDisc,
-                    ...styles.iconDiscSm,
-                    ...(isDark ? styles.iconDiscDark : null),
-                  }}
-                  aria-hidden>
-                  <Icon icon={link.icon} size="xsm" color="inherit" />
-                </span>
-                {link.label}
-              </button>
-            ))}
-
-          {NAV_LINKS.filter(link => link.id !== 'product').map(link => {
-            const isActive = activeLink[frame.id] === link.id;
-            return (
-              <button
-                key={link.id}
-                type="button"
-                aria-current={isActive ? 'page' : undefined}
-                style={{
-                  ...styles.drawerLink,
-                  ...(isActive
-                    ? isDark
-                      ? styles.drawerLinkActiveDark
-                      : styles.drawerLinkActive
-                    : null),
-                }}
-                onClick={() => chooseDrawerNavLink(frame, link)}>
-                {link.label}
-              </button>
-            );
-          })}
-
-          <hr style={dividerStyle} />
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Button
-              label="Sign in"
-              variant="secondary"
-              onClick={() => {
-                closeOverlayWithFocus();
-                fireToast(`${frame.toastName} drawer — Sign in clicked.`);
-              }}
-            />
-            <Button
-              label="Get started"
-              variant="primary"
-              icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-              onClick={() => {
-                closeOverlayWithFocus();
-                fireToast(`${frame.toastName} drawer — Get started clicked.`);
-              }}
-            />
-          </HStack>
-
-          {includeUtility && (
-            <>
-              <hr style={dividerStyle} />
-              <VStack gap={0}>
-                {EYEBROW_LINKS.map(label => (
-                  <button
-                    key={label}
-                    type="button"
-                    style={styles.drawerSubLink}
-                    onClick={() => {
-                      closeOverlayWithFocus();
-                      fireToast(`${frame.toastName} drawer — ${label} clicked.`);
-                    }}>
-                    {label}
-                  </button>
-                ))}
-                <span style={{...styles.drawerSubLink, cursor: 'default'}}>
-                  <Icon icon={PhoneIcon} size="xsm" color="inherit" />
-                  {EYEBROW_PHONE}
-                </span>
-              </VStack>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  /** Brand + hamburger bar used by every frame in mobile chrome. */
-  const renderMobileBar = (
-    frame: FrameMeta,
-    tone: 'light' | 'dark',
-    barStyle: CSSProperties,
-  ) => {
-    const overlayId = `${frame.id}-drawer` as OverlayId;
-    return (
-      <div style={barStyle}>
-        <StackItem size="fill">
-          <BrandMark />
-        </StackItem>
-        <SquareIconButton
-          label={`Open ${frame.toastName.toLowerCase()} menu`}
-          icon={MenuIcon}
-          scope={overlayId}
-          isExpanded={openOverlay === overlayId}
-          buttonRef={registerTrigger(overlayId)}
-          onClick={() => toggleOverlay(overlayId)}
-        />
-      </div>
-    );
-  };
-
-  /** Per-frame controls row: 375px preview Switch (auto note when the
-   * real viewport is already compact) plus any variant-specific control. */
-  const renderControls = (frame: FrameMeta, extra?: React.ReactNode) => (
-    <HStack gap={3} vAlign="center" wrap="wrap">
-      {isCompact ? (
-        <Text type="supporting" color="secondary">
-          Mobile chrome is automatic at this width.
-        </Text>
-      ) : (
-        <Switch
-          label="375px preview"
-          value={mobilePreview[frame.id]}
-          onChange={value => togglePreview(frame.id, value)}
-        />
-      )}
-      {extra}
-    </HStack>
-  );
-
-  // ============= VARIANT 1: LIGHT CENTERED =============
-
-  const lightFrameMeta = FRAMES[0];
-  const isLightMobile = isMobileFrame('light');
-  const lightBarStyle = {...styles.bar, ...styles.barLight};
-
-  const lightDesktopBar = (
-    <div style={lightBarStyle}>
-      <div style={styles.barSide}>
-        <BrandMark />
-      </div>
-      <nav aria-label="Light navbar primary" style={styles.barCenter}>
-        {/* Product trigger + anchored dropdown share one overlay scope. */}
-        <span style={styles.dropdownWrap} data-overlay-scope="light-product">
-          {renderProductTrigger('light-product', 'light')}
-          {openOverlay === 'light-product' && (
-            <div
-              style={styles.dropdownPanel}
-              data-overlay-panel="light-product"
-              aria-label="Product menu">
-              {CORE_LINKS.map(link => (
-                <FlyoutLinkRow
-                  key={link.id}
-                  link={link}
-                  tone="light"
-                  onSelect={selected =>
-                    chooseFlyoutLink('Light dropdown', selected)
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </span>
-        {NAV_LINKS.filter(link => link.id !== 'product').map(link =>
-          renderNavLink(lightFrameMeta, link, 'light'),
-        )}
-      </nav>
-      <div style={{...styles.barSide, ...styles.barSideEnd}}>
-        <Button
-          label="Sign in"
-          variant="ghost"
-          size="sm"
-          onClick={() => fireToast('Light navbar — Sign in clicked.')}
-        />
-        <Button
-          label="Get started"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-          onClick={() => fireToast('Light navbar — Get started clicked.')}
-        />
-      </div>
-    </div>
-  );
-
-  const lightFrame = (
-    <section style={styles.section} aria-label={lightFrameMeta.title}>
-      <SectionHeader frame={lightFrameMeta} />
-      {renderControls(lightFrameMeta)}
-      <div style={styles.frameOuter}>
-        <div
-          style={{
-            ...styles.viewport,
-            ...(isLightMobile && !isCompact ? styles.viewportPhone : null),
-          }}>
-          {isLightMobile
-            ? renderMobileBar(lightFrameMeta, 'light', lightBarStyle)
-            : lightDesktopBar}
-
-          {/* Mock page content beneath the bar. */}
-          <div style={styles.contentStrip}>
-            <Token label="Nimbus for growth teams" size="sm" color="blue" />
-            <Heading level={3}>One workspace for every campaign</Heading>
-            <Text type="supporting" color="secondary">
-              Placeholder page content — the navbar above is the exhibit.
-              Open Product to see the dropdown overlay this region.
-            </Text>
-            <HStack gap={2} vAlign="center" wrap="wrap" hAlign="center">
-              <Button
-                label="Start free"
-                variant="primary"
-                onClick={() => fireToast('Light hero — Start free clicked.')}
-              />
-              <Button
-                label="Watch demo"
-                variant="ghost"
-                icon={<Icon icon={PlayIcon} size="sm" color="inherit" />}
-                onClick={() => fireToast('Light hero — Watch demo clicked.')}
-              />
-            </HStack>
-            <div style={styles.mockCards} aria-hidden>
-              <div style={styles.mockCard} />
-              <div style={styles.mockCard} />
-              {!isLightMobile && <div style={styles.mockCard} />}
-            </div>
-          </div>
-
-          {renderDrawer(lightFrameMeta, 'light', false)}
-        </div>
-      </div>
-    </section>
-  );
-
-  // ============= VARIANT 2: DARK OVER HERO + MEGA MENU =============
-
-  const darkFrameMeta = FRAMES[1];
-  const isDarkMobile = isMobileFrame('dark');
-
-  // Simulated scroll drives the bar from transparent to solid.
-  const barAlpha = (scrollPct / 100) * 0.96;
-  const darkBarStyle: CSSProperties = {
-    ...styles.bar,
-    ...styles.barOverlay,
-    backgroundColor: `rgba(9, 13, 26, ${barAlpha.toFixed(2)})`,
-    borderBottomColor: scrollPct > 8 ? DARK_HAIRLINE : 'transparent',
-    boxShadow:
-      scrollPct > 40 ? '0 10px 24px rgba(2, 6, 23, 0.45)' : 'none',
-    zIndex: 20,
-  };
-
-  const megaMenu = openOverlay === 'dark-product' && (
-    <div
-      style={styles.megaPanel}
-      data-overlay-scope="dark-product"
-      data-overlay-panel="dark-product"
-      aria-label="Product mega menu">
-      {PRODUCT_GROUPS.map(group => (
-        <div key={group.id} style={styles.megaColumn}>
-          <p style={styles.megaGroupTitle}>{group.label}</p>
-          {PRODUCT_LINKS.filter(link => link.group === group.id).map(link => (
-            <FlyoutLinkRow
-              key={link.id}
-              link={link}
-              tone="dark"
-              onSelect={selected => chooseFlyoutLink('Mega menu', selected)}
-            />
-          ))}
-        </div>
-      ))}
-      {/* Featured-post cell: gradient thumb, tag, title, read action. */}
-      <div style={styles.featuredCell}>
-        <div style={styles.featuredThumb} aria-hidden />
-        <Token label={FEATURED_POST.tag} size="sm" color="teal" />
-        <p style={styles.featuredTitle}>{FEATURED_POST.title}</p>
-        <Text type="supporting" size="xsm" style={{color: DARK_TEXT_FAINT}}>
-          {FEATURED_POST.meta}
-        </Text>
-        <Button
-          label="Read the post"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-          onClick={() => {
-            closeOverlayWithFocus();
-            fireToast('Mega menu — featured post opened.');
-          }}
-        />
-      </div>
-    </div>
-  );
-
-  const darkDesktopBar = (
-    <div style={darkBarStyle}>
-      <div style={styles.barSide}>
-        <BrandMark />
-      </div>
-      <nav aria-label="Dark navbar primary" style={styles.barCenter}>
-        {/* Trigger carries the scope; the full-width panel re-declares it
-            since it is positioned at viewport level, not under the
-            trigger. */}
-        <span data-overlay-scope="dark-product" style={{display: 'inline-flex'}}>
-          {renderProductTrigger('dark-product', 'dark')}
-        </span>
-        {NAV_LINKS.filter(link => link.id !== 'product').map(link =>
-          renderNavLink(darkFrameMeta, link, 'dark'),
-        )}
-      </nav>
-      <div style={{...styles.barSide, ...styles.barSideEnd}}>
-        <Button
-          label="Sign in"
-          variant="ghost"
-          size="sm"
-          onClick={() => fireToast('Dark navbar — Sign in clicked.')}
-        />
-        <Button
-          label="Get started"
-          variant="primary"
-          size="sm"
-          onClick={() => fireToast('Dark navbar — Get started clicked.')}
-        />
-      </div>
-    </div>
-  );
-
-  const darkMobileBarStyle: CSSProperties = {
-    ...styles.bar,
-    ...styles.barOverlay,
-    backgroundColor: `rgba(9, 13, 26, ${Math.max(barAlpha, 0.2).toFixed(2)})`,
-    borderBottomColor: scrollPct > 8 ? DARK_HAIRLINE : 'transparent',
-  };
-
-  const darkFrame = (
-    <section style={styles.section} aria-label={darkFrameMeta.title}>
-      <SectionHeader frame={darkFrameMeta} />
-      {renderControls(
-        darkFrameMeta,
-        <HStack gap={2} vAlign="center">
-          <div style={{width: isPhone ? 160 : 220}}>
-            <Slider
-              label="Simulated scroll"
-              min={0}
-              max={100}
-              step={1}
-              value={scrollPct}
-              onChange={(next: number) => setScrollPct(next)}
-              formatValue={value => `${value}%`}
-            />
-          </div>
-          <Token
-            label={scrollPct === 0 ? 'At top' : `Scrolled ${scrollPct}%`}
-            size="sm"
-            color={scrollPct > 40 ? 'green' : 'gray'}
-          />
-        </HStack>,
-      )}
-      <div style={styles.frameOuter}>
-        <div
-          style={{
-            ...styles.viewport,
-            ...(isDarkMobile && !isCompact ? styles.viewportPhone : null),
-          }}>
-          {/* Hero paints first; the bar floats above it. */}
-          <div style={styles.hero}>
-            <div
-              style={{
-                ...styles.heroInner,
-                // Parallax nudge sells the simulated scroll.
-                transform: `translateY(${-Math.round(scrollPct * 0.45)}px)`,
-              }}>
-              <span style={styles.heroChip}>
-                <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-                {HERO.chip}
-              </span>
-              <h3
-                style={{
-                  ...styles.heroHeadline,
-                  ...(isDarkMobile ? styles.heroHeadlineCompact : null),
-                }}>
-                {HERO.headline}
-              </h3>
-              <p style={styles.heroSub}>{HERO.sub}</p>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Button
-                  label="Start free"
-                  variant="primary"
-                  onClick={() => fireToast('Dark hero — Start free clicked.')}
-                />
-                <Button
-                  label="Book a demo"
-                  variant="secondary"
-                  onClick={() => fireToast('Dark hero — Book a demo clicked.')}
-                />
-              </HStack>
-            </div>
-          </div>
-
-          {isDarkMobile
-            ? renderMobileBar(darkFrameMeta, 'dark', darkMobileBarStyle)
-            : darkDesktopBar}
-          {!isDarkMobile && megaMenu}
-
-          {renderDrawer(darkFrameMeta, 'dark', false)}
-        </div>
-      </div>
-    </section>
-  );
-
-  // ============= VARIANT 3: TWO-TIER WITH EYEBROW =============
-
-  const tieredFrameMeta = FRAMES[2];
-  const isTieredMobile = isMobileFrame('tiered');
-
-  const eyebrowRow = (
-    <div style={styles.eyebrow}>
-      {!isTieredMobile &&
-        EYEBROW_LINKS.map(label => (
-          <button
-            key={label}
-            type="button"
-            style={styles.eyebrowLink}
-            onClick={() =>
-              fireToast(`Two-tier eyebrow — ${label} clicked.`)
-            }>
-            {label}
-          </button>
-        ))}
-      <span style={{...styles.eyebrowLink, cursor: 'default'}}>
-        <span style={styles.statusDot} aria-hidden />
-        All systems operational
-      </span>
-      <StackItem size="fill">
-        <span />
-      </StackItem>
-      <span style={{...styles.eyebrowLink, cursor: 'default'}}>
-        <Icon icon={PhoneIcon} size="xsm" color="inherit" />
-        {EYEBROW_PHONE}
-      </span>
-      {!isTieredMobile && (
-        <button
-          type="button"
-          style={styles.eyebrowLink}
-          onClick={() => fireToast('Two-tier eyebrow — locale switch clicked.')}>
-          <Icon icon={GlobeIcon} size="xsm" color="inherit" />
-          {EYEBROW_LOCALE}
-        </button>
-      )}
-    </div>
-  );
-
-  const compactFlyout = openOverlay === 'tiered-product' && (
-    <div
-      style={styles.compactPanel}
-      data-overlay-panel="tiered-product"
-      aria-label="Product menu">
-      <div style={styles.compactBody}>
-        <div style={styles.megaColumn}>
-          {PRODUCT_LINKS.filter(link => link.group === 'platform').map(link => (
-            <FlyoutLinkRow
-              key={link.id}
-              link={link}
-              tone="light"
-              isCompact
-              onSelect={selected =>
-                chooseFlyoutLink('Compact flyout', selected)
-              }
-            />
-          ))}
-        </div>
-        <div style={styles.megaColumn}>
-          {PRODUCT_LINKS.filter(
-            link => link.group === 'solutions' || link.id === 'help',
-          ).map(link => (
-            <FlyoutLinkRow
-              key={link.id}
-              link={link}
-              tone="light"
-              isCompact
-              onSelect={selected =>
-                chooseFlyoutLink('Compact flyout', selected)
-              }
-            />
-          ))}
-        </div>
-      </div>
-      {/* Footer action bar. */}
-      <div style={styles.compactFooter}>
-        <Button
-          label="Watch demo"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={PlayIcon} size="sm" color="inherit" />}
-          onClick={() => {
-            closeOverlayWithFocus();
-            fireToast('Compact flyout — Watch demo clicked.');
-          }}
-        />
-        <Button
-          label="Contact sales"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-          onClick={() => {
-            closeOverlayWithFocus();
-            fireToast('Compact flyout — Contact sales clicked.');
-          }}
-        />
-        <StackItem size="fill">
-          <span />
-        </StackItem>
-        <Text type="supporting" color="secondary" size="xsm">
-          Free 30-day trial
-        </Text>
-      </div>
-    </div>
-  );
-
-  const tieredDesktopBar = (
-    <div style={{...styles.bar, ...styles.barLight}}>
-      <BrandMark subLabel="for teams" />
-      <nav
-        aria-label="Two-tier navbar primary"
-        style={{...styles.barCenter, marginLeft: 'var(--spacing-3)'}}>
-        <span style={styles.dropdownWrap} data-overlay-scope="tiered-product">
-          {renderProductTrigger('tiered-product', 'light')}
-          {compactFlyout}
-        </span>
-        {NAV_LINKS.filter(link => link.id !== 'product').map(link =>
-          renderNavLink(tieredFrameMeta, link, 'light'),
-        )}
-      </nav>
-      <div style={{...styles.barSide, ...styles.barSideEnd}}>
-        <SquareIconButton
-          label="Search"
-          icon={SearchIcon}
-          onClick={() => fireToast('Two-tier navbar — Search clicked.')}
-        />
-        <Button
-          label="Contact sales"
-          variant="secondary"
-          size="sm"
-          onClick={() => fireToast('Two-tier navbar — Contact sales clicked.')}
-        />
-        <Button
-          label="Start free"
-          variant="primary"
-          size="sm"
-          onClick={() => fireToast('Two-tier navbar — Start free clicked.')}
-        />
-      </div>
-    </div>
-  );
-
-  const tieredFrame = (
-    <section style={styles.section} aria-label={tieredFrameMeta.title}>
-      <SectionHeader frame={tieredFrameMeta} />
-      {renderControls(tieredFrameMeta)}
-      <div style={styles.frameOuter}>
-        <div
-          style={{
-            ...styles.viewport,
-            ...(isTieredMobile && !isCompact ? styles.viewportPhone : null),
-          }}>
-          {eyebrowRow}
-          {isTieredMobile
-            ? renderMobileBar(tieredFrameMeta, 'light', {
-                ...styles.bar,
-                ...styles.barLight,
-              })
-            : tieredDesktopBar}
-
-          <div style={styles.contentStrip}>
-            <Token label="Trusted by 4,200 teams" size="sm" color="green" />
-            <Heading level={3}>Everything ships with support included</Heading>
-            <Text type="supporting" color="secondary">
-              Placeholder page content — the two-tier chrome above stays
-              fixed while Product opens the compact flyout over this strip.
-            </Text>
-            <div style={styles.mockCards} aria-hidden>
-              <div style={styles.mockCard} />
-              <div style={styles.mockCard} />
-              {!isTieredMobile && <div style={styles.mockCard} />}
-            </div>
-          </div>
-
-          {renderDrawer(tieredFrameMeta, 'light', true)}
-        </div>
-      </div>
-    </section>
-  );
-
-  // ============= FRAME =============
-
-  const openMeta =
-    openOverlay === null
-      ? null
-      : FRAMES.find(frame => openOverlay.startsWith(frame.id)) ?? null;
 
   return (
-    <>
+    <div {...stylex.props(s.root)} style={theme}>
       <Layout
         height="fill"
         header={
-          <LayoutHeader hasDivider role="banner">
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Heading level={2}>Navbars & Flyout Menus</Heading>
-                  <Text type="supporting" color="secondary">
-                    Three treatments over one shared nav fixture
-                  </Text>
-                </VStack>
-              </StackItem>
-              <Badge
-                label={
-                  openMeta === null
-                    ? 'All menus closed'
-                    : `${openMeta.toastName} menu open`
-                }
-                variant={openMeta === null ? undefined : 'info'}
-              />
-              {!isCompact && (
-                <Button
-                  label={
-                    allPreviewOn ? 'Exit phone preview' : 'Preview all at 375px'
-                  }
-                  variant="secondary"
-                  size="sm"
-                  onClick={togglePreviewAll}
-                />
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.top)}>
+              <h1 {...stylex.props(s.title)}>Tessel navigation</h1>
+              {!isNarrow && (
+                <SegmentedControl label="View" value={view} onChange={setView}>
+                  <SegmentedControlItem value="desktop" label="Desktop" />
+                  <SegmentedControlItem value="phone" label="Phone" />
+                </SegmentedControl>
               )}
-            </HStack>
+            </div>
           </LayoutHeader>
         }
         content={
-          <LayoutContent
-            padding={0}
-            role="main"
-            label="Navbar and flyout showcase">
-            <div
-              style={{
-                ...styles.column,
-                ...(isPhone ? styles.columnCompact : null),
-              }}>
-              {lightFrame}
-              {darkFrame}
-              {tieredFrame}
+          <LayoutContent padding={0}>
+            <div {...stylex.props(s.wrap, isPhone && s.phones)}>
+              {BARS.map(({id, name, note, short, Desktop, Phone}, index) => (
+                <section key={id} aria-label={name}>
+                  <div {...stylex.props(s.caption, index > 0 && (!isPhone || isNarrow) && s.captionLater, isPhone && s.captionPhone)}>
+                    <h2 {...stylex.props(s.captionName)}>{name}</h2>
+                    <p {...stylex.props(s.quiet)}>{isPhone ? short : note}</p>
+                  </div>
+                  {isPhone ? <Phone shop={shop} /> : <Desktop shop={shop} />}
+                </section>
+              ))}
             </div>
           </LayoutContent>
         }
       />
+    </div>
+  );
+}
 
-      {/* Interaction receipt toast: keyed so repeat clicks re-announce. */}
-      {toast !== null && (
-        <div style={styles.toastWrap}>
-          <Toast
-            key={toast.key}
-            type="info"
-            isAutoHide={false}
-            autoHideDuration={6000}
-            onDismiss={() => setToast(null)}
-            body={<Text weight="semibold">{toast.message}</Text>}
-          />
-        </div>
-      )}
-    </>
+export default function MarketingNavbarFlyouts() {
+  return (
+    <ToastViewport position="bottomStart">
+      <Showcase />
+    </ToastViewport>
   );
 }

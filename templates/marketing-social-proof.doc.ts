@@ -4,19 +4,18 @@ const template = {
   type: 'page',
   name: 'Social Proof Sections',
   description:
-    'Marketing showcase stacking three switchable social-proof families: testimonials (3-up quote-card Grid, a spotlight carousel with prev/next IconButtons, dot indicators, and arrow-key support, and a CSS-columns masonry wall), logo clouds (grayscale row, two-row grid, and inline "Trusted by" strip of CSS-drawn wordmarks that light brand color on hover/focus/tap plus a full-color mode toggle), and stats bands (4-up count-up band triggered on scroll-into-view with a Replay Button, a dark split band with a Toast-confirmed CTA, and an annual-report stack) — a header SegmentedControl filters which families render.',
+    'The customers page for Rota, which works out who is on shift. A quote stage gives one customer at a time the whole width in their own colour, driven by a row of eight logos, arrow keys, swipes or buttons. Below it, a before-and-after line for each customer shows the minutes saved, adds up to the headline, and links back to that customer’s quote. Last come short reviews filtered by who wrote them, over the full spread of scores. Below 960px the mark moves behind the lower corner; below 640px logos lose their names and reviews go to one column. Choose over marketing-hero-showcase when customers are the subject, and over marketing-team-sections when the people are theirs, not yours.',
   category: 'Marketing - Social Proof Sections',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Card',
-    'Divider',
-    'Grid',
     'Icon',
     'IconButton',
     'Layout',
+    'LayoutContent',
+    'LayoutHeader',
     'SegmentedControl',
-    'Toast',
+    'SegmentedControlItem',
+    'ToastViewport',
   ],
 } satisfies AstryxPageTemplate;
 

@@ -3,1565 +3,583 @@
 'use client';
 
 /**
- * @file marketing-social-proof.tsx
- * @input Deterministic fixtures only (eight invented customer quotes for
- *   "Lumen", a workflow automation platform, each with name, role, company,
- *   star rating, and a fixed avatar gradient; ten CSS-drawn wordmark logos
- *   with per-brand mark shapes, type treatments, and brand hues; and three
- *   stat fixtures sets with fixed numeric targets, prefixes/suffixes, and
- *   supporting captions)
- * @output Marketing showcase page stacking three social-proof section
- *   families, each with a labeled sub-variant switcher: testimonials (3-up
- *   quote-card Grid, a spotlight carousel with a gradient photo
- *   placeholder, prev/next IconButtons, dot indicators, and arrow-key
- *   support, and a CSS-columns masonry wall), logo clouds (single
- *   grayscale row, a two-row Grid, and an inline "Trusted by" strip — all
- *   with hover/focus color animation, a grayscale/full-color mode toggle,
- *   and tap-to-pin color for touch), and stats bands (4-up big-number band
- *   whose numbers count up via requestAnimationFrame when scrolled into
- *   view with a Replay control, a dark split band with supporting copy and
- *   a Toast-confirmed CTA, and an annual-report style stacked variant).
- *   A header SegmentedControl filters which families render.
- * @position Page template; emitted by `astryx template marketing-social-proof`
+ * Social Proof — the customers page for Rota, which works out who is on shift.
  *
- * Frame: Layout height="fill". LayoutHeader owns the page Heading, a
- * variant-count Badge, and the family filter SegmentedControl;
- * LayoutContent scrolls a single centered max-width column stacking the
- * three section families. No LayoutPanel — a marketing showcase is a
- * one-column reading surface, so nothing docks.
+ * Frame: LayoutHeader (mark, jump control, start) | LayoutContent, one scroll:
+ * the quote stage, the numbers, the reviews.
  *
- * Interaction contract:
- * - The header family filter (All / Testimonials / Logos / Stats) shows
- *   and hides whole section families without losing their variant state.
- * - Each family has its own sub-variant SegmentedControl (3 × 3 labeled
- *   variants) that actually swaps the rendered markup.
- * - The spotlight testimonial carousel advances via prev/next
- *   IconButtons, per-slide dot buttons, and ArrowLeft / ArrowRight /
- *   Home / End on the focusable carousel region; the slide counter and
- *   dots stay in sync and wrap around at both ends.
- * - Logo tiles animate grayscale → brand color on hover and keyboard
- *   focus; because hover-only affordances are banned, a "Grayscale /
- *   Full color" SegmentedControl lights every mark at once and each tile
- *   is a real button that tap-toggles (pins) its own color on touch.
- * - Stat numbers count up (eased requestAnimationFrame) the first time
- *   the band scrolls into view; a Replay button reruns the animation and
- *   prefers-reduced-motion snaps straight to the final values.
- * - The dark split band CTA and the annual-report download Button both
- *   confirm via Toast so every button demonstrably works.
- *
- * Container policy: quote tiles and stat surfaces are Cards (marketing
- * objects, not rows); logo tiles are plain buttons inside bordered band
- * divs because a wordmark is chrome, not content; the masonry wall uses
- * CSS columns with break-inside: avoid because a quote wall is a reading
- * texture, not a grid of equal cells.
+ * - Stage: one customer at a time takes over the whole width in its own
+ *   colour. The row of logos is the control. Arrow keys, swipes and the two
+ *   buttons do the same thing.
+ * - Numbers: minutes spent on the rota before and after, one line per
+ *   customer. The headline total is added up from those lines. Pressing a line
+ *   goes back to what that customer said.
+ * - Reviews: short ones, filtered by who wrote them, over the full spread of
+ *   scores.
  *
  * Responsive contract:
- * - Content column: max-width 1120px, centered; fills the viewport width
- *   below that with LayoutContent's own padding.
- * - Header: title block and the family filter share one wrapping row
- *   (wrap="wrap"), so the SegmentedControl drops below the heading at
- *   narrow widths instead of clipping. Every section's variant switcher
- *   wraps the same way.
- * - Quote grid: Grid columns={{minWidth: 260, max: 3}} — 3-up wide, 2-up
- *   mid, single column at 375px.
- * - Spotlight: the photo placeholder row stacks above the quote below
- *   640px; prev/next IconButtons and dot buttons all clear ~40px tap
- *   targets and the whole region is keyboard operable (tabIndex 0).
- * - Masonry wall: 3 CSS columns wide, 2 below 960px, 1 below 640px.
- * - Logo bands: tiles wrap (flex wrap) instead of overflowing; each tile
- *   is a 44px-tall button so touch users tap to light a mark — color is
- *   never hover-only. The inline strip wraps its label above the marks
- *   on phones.
- * - Stats: the 4-up band collapses 4 → 2 → 1 via Grid minWidth; the dark
- *   split band stacks copy above the 2×2 stat grid below 640px; the
- *   annual-report rows keep label and number in one wrapping row.
- * - Nothing on this page scrolls horizontally; overflow is handled by
- *   wrapping and column collapse only.
+ * - >=960px: quote beside its mark, named logos, three review columns.
+ * - 641-959px: the mark moves behind the lower corner, two review columns.
+ * - <=640px: logos lose their names, the before-and-after line drops under the
+ *   customer's name, one review column.
  *
- * Color policy: token-first with two deliberately scheme-locked surfaces.
- * (1) The dark split stats band is an inverted brand band in BOTH schemes:
- * its navy gradient, white headline/figures, and slate supporting copy are
- * raw literals with colorScheme locked to 'dark' on the shell so nested
- * tokens (the CTA Button included) resolve dark on it in either scheme.
- * (2) Avatar / spotlight photo placeholders are fixed brand-gradient art
- * with literal white initials, colorScheme-locked so they never invert.
- * Everything else — surfaces, borders, accents, star gold, logo grayscale,
- * and the ten brand hues — is a var(--color-*) token or an explicit
- * light-dark() pair that preserves the light appearance exactly.
+ * Container policy: no cards. The stage is a field of colour; numbers and
+ * reviews are rows separated by rules.
+ *
+ * Fixture policy: fixed customers, minutes and scores. Marks are drawn here. No
+ * clocks, randomness or network assets.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type RefObject,
-} from 'react';
+import {useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type TouchEvent} from 'react';
 
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  VStack,
-  HStack,
-  StackItem,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {useToast} from '@astryxdesign/core/Toast';
-import {
-  ArrowRightIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  DownloadIcon,
-  QuoteIcon,
-  RotateCcwIcon,
-  StarIcon,
-} from 'lucide-react';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {ToastViewport, useToast} from '@astryxdesign/core/Toast';
+import {ArrowLeftIcon, ArrowRightIcon} from 'lucide-react';
+
+// ============= FIXTURES =============
+
+type MarkId = 'crumb' | 'marlow' | 'spoke' | 'brigid' | 'fern' | 'halo' | 'dog' | 'owl';
+
+interface Customer {
+  id: MarkId;
+  name: string;
+  what: string;
+  quote: string;
+  person: string;
+  role: string;
+  /** Minutes a week spent on the rota. */
+  before: number;
+  after: number;
+  isDark: boolean;
+}
+
+const CUSTOMERS: Customer[] = [
+  {id: 'crumb', name: 'Crumb & Co', what: 'Three bakeries, Bristol', quote: 'I used to do the rota on Sunday nights. Now I have Sunday nights.', person: 'Maya Okafor', role: 'Owner', before: 95, after: 12, isDark: false},
+  {id: 'marlow', name: 'Hotel Marlow', what: '64 rooms, Lisbon', quote: 'Forty-one people, three languages, one screen they all actually read.', person: 'Tiago Reis', role: 'Front of house', before: 240, after: 35, isDark: true},
+  {id: 'spoke', name: 'Spoke', what: 'Bike repair, Utrecht', quote: 'Two of my mechanics swapped a Saturday and I found out afterwards. Perfect.', person: 'Femke de Boer', role: 'Owner', before: 40, after: 6, isDark: false},
+  {id: 'brigid', name: 'St Brigid’s', what: 'Walk-in clinic, Cork', quote: 'We have not had an empty shift since March. I still check every morning.', person: 'Aoife Brennan', role: 'Practice manager', before: 180, after: 25, isDark: false},
+  {id: 'fern', name: 'Fern Street Books', what: 'Bookshop, Leeds', quote: 'It remembers that Priya cannot do Thursdays. I never could.', person: 'Owen Pritchard', role: 'Manager', before: 50, after: 8, isDark: true},
+  {id: 'halo', name: 'Halo', what: 'Climbing gym, Berlin', quote: 'Route setters work strange hours. This is the first tool that did not argue.', person: 'Lena Vogt', role: 'Head of routes', before: 70, after: 15, isDark: true},
+  {id: 'dog', name: 'Good Dog', what: 'Day care, Glasgow', quote: 'Someone calls in sick at seven. By ten past, the shift is gone.', person: 'Marcus Hale', role: 'Owner', before: 60, after: 10, isDark: false},
+  {id: 'owl', name: 'Night Owl', what: 'Diner, El Paso', quote: 'Three in the morning, short a cook. I pressed one button and went back to the eggs.', person: 'Ruth Delgado', role: 'Night manager', before: 120, after: 20, isDark: true},
+];
+
+const LONGEST = Math.max(...CUSTOMERS.map(item => item.before));
+const SAVED = CUSTOMERS.reduce((sum, item) => sum + item.before - item.after, 0);
+const BY_SAVED = [...CUSTOMERS].sort((a, b) => b.before - b.after - (a.before - a.after));
+
+type Writer = 'Owners' | 'Managers' | 'Staff';
+const REVIEWS: {text: string; person: string; job: string; writer: Writer; stars: number}[] = [
+  {text: 'My shifts turn up on Tuesday, on my phone. I have nothing to add.', person: 'Callum', job: 'Barista', writer: 'Staff', stars: 5},
+  {text: 'Holiday requests used to live on sticky notes on the freezer. The freezer is just a freezer now.', person: 'Sofia Marques', job: 'Café owner', writer: 'Owners', stars: 5},
+  {text: 'Took me one lunch break to set up, including lunch.', person: 'Dan Whitlock', job: 'Pub landlord', writer: 'Owners', stars: 5},
+  {text: 'I can see when I finish before I agree to start.', person: 'Imani', job: 'Care assistant', writer: 'Staff', stars: 5},
+  {text: 'It warned me I had put the same person in two shops. I had. Twice.', person: 'Helen Zhou', job: 'Area manager', writer: 'Managers', stars: 5},
+  {text: 'Would like it to print bigger. My kitchen is dark and so are my cooks’ moods.', person: 'Aldo Ricci', job: 'Head chef', writer: 'Managers', stars: 4},
+  {text: 'Swapped my Saturday in the queue for the bus.', person: 'Jonas', job: 'Shop assistant', writer: 'Staff', stars: 5},
+  {text: 'The hours go straight to payroll. My accountant sent me a thumbs up, which she does not do.', person: 'Grace Adeyemi', job: 'Salon owner', writer: 'Owners', stars: 5},
+  {text: 'New starters understand it without me. That is most of my week back.', person: 'Peter Lund', job: 'Hotel manager', writer: 'Managers', stars: 5},
+];
+const WRITERS = ['Everyone', 'Owners', 'Managers', 'Staff'] as const;
+
+/** Five stars first. */
+const SCORES = [1820, 236, 52, 18, 14];
+const SCORE_COUNT = SCORES.reduce((sum, count) => sum + count, 0);
+const SCORE = SCORES.reduce((sum, count, index) => sum + count * (5 - index), 0) / SCORE_COUNT;
+
+const JUMPS = [
+  {id: 'quotes', label: 'Quotes'},
+  {id: 'numbers', label: 'Numbers'},
+  {id: 'reviews', label: 'Reviews'},
+];
+
+function spell(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+// ============= MARKS =============
+
+interface Ink {
+  main: string;
+  accent: string;
+  ground: string;
+}
+
+const MARKS: Record<MarkId, (ink: Ink) => ReactNode> = {
+  crumb: ({main, accent}) => (
+    <>
+      <path d="M50 14c26 0 44 14 44 32 0 8-4 14-10 17v17q0 8-8 8H24q-8 0-8-8V63C10 60 6 54 6 46c0-18 18-32 44-32Z" fill={main} />
+      <path d="M30 34l10 18M46 30l10 18M62 30l10 18" stroke={accent} strokeWidth="8" strokeLinecap="round" />
+    </>
+  ),
+  marlow: ({main, accent, ground}) => (
+    <>
+      <path d="M14 94V50a36 36 0 0 1 72 0v44Z" fill={main} />
+      <path d="M30 94V52a20 20 0 0 1 40 0v42Z" fill={ground} />
+      <circle cx="50" cy="52" r="9" fill={accent} />
+      <path d="M46 58h8l5 36H41Z" fill={accent} />
+    </>
+  ),
+  spoke: ({main, accent}) => (
+    <>
+      <circle cx="50" cy="50" r="39" stroke={main} strokeWidth="11" fill="none" />
+      {[0, 1, 2, 3, 4, 5].map(turn => <path key={turn} d="M50 50V14" stroke={main} strokeWidth="5" transform={`rotate(${turn * 60 + 30} 50 50)`} />)}
+      <circle cx="50" cy="50" r="12" fill={accent} />
+    </>
+  ),
+  brigid: ({main, accent}) => (
+    <>
+      {[0, 90, 180, 270].map(turn => <path key={turn} d="M36 38V20q0-14 14-14t14 14v18L50 50Z" fill={main} transform={`rotate(${turn} 50 50)`} />)}
+      <circle cx="50" cy="50" r="9" fill={accent} />
+    </>
+  ),
+  fern: ({main, accent}) => (
+    <>
+      <path d="M48 26C38 16 22 14 6 16v62c16-2 32 0 42 10ZM52 26c10-10 26-12 42-10v62c-16-2-32 0-42 10Z" fill={main} />
+      <path d="M72 70V32M72 44l12-8M72 44l-10-8M72 57l12-8M72 57l-10-8" stroke={accent} strokeWidth="5" strokeLinecap="round" fill="none" />
+    </>
+  ),
+  halo: ({main, accent}) => (
+    <>
+      <path d="M4 90 38 34l16 24 10-14 32 46Z" fill={main} />
+      <circle cx="66" cy="22" r="13" stroke={accent} strokeWidth="8" fill="none" />
+    </>
+  ),
+  dog: ({main, accent, ground}) => (
+    <>
+      <path d="M22 22q28-14 56 0c8 10 8 26 6 40-3 18-16 30-34 30S19 80 16 62c-2-14-2-30 6-40Z" fill={main} />
+      <path d="M22 20C8 20 2 34 4 54q2 14 10 14 8 0 10-12 2-18 8-32-4-4-10-4ZM78 20c14 0 20 14 18 34q-2 14-10 14-8 0-10-12-2-18-8-32 4-4 10-4Z" fill={accent} />
+      <circle cx="37" cy="46" r="5" fill={ground} /><circle cx="63" cy="46" r="5" fill={ground} />
+      <path d="M41 62h18q0 10-9 10t-9-10Z" fill={ground} />
+      <path d="M50 70v6q-6 6-12 2M50 76q6 6 12 2" stroke={ground} strokeWidth="4" strokeLinecap="round" fill="none" />
+    </>
+  ),
+  owl: ({main, accent, ground}) => (
+    <>
+      <path d="M12 8q18 10 38 10T88 8q4 20 2 44c-2 26-18 42-40 42S12 78 10 52Q8 28 12 8Z" fill={main} />
+      <circle cx="32" cy="42" r="17" fill={accent} /><circle cx="68" cy="42" r="17" fill={accent} />
+      <circle cx="34" cy="42" r="8" fill={ground} /><circle cx="66" cy="42" r="8" fill={ground} />
+      <path d="M50 50l8 10-8 12-8-12Z" fill={ground} />
+    </>
+  ),
+};
+
+/** One-colour versions: some accents stay solid, others are cut out to the field. */
+function oneInk(id: MarkId, field: string): Ink {
+  const isSolid = id === 'dog' || id === 'marlow' || id === 'halo';
+  return {main: 'currentColor', accent: isSolid ? 'currentColor' : field, ground: id === 'owl' ? 'currentColor' : field};
+}
+
+function Mark({id, ink}: {id: MarkId; ink?: Ink}) {
+  const own = {main: `var(--rt-${id}-main)`, accent: `var(--rt-${id}-accent)`, ground: `var(--rt-${id})`};
+  return <svg viewBox="0 0 100 100" aria-hidden="true" {...stylex.props(s.mark)}>{MARKS[id](ink ?? own)}</svg>;
+}
+
+function Logo() {
+  return (
+    <span {...stylex.props(s.logo)}>
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+        <path d="M2 2h11v7H2zM15 2h11v7H15z" fill="var(--color-text-primary)" />
+        <path d="M2 11h6v7H2zM10 11h16v7H10z" fill="var(--rt-brand)" />
+        <path d="M2 20h16v7H2zM20 20h6v7h-6z" fill="var(--color-text-primary)" />
+      </svg>
+      Rota
+    </span>
+  );
+}
 
 // ============= STYLES =============
 
-const colors = {
-  surface: 'var(--color-background-body)',
-  surfaceMuted: 'var(--color-background-muted)',
-  accent: 'var(--color-accent)',
-  accentMuted: 'var(--color-accent-muted)',
-  border: 'var(--color-border)',
-  star: 'light-dark(#F5A623, #FDBA45)',
-  logoGray: 'light-dark(#8A8A93, #9A9AA3)',
-  // Scheme-locked literals for the inverted split band — see the header
-  // "Color policy" note. These must stay raw so the band reads identically
-  // in light and dark mode.
-  darkBand: '#0F172A',
-  darkBandText: '#E2E8F0',
-  darkBandMuted: '#94A3B8',
-  darkBandAccent: '#0171E3',
-};
+const theme = {
+  '--color-accent': 'light-dark(#17181B, #F4F3EF)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #17181B)',
+  '--color-text-accent': 'light-dark(#17181B, #F4F3EF)',
+  '--color-background-body': 'light-dark(#FFFFFF, #131316)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #131316)',
+  '--rt-brand': 'light-dark(#E4502B, #FF7D59)',
+  '--rt-star': 'light-dark(#E4502B, #FF8F6E)',
+  // Each customer: field, mark, accent.
+  '--rt-crumb': 'light-dark(#FFC247, #E6A92F)',
+  '--rt-crumb-main': 'light-dark(#8A3B12, #7A320D)',
+  '--rt-crumb-accent': 'light-dark(#FFE3A6, #F6D58F)',
+  '--rt-marlow': 'light-dark(#12503D, #12503D)',
+  '--rt-marlow-main': '#E9C46A',
+  '--rt-marlow-accent': '#F7EBCB',
+  '--rt-spoke': 'light-dark(#A9D5F5, #86B8DC)',
+  '--rt-spoke-main': '#143A63',
+  '--rt-spoke-accent': '#E4502B',
+  '--rt-brigid': 'light-dark(#FFBDB3, #E59D93)',
+  '--rt-brigid-main': '#A3182F',
+  '--rt-brigid-accent': '#FFF1EC',
+  '--rt-fern': 'light-dark(#B23F20, #A03619)',
+  '--rt-fern-main': '#FBE6D4',
+  '--rt-fern-accent': '#B23F20',
+  '--rt-halo': 'light-dark(#2445B5, #2445B5)',
+  '--rt-halo-main': '#A8C4FF',
+  '--rt-halo-accent': '#FFD84D',
+  '--rt-dog': 'light-dark(#D5E36B, #B9C750)',
+  '--rt-dog-main': '#FFFBEF',
+  '--rt-dog-accent': '#5A3A22',
+  '--rt-owl': 'light-dark(#23203F, #2B274E)',
+  '--rt-owl-main': '#8D83C9',
+  '--rt-owl-accent': '#FFC94A',
+} as CSSProperties;
 
-const styles: Record<string, CSSProperties> = {
-  // Marketing surfaces read best as one centered column, not full-bleed.
-  content: {
-    width: '100%',
-    maxWidth: 1120,
-    margin: '0 auto',
-    boxSizing: 'border-box',
-  },
-  // Gradient avatar / photo placeholders stand in for people photography —
-  // no network assets, ever. Scheme-locked (Color policy): the gradients
-  // are fixed brand art, so the white initials stay literal.
-  avatar: {
-    width: 40,
-    height: 40,
-    flexShrink: 0,
+const onField = (isDark: boolean) =>
+  ({
+    colorScheme: isDark ? 'dark' : 'light',
+    '--color-text-primary': isDark ? '#FFFFFF' : '#17181B',
+    '--color-accent': isDark ? '#FFFFFF' : '#17181B',
+  }) as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const STACK = '@media (max-width: 959px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const arrive = stylex.keyframes({from: {opacity: 0, transform: 'translateY(14px)'}, to: {opacity: 1, transform: 'none'}});
+const turnIn = stylex.keyframes({from: {opacity: 0, transform: 'scale(0.9) rotate(-8deg)'}, to: {opacity: 1, transform: 'none'}});
+
+const s = stylex.create({
+  root: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontFamily: 'var(--font-family-body)', fontSize: 16, lineHeight: '24px'},
+  bar: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 40, width: '100%', maxWidth: 1328, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 24, [PHONE]: 0}},
+  logo: {display: 'inline-flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto', fontSize: 21, lineHeight: '24px', fontWeight: 800, letterSpacing: '-0.04em'},
+  wide: {display: {default: 'block', [PHONE]: 'none'}},
+  wrap: {width: '100%', maxWidth: 1360, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 40, [PHONE]: 16}},
+  mark: {display: 'block', width: '100%', height: '100%', overflow: 'visible'},
+  quiet: {margin: 0, color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  h2: {margin: 0, color: 'inherit', fontSize: {default: 60, [PHONE]: 38}, lineHeight: {default: '60px', [PHONE]: '40px'}, fontWeight: 800, letterSpacing: '-0.045em', textWrap: 'balance'},
+
+  // ---- stage ----
+  stageBox: {height: '100%', minHeight: {default: 660, [PHONE]: 640}, maxHeight: 880},
+  stage: {position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', transitionProperty: 'background-color', transitionDuration: {default: '420ms', [REDUCED]: '0ms'}},
+  field: (color: string) => ({backgroundColor: color}),
+  scene: {position: 'relative', flexGrow: 1, minHeight: 0, display: 'flex', alignItems: {default: 'center', [STACK]: 'flex-start'}},
+  words: {position: 'relative', zIndex: 1, width: {default: '58%', [STACK]: '100%'}, paddingBlock: {default: 24, [STACK]: 56, [PHONE]: 32}, color: 'var(--color-text-primary)'},
+  arriving: {animationName: {default: arrive, [REDUCED]: 'none'}, animationDuration: '420ms', animationTimingFunction: 'cubic-bezier(0.2, 0.8, 0.2, 1)'},
+  quote: {margin: 0, fontSize: {default: 'clamp(48px, 5.100vw, 74px)', [STACK]: 56, [PHONE]: 38}, lineHeight: {default: 1.03, [PHONE]: 1.06}, fontWeight: 750, letterSpacing: '-0.045em', textWrap: 'balance'},
+  by: {margin: 0, marginBlockStart: {default: 28, [PHONE]: 20}, fontSize: {default: 18, [PHONE]: 16}, lineHeight: '26px'},
+  person: {display: 'block', fontWeight: 700},
+  bigMark: {position: 'absolute', insetInlineEnd: {default: 'max(24px, calc((100% - 1280px) / 2))', [STACK]: -40, [PHONE]: -30}, insetBlockStart: {default: '50%', [STACK]: 'auto'}, insetBlockEnd: {default: 'auto', [STACK]: 72, [PHONE]: 60}, width: {default: 'min(32vw, 440px)', [STACK]: 300, [PHONE]: 200}, transform: {default: 'translateY(-50%)', [STACK]: 'none'}},
+  turning: {animationName: {default: turnIn, [REDUCED]: 'none'}, animationDuration: '520ms', animationTimingFunction: 'cubic-bezier(0.2, 0.8, 0.2, 1)'},
+  steps: {position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 4, marginInlineStart: -8, marginBlockEnd: {default: 20, [PHONE]: 12}},
+  count: {marginInlineStart: 8, fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-primary)'},
+
+  picker: {position: 'relative', zIndex: 1, display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'color-mix(in srgb, var(--color-text-primary) 28%, transparent)', color: 'var(--color-text-primary)'},
+  pick: {
+    position: 'relative',
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: '50%',
-    colorScheme: 'dark',
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: 600,
-    letterSpacing: '0.02em',
-  },
-  spotlightPhoto: {
-    width: 96,
-    height: 96,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 'var(--radius-container)',
-    colorScheme: 'dark',
-    color: '#FFFFFF',
-    fontSize: 28,
-    fontWeight: 600,
-    letterSpacing: '0.02em',
-  },
-  quoteGlyph: {
-    display: 'inline-flex',
-    color: colors.accent,
-  },
-  starRow: {
-    display: 'inline-flex',
-    gap: 2,
-    color: colors.star,
-  },
-  // Spotlight carousel region: focusable so ArrowLeft/ArrowRight work.
-  carouselRegion: {
-    outlineOffset: 4,
-    borderRadius: 'var(--radius-container)',
-  },
-  // Dot indicators: 12px dots inside 40px buttons for real tap targets.
-  dotButton: {
-    width: 40,
-    height: 40,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: {default: 'flex-start', [STACK]: 'center'},
+    gap: 10,
+    minWidth: 0,
+    height: {default: 88, [PHONE]: 64},
     padding: 0,
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-  },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    backgroundColor: colors.border,
-    transition: 'background-color 160ms ease, transform 160ms ease',
-  },
-  dotActive: {
-    backgroundColor: colors.accent,
-    transform: 'scale(1.25)',
-  },
-  // Masonry wall: CSS columns, cards must not split across columns.
-  masonry: {
-    columnGap: 'var(--spacing-3)',
-  },
-  masonryItem: {
-    breakInside: 'avoid',
-    marginBottom: 'var(--spacing-3)',
-  },
-  // Logo tiles are buttons: grayscale at rest, brand color when lit.
-  logoBand: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: colors.surface,
-    padding: 'var(--spacing-4)',
-  },
-  logoBandMuted: {
-    backgroundColor: colors.surfaceMuted,
-  },
-  logoRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 'var(--spacing-2) var(--spacing-4)',
-  },
-  logoButton: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 44,
-    padding: '0 var(--spacing-2)',
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-    color: colors.logoGray,
-    transition: 'color 200ms ease',
-  },
-  wordmark: {
-    fontSize: 17,
-    lineHeight: 1,
-    whiteSpace: 'nowrap',
+    borderWidth: 0,
+    backgroundColor: 'transparent',
     color: 'inherit',
+    font: 'inherit',
+    fontSize: 15,
+    lineHeight: '18px',
+    fontWeight: 700,
+    letterSpacing: '-0.015em',
+    textAlign: 'start',
+    cursor: 'pointer',
+    opacity: {default: 0.62, ':hover': 1, ':focus-visible': 1},
+    transitionProperty: 'opacity',
+    transitionDuration: '140ms',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-text-primary)',
+    outlineOffset: -4,
+    borderRadius: 8,
   },
-  // CSS-drawn brand marks — all shapes derive from currentColor so the
-  // grayscale → color transition covers the mark and the wordmark alike.
-  markDot: {
-    width: 10,
-    height: 10,
-    borderRadius: '50%',
-    backgroundColor: 'currentColor',
-  },
-  markRing: {
-    width: 12,
-    height: 12,
-    borderRadius: '50%',
-    border: '3px solid currentColor',
-    boxSizing: 'border-box',
-  },
-  markSquare: {
-    width: 10,
-    height: 10,
-    backgroundColor: 'currentColor',
-    transform: 'rotate(45deg)',
-  },
-  markBars: {
-    width: 4,
-    height: 14,
-    backgroundColor: 'currentColor',
-    boxShadow: '7px 3px 0 currentColor',
-    marginRight: 7,
-  },
-  markSlash: {
-    width: 4,
-    height: 16,
-    backgroundColor: 'currentColor',
-    transform: 'skewX(-18deg)',
-  },
-  markStack: {
-    width: 12,
-    height: 3,
-    backgroundColor: 'currentColor',
-    boxShadow: '0 5px 0 currentColor, 0 10px 0 currentColor',
-    marginBottom: 10,
-  },
-  // Stats: the 4-up band tiles.
-  statTile: {
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: colors.surfaceMuted,
-    padding: 'var(--spacing-4)',
-  },
-  // Dark split band — raw markup inside because the band inverts color.
-  // Scheme-locked (Color policy): the navy gradient and its text literals
-  // are identical in light and dark mode; colorScheme: 'dark' makes any
-  // nested tokens (e.g. the CTA Button) resolve dark on this surface.
-  darkBandShell: {
-    borderRadius: 'var(--radius-container)',
-    colorScheme: 'dark',
-    background: `linear-gradient(135deg, ${colors.darkBand} 0%, #1E293B 100%)`,
-    padding: 'var(--spacing-6)',
-    color: colors.darkBandText,
-  },
-  darkSplitGrid: {
+  pickOn: {opacity: 1, boxShadow: 'inset 0 3px 0 0 var(--color-text-primary)', borderRadius: 0},
+  pickMark: {width: {default: 34, [PHONE]: 28}, height: {default: 34, [PHONE]: 28}, flexShrink: 0},
+  pickName: {display: {default: 'block', [STACK]: 'none'}, minWidth: 0},
+
+  // ---- numbers ----
+  section: {paddingBlockStart: {default: 120, [PHONE]: 80}},
+  sums: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 4fr) minmax(0, 8fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 80, rowGap: 36, alignItems: 'start'},
+  sumsNote: {marginBlockStart: 16, fontSize: 18, lineHeight: '27px', maxWidth: 420},
+  key: {display: 'flex', gap: 20, marginBlockStart: 24},
+  keyItem: {display: 'inline-flex', alignItems: 'center', gap: 8},
+  hollow: {width: 12, height: 12, boxSizing: 'border-box', borderRadius: '50%', borderWidth: 3, borderStyle: 'solid', borderColor: 'var(--color-text-secondary)'},
+  solid: {width: 14, height: 14, borderRadius: '50%', backgroundColor: 'var(--color-text-primary)'},
+  lines: {margin: 0, padding: 0, listStyle: 'none'},
+  line: {
     display: 'grid',
-    gap: 'var(--spacing-5)',
+    gridTemplateColumns: {default: '36px 148px minmax(0, 1fr) 108px', [PHONE]: '32px minmax(0, 1fr) auto'},
+    columnGap: {default: 16, [PHONE]: 12},
+    rowGap: 6,
     alignItems: 'center',
+    width: '100%',
+    minHeight: 64,
+    paddingBlock: {default: 8, [PHONE]: 12},
+    paddingInline: 0,
+    borderWidth: 0,
+    borderBlockEndWidth: 1,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-border)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outlineWidth: {default: 0, ':focus-visible': 2},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
   },
-  darkHeading: {
-    margin: 0,
-    fontSize: 26,
-    lineHeight: 1.25,
-    fontWeight: 650,
-    color: '#FFFFFF',
-  },
-  darkCopy: {
-    margin: 0,
-    fontSize: 14,
-    lineHeight: 1.6,
-    color: colors.darkBandMuted,
-  },
-  darkStatValue: {
-    margin: 0,
-    fontSize: 30,
-    lineHeight: 1.1,
-    fontWeight: 650,
-    color: '#FFFFFF',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  darkStatLabel: {
-    margin: 0,
-    fontSize: 12,
-    lineHeight: 1.4,
-    color: colors.darkBandMuted,
-  },
-  darkStatCell: {
-    // Literal accent, not the token: this cell sits on the scheme-locked
-    // navy band, so its rule must not re-resolve with the app scheme.
-    borderLeft: `2px solid ${colors.darkBandAccent}`,
-    paddingLeft: 'var(--spacing-3)',
-  },
-  // Annual-report rows: oversized numerals against a hairline grid.
-  reportNumber: {
-    fontSize: 44,
-    lineHeight: 1,
-    fontWeight: 650,
-    fontVariantNumeric: 'tabular-nums',
-    letterSpacing: '-0.01em',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
-};
+  lineMark: {display: 'block', boxSizing: 'border-box', width: {default: 36, [PHONE]: 32}, height: {default: 36, [PHONE]: 32}, padding: 7, borderRadius: 9},
+  lineName: {fontWeight: 650},
+  track: {position: 'relative', display: 'block', height: 36, marginInlineEnd: 60, gridColumn: {default: 'auto', [PHONE]: '1 / -1'}, order: {default: 0, [PHONE]: 3}},
+  span: (left: string, width: string) => ({position: 'absolute', insetInlineStart: left, width, insetBlockStart: 16, height: 4, borderRadius: 2, backgroundColor: 'var(--color-border-emphasized)'}),
+  dot: (left: string) => ({position: 'absolute', insetInlineStart: left, insetBlockStart: 18, transform: 'translate(-50%, -50%)'}),
+  dotLabel: (left: string) => ({position: 'absolute', insetInlineStart: left, insetBlockStart: 6, marginInlineStart: 14, whiteSpace: 'nowrap'}),
+  saved: {textAlign: 'end', fontWeight: 650, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  small: {fontSize: 14, lineHeight: '24px', fontVariantNumeric: 'tabular-nums'},
 
-// ============= DATA =============
+  // ---- reviews ----
+  scoreRow: {display: 'grid', gridTemplateColumns: {default: 'auto minmax(0, 1fr)', [STACK]: 'minmax(0, 1fr)'}, columnGap: 64, rowGap: 28, alignItems: 'end'},
+  score: {display: 'flex', alignItems: 'flex-end', gap: 16},
+  scoreNumber: {fontSize: {default: 128, [PHONE]: 92}, lineHeight: {default: '104px', [PHONE]: '76px'}, fontWeight: 800, letterSpacing: '-0.065em', fontVariantNumeric: 'tabular-nums'},
+  spread: {display: 'grid', gap: 5, margin: 0},
+  spreadRow: {display: 'grid', gridTemplateColumns: '14px minmax(0, 1fr) 44px', columnGap: 12, alignItems: 'center', fontSize: 14, lineHeight: '18px', fontVariantNumeric: 'tabular-nums'},
+  spreadTrack: {height: 8, borderRadius: 4, backgroundColor: 'var(--color-background-muted)', overflow: 'hidden'},
+  spreadFill: (width: string) => ({height: '100%', width, borderRadius: 4, backgroundColor: 'var(--rt-star)'}),
+  end: {textAlign: 'end', color: 'var(--color-text-secondary)'},
+  filter: {marginBlockStart: 40, marginBlockEnd: 8, maxWidth: '100%'},
+  wall: {columnCount: {default: 3, [STACK]: 2, [PHONE]: 1}, columnGap: 56},
+  review: {margin: 0, breakInside: 'avoid', paddingBlock: 24, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'var(--color-border)'},
+  reviewText: {margin: 0, marginBlockStart: 10, fontSize: 21, lineHeight: '29px', fontWeight: 550, letterSpacing: '-0.02em', textWrap: 'pretty'},
+  reviewBy: {margin: 0, marginBlockStart: 12, fontSize: 15, lineHeight: '22px'},
+  stars: {display: 'flex', gap: 2},
+  foot: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 20, paddingBlock: {default: 96, [PHONE]: 64}},
+});
 
-type Family = 'all' | 'testimonials' | 'logos' | 'stats';
-type TestimonialVariant = 'grid' | 'spotlight' | 'wall';
-type LogoVariant = 'row' | 'grid' | 'strip';
-type StatsVariant = 'band' | 'split' | 'report';
+// ============= PARTS =============
 
-/**
- * Fixed avatar gradients — reused by initials tiles and photo blocks.
- * Scheme-locked brand art (Color policy): raw literals on purpose; the
- * tiles that paint them lock colorScheme so they render identically in
- * light and dark mode.
- */
-const AVATAR_GRADIENTS = [
-  'linear-gradient(135deg, #F97316 0%, #C2410C 100%)',
-  'linear-gradient(135deg, #6366F1 0%, #2563EB 100%)',
-  'linear-gradient(135deg, #14B8A6 0%, #0E7490 100%)',
-  'linear-gradient(135deg, #EC4899 0%, #9D174D 100%)',
-  'linear-gradient(135deg, #84CC16 0%, #3F6212 100%)',
-  'linear-gradient(135deg, #8B5CF6 0%, #5B21B6 100%)',
-  'linear-gradient(135deg, #0EA5E9 0%, #075985 100%)',
-  'linear-gradient(135deg, #64748B 0%, #1E293B 100%)',
-];
-
-interface Testimonial {
-  id: string;
-  quote: string;
-  name: string;
-  role: string;
-  company: string;
-  rating: number;
-  gradient: string;
-}
-
-const TESTIMONIALS: Testimonial[] = [
-  {
-    id: 'mara',
-    quote:
-      'We swapped four internal cron dashboards for Lumen in a week. The first Friday nobody paged the on-call about a stuck export, I knew it was staying.',
-    name: 'Mara Okafor',
-    role: 'VP of Operations',
-    company: 'Fernwood',
-    rating: 5,
-    gradient: AVATAR_GRADIENTS[0],
-  },
-  {
-    id: 'diego',
-    quote:
-      'The approval chains used to live in a spreadsheet only two people understood. Lumen made them visible, and suddenly finance stopped being the bottleneck.',
-    name: 'Diego Ramírez',
-    role: 'Head of Finance Systems',
-    company: 'Quanta Metrics',
-    rating: 5,
-    gradient: AVATAR_GRADIENTS[1],
-  },
-  {
-    id: 'priya',
-    quote:
-      'Our onboarding runbook went from a 40-step wiki page to one Lumen flow. New hires ship their first automation on day two — that used to take a month.',
-    name: 'Priya Natarajan',
-    role: 'Engineering Manager',
-    company: 'Bluepeak',
-    rating: 5,
-    gradient: AVATAR_GRADIENTS[2],
-  },
-  {
-    id: 'jonas',
-    quote:
-      'I was skeptical of another workflow tool. Then the audit team asked for a change log and I exported six months of history in one click. Sold.',
-    name: 'Jonas Lindqvist',
-    role: 'Compliance Lead',
-    company: 'Helioform',
-    rating: 4,
-    gradient: AVATAR_GRADIENTS[3],
-  },
-  {
-    id: 'amara',
-    quote:
-      'The retry policies alone paid for the license. Failed vendor syncs recover themselves overnight now instead of landing in my inbox at 6am.',
-    name: 'Amara Diallo',
-    role: 'Director of IT',
-    company: 'Marlin Freight',
-    rating: 5,
-    gradient: AVATAR_GRADIENTS[4],
-  },
-  {
-    id: 'tomasz',
-    quote:
-      'We run 300+ flows across three regions. Lumen’s environment promotion is the only reason that number isn’t terrifying.',
-    name: 'Tomasz Wójcik',
-    role: 'Platform Architect',
-    company: 'Octave Systems',
-    rating: 5,
-    gradient: AVATAR_GRADIENTS[5],
-  },
-  {
-    id: 'hana',
-    quote:
-      'Support answered a schema question in nine minutes on a Sunday. The product is great; the team behind it is why we renewed for three years.',
-    name: 'Hana Sato',
-    role: 'Business Systems Analyst',
-    company: 'Pinegate Health',
-    rating: 5,
-    gradient: AVATAR_GRADIENTS[6],
-  },
-  {
-    id: 'liam',
-    quote:
-      'Legal signed off in record time — SSO, region pinning, and the retention controls were already there. Procurement had nothing left to ask for.',
-    name: 'Liam Gallagher',
-    role: 'Chief Information Officer',
-    company: 'Coppersmith & Rowe',
-    rating: 4,
-    gradient: AVATAR_GRADIENTS[7],
-  },
-];
-
-/** Spotlight rotation order: the strongest four quotes. */
-const SPOTLIGHT_IDS = ['mara', 'priya', 'tomasz', 'hana'];
-const SPOTLIGHT: Testimonial[] = SPOTLIGHT_IDS.map(
-  id => TESTIMONIALS.find(t => t.id === id) as Testimonial,
-);
-
-type MarkShape = 'dot' | 'ring' | 'square' | 'bars' | 'slash' | 'stack';
-
-interface Brand {
-  id: string;
-  name: string;
-  /**
-   * Brand hue applied when the tile is lit (hover, focus, pin, or mode).
-   * light-dark() pair: the light value is the original brand hue; the
-   * dark value is the same hue lifted for contrast on dark surfaces.
-   */
-  hue: string;
-  mark: MarkShape;
-  /** Per-brand type treatment so every wordmark reads distinct. */
-  textStyle: CSSProperties;
-}
-
-const BRANDS: Brand[] = [
-  {
-    id: 'fernwood',
-    name: 'Fernwood',
-    hue: 'light-dark(#15803D, #4ADE80)',
-    mark: 'dot',
-    textStyle: {fontWeight: 700, letterSpacing: '-0.02em'},
-  },
-  {
-    id: 'quanta',
-    name: 'QUANTA',
-    hue: 'light-dark(#7C3AED, #A78BFA)',
-    mark: 'square',
-    textStyle: {fontWeight: 800, letterSpacing: '0.18em', fontSize: 14},
-  },
-  {
-    id: 'bluepeak',
-    name: 'bluepeak',
-    hue: 'light-dark(#0369A1, #38BDF8)',
-    mark: 'bars',
-    textStyle: {fontWeight: 600, letterSpacing: '-0.03em'},
-  },
-  {
-    id: 'helioform',
-    name: 'Helioform',
-    hue: 'light-dark(#EA580C, #FB923C)',
-    mark: 'ring',
-    textStyle: {fontFamily: 'Georgia, serif', fontWeight: 500},
-  },
-  {
-    id: 'marlin',
-    name: 'MARLIN',
-    hue: 'light-dark(#0F766E, #2DD4BF)',
-    mark: 'slash',
-    textStyle: {fontWeight: 700, letterSpacing: '0.12em', fontSize: 15},
-  },
-  {
-    id: 'octave',
-    name: 'octave',
-    hue: 'light-dark(#BE185D, #F472B6)',
-    mark: 'stack',
-    textStyle: {fontWeight: 500, letterSpacing: '0.04em', fontStyle: 'italic'},
-  },
-  {
-    id: 'pinegate',
-    name: 'Pinegate',
-    hue: 'light-dark(#4D7C0F, #A3E635)',
-    mark: 'ring',
-    textStyle: {fontFamily: 'Georgia, serif', fontWeight: 600},
-  },
-  {
-    id: 'coppersmith',
-    name: 'Coppersmith & Rowe',
-    hue: 'light-dark(#B45309, #FBBF24)',
-    mark: 'square',
-    textStyle: {fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 500},
-  },
-  {
-    id: 'vantablue',
-    name: 'vantablue',
-    hue: 'light-dark(#1D4ED8, #60A5FA)',
-    mark: 'dot',
-    textStyle: {fontWeight: 800, letterSpacing: '-0.04em'},
-  },
-  {
-    id: 'zephyr',
-    name: 'Zephyr Labs',
-    hue: 'light-dark(#0891B2, #22D3EE)',
-    mark: 'bars',
-    textStyle: {fontWeight: 600, letterSpacing: '0.02em'},
-  },
-];
-
-/** The inline strip shows a shorter, hand-picked run of marks. */
-const STRIP_BRAND_IDS = ['fernwood', 'bluepeak', 'marlin', 'vantablue', 'zephyr'];
-
-interface StatFixture {
-  id: string;
-  label: string;
-  /** Final numeric value the count-up eases toward. */
-  value: number;
-  decimals: number;
-  prefix?: string;
-  suffix?: string;
-  detail?: string;
-}
-
-const BAND_STATS: StatFixture[] = [
-  {
-    id: 'automations',
-    label: 'Automations run monthly',
-    value: 48,
-    decimals: 0,
-    suffix: 'M',
-    detail: 'Across 3 regions',
-  },
-  {
-    id: 'teams',
-    label: 'Teams on Lumen',
-    value: 12400,
-    decimals: 0,
-    suffix: '+',
-    detail: 'From 5-person startups to Fortune 500s',
-  },
-  {
-    id: 'uptime',
-    label: 'Trailing 12-month uptime',
-    value: 99.98,
-    decimals: 2,
-    suffix: '%',
-    detail: 'Publicly posted status history',
-  },
-  {
-    id: 'hours',
-    label: 'Manual hours saved / year',
-    value: 2.1,
-    decimals: 1,
-    suffix: 'M',
-    detail: 'Self-reported by customers',
-  },
-];
-
-const SPLIT_STATS: StatFixture[] = [
-  {id: 'nps', label: 'Net promoter score', value: 72, decimals: 0},
-  {
-    id: 'retention',
-    label: 'Net revenue retention',
-    value: 134,
-    decimals: 0,
-    suffix: '%',
-  },
-  {
-    id: 'deploy',
-    label: 'Median rollout time',
-    value: 11,
-    decimals: 0,
-    suffix: ' days',
-  },
-  {
-    id: 'sev',
-    label: 'Sev-1 incidents in FY25',
-    value: 0,
-    decimals: 0,
-  },
-];
-
-const REPORT_STATS: StatFixture[] = [
-  {
-    id: 'arr',
-    label: 'Annual recurring revenue',
-    value: 214,
-    decimals: 0,
-    prefix: '$',
-    suffix: 'M',
-    detail: 'Up 61% year over year, our fourth consecutive year above 50%.',
-  },
-  {
-    id: 'countries',
-    label: 'Countries with active teams',
-    value: 87,
-    decimals: 0,
-    detail: 'New data residency options opened LATAM and APAC this year.',
-  },
-  {
-    id: 'partners',
-    label: 'Certified integration partners',
-    value: 340,
-    decimals: 0,
-    suffix: '+',
-    detail: 'The partner directory doubled after the FY25 SDK release.',
-  },
-  {
-    id: 'csat',
-    label: 'Support satisfaction',
-    value: 97.4,
-    decimals: 1,
-    suffix: '%',
-    detail: 'Median first response of 14 minutes on paid plans.',
-  },
-];
-
-// ============= HELPERS =============
-
-/** en-US formatting is pinned so fixture rendering stays deterministic. */
-function formatStat(stat: StatFixture, current: number): string {
-  const body = current.toLocaleString('en-US', {
-    minimumFractionDigits: stat.decimals,
-    maximumFractionDigits: stat.decimals,
-  });
-  return `${stat.prefix ?? ''}${body}${stat.suffix ?? ''}`;
-}
-
-function initials(name: string): string {
-  return name
-    .split(' ')
-    .filter(part => /^[A-Za-z]/.test(part))
-    .slice(0, 2)
-    .map(part => part[0].toUpperCase())
-    .join('');
-}
-
-function markStyle(mark: MarkShape): CSSProperties {
-  switch (mark) {
-    case 'dot':
-      return styles.markDot;
-    case 'ring':
-      return styles.markRing;
-    case 'square':
-      return styles.markSquare;
-    case 'bars':
-      return styles.markBars;
-    case 'slash':
-      return styles.markSlash;
-    case 'stack':
-      return styles.markStack;
-  }
-}
-
-/**
- * True once the node has intersected the viewport (30% visible). Falls
- * back to "visible" when IntersectionObserver is unavailable so the stats
- * never render as a wall of zeros in static environments.
- */
-function useInView(): [RefObject<HTMLDivElement | null>, boolean] {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [inView, setInView] = useState(false);
-
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) {
-      return;
-    }
-    if (typeof IntersectionObserver === 'undefined') {
-      setInView(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          setInView(true);
-          observer.disconnect();
-        }
-      },
-      {threshold: 0.3},
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  return [ref, inView];
-}
-
-/**
- * Eases 0 → target over `durationMs` with requestAnimationFrame once
- * `isActive` flips true; bumping `runToken` replays the animation.
- * prefers-reduced-motion (and rAF-less environments) snap to the target.
- */
-function useCountUp(
-  target: number,
-  isActive: boolean,
-  runToken: number,
-  durationMs = 1400,
-): number {
-  const [value, setValue] = useState(0);
-
-  useEffect(() => {
-    if (!isActive) {
-      setValue(0);
-      return;
-    }
-    const reduceMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion || typeof requestAnimationFrame === 'undefined') {
-      setValue(target);
-      return;
-    }
-    let frame = 0;
-    let startedAt: number | null = null;
-    const tick = (now: number) => {
-      if (startedAt === null) {
-        startedAt = now;
-      }
-      const progress = Math.min(1, (now - startedAt) / durationMs);
-      // ease-out cubic: fast start, gentle landing on the final figure.
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setValue(target * eased);
-      if (progress < 1) {
-        frame = requestAnimationFrame(tick);
-      }
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target, isActive, runToken, durationMs]);
-
-  // Land exactly on the fixture value — never a float artifact.
-  return isActive && value > target ? target : value;
-}
-
-// ============= PIECES =============
-
-/** Fixed star rating, announced as "N out of 5 stars". */
-function Stars({rating}: {rating: number}) {
+function Stars({count, size = 15}: {count: number; size?: number}) {
   return (
-    <span
-      role="img"
-      aria-label={`${rating} out of 5 stars`}
-      style={styles.starRow}>
-      {[1, 2, 3, 4, 5].map(step => (
-        <StarIcon
-          key={step}
-          size={14}
-          aria-hidden="true"
-          fill={step <= rating ? 'currentColor' : 'none'}
-          strokeWidth={step <= rating ? 0 : 1.5}
-        />
+    <span role="img" aria-label={`${count} out of 5`} {...stylex.props(s.stars)}>
+      {[1, 2, 3, 4, 5].map(place => (
+        <svg key={place} width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
+          <path d="m10 1 2.700 5.800 6.300.8-4.600 4.400 1.200 6.300L10 15.200l-5.600 3.100L5.600 12 1 7.600l6.300-.8Z" fill={place <= count ? 'var(--rt-star)' : 'var(--color-border-emphasized)'} />
+        </svg>
       ))}
     </span>
   );
 }
 
-function AvatarDisc({person}: {person: Testimonial}) {
-  return (
-    <div
-      aria-hidden="true"
-      style={{...styles.avatar, background: person.gradient}}>
-      {initials(person.name)}
-    </div>
-  );
+interface StageProps {
+  at: number;
+  setAt: (at: number) => void;
 }
 
-function AttributionRow({person}: {person: Testimonial}) {
-  return (
-    <HStack gap={3} vAlign="center">
-      <AvatarDisc person={person} />
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="label">{person.name}</Text>
-          <Text type="supporting" color="secondary">
-            {person.role} · {person.company}
-          </Text>
-        </VStack>
-      </StackItem>
-    </HStack>
-  );
-}
+function QuoteStage({at, setAt}: StageProps) {
+  const picker = useRef<HTMLDivElement>(null);
+  const touch = useRef(0);
+  const customer = CUSTOMERS[at];
+  const step = (by: number) => setAt((at + by + CUSTOMERS.length) % CUSTOMERS.length);
 
-function QuoteCard({person}: {person: Testimonial}) {
-  return (
-    <Card padding={4} height="100%">
-      <VStack gap={3}>
-        <HStack gap={2} vAlign="center" hAlign="between">
-          <span style={styles.quoteGlyph} aria-hidden="true">
-            <QuoteIcon size={18} fill="currentColor" strokeWidth={0} />
-          </span>
-          <Stars rating={person.rating} />
-        </HStack>
-        <StackItem size="fill">
-          <Text type="body">{person.quote}</Text>
-        </StackItem>
-        <Divider />
-        <AttributionRow person={person} />
-      </VStack>
-    </Card>
-  );
-}
+  const keys = (event: KeyboardEvent) => {
+    const next = {ArrowRight: (at + 1) % CUSTOMERS.length, ArrowLeft: (at - 1 + CUSTOMERS.length) % CUSTOMERS.length, Home: 0, End: CUSTOMERS.length - 1}[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setAt(next);
+    picker.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+  };
+  const swipe = (event: TouchEvent) => {
+    const moved = event.changedTouches[0].clientX - touch.current;
+    if (Math.abs(moved) > 48) step(moved < 0 ? 1 : -1);
+  };
 
-/** Section chrome: heading + supporting line + the variant switcher. */
-function SectionHeader({
-  title,
-  supporting,
-  switcher,
-}: {
-  title: string;
-  supporting: string;
-  switcher: React.ReactNode;
-}) {
   return (
-    <HStack gap={3} vAlign="center" wrap="wrap">
-      <StackItem size="fill">
-        <VStack gap={1}>
-          <Heading level={2}>{title}</Heading>
-          <Text type="supporting" color="secondary">
-            {supporting}
-          </Text>
-        </VStack>
-      </StackItem>
-      {switcher}
-    </HStack>
-  );
-}
-
-/** One CSS-drawn wordmark tile. Tap pins color; hover/focus previews it. */
-function LogoTile({
-  brand,
-  forceColor,
-  isPinned,
-  onTogglePin,
-  compact,
-}: {
-  brand: Brand;
-  forceColor: boolean;
-  isPinned: boolean;
-  onTogglePin: (id: string) => void;
-  compact?: boolean;
-}) {
-  const [isHot, setIsHot] = useState(false);
-  const lit = forceColor || isPinned || isHot;
-  return (
-    <button
-      type="button"
-      aria-pressed={isPinned}
-      aria-label={`${brand.name} — ${lit ? 'showing' : 'tap to show'} brand color`}
-      onClick={() => onTogglePin(brand.id)}
-      onMouseEnter={() => setIsHot(true)}
-      onMouseLeave={() => setIsHot(false)}
-      onFocus={() => setIsHot(true)}
-      onBlur={() => setIsHot(false)}
-      style={{
-        ...styles.logoButton,
-        color: lit ? brand.hue : colors.logoGray,
-      }}>
-      <span aria-hidden="true" style={markStyle(brand.mark)} />
-      <span
-        style={{
-          ...styles.wordmark,
-          ...brand.textStyle,
-          ...(compact ? {fontSize: 14} : undefined),
-        }}>
-        {brand.name}
-      </span>
-    </button>
-  );
-}
-
-/** One tile in the 4-up count-up band. */
-function CountUpStatTile({
-  stat,
-  isActive,
-  runToken,
-}: {
-  stat: StatFixture;
-  isActive: boolean;
-  runToken: number;
-}) {
-  const current = useCountUp(stat.value, isActive, runToken);
-  return (
-    <div style={styles.statTile}>
-      <VStack gap={1}>
-        <Text type="display-2" hasTabularNumbers>
-          {formatStat(stat, current)}
-        </Text>
-        <Text type="label">{stat.label}</Text>
-        {stat.detail ? (
-          <Text type="supporting" color="secondary">
-            {stat.detail}
-          </Text>
-        ) : null}
-      </VStack>
-    </div>
-  );
-}
-
-/** One inverted stat cell inside the dark split band. */
-function DarkStatCell({
-  stat,
-  isActive,
-  runToken,
-}: {
-  stat: StatFixture;
-  isActive: boolean;
-  runToken: number;
-}) {
-  const current = useCountUp(stat.value, isActive, runToken);
-  return (
-    <div style={styles.darkStatCell}>
-      <p style={styles.darkStatValue}>{formatStat(stat, current)}</p>
-      <p style={styles.darkStatLabel}>{stat.label}</p>
-    </div>
-  );
-}
-
-/** One oversized annual-report row. */
-function ReportStatRow({
-  stat,
-  isActive,
-  runToken,
-  stacked,
-}: {
-  stat: StatFixture;
-  isActive: boolean;
-  runToken: number;
-  stacked: boolean;
-}) {
-  const current = useCountUp(stat.value, isActive, runToken);
-  return (
-    <HStack gap={4} vAlign="center" wrap="wrap">
-      <div
-        style={{
-          ...styles.reportNumber,
-          ...(stacked ? {fontSize: 34} : undefined),
-          minWidth: stacked ? 132 : 220,
-        }}>
-        {formatStat(stat, current)}
+    <section
+      aria-label="What customers say"
+      onTouchStart={event => {
+        touch.current = event.touches[0].clientX;
+      }}
+      onTouchEnd={swipe}
+      {...stylex.props(s.stage, s.field(`var(--rt-${customer.id})`))}>
+      <div {...stylex.props(s.scene)}>
+        <div key={customer.id} aria-hidden="true" {...stylex.props(s.bigMark)}><div {...stylex.props(s.turning)}><Mark id={customer.id} /></div></div>
+        <div {...stylex.props(s.wrap)} style={onField(customer.isDark)}>
+          <figure key={customer.id} id="rt-quote" role="tabpanel" aria-label={customer.name} {...stylex.props(s.words, s.arriving)} style={{margin: 0}}>
+            <blockquote {...stylex.props(s.quote)}>{customer.quote}</blockquote>
+            <figcaption {...stylex.props(s.by)}>
+              <span {...stylex.props(s.person)}>{customer.person}</span>
+              {customer.role}, {customer.name}. {customer.what}
+            </figcaption>
+          </figure>
+        </div>
       </div>
-      <StackItem size="fill">
-        <VStack gap={0}>
-          <Text type="label">{stat.label}</Text>
-          {stat.detail ? (
-            <Text type="supporting" color="secondary">
-              {stat.detail}
-            </Text>
-          ) : null}
-        </VStack>
-      </StackItem>
-    </HStack>
+      <div {...stylex.props(s.wrap)} style={onField(customer.isDark)}>
+        <div {...stylex.props(s.steps)}>
+          <IconButton label="Previous customer" variant="ghost" size="lg" icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" />} onClick={() => step(-1)} />
+          <IconButton label="Next customer" variant="ghost" size="lg" icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />} onClick={() => step(1)} />
+          <span {...stylex.props(s.count)}>{at + 1} of {CUSTOMERS.length}</span>
+        </div>
+        <div ref={picker} role="tablist" aria-label="Customers" onKeyDown={keys} {...stylex.props(s.picker)}>
+          {CUSTOMERS.map((item, index) => (
+            <button key={item.id} type="button" role="tab" aria-selected={index === at} aria-controls="rt-quote" aria-label={item.name} tabIndex={index === at ? 0 : -1} onClick={() => setAt(index)} {...stylex.props(s.pick, index === at && s.pickOn)}>
+              <span {...stylex.props(s.pickMark)}><Mark id={item.id} ink={oneInk(item.id, `var(--rt-${customer.id})`)} /></span>
+              <span {...stylex.props(s.pickName)}>{item.name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Numbers({show}: {show: (id: MarkId) => void}) {
+  const place = (minutes: number) => `${(minutes / LONGEST) * 100}%`;
+  return (
+    <div {...stylex.props(s.wrap, s.sums)}>
+      <div>
+        <h2 {...stylex.props(s.h2)}>{Math.round(SAVED / 60)} hours back, every week</h2>
+        <p {...stylex.props(s.quiet, s.sumsNote)}>That is what these eight save between them. We asked each how long the rota took before, then timed it a month later.</p>
+        <div {...stylex.props(s.key)}>
+          <span {...stylex.props(s.keyItem)}><span {...stylex.props(s.hollow)} />Before</span>
+          <span {...stylex.props(s.keyItem)}><span {...stylex.props(s.solid)} />With Rota</span>
+        </div>
+      </div>
+      <ul {...stylex.props(s.lines)}>
+        {BY_SAVED.map(item => (
+          <li key={item.id}>
+            <button type="button" aria-label={`${item.name}: ${spell(item.before)} before, ${spell(item.after)} with Rota. Read the quote`} onClick={() => show(item.id)} {...stylex.props(s.line)}>
+              <span {...stylex.props(s.lineMark, s.field(`var(--rt-${item.id})`))}><Mark id={item.id} /></span>
+              <span {...stylex.props(s.lineName)}>{item.name}</span>
+              <span {...stylex.props(s.track)}>
+                <span {...stylex.props(s.span(place(item.after), place(item.before - item.after)))} />
+                <span {...stylex.props(s.dot(place(item.after)))}><span {...stylex.props(s.solid)} style={{display: 'block'}} /></span>
+                <span {...stylex.props(s.dot(place(item.before)))}><span {...stylex.props(s.hollow)} style={{display: 'block', backgroundColor: 'var(--color-background-body)'}} /></span>
+                <span {...stylex.props(s.quiet, s.small, s.dotLabel(place(item.before)))}>{spell(item.before)}</span>
+              </span>
+              <span {...stylex.props(s.saved)}>{spell(item.after)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Reviews() {
+  const [writer, setWriter] = useState<string>('Everyone');
+  const shown = REVIEWS.filter(review => writer === 'Everyone' || review.writer === writer);
+  return (
+    <div {...stylex.props(s.wrap)}>
+      <div {...stylex.props(s.scoreRow)}>
+        <div {...stylex.props(s.score)}>
+          <span {...stylex.props(s.scoreNumber)}>{SCORE.toFixed(1)}</span>
+          <div>
+            <Stars count={Math.round(SCORE)} size={22} />
+            <p {...stylex.props(s.quiet)} style={{marginBlockStart: 6}}>from {SCORE_COUNT.toLocaleString('en-GB')} reviews</p>
+          </div>
+        </div>
+        <div role="img" aria-label={`Scores from five stars to one: ${SCORES.join(', ')}`} {...stylex.props(s.spread)}>
+          {SCORES.map((count, index) => (
+            <div key={index} {...stylex.props(s.spreadRow)}>
+              <span>{5 - index}</span>
+              <div {...stylex.props(s.spreadTrack)}><div {...stylex.props(s.spreadFill(`${Math.max((count / SCORES[0]) * 100, 0.8)}%`))} /></div>
+              <span {...stylex.props(s.end)}>{count.toLocaleString('en-GB')}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div {...stylex.props(s.filter)}>
+        <SegmentedControl label="Reviews from" value={writer} onChange={setWriter}>
+          {WRITERS.map(item => <SegmentedControlItem key={item} value={item} label={item} />)}
+        </SegmentedControl>
+      </div>
+      <div aria-live="polite" {...stylex.props(s.wall)}>
+        {shown.map(review => (
+          <figure key={review.person} {...stylex.props(s.review)}>
+            <Stars count={review.stars} />
+            <blockquote {...stylex.props(s.reviewText)}>{review.text}</blockquote>
+            <figcaption {...stylex.props(s.reviewBy)}>{review.person}, <span {...stylex.props(s.quiet)}>{review.job}</span></figcaption>
+          </figure>
+        ))}
+      </div>
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function MarketingSocialProofTemplate() {
+function Customers() {
   const toast = useToast();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState(0);
+  const [part, setPart] = useState('quotes');
 
-  // Family filter (header) + one sub-variant per family. Hiding a family
-  // never resets its variant — state lives here, not in the sections.
-  const [family, setFamily] = useState<Family>('all');
-  const [testimonialVariant, setTestimonialVariant] =
-    useState<TestimonialVariant>('grid');
-  const [logoVariant, setLogoVariant] = useState<LogoVariant>('row');
-  const [statsVariant, setStatsVariant] = useState<StatsVariant>('band');
-
-  // Spotlight carousel index into SPOTLIGHT (wraps at both ends).
-  const [slide, setSlide] = useState(0);
-
-  // Logo lighting: global mode + per-tile pins for touch users.
-  const [logoMode, setLogoMode] = useState<'grayscale' | 'color'>('grayscale');
-  const [pinnedLogos, setPinnedLogos] = useState<Set<string>>(() => new Set());
-
-  // Count-up replay token — bumping it reruns every visible animation.
-  const [statRun, setStatRun] = useState(0);
-  const [bandRef, bandInView] = useInView();
-  const [splitRef, splitInView] = useInView();
-  const [reportRef, reportInView] = useInView();
-
-  // <=640px: single-pane everything; <=960px: masonry drops to 2 columns.
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const isMid = useMediaQuery('(max-width: 960px)');
-  const masonryColumns = isCompact ? 1 : isMid ? 2 : 3;
-
-  const showTestimonials = family === 'all' || family === 'testimonials';
-  const showLogos = family === 'all' || family === 'logos';
-  const showStats = family === 'all' || family === 'stats';
-
-  const goToSlide = (next: number) => {
-    const count = SPOTLIGHT.length;
-    setSlide(((next % count) + count) % count);
+  const parts = () => Array.from(scroller.current?.querySelectorAll<HTMLElement>('[data-part]') ?? []);
+  const jump = (id: string) => {
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    parts().find(node => node.dataset.part === id)?.scrollIntoView({behavior: calm ? 'auto' : 'smooth', block: 'start'});
   };
-
-  const handleCarouselKeys = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      goToSlide(slide - 1);
-    } else if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      goToSlide(slide + 1);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      goToSlide(0);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      goToSlide(SPOTLIGHT.length - 1);
-    }
+  const spy = () => {
+    const box = scroller.current;
+    if (box === null) return;
+    const top = box.getBoundingClientRect().top;
+    const current = parts().filter(node => node.getBoundingClientRect().top - top < box.clientHeight * 0.4).at(-1);
+    if (current?.dataset.part) setPart(current.dataset.part);
   };
-
-  const togglePinnedLogo = (id: string) => {
-    setPinnedLogos(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  const spotlightPerson = SPOTLIGHT[slide];
-  const forceLogoColor = logoMode === 'color';
-  const stripBrands = BRANDS.filter(brand =>
-    STRIP_BRAND_IDS.includes(brand.id),
-  );
-
-  // ---- Testimonials variants ----
-
-  const testimonialGrid = (
-    <Grid columns={{minWidth: 260, max: 3}} gap={3}>
-      {TESTIMONIALS.slice(0, 6).map(person => (
-        <QuoteCard key={person.id} person={person} />
-      ))}
-    </Grid>
-  );
-
-  const testimonialSpotlight = (
-    <Card padding={isCompact ? 4 : 6}>
-      {/* Focusable region: ArrowLeft/ArrowRight/Home/End drive the deck. */}
-      <div
-        role="group"
-        aria-roledescription="carousel"
-        aria-label={`Customer spotlight, quote ${slide + 1} of ${SPOTLIGHT.length}`}
-        tabIndex={0}
-        onKeyDown={handleCarouselKeys}
-        style={styles.carouselRegion}>
-        <VStack gap={4}>
-          <HStack gap={4} vAlign="center" wrap="wrap">
-            {/* Gradient photo placeholder — no real imagery. */}
-            <div
-              aria-hidden="true"
-              style={{
-                ...styles.spotlightPhoto,
-                background: spotlightPerson.gradient,
-              }}>
-              {initials(spotlightPerson.name)}
-            </div>
-            <StackItem size="fill">
-              <VStack gap={2}>
-                <Stars rating={spotlightPerson.rating} />
-                <Text type={isCompact ? 'large' : 'display-2'}>
-                  &ldquo;{spotlightPerson.quote}&rdquo;
-                </Text>
-                <Text type="supporting" color="secondary">
-                  {spotlightPerson.name} — {spotlightPerson.role},{' '}
-                  {spotlightPerson.company}
-                </Text>
-              </VStack>
-            </StackItem>
-          </HStack>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <IconButton
-              label="Previous quote"
-              icon={<Icon icon={ChevronLeftIcon} size="sm" />}
-              variant="secondary"
-              onClick={() => goToSlide(slide - 1)}
-            />
-            <IconButton
-              label="Next quote"
-              icon={<Icon icon={ChevronRightIcon} size="sm" />}
-              variant="secondary"
-              onClick={() => goToSlide(slide + 1)}
-            />
-            <HStack gap={0} vAlign="center">
-              {SPOTLIGHT.map((person, index) => (
-                <button
-                  key={person.id}
-                  type="button"
-                  aria-label={`Go to quote ${index + 1}: ${person.name}`}
-                  aria-current={index === slide}
-                  onClick={() => goToSlide(index)}
-                  style={styles.dotButton}>
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      ...styles.dot,
-                      ...(index === slide ? styles.dotActive : undefined),
-                    }}
-                  />
-                </button>
-              ))}
-            </HStack>
-            <StackItem size="fill">
-              <HStack hAlign="end">
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {slide + 1} / {SPOTLIGHT.length}
-                </Text>
-              </HStack>
-            </StackItem>
-          </HStack>
-        </VStack>
-      </div>
-    </Card>
-  );
-
-  const testimonialWall = (
-    <div style={{...styles.masonry, columnCount: masonryColumns}}>
-      {TESTIMONIALS.map(person => (
-        <div key={person.id} style={styles.masonryItem}>
-          <Card padding={4}>
-            <VStack gap={3}>
-              <Text type="body">&ldquo;{person.quote}&rdquo;</Text>
-              <AttributionRow person={person} />
-            </VStack>
-          </Card>
-        </div>
-      ))}
-    </div>
-  );
-
-  // ---- Logo cloud variants ----
-
-  const logoTiles = (subset: Brand[], compactTiles?: boolean) =>
-    subset.map(brand => (
-      <LogoTile
-        key={brand.id}
-        brand={brand}
-        forceColor={forceLogoColor}
-        isPinned={pinnedLogos.has(brand.id)}
-        onTogglePin={togglePinnedLogo}
-        compact={compactTiles}
-      />
-    ));
-
-  const logoRow = (
-    <div style={styles.logoBand}>
-      <div style={styles.logoRow}>{logoTiles(BRANDS)}</div>
-    </div>
-  );
-
-  const logoGrid = (
-    <div style={styles.logoBand}>
-      <VStack gap={2}>
-        <div style={styles.logoRow}>{logoTiles(BRANDS.slice(0, 5))}</div>
-        <Divider />
-        <div style={styles.logoRow}>{logoTiles(BRANDS.slice(5))}</div>
-      </VStack>
-    </div>
-  );
-
-  const logoStrip = (
-    <div style={{...styles.logoBand, ...styles.logoBandMuted}}>
-      <HStack gap={3} vAlign="center" wrap="wrap" hAlign="center">
-        <Text type="supporting" color="secondary">
-          Trusted by teams at
-        </Text>
-        <div style={styles.logoRow}>{logoTiles(stripBrands, true)}</div>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          + 12,000 more
-        </Text>
-      </HStack>
-    </div>
-  );
-
-  // ---- Stats variants ----
-
-  const statsBand = (
-    <div ref={bandRef}>
-      <VStack gap={3}>
-        <Grid columns={{minWidth: 220, max: 4}} gap={3}>
-          {BAND_STATS.map(stat => (
-            <CountUpStatTile
-              key={stat.id}
-              stat={stat}
-              isActive={bandInView}
-              runToken={statRun}
-            />
-          ))}
-        </Grid>
-        <Text type="supporting" color="secondary">
-          Figures audited quarterly; usage counts are trailing 30-day
-          averages across all production regions.
-        </Text>
-      </VStack>
-    </div>
-  );
-
-  const statsSplit = (
-    <div ref={splitRef} style={styles.darkBandShell}>
-      <div
-        style={{
-          ...styles.darkSplitGrid,
-          gridTemplateColumns: isCompact ? '1fr' : '1.1fr 1fr',
-        }}>
-        <div>
-          <p style={styles.darkHeading}>
-            The operations backbone for 12,400+ teams
-          </p>
-          <p style={styles.darkCopy}>
-            Lumen customers retire an average of five internal tools in
-            their first year and keep expanding — net revenue retention has
-            held above 130% for eight straight quarters. These are the
-            numbers our board sees, published unedited.
-          </p>
-          <div style={{marginTop: 'var(--spacing-4)', display: 'inline-grid'}}>
-            <Button
-              label="Read customer stories"
-              variant="primary"
-              icon={<Icon icon={ArrowRightIcon} size="sm" />}
-              onClick={() =>
-                toast({
-                  body: 'Opening the customer stories library',
-                  uniqueID: 'social-proof-stories',
-                })
-              }
-            />
-          </div>
-        </div>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: isCompact ? '1fr' : '1fr 1fr',
-            gap: 'var(--spacing-4)',
-          }}>
-          {SPLIT_STATS.map(stat => (
-            <DarkStatCell
-              key={stat.id}
-              stat={stat}
-              isActive={splitInView}
-              runToken={statRun}
-            />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-
-  const statsReport = (
-    <div ref={reportRef}>
-      <Card padding={isCompact ? 4 : 6}>
-        <VStack gap={4}>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <VStack gap={1}>
-                <Text type="label">FY25 by the numbers</Text>
-                <Text type="supporting" color="secondary">
-                  Extracted from the annual customer impact report.
-                </Text>
-              </VStack>
-            </StackItem>
-            <Button
-              label="Download report"
-              variant="secondary"
-              size="sm"
-              icon={<Icon icon={DownloadIcon} size="sm" />}
-              onClick={() =>
-                toast({
-                  body: 'FY25 impact report queued for download (PDF, 4.2 MB)',
-                  uniqueID: 'social-proof-report',
-                })
-              }
-            />
-          </HStack>
-          <VStack gap={0}>
-            {REPORT_STATS.map((stat, index) => (
-              <VStack key={stat.id} gap={0}>
-                {index > 0 ? <Divider /> : null}
-                <div style={{padding: 'var(--spacing-4) 0'}}>
-                  <ReportStatRow
-                    stat={stat}
-                    isActive={reportInView}
-                    runToken={statRun}
-                    stacked={isCompact}
-                  />
-                </div>
-              </VStack>
-            ))}
-          </VStack>
-        </VStack>
-      </Card>
-    </div>
-  );
+  const start = () => toast({body: 'Sign-up would open here', uniqueID: 'start', collisionBehavior: 'overwrite'});
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <VStack gap={1}>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Heading level={1}>Social proof sections</Heading>
-                  <Badge variant="info" label="9 variants" />
-                </HStack>
-                <Text type="supporting" color="secondary">
-                  Testimonials, logo clouds, and stat bands for Lumen —
-                  every sub-variant is live, switchable, and keyboardable.
-                </Text>
-              </VStack>
-            </StackItem>
-            <SegmentedControl
-              label="Section family"
-              value={family}
-              onChange={value => setFamily(value as Family)}
-              size="sm">
-              <SegmentedControlItem label="All" value="all" />
-              <SegmentedControlItem label="Testimonials" value="testimonials" />
-              <SegmentedControlItem label="Logos" value="logos" />
-              <SegmentedControlItem label="Stats" value="stats" />
-            </SegmentedControl>
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent>
-          <div style={styles.content}>
-            <VStack gap={6}>
-              {/* ---- Family 1: testimonials ---- */}
-              {showTestimonials ? (
-                <VStack gap={4}>
-                  <SectionHeader
-                    title="Testimonials"
-                    supporting={
-                      testimonialVariant === 'grid'
-                        ? 'Variant A — 3-up quote-card grid with ratings and attribution.'
-                        : testimonialVariant === 'spotlight'
-                          ? 'Variant B — single spotlight quote with photo placeholder, arrows, dots, and arrow-key support.'
-                          : 'Variant C — masonry wall; quotes keep natural height across CSS columns.'
-                    }
-                    switcher={
-                      <SegmentedControl
-                        label="Testimonial variant"
-                        value={testimonialVariant}
-                        onChange={value =>
-                          setTestimonialVariant(value as TestimonialVariant)
-                        }
-                        size="sm">
-                        <SegmentedControlItem label="Quote grid" value="grid" />
-                        <SegmentedControlItem
-                          label="Spotlight"
-                          value="spotlight"
-                        />
-                        <SegmentedControlItem label="Wall" value="wall" />
-                      </SegmentedControl>
-                    }
-                  />
-                  {testimonialVariant === 'grid'
-                    ? testimonialGrid
-                    : testimonialVariant === 'spotlight'
-                      ? testimonialSpotlight
-                      : testimonialWall}
-                </VStack>
-              ) : null}
+    <div {...stylex.props(s.root)} style={theme}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider={false}>
+            <div {...stylex.props(s.bar)}>
+              <Logo />
+              <div {...stylex.props(s.wide)}>
+                <SegmentedControl label="Go to" value={part} onChange={jump}>
+                  {JUMPS.map(item => <SegmentedControlItem key={item.id} value={item.id} label={item.label} />)}
+                </SegmentedControl>
+              </div>
+              <Button label="Try Rota" variant="primary" size="lg" onClick={start} />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} ref={scroller} onScroll={spy}>
+            <div data-part="quotes" {...stylex.props(s.stageBox)}><QuoteStage at={at} setAt={setAt} /></div>
+            <section data-part="numbers" aria-label="Time saved" {...stylex.props(s.section)}>
+              <Numbers
+                show={id => {
+                  setAt(CUSTOMERS.findIndex(item => item.id === id));
+                  jump('quotes');
+                }}
+              />
+            </section>
+            <section data-part="reviews" aria-label="Reviews" {...stylex.props(s.section)}><Reviews /></section>
+            <div {...stylex.props(s.wrap, s.foot)}>
+              <h2 {...stylex.props(s.h2)}>Do next week’s with us</h2>
+              <Button label="Try Rota free for a month" variant="primary" size="lg" onClick={start} />
+            </div>
+          </LayoutContent>
+        }
+      />
+    </div>
+  );
+}
 
-              {/* ---- Family 2: logo clouds ---- */}
-              {showLogos ? (
-                <VStack gap={4}>
-                  <SectionHeader
-                    title="Logo clouds"
-                    supporting={
-                      logoVariant === 'row'
-                        ? 'Variant A — single grayscale row; hover, focus, or tap a mark to light its brand color.'
-                        : logoVariant === 'grid'
-                          ? 'Variant B — two-row grid split by a hairline divider.'
-                          : 'Variant C — inline “Trusted by” strip on a muted band.'
-                    }
-                    switcher={
-                      <HStack gap={2} vAlign="center" wrap="wrap">
-                        <SegmentedControl
-                          label="Logo variant"
-                          value={logoVariant}
-                          onChange={value =>
-                            setLogoVariant(value as LogoVariant)
-                          }
-                          size="sm">
-                          <SegmentedControlItem label="Row" value="row" />
-                          <SegmentedControlItem label="Two rows" value="grid" />
-                          <SegmentedControlItem label="Strip" value="strip" />
-                        </SegmentedControl>
-                        <SegmentedControl
-                          label="Logo color mode"
-                          value={logoMode}
-                          onChange={value =>
-                            setLogoMode(value as 'grayscale' | 'color')
-                          }
-                          size="sm">
-                          <SegmentedControlItem
-                            label="Grayscale"
-                            value="grayscale"
-                          />
-                          <SegmentedControlItem
-                            label="Full color"
-                            value="color"
-                          />
-                        </SegmentedControl>
-                      </HStack>
-                    }
-                  />
-                  {logoVariant === 'row'
-                    ? logoRow
-                    : logoVariant === 'grid'
-                      ? logoGrid
-                      : logoStrip}
-                  {pinnedLogos.size > 0 && !forceLogoColor ? (
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      {pinnedLogos.size}{' '}
-                      {pinnedLogos.size === 1 ? 'mark' : 'marks'} pinned in
-                      color — tap again to dim.
-                    </Text>
-                  ) : null}
-                </VStack>
-              ) : null}
-
-              {/* ---- Family 3: stats bands ---- */}
-              {showStats ? (
-                <VStack gap={4}>
-                  <SectionHeader
-                    title="Stats bands"
-                    supporting={
-                      statsVariant === 'band'
-                        ? 'Variant A — 4-up big-number band; figures count up when scrolled into view.'
-                        : statsVariant === 'split'
-                          ? 'Variant B — dark split band pairing supporting copy with a 2×2 stat grid.'
-                          : 'Variant C — annual-report stack with oversized numerals and captions.'
-                    }
-                    switcher={
-                      <HStack gap={2} vAlign="center" wrap="wrap">
-                        <SegmentedControl
-                          label="Stats variant"
-                          value={statsVariant}
-                          onChange={value =>
-                            setStatsVariant(value as StatsVariant)
-                          }
-                          size="sm">
-                          <SegmentedControlItem label="Band" value="band" />
-                          <SegmentedControlItem label="Split" value="split" />
-                          <SegmentedControlItem label="Report" value="report" />
-                        </SegmentedControl>
-                        <Button
-                          label="Replay count-up"
-                          variant="secondary"
-                          size="sm"
-                          icon={<Icon icon={RotateCcwIcon} size="sm" />}
-                          onClick={() => setStatRun(run => run + 1)}
-                        />
-                      </HStack>
-                    }
-                  />
-                  {statsVariant === 'band'
-                    ? statsBand
-                    : statsVariant === 'split'
-                      ? statsSplit
-                      : statsReport}
-                </VStack>
-              ) : null}
-            </VStack>
-          </div>
-        </LayoutContent>
-      }
-    />
+export default function MarketingSocialProof() {
+  return (
+    <ToastViewport position="bottomStart">
+      <Customers />
+    </ToastViewport>
   );
 }

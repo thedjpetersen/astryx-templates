@@ -4,22 +4,21 @@ const template = {
   type: 'page',
   name: 'Footer Collection',
   description:
-    'Five labeled marketing footer variants stacked as a scrolling collection on one shared Relay link taxonomy (Product / Company / Resources / Legal): a 4-column sitemap footer with a validating inline-confirming newsletter mini-form, a slim single-row footer with social IconButtons, a dark mega-footer with mission blurb, language Selector, and status-page chip, a centered minimal landing-page footer, and an app-style legal footer with region + currency Selectors that live-update a price/date preview; a light/dark page-bottom SegmentedControl and show-variant Selector sit in the header, and a demo-state Card mirrors every control.',
+    'Five footers for one site, Saltline, a night-ferry company, stacked in one scroll so they can be compared on layout alone. Waterline draws a ferry between two shores above a full sitemap, a sign-up, live sailings and a language menu; Slim is one row; Departures leads with tonight’s sailings and closes on the name set across the page; Centered is for campaign pages; Booking changes a fare in place by language and currency. Language, currency and sign-up belong to the visitor: change one footer and all five follow, in English, German or Norwegian, and the ferry sails to the other shore once the email validates. Below 640px link columns fall to two and the jump control becomes a menu. Choose over marketing-cta-banners when the section ends the page, and over marketing-navbar-flyouts when the links sit at the bottom, not the top.',
   category: 'Marketing - Footer Collection',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Card',
-    'Divider',
-    'Grid',
     'Icon',
     'IconButton',
     'Layout',
-    'Link',
+    'LayoutContent',
+    'LayoutHeader',
+    'Popover',
     'SegmentedControl',
+    'SegmentedControlItem',
     'Selector',
     'TextInput',
-    'Toast',
+    'ToastViewport',
   ],
 } satisfies AstryxPageTemplate;
 
