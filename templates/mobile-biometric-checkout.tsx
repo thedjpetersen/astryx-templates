@@ -3,1581 +3,932 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — Alpenglow Supply, an outdoor-goods
- *   store, frozen on the suite's anchored "today" of Fri, Jul 4: a 3-item
- *   cart with dual money fields (lineCents + lineLabel) whose totals are
- *   reduce()-derived, never hand-typed (2400 + 3200 + 950 = 6550 subtotal;
- *   9% tax = round(6550 × 0.09) = 590; + 600 shipping ⇒ 7740 = $77.40 on
- *   the Buy button, the sheet total row, the paid pill, and the toast —
- *   all four read TOTAL_CENTS); two payment cards (Zinnia Bank Debit
- *   ·· 4821, Meridian Credit ·· 0937) as fixed-gradient fixtures; a fixed
- *   passcode 1-1-2-2; order #AS-20417 arriving Thu, Jul 10 (Jul 4 + 6).
- *   No Date.now(), no Math.random(), no network media (card art =
- *   hue-gradient tiles + monograms).
- * @output Mobile Biometric Checkout — an Apple-Pay-STYLE (product-neutral
- *   "FacePay") payment-sheet experience. Store screen: order-summary and
- *   delivery listCards, a demo chip that forces the first scan to fail,
- *   and a 48px inverted `Buy with FacePay` button that raises the payment
- *   sheet (translateY slide inside shell + scrim fade). The sheet stacks:
- *   a 2-card wallet (tapping shuffles — outgoing card runs a tilt
- *   keyframe while both slots spring to their new transform), merchant /
- *   account / total rows (account row derives from the front card), and a
- *   72px face-glyph SVG whose confirm choreography is the centerpiece —
- *   a glowing scan bar sweeps twice (translateY keyframe ×2 alternate,
- *   animationend chains the phase), the four face stroke groups tint to
- *   the brand accent with 110ms transition-delay stagger, then the glyph
- *   crossfades into a success ring + check that DRAW ON via
- *   stroke-dashoffset with an overshoot double-pulse scale, the header
- *   stamps DONE (rotate-in), and 600ms later the sheet drops away to a
- *   confirmation banner, a confirmed row folding into the order card, a
- *   paid pill, and a `Payment complete · $77.40` toast. `Use passcode
- *   instead` (44px) swaps the panel for a 4-dot pad (dots pop as they
- *   fill; wrong entries shake the dot row via keyframe and clear on
- *   animationend; 1-1-2-2 succeeds through the SAME succeed() the face
- *   path uses). `Fail first scan` makes attempt one shake + `Try again`;
- *   attempt two succeeds. `Reset demo` restores the whole screen.
- * @position Page template; emitted by `astryx template mobile-biometric-checkout`
+ * Biometric Checkout: a bag at a small mountain shop, paid for by looking at the
+ * phone.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the
- *   390px stage IS the phone viewport (no simulated OS chrome — the 52px
- *   sticky navBar at y=0 is the first pixel). All overlays (scrim, the
- *   payment sheet) are position:'absolute' INSIDE shell; position:fixed
- *   is banned. While the sheet is open the shell locks to
- *   {height:'100dvh', overflow:'hidden'} and restores on close; the
- *   sheet body is the one legal inner overflowY:'auto' scroller. ONE
- *   polite toast dock rides a sticky bottom:0 wrapper at bottom:16 (no
- *   tab bar on this push-style surface); a new toast REPLACES the old.
- * Animation contract: transform + opacity only, plus SVG
- *   stroke-dashoffset (ring/check draw-on) — no layout properties
- *   animate. Springs = cubic-bezier(0.34, 1.56, 0.64, 1); decelerates =
- *   cubic-bezier(0.22, 1, 0.36, 1). Phases chain on animationend
- *   (scan bar ×2, dot-row shake, card tilt) with staged setTimeout
- *   choreography (all ids registered in timersRef and cleared on
- *   unmount); never wall-clock reads. Reduced motion (via
- *   useMediaQuery('(prefers-reduced-motion: reduce)') + the CSS guard):
- *   sheet/scrim appear instantly, the scan sweep is REMOVED (a 450ms
- *   static "Scanning…" beat), shake/pulse/pop/stamp/fold are removed,
- *   and the ring + check render complete (base stroke-dashoffset: 0 —
- *   the keyframes only lift it during the draw).
- * Accessibility: every gesture-free tap path is a real ≥44×44 button
- *   (cards, keypad keys, chips, Confirm, Use passcode instead); the
- *   sheet is role="dialog" aria-modal with Escape close, a Tab trap, and
- *   focus restore to the opener; one aria-live status line inside the
- *   sheet announces scanning / failure / verified; outcomes outside the
- *   sheet announce through the toast dock.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   BRAND_ACCENT = light-dark(#3B5BDB, #91A7FF) — contrast math at the
- *   declaration. The Buy button is the token-pure "inverted" pair
- *   (text-primary fill / background-body label). Success = the
- *   var(--color-success) token; errors = var(--color-error). Card art
- *   gradients are fixture art (white 13px/600 monograms on 40%/26%-
- *   lightness stops ≈ 4.6:1+ in both schemes). Never var(--color-text).
- * Density grid (MOBILE, verbatim): 16px screen inset · 12px card gaps ·
- *   24px section gaps · 8px chip gaps; navBar 52px sticky z20 hairline;
- *   inset-grouped listCards (12px radius, 1px border, hairline dividers
- *   inset 16/68); 60px item rows (40px thumbs) · 44px utility rows ·
- *   48px primary buttons · 52px keypad keys · 44×44 icon buttons. TYPE:
- *   17/600 nav+sheet titles · 16/400-500 row primary · 13/400 meta ·
- *   11/500 captions; nothing under 11px; tabular-nums on every figure.
+ * Frame: dawn over the ridge | the bag with quantities | delivery | totals | dock
+ * with the pay button. The wallet sheet holds two cards, the order and the scan.
+ * After paying, the page becomes the receipt.
  *
- * Responsive contract:
- * - Fluid 320–430: cards, rows, and the keypad are 1fr/percent-based (no
- *   width:390 literals); the wallet stack is insetInline:0 inside the
- *   16px sheet padding; long labels ellipsize, money never does.
- *   overflowX:'clip' backstop.
- * - Desktop stage (~1045px): useElementWidth ResizeObserver on the
- *   wrapper (container width, not viewport); >560px renders the shell as
- *   a centered 430px phone column (hairline borderInline) on a
- *   var(--color-background-muted) backdrop — never a stretched relayout.
- *   Overlays are shell-absolute so they stay inside the column.
+ * Paying is one state at a time: ready, looking, done, or the passcode. The work
+ * card always asks for the passcode. Leaving the sheet stops a scan that is under
+ * way, and nothing is charged until the check is drawn.
+ *
+ * Responsive contract: one 430px column at every width, full height. On a phone
+ * it is the screen; on a desktop it is centered on the page background.
+ *
+ * Color policy: tokens for the shop. The two cards, the ridge and the product
+ * tiles are drawn and have a light and a dark cut.
+ *
+ * Fixture policy: fixed on Friday, July 3. The passcode is 2580.
  */
 
-import {useCallback, useEffect, useRef, useState} from 'react';
-import type {
-  AnimationEvent as ReactAnimationEvent,
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  RefObject,
-} from 'react';
+import {useEffect, useState, type CSSProperties, type ReactNode} from 'react';
 
-import {
-  CheckIcon,
-  ChevronLeftIcon,
-  DeleteIcon,
-  FlaskConicalIcon,
-  XIcon,
-} from 'lucide-react';
-
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
 import {Icon} from '@astryxdesign/core/Icon';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {DeleteIcon, MinusIcon, PlusIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-// THE quarantined brand literal (FacePay indigo). As TEXT on body/card
-// surfaces: #3B5BDB on #FFFFFF ≈ 6.3:1; #91A7FF on ~#1F1F22 ≈ 7.0:1 — both
-// pass 4.5:1. As a FILL: white 16px/600 on #3B5BDB ≈ 6.3:1; #10163A on
-// #91A7FF ≈ 8.6:1 — both pass.
-const BRAND_ACCENT = 'light-dark(#3B5BDB, #91A7FF)';
-// Text over a BRAND_ACCENT fill (math above).
-const BRAND_ON_ACCENT = 'light-dark(#FFFFFF, #10163A)';
-// 12% brand wash — decorative chip/seat fills only, never text.
-const BRAND_TINT_12 = `color-mix(in srgb, ${BRAND_ACCENT} 12%, transparent)`;
-const SCRIM = 'light-dark(rgba(18, 16, 24, 0.34), rgba(0, 0, 0, 0.55))';
-// Card fixture art — same literal gradient in both schemes (reads as card
-// art, not chrome). White 13px/600+ text on 40%/26%-lightness stops
-// ≈ 4.6:1+ (same construction as the suite's poster gradients).
-const CARD_ART_ZINNIA = 'linear-gradient(135deg, hsl(224 45% 40%), hsl(264 55% 26%))';
-const CARD_ART_MERIDIAN = 'linear-gradient(135deg, hsl(316 45% 40%), hsl(356 55% 26%))';
+type ProductId = 'lamp' | 'socks' | 'mug';
 
-// ---------------------------------------------------------------------------
-// INJECTED CSS — button reset, :focus-visible rings, the motion system
-// (transform/opacity + stroke-dashoffset only), and the reduced-motion
-// guard that REMOVES loops/shimmer/pulses rather than slowing them.
-// ---------------------------------------------------------------------------
+const LampArt = (
+  <>
+    <path
+      d="M14 47C18 22 78 22 82 47"
+      fill="none"
+      stroke="var(--art-ink)"
+      strokeWidth="7"
+      strokeLinecap="round"
+    />
+    <path
+      d="M14 47C20 60 76 60 82 47"
+      fill="none"
+      stroke="var(--art-ink)"
+      strokeWidth="7"
+      strokeLinecap="round"
+      opacity="0.35"
+    />
+    <rect x="29" y="38" width="38" height="31" rx="10" fill="var(--art-red)" />
+    <circle cx="48" cy="53" r="11.5" fill="var(--art-ink)" />
+    <circle cx="48" cy="53" r="8" fill="#FFE9A8" />
+    <circle cx="45" cy="50" r="2.6" fill="#FFFFFF" />
+    <path
+      d="M36 78l-4 8M48 80v10M60 78l4 8"
+      stroke="var(--art-gold)"
+      strokeWidth="4"
+      strokeLinecap="round"
+    />
+  </>
+);
+const SocksArt = (
+  <>
+    <path
+      d="M50 16H70V50C70 57 76 60 80 66C85 75 76 83 67 79L50 66Z"
+      fill="var(--art-ink)"
+      opacity="0.45"
+    />
+    <path
+      d="M26 14H49V52C49 58 41 62 35 68L27 76C18 84 5 75 11 64C16 56 26 56 26 46Z"
+      fill="var(--art-green)"
+    />
+    <path d="M26 21H49M26 29H49" stroke="var(--art-gold)" strokeWidth="4" />
+    <path d="M11 64C6 74 18 84 27 76L31 72C28 64 20 60 13.500 61Z" fill="var(--art-red)" />
+  </>
+);
+const MugArt = (
+  <>
+    <path
+      d="M66 38C86 34 86 66 65 64"
+      fill="none"
+      stroke="var(--art-blue)"
+      strokeWidth="7"
+      strokeLinecap="round"
+    />
+    <path
+      d="M20 30H70L66 76C65.500 81 62 84 57 84H33C28 84 24.500 81 24 76Z"
+      fill="var(--art-blue)"
+    />
+    <ellipse cx="45" cy="30" rx="25" ry="6.500" fill="var(--art-ink)" />
+    <ellipse cx="45" cy="31" rx="20" ry="4" fill="#6B4327" />
+    <path d="M31 66l10-15 6 8 5-6 9 13z" fill="#FFFFFF" opacity="0.92" />
+    <path
+      d="M37 19c-4-5 4-7 0-12M50 19c-4-5 4-7 0-12"
+      fill="none"
+      stroke="var(--art-ink)"
+      strokeWidth="3"
+      strokeLinecap="round"
+      opacity="0.35"
+    />
+  </>
+);
 
-const SPRING = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
-const DECEL = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const PRODUCTS: {id: ProductId; name: string; detail: string; price: number; art: ReactNode}[] = [
+  {id: 'lamp', name: 'Ridge headlamp', detail: '400 lumens, red', price: 3400, art: LampArt},
+  {id: 'socks', name: 'Merino socks', detail: 'Moss, medium', price: 1750, art: SocksArt},
+  {id: 'mug', name: 'Summit mug', detail: '12 oz enamel', price: 1400, art: MugArt},
+];
 
-const MBC_CSS = `
-.mbc-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
-}
-.mbc-btn:disabled { cursor: default; }
-.mbc-focusable:focus-visible {
-  outline: 2px solid ${BRAND_ACCENT};
-  outline-offset: 2px;
-}
-.mbc-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-/* Wallet slots spring between front/back transforms; the outgoing card's
-   INNER wrapper runs the tilt so animation and transition never fight
-   over one transform. */
-.mbc-slot { transition: transform 360ms ${SPRING}, opacity 360ms ease; }
-@keyframes mbc-tilt {
-  0% { transform: none; }
-  45% { transform: translateX(28px) rotate(4deg); }
-  100% { transform: none; }
-}
-.mbc-tilt-run { animation: mbc-tilt 360ms ${SPRING}; }
-/* Sheet + scrim entrances; exits are inline transform/opacity through the
-   same elements' transitions. */
-@keyframes mbc-sheet-in {
-  from { transform: translateY(100%); }
-  to { transform: none; }
-}
-.mbc-sheet {
-  animation: mbc-sheet-in 380ms ${DECEL};
-  transition: transform 320ms ${DECEL};
-}
-@keyframes mbc-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-.mbc-scrim {
-  animation: mbc-fade-in 300ms ease;
-  transition: opacity 300ms ease;
-}
-/* Scan bar — two sweeps (alternate ×2), animationend chains the phase. */
-@keyframes mbc-scan {
-  0% { transform: translateY(-27px); opacity: 0; }
-  12% { opacity: 1; }
-  88% { opacity: 1; }
-  100% { transform: translateY(27px); opacity: 0; }
-}
-.mbc-scanbar { animation: mbc-scan 680ms cubic-bezier(0.45, 0, 0.55, 1) 0ms 2 alternate both; }
-/* Face stroke groups tint with a 110ms stagger while scanning. */
-.mbc-fp { stroke: var(--color-text-secondary); transition: stroke 240ms ease; }
-.mbc-fp1 { transition-delay: 0ms; }
-.mbc-fp2 { transition-delay: 110ms; }
-.mbc-fp3 { transition-delay: 220ms; }
-.mbc-fp4 { transition-delay: 330ms; }
-.mbc-face-tinted .mbc-fp { stroke: ${BRAND_ACCENT}; }
-.mbc-glyph-face { transition: opacity 240ms ease; }
-/* Success ring + check draw on via stroke-dashoffset; base offset is 0 so
-   the reduced-motion guard renders them complete. */
-.mbc-ring { stroke-dasharray: 164; stroke-dashoffset: 0; animation: mbc-ring-draw 480ms ${DECEL} both; }
-@keyframes mbc-ring-draw {
-  from { stroke-dashoffset: 164; }
-  to { stroke-dashoffset: 0; }
-}
-.mbc-check { stroke-dasharray: 35; stroke-dashoffset: 0; animation: mbc-check-draw 260ms ${SPRING} 400ms both; }
-@keyframes mbc-check-draw {
-  from { stroke-dashoffset: 35; }
-  to { stroke-dashoffset: 0; }
-}
-/* Haptic-style success double pulse, after the draw completes. */
-@keyframes mbc-pulse2 {
-  0% { transform: scale(1); }
-  25% { transform: scale(1.09); }
-  50% { transform: scale(1); }
-  70% { transform: scale(1.05); }
-  100% { transform: scale(1); }
-}
-.mbc-pulse2 { animation: mbc-pulse2 560ms ease 480ms; }
-@keyframes mbc-shake {
-  0%, 100% { transform: none; }
-  20% { transform: translateX(-7px); }
-  40% { transform: translateX(6px); }
-  60% { transform: translateX(-4px); }
-  80% { transform: translateX(3px); }
-}
-.mbc-shake { animation: mbc-shake 420ms ease; }
-@keyframes mbc-pop {
-  0% { transform: scale(0.3); }
-  60% { transform: scale(1.25); }
-  100% { transform: scale(1); }
-}
-.mbc-pop { animation: mbc-pop 240ms ${SPRING}; }
-@keyframes mbc-stamp {
-  0% { transform: scale(1.6) rotate(-14deg); opacity: 0; }
-  100% { transform: scale(1) rotate(-6deg); opacity: 1; }
-}
-.mbc-stamp { animation: mbc-stamp 320ms ${SPRING} both; }
-@keyframes mbc-fold {
-  from { transform: translateY(8px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.mbc-fold { animation: mbc-fold 260ms ${DECEL}; }
-.mbc-anim { transition: transform 220ms ${DECEL}, opacity 220ms ease; }
-@media (prefers-reduced-motion: reduce) {
-  .mbc-slot, .mbc-sheet, .mbc-scrim, .mbc-glyph-face, .mbc-fp, .mbc-anim { transition: none !important; }
-  .mbc-sheet, .mbc-scrim, .mbc-tilt-run, .mbc-pulse2, .mbc-shake, .mbc-pop,
-  .mbc-stamp, .mbc-fold, .mbc-ring, .mbc-check { animation: none !important; }
-  .mbc-scanbar { display: none; }
-}
-`;
+const SPEEDS = {
+  standard: {name: 'Tuesday', price: 600},
+  fast: {name: 'Tomorrow', price: 1400},
+} as const;
+type Speed = keyof typeof SPEEDS;
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+type CardId = 'alder' | 'work';
+const CARDS: {id: CardId; name: string; number: string}[] = [
+  {id: 'alder', name: 'Alderbank', number: '4021'},
+  {id: 'work', name: 'Kestrel Work', number: '8830'},
+];
+const CODE = '2580';
+const TAX = 0.09;
 
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  wrapDesktop: {background: 'var(--color-background-muted)', minHeight: '100dvh'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
+function money(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--canvas': 'light-dark(#FFFFFF, #101218)',
+  '--color-background-body': 'light-dark(#EFEDF1, #08090D)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A1D26)',
+  '--color-accent': 'light-dark(#1C2B4A, #F3E9E2)',
+  '--color-text-accent': 'light-dark(#1C2B4A, #F3E9E2)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #1C2030)',
+  '--color-accent-muted': 'light-dark(#E7EAF1, #2B3040)',
+  '--dawn-1': 'light-dark(#F7C9B4, #1B2145)',
+  '--dawn-2': 'light-dark(#FBE3CF, #5A3C63)',
+  '--peak-lit': 'light-dark(#EE8E72, #D9738A)',
+  '--peak': 'light-dark(#5E6A94, #39406B)',
+  '--peak-near': 'light-dark(#2C3A62, #1C2242)',
+  '--art-ink': 'light-dark(#26314D, #D6DBEA)',
+  '--art-red': 'light-dark(#D9543A, #F07A5F)',
+  '--art-gold': 'light-dark(#EFB23C, #FFD06B)',
+  '--art-green': 'light-dark(#4F7B58, #86B58E)',
+  '--art-blue': 'light-dark(#3F75A8, #7FB0DE)',
+  '--tile-lamp': 'light-dark(#F8E8E1, #38262A)',
+  '--tile-socks': 'light-dark(#E6EEE3, #243028)',
+  '--tile-mug': 'light-dark(#E2ECF5, #222E3C)',
+  '--pay': 'light-dark(#0B0D12, #FFFFFF)',
+  '--on-pay': 'light-dark(#FFFFFF, #0B0D12)',
+  '--done': 'light-dark(#0F8A50, #5ADC9B)',
+} as CSSProperties;
+
+const sweep = stylex.keyframes({
+  '0%, 100%': {transform: 'translateY(-26px)'},
+  '50%': {transform: 'translateY(26px)'},
+});
+const glance = stylex.keyframes({
+  '0%, 100%': {transform: 'translateX(0px)'},
+  '25%': {transform: 'translateX(-3px)'},
+  '75%': {transform: 'translateX(3px)'},
+});
+const draw = stylex.keyframes({from: {strokeDashoffset: 1}, to: {strokeDashoffset: 0}});
+const shake = stylex.keyframes({
+  '0%, 100%': {transform: 'translateX(0px)'},
+  '20%, 60%': {transform: 'translateX(-9px)'},
+  '40%, 80%': {transform: 'translateX(9px)'},
+});
+const STILL = '@media (prefers-reduced-motion: reduce)';
+
+/** Sheets are as wide as the column, on a desktop too. */
+const SHEET: CSSProperties = {maxWidth: 430};
+
+const shell = stylex.create({
+  page: {
+    display: 'flex',
+    justifyContent: 'center',
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    WebkitFontSmoothing: 'antialiased',
+  },
+  phone: {
     position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
-  },
-  shellLocked: {height: '100dvh', overflow: 'hidden'},
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20, always-on hairline.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
-    alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
-  },
-  navLeading: {display: 'flex', justifyContent: 'flex-start', minWidth: 0},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end', minWidth: 0},
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    margin: 0,
-    maxWidth: 200,
-    whiteSpace: 'nowrap',
+    maxWidth: '430px',
+    height: '100%',
     overflow: 'hidden',
-    textOverflow: 'ellipsis',
+    backgroundColor: 'var(--canvas)',
+    borderInlineWidth: {default: '0px', '@media (min-width: 640px)': '1px'},
+    borderInlineStyle: 'solid',
+    borderInlineColor: 'var(--color-border)',
   },
-  backBtn: {
-    height: 44,
-    minWidth: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 2,
-    borderRadius: 12,
-    color: BRAND_ACCENT,
-  },
-  backLabel: {fontSize: 16, fontWeight: 400, whiteSpace: 'nowrap'},
-  main: {flex: 1, display: 'flex', flexDirection: 'column', paddingBottom: 32},
-  // SUCCESS BANNER — appears after the sheet drops away.
-  banner: {
-    marginInline: 16,
-    marginTop: 16,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    padding: '14px 16px',
-    borderRadius: 12,
-    border: '1px solid color-mix(in srgb, var(--color-success) 40%, var(--color-border))',
-    background: 'color-mix(in srgb, var(--color-success) 10%, var(--color-background-card))',
-  },
-  bannerSeat: {
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'color-mix(in srgb, var(--color-success) 18%, transparent)',
-    color: 'var(--color-success)',
-  },
-  bannerText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2},
-  bannerTitle: {fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
-  bannerSub: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  sectionHeader: {
-    margin: '24px 0 8px',
-    paddingInline: 32,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Inset-grouped listCard.
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  rowDividerDeep: {height: 1, background: 'var(--color-border)', marginInlineStart: 68},
-  confirmedRow: {minHeight: 56, display: 'flex', alignItems: 'center', gap: 12, paddingInline: 16},
-  confirmedSeat: {
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    borderRadius: '50%',
-    display: 'grid',
-    placeItems: 'center',
-    background: 'color-mix(in srgb, var(--color-success) 18%, transparent)',
-    color: 'var(--color-success)',
-  },
-  confirmedText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2},
-  confirmedPrimary: {fontSize: 16, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
-  confirmedSecondary: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // 60px item rows with 40px hue-gradient thumbs.
-  itemRow: {minHeight: 60, display: 'flex', alignItems: 'center', gap: 12, paddingInline: 16},
-  itemThumb: {
-    width: 40,
-    height: 40,
-    flexShrink: 0,
-    borderRadius: 10,
-    display: 'grid',
-    placeItems: 'center',
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: 700,
-    letterSpacing: '0.04em',
-  },
-  itemText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2},
-  itemName: {fontSize: 16, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
-  itemMeta: {fontSize: 13, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
-  itemPrice: {fontSize: 16, fontWeight: 500, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0},
-  totRow: {
-    minHeight: 44,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingInline: 16,
-  },
-  totLabel: {fontSize: 13, color: 'var(--color-text-secondary)'},
-  totValue: {fontSize: 13, fontWeight: 500, fontVariantNumeric: 'tabular-nums'},
-  grandRow: {
-    minHeight: 48,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingInline: 16,
-  },
-  grandLabel: {fontSize: 16, fontWeight: 600},
-  grandValue: {fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
-  // 44px utility rows (delivery card).
-  utilityRow: {minHeight: 44, display: 'flex', alignItems: 'center', gap: 8, paddingInline: 16},
-  utilityLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  utilityValue: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    maxWidth: '60%',
-  },
-  // Demo chip — the failure switch (44px hit).
-  demoRow: {display: 'flex', alignItems: 'center', gap: 8, paddingInline: 16, marginTop: 12},
-  demoChip: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 14,
-    borderRadius: 999,
-    border: '1px solid var(--color-border)',
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  demoChipOn: {
-    border: `1px solid ${BRAND_ACCENT}`,
-    background: BRAND_TINT_12,
-    color: BRAND_ACCENT,
-  },
-  demoCaption: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    minWidth: 0,
-  },
-  // Pay area.
-  payArea: {paddingInline: 16, marginTop: 24, display: 'flex', flexDirection: 'column', gap: 12},
-  // Token-pure inverted primary (Apple-Pay-style black button, both schemes).
-  buyBtn: {
-    height: 48,
-    borderRadius: 14,
-    background: 'var(--color-text-primary)',
-    color: 'var(--color-background-body)',
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  paidPill: {
-    height: 48,
-    borderRadius: 14,
-    background: 'color-mix(in srgb, var(--color-success) 12%, var(--color-background-card))',
-    border: '1px solid color-mix(in srgb, var(--color-success) 40%, var(--color-border))',
-    color: 'var(--color-success)',
-    fontSize: 16,
-    fontWeight: 600,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  resetBtn: {
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    fontSize: 13,
-    fontWeight: 600,
-    color: BRAND_ACCENT,
-  },
-  footNote: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'center',
-  },
-  // TOAST — the single polite dock, sticky bottom (no tab bar → bottom:16).
-  dockWrap: {position: 'sticky', bottom: 0, zIndex: 25, height: 0},
-  toastRegion: {
-    position: 'absolute',
-    bottom: 16,
-    insetInline: 16,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toast: {
-    pointerEvents: 'auto',
-    minHeight: 48,
-    maxWidth: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  toastClose: {
-    width: 44,
-    height: 48,
-    display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  // SHEET LAYER — scrim z40, sheet z41, all absolute inside shell.
-  scrim: {position: 'absolute', inset: 0, zIndex: 40, background: SCRIM},
-  sheet: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 0,
-    zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    maxHeight: 'calc(100dvh - 24px)',
-    background: 'var(--color-background-card)',
-    borderRadius: '16px 16px 0 0',
-    boxShadow: '0 -8px 32px var(--color-shadow)',
-  },
-  sheetHeader: {
-    height: 52,
-    flexShrink: 0,
-    display: 'grid',
-    gridTemplateColumns: '44px 1fr 44px',
-    alignItems: 'center',
-    paddingInline: 8,
-    borderBottom: '1px solid var(--color-border)',
-  },
-  sheetTitle: {
-    fontSize: 17,
-    fontWeight: 600,
-    textAlign: 'center',
-    margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    color: 'var(--color-text-secondary)',
-  },
-  doneStamp: {
-    justifySelf: 'end',
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.08em',
-    color: 'var(--color-success)',
-    border: '1.5px solid var(--color-success)',
-    borderRadius: 6,
-    padding: '2px 6px',
-  },
-  sheetBody: {
-    flex: 1,
+  scroll: {
+    flexGrow: 1,
     minHeight: 0,
     overflowY: 'auto',
-    padding: '16px 16px 20px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 16,
+    overflowX: 'hidden',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
+    paddingInline: '20px',
+    paddingBlockEnd: '28px',
   },
-  // WALLET STACK — back card peeks above the front card.
-  stackZone: {position: 'relative', height: 126},
-  cardSlot: {position: 'absolute', insetInline: 0, top: 0},
-  walletCard: {
-    width: '100%',
-    height: 96,
-    borderRadius: 14,
-    padding: 14,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-    color: '#FFFFFF',
-  },
-  cardTopRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8},
-  cardBank: {fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
-  cardMono: {
-    width: 24,
-    height: 24,
+  dock: {
     flexShrink: 0,
-    borderRadius: '50%',
+    paddingInline: '20px',
+    paddingBlockStart: '12px',
+    paddingBlockEnd: 'max(20px, env(safe-area-inset-bottom))',
+    backgroundColor: 'var(--canvas)',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  title: {
+    margin: 0,
+    fontSize: '28px',
+    lineHeight: '34px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+    textWrap: 'balance',
+  },
+  body: {margin: 0, fontSize: '15px', lineHeight: '21px'},
+  strong: {fontSize: '16px', lineHeight: '22px', fontWeight: 600},
+  note: {
+    margin: 0,
+    fontSize: '14px',
+    lineHeight: '20px',
+    color: 'var(--color-text-secondary)',
+    textWrap: 'pretty',
+  },
+  num: {fontVariantNumeric: 'tabular-nums'},
+  list: {listStyleType: 'none', margin: 0, padding: 0},
+  tap: {
+    appearance: 'none',
+    margin: 0,
+    padding: 0,
+    borderWidth: '0px',
+    borderStyle: 'none',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    WebkitTapHighlightColor: 'transparent',
+    outlineWidth: {default: '0px', ':focus-visible': '2px'},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: '2px',
+    touchAction: 'manipulation',
+  },
+  round: {width: '44px', height: '44px', flexShrink: 0},
+  cta: {flexShrink: 0, height: '50px', fontSize: '16px', fontWeight: 600},
+  sheetBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '20px',
+    paddingBlockStart: '4px',
+    paddingBlockEnd: 'max(8px, env(safe-area-inset-bottom))',
+  },
+  segments: {height: '48px', borderRadius: '16px'},
+  segment: {height: '44px', borderRadius: '14px'},
+});
+
+const s = stylex.create({
+  ridge: {display: 'block', width: 'calc(100% + 40px)', marginInline: '-20px'},
+  shop: {
+    position: 'absolute',
+    insetBlockStart: 'max(16px, env(safe-area-inset-top))',
+    insetInlineStart: 0,
+    fontSize: '16px',
+    lineHeight: '24px',
+    fontWeight: 700,
+    color: 'var(--art-ink)',
+  },
+  item: {
+    display: 'grid',
+    gridTemplateColumns: '84px 1fr auto',
+    alignItems: 'center',
+    gap: '14px',
+    paddingBlock: '8px',
+  },
+  tile: {
     display: 'grid',
     placeItems: 'center',
-    background: 'rgba(255, 255, 255, 0.25)',
-    fontSize: 11,
-    fontWeight: 700,
+    width: '84px',
+    height: '84px',
+    borderRadius: '20px',
   },
-  cardBottomRow: {display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8},
-  cardLast4: {fontSize: 16, fontWeight: 600, letterSpacing: '0.06em', fontVariantNumeric: 'tabular-nums'},
-  cardKind: {fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', opacity: 0.85},
-  stackCaption: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'center',
+  price: {
+    fontSize: '16px',
+    lineHeight: '22px',
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
   },
-  // Merchant / account / total group.
-  payRows: {
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  payRow: {
-    minHeight: 44,
+  count: {
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingInline: 16,
+    borderRadius: '22px',
+    backgroundColor: 'var(--color-accent-muted)',
   },
-  payRowLabel: {fontSize: 13, color: 'var(--color-text-secondary)', flexShrink: 0},
-  payRowValue: {
-    fontSize: 13,
-    fontWeight: 500,
-    fontVariantNumeric: 'tabular-nums',
-    minWidth: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  payRowTotal: {fontSize: 17, fontWeight: 700, fontVariantNumeric: 'tabular-nums'},
-  payRowHairline: {height: 1, background: 'var(--color-border)', marginInlineStart: 16},
-  // AUTH PANEL.
-  authPanel: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, paddingTop: 4},
-  glyphZone: {position: 'relative', width: 88, height: 88, display: 'grid', placeItems: 'center'},
-  glyphLayer: {position: 'absolute', inset: 8, display: 'grid', placeItems: 'center'},
-  scanBar: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    top: 42,
-    height: 3,
-    borderRadius: 2,
-    background: BRAND_ACCENT,
-    boxShadow: `0 0 12px 2px ${BRAND_TINT_12}`,
-    pointerEvents: 'none',
-  },
-  statusLine: {
-    minHeight: 20,
-    margin: 0,
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
+  countNumber: {
+    minWidth: '20px',
     textAlign: 'center',
+    fontSize: '16px',
+    fontWeight: 600,
     fontVariantNumeric: 'tabular-nums',
   },
-  statusError: {color: 'var(--color-error)', fontWeight: 500},
-  confirmBtn: {
+  section: {marginBlockStart: '20px'},
+  delivery: {display: 'grid', gap: '10px'},
+  sums: {
+    display: 'grid',
+    gridTemplateColumns: '1fr auto',
+    rowGap: '6px',
+    margin: 0,
+    marginBlockStart: '20px',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  sum: {margin: 0, textAlign: 'end'},
+  total: {
+    fontSize: '19px',
+    lineHeight: '28px',
+    fontWeight: 700,
+    color: 'var(--color-text-primary)',
+  },
+  pay: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '10px',
     width: '100%',
-    height: 48,
-    borderRadius: 14,
-    background: BRAND_ACCENT,
-    color: BRAND_ON_ACCENT,
-    fontSize: 16,
+    height: '56px',
+    borderRadius: '28px',
+    backgroundColor: 'var(--pay)',
+    color: 'var(--on-pay)',
+    fontSize: '17px',
     fontWeight: 600,
-    display: 'grid',
-    placeItems: 'center',
+    opacity: {default: 1, ':hover': 0.9, ':disabled': 0.4},
+    transform: {default: 'none', ':active': 'scale(0.985)'},
+    transitionProperty: 'transform, opacity',
+    transitionDuration: '120ms',
   },
-  confirmBtnBusy: {opacity: 0.6},
-  altBtn: {
-    height: 44,
-    paddingInline: 12,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-    fontSize: 13,
+  stack: {position: 'relative', height: '218px'},
+  card: {
+    position: 'absolute',
+    insetInline: 0,
+    top: 0,
+    height: '172px',
+    transformOrigin: '50% 0%',
+    borderRadius: '20px',
+    overflow: 'hidden',
+    boxShadow: '0 10px 28px rgba(12, 16, 32, 0.26)',
+    transitionProperty: 'transform, filter',
+    transitionTimingFunction: 'cubic-bezier(0.25, 1.2, 0.4, 1)',
+    transitionDuration: {default: '460ms', [STILL]: '0ms'},
+  },
+  cardFront: {transform: 'translateY(46px)', zIndex: 2},
+  cardBack: {transform: 'translateY(0px) scale(0.94)', zIndex: 1},
+  cardArt: {position: 'absolute', inset: 0, width: '100%', height: '100%'},
+  cardText: {
+    position: 'absolute',
+    insetInline: '18px',
+    display: 'flex',
+    justifyContent: 'space-between',
+    color: '#FFFFFF',
+    fontSize: '16px',
+    lineHeight: '22px',
     fontWeight: 600,
-    color: BRAND_ACCENT,
+    fontVariantNumeric: 'tabular-nums',
   },
-  // PASSCODE PAD.
-  dotsRow: {display: 'flex', gap: 18, alignItems: 'center', justifyContent: 'center', minHeight: 24},
+  facts: {
+    display: 'grid',
+    gridTemplateColumns: '78px 1fr',
+    rowGap: '6px',
+    margin: 0,
+  },
+  factValue: {margin: 0, fontSize: '15px', lineHeight: '21px', textAlign: 'end'},
+  check: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '10px',
+    minHeight: '256px',
+  },
+  face: {display: 'block', width: '92px', height: '92px', overflow: 'visible'},
+  beam: {
+    animationName: {default: sweep, [STILL]: 'none'},
+    animationDuration: '1100ms',
+    animationIterationCount: 'infinite',
+    animationTimingFunction: 'ease-in-out',
+  },
+  features: {
+    animationName: {default: glance, [STILL]: 'none'},
+    animationDuration: '1100ms',
+    animationIterationCount: 'infinite',
+  },
+  drawRing: {
+    strokeDasharray: 1,
+    animationName: {default: draw, [STILL]: 'none'},
+    animationDuration: '420ms',
+    animationTimingFunction: 'ease-out',
+    animationFillMode: 'both',
+  },
+  drawCheck: {animationDelay: '300ms', animationDuration: '260ms'},
+  status: {margin: 0, fontSize: '17px', lineHeight: '24px', fontWeight: 600},
+  dots: {display: 'flex', gap: '20px', paddingBlock: '10px'},
+  dotsWrong: {
+    animationName: {default: shake, [STILL]: 'none'},
+    animationDuration: '380ms',
+  },
   dot: {
-    width: 14,
-    height: 14,
-    borderRadius: '50%',
-    border: '1.5px solid var(--color-text-secondary)',
+    width: '15px',
+    height: '15px',
+    borderRadius: '8px',
+    borderWidth: '2px',
+    borderStyle: 'solid',
+    borderColor: 'var(--color-text-primary)',
   },
-  dotFilled: {background: BRAND_ACCENT, border: `1.5px solid ${BRAND_ACCENT}`},
-  padGrid: {
+  dotOn: {backgroundColor: 'var(--color-text-primary)'},
+  dotWrong: {backgroundColor: 'var(--color-error)', borderColor: 'var(--color-error)'},
+  pad: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(3, 1fr)',
-    gap: 8,
-    width: '100%',
-    maxWidth: 300,
+    gridTemplateColumns: 'repeat(3, 84px)',
+    gap: '8px 18px',
+    justifyContent: 'center',
   },
-  padKey: {
-    height: 52,
-    borderRadius: 12,
-    background: 'var(--color-background-muted)',
-    fontSize: 22,
-    fontWeight: 500,
+  digit: {
     display: 'grid',
     placeItems: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  padKeyGhost: {background: 'transparent', color: 'var(--color-text-secondary)'},
-  padHint: {
-    fontSize: 11,
+    height: '52px',
+    borderRadius: '26px',
+    fontSize: '24px',
     fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — deterministic fixtures. Every money figure on screen derives from
-// these cents fields via reduce(); no hand-typed totals.
-// ---------------------------------------------------------------------------
-
-interface CartItem {
-  id: string;
-  name: string;
-  qty: number;
-  lineCents: number;
-  hue: number;
-  mono: string;
-}
-
-const CART_ITEMS: CartItem[] = [
-  {id: 'mug', name: 'Trailhead Enamel Mug', qty: 2, lineCents: 2400, hue: 28, mono: 'TM'},
-  {id: 'beanie', name: 'Merino Camp Beanie', qty: 1, lineCents: 3200, hue: 172, mono: 'MB'},
-  {id: 'stickers', name: 'Fir Ridge Sticker Set', qty: 1, lineCents: 950, hue: 260, mono: 'FS'},
-];
-
-// 2400 + 3200 + 950 = 6550; tax = round(6550 × 0.09) = 590; 6550 + 600 +
-// 590 = 7740 — the $77.40 on the Buy button, sheet total, paid pill, toast.
-const SUBTOTAL_CENTS = CART_ITEMS.reduce((sum, item) => sum + item.lineCents, 0);
-const SHIPPING_CENTS = 600;
-const TAX_CENTS = Math.round(SUBTOTAL_CENTS * 0.09);
-const TOTAL_CENTS = SUBTOTAL_CENTS + SHIPPING_CENTS + TAX_CENTS;
-
-function fmt(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
-// Item art gradient from the fixture hue (same construction as the suite's
-// poster tiles — white monogram ≈ 4.6:1+ on the 40%/26% stops).
-function artGradient(hue: number): string {
-  return `linear-gradient(135deg, hsl(${hue} 45% 40%), hsl(${(hue + 40) % 360} 55% 26%))`;
-}
-
-type CardId = 'zinnia' | 'meridian';
-
-interface WalletCard {
-  id: CardId;
-  bank: string;
-  kind: string;
-  last4: string;
-  art: string;
-  mono: string;
-}
-
-const WALLET_CARDS: Record<CardId, WalletCard> = {
-  zinnia: {id: 'zinnia', bank: 'Zinnia Bank', kind: 'Debit', last4: '4821', art: CARD_ART_ZINNIA, mono: 'Z'},
-  meridian: {id: 'meridian', bank: 'Meridian Credit', kind: 'Credit', last4: '0937', art: CARD_ART_MERIDIAN, mono: 'M'},
-};
-
-const MERCHANT = 'Alpenglow Supply';
-const ORDER_NO = 'AS-20417';
-const ARRIVES = 'Thu, Jul 10';
-const PASSCODE = '1122';
-const PAD_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as const;
-
-// ---------------------------------------------------------------------------
-// SHARED HOOKS + FOCUS UTILITIES
-// ---------------------------------------------------------------------------
-
-/** Container-width hook — the desktop demo stage is ~1045px inside a
- * 1440px window, so only a ResizeObserver on the wrapper can tell the two
- * stages apart. */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** Minimal Tab trap for the sheet dialog (buttons only — the sheet has no
- * other focusable kinds). */
-function trapTabKey(event: ReactKeyboardEvent<HTMLDivElement>, container: HTMLElement | null): void {
-  if (event.key !== 'Tab' || container == null) return;
-  const focusables = container.querySelectorAll<HTMLElement>('button:not([disabled])');
-  if (focusables.length === 0) return;
-  const first = focusables[0];
-  const last = focusables[focusables.length - 1];
-  const active = document.activeElement;
-  if (event.shiftKey && active === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
-// ---------------------------------------------------------------------------
-// SVG GLYPHS — the 72px face (four stroke groups, tint-staggered) and the
-// success ring + check (draw-on via stroke-dashoffset).
-// ---------------------------------------------------------------------------
-
-function FaceGlyph({tinted}: {tinted: boolean}) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={tinted ? 'mbc-face-tinted' : undefined}
-      fill="none"
-      height={72}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth={4.5}
-      viewBox="0 0 72 72"
-      width={72}>
-      {/* Eyes */}
-      <path className="mbc-fp mbc-fp1" d="M26 30v7M46 30v7" />
-      {/* Nose */}
-      <path className="mbc-fp mbc-fp2" d="M38 30v10a4 4 0 0 1-4 4" />
-      {/* Mouth */}
-      <path className="mbc-fp mbc-fp3" d="M26 50c3 4.5 17 4.5 20 0" />
-      {/* Corner frame */}
-      <path
-        className="mbc-fp mbc-fp4"
-        d="M10 22v-6a6 6 0 0 1 6-6h6M50 10h6a6 6 0 0 1 6 6v6M62 50v6a6 6 0 0 1-6 6h-6M22 62h-6a6 6 0 0 1-6-6v-6"
-      />
-    </svg>
-  );
-}
-
-function SuccessGlyph() {
-  return (
-    <svg aria-hidden="true" fill="none" height={72} viewBox="0 0 72 72" width={72}>
-      {/* r=26 ⇒ circumference ≈ 163.4 ⇒ dasharray 164 (in the CSS class). */}
-      <circle
-        className="mbc-ring"
-        cx={36}
-        cy={36}
-        r={26}
-        stroke="var(--color-success)"
-        strokeLinecap="round"
-        strokeWidth={4.5}
-        transform="rotate(-90 36 36)"
-      />
-      {/* Path length ≈ 33.6 ⇒ dasharray 35. */}
-      <path
-        className="mbc-check"
-        d="M25 37.5l8 8L48 29"
-        stroke="var(--color-success)"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={5}
-      />
-    </svg>
-  );
-}
-
-/** 20px face mark for the Buy button label (strokes follow currentColor). */
-function FaceMark() {
-  return (
-    <svg
-      aria-hidden="true"
-      fill="none"
-      height={20}
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth={6}
-      viewBox="0 0 72 72"
-      width={20}>
-      <path d="M26 30v7M46 30v7M38 30v10a4 4 0 0 1-4 4M26 50c3 4.5 17 4.5 20 0" />
-      <path d="M10 22v-6a6 6 0 0 1 6-6h6M50 10h6a6 6 0 0 1 6 6v6M62 50v6a6 6 0 0 1-6 6h-6M22 62h-6a6 6 0 0 1-6-6v-6" />
-    </svg>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-type AuthMode = 'face' | 'passcode';
-type ScanPhase = 'idle' | 'scanning' | 'failed' | 'success';
-
-export default function MobileBiometricCheckoutTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isWideViewport = useMediaQuery('(min-width: 561px)');
-  const isDesktopColumn = wrapWidth > 0 ? wrapWidth > 560 : isWideViewport;
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  // Sheet lifecycle.
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [closing, setClosing] = useState(false);
-  // Wallet stack: [front, back].
-  const [cardOrder, setCardOrder] = useState<[CardId, CardId]>(['zinnia', 'meridian']);
-  const [tiltId, setTiltId] = useState<CardId | null>(null);
-  // Auth state machine.
-  const [authMode, setAuthMode] = useState<AuthMode>('face');
-  const [scanPhase, setScanPhase] = useState<ScanPhase>('idle');
-  const [failDemo, setFailDemo] = useState(false);
-  const [failedThisOpen, setFailedThisOpen] = useState(false);
-  // Passcode pad.
-  const [entry, setEntry] = useState('');
-  const [entryError, setEntryError] = useState(false);
-  const [wrongFlash, setWrongFlash] = useState(false);
-  // Outcome.
-  const [paid, setPaid] = useState(false);
-  const [toast, setToast] = useState<{seq: number; text: string} | null>(null);
-
-  const sheetRef = useRef<HTMLDivElement | null>(null);
-  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
-  const buyBtnRef = useRef<HTMLButtonElement | null>(null);
-  const resetBtnRef = useRef<HTMLButtonElement | null>(null);
-  const timersRef = useRef<number[]>([]);
-
-  const later = useCallback((fn: () => void, ms: number) => {
-    timersRef.current.push(window.setTimeout(fn, ms));
-  }, []);
-
-  useEffect(() => {
-    const timers = timersRef.current;
-    return () => timers.forEach(id => window.clearTimeout(id));
-  }, []);
-
-  useEffect(() => {
-    if (sheetOpen) {
-      closeBtnRef.current?.focus();
-    }
-  }, [sheetOpen]);
-
-  const pushToast = useCallback((text: string) => {
-    setToast(prev => ({seq: (prev?.seq ?? 0) + 1, text}));
-  }, []);
-
-  const frontCard = WALLET_CARDS[cardOrder[0]];
-  const overlayOpen = sheetOpen;
-  const authBusy = scanPhase === 'scanning' || scanPhase === 'success';
-
-  // VERBS ---------------------------------------------------------------
-
-  const openSheet = () => {
-    setSheetOpen(true);
-    setClosing(false);
-    setAuthMode('face');
-    setScanPhase('idle');
-    setFailedThisOpen(false);
-    setEntry('');
-    setEntryError(false);
-    setWrongFlash(false);
-  };
-
-  const beginClose = useCallback(
-    (didPay: boolean) => {
-      setClosing(true);
-      const finish = () => {
-        setSheetOpen(false);
-        setClosing(false);
-        setScanPhase('idle');
-        if (didPay) {
-          setPaid(true);
-          pushToast(`Payment complete · ${fmt(TOTAL_CENTS)}`);
-        }
-        // Restore focus to the opener (or Reset once the opener is gone).
-        later(() => {
-          (didPay ? resetBtnRef.current : buyBtnRef.current)?.focus();
-        }, 30);
-      };
-      if (reducedMotion) {
-        finish();
-      } else {
-        later(finish, 340);
-      }
+    backgroundColor: {
+      default: 'var(--color-accent-muted)',
+      ':active': 'var(--color-border-emphasized)',
     },
-    [later, pushToast, reducedMotion],
+  },
+  digitQuiet: {backgroundColor: 'transparent'},
+  receiptTop: {display: 'flex', flexDirection: 'column', gap: '6px', marginBlockStart: '8px'},
+  bought: {display: 'flex', gap: '10px', marginBlock: '20px'},
+});
+
+// ============= DRAWINGS =============
+
+function Ridge() {
+  return (
+    <div style={{position: 'relative'}}>
+      <svg
+        viewBox="0 0 390 148"
+        preserveAspectRatio="xMidYMax slice"
+        aria-hidden="true"
+        {...stylex.props(s.ridge)}>
+        <defs>
+          <linearGradient id="dawn" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="var(--dawn-1)" />
+            <stop offset="1" stopColor="var(--dawn-2)" />
+          </linearGradient>
+        </defs>
+        <rect width="390" height="148" fill="url(#dawn)" />
+        <path
+          d="M0 122L58 74L96 100L168 36L214 82L262 52L318 98L352 76L390 104V148H0Z"
+          fill="var(--peak)"
+        />
+        <path
+          d="M168 36L214 82L196 78L184 92L170 70L152 84L140 61Z M262 52L318 98L292 88L276 96L262 76L244 84L240 66Z M58 74L96 100L76 96L64 104L52 90L38 91Z"
+          fill="var(--peak-lit)"
+        />
+        <path
+          d="M0 134C50 112 90 128 142 118S236 96 288 116 356 124 390 112V148H0Z"
+          fill="var(--peak-near)"
+        />
+      </svg>
+      <span {...stylex.props(s.shop)}>Alpenglow Supply</span>
+    </div>
   );
+}
 
-  /** The ONE success path — face scan and passcode both land here. */
-  const succeed = useCallback(() => {
-    setScanPhase('success');
-    // Ring draw 480ms + check 260ms + double pulse, header DONE stamp,
-    // then a 600ms hold before the sheet drops (spec beat).
-    later(() => beginClose(true), reducedMotion ? 450 : 1250);
-  }, [beginClose, later, reducedMotion]);
+function CardArt({id}: {id: CardId}) {
+  const isAlder = id === 'alder';
+  const lines = [0, 1, 2, 3, 4, 5, 6, 7];
+  return (
+    <svg
+      viewBox="0 0 350 186"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+      {...stylex.props(s.cardArt)}>
+      <defs>
+        <linearGradient id={`card-${id}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor={isAlder ? '#1B7A5C' : '#32384C'} />
+          <stop offset="1" stopColor={isAlder ? '#0A3B30' : '#12141D'} />
+        </linearGradient>
+      </defs>
+      <rect width="350" height="186" fill={`url(#card-${id})`} />
+      <g fill="none" stroke="#FFFFFF" strokeOpacity={isAlder ? 0.17 : 0.13} strokeWidth="1.6">
+        {lines.map(i =>
+          isAlder ? (
+            <path
+              key={i}
+              d={`M${200 - i * 17} 210C${170 - i * 15} ${120 - i * 9} ${240 - i * 8} ${70 - i * 12} ${370 + i * 4} ${56 - i * 13}`}
+            />
+          ) : (
+            <circle key={i} cx="292" cy="150" r={18 + i * 21} />
+          ),
+        )}
+      </g>
+    </svg>
+  );
+}
 
-  const resolveScan = useCallback(() => {
-    if (failDemo && !failedThisOpen) {
-      setFailedThisOpen(true);
-      setScanPhase('failed');
-    } else {
-      succeed();
-    }
-  }, [failDemo, failedThisOpen, succeed]);
-
-  const confirmFace = () => {
-    if (authBusy || closing) return;
-    setScanPhase('scanning');
-    if (reducedMotion) {
-      // No scan-bar animationend to chain from — a short static beat.
-      later(resolveScan, 450);
-    }
-  };
-
-  const onScanBarEnd = (event: ReactAnimationEvent<HTMLDivElement>) => {
-    if (event.animationName === 'mbc-scan') {
-      resolveScan();
-    }
-  };
-
-  const swapCards = () => {
-    if (authBusy || closing) return;
-    const outgoing = cardOrder[0];
-    const incoming = cardOrder[1];
-    setCardOrder([incoming, outgoing]);
-    if (!reducedMotion) {
-      setTiltId(outgoing);
-    }
-    pushToast(`Paying with ${WALLET_CARDS[incoming].bank} ·· ${WALLET_CARDS[incoming].last4}`);
-  };
-
-  const onTiltEnd = (event: ReactAnimationEvent<HTMLDivElement>) => {
-    if (event.animationName === 'mbc-tilt') {
-      setTiltId(null);
-    }
-  };
-
-  const pressKey = (digit: string) => {
-    if (entryError || authBusy || closing || entry.length >= 4) return;
-    setWrongFlash(false);
-    const next = entry + digit;
-    setEntry(next);
-    if (next.length === 4) {
-      later(() => {
-        if (next === PASSCODE) {
-          succeed();
-        } else if (reducedMotion) {
-          // No shake animationend in reduced motion — clear instantly.
-          setEntry('');
-          setWrongFlash(true);
-        } else {
-          setEntryError(true);
-          setWrongFlash(true);
-        }
-      }, 220);
-    }
-  };
-
-  const onDotsShakeEnd = (event: ReactAnimationEvent<HTMLDivElement>) => {
-    if (event.animationName === 'mbc-shake') {
-      setEntry('');
-      setEntryError(false);
-    }
-  };
-
-  const backspace = () => {
-    if (entryError || authBusy) return;
-    setWrongFlash(false);
-    setEntry(prev => prev.slice(0, -1));
-  };
-
-  const toggleAuthMode = () => {
-    if (authBusy || closing) return;
-    setAuthMode(prev => (prev === 'face' ? 'passcode' : 'face'));
-    setScanPhase('idle');
-    setEntry('');
-    setEntryError(false);
-    setWrongFlash(false);
-  };
-
-  const resetDemo = () => {
-    setPaid(false);
-    setFailDemo(false);
-    setCardOrder(['zinnia', 'meridian']);
-    pushToast('Demo reset');
-  };
-
-  const onSheetKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape' && !closing && scanPhase !== 'success') {
-      event.stopPropagation();
-      beginClose(false);
-      return;
-    }
-    trapTabKey(event, sheetRef.current);
-  };
-
-  // DERIVED STATUS LINE (the sheet's single aria-live region) ------------
-
-  let statusText: string;
-  let statusIsError = false;
-  if (scanPhase === 'success') {
-    statusText = 'Verified — payment approved';
-  } else if (authMode === 'passcode') {
-    if (wrongFlash) {
-      statusText = 'Wrong passcode — try again';
-      statusIsError = true;
-    } else {
-      statusText = `Enter your 4-digit passcode · ${entry.length} of 4`;
-    }
-  } else if (scanPhase === 'scanning') {
-    statusText = 'Scanning…';
-  } else if (scanPhase === 'failed') {
-    statusText = 'Face not recognized — try again';
-    statusIsError = true;
-  } else {
-    statusText = 'Hold still, then tap Confirm with Face';
+function FaceMark({state, size}: {state: 'ready' | 'looking' | 'done'; size?: number}) {
+  if (state === 'done') {
+    return (
+      <svg viewBox="0 0 92 92" aria-hidden="true" {...stylex.props(s.face)}>
+        <g
+          fill="none"
+          stroke="var(--done)"
+          strokeWidth="5.5"
+          strokeLinecap="round"
+          strokeLinejoin="round">
+          <circle
+            cx="46"
+            cy="46"
+            r="39"
+            pathLength={1}
+            transform="rotate(-90 46 46)"
+            {...stylex.props(s.drawRing)}
+          />
+          <path
+            d="M29 47.500L41 59.500L64 35"
+            pathLength={1}
+            {...stylex.props(s.drawRing, s.drawCheck)}
+          />
+        </g>
+      </svg>
+    );
   }
+  return (
+    <svg
+      viewBox="0 0 92 92"
+      aria-hidden="true"
+      {...stylex.props(s.face)}
+      style={size ? {width: size, height: size} : undefined}>
+      <g
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={size ? 8 : 5}
+        strokeLinecap="round"
+        strokeLinejoin="round">
+        <path d="M7 27V20C7 12 12 7 20 7H27M65 7H72C80 7 85 12 85 20V27M85 65V72C85 80 80 85 72 85H65M27 85H20C12 85 7 80 7 72V65" />
+        <g {...stylex.props(state === 'looking' && s.features)}>
+          <path d="M30 34V41M62 34V41M48 34V51C48 53 47 54 44.500 54M32 63C40 71 52 71 60 63" />
+        </g>
+      </g>
+      {state === 'looking' && (
+        <g {...stylex.props(s.beam)}>
+          <path d="M4 46H88" stroke="var(--done)" strokeWidth="4" strokeLinecap="round" />
+          <path
+            d="M8 46H84"
+            stroke="var(--done)"
+            strokeWidth="14"
+            opacity="0.16"
+            strokeLinecap="round"
+          />
+        </g>
+      )}
+    </svg>
+  );
+}
 
-  const showGlyph = authMode === 'face' || scanPhase === 'success';
+// ============= PAGE =============
 
-  // RENDER ---------------------------------------------------------------
+type Step = 'ready' | 'looking' | 'code' | 'wrong' | 'done';
+
+export default function MobileBiometricCheckout() {
+  const [counts, setCounts] = useState<Record<ProductId, number>>({lamp: 1, socks: 1, mug: 1});
+  const [speed, setSpeed] = useState<Speed>('standard');
+  const [isPaying, setIsPaying] = useState(false);
+  const [card, setCard] = useState<CardId>('alder');
+  const [step, setStep] = useState<Step>('ready');
+  const [code, setCode] = useState('');
+  const [isPaid, setIsPaid] = useState(false);
+
+  const items = PRODUCTS.filter(each => counts[each.id] > 0);
+  const goods = items.reduce((sum, each) => sum + each.price * counts[each.id], 0);
+  const shipping = items.length > 0 ? SPEEDS[speed].price : 0;
+  const tax = Math.round(goods * TAX);
+  const total = goods + shipping + tax;
+  const front = CARDS.find(each => each.id === card)!;
+
+  useEffect(() => {
+    if (!isPaying) return;
+    if (step === 'looking') {
+      const timer = window.setTimeout(() => setStep('done'), 1700);
+      return () => window.clearTimeout(timer);
+    }
+    if (step === 'wrong') {
+      const timer = window.setTimeout(() => {
+        setCode('');
+        setStep('code');
+      }, 700);
+      return () => window.clearTimeout(timer);
+    }
+    if (step === 'done') {
+      const timer = window.setTimeout(() => {
+        setIsPaying(false);
+        setIsPaid(true);
+      }, 1250);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isPaying, step]);
+
+  const pickCard = (id: CardId) => {
+    if (step === 'done' || step === 'looking') return;
+    setCard(id);
+    setCode('');
+    setStep(id === 'work' ? 'code' : 'ready');
+  };
+  const type = (digit: string) => {
+    if (step !== 'code' || code.length >= 4) return;
+    const next = code + digit;
+    setCode(next);
+    if (next.length === 4) setStep(next === CODE ? 'done' : 'wrong');
+  };
+  const isCoding = step === 'code' || step === 'wrong';
 
   return (
-    <div
-      ref={wrapRef}
-      style={{...styles.wrap, ...(isDesktopColumn ? styles.wrapDesktop : null)}}>
-      <style>{MBC_CSS}</style>
-      <div
-        style={{
-          ...styles.shell,
-          ...(isDesktopColumn ? styles.shellDesktop : null),
-          ...(overlayOpen ? styles.shellLocked : null),
-        }}>
-        <h1 className="mbc-vh">Alpenglow Supply — checkout</h1>
-
-        {/* NAV BAR */}
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <button
-              aria-label="Back to Shop"
-              className="mbc-btn mbc-focusable"
-              onClick={() => {}}
-              style={styles.backBtn}
-              type="button">
-              <Icon icon={ChevronLeftIcon} size="md" />
-              <span style={styles.backLabel}>Shop</span>
-            </button>
-          </div>
-          <h2 style={styles.navTitle}>Checkout</h2>
-          <div style={styles.navTrailing} />
-        </header>
-
-        <main style={styles.main}>
-          {/* CONFIRMATION BANNER — revealed when the sheet drops away. */}
-          {paid ? (
-            <div className="mbc-fold" style={styles.banner}>
-              <span style={styles.bannerSeat}>
-                <Icon icon={CheckIcon} size="sm" />
-              </span>
-              <div style={styles.bannerText}>
-                <span style={styles.bannerTitle}>Payment complete</span>
-                <span style={styles.bannerSub}>
-                  Order #{ORDER_NO} · Arrives {ARRIVES}
-                </span>
+    <div {...stylex.props(shell.page)} style={PALETTE}>
+      <div {...stylex.props(shell.phone)}>
+        <main key={isPaid ? 'paid' : 'bag'} {...stylex.props(shell.scroll)}>
+          <Ridge />
+          {isPaid ? (
+            <>
+              <div {...stylex.props(s.receiptTop)}>
+                <FaceMark state="done" />
+                <Heading level={1} xstyle={shell.title}>
+                  Paid {money(total)}
+                </Heading>
+                <p {...stylex.props(shell.body)}>
+                  Arrives {SPEEDS[speed].name.toLowerCase() === 'tomorrow' ? 'tomorrow' : 'Tuesday'}{' '}
+                  at 48 Larch Lane. We’ll send a note when it leaves the shop.
+                </p>
               </div>
-            </div>
-          ) : null}
-
-          {/* ORDER SUMMARY */}
-          <p style={styles.sectionHeader}>Order summary</p>
-          <section aria-label="Order summary" style={styles.listCard}>
-            {paid ? (
-              <>
-                <div className="mbc-fold" style={styles.confirmedRow}>
-                  <span style={styles.confirmedSeat}>
-                    <Icon icon={CheckIcon} size="sm" />
+              <div {...stylex.props(s.bought)}>
+                {items.map(each => (
+                  <span
+                    key={each.id}
+                    {...stylex.props(s.tile)}
+                    style={{backgroundColor: `var(--tile-${each.id})`}}>
+                    <svg
+                      viewBox="0 0 96 96"
+                      width="68"
+                      height="68"
+                      role="img"
+                      aria-label={each.name}>
+                      {each.art}
+                    </svg>
                   </span>
-                  <div style={styles.confirmedText}>
-                    <span style={styles.confirmedPrimary}>Confirmed · #{ORDER_NO}</span>
-                    <span style={styles.confirmedSecondary}>
-                      Paid with {frontCard.bank} {frontCard.kind} ·· {frontCard.last4}
+                ))}
+              </div>
+              <dl {...stylex.props(s.sums)}>
+                <dt {...stylex.props(shell.note)}>Order</dt>
+                <dd {...stylex.props(s.sum, shell.body)}>ALP 20418</dd>
+                <dt {...stylex.props(shell.note)}>Card</dt>
+                <dd {...stylex.props(s.sum, shell.body)}>
+                  {front.name} {front.number}
+                </dd>
+              </dl>
+            </>
+          ) : (
+            <>
+              <Heading level={1} xstyle={shell.title} style={{marginBlock: '18px 6px'}}>
+                Your bag
+              </Heading>
+              {items.length === 0 && (
+                <div>
+                  <p {...stylex.props(shell.body)}>There’s nothing in it.</p>
+                  <Button
+                    label="Put everything back"
+                    variant="secondary"
+                    xstyle={shell.cta}
+                    style={{marginBlockStart: 16}}
+                    onClick={() => setCounts({lamp: 1, socks: 1, mug: 1})}
+                  />
+                </div>
+              )}
+              <ul {...stylex.props(shell.list)}>
+                {items.map(each => (
+                  <li key={each.id} {...stylex.props(s.item)}>
+                    <span
+                      {...stylex.props(s.tile)}
+                      style={{backgroundColor: `var(--tile-${each.id})`}}>
+                      <svg viewBox="0 0 96 96" width="68" height="68" aria-hidden="true">
+                        {each.art}
+                      </svg>
                     </span>
-                  </div>
-                </div>
-                <div style={styles.rowDivider} />
-              </>
-            ) : null}
-            {CART_ITEMS.map((item, index) => (
-              <div key={item.id}>
-                {index > 0 ? <div style={styles.rowDividerDeep} /> : null}
-                <div style={styles.itemRow}>
-                  <span aria-hidden="true" style={{...styles.itemThumb, background: artGradient(item.hue)}}>
-                    {item.mono}
-                  </span>
-                  <div style={styles.itemText}>
-                    <span style={styles.itemName}>{item.name}</span>
-                    <span style={styles.itemMeta}>Qty {item.qty}</span>
-                  </div>
-                  <span style={styles.itemPrice}>{fmt(item.lineCents)}</span>
-                </div>
-              </div>
-            ))}
-            <div style={styles.rowDivider} />
-            <div style={styles.totRow}>
-              <span style={styles.totLabel}>Subtotal</span>
-              <span style={styles.totValue}>{fmt(SUBTOTAL_CENTS)}</span>
-            </div>
-            <div style={styles.totRow}>
-              <span style={styles.totLabel}>Shipping</span>
-              <span style={styles.totValue}>{fmt(SHIPPING_CENTS)}</span>
-            </div>
-            <div style={styles.totRow}>
-              <span style={styles.totLabel}>Tax (9%)</span>
-              <span style={styles.totValue}>{fmt(TAX_CENTS)}</span>
-            </div>
-            <div style={styles.rowDivider} />
-            <div style={styles.grandRow}>
-              <span style={styles.grandLabel}>Total</span>
-              <span style={styles.grandValue}>{fmt(TOTAL_CENTS)}</span>
-            </div>
-          </section>
-
-          {/* DELIVERY */}
-          <p style={styles.sectionHeader}>Delivery</p>
-          <section aria-label="Delivery" style={styles.listCard}>
-            <div style={styles.utilityRow}>
-              <span style={styles.utilityLabel}>Home</span>
-              <span style={styles.utilityValue}>418 Fir Ridge Rd, Boulder, CO</span>
-            </div>
-            <div style={styles.rowDivider} />
-            <div style={styles.utilityRow}>
-              <span style={styles.utilityLabel}>Standard</span>
-              <span style={styles.utilityValue}>Arrives {ARRIVES}</span>
-            </div>
-          </section>
-
-          {/* FAILURE DEMO CHIP */}
-          <div style={styles.demoRow}>
+                    <span style={{minWidth: 0}}>
+                      <span {...stylex.props(shell.strong)}>{each.name}</span>
+                      <span {...stylex.props(shell.note)} style={{display: 'block'}}>
+                        {each.detail}
+                      </span>
+                      <span {...stylex.props(s.price)}>{money(each.price * counts[each.id])}</span>
+                    </span>
+                    <span {...stylex.props(s.count)}>
+                      <IconButton
+                        label={`One ${each.name} less`}
+                        variant="ghost"
+                        icon={<Icon icon={MinusIcon} size="sm" />}
+                        onClick={() => setCounts(all => ({...all, [each.id]: all[each.id] - 1}))}
+                        xstyle={shell.round}
+                      />
+                      <span aria-live="polite" {...stylex.props(s.countNumber)}>
+                        {counts[each.id]}
+                      </span>
+                      <IconButton
+                        label={`One ${each.name} more`}
+                        variant="ghost"
+                        icon={<Icon icon={PlusIcon} size="sm" />}
+                        isDisabled={counts[each.id] >= 9}
+                        onClick={() => setCounts(all => ({...all, [each.id]: all[each.id] + 1}))}
+                        xstyle={shell.round}
+                      />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {items.length > 0 && (
+                <>
+                  <section {...stylex.props(s.section, s.delivery)}>
+                    <Heading level={2} xstyle={shell.strong}>
+                      Arrives {speed === 'fast' ? 'tomorrow' : 'Tuesday'} at 48 Larch Lane
+                    </Heading>
+                    <SegmentedControl
+                      label="Delivery"
+                      size="lg"
+                      layout="fill"
+                      xstyle={shell.segments}
+                      value={speed}
+                      onChange={value => setSpeed(value as Speed)}>
+                      <SegmentedControlItem
+                        value="standard"
+                        label="Tuesday, $6"
+                        xstyle={shell.segment}
+                      />
+                      <SegmentedControlItem
+                        value="fast"
+                        label="Tomorrow, $14"
+                        xstyle={shell.segment}
+                      />
+                    </SegmentedControl>
+                  </section>
+                  <dl {...stylex.props(s.sums)}>
+                    <dt {...stylex.props(shell.note)}>Items</dt>
+                    <dd {...stylex.props(s.sum, shell.note)}>{money(goods)}</dd>
+                    <dt {...stylex.props(shell.note)}>Delivery</dt>
+                    <dd {...stylex.props(s.sum, shell.note)}>{money(shipping)}</dd>
+                    <dt {...stylex.props(shell.note)}>Tax</dt>
+                    <dd {...stylex.props(s.sum, shell.note)}>{money(tax)}</dd>
+                    <dt {...stylex.props(s.total)}>Total</dt>
+                    <dd {...stylex.props(s.sum, s.total)}>{money(total)}</dd>
+                  </dl>
+                </>
+              )}
+            </>
+          )}
+        </main>
+        <footer {...stylex.props(shell.dock)}>
+          {isPaid ? (
+            <Button
+              label="Back to the shop"
+              variant="secondary"
+              width="100%"
+              xstyle={shell.cta}
+              onClick={() => {
+                setIsPaid(false);
+                setCounts({lamp: 1, socks: 1, mug: 1});
+              }}
+            />
+          ) : (
             <button
-              aria-pressed={failDemo}
-              className="mbc-btn mbc-focusable"
-              disabled={paid}
-              onClick={() => setFailDemo(prev => !prev)}
-              style={{...styles.demoChip, ...(failDemo ? styles.demoChipOn : null), ...(paid ? {opacity: 0.5} : null)}}
-              type="button">
-              <Icon icon={FlaskConicalIcon} size="sm" />
-              Fail first scan
+              type="button"
+              disabled={items.length === 0}
+              onClick={() => {
+                setCode('');
+                setStep(card === 'work' ? 'code' : 'ready');
+                setIsPaying(true);
+              }}
+              {...stylex.props(shell.tap, s.pay)}>
+              <FaceMark state="ready" size={24} />
+              Pay {money(total)}
             </button>
-            <span style={styles.demoCaption}>
-              Demo switch — attempt one misses, the retry succeeds.
-            </span>
-          </div>
+          )}
+        </footer>
+      </div>
 
-          {/* PAY AREA */}
-          <div style={styles.payArea}>
-            {paid ? (
+      <BottomSheet
+        isOpen={isPaying}
+        onOpenChange={setIsPaying}
+        label="Pay with your face"
+        height="hug"
+        padding={5}
+        style={SHEET}>
+        <div {...stylex.props(shell.sheetBody)}>
+          <div {...stylex.props(s.stack)}>
+            {CARDS.map(each => (
+              <button
+                key={each.id}
+                type="button"
+                aria-pressed={each.id === card}
+                aria-label={`${each.name}, ending ${each.number}`}
+                onClick={() => pickCard(each.id)}
+                {...stylex.props(shell.tap, s.card, each.id === card ? s.cardFront : s.cardBack)}>
+                <CardArt id={each.id} />
+                <span {...stylex.props(s.cardText)} style={{top: 12}}>
+                  <span>{each.name}</span>
+                  {each.id !== card && <span>Use this card</span>}
+                </span>
+                <span {...stylex.props(s.cardText)} style={{bottom: 14}}>
+                  <span>•••• {each.number}</span>
+                  <span>Debit</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <dl {...stylex.props(s.facts)}>
+            <dt {...stylex.props(shell.note)}>To</dt>
+            <dd {...stylex.props(s.factValue)}>Alpenglow Supply</dd>
+            <dt {...stylex.props(shell.note)}>Ship to</dt>
+            <dd {...stylex.props(s.factValue)}>
+              48 Larch Lane,{' '}
+              {SPEEDS[speed].name.toLowerCase() === 'tomorrow' ? 'tomorrow' : 'Tuesday'}
+            </dd>
+            <dt {...stylex.props(s.total)}>Total</dt>
+            <dd {...stylex.props(s.factValue, s.total, shell.num)}>{money(total)}</dd>
+          </dl>
+          <div {...stylex.props(s.check)}>
+            {isCoding ? (
               <>
-                <div className="mbc-fold" style={styles.paidPill}>
-                  <Icon icon={CheckIcon} size="sm" />
-                  Paid · {fmt(TOTAL_CENTS)}
+                <p role="status" {...stylex.props(s.status)}>
+                  {step === 'wrong'
+                    ? 'That’s not it'
+                    : card === 'work'
+                      ? 'This card needs your passcode'
+                      : 'Enter your passcode'}
+                </p>
+                <div {...stylex.props(s.dots, step === 'wrong' && s.dotsWrong)}>
+                  {[0, 1, 2, 3].map(i => (
+                    <span
+                      key={i}
+                      {...stylex.props(
+                        s.dot,
+                        i < code.length && s.dotOn,
+                        step === 'wrong' && s.dotWrong,
+                      )}
+                    />
+                  ))}
                 </div>
-                <button
-                  className="mbc-btn mbc-focusable"
-                  onClick={resetDemo}
-                  ref={resetBtnRef}
-                  style={styles.resetBtn}
-                  type="button">
-                  Reset demo
-                </button>
+                <div {...stylex.props(s.pad)}>
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(digit => (
+                    <button
+                      key={digit}
+                      type="button"
+                      onClick={() => type(digit)}
+                      {...stylex.props(shell.tap, s.digit)}>
+                      {digit}
+                    </button>
+                  ))}
+                  <span />
+                  <button
+                    type="button"
+                    onClick={() => type('0')}
+                    {...stylex.props(shell.tap, s.digit)}>
+                    0
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Delete"
+                    onClick={() => step === 'code' && setCode(now => now.slice(0, -1))}
+                    {...stylex.props(shell.tap, s.digit, s.digitQuiet)}>
+                    <Icon icon={DeleteIcon} size="md" />
+                  </button>
+                </div>
+                <p {...stylex.props(shell.note)}>In this demo it’s 2580.</p>
               </>
             ) : (
-              <button
-                className="mbc-btn mbc-focusable"
-                onClick={openSheet}
-                ref={buyBtnRef}
-                style={styles.buyBtn}
-                type="button">
-                <FaceMark />
-                Buy with FacePay · {fmt(TOTAL_CENTS)}
-              </button>
+              <>
+                <FaceMark state={step as 'ready' | 'looking' | 'done'} />
+                <p role="status" {...stylex.props(s.status)}>
+                  {
+                    {
+                      ready: 'Look at your phone to pay',
+                      looking: 'Looking for you',
+                      done: 'Paid',
+                    }[step as 'ready' | 'looking' | 'done']
+                  }
+                </p>
+                {step === 'ready' && (
+                  <div style={{display: 'grid', gap: 6, width: '100%'}}>
+                    <button
+                      type="button"
+                      onClick={() => setStep('looking')}
+                      {...stylex.props(shell.tap, s.pay)}>
+                      I’m looking
+                    </button>
+                    <Button
+                      label="Use passcode"
+                      variant="ghost"
+                      width="100%"
+                      xstyle={shell.cta}
+                      onClick={() => setStep('code')}
+                    />
+                  </div>
+                )}
+              </>
             )}
-            <span style={styles.footNote}>FacePay is a demo surface — no real charge is made.</span>
-          </div>
-        </main>
-
-        {/* TOAST DOCK — the single polite live region. */}
-        <div style={styles.dockWrap}>
-          <div aria-live="polite" role="status" style={styles.toastRegion}>
-            {toast != null ? (
-              <div className="mbc-fold" key={toast.seq} style={styles.toast}>
-                <span style={styles.toastText}>{toast.text}</span>
-                <button
-                  aria-label="Dismiss notification"
-                  className="mbc-btn mbc-focusable"
-                  onClick={() => setToast(null)}
-                  style={styles.toastClose}
-                  type="button">
-                  <Icon icon={XIcon} size="sm" />
-                </button>
-              </div>
-            ) : null}
           </div>
         </div>
-
-        {/* PAYMENT SHEET LAYER */}
-        {sheetOpen ? (
-          <>
-            <div
-              aria-hidden="true"
-              className="mbc-scrim"
-              onClick={() => {
-                if (!closing && scanPhase !== 'success') beginClose(false);
-              }}
-              style={{...styles.scrim, ...(closing ? {opacity: 0} : null)}}
-            />
-            <div
-              aria-label="FacePay payment sheet"
-              aria-modal="true"
-              className="mbc-sheet"
-              onKeyDown={onSheetKeyDown}
-              ref={sheetRef}
-              role="dialog"
-              style={{...styles.sheet, ...(closing ? {transform: 'translateY(110%)'} : null)}}>
-              <div style={styles.sheetHeader}>
-                <button
-                  aria-label="Close payment sheet"
-                  className="mbc-btn mbc-focusable"
-                  disabled={scanPhase === 'success'}
-                  onClick={() => beginClose(false)}
-                  ref={closeBtnRef}
-                  style={styles.iconBtn}
-                  type="button">
-                  <Icon icon={XIcon} size="md" />
-                </button>
-                <h3 style={styles.sheetTitle}>FacePay</h3>
-                {scanPhase === 'success' ? (
-                  <span className="mbc-stamp" style={styles.doneStamp}>
-                    DONE
-                  </span>
-                ) : (
-                  <span />
-                )}
-              </div>
-
-              <div style={styles.sheetBody}>
-                {/* WALLET STACK — tap either card to shuffle. */}
-                <div style={styles.stackZone}>
-                  {(Object.values(WALLET_CARDS) as WalletCard[]).map(card => {
-                    const isFront = cardOrder[0] === card.id;
-                    const slotStyle: CSSProperties = isFront
-                      ? {transform: 'translateY(28px)', zIndex: 2}
-                      : {transform: 'translateY(0px) scale(0.94)', opacity: 0.85, zIndex: 1};
-                    return (
-                      <div className="mbc-slot" key={card.id} style={{...styles.cardSlot, ...slotStyle}}>
-                        <div
-                          className={tiltId === card.id ? 'mbc-tilt-run' : undefined}
-                          onAnimationEnd={onTiltEnd}>
-                          <button
-                            aria-label={`${card.bank} ${card.kind} ending ${card.last4}${isFront ? ' — selected' : ' — tap to select'}`}
-                            className="mbc-btn mbc-focusable"
-                            disabled={authBusy}
-                            onClick={swapCards}
-                            style={{...styles.walletCard, background: card.art}}
-                            type="button">
-                            <span style={styles.cardTopRow}>
-                              <span style={styles.cardBank}>{card.bank}</span>
-                              <span aria-hidden="true" style={styles.cardMono}>
-                                {card.mono}
-                              </span>
-                            </span>
-                            <span style={styles.cardBottomRow}>
-                              <span style={styles.cardLast4}>·· {card.last4}</span>
-                              <span style={styles.cardKind}>{card.kind}</span>
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <span style={styles.stackCaption}>Tap a card to switch payment methods</span>
-
-                {/* MERCHANT / ACCOUNT / TOTAL */}
-                <div style={styles.payRows}>
-                  <div style={styles.payRow}>
-                    <span style={styles.payRowLabel}>Pay to</span>
-                    <span style={styles.payRowValue}>{MERCHANT}</span>
-                  </div>
-                  <div style={styles.payRowHairline} />
-                  <div style={styles.payRow}>
-                    <span style={styles.payRowLabel}>Account</span>
-                    <span style={styles.payRowValue}>
-                      {frontCard.bank} {frontCard.kind} ·· {frontCard.last4}
-                    </span>
-                  </div>
-                  <div style={styles.payRowHairline} />
-                  <div style={styles.payRow}>
-                    <span style={styles.payRowLabel}>Total</span>
-                    <span style={styles.payRowTotal}>{fmt(TOTAL_CENTS)}</span>
-                  </div>
-                </div>
-
-                {/* AUTH PANEL */}
-                <div style={styles.authPanel}>
-                  {showGlyph ? (
-                    <div
-                      className={
-                        scanPhase === 'success'
-                          ? 'mbc-pulse2'
-                          : scanPhase === 'failed'
-                            ? 'mbc-shake'
-                            : undefined
-                      }
-                      style={styles.glyphZone}>
-                      <div
-                        className="mbc-glyph-face"
-                        style={{...styles.glyphLayer, opacity: scanPhase === 'success' ? 0 : 1}}>
-                        <FaceGlyph tinted={scanPhase === 'scanning' || scanPhase === 'success'} />
-                      </div>
-                      {scanPhase === 'scanning' ? (
-                        <div
-                          aria-hidden="true"
-                          className="mbc-scanbar"
-                          onAnimationEnd={onScanBarEnd}
-                          style={styles.scanBar}
-                        />
-                      ) : null}
-                      {scanPhase === 'success' ? (
-                        <div style={styles.glyphLayer}>
-                          <SuccessGlyph />
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <>
-                      <div
-                        className={entryError ? 'mbc-shake' : undefined}
-                        onAnimationEnd={onDotsShakeEnd}
-                        style={styles.dotsRow}>
-                        {[0, 1, 2, 3].map(slot => (
-                          <span
-                            className={slot < entry.length ? 'mbc-pop' : undefined}
-                            key={`${slot}-${slot < entry.length ? 'on' : 'off'}`}
-                            style={{...styles.dot, ...(slot < entry.length ? styles.dotFilled : null)}}
-                          />
-                        ))}
-                      </div>
-                      <div aria-label="Passcode keypad" role="group" style={styles.padGrid}>
-                        {PAD_KEYS.map((key, index) =>
-                          key === '' ? (
-                            <span aria-hidden="true" key={`ghost-${index}`} />
-                          ) : key === 'del' ? (
-                            <button
-                              aria-label="Delete last digit"
-                              className="mbc-btn mbc-focusable"
-                              key="del"
-                              onClick={backspace}
-                              style={{...styles.padKey, ...styles.padKeyGhost}}
-                              type="button">
-                              <Icon icon={DeleteIcon} size="md" />
-                            </button>
-                          ) : (
-                            <button
-                              className="mbc-btn mbc-focusable"
-                              key={key}
-                              onClick={() => pressKey(key)}
-                              style={styles.padKey}
-                              type="button">
-                              {key}
-                            </button>
-                          ),
-                        )}
-                      </div>
-                      <span style={styles.padHint}>Demo passcode: 1-1-2-2</span>
-                    </>
-                  )}
-
-                  <p
-                    aria-live="polite"
-                    role="status"
-                    style={{...styles.statusLine, ...(statusIsError ? styles.statusError : null)}}>
-                    {statusText}
-                  </p>
-
-                  {scanPhase !== 'success' ? (
-                    <>
-                      {authMode === 'face' ? (
-                        <button
-                          className="mbc-btn mbc-focusable"
-                          disabled={scanPhase === 'scanning'}
-                          onClick={confirmFace}
-                          style={{
-                            ...styles.confirmBtn,
-                            ...(scanPhase === 'scanning' ? styles.confirmBtnBusy : null),
-                          }}
-                          type="button">
-                          {scanPhase === 'scanning'
-                            ? 'Scanning…'
-                            : scanPhase === 'failed'
-                              ? 'Try again'
-                              : 'Confirm with Face'}
-                        </button>
-                      ) : null}
-                      <button
-                        className="mbc-btn mbc-focusable"
-                        onClick={toggleAuthMode}
-                        style={styles.altBtn}
-                        type="button">
-                        {authMode === 'face' ? 'Use passcode instead' : 'Use Face instead'}
-                      </button>
-                    </>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          </>
-        ) : null}
-      </div>
+      </BottomSheet>
     </div>
   );
 }

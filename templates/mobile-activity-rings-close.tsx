@@ -3,1290 +3,732 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Cadence fitness week frozen at
- *   Sat, Jul 11 (week Sun Jul 5 – Sat Jul 11, 2026): 7 day fixtures with
- *   Move calories / Exercise minutes / Stand hours against fixed goals
- *   620 CAL · 30 MIN · 12 HRS. Ring percents DERIVE from the raw values
- *   (never hand-typed): today = Move 486/620 → 78%, Exercise 42/30 →
- *   capped 100%, Stand 7/12 → 58% (the spec's 78/100/58 ✓). Weekly
- *   aggregates derive too: exercise goal days {Sun 34, Mon 41, Fri 36,
- *   Sat 42} = 4 of 7; perfect days = Mon only (645/41/12) = 1; rest days
- *   = Wed = 1. Milestone metrics Steps 9,214 · Distance 4.8 mi ·
- *   Flights 12. No Date.now(), no Math.random(), no network media.
- * @output Cadence — Activity Rings Close: a 390px MOBILE fitness
- *   day-summary. NavBar (activity mark · 'Rings' · 44px Replay) over a
- *   large-title row, then the centerpiece: three concentric SVG rings
- *   (Move outer r118 / Exercise r94 / Stand r70, 20px stroke, round
- *   caps) that sweep closed on mount via stroke-dashoffset transitions
- *   (900ms decelerate bezier, sequential 220ms delays). The Exercise
- *   ring closing at 100% fires an overshoot glow pulse + a ring-cap dot
- *   spark at the 12-o'clock cap, and a 'Goal hit · Exercise' chip drops
- *   into a reserved 36px row with a spring; the toast dock announces it.
- *   Center hub: big tabular count-up of Move calories (0→486 over 800ms,
- *   interval-driven fixed steps). A week strip of 7 mini-ring day
- *   buttons (S–S, today highlighted, Wed is the rest day with dashed
- *   empty rings) RE-RUNS the choreography with that day's values — all
- *   three rings retarget with the same staged transitions and the
- *   count-up restarts. Below: a Today's-rings listCard (3 value/goal
- *   rows), a This-week card (derived aggregates), and three Milestones
- *   metric cards whose numbers tick up only when they first scroll into
- *   view (IntersectionObserver, once; Replay re-ticks them). Replay
- *   resets the rings open and replays everything.
- * @position Page template; emitted by `astryx template mobile-activity-rings-close`
+ * Activity Rings Close: how far today's three rings are from closing, and the one
+ * walk that would close them.
  *
- * Frame: MOBILE SHELL CONTRACT — root `shell` {position:'relative', flex
- *   column, width:'100%', minHeight:'100dvh', overflowX:'clip'}; the
- *   390px stage IS the phone viewport (no fake OS chrome — the 52px
- *   sticky navBar at y=0 is the first pixel). No overlays/sheets here,
- *   so the shell never scroll-locks; position:fixed is banned. ONE
- *   polite toast dock (aria-live) rides a sticky bottom:0 zero-height
- *   dock with the toast absolute at bottom:16 (no tabBar on this
- *   surface); one toast at a time, a new toast REPLACES the old, 4.2s
- *   auto-dismiss timer (cleaned up) + a 44×44 dismiss button.
- * Animation contract: transform/opacity + SVG stroke-dashoffset ONLY —
- *   ring sweeps are stroke-dashoffset transitions (cubic-bezier(0.22, 1,
- *   0.36, 1), delays 0/220/440ms), the Goal-hit chip springs in with
- *   cubic-bezier(0.34, 1.56, 0.64, 1), glow/spark are one-shot
- *   transform+opacity keyframes mounted at the settle beat (staged
- *   1.5s setTimeout, cleaned up). Count-ups are setInterval with fixed
- *   step counts. Button paths: the week-strip day buttons and the 44px
- *   navBar Replay ARE the interaction surface (no gestures to pair).
- *   REDUCED MOTION (matchMedia read in a useEffect with a change
- *   listener): rings render at final values (transition:'none'), no
- *   count-ups (numbers render final), glow/spark/spring are REMOVED,
- *   'Goal hit' appears statically.
- * Container policy: inset-grouped listCards (12px radius, 1px border,
- *   hairline rowDividers inset 16/60); no desktop frames, no tables.
- * Color policy: token-pure chrome. THE quarantined brand literal
- *   MOVE_ACCENT = light-dark(#D6336C, #F06595) — as the Move ring fill
- *   vs the body/card surface: #D6336C on #FFFFFF ≈ 4.9:1, #F06595 on
- *   #1F1F22 ≈ 5.6:1 (both clear the ≥3:1 fill bar); as the 34px/700
- *   center count (large text, 3:1 bar) it passes the same math.
- *   Exercise ring = var(--color-success) (#0D8626 ≈ 4.8:1 light /
- *   ≈ 3.5:1 dark, ≥3:1 fill ✓); Stand ring = var(--color-accent)
- *   (#0064E0 ≈ 4.7:1 light, #2694FE ≈ 4.6:1 dark ✓). Ring rest tracks
- *   are decorative underlays (color-mix 20% of each ring color into the
- *   body token) — the meaningful values ride the sweeps plus the
- *   value/goal text rows; the rest day's EMPTY state is carried by
- *   dashed border-emphasized circles + explicit 'Rest day' text, never
- *   color alone. Never var(--color-text).
- * Density grid (MOBILE): 16px screen inset · 12px card gaps · 24px
- *   section gaps · 8px chip gaps; navBar 52px sticky top z20 hairline;
- *   ring stage 280×280 centered (280+2×16=312 < 320 ✓); reserved 36px
- *   chip row (zero layout shift); week strip 7 flex:1 day buttons ≥44px
- *   tall; rows 60px two-line; metric cards 3-up grid. TYPE (Figtree via
- *   --font-family-body): 34/700 center count · 28/700 large title ·
- *   17/600 nav title · 16/400 body floor · 13/400 meta · 11/500
- *   overlines; tabular-nums on every count. Touch: every target ≥44×44.
+ * Frame: header (day, replay) | week of small rings | the three rings | three
+ * totals that pick a ring | that ring hour by hour | dock with the next step.
  *
- * Responsive contract:
- * - Fluid 320–430: ring stage fixed 280 centered; week strip buttons
- *   flex:1 minWidth 0 (7×44=308 ≥ 320−32=288 → buttons compress to
- *   ~41px wide but keep ≥44px HEIGHT and merged full-column hits);
- *   metric grid stays 3-up (cards ≈ 88px at 320, numbers 20/700 fit).
- *   overflowX:'clip' backstop.
- * - Desktop stage: useElementWidth on the wrapper (container width, not
- *   viewport); >560px renders the standard centered phone column
- *   (maxWidth 430, marginInline auto, borderInline hairline) on a
- *   var(--color-background-muted) backdrop — never a stretched relayout.
+ * The walk is worked out, not written: calories, minutes and stand hours left are
+ * turned into the shortest walk that covers them. Logging it adds to all three
+ * totals, the rings run on from where they were, and Undo runs them back.
+ *
+ * Responsive contract: one 430px column at every width, full height. On a phone
+ * it is the screen; on a desktop it is centered on the page background.
+ *
+ * Color policy: tokens, plus one hue per ring. Text uses a darker cut of the hue
+ * in light mode so numbers stay readable.
+ *
+ * Fixture policy: fixed at 5:40 PM on Saturday, July 11. No clock is read.
  */
 
-import {useCallback, useEffect, useRef, useState} from 'react';
-import type {CSSProperties, RefObject} from 'react';
+import {useEffect, useId, useRef, useState, type CSSProperties} from 'react';
 
-import {
-  ActivityIcon,
-  Building2Icon,
-  CheckIcon,
-  DumbbellIcon,
-  FlameIcon,
-  FootprintsIcon,
-  MoonIcon,
-  PersonStandingIcon,
-  RefreshCwIcon,
-  RouteIcon,
-  TargetIcon,
-  TrophyIcon,
-  XIcon,
-} from 'lucide-react';
-
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Slider} from '@astryxdesign/core/Slider';
+import {FootprintsIcon, RotateCcwIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color, each a light-dark() pair.
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-// THE quarantined brand literal (Cadence Move coral). As the Move ring
-// fill: #D6336C on the #FFFFFF light surface ≈ 4.9:1; #F06595 on the
-// #1F1F22 dark card ≈ 5.6:1 — both ≥3:1. As the 34px/700 center count
-// (large text, 3:1 bar) the same math applies.
-const MOVE_ACCENT = 'light-dark(#D6336C, #F06595)';
-// Brand-tinted wash for the nav mark seat / Move row icon seat.
-const MOVE_TINT_14 = `color-mix(in srgb, ${MOVE_ACCENT} 14%, transparent)`;
+type Ring = 'move' | 'exercise' | 'stand';
+type Totals = Record<Ring, number>;
 
-// Token ring colors (contrast math in the header Color policy).
-const RING_EXERCISE = 'var(--color-success)';
-const RING_STAND = 'var(--color-accent)';
+const RINGS: {id: Ring; name: string; unit: string; goal: number; radius: number}[] = [
+  {id: 'move', name: 'Move', unit: 'cal', goal: 620, radius: 118},
+  {id: 'exercise', name: 'Exercise', unit: 'min', goal: 30, radius: 91},
+  {id: 'stand', name: 'Stand', unit: 'hr', goal: 12, radius: 64},
+];
 
-// Decorative rest-track underlays — 20% of each ring color mixed into the
-// body token (the data rides the sweep + the value/goal rows; the rest
-// day's empty state is dashed strokes + explicit text, not color alone).
-function trackOf(ringColor: string): string {
-  return `color-mix(in srgb, ${ringColor} 20%, var(--color-background-body))`;
+const DAYS = [
+  {name: 'Sunday', date: 5, move: 655, exercise: 34, stand: 12, peak: 9},
+  {name: 'Monday', date: 6, move: 590, exercise: 31, stand: 10, peak: 18},
+  {name: 'Tuesday', date: 7, move: 806, exercise: 52, stand: 12, peak: 7},
+  {name: 'Wednesday', date: 8, move: 210, exercise: 0, stand: 8, peak: 13},
+  {name: 'Thursday', date: 9, move: 640, exercise: 30, stand: 11, peak: 18},
+  {name: 'Friday', date: 10, move: 668, exercise: 38, stand: 12, peak: 12},
+  {name: 'Saturday', date: 11, move: 486, exercise: 8, stand: 11, peak: 10},
+];
+const TODAY = 6;
+/** The hour it is now. Nothing is drawn after it. */
+const NOW_HOUR = 17;
+const CAL_PER_MINUTE = 6.1;
+
+function shareOf(totals: Totals): number[] {
+  return RINGS.map(ring => totals[ring.id] / ring.goal);
 }
 
-// ---------------------------------------------------------------------------
-// INJECTED CSS — `arc-` prefix. Button reset, :focus-visible rings,
-// visually-hidden, and the one-shot choreography keyframes (transform/
-// opacity only). Reduced-motion guard removes them entirely (JS gates the
-// mounts too — belt and suspenders).
-// ---------------------------------------------------------------------------
+function addWalk(totals: Totals, minutes: number): Totals {
+  return {
+    move: totals.move + Math.round(minutes * CAL_PER_MINUTE),
+    exercise: totals.exercise + minutes,
+    stand: totals.stand + 1,
+  };
+}
 
-const ARC_CSS = `
-.arc-btn {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  text-align: inherit;
-  cursor: pointer;
+function closedBy(totals: Totals): string[] {
+  return RINGS.filter(ring => totals[ring.id] >= ring.goal).map(ring => ring.name);
 }
-.arc-btn:disabled { cursor: default; }
-.arc-focusable:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-.arc-vh {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-@keyframes arc-chip-drop {
-  from { transform: translateY(-14px) scale(0.85); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.arc-chip-drop { animation: arc-chip-drop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
-@keyframes arc-glow {
-  from { transform: scale(1); opacity: 0.5; }
-  to { transform: scale(1.08); opacity: 0; }
-}
-.arc-glow {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: arc-glow 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-@keyframes arc-spark {
-  0% { transform: scale(0); opacity: 0.9; }
-  55% { transform: scale(1.9); opacity: 1; }
-  100% { transform: scale(0.4); opacity: 0; }
-}
-.arc-spark {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: arc-spark 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-@keyframes arc-toast-in {
-  from { transform: translateY(8px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-.arc-toast-in { animation: arc-toast-in 220ms cubic-bezier(0.22, 1, 0.36, 1); }
-@media (prefers-reduced-motion: reduce) {
-  .arc-chip-drop, .arc-toast-in { animation: none; }
-  .arc-glow, .arc-spark { animation: none; opacity: 0; }
-}
-`;
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+function join(words: string[]): string {
+  if (words.length < 2) return words.join('');
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
 
-const styles: Record<string, CSSProperties> = {
-  wrap: {width: '100%'},
-  wrapDesktop: {background: 'var(--color-background-muted)'},
-  // THE SHELL CONTRACT (mobile foundations, verbatim).
-  shell: {
+/** Spread a day's total over its hours, with most of it around the busy hour. */
+function hourly(ring: Ring, total: number, peak: number, walk: number, isToday: boolean) {
+  const last = isToday ? NOW_HOUR : 22;
+  const before = total - walk;
+  if (ring === 'stand') {
+    return Array.from({length: 24}, (_, hour) =>
+      hour >= 6 && hour <= last && hour < 6 + before ? 1 : hour === last && walk > 0 ? 1 : 0,
+    );
+  }
+  const weights = Array.from({length: 24}, (_, hour) => {
+    if (hour < 6 || hour > last) return 0;
+    const near = Math.max(0, 3 - Math.abs(hour - peak));
+    return ring === 'exercise' ? near * near : 1.2 + ((hour * 7) % 5) * 0.35 + near * near;
+  });
+  const sum = weights.reduce((all, weight) => all + weight, 0);
+  return weights.map(
+    (weight, hour) => (before * weight) / sum + (hour === last && isToday ? walk : 0),
+  );
+}
+
+// ============= MOTION =============
+
+/** Follows `target` over `duration`, starting from wherever it is now. */
+function useFollow(target: number[], runId: number, duration: number): number[] {
+  const isStill = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const [shown, setShown] = useState(target);
+  const current = useRef(target);
+  const lastRun = useRef(runId);
+  const key = target.join();
+  useEffect(() => {
+    const goal = key.split(',').map(Number);
+    const from = lastRun.current === runId ? current.current : goal.map(() => 0);
+    lastRun.current = runId;
+    let frame = 0;
+    let start = -1;
+    const step = (time: number) => {
+      if (start < 0) start = time;
+      const next = goal.map((to, i) => {
+        const t = Math.min(1, Math.max(0, (time - start - i * 140) / duration));
+        return from[i] + (to - from[i]) * (1 - Math.pow(1 - t, 4));
+      });
+      const isOver = isStill || time - start > duration + goal.length * 140;
+      current.current = isOver ? goal : next;
+      setShown(current.current);
+      if (!isOver) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [key, runId, duration, isStill]);
+  return shown;
+}
+
+// ============= RINGS =============
+
+function at(radius: number, degrees: number): [number, number] {
+  const angle = ((degrees - 90) * Math.PI) / 180;
+  return [150 + radius * Math.cos(angle), 150 + radius * Math.sin(angle)];
+}
+
+function arc(radius: number, from: number, to: number): string {
+  const [x1, y1] = at(radius, from);
+  const [x2, y2] = at(radius, to);
+  return `M${x1.toFixed(2)} ${y1.toFixed(2)}A${radius} ${radius} 0 ${to - from > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+}
+
+const GLYPHS: Record<Ring, string> = {
+  move: 'M-5 0H5M1 -4L5 0L1 4',
+  exercise: 'M-5 -4L-1 0L-5 4M1 -4L5 0L1 4',
+  stand: 'M0 5V-5M-4 -1L0 -5L4 -1',
+};
+
+/** One ring. Past a full lap it keeps going over itself, with a shadow at the tip. */
+function RingArc({
+  id,
+  radius,
+  share,
+  ghost,
+  isDim,
+}: {
+  id: Ring;
+  radius: number;
+  share: number;
+  ghost?: number;
+  isDim?: boolean;
+}) {
+  const clip = useId();
+  const width = 24;
+  const end = share * 360;
+  const start = Math.max(0, end - 360);
+  const pieces = Math.max(1, Math.ceil((end - start) / 5));
+  const size = (end - start) / pieces;
+  const tone = (degrees: number) =>
+    `color-mix(in oklab, var(--${id}-hi) ${Math.round((degrees / Math.max(end, 1)) * 100)}%, var(--${id}))`;
+  const [tipX, tipY] = at(radius, end);
+  const [shadeX, shadeY] = at(radius, end + 5);
+  return (
+    <g style={{opacity: isDim ? 0.35 : 1, transition: 'opacity 200ms'}}>
+      <clipPath id={clip}>
+        <path
+          clipRule="evenodd"
+          d={`M150 ${150 - radius - width / 2}a${radius + width / 2} ${radius + width / 2} 0 1 1 -0.01 0ZM150 ${150 - radius + width / 2}a${radius - width / 2} ${radius - width / 2} 0 1 1 -0.01 0Z`}
+        />
+      </clipPath>
+      <circle
+        cx="150"
+        cy="150"
+        r={radius}
+        fill="none"
+        strokeWidth={width}
+        stroke={`var(--${id}-track)`}
+      />
+      {ghost !== undefined && ghost > share && (
+        <path
+          d={arc(radius, end, Math.min(end + 359, ghost * 360))}
+          fill="none"
+          strokeWidth={width}
+          strokeLinecap="round"
+          stroke={`color-mix(in oklab, var(--${id}) 45%, transparent)`}
+        />
+      )}
+      {share > 0 && (
+        <>
+          {start === 0 && <circle cx="150" cy={150 - radius} r={width / 2} fill={tone(0)} />}
+          {Array.from({length: pieces}, (_, i) => (
+            <path
+              key={i}
+              d={arc(radius, start + i * size, start + (i + 1) * size + (i < pieces - 1 ? 0.8 : 0))}
+              fill="none"
+              strokeWidth={width}
+              stroke={tone(start + (i + 0.5) * size)}
+            />
+          ))}
+          {end > 330 && (
+            <g clipPath={`url(#${clip})`}>
+              <circle
+                cx={shadeX}
+                cy={shadeY}
+                r={width / 2 + 2}
+                fill="#000"
+                opacity="0.28"
+                filter="blur(4px)"
+              />
+            </g>
+          )}
+          <circle cx={tipX} cy={tipY} r={width / 2} fill={tone(end)} />
+        </>
+      )}
+      <path
+        d={GLYPHS[id]}
+        transform={`translate(150 ${150 - radius})`}
+        fill="none"
+        stroke={share > 0.02 ? 'var(--ring-glyph)' : `var(--${id}-text)`}
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+}
+
+function SmallRings({shares}: {shares: number[]}) {
+  return (
+    <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+      {RINGS.map((ring, i) => {
+        const radius = 17 - i * 5;
+        const around = 2 * Math.PI * radius;
+        return (
+          <g key={ring.id} fill="none" strokeWidth="4" transform="rotate(-90 20 20)">
+            <circle cx="20" cy="20" r={radius} stroke={`var(--${ring.id}-track)`} />
+            {shares[i] > 0 && (
+              <circle
+                cx="20"
+                cy="20"
+                r={radius}
+                stroke={`var(--${ring.id})`}
+                strokeLinecap="round"
+                strokeDasharray={`${Math.min(1, shares[i]) * around} ${around}`}
+              />
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--canvas': 'light-dark(#FFFFFF, #000000)',
+  '--color-background-body': 'light-dark(#F3F3F5, #161618)',
+  '--color-accent': 'light-dark(#C70A35, #FF4D74)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #26000A)',
+  '--color-accent-muted': 'light-dark(#FDE7EC, #3A0F1B)',
+  '--ring-glyph': 'light-dark(#FFFFFF, #000000)',
+  '--move-track': 'light-dark(#FCE1E8, #3A0714)',
+  '--move': 'light-dark(#E00F3F, #F2114A)',
+  '--move-hi': 'light-dark(#FF5C86, #FF6A97)',
+  '--move-text': 'light-dark(#C70A35, #FF4D74)',
+  '--exercise-track': 'light-dark(#E6F4D9, #1B3105)',
+  '--exercise': 'light-dark(#4FA80C, #7EDC12)',
+  '--exercise-hi': 'light-dark(#8AD934, #C9FF5C)',
+  '--exercise-text': 'light-dark(#38780A, #A4F03C)',
+  '--stand-track': 'light-dark(#DDF3F7, #062C33)',
+  '--stand': 'light-dark(#0AA5BF, #12C6DE)',
+  '--stand-hi': 'light-dark(#4FD3E6, #86F3FF)',
+  '--stand-text': 'light-dark(#08758A, #4FE0F2)',
+} as CSSProperties;
+
+const pop = stylex.keyframes({
+  '0%': {transform: 'scale(1)'},
+  '45%': {transform: 'scale(1.045)'},
+  '100%': {transform: 'scale(1)'},
+});
+
+/** Sheets are as wide as the column, on a desktop too. */
+const SHEET: CSSProperties = {maxWidth: 430};
+
+const shell = stylex.create({
+  page: {
+    display: 'flex',
+    justifyContent: 'center',
+    height: '100dvh',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    WebkitFontSmoothing: 'antialiased',
+  },
+  phone: {
     position: 'relative',
     display: 'flex',
     flexDirection: 'column',
     width: '100%',
-    minHeight: '100dvh',
-    background: 'var(--color-background-body)',
-    overflowX: 'clip',
-    fontFamily: 'var(--font-family-body)',
-    color: 'var(--color-text-primary)',
+    maxWidth: '430px',
+    height: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--canvas)',
+    borderInlineWidth: {default: '0px', '@media (min-width: 640px)': '1px'},
+    borderInlineStyle: 'solid',
+    borderInlineColor: 'var(--color-border)',
   },
-  shellDesktop: {
-    maxWidth: 430,
-    marginInline: 'auto',
-    borderInline: '1px solid var(--color-border)',
-  },
-  // NAV BAR — 52px sticky top z20, always-on hairline.
-  navBar: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 20,
-    height: 52,
-    display: 'grid',
-    gridTemplateColumns: '1fr auto 1fr',
+  header: {
+    display: 'flex',
+    flexShrink: 0,
     alignItems: 'center',
-    paddingInline: 8,
-    background: 'color-mix(in srgb, var(--color-background-body) 86%, transparent)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    borderBottom: '1px solid var(--color-border)',
+    gap: '8px',
+    minHeight: '60px',
+    paddingInlineStart: '20px',
+    paddingInlineEnd: '10px',
+    paddingBlockStart: 'max(6px, env(safe-area-inset-top))',
   },
-  navLeading: {display: 'flex', justifyContent: 'flex-start', minWidth: 0},
-  navTrailing: {display: 'flex', justifyContent: 'flex-end', minWidth: 0},
-  navTitle: {
-    fontSize: 17,
-    fontWeight: 600,
+  scroll: {
+    flexGrow: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    overscrollBehavior: 'contain',
+    scrollbarWidth: 'none',
+    paddingInline: '20px',
+    paddingBlockEnd: '28px',
+  },
+  dock: {
+    flexShrink: 0,
+    paddingInline: '20px',
+    paddingBlockStart: '12px',
+    paddingBlockEnd: 'max(20px, env(safe-area-inset-bottom))',
+    backgroundColor: 'var(--canvas)',
+    borderBlockStartWidth: '1px',
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
+  },
+  grow: {flexGrow: 1, minWidth: 0},
+  title: {
     margin: 0,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  brandSeat: {
-    width: 44,
-    height: 44,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 12,
-  },
-  brandMark: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    display: 'grid',
-    placeItems: 'center',
-    background: MOVE_TINT_14,
-    color: MOVE_ACCENT,
-  },
-  replayBtn: {
-    height: 44,
-    paddingInline: 10,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 12,
-    fontSize: 13,
-    fontWeight: 600,
-    color: 'var(--color-text-accent)',
-    whiteSpace: 'nowrap',
-  },
-  main: {flex: 1, display: 'flex', flexDirection: 'column'},
-  // LARGE TITLE row — 28/700 + date caption at the 16px gutter.
-  largeTitleRow: {
-    minHeight: 52,
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: 8,
-    paddingInline: 16,
-  },
-  largeTitle: {fontSize: 28, fontWeight: 700, margin: 0, whiteSpace: 'nowrap'},
-  largeTitleDate: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    minWidth: 0,
-  },
-  // RING STAGE — 280×280 SVG centered; hub overlay; reserved 36px chip
-  // row below so the Goal-hit chip never shifts layout.
-  ringSection: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    paddingInline: 16,
-    paddingTop: 4,
-  },
-  ringZone: {position: 'relative', width: 280, height: 280, flexShrink: 0},
-  ringHub: {
-    position: 'absolute',
-    inset: 0,
-    display: 'grid',
-    placeItems: 'center',
-    pointerEvents: 'none',
-  },
-  hubStack: {display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2},
-  hubOverline: {
-    fontSize: 11,
-    fontWeight: 500,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  hubCount: {
-    fontSize: 34,
+    fontSize: '28px',
+    lineHeight: '34px',
     fontWeight: 700,
-    lineHeight: 1.05,
-    color: MOVE_ACCENT,
-    fontVariantNumeric: 'tabular-nums',
+    letterSpacing: '-0.02em',
+    textWrap: 'balance',
   },
-  hubGoal: {
-    fontSize: 13,
+  body: {margin: 0, fontSize: '15px', lineHeight: '21px'},
+  strong: {fontSize: '16px', lineHeight: '22px', fontWeight: 600},
+  note: {
+    margin: 0,
+    fontSize: '14px',
+    lineHeight: '20px',
     color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
+    textWrap: 'pretty',
   },
-  hubRest: {fontSize: 22, fontWeight: 700, lineHeight: 1.1},
-  chipRow: {height: 36, display: 'grid', placeItems: 'center'},
-  goalChip: {
-    height: 28,
+  tap: {
+    appearance: 'none',
+    margin: 0,
+    padding: 0,
+    borderWidth: '0px',
+    borderStyle: 'none',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    WebkitTapHighlightColor: 'transparent',
+    outlineWidth: {default: '0px', ':focus-visible': '2px'},
+    outlineStyle: 'solid',
+    outlineColor: 'var(--color-accent)',
+    outlineOffset: '2px',
+    touchAction: 'manipulation',
+  },
+  round: {width: '44px', height: '44px', flexShrink: 0},
+  cta: {flexShrink: 0, height: '50px', fontSize: '16px', fontWeight: 600},
+  sheetBody: {
     display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 10,
-    borderRadius: 999,
-    border: '1px solid var(--color-border)',
-    background: 'var(--color-background-card)',
-    boxShadow: '0 2px 8px var(--color-shadow)',
-    fontSize: 13,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
+    flexDirection: 'column',
+    gap: '20px',
+    paddingBlockStart: '4px',
+    paddingBlockEnd: 'max(8px, env(safe-area-inset-bottom))',
   },
-  goalChipIcon: {color: RING_EXERCISE, display: 'inline-flex'},
-  restChip: {
-    height: 28,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 10,
-    borderRadius: 999,
-    border: '1px dashed var(--color-border-emphasized)',
-    fontSize: 13,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
+});
+
+const s = stylex.create({
+  week: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(7, 1fr)',
+    marginInline: '-6px',
   },
-  // WEEK STRIP — inset card, 7 flex:1 day buttons (≥44px tall columns).
-  sectionHeader: {
-    margin: '24px 0 8px',
-    paddingInline: 32,
-    fontSize: 13,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  listCard: {
-    marginInline: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    overflow: 'hidden',
-  },
-  weekRow: {display: 'flex', padding: 6, gap: 2},
-  dayBtn: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: 84,
+  day: {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    borderRadius: 10,
-    paddingBlock: 6,
-  },
-  dayBtnSelected: {background: 'var(--color-background-muted)'},
-  dayLetter: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.04em',
+    gap: '4px',
+    paddingBlock: '6px',
+    borderRadius: '14px',
+    fontSize: '13px',
+    lineHeight: '18px',
     color: 'var(--color-text-secondary)',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
   },
-  dayLetterToday: {color: 'var(--color-text-accent)'},
-  dayDate: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // TODAY'S RINGS + THIS WEEK — 60px two-line rows.
-  row60: {
-    width: '100%',
-    minHeight: 60,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 12,
-    paddingInline: 16,
-  },
-  rowDivider: {height: 1, background: 'var(--color-border)', marginInlineStart: 60},
-  iconSeat: {
-    width: 32,
-    height: 32,
-    flexShrink: 0,
-    display: 'grid',
-    placeItems: 'center',
-    borderRadius: 8,
-  },
-  rowText: {minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2},
-  rowPrimary: {
-    fontSize: 16,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  rowSecondary: {
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  rowValue: {
-    fontSize: 16,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  rowValueUnit: {
-    fontSize: 11,
-    fontWeight: 500,
-    color: 'var(--color-text-secondary)',
-    letterSpacing: '0.04em',
-  },
-  // MILESTONES — 3-up metric card grid; numbers tick on first view.
-  metricGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, 1fr)',
-    gap: 12,
-    marginInline: 16,
-  },
-  metricCard: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 8,
-    padding: 12,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 'var(--radius-element, 12px)',
-    minWidth: 0,
-  },
-  metricNumber: {
-    fontSize: 20,
+  dayOn: {
+    backgroundColor: 'var(--color-overlay-pressed)',
+    color: 'var(--color-text-primary)',
     fontWeight: 700,
-    lineHeight: 1.1,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
   },
-  metricLabel: {
-    fontSize: 11,
-    fontWeight: 500,
-    letterSpacing: '0.06em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
+  rings: {
+    display: 'block',
+    width: 'min(100%, 290px)',
+    marginInline: 'auto',
+    marginBlockStart: '8px',
   },
-  footerCaption: {
-    textAlign: 'center',
-    fontSize: 13,
-    color: 'var(--color-text-secondary)',
-    margin: '24px 16px 0',
-    fontVariantNumeric: 'tabular-nums',
+  ringsClosed: {
+    animationName: {default: pop, '@media (prefers-reduced-motion: reduce)': 'none'},
+    animationDuration: '620ms',
+    animationDelay: '900ms',
+    animationTimingFunction: 'ease-in-out',
   },
-  spacer24: {height: 24},
-  // TOAST DOCK — sticky bottom:0 zero-height dock; the single polite
-  // toast rides absolute at bottom:16 (no tabBar on this surface).
-  dockWrap: {position: 'sticky', bottom: 0, zIndex: 30, height: 0},
-  toastRegion: {
-    position: 'absolute',
-    bottom: 16,
-    insetInline: 16,
-    display: 'flex',
-    justifyContent: 'center',
-    pointerEvents: 'none',
-  },
-  toast: {
-    pointerEvents: 'auto',
-    minHeight: 48,
-    maxWidth: '100%',
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    paddingInlineStart: 16,
-    background: 'var(--color-background-card)',
-    border: '1px solid var(--color-border)',
-    borderRadius: 12,
-    boxShadow: '0 4px 16px var(--color-shadow)',
-  },
-  toastText: {
-    fontSize: 13,
-    fontWeight: 500,
-    minWidth: 0,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  toastDismiss: {
-    width: 44,
-    height: 48,
+  totals: {
     display: 'grid',
-    placeItems: 'center',
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
+    gridTemplateColumns: '1.15fr 1fr 1fr',
+    gap: '4px',
+    marginInline: '-12px',
+    marginBlockStart: '6px',
   },
-};
+  total: {
+    paddingInline: '12px',
+    paddingBlock: '8px',
+    borderRadius: '14px',
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+  },
+  totalOn: {backgroundColor: 'var(--color-overlay-hover)'},
+  totalName: {display: 'block', fontSize: '14px', lineHeight: '20px', fontWeight: 600},
+  value: {
+    display: 'block',
+    whiteSpace: 'nowrap',
+    fontSize: '26px',
+    lineHeight: '30px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  goal: {
+    display: 'block',
+    whiteSpace: 'nowrap',
+    fontSize: '13px',
+    lineHeight: '18px',
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  hours: {marginBlockStart: '18px'},
+  bars: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(24, 1fr)',
+    alignItems: 'end',
+    gap: '3px',
+    height: '88px',
+    marginBlockStart: '10px',
+  },
+  bar: {borderRadius: '3px', minHeight: '3px', transition: 'height 300ms'},
+  axis: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(4, 1fr)',
+    marginBlockStart: '6px',
+    fontSize: '12px',
+    lineHeight: '16px',
+    color: 'var(--color-text-secondary)',
+  },
+  next: {margin: 0, fontSize: '17px', lineHeight: '23px', fontWeight: 600, textWrap: 'balance'},
+  dockInner: {display: 'flex', flexDirection: 'column', gap: '12px'},
+  preview: {display: 'flex', alignItems: 'center', gap: '18px'},
+  previewRings: {width: '148px', flexShrink: 0},
+  adds: {display: 'flex', flexDirection: 'column', gap: '8px'},
+  minutes: {
+    margin: 0,
+    fontSize: '34px',
+    lineHeight: '40px',
+    fontWeight: 700,
+    letterSpacing: '-0.02em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+});
 
-// ---------------------------------------------------------------------------
-// DATA — deterministic by law. Every percent on screen derives from the
-// raw value/goal pairs below; nothing is hand-typed twice.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-const MOVE_GOAL_CAL = 620;
-const EXERCISE_GOAL_MIN = 30;
-const STAND_GOAL_HR = 12;
-const TODAY_INDEX = 6; // Sat, Jul 11
+export default function MobileActivityRingsClose() {
+  const [day, setDay] = useState(TODAY);
+  const [ring, setRing] = useState<Ring>('move');
+  const [walk, setWalk] = useState(0);
+  const [isPlanning, setIsPlanning] = useState(false);
+  const [runId, setRunId] = useState(0);
 
-interface DayFixture {
-  id: string;
-  letter: string; // week strip letter (S M T W T F S)
-  dayName: string; // large-title name when selected
-  dateLabel: string; // 'Jul 5'
-  moveCal: number;
-  exerciseMin: number;
-  standHr: number;
-  isRest: boolean;
-}
-
-// Week of Sun Jul 5 – Sat Jul 11, 2026. CROSS-CHECKS (all derived via the
-// pct helpers, never hand-typed): today Sat = 486/620→78%, 42/30→100%
-// (capped), 7/12→58% — the spec's 78/100/58 ✓. Exercise-goal days
-// {Sun 34, Mon 41, Fri 36, Sat 42} = 4 of 7; perfect days = Mon
-// (645≥620, 41≥30, 12≥12) = 1; rest days = Wed = 1.
-const WEEK: DayFixture[] = [
-  {id: 'sun', letter: 'S', dayName: 'Sunday', dateLabel: 'Jul 5', moveCal: 385, exerciseMin: 34, standHr: 9, isRest: false},
-  {id: 'mon', letter: 'M', dayName: 'Monday', dateLabel: 'Jul 6', moveCal: 645, exerciseMin: 41, standHr: 12, isRest: false},
-  {id: 'tue', letter: 'T', dayName: 'Tuesday', dateLabel: 'Jul 7', moveCal: 546, exerciseMin: 18, standHr: 10, isRest: false},
-  {id: 'wed', letter: 'W', dayName: 'Wednesday', dateLabel: 'Jul 8', moveCal: 0, exerciseMin: 0, standHr: 0, isRest: true},
-  {id: 'thu', letter: 'T', dayName: 'Thursday', dateLabel: 'Jul 9', moveCal: 440, exerciseMin: 14, standHr: 8, isRest: false},
-  {id: 'fri', letter: 'F', dayName: 'Friday', dateLabel: 'Jul 10', moveCal: 577, exerciseMin: 36, standHr: 11, isRest: false},
-  {id: 'sat', letter: 'S', dayName: 'Saturday', dateLabel: 'Jul 11', moveCal: 486, exerciseMin: 42, standHr: 7, isRest: false},
-];
-
-/** Ring sweep percent — capped at 100 (rings never overlap themselves). */
-function pctOf(value: number, goal: number): number {
-  return Math.min(100, Math.round((value / goal) * 100));
-}
-function movePct(day: DayFixture): number {
-  return pctOf(day.moveCal, MOVE_GOAL_CAL);
-}
-function exercisePct(day: DayFixture): number {
-  return pctOf(day.exerciseMin, EXERCISE_GOAL_MIN);
-}
-function standPct(day: DayFixture): number {
-  return pctOf(day.standHr, STAND_GOAL_HR);
-}
-
-// Derived weekly aggregates (asserted in the WEEK comment).
-const EXERCISE_GOAL_DAYS = WEEK.filter(day => exercisePct(day) >= 100).length; // 4
-const PERFECT_DAYS = WEEK.filter(
-  day => movePct(day) >= 100 && exercisePct(day) >= 100 && standPct(day) >= 100,
-).length; // 1 (Mon)
-const REST_DAYS = WEEK.filter(day => day.isRest).length; // 1 (Wed)
-
-// Milestone metrics (today) — tick up on first scroll-into-view.
-const STEPS_TARGET = 9214;
-const DISTANCE_TENTHS = 48; // 4.8 mi, ticked in tenths
-const FLIGHTS_TARGET = 12;
-
-// Ring geometry — 280×280 stage, 20px strokes, 4px gaps (118−94 = 94−70
-// = 24 = 20 + 4 ✓). Sweeps start at 12 o'clock via rotate(-90).
-const RING_STAGE = 280;
-const RING_CENTER = RING_STAGE / 2;
-const RING_STROKE = 20;
-const R_MOVE = 118;
-const R_EXERCISE = 94;
-const R_STAND = 70;
-const RING_DELAYS_MS = [0, 220, 440]; // Move → Exercise → Stand
-const SWEEP_MS = 900;
-// Settle beat = last delay + sweep + slack; fires the goal choreography.
-const SETTLE_MS = 1500;
-
-function circumference(radius: number): number {
-  return 2 * Math.PI * radius;
-}
-
-// ---------------------------------------------------------------------------
-// HOOKS
-// ---------------------------------------------------------------------------
-
-/** Container width via ResizeObserver (demo-stage rule — never viewport). */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
-
-/** prefers-reduced-motion via matchMedia, with a change listener. */
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(query.matches);
-    const onChange = (event: MediaQueryListEvent) => setReduced(event.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return reduced;
-}
-
-/**
- * Interval-driven count-up with FIXED steps (deterministic — no
- * wall-clock reads). When `animate` is false the value renders final.
- */
-function useTickUp(
-  target: number,
-  durationMs: number,
-  runKey: string,
-  animate: boolean,
-): number {
-  const [value, setValue] = useState(animate ? 0 : target);
-  useEffect(() => {
-    if (!animate) {
-      setValue(target);
-      return undefined;
-    }
-    setValue(0);
-    const steps = 24;
-    const stepMs = Math.max(16, Math.round(durationMs / steps));
-    let step = 0;
-    const id = setInterval(() => {
-      step += 1;
-      if (step >= steps) {
-        setValue(target);
-        clearInterval(id);
-      } else {
-        setValue(Math.round((target * step) / steps));
-      }
-    }, stepMs);
-    return () => clearInterval(id);
-  }, [target, durationMs, runKey, animate]);
-  return value;
-}
-
-// ---------------------------------------------------------------------------
-// RING PIECES
-// ---------------------------------------------------------------------------
-
-interface RingSpec {
-  radius: number;
-  color: string;
-  pct: number;
-  delayMs: number;
-}
-
-function ringDashOffset(radius: number, pct: number): number {
-  return circumference(radius) * (1 - pct / 100);
-}
-
-interface ActivityRingsProps {
-  day: DayFixture;
-  armed: boolean; // false = rings held open (offset = full circumference)
-  settled: boolean; // settle beat passed — goal glow/spark may mount
-  reducedMotion: boolean;
-}
-
-function ActivityRings({day, armed, settled, reducedMotion}: ActivityRingsProps) {
-  const rings: RingSpec[] = [
-    {radius: R_MOVE, color: MOVE_ACCENT, pct: movePct(day), delayMs: RING_DELAYS_MS[0]},
-    {radius: R_EXERCISE, color: RING_EXERCISE, pct: exercisePct(day), delayMs: RING_DELAYS_MS[1]},
-    {radius: R_STAND, color: RING_STAND, pct: standPct(day), delayMs: RING_DELAYS_MS[2]},
-  ];
-  const goalFired = settled && exercisePct(day) >= 100 && !reducedMotion;
-  const label = day.isRest
-    ? `${day.dayName} ${day.dateLabel} — rest day, no ring data`
-    : `${day.dayName} ${day.dateLabel} — Move ${day.moveCal} of ${MOVE_GOAL_CAL} calories (${movePct(day)}%), Exercise ${day.exerciseMin} of ${EXERCISE_GOAL_MIN} minutes (${exercisePct(day)}%), Stand ${day.standHr} of ${STAND_GOAL_HR} hours (${standPct(day)}%)`;
-  return (
-    <svg
-      width={RING_STAGE}
-      height={RING_STAGE}
-      viewBox={`0 0 ${RING_STAGE} ${RING_STAGE}`}
-      role="img"
-      aria-label={label}>
-      <g transform={`rotate(-90 ${RING_CENTER} ${RING_CENTER})`}>
-        {rings.map(ring => (
-          <circle
-            key={`track-${ring.radius}`}
-            cx={RING_CENTER}
-            cy={RING_CENTER}
-            r={ring.radius}
-            fill="none"
-            stroke={day.isRest ? 'none' : trackOf(ring.color)}
-            strokeWidth={RING_STROKE}
-          />
-        ))}
-        {/* Rest-day EMPTY state — dashed hint circles, never color alone
-            (the hub + chip say 'Rest day' in text). */}
-        {day.isRest &&
-          rings.map(ring => (
-            <circle
-              key={`rest-${ring.radius}`}
-              cx={RING_CENTER}
-              cy={RING_CENTER}
-              r={ring.radius}
-              fill="none"
-              stroke="var(--color-border-emphasized)"
-              strokeWidth={2}
-              strokeDasharray="3 7"
-            />
-          ))}
-        {rings.map(ring => {
-          const circ = circumference(ring.radius);
-          return (
-            <circle
-              key={`sweep-${ring.radius}`}
-              cx={RING_CENTER}
-              cy={RING_CENTER}
-              r={ring.radius}
-              fill="none"
-              stroke={ring.color}
-              strokeWidth={RING_STROKE}
-              strokeLinecap="round"
-              strokeDasharray={circ}
-              style={{
-                strokeDashoffset: armed ? ringDashOffset(ring.radius, ring.pct) : circ,
-                transition:
-                  armed && !reducedMotion
-                    ? `stroke-dashoffset ${SWEEP_MS}ms cubic-bezier(0.22, 1, 0.36, 1) ${ring.delayMs}ms`
-                    : 'none',
-              }}
-            />
-          );
-        })}
-        {/* Exercise 100% — one-shot overshoot glow pulse (transform +
-            opacity only), mounted at the settle beat. */}
-        {goalFired && (
-          <circle
-            className="arc-glow"
-            cx={RING_CENTER}
-            cy={RING_CENTER}
-            r={R_EXERCISE}
-            fill="none"
-            stroke={RING_EXERCISE}
-            strokeWidth={RING_STROKE}
-            pointerEvents="none"
-          />
-        )}
-      </g>
-      {/* Ring-cap dot spark at the Exercise 12-o'clock cap. */}
-      {goalFired && (
-        <circle
-          className="arc-spark"
-          cx={RING_CENTER}
-          cy={RING_CENTER - R_EXERCISE}
-          r={7}
-          fill={RING_EXERCISE}
-          pointerEvents="none"
-        />
-      )}
-    </svg>
+  const base: Totals = DAYS[TODAY];
+  const needed = Math.max(
+    5,
+    Math.ceil(Math.max((620 - base.move) / CAL_PER_MINUTE, 30 - base.exercise)),
   );
-}
+  const [minutes, setMinutes] = useState(needed);
 
-function MiniRings({day}: {day: DayFixture}) {
-  const rings: RingSpec[] = [
-    {radius: 15, color: MOVE_ACCENT, pct: movePct(day), delayMs: 0},
-    {radius: 11, color: RING_EXERCISE, pct: exercisePct(day), delayMs: 0},
-    {radius: 7, color: RING_STAND, pct: standPct(day), delayMs: 0},
-  ];
-  return (
-    <svg width={36} height={36} viewBox="0 0 36 36" aria-hidden="true">
-      <g transform="rotate(-90 18 18)">
-        {rings.map(ring =>
-          day.isRest ? (
-            <circle
-              key={`mrest-${ring.radius}`}
-              cx={18}
-              cy={18}
-              r={ring.radius}
-              fill="none"
-              stroke="var(--color-border-emphasized)"
-              strokeWidth={1.5}
-              strokeDasharray="2 3"
-            />
-          ) : (
-            <g key={`mday-${ring.radius}`}>
-              <circle
-                cx={18}
-                cy={18}
-                r={ring.radius}
-                fill="none"
-                stroke={trackOf(ring.color)}
-                strokeWidth={3}
-              />
-              <circle
-                cx={18}
-                cy={18}
-                r={ring.radius}
-                fill="none"
-                stroke={ring.color}
-                strokeWidth={3}
-                strokeLinecap="round"
-                strokeDasharray={circumference(ring.radius)}
-                strokeDashoffset={ringDashOffset(ring.radius, ring.pct)}
-              />
-            </g>
-          ),
-        )}
-      </g>
-    </svg>
-  );
-}
+  const today = walk > 0 ? addWalk(base, walk) : base;
+  const isToday = day === TODAY;
+  const totals: Totals = isToday ? today : DAYS[day];
+  const shares = useFollow(shareOf(totals), runId, 1100);
+  const closed = closedBy(totals);
+  const picked = RINGS.find(each => each.id === ring)!;
+  const walkPart =
+    isToday && walk > 0
+      ? {move: Math.round(walk * CAL_PER_MINUTE), exercise: walk, stand: 1}[ring]
+      : 0;
+  const bars = hourly(ring, totals[ring], DAYS[day].peak, walkPart, isToday);
+  const tallest = Math.max(...bars, 0.001);
+  const planned = addWalk(base, minutes);
+  const plannedClosed = closedBy(planned);
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-interface CycleState {
-  key: number;
-  fromZero: boolean; // Replay opens the rings first; day taps retarget
-}
-
-interface ToastState {
-  seq: number;
-  text: string;
-}
-
-export default function MobileActivityRingsCloseTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isDesktopColumn = wrapWidth > 560;
-  const reducedMotion = usePrefersReducedMotion();
-
-  const [selectedIdx, setSelectedIdx] = useState(TODAY_INDEX);
-  const [cycle, setCycle] = useState<CycleState>({key: 0, fromZero: true});
-  const [armed, setArmed] = useState(false);
-  const [settled, setSettled] = useState(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
-  const [metricsSeen, setMetricsSeen] = useState(false);
-  const [metricsRun, setMetricsRun] = useState(0);
-  const metricsRef = useRef<HTMLDivElement | null>(null);
-
-  const day = WEEK[selectedIdx];
-
-  // CHOREOGRAPHY — staged timers per cycle (cleaned up): arm the sweep
-  // transitions one frame after a from-zero reset, then a settle beat at
-  // 1.5s fires the goal pulse/spark/chip + the toast announcement.
-  // Reduced motion: everything renders final immediately, statically.
-  useEffect(() => {
-    if (reducedMotion) {
-      setArmed(true);
-      setSettled(true);
-      if (exercisePct(WEEK[selectedIdx]) >= 100) {
-        setToast(prev => ({
-          seq: (prev?.seq ?? 0) + 1,
-          text: `Exercise goal hit — ${WEEK[selectedIdx].exerciseMin} of ${EXERCISE_GOAL_MIN} min`,
-        }));
-      }
-      return undefined;
-    }
-    setSettled(false);
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    if (cycle.fromZero) {
-      setArmed(false);
-      timers.push(setTimeout(() => setArmed(true), 40));
-    }
-    timers.push(
-      setTimeout(() => {
-        setSettled(true);
-        if (exercisePct(WEEK[selectedIdx]) >= 100) {
-          setToast(prev => ({
-            seq: (prev?.seq ?? 0) + 1,
-            text: `Exercise goal hit — ${WEEK[selectedIdx].exerciseMin} of ${EXERCISE_GOAL_MIN} min`,
-          }));
-        }
-      }, SETTLE_MS),
-    );
-    return () => timers.forEach(clearTimeout);
-  }, [cycle, selectedIdx, reducedMotion]);
-
-  // Toast auto-dismiss (one polite dock; a new toast replaces the old).
-  useEffect(() => {
-    if (toast == null) {
-      return undefined;
-    }
-    const id = setTimeout(() => setToast(null), 4200);
-    return () => clearTimeout(id);
-  }, [toast]);
-
-  // Milestone tick-ups fire ONCE on first scroll-into-view.
-  useEffect(() => {
-    const element = metricsRef.current;
-    if (element == null || metricsSeen) {
-      return undefined;
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          setMetricsSeen(true);
-          observer.disconnect();
-        }
-      },
-      {threshold: 0.4},
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [metricsSeen]);
-
-  const replay = useCallback(() => {
-    setCycle(prev => ({key: prev.key + 1, fromZero: true}));
-    setMetricsRun(prev => prev + 1);
-    setToast(null);
-  }, []);
-
-  const selectDay = useCallback((index: number) => {
-    setSelectedIdx(index);
-    // Retarget, don't reset — the three sweeps transition from their
-    // current values to the new day's with the same staged delays.
-    setCycle(prev => ({key: prev.key + 1, fromZero: false}));
-  }, []);
-
-  // Center Move-calorie count-up (0→486 over 800ms today).
-  const hubCal = useTickUp(
-    day.moveCal,
-    800,
-    `cal-${cycle.key}`,
-    !reducedMotion && !day.isRest,
-  );
-
-  // Milestone tick-ups (~700ms) — gated behind first visibility.
-  const metricsAnimate = metricsSeen && !reducedMotion;
-  const stepsValue = useTickUp(STEPS_TARGET, 700, `steps-${metricsRun}`, metricsAnimate);
-  const distanceTenths = useTickUp(DISTANCE_TENTHS, 700, `dist-${metricsRun}`, metricsAnimate);
-  const flightsValue = useTickUp(FLIGHTS_TARGET, 700, `fl-${metricsRun}`, metricsAnimate);
-  // Before first visibility (with motion) the numbers hold at 0; the
-  // tick-up runs once when the observer fires. Reduced motion → final.
-  const metricsVisibleValue = (value: number) =>
-    metricsSeen || reducedMotion ? value : 0;
-
-  const goalHit = exercisePct(day) >= 100;
-  const isToday = selectedIdx === TODAY_INDEX;
-
-  const ringRows = [
-    {
-      id: 'move',
-      label: 'Move',
-      icon: FlameIcon,
-      seatBg: MOVE_TINT_14,
-      seatColor: MOVE_ACCENT,
-      pct: movePct(day),
-      value: day.isRest ? '—' : `${day.moveCal} / ${MOVE_GOAL_CAL}`,
-      unit: 'CAL',
-    },
-    {
-      id: 'exercise',
-      label: 'Exercise',
-      icon: DumbbellIcon,
-      seatBg: 'var(--color-success-muted)',
-      seatColor: RING_EXERCISE,
-      pct: exercisePct(day),
-      value: day.isRest ? '—' : `${day.exerciseMin} / ${EXERCISE_GOAL_MIN}`,
-      unit: 'MIN',
-    },
-    {
-      id: 'stand',
-      label: 'Stand',
-      icon: PersonStandingIcon,
-      seatBg: 'var(--color-accent-muted)',
-      seatColor: RING_STAND,
-      pct: standPct(day),
-      value: day.isRest ? '—' : `${day.standHr} / ${STAND_GOAL_HR}`,
-      unit: 'HRS',
-    },
-  ];
+  const short = RINGS.filter(each => totals[each.id] < each.goal);
+  const sentence = isToday
+    ? closed.length === 3
+      ? 'All three rings are closed.'
+      : walk > 0
+        ? `${closed.length > 0 ? `${join(closed)} closed. ` : ''}${short[0].goal - totals[short[0].id]} ${short[0].unit} left on ${short[0].name}.`
+        : `One ${needed} minute walk closes all three rings.`
+    : closed.length === 3
+      ? 'You closed all three rings.'
+      : day === 3
+        ? 'A rest day. You planned this one.'
+        : `You closed ${join(closed) || 'none'}. ${join(short.map(each => `${each.name} was ${each.goal - totals[each.id]} ${each.unit} short`))}.`;
 
   return (
-    <div ref={wrapRef} style={{...styles.wrap, ...(isDesktopColumn ? styles.wrapDesktop : null)}}>
-      <style>{ARC_CSS}</style>
-      <div style={{...styles.shell, ...(isDesktopColumn ? styles.shellDesktop : null)}}>
-        <h1 className="arc-vh">Cadence — activity rings day summary</h1>
-
-        {/* NAV BAR */}
-        <header style={styles.navBar}>
-          <div style={styles.navLeading}>
-            <div style={styles.brandSeat} aria-hidden="true">
-              <span style={styles.brandMark}>
-                <Icon icon={ActivityIcon} size="sm" color="inherit" />
-              </span>
-            </div>
+    <div {...stylex.props(shell.page)} style={PALETTE}>
+      <div {...stylex.props(shell.phone)}>
+        <header {...stylex.props(shell.header)}>
+          <div {...stylex.props(shell.grow)}>
+            <Heading level={1} xstyle={shell.title}>
+              {DAYS[day].name}
+            </Heading>
           </div>
-          <p style={styles.navTitle}>Rings</p>
-          <div style={styles.navTrailing}>
-            <button
-              type="button"
-              className="arc-btn arc-focusable"
-              style={styles.replayBtn}
-              onClick={replay}
-              aria-label="Replay ring animation">
-              <Icon icon={RefreshCwIcon} size="sm" color="inherit" />
-              Replay
-            </button>
-          </div>
+          <span {...stylex.props(shell.note)}>July {DAYS[day].date}</span>
+          <IconButton
+            label="Play the rings again"
+            variant="ghost"
+            icon={<Icon icon={RotateCcwIcon} size="md" />}
+            onClick={() => setRunId(id => id + 1)}
+            xstyle={shell.round}
+          />
         </header>
 
-        <main style={styles.main}>
-          {/* LARGE TITLE */}
-          <div style={styles.largeTitleRow}>
-            <h2 style={styles.largeTitle}>{isToday ? 'Today' : day.dayName}</h2>
-            <span style={styles.largeTitleDate}>
-              {isToday ? `Sat, ${day.dateLabel}` : day.dateLabel} · 2026
-            </span>
-          </div>
-
-          {/* RING STAGE */}
-          <section style={styles.ringSection} aria-label="Activity rings">
-            <div style={styles.ringZone}>
-              <ActivityRings
-                day={day}
-                armed={armed}
-                settled={settled}
-                reducedMotion={reducedMotion}
-              />
-              <div style={styles.ringHub}>
-                {day.isRest ? (
-                  <div style={styles.hubStack}>
-                    <span style={styles.hubOverline}>Rest day</span>
-                    <span style={styles.hubRest}>No rings</span>
-                    <span style={styles.hubGoal}>Recovery scheduled</span>
-                  </div>
-                ) : (
-                  <div style={styles.hubStack}>
-                    <span style={styles.hubOverline}>Move cal</span>
-                    <span style={styles.hubCount}>{reducedMotion ? day.moveCal : hubCal}</span>
-                    <span style={styles.hubGoal}>of {MOVE_GOAL_CAL}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-            {/* Reserved 36px chip row — zero layout shift. */}
-            <div style={styles.chipRow}>
-              {day.isRest ? (
-                <span style={styles.restChip}>
-                  <Icon icon={MoonIcon} size="sm" color="inherit" />
-                  Rest day — rings paused
-                </span>
-              ) : settled && goalHit ? (
-                <span
-                  className={reducedMotion ? undefined : 'arc-chip-drop'}
-                  style={styles.goalChip}>
-                  <span style={styles.goalChipIcon}>
-                    <Icon icon={CheckIcon} size="sm" color="inherit" />
-                  </span>
-                  Goal hit · Exercise
-                </span>
-              ) : null}
-            </div>
-          </section>
-
-          {/* WEEK STRIP */}
-          <h3 style={styles.sectionHeader}>This week</h3>
-          <div style={styles.listCard}>
-            <div style={styles.weekRow} role="group" aria-label="Pick a day to replay its rings">
-              {WEEK.map((weekDay, index) => (
-                <button
-                  key={weekDay.id}
-                  type="button"
-                  className="arc-btn arc-focusable"
-                  style={{
-                    ...styles.dayBtn,
-                    ...(index === selectedIdx ? styles.dayBtnSelected : null),
-                  }}
-                  aria-pressed={index === selectedIdx}
-                  aria-label={
-                    weekDay.isRest
-                      ? `${weekDay.dayName} ${weekDay.dateLabel}, rest day`
-                      : `${weekDay.dayName} ${weekDay.dateLabel} — Move ${movePct(weekDay)}%, Exercise ${exercisePct(weekDay)}%, Stand ${standPct(weekDay)}%`
-                  }
-                  onClick={() => selectDay(index)}>
-                  <span
-                    style={{
-                      ...styles.dayLetter,
-                      ...(index === TODAY_INDEX ? styles.dayLetterToday : null),
-                    }}>
-                    {weekDay.letter}
-                  </span>
-                  <MiniRings day={weekDay} />
-                  <span style={styles.dayDate}>{weekDay.dateLabel.slice(4)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* TODAY'S RINGS DETAIL */}
-          <h3 style={styles.sectionHeader}>{isToday ? "Today's rings" : `${day.dayName}'s rings`}</h3>
-          <div style={styles.listCard}>
-            {ringRows.map((row, index) => (
-              <div key={row.id}>
-                {index > 0 && <div style={styles.rowDivider} />}
-                <div style={styles.row60}>
-                  <span style={{...styles.iconSeat, background: row.seatBg, color: row.seatColor}}>
-                    <Icon icon={row.icon} size="sm" color="inherit" />
-                  </span>
-                  <div style={styles.rowText}>
-                    <span style={styles.rowPrimary}>{row.label}</span>
-                    <span style={styles.rowSecondary}>
-                      {day.isRest ? 'Rest day' : `${row.pct}% of goal`}
-                    </span>
-                  </div>
-                  <span style={styles.rowValue}>
-                    {row.value} <span style={styles.rowValueUnit}>{row.unit}</span>
-                  </span>
-                </div>
-              </div>
+        <main {...stylex.props(shell.scroll)}>
+          <div {...stylex.props(s.week)}>
+            {DAYS.map((each, i) => (
+              <button
+                key={each.name}
+                type="button"
+                aria-pressed={i === day}
+                aria-label={`${each.name}, July ${each.date}`}
+                onClick={() => setDay(i)}
+                {...stylex.props(shell.tap, s.day, i === day && s.dayOn)}>
+                {each.name.slice(0, 3)}
+                <SmallRings shares={shareOf(i === TODAY ? today : each)} />
+              </button>
             ))}
           </div>
 
-          {/* WEEK AGGREGATES */}
-          <h3 style={styles.sectionHeader}>Week recap</h3>
-          <div style={styles.listCard}>
-            <div style={styles.row60}>
-              <span
-                style={{
-                  ...styles.iconSeat,
-                  background: 'var(--color-success-muted)',
-                  color: RING_EXERCISE,
-                }}>
-                <Icon icon={TargetIcon} size="sm" color="inherit" />
-              </span>
-              <div style={styles.rowText}>
-                <span style={styles.rowPrimary}>Exercise goals hit</span>
-                <span style={styles.rowSecondary}>Sun · Mon · Fri · Sat</span>
-              </div>
-              <span style={styles.rowValue}>
-                {EXERCISE_GOAL_DAYS} of {WEEK.length}
-              </span>
-            </div>
-            <div style={styles.rowDivider} />
-            <div style={styles.row60}>
-              <span style={{...styles.iconSeat, background: MOVE_TINT_14, color: MOVE_ACCENT}}>
-                <Icon icon={TrophyIcon} size="sm" color="inherit" />
-              </span>
-              <div style={styles.rowText}>
-                <span style={styles.rowPrimary}>Perfect days</span>
-                <span style={styles.rowSecondary}>All three rings closed — Mon, Jul 6</span>
-              </div>
-              <span style={styles.rowValue}>{PERFECT_DAYS}</span>
-            </div>
-            <div style={styles.rowDivider} />
-            <div style={styles.row60}>
-              <span
-                style={{
-                  ...styles.iconSeat,
-                  background: 'var(--color-background-muted)',
-                  color: 'var(--color-text-secondary)',
-                }}>
-                <Icon icon={MoonIcon} size="sm" color="inherit" />
-              </span>
-              <div style={styles.rowText}>
-                <span style={styles.rowPrimary}>Rest days</span>
-                <span style={styles.rowSecondary}>Wed, Jul 8 — recovery</span>
-              </div>
-              <span style={styles.rowValue}>{REST_DAYS}</span>
-            </div>
+          <svg
+            key={closed.length === 3 && isToday ? 'closed' : 'open'}
+            viewBox="18 18 264 264"
+            role="img"
+            aria-label={RINGS.map(
+              each => `${each.name} ${totals[each.id]} of ${each.goal} ${each.unit}`,
+            ).join(', ')}
+            {...stylex.props(s.rings, closed.length === 3 && isToday && s.ringsClosed)}>
+            {RINGS.map((each, i) => (
+              <RingArc key={each.id} id={each.id} radius={each.radius} share={shares[i]} />
+            ))}
+          </svg>
+
+          <div role="group" aria-label="Choose a ring" {...stylex.props(s.totals)}>
+            {RINGS.map((each, i) => (
+              <button
+                key={each.id}
+                type="button"
+                aria-pressed={each.id === ring}
+                onClick={() => setRing(each.id)}
+                {...stylex.props(shell.tap, s.total, each.id === ring && s.totalOn)}>
+                <span {...stylex.props(s.totalName)}>{each.name}</span>
+                <span {...stylex.props(s.value)} style={{color: `var(--${each.id}-text)`}}>
+                  {Math.round(shares[i] * each.goal)}
+                </span>
+                <span {...stylex.props(s.goal)}>
+                  of {each.goal} {each.unit}
+                </span>
+              </button>
+            ))}
           </div>
 
-          {/* MILESTONES — tick up on first view (IntersectionObserver, once) */}
-          <h3 style={styles.sectionHeader}>Milestones · today</h3>
-          <div ref={metricsRef} style={styles.metricGrid}>
-            <div style={styles.metricCard}>
-              <span
-                style={{
-                  ...styles.iconSeat,
-                  background: 'var(--color-accent-muted)',
-                  color: 'var(--color-icon-accent)',
-                }}>
-                <Icon icon={FootprintsIcon} size="sm" color="inherit" />
-              </span>
-              <span style={styles.metricNumber}>
-                {metricsVisibleValue(stepsValue).toLocaleString('en-US')}
-              </span>
-              <span style={styles.metricLabel}>Steps</span>
+          <section {...stylex.props(s.hours)}>
+            <Heading level={2} xstyle={shell.strong}>
+              {picked.name} by hour
+            </Heading>
+            <div aria-hidden="true" {...stylex.props(s.bars)}>
+              {bars.map((value, hour) => (
+                <span
+                  key={hour}
+                  {...stylex.props(s.bar)}
+                  style={{
+                    height: `${(value / tallest) * 100}%`,
+                    backgroundColor: value > 0 ? `var(--${ring})` : `var(--${ring}-track)`,
+                  }}
+                />
+              ))}
             </div>
-            <div style={styles.metricCard}>
-              <span
-                style={{
-                  ...styles.iconSeat,
-                  background: 'var(--color-success-muted)',
-                  color: RING_EXERCISE,
-                }}>
-                <Icon icon={RouteIcon} size="sm" color="inherit" />
-              </span>
-              <span style={styles.metricNumber}>
-                {(metricsVisibleValue(distanceTenths) / 10).toFixed(1)} mi
-              </span>
-              <span style={styles.metricLabel}>Distance</span>
+            <div aria-hidden="true" {...stylex.props(s.axis)}>
+              <span>12 AM</span>
+              <span>6 AM</span>
+              <span>12 PM</span>
+              <span>6 PM</span>
             </div>
-            <div style={styles.metricCard}>
-              <span style={{...styles.iconSeat, background: MOVE_TINT_14, color: MOVE_ACCENT}}>
-                <Icon icon={Building2Icon} size="sm" color="inherit" />
-              </span>
-              <span style={styles.metricNumber}>
-                {metricsVisibleValue(flightsValue)}
-              </span>
-              <span style={styles.metricLabel}>Flights</span>
-            </div>
-          </div>
-
-          <p style={styles.footerCaption}>
-            Week of Jul 5 – 11 · Goals {MOVE_GOAL_CAL} CAL · {EXERCISE_GOAL_MIN} MIN ·{' '}
-            {STAND_GOAL_HR} HRS
-          </p>
-          <div style={styles.spacer24} />
+          </section>
         </main>
 
-        {/* TOAST DOCK — the single polite live region. */}
-        <div style={styles.dockWrap}>
-          <div style={styles.toastRegion} aria-live="polite">
-            {toast != null && (
-              <div
-                key={toast.seq}
-                className={reducedMotion ? undefined : 'arc-toast-in'}
-                style={styles.toast}>
-                <span style={styles.goalChipIcon} aria-hidden="true">
-                  <Icon icon={CheckIcon} size="sm" color="inherit" />
-                </span>
-                <span style={styles.toastText}>{toast.text}</span>
-                <button
-                  type="button"
-                  className="arc-btn arc-focusable"
-                  style={styles.toastDismiss}
-                  onClick={() => setToast(null)}
-                  aria-label="Dismiss notification">
-                  <Icon icon={XIcon} size="sm" color="inherit" />
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        <footer {...stylex.props(shell.dock, s.dockInner)}>
+          <p aria-live="polite" {...stylex.props(s.next)}>
+            {sentence}
+          </p>
+          {isToday ? (
+            walk > 0 ? (
+              <Button
+                label={`Undo the ${walk} minute walk`}
+                variant="secondary"
+                width="100%"
+                xstyle={shell.cta}
+                onClick={() => setWalk(0)}
+              />
+            ) : (
+              <Button
+                label="Plan the walk"
+                variant="primary"
+                width="100%"
+                icon={<Icon icon={FootprintsIcon} size="sm" />}
+                xstyle={shell.cta}
+                onClick={() => setIsPlanning(true)}
+              />
+            )
+          ) : (
+            <Button
+              label="Back to today"
+              variant="secondary"
+              width="100%"
+              xstyle={shell.cta}
+              onClick={() => setDay(TODAY)}
+            />
+          )}
+        </footer>
       </div>
+
+      <BottomSheet
+        isOpen={isPlanning}
+        onOpenChange={setIsPlanning}
+        label="Plan a walk"
+        height="hug"
+        padding={5}
+        style={SHEET}>
+        <div {...stylex.props(shell.sheetBody)}>
+          <div {...stylex.props(s.preview)}>
+            <svg viewBox="18 18 264 264" aria-hidden="true" {...stylex.props(s.previewRings)}>
+              {RINGS.map((each, i) => (
+                <RingArc
+                  key={each.id}
+                  id={each.id}
+                  radius={each.radius}
+                  share={shareOf(base)[i]}
+                  ghost={shareOf(planned)[i]}
+                />
+              ))}
+            </svg>
+            <div>
+              <Heading level={2} xstyle={s.minutes}>
+                {minutes} min
+              </Heading>
+              <p {...stylex.props(shell.note)}>
+                Adds {Math.round(minutes * CAL_PER_MINUTE)} cal, {minutes} exercise minutes and a
+                stand hour.
+              </p>
+            </div>
+          </div>
+          <Slider
+            label="Walk length"
+            isLabelHidden
+            min={5}
+            max={60}
+            value={minutes}
+            onChange={setMinutes}
+            formatValue={value => `${value} minutes`}
+            valueDisplay="none"
+          />
+          <p aria-live="polite" {...stylex.props(shell.body)}>
+            {plannedClosed.length === 3
+              ? minutes === needed
+                ? 'This is the shortest walk that closes all three.'
+                : 'Closes all three, with some to spare.'
+              : `Closes ${join(plannedClosed)}. ${needed - minutes} more minutes would close all three.`}
+          </p>
+          <Button
+            label="I did this walk"
+            variant="primary"
+            width="100%"
+            xstyle={shell.cta}
+            onClick={() => {
+              setWalk(minutes);
+              setIsPlanning(false);
+            }}
+          />
+        </div>
+      </BottomSheet>
     </div>
   );
 }
