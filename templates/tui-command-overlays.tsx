@@ -3,864 +3,969 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (a dimmed background chat transcript
- *   for the "Relay" terminal agent, a 4-section / 16-row help keymap, a
- *   9-row actions palette, and a 13-row settings dialog with three
- *   sandbox maintenance actions)
- * @output Terminal overlay-dialog specimen page: a dark monospace TUI
- *   stage shows a dimmed agent chat (pane title, user bubble, one tool
- *   box, status bar, input box) behind ONE of three centered rounded
- *   overlay dialogs — Help (cyan-titled 54ch box, yellow section headers,
- *   cyan 20ch key column), Actions (40ch palette with white-on-blue
- *   selection, letter-key + arrow-key + click selection), and Settings
- *   (52ch dialog with right-aligned values, a maintenance section, and a
- *   red "Wipe all files, memories, and context? y/n" confirm on Reset
- *   Sandbox). A SegmentedControl in normal page chrome switches the
- *   visible dialog; every dialog is keyboard-navigable once the stage is
- *   focused.
- * @position Page template; emitted by `astryx template tui-command-overlays`
+ * Terminal Command Overlays: the four boxes a terminal agent opens on top of
+ * itself. A fuzzy command palette, a model switcher, a permission prompt, and a
+ * help sheet.
  *
- * Frame: Layout height="fill". LayoutHeader carries token-based chrome
- * (title, caption, and the Help / Actions / Settings SegmentedControl).
- * LayoutContent hosts a var(--color-background-muted) backdrop that
- * centers the fixed dark terminal stage with a caption row underneath
- * naming the surface, so the template still reads in light demo chrome.
+ * Frame: a themed page with an index of the four overlays, and one dark terminal
+ * beside it. The overlays are real: picking a model changes the status line,
+ * allowing the command runs it, and the palette can open the other three.
+ *
+ * Keys, once the terminal has focus: K palette, M model, P permission, ? help,
+ * Esc closes. Arrows and Enter work inside every overlay.
  *
  * Responsive contract:
- * - The stage is a fixed dark surface: maxWidth 880, height 560,
- *   shrinking fluidly to the container width; the backdrop scrolls.
- * - Overlay dialogs are sized in ch units (54ch / 40ch / 52ch — the
- *   spec's column widths on the monospace root) and cap at
- *   calc(100% - 32px) so they never clip on narrow stages.
- * - Header chrome wraps: below ~640px the SegmentedControl drops under
- *   the title (flexWrap on the header row). No useElementWidth needed —
- *   the page is a single centered column at every width.
+ * - >900px: index on the left, terminal on the right.
+ * - <=900px: the index becomes a row of tabs above the terminal, and rows grow
+ *   to touch size.
  *
- * Color policy: the terminal stage is a scheme-locked dark surface
- * (colorScheme: 'dark', fixed batch-2 terminal palette as raw literals —
- * real TUIs are dark in both themes; do NOT tokenize these). Everything
- * outside the stage (header, captions, SegmentedControl) uses Astryx
- * tokens and follows the active color scheme.
+ * Theme: the page follows the scheme. The terminal is dark in both.
  *
- * Keyboard contract (stage focused, tabIndex 0):
- * - Help: ArrowUp/ArrowDown or j/k move the row highlight.
- * - Actions: arrows move, ↵ runs the highlighted action, a row's own
- *   letter key (n w S R e a p F ?) selects AND runs it, Esc clears the
- *   "ran" footer line. Clicking a row selects and runs it.
- * - Settings: arrows move, ↵ activates (value rows explain themselves;
- *   Refresh/Backup post a green ✓ line; Reset Sandbox asks the red y/n
- *   confirm — y wipes, n or Esc cancels).
+ * Fixture policy: fixed commands, models and timings. No clocks or randomness.
  */
 
 import {
+  useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
+  type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Kbd} from '@astryxdesign/core/Kbd';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
 
-// ============= TERMINAL PALETTE =============
-// Scheme-locked TUI surface: fixed dark palette (batch-2 terminal spec).
-// Raw literals are intentional — the stage stays dark in both themes and
-// must never be converted to theme tokens.
+// ============= FIXTURES =============
 
-const T = {
-  bg: '#0d1117',
-  panel: '#161b22',
-  border: '#30363d',
-  borderBright: '#3d444d',
-  text: '#e6edf3',
-  dim: '#8b949e',
-  green: '#3fb950',
-  yellow: '#d29922',
-  red: '#f85149',
-  cyan: '#39c5cf',
-  blue: '#58a6ff',
-  selectionBg: '#1f6feb',
-} as const;
+type Overlay = 'palette' | 'model' | 'permission' | 'help';
 
-const MONO_FONT =
-  "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+const OVERLAYS: {id: Overlay; key: string; name: string; what: string}[] = [
+  {id: 'palette', key: 'K', name: 'Palette', what: 'Find any command by a few letters'},
+  {id: 'model', key: 'M', name: 'Model', what: 'Weigh speed against depth and cost'},
+  {id: 'permission', key: 'P', name: 'Permission', what: 'Read a command before it runs'},
+  {id: 'help', key: '?', name: 'Help', what: 'Every key, with a filter'},
+];
+
+interface Command {
+  name: string;
+  hint: string;
+  opens?: Overlay;
+  /** The line it leaves in the transcript. */
+  says?: string;
+}
+
+const COMMANDS: Command[] = [
+  {name: 'Resume a session', hint: '7 saved', says: 'resumed “trim the icon set”'},
+  {name: 'Review changes', hint: '2 files', says: 'opened 2 files for review'},
+  {name: 'Restart the dev server', hint: 'port 5173', says: 'dev server is back on port 5173'},
+  {name: 'Rename this session', hint: '', says: 'renamed to “half the build time”'},
+  {name: 'Request a build', hint: 'asks first', opens: 'permission'},
+  {name: 'Switch model', hint: 'm', opens: 'model'},
+  {name: 'Show every key', hint: '?', opens: 'help'},
+  {name: 'Compact the conversation', hint: '58% full', says: 'compacted, 58% to 11%'},
+  {name: 'Copy the last reply', hint: '', says: 'copied the last reply'},
+  {name: 'Undo the last edit', hint: 'icons/index.ts', says: 'put icons/index.ts back'},
+  {name: 'Export as Markdown', hint: '', says: 'saved session.md'},
+  {name: 'Open the project folder', hint: '~/orchard', says: 'opened ~/orchard'},
+];
+
+const MODELS = [
+  {id: 'marten-1-max', what: 'Hard problems, long runs', speed: 2, depth: 5, price: '$15.00'},
+  {id: 'marten-1', what: 'Everyday coding', speed: 3, depth: 4, price: '$3.00'},
+  {id: 'marten-1-mini', what: 'Quick edits and questions', speed: 5, depth: 2, price: '$0.40'},
+  {id: 'local-7b', what: 'Runs on this machine', speed: 4, depth: 1, price: 'free'},
+];
+
+const EFFORTS = ['low', 'medium', 'high', 'max'];
+
+const CHOICES = [
+  {id: 'once', name: 'Allow once'},
+  {id: 'always', name: 'Always allow pnpm build in this folder'},
+  {id: 'no', name: 'No, do this instead'},
+] as const;
+
+const KEYS: {group: string; rows: [string, string][]}[] = [
+  {group: 'Open', rows: [['k', 'command palette'], ['m', 'switch model'], ['p', 'permission prompt'], ['?', 'this sheet']]},
+  {group: 'Move', rows: [['↑ ↓', 'one row'], ['g', 'top of the transcript'], ['G', 'end of the transcript'], ['tab', 'next pane']]},
+  {group: 'Write', rows: [['enter', 'send'], ['shift enter', 'new line'], ['@', 'add a file'], ['!', 'run a shell command']]},
+  {group: 'Run', rows: [['esc', 'stop, or close a box'], ['r', 'try again'], ['u', 'undo the last edit'], ['b', 'send to the background']]},
+];
+
+const SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+const BUILD_TICKS = 24;
+
+// ============= LOGIC =============
+
+/** Letters in order, scored for runs and word starts. Null when it does not fit. */
+function fuzzy(query: string, text: string): {score: number; at: number[]} | null {
+  const want = query.toLowerCase().replace(/\s/g, '');
+  const from = text.toLowerCase();
+  const at: number[] = [];
+  let score = 0;
+  let cursor = 0;
+  for (const letter of want) {
+    const found = from.indexOf(letter, cursor);
+    if (found < 0) return null;
+    if (at.length > 0 && found === at[at.length - 1] + 1) score += 4;
+    if (found === 0 || from[found - 1] === ' ') score += 3;
+    score -= (found - cursor) * 0.2;
+    at.push(found);
+    cursor = found + 1;
+  }
+  return {score, at};
+}
+
+type Build = {state: 'none' | 'running' | 'done' | 'denied'; tick: number; note: string};
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  headerRow: {flexWrap: 'wrap', rowGap: 'var(--spacing-2)'},
-  // Token-based backdrop behind the fixed dark stage.
-  backdrop: {
-    height: '100%',
-    overflowY: 'auto',
-    backgroundColor: 'var(--color-background-muted)',
+const HOVER = '@media (hover: hover)';
+const NARROW = '@media (max-width: 900px)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-background-body': 'light-dark(#F0EAF1, #231F27)',
+  '--color-text-primary': 'light-dark(#2A2030, #EFE8F2)',
+  '--color-text-secondary': 'light-dark(#6A5C70, #B3A6B9)',
+  '--color-border': 'light-dark(#D9CEDC, #3D3643)',
+  '--color-accent': 'light-dark(#8A2F6B, #F2A3D3)',
+  '--to-index-on': 'light-dark(#FFFFFF, #332D39)',
+  '--to-shadow': 'light-dark(0 24px 60px #3B1F4433, 0 24px 60px #00000070)',
+} as CSSProperties;
+
+const MONO = "ui-monospace, 'SF Mono', SFMono-Regular, Menlo, 'DejaVu Sans Mono', Consolas, monospace";
+
+const s = stylex.create({
+  page: {
+    display: 'grid',
+    gridTemplateColumns: {default: '248px minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'},
+    gridTemplateRows: {default: 'minmax(0, 1fr)', [NARROW]: 'auto minmax(0, 1fr)'},
+    gap: {default: 32, [NARROW]: 12},
+    height: '100dvh',
+    boxSizing: 'border-box',
+    overflow: 'hidden',
+    padding: {default: 32, [NARROW]: 12},
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 14,
+    lineHeight: 1.45,
   },
-  backdropInner: {
-    maxWidth: 960,
-    marginInline: 'auto',
-    padding: 'var(--spacing-6) var(--spacing-4)',
+
+  // ---- index ----
+  index: {minWidth: 0, alignSelf: {default: 'center', [NARROW]: 'start'}},
+  h1: {
+    margin: 0,
+    paddingInline: {default: 12, [NARROW]: 4},
+    fontSize: {default: 26, [NARROW]: 18},
+    lineHeight: 1.2,
+    fontWeight: 650,
+    letterSpacing: '-0.02em',
   },
-  captionRow: {flexWrap: 'wrap'},
-  // The terminal stage: fixed dark surface, monospace root.
+  picks: {
+    display: 'grid',
+    gridAutoFlow: {default: 'row', [NARROW]: 'column'},
+    gridAutoColumns: {default: 'auto', [NARROW]: 'minmax(0, 1fr)'},
+    gap: {default: 4, [NARROW]: 2},
+    margin: 0,
+    marginTop: {default: 20, [NARROW]: 8},
+    padding: 0,
+    listStyle: 'none',
+  },
+  pick: {
+    display: 'grid',
+    gridTemplateColumns: {default: 'minmax(0, 1fr) auto', [NARROW]: 'minmax(0, 1fr)'},
+    alignItems: 'center',
+    gap: '2px 12px',
+    width: '100%',
+    minHeight: {default: 64, [NARROW]: 40},
+    boxSizing: 'border-box',
+    paddingInline: {default: 12, [NARROW]: 4},
+    paddingBlock: {default: 10, [NARROW]: 0},
+    borderWidth: 0,
+    borderRadius: 10,
+    backgroundColor: {
+      default: 'transparent',
+      ':hover': {default: null, [HOVER]: 'var(--color-overlay-hover)'},
+    },
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    textAlign: {default: 'start', [NARROW]: 'center'},
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  pickOn: {backgroundColor: 'var(--to-index-on)'},
+  pickName: {display: 'block', fontWeight: 600},
+  pickWhat: {display: {default: 'block', [NARROW]: 'none'}, color: 'var(--color-text-secondary)'},
+  pickKey: {display: {default: 'inline-flex', [NARROW]: 'none'}},
+
+  // ---- terminal: fixed dark in both themes ----
   stage: {
     position: 'relative',
-    width: '100%',
-    maxWidth: 880,
-    height: 560,
-    marginInline: 'auto',
-    backgroundColor: T.bg,
-    border: `1px solid ${T.border}`,
-    borderRadius: 12,
-    overflow: 'hidden',
-    fontFamily: MONO_FONT,
-    fontSize: 12.5,
-    lineHeight: 1.6,
-    color: T.text,
-    colorScheme: 'dark',
-    cursor: 'default',
-  },
-  // ----- dimmed background transcript -----
-  bgChrome: {
-    position: 'absolute',
-    inset: 0,
     display: 'flex',
     flexDirection: 'column',
-    gap: 10,
-    padding: 16,
-    opacity: 0.5,
+    alignSelf: 'center',
+    minWidth: 0,
+    width: '100%',
+    height: '100%',
+    maxHeight: 800,
+    maxWidth: 1180,
+    boxSizing: 'border-box',
+    overflow: 'hidden',
+    borderRadius: 12,
+    backgroundColor: '#17131C',
+    color: '#E2DAE8',
+    colorScheme: 'dark',
+    boxShadow: 'var(--to-shadow)',
+    fontFamily: MONO,
+    fontSize: {default: 14, [NARROW]: 13},
+    lineHeight: '22px',
+    fontVariantLigatures: 'none',
+    outline: 'none',
   },
-  chatPane: {
-    position: 'relative',
+  back: {
+    display: 'flex',
+    flexDirection: 'column',
     flex: 1,
     minHeight: 0,
-    border: `1px solid ${T.border}`,
-    borderRadius: 8,
-    padding: '16px 14px 10px',
+    paddingInline: {default: '3ch', [NARROW]: '1.5ch'},
+    paddingBlock: 22,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+    transitionProperty: 'opacity',
+    transitionDuration: '120ms',
+  },
+  backDim: {opacity: 0.4},
+  row: {display: 'grid', gridTemplateColumns: '2ch minmax(0, 74ch)'},
+  gap: {marginTop: 22},
+  wrap: {whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'},
+  toolRow: {display: 'flex', gap: '1ch', paddingInlineStart: '2ch'},
+  toolName: {width: '5ch', fontWeight: 700, flexShrink: 0},
+  toolTarget: {minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  grow: {flex: 1, minWidth: 0},
+  timing: {
+    display: 'grid',
+    gridTemplateColumns: '8ch minmax(0, 40ch) auto',
+    gap: '4px 1ch',
+    alignItems: 'center',
+    marginTop: 11,
+    paddingInlineStart: '2ch',
+  },
+  timeBar: (pct: number) => ({width: `${pct}%`}),
+  timeInk: {display: 'block', height: 12, backgroundColor: '#5F5269'},
+  timeNew: {backgroundColor: '#F2A3D3'},
+  prompt: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '1ch',
+    height: 40,
+    flexShrink: 0,
+    marginInline: {default: '2ch', [NARROW]: '1ch'},
+    paddingInline: '1ch',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: '#4A3F54',
+    borderRadius: 5,
+  },
+  status: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '2ch',
+    height: 34,
+    flexShrink: 0,
+    paddingInline: {default: '3ch', [NARROW]: '2ch'},
+    color: '#A092AA',
+    whiteSpace: 'pre',
+  },
+  statusHint: {display: {default: 'inline', [NARROW]: 'none'}},
+  dim: {color: '#A092AA'},
+  bright: {color: '#FBF7FD', fontWeight: 700},
+  rose: {color: '#F2A3D3'},
+  gold: {color: '#EBC77A'},
+  green: {color: '#A3D9A0'},
+  red: {color: '#F79A94'},
+  sky: {color: '#A6C5F7'},
+
+  // ---- overlay box ----
+  box: {
+    position: 'absolute',
+    left: '50%',
+    top: {default: '10%', [NARROW]: 36},
     display: 'flex',
     flexDirection: 'column',
-    gap: 8,
-    overflow: 'hidden',
+    width: '64ch',
+    maxWidth: 'calc(100% - 3ch)',
+    maxHeight: {default: 'calc(90% - 96px)', [NARROW]: 'calc(100% - 132px)'},
+    boxSizing: 'border-box',
+    borderWidth: 1,
+    borderStyle: 'solid',
+    borderColor: '#F2A3D3',
+    borderRadius: 5,
+    backgroundColor: '#211A28',
+    boxShadow: '1ch 11px 0 0 #0B080E',
+    transform: 'translateX(-50%)',
   },
-  paneTitle: {
+  boxWarn: {borderColor: '#EBC77A'},
+  boxWide: {width: '76ch'},
+  boxTitle: {
     position: 'absolute',
     top: -11,
-    left: 12,
-    backgroundColor: T.bg,
-    paddingInline: 4,
-    color: T.dim,
+    left: '2ch',
+    paddingInline: '1ch',
+    borderRadius: 3,
+    backgroundColor: '#F2A3D3',
+    color: '#211A28',
+    fontWeight: 700,
     whiteSpace: 'pre',
   },
-  userBubble: {
-    alignSelf: 'flex-end',
-    maxWidth: '70%',
-    border: `1px solid ${T.border}`,
-    borderRadius: 6,
-    padding: '3px 10px',
-  },
-  toolBox: {
-    border: `1px solid ${T.border}`,
-    borderRadius: 6,
-    overflow: 'hidden',
-    maxWidth: 560,
-  },
-  toolBoxHeader: {
-    display: 'flex',
-    gap: 8,
-    alignItems: 'baseline',
-    padding: '3px 10px',
-    borderBottom: `1px solid ${T.border}`,
-    backgroundColor: T.panel,
-  },
-  toolBoxBody: {padding: '4px 10px', whiteSpace: 'pre'},
-  inputBox: {
-    border: `1px solid ${T.border}`,
-    borderRadius: 8,
-    padding: '7px 12px',
-    color: T.dim,
-    whiteSpace: 'pre',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  statusBar: {
-    display: 'flex',
-    gap: 14,
-    alignItems: 'baseline',
-    paddingInline: 4,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  scrim: {
-    position: 'absolute',
-    inset: 0,
-    backgroundColor: 'rgba(1, 4, 9, 0.55)',
-  },
-  // ----- overlay dialogs -----
-  // Wrapper stays overflow-visible so the on-border title span is never
-  // clipped; the inner dialogBody owns scrolling when content is tall.
-  dialog: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    transform: 'translate(-50%, -50%)',
-    maxWidth: 'calc(100% - 32px)',
-    maxHeight: 'calc(100% - 48px)',
-    display: 'flex',
-    flexDirection: 'column',
-    backgroundColor: T.panel,
-    border: `1px solid ${T.borderBright}`,
-    borderRadius: 8,
-    boxShadow: '0 16px 48px rgba(0, 0, 0, 0.6)',
-  },
-  dialogBody: {
-    flex: '1 1 auto',
+  boxTitleWarn: {backgroundColor: '#EBC77A'},
+  boxBody: {
     minHeight: 0,
     overflowY: 'auto',
-    paddingBlock: '14px 10px',
+    paddingBlock: 6,
+    scrollbarWidth: 'thin',
+    scrollbarColor: '#4A3F54 transparent',
   },
-  dialogTitle: {
-    position: 'absolute',
-    top: -10,
-    left: 14,
-    backgroundColor: T.panel,
-    color: T.cyan,
-    fontWeight: 600,
-    whiteSpace: 'pre',
-  },
-  sectionHeader: {
-    color: T.yellow,
-    padding: '8px 16px 1px',
-  },
-  helpRow: {
+  boxBodyTop: {paddingTop: 18},
+  boxFoot: {
     display: 'flex',
-    padding: '1px 16px',
-  },
-  helpKeyCell: {
-    width: '20ch',
+    flexWrap: 'wrap',
+    gap: '0 2ch',
     flexShrink: 0,
-    color: T.cyan,
-    whiteSpace: 'pre',
+    paddingInline: '2ch',
+    paddingBlock: 6,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: '#3B3145',
+    color: '#A092AA',
   },
-  optionRow: {
-    display: 'flex',
-    gap: 8,
-    alignItems: 'baseline',
-    padding: '2px 16px',
+  escape: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: {default: 'inherit', ':hover': {default: null, [HOVER]: '#FBF7FD'}},
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: 'inherit',
     cursor: 'pointer',
+    outline: 'none',
   },
-  hintRow: {
-    marginTop: 8,
-    padding: '5px 16px 0',
-    borderTop: `1px solid ${T.border}`,
-    color: T.dim,
-    whiteSpace: 'pre-wrap',
+  find: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '1ch',
+    height: 32,
+    flexShrink: 0,
+    marginTop: 12,
+    paddingInline: '2ch',
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: '#3B3145',
+    paddingBottom: 6,
   },
-  settingsValue: {
-    marginLeft: 'auto',
-    color: T.dim,
-    whiteSpace: 'pre',
+  input: {
+    flex: 1,
+    minWidth: 0,
+    height: 26,
+    padding: 0,
+    borderWidth: 0,
+    outline: 'none',
+    backgroundColor: 'transparent',
+    color: '#FBF7FD',
+    caretColor: '#F2A3D3',
+    fontFamily: 'inherit',
+    fontSize: {default: 14, [NARROW]: 16},
+    '::placeholder': {color: '#A092AA', opacity: 1},
   },
-  separator: {
-    borderTop: `1px solid ${T.border}`,
-    marginBlock: 6,
+  option: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '1ch',
+    width: '100%',
+    minHeight: {default: 24, [NARROW]: 38},
+    padding: 0,
+    paddingInline: '2ch',
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: 'none',
   },
-  confirmLine: {
-    marginTop: 8,
-    padding: '6px 16px 0',
-    borderTop: `1px solid ${T.border}`,
-    color: T.red,
-    whiteSpace: 'pre-wrap',
+  optionOn: {backgroundColor: '#F2A3D3', color: '#211A28'},
+  optionWarn: {backgroundColor: '#EBC77A', color: '#211A28'},
+  hit: {color: '#F2A3D3', fontWeight: 700},
+  hitOn: {color: 'inherit', fontWeight: 700, textDecorationLine: 'underline', textUnderlineOffset: 3},
+  none: {paddingInline: '2ch', color: '#A092AA'},
+
+  // ---- model ----
+  model: {
+    display: 'grid',
+    gridTemplateColumns: {default: '1ch 15ch minmax(0, 1fr) 7ch 7ch 7ch', [NARROW]: '1ch minmax(0, 1fr) 6ch 6ch'},
+    gap: '0 1ch',
   },
-};
+  modelHead: {color: '#A092AA', paddingInline: '2ch'},
+  onlyWide: {display: {default: 'block', [NARROW]: 'none'}, minWidth: 0},
+  end: {textAlign: 'end'},
+  pips: {display: 'flex', gap: 2},
+  pip: {width: 7, height: 11, backgroundColor: 'currentColor', opacity: 0.22},
+  pipOn: {opacity: 1},
+  effort: {
+    display: 'grid',
+    gridTemplateColumns: '8ch minmax(0, 1fr)',
+    alignItems: 'center',
+    marginTop: 10,
+    paddingInline: '2ch',
+    paddingTop: 10,
+    paddingBottom: 6,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: '#3B3145',
+  },
+  steps: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 3},
+  stepBtn: {
+    height: {default: 24, [NARROW]: 38},
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: '#352B3F',
+    color: '#C9BED1',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    cursor: 'pointer',
+    outline: 'none',
+  },
+  stepOn: {backgroundColor: '#A6C5F7', color: '#17131C', fontWeight: 700},
 
-// ============= DATA =============
-// Deterministic fixtures only — fixed strings, no clocks, no randomness.
+  // ---- permission ----
+  ask: {paddingInline: '2ch'},
+  shell: {
+    marginBlock: 10,
+    marginInline: '2ch',
+    paddingInline: '2ch',
+    paddingBlock: 8,
+    backgroundColor: '#120E16',
+    color: '#FBF7FD',
+    overflowWrap: 'anywhere',
+  },
+  effects: {
+    display: 'grid',
+    gridTemplateColumns: {default: '14ch minmax(0, 1fr)', [NARROW]: '12ch minmax(0, 1fr)'},
+    margin: 0,
+    marginBottom: 12,
+    paddingInline: '2ch',
+  },
+  dd: {margin: 0},
 
-const SURFACE_NAME = 'Relay terminal';
-const SESSION_TITLE = ' fix flaky deploy checks │ Relay Ultra ';
+  // ---- help ----
+  sheet: {
+    display: 'grid',
+    gridTemplateColumns: {default: '1fr 1fr', [NARROW]: '1fr'},
+    gap: '16px 3ch',
+    paddingInline: '2ch',
+    paddingBlock: 8,
+  },
+  group: {margin: 0, fontSize: 'inherit', fontWeight: 700, color: '#EBC77A'},
+  keyRow: {display: 'grid', gridTemplateColumns: '12ch minmax(0, 1fr)'},
+});
 
-type OverlayId = 'help' | 'actions' | 'settings';
+// ============= PIECES =============
 
-// --- background transcript (dimmed; purely decorative) ---
-
-const BG_ASSISTANT_LINES = [
-  'Pulled the last 5 runs — the failure is a race in the',
-  'deploy smoke test, not the pipeline itself. Reproducing',
-  'it locally before I patch the retry window.',
-];
-
-const BG_TOOL_OUTPUT = [
-  {text: '✓ completed', color: T.green},
-  {text: '$ pnpm test --filter deploy', color: T.cyan},
-  {text: 'RUN  deploy/smoke.spec.ts', color: T.dim},
-  {text: 'FAIL retry window closed after 2 attempts', color: T.dim},
-  {text: '  ... (14 more lines)', color: T.dim},
-];
-
-const BG_STATUS_KEYS: ReadonlyArray<{key: string; label: string}> = [
-  {key: '↵', label: 'send'},
-  {key: 'Esc', label: 'scroll'},
-  {key: 'ctrl+o', label: 'actions'},
-  {key: 'Tab', label: 'messages'},
-  {key: '?', label: 'help'},
-];
-
-// --- HELP dialog: 4 yellow section headers, 16 key rows ---
-
-interface HelpSection {
+function Box({
+  title,
+  foot,
+  escape,
+  onEscape,
+  isWarn = false,
+  isWide = false,
+  children,
+}: {
   title: string;
-  rows: ReadonlyArray<{keys: string; desc: string}>;
+  foot: string[];
+  /** What Esc does here. It is also a button, for touch. */
+  escape: string;
+  onEscape: () => void;
+  isWarn?: boolean;
+  isWide?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div role="dialog" aria-label={title} {...stylex.props(s.box, isWide && s.boxWide, isWarn && s.boxWarn)}>
+      <span {...stylex.props(s.boxTitle, isWarn && s.boxTitleWarn)}>{title}</span>
+      {children}
+      <div {...stylex.props(s.boxFoot)}>
+        {foot.map(item => (
+          <span key={item}>{item}</span>
+        ))}
+        <button type="button" tabIndex={-1} onClick={onEscape} {...stylex.props(s.escape)}>
+          {escape}
+        </button>
+      </div>
+    </div>
+  );
 }
 
-const HELP_SECTIONS: readonly HelpSection[] = [
-  {
-    title: 'Navigation',
-    rows: [
-      {keys: '↑/↓ or j/k', desc: 'Move between sessions'},
-      {keys: 'Tab', desc: 'Cycle message panes'},
-      {keys: '1-4', desc: 'Jump to kanban lane'},
-    ],
-  },
-  {
-    title: 'Chat',
-    rows: [
-      {keys: '↵', desc: 'Send message'},
-      {keys: 'Esc', desc: 'Enter scroll mode'},
-      {keys: 'ctrl+x', desc: 'Stop the running agent'},
-      {keys: '/', desc: 'Slash commands'},
-      {keys: '@', desc: 'Attach a file'},
-    ],
-  },
-  {
-    title: 'Session Management',
-    rows: [
-      {keys: 'n', desc: 'New session'},
-      {keys: 'K', desc: 'Fork conversation'},
-      {keys: 'p', desc: 'Pin / unpin session'},
-      {keys: 'a', desc: 'Archive session'},
-      {keys: 'Z', desc: 'Schedules'},
-    ],
-  },
-  {
-    title: 'Tools & Settings',
-    rows: [
-      {keys: 'm', desc: 'Change model / yap level'},
-      {keys: 'ctrl+o', desc: 'Actions palette'},
-      {keys: 'ctrl+u', desc: 'Update to v1.2.4'},
-    ],
-  },
-];
-
-// Flattened highlight indices, precomputed once at module level so render
-// never mutates a cursor: each key row knows its position in the single
-// arrow-key sequence that spans all four sections.
-const HELP_SECTIONS_INDEXED = (() => {
-  let flatIndex = 0;
-  return HELP_SECTIONS.map(section => ({
-    title: section.title,
-    rows: section.rows.map(row => ({...row, flatIndex: flatIndex++})),
-  }));
-})();
-
-const HELP_ROW_COUNT = HELP_SECTIONS.reduce(
-  (total, section) => total + section.rows.length,
-  0,
-);
-
-// --- ACTIONS palette: letter key + label rows ---
-
-const ACTIONS: ReadonlyArray<{key: string; label: string}> = [
-  {key: 'n', label: 'New session'},
-  {key: 'w', label: 'Switch workspace'},
-  {key: 'S', label: 'Share link'},
-  {key: 'R', label: 'Rename'},
-  {key: 'e', label: 'Export as Markdown'},
-  {key: 'a', label: 'Archive'},
-  {key: 'p', label: 'Pin / unpin'},
-  {key: 'F', label: 'Browse files'},
-  {key: '?', label: 'About'},
-];
-
-// --- SETTINGS dialog: 10 value rows + separator + 3 maintenance rows ---
-
-interface SettingsRow {
-  id: string;
-  label: string;
-  value?: string;
-  valueColor?: string;
-  hasNodeDot?: boolean;
-  kind: 'value' | 'maintenance';
-  isDanger?: boolean;
+function Hits({text, at, isOn}: {text: string; at: number[]; isOn: boolean}) {
+  return (
+    <span>
+      {[...text].map((letter, i) =>
+        at.includes(i) ? (
+          <span key={i} {...stylex.props(isOn ? s.hitOn : s.hit)}>
+            {letter}
+          </span>
+        ) : (
+          letter
+        ),
+      )}
+    </span>
+  );
 }
 
-const SETTINGS_ROWS: readonly SettingsRow[] = [
-  {id: 'env', label: 'Environment Variables', value: '3 set', kind: 'value'},
-  {
-    id: 'repos',
-    label: 'Connected Repos',
-    value: '2 connected',
-    kind: 'value',
-  },
-  {
-    id: 'nodes',
-    label: 'Active Nodes',
-    value: 'cli:laptop',
-    hasNodeDot: true,
-    kind: 'value',
-  },
-  {id: 'model', label: 'Default Model', value: 'relay-ultra', kind: 'value'},
-  {id: 'yap', label: 'Yap Level', value: 'concise', kind: 'value'},
-  {
-    id: 'bell',
-    label: 'Bell on Done',
-    value: 'on',
-    valueColor: T.green,
-    kind: 'value',
-  },
-  {id: 'sound', label: 'Notification Sound', value: 'chime', kind: 'value'},
-  {id: 'scroll', label: 'Scroll Step', value: '5 lines', kind: 'value'},
-  {id: 'kanban', label: 'Kanban Refresh', value: '30s', kind: 'value'},
-  {id: 'compact', label: 'Auto-compact', value: 'at 85%', kind: 'value'},
-  {id: 'refresh', label: 'Refresh Sandbox', kind: 'maintenance'},
-  {
-    id: 'reset',
-    label: 'Reset Sandbox',
-    kind: 'maintenance',
-    isDanger: true,
-  },
-  {id: 'backup', label: 'Create Backup', kind: 'maintenance'},
-];
-
-// Index of the first maintenance row — the separator renders above it.
-const MAINTENANCE_START = SETTINGS_ROWS.findIndex(
-  row => row.kind === 'maintenance',
-);
-
-interface SettingsNote {
-  tone: 'success' | 'dim';
-  text: string;
+function Pips({value}: {value: number}) {
+  return (
+    <span role="img" aria-label={`${value} of 5`} {...stylex.props(s.pips)}>
+      {[1, 2, 3, 4, 5].map(i => (
+        <span key={i} {...stylex.props(s.pip, i <= value && s.pipOn)} />
+      ))}
+    </span>
+  );
 }
-
-const SETTINGS_NOTES: Record<string, SettingsNote> = {
-  refresh: {tone: 'success', text: '✓ Sandbox refreshed — 12 skills reloaded'},
-  backup: {
-    tone: 'success',
-    text: '✓ Backup created — relay-backup-2026-07-12.tar.gz',
-  },
-  value: {tone: 'dim', text: '↵ opens the editor for this setting in the full app'},
-};
 
 // ============= PAGE =============
 
-export default function TuiCommandOverlaysTemplate() {
-  const stageRef = useRef<HTMLDivElement | null>(null);
+export default function TuiCommandOverlays() {
+  const [overlay, setOverlay] = useState<Overlay | null>('palette');
+  const [query, setQuery] = useState('re');
+  const [at, setAt] = useState(0);
+  const [modelId, setModelId] = useState('marten-1');
+  const [effort, setEffort] = useState(1);
+  const [isSaying, setIsSaying] = useState(false);
+  const [build, setBuild] = useState<Build>({state: 'none', tick: 0, note: ''});
+  const [isTrusted, setIsTrusted] = useState(false);
+  const [log, setLog] = useState<string[]>([]);
+  const stage = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const hasTouched = useRef(false);
 
-  const [overlay, setOverlay] = useState<OverlayId>('help');
-  // Help: highlighted key row (flattened across sections).
-  const [helpIndex, setHelpIndex] = useState(0);
-  // Actions: highlighted row + the last action that "ran".
-  const [actionIndex, setActionIndex] = useState(0);
-  const [lastAction, setLastAction] = useState<string | null>(null);
-  // Settings: highlighted row, transient note, and the reset confirm.
-  const [settingsIndex, setSettingsIndex] = useState(0);
-  const [settingsNote, setSettingsNote] = useState<SettingsNote | null>(null);
-  const [isConfirmingReset, setIsConfirmingReset] = useState(false);
-
-  const switchOverlay = (value: string) => {
-    setOverlay(value as OverlayId);
-    // Transient dialog state never survives a specimen switch.
-    setLastAction(null);
-    setSettingsNote(null);
-    setIsConfirmingReset(false);
-    stageRef.current?.focus();
-  };
-
-  const runAction = (index: number) => {
-    setActionIndex(index);
-    setLastAction(ACTIONS[index].label);
-  };
-
-  const activateSettingsRow = (index: number) => {
-    const row = SETTINGS_ROWS[index];
-    setSettingsIndex(index);
-    if (row.id === 'reset') {
-      setSettingsNote(null);
-      setIsConfirmingReset(true);
-      return;
-    }
-    setIsConfirmingReset(false);
-    setSettingsNote(
-      row.kind === 'maintenance' ? SETTINGS_NOTES[row.id] : SETTINGS_NOTES.value,
-    );
-  };
-
-  const handleStageKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const {key} = event;
-    const isDown = key === 'ArrowDown' || key === 'j';
-    const isUp = key === 'ArrowUp' || key === 'k';
-
-    if (overlay === 'help') {
-      if (isDown) {
-        setHelpIndex(prev => Math.min(prev + 1, HELP_ROW_COUNT - 1));
-      } else if (isUp) {
-        setHelpIndex(prev => Math.max(prev - 1, 0));
-      } else {
-        return;
-      }
-      event.preventDefault();
-      return;
-    }
-
-    if (overlay === 'actions') {
-      if (isDown) {
-        setActionIndex(prev => Math.min(prev + 1, ACTIONS.length - 1));
-      } else if (isUp) {
-        setActionIndex(prev => Math.max(prev - 1, 0));
-      } else if (key === 'Enter') {
-        runAction(actionIndex);
-      } else if (key === 'Escape') {
-        setLastAction(null);
-      } else {
-        const matched = ACTIONS.findIndex(action => action.key === key);
-        if (matched === -1) {
-          return;
-        }
-        runAction(matched);
-      }
-      event.preventDefault();
-      return;
-    }
-
-    // Settings.
-    if (isConfirmingReset) {
-      if (key === 'y') {
-        setIsConfirmingReset(false);
-        setSettingsNote({
-          tone: 'success',
-          text: '✓ Sandbox reset — files, memories, and context wiped',
-        });
-      } else if (key === 'n' || key === 'Escape') {
-        setIsConfirmingReset(false);
-      } else {
-        return;
-      }
-      event.preventDefault();
-      return;
-    }
-    if (isDown) {
-      setSettingsIndex(prev => Math.min(prev + 1, SETTINGS_ROWS.length - 1));
-    } else if (isUp) {
-      setSettingsIndex(prev => Math.max(prev - 1, 0));
-    } else if (key === 'Enter') {
-      activateSettingsRow(settingsIndex);
-    } else if (key === 'Escape') {
-      setSettingsNote(null);
-    } else {
-      return;
-    }
-    event.preventDefault();
-  };
-
-  // ----- dimmed background transcript -----
-
-  const backgroundChat = (
-    <div style={styles.bgChrome} aria-hidden>
-      <div style={styles.chatPane}>
-        <span style={styles.paneTitle}>{SESSION_TITLE}</span>
-        <div style={styles.userBubble}>
-          the deploy check on PR #482 is flaky again — can you take a look?
-        </div>
-        {BG_ASSISTANT_LINES.map(line => (
-          <div key={line}>{line}</div>
-        ))}
-        <div style={styles.toolBox}>
-          <div style={styles.toolBoxHeader}>
-            <span style={{color: T.dim}}>{'▾'}</span>
-            <span style={{color: T.yellow}}>bash</span>
-            <span style={{color: T.dim}}>pnpm test --filter deploy</span>
-            <span style={{marginLeft: 'auto', color: T.green}}>{'✓'}</span>
-            <span style={{color: T.dim}}>1.5s</span>
-          </div>
-          <div style={styles.toolBoxBody}>
-            {BG_TOOL_OUTPUT.map(line => (
-              <div key={line.text} style={{color: line.color}}>
-                {line.text}
-              </div>
-            ))}
-          </div>
-        </div>
-        <div style={{color: T.dim}}>
-          <span style={{color: T.green}}>{'●'}</span>
-          {' pondering...(ctrl+x to stop)'}
-        </div>
-      </div>
-      <div style={styles.inputBox}>
-        {'Type a message...  ( / for commands, @ for files )'}
-      </div>
-      <div style={styles.statusBar}>
-        {BG_STATUS_KEYS.map(pair => (
-          <span key={pair.key}>
-            <span style={{color: T.yellow}}>{pair.key}</span>
-            <span style={{color: T.dim}}>{` ${pair.label}`}</span>
-          </span>
-        ))}
-        <span style={{marginLeft: 'auto', color: T.yellow}}>
-          {'↑ v1.2.3 (ctrl+u)'}
-        </span>
-      </div>
-    </div>
+  const found = useMemo(
+    () =>
+      COMMANDS.flatMap(command => {
+        const match = fuzzy(query, command.name);
+        return match ? [{command, ...match}] : [];
+      }).sort((a, b) => b.score - a.score),
+    [query],
   );
+  const sheet = useMemo(() => {
+    const want = query.trim().toLowerCase();
+    return KEYS.map(item => ({
+      ...item,
+      rows: item.rows.filter(([key, what]) => `${key} ${what}`.toLowerCase().includes(want)),
+    })).filter(item => item.rows.length > 0);
+  }, [query]);
 
-  // ----- HELP overlay -----
+  const isBuilding = build.state === 'running';
+  useEffect(() => {
+    if (!isBuilding) return undefined;
+    const timer = window.setInterval(() => {
+      setBuild(now =>
+        now.tick + 1 >= BUILD_TICKS ? {...now, state: 'done', tick: BUILD_TICKS} : {...now, tick: now.tick + 1},
+      );
+    }, 90);
+    return () => window.clearInterval(timer);
+  }, [isBuilding]);
 
-  const helpDialog = (
-    <div
-      role="dialog"
-      aria-label="Help — keyboard shortcuts"
-      style={{...styles.dialog, width: '54ch'}}>
-      <span style={styles.dialogTitle}>{' Help '}</span>
-      <div style={styles.dialogBody}>
-        {HELP_SECTIONS_INDEXED.map(section => (
-          <div key={section.title}>
-            <div style={styles.sectionHeader}>{section.title}</div>
-            {section.rows.map(row => (
-              <div
-                key={row.keys}
-                style={{
-                  ...styles.helpRow,
-                  backgroundColor:
-                    row.flatIndex === helpIndex
-                      ? 'rgba(88, 166, 255, 0.14)'
-                      : undefined,
-                }}>
-                <span style={styles.helpKeyCell}>{row.keys}</span>
-                <span style={{color: T.text}}>{row.desc}</span>
-              </div>
-            ))}
-          </div>
-        ))}
-        <div style={styles.hintRow}>
-          <span style={{color: T.yellow}}>{'↑↓'}</span>
-          {' move   '}
-          <span style={{color: T.yellow}}>esc</span>
-          {' close'}
-        </div>
-      </div>
-    </div>
-  );
+  // Only take focus after the reader has used the page, never on load.
+  useEffect(() => {
+    if (!hasTouched.current) return;
+    if (input.current) input.current.focus({preventScroll: true});
+    else stage.current?.focus({preventScroll: true});
+  }, [overlay, isSaying]);
 
-  // ----- ACTIONS overlay -----
+  function open(next: Overlay | null) {
+    hasTouched.current = true;
+    setOverlay(next);
+    setQuery('');
+    setIsSaying(false);
+    setAt(next === 'model' ? MODELS.findIndex(item => item.id === modelId) : 0);
+  }
+  function startBuild() {
+    setBuild({state: 'running', tick: 0, note: ''});
+    open(null);
+  }
+  function runCommand(command: Command) {
+    if (command.opens === 'permission' && isTrusted) startBuild();
+    else if (command.opens) open(command.opens);
+    else {
+      if (command.says) setLog(all => [...all.slice(-2), command.says ?? '']);
+      open(null);
+    }
+  }
+  function chooseModel(index: number) {
+    setModelId(MODELS[index].id);
+    open(null);
+  }
+  function decide(index: number) {
+    const choice = CHOICES[index].id;
+    if (choice === 'no') {
+      setAt(index);
+      setQuery('');
+      setIsSaying(true);
+      return;
+    }
+    if (choice === 'always') setIsTrusted(true);
+    startBuild();
+  }
+  function sayInstead() {
+    setBuild({state: 'denied', tick: 0, note: query.trim()});
+    open(null);
+  }
 
-  const actionsDialog = (
-    <div
-      role="dialog"
-      aria-label="Actions palette"
-      style={{...styles.dialog, width: '40ch'}}>
-      <span style={styles.dialogTitle}>{' Actions '}</span>
-      <div style={styles.dialogBody}>
-        <div role="listbox" aria-label="Actions">
-          {ACTIONS.map((action, index) => {
-            const isSelected = index === actionIndex;
-            return (
-              <div
-                key={action.key}
-                role="option"
-                aria-selected={isSelected}
-                style={{
-                  ...styles.optionRow,
-                  backgroundColor: isSelected ? T.selectionBg : undefined,
-                  color: isSelected ? '#ffffff' : T.text,
-                }}
-                onClick={() => runAction(index)}>
-                <span
-                  style={{
-                    width: '2ch',
-                    flexShrink: 0,
-                    color: isSelected ? '#ffffff' : T.cyan,
-                  }}>
-                  {action.key}
+  const count =
+    overlay === 'palette' ? found.length : overlay === 'model' ? MODELS.length : overlay === 'permission' ? CHOICES.length : 0;
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const isTyping = event.target instanceof HTMLInputElement;
+    const key = event.key;
+    let didHandle = true;
+    if (key === 'Escape') {
+      if (isSaying) setIsSaying(false);
+      else open(null);
+    } else if (key === 'ArrowDown' && count > 0) setAt((at + 1) % count);
+    else if (key === 'ArrowUp' && count > 0) setAt((at - 1 + count) % count);
+    else if (overlay === 'model' && key === 'ArrowRight') setEffort(Math.min(effort + 1, EFFORTS.length - 1));
+    else if (overlay === 'model' && key === 'ArrowLeft') setEffort(Math.max(effort - 1, 0));
+    else if (key === 'Enter') {
+      if (isSaying) sayInstead();
+      else if (overlay === 'palette' && found[at]) runCommand(found[at].command);
+      else if (overlay === 'model') chooseModel(at);
+      else if (overlay === 'permission') decide(at);
+      else didHandle = overlay !== null;
+    } else if (overlay === 'permission' && !isTyping && ['1', '2', '3'].includes(key)) decide(Number(key) - 1);
+    else if (!isTyping && key.toLowerCase() === 'k') open('palette');
+    else if (!isTyping && key.toLowerCase() === 'm') open('model');
+    else if (!isTyping && key.toLowerCase() === 'p') open('permission');
+    else if (!isTyping && key === '?') open('help');
+    else didHandle = false;
+    if (didHandle) event.preventDefault();
+  }
+
+  return (
+    <div style={brandVars} {...stylex.props(s.page)}>
+      <nav aria-label="Overlays" {...stylex.props(s.index)}>
+        <h1 {...stylex.props(s.h1)}>Terminal overlays</h1>
+        <ul {...stylex.props(s.picks)}>
+          {OVERLAYS.map(item => (
+            <li key={item.id}>
+              <button
+                type="button"
+                aria-pressed={overlay === item.id}
+                onClick={() => open(item.id)}
+                {...stylex.props(s.pick, overlay === item.id && s.pickOn)}>
+                <span>
+                  <span {...stylex.props(s.pickName)}>{item.name}</span>
+                  <span {...stylex.props(s.pickWhat)}>{item.what}</span>
                 </span>
-                <span>{action.label}</span>
+                <span {...stylex.props(s.pickKey)}>
+                  <Kbd keys={item.key} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div
+        ref={stage}
+        role="application"
+        aria-label="Marten, a coding agent in the terminal"
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        {...stylex.props(s.stage)}>
+        <div {...stylex.props(s.back, overlay !== null && s.backDim)}>
+          <div {...stylex.props(s.row)}>
+            <span {...stylex.props(s.sky)}>›</span>
+            <span {...stylex.props(s.wrap, s.bright)}>Cut the build time in half.</span>
+          </div>
+          <div {...stylex.props(s.row, s.gap)}>
+            <span {...stylex.props(s.rose)}>▲</span>
+            <span {...stylex.props(s.wrap)}>
+              The build spends 40 seconds on icons nobody imports. I took them out. Next I’ll clear the old output and
+              time it again.
+            </span>
+          </div>
+          <div {...stylex.props(s.gap)}>
+            <div {...stylex.props(s.toolRow)}>
+              <span {...stylex.props(s.green)}>✓</span>
+              <span {...stylex.props(s.toolName)}>Read</span>
+              <span {...stylex.props(s.toolTarget)}>vite.config.ts</span>
+              <span {...stylex.props(s.dim)}>88 lines</span>
+            </div>
+            <div {...stylex.props(s.toolRow)}>
+              <span {...stylex.props(s.green)}>✓</span>
+              <span {...stylex.props(s.toolName)}>Edit</span>
+              <span {...stylex.props(s.toolTarget)}>icons/index.ts</span>
+              <span {...stylex.props(s.green)}>+12</span>
+              <span {...stylex.props(s.red)}>−418</span>
+            </div>
+            <div {...stylex.props(s.toolRow)}>
+              <span
+                {...stylex.props(
+                  build.state === 'done' ? s.green : build.state === 'denied' ? s.red : s.gold,
+                )}>
+                {build.state === 'done' ? '✓' : build.state === 'denied' ? '✗' : isBuilding ? SPINNER[build.tick % SPINNER.length] : '?'}
+              </span>
+              <span {...stylex.props(s.toolName)}>Run</span>
+              <span {...stylex.props(s.toolTarget)}>rm -rf dist && pnpm build</span>
+              <span {...stylex.props(s.dim, s.statusHint)}>
+                {build.state === 'none' ? 'needs you' : build.state === 'denied' ? 'you said no' : isBuilding ? 'building' : 'done'}
+              </span>
+            </div>
+          </div>
+          <div {...stylex.props(s.timing)}>
+            <span {...stylex.props(s.dim)}>before</span>
+            <span {...stylex.props(s.timeInk, s.timeBar(100))} />
+            <span>71s</span>
+            <span {...stylex.props(s.dim)}>after</span>
+            <span
+              {...stylex.props(
+                s.timeInk,
+                s.timeNew,
+                s.timeBar(build.state === 'none' || build.state === 'denied' ? 0 : (build.tick / BUILD_TICKS) * 41),
+              )}
+            />
+            <span>
+              {build.state === 'done' ? '29s' : isBuilding ? `${Math.round((build.tick / BUILD_TICKS) * 29)}s` : '?'}
+            </span>
+          </div>
+          {build.state === 'done' && (
+            <div {...stylex.props(s.row, s.gap)}>
+              <span {...stylex.props(s.rose)}>▲</span>
+              <span {...stylex.props(s.wrap)}>71 seconds down to 29. That is better than half.</span>
+            </div>
+          )}
+          {build.state === 'denied' && (
+            <>
+              <div {...stylex.props(s.row, s.gap)}>
+                <span {...stylex.props(s.sky)}>›</span>
+                <span {...stylex.props(s.wrap, s.bright)}>
+                  {build.note === '' ? 'No, leave dist alone.' : build.note}
+                </span>
               </div>
-            );
-          })}
-        </div>
-        <div style={styles.hintRow}>
-          <span style={{color: T.yellow}}>{'key/↵'}</span>
-          {' select   '}
-          <span style={{color: T.yellow}}>esc</span>
-          {' close'}
-          {lastAction != null && (
-            <div style={{color: T.green}}>{`✓ ran: ${lastAction}`}</div>
+              <div {...stylex.props(s.row, s.gap)}>
+                <span {...stylex.props(s.rose)}>▲</span>
+                <span {...stylex.props(s.wrap)}>All right. I won’t touch dist.</span>
+              </div>
+            </>
+          )}
+          {log.length > 0 && (
+            <div {...stylex.props(s.gap)}>
+              {log.map((line, i) => (
+                <div key={`${i}-${line}`} {...stylex.props(s.row, s.dim)}>
+                  <span>·</span>
+                  <span {...stylex.props(s.wrap)}>{line}</span>
+                </div>
+              ))}
+            </div>
           )}
         </div>
-      </div>
-    </div>
-  );
 
-  // ----- SETTINGS overlay -----
-
-  const settingsDialog = (
-    <div
-      role="dialog"
-      aria-label="Settings"
-      style={{...styles.dialog, width: '52ch'}}>
-      <span style={styles.dialogTitle}>{' Settings '}</span>
-      <div style={styles.dialogBody}>
-        <div role="listbox" aria-label="Settings rows">
-          {SETTINGS_ROWS.map((row, index) => {
-            const isSelected = index === settingsIndex;
-            return (
-              <div key={row.id}>
-                {index === MAINTENANCE_START && (
-                  <div style={styles.separator} />
-                )}
-                <div
-                  role="option"
-                  aria-selected={isSelected}
-                  style={{
-                    ...styles.optionRow,
-                    backgroundColor: isSelected
-                      ? row.isDanger
-                        ? 'rgba(248, 81, 73, 0.16)'
-                        : 'rgba(88, 166, 255, 0.14)'
-                      : undefined,
-                  }}
-                  onClick={() => activateSettingsRow(index)}>
-                  <span
-                    style={{
-                      width: '2ch',
-                      flexShrink: 0,
-                      color: row.isDanger ? T.red : T.cyan,
-                      whiteSpace: 'pre',
-                    }}>
-                    {isSelected ? '❯' : ' '}
-                  </span>
-                  <span style={{color: row.isDanger ? T.red : T.text}}>
-                    {row.label}
-                  </span>
-                  {row.value != null && (
-                    <span
-                      style={{
-                        ...styles.settingsValue,
-                        color: row.valueColor ?? T.dim,
-                      }}>
-                      {row.value}
-                      {row.hasNodeDot === true && (
-                        <span style={{color: T.green}}>{' ●'}</span>
-                      )}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+        <div {...stylex.props(s.prompt, overlay !== null && s.backDim)}>
+          <span {...stylex.props(s.rose)}>›</span>
+          <span {...stylex.props(s.dim)}>Say what to do next</span>
         </div>
-        {isConfirmingReset ? (
-          <div style={styles.confirmLine}>
-            {'Wipe all files, memories, and context?  '}
-            <span style={{color: T.yellow}}>y</span>
-            <span style={{color: T.dim}}>/</span>
-            <span style={{color: T.yellow}}>n</span>
-          </div>
-        ) : settingsNote != null ? (
-          <div
-            style={{
-              ...styles.hintRow,
-              color: settingsNote.tone === 'success' ? T.green : T.dim,
-            }}>
-            {settingsNote.text}
-          </div>
-        ) : (
-          <div style={styles.hintRow}>
-            <span style={{color: T.yellow}}>{'↑↓'}</span>
-            {' move   '}
-            <span style={{color: T.yellow}}>{'↵'}</span>
-            {' select   '}
-            <span style={{color: T.yellow}}>esc</span>
-            {' close'}
-          </div>
+        <div role="status" {...stylex.props(s.status)}>
+          <span {...stylex.props(s.rose)}>{modelId}</span>
+          <span>{EFFORTS[effort]}</span>
+          <span {...stylex.props(s.grow)} />
+          <span {...stylex.props(s.statusHint)}>k palette   m model   p permission   ? help</span>
+        </div>
+
+        {overlay === 'palette' && (
+          <Box title="Commands" foot={['↑ ↓ move', 'enter run']} escape="esc close" onEscape={() => open(null)}>
+            <div {...stylex.props(s.find)}>
+              <span {...stylex.props(s.rose)}>›</span>
+              <input
+                ref={input}
+                aria-label="Find a command"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Type a few letters"
+                value={query}
+                onChange={event => {
+                  setQuery(event.target.value);
+                  setAt(0);
+                }}
+                {...stylex.props(s.input)}
+              />
+              <span {...stylex.props(s.dim)}>
+                {found.length} of {COMMANDS.length}
+              </span>
+            </div>
+            <div role="listbox" aria-label="Commands" {...stylex.props(s.boxBody)}>
+              {found.length === 0 && <div {...stylex.props(s.none)}>Nothing has those letters in that order.</div>}
+              {found.map((item, i) => {
+                const isOn = i === at;
+                return (
+                  <button
+                    key={item.command.name}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={isOn}
+                    onPointerMove={() => setAt(i)}
+                    onClick={() => runCommand(item.command)}
+                    {...stylex.props(s.option, isOn && s.optionOn)}>
+                    <Hits text={item.command.name} at={item.at} isOn={isOn} />
+                    <span {...stylex.props(s.grow)} />
+                    <span {...stylex.props(!isOn && s.dim)}>{item.command.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </Box>
+        )}
+
+        {overlay === 'model' && (
+          <Box title="Model" isWide foot={['↑ ↓ model', '← → effort', 'enter use it']} escape="esc close" onEscape={() => open(null)}>
+            <div {...stylex.props(s.boxBody, s.boxBodyTop)}>
+              <div {...stylex.props(s.model, s.modelHead)}>
+                <span />
+                <span>name</span>
+                <span {...stylex.props(s.onlyWide)} />
+                <span>speed</span>
+                <span>depth</span>
+                <span {...stylex.props(s.onlyWide, s.end)}>1M in</span>
+              </div>
+              {MODELS.map((model, i) => {
+                const isOn = i === at;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    tabIndex={-1}
+                    aria-pressed={model.id === modelId}
+                    onPointerMove={() => setAt(i)}
+                    onClick={() => chooseModel(i)}
+                    {...stylex.props(s.option, s.model, isOn && s.optionOn)}>
+                    <span>{model.id === modelId ? '●' : ' '}</span>
+                    <span>{model.id}</span>
+                    <span {...stylex.props(s.onlyWide, !isOn && s.dim)}>{model.what}</span>
+                    <Pips value={model.speed} />
+                    <Pips value={model.depth} />
+                    <span {...stylex.props(s.onlyWide, s.end)}>{model.price}</span>
+                  </button>
+                );
+              })}
+              <div {...stylex.props(s.effort)}>
+                <span {...stylex.props(s.dim)}>effort</span>
+                <span role="group" aria-label="Effort" {...stylex.props(s.steps)}>
+                  {EFFORTS.map((name, i) => (
+                    <button
+                      key={name}
+                      type="button"
+                      tabIndex={-1}
+                      aria-pressed={i === effort}
+                      onClick={() => setEffort(i)}
+                      {...stylex.props(s.stepBtn, i <= effort && s.stepOn)}>
+                      {name}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            </div>
+          </Box>
+        )}
+
+        {overlay === 'permission' && (
+          <Box
+            title="Run this command?"
+            isWarn
+            foot={isSaying ? ['enter send'] : ['1 2 3 choose', 'enter confirm']}
+            escape={isSaying ? 'esc back' : 'esc decide later'}
+            onEscape={() => (isSaying ? setIsSaying(false) : open(null))}>
+            <div {...stylex.props(s.boxBody, s.boxBodyTop)}>
+              <div {...stylex.props(s.ask)}>Marten wants to clear the old build and make a new one.</div>
+              <div {...stylex.props(s.shell)}>
+                <span {...stylex.props(s.dim)}>$ </span>
+                <span {...stylex.props(s.red)}>rm -rf dist</span> && pnpm build
+              </div>
+              <dl {...stylex.props(s.effects)}>
+                <dt {...stylex.props(s.red)}>rm -rf dist</dt>
+                <dd {...stylex.props(s.dd)}>deletes 214 built files, not in git</dd>
+                <dt {...stylex.props(s.green)}>pnpm build</dt>
+                <dd {...stylex.props(s.dd)}>writes dist again, about 30s</dd>
+              </dl>
+              {isSaying ? (
+                <div {...stylex.props(s.find)}>
+                  <span {...stylex.props(s.gold)}>›</span>
+                  <input
+                    ref={input}
+                    aria-label="What to do instead"
+                    autoComplete="off"
+                    placeholder="Build into a new folder"
+                    value={query}
+                    onChange={event => setQuery(event.target.value)}
+                    {...stylex.props(s.input)}
+                  />
+                </div>
+              ) : (
+                CHOICES.map((choice, i) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    tabIndex={-1}
+                    onPointerMove={() => setAt(i)}
+                    onClick={() => decide(i)}
+                    {...stylex.props(s.option, i === at && s.optionWarn)}>
+                    <span>{i + 1}</span>
+                    <span>{choice.name}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </Box>
+        )}
+
+        {overlay === 'help' && (
+          <Box title="Keys" isWide foot={['type to filter']} escape="esc close" onEscape={() => open(null)}>
+            <div {...stylex.props(s.find)}>
+              <span {...stylex.props(s.rose)}>›</span>
+              <input
+                ref={input}
+                aria-label="Filter keys"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="undo, send, file"
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+                {...stylex.props(s.input)}
+              />
+            </div>
+            <div {...stylex.props(s.boxBody)}>
+              {sheet.length === 0 && <div {...stylex.props(s.none)}>No key does that.</div>}
+              <div {...stylex.props(s.sheet)}>
+                {sheet.map(item => (
+                  <section key={item.group}>
+                    <h2 {...stylex.props(s.group)}>{item.group}</h2>
+                    {item.rows.map(([key, what]) => (
+                      <div key={key} {...stylex.props(s.keyRow)}>
+                        <span {...stylex.props(s.sky)}>{key}</span>
+                        <span>{what}</span>
+                      </div>
+                    ))}
+                  </section>
+                ))}
+              </div>
+            </div>
+          </Box>
         )}
       </div>
     </div>
-  );
-
-  return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" style={styles.headerRow}>
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Heading level={1}>Terminal overlay dialogs</Heading>
-                <Text type="supporting" color="secondary">
-                  Help, actions, and settings specimens over a dimmed Relay
-                  session
-                </Text>
-              </VStack>
-            </StackItem>
-            <SegmentedControl
-              label="Overlay specimen"
-              size="sm"
-              value={overlay}
-              onChange={switchOverlay}>
-              <SegmentedControlItem value="help" label="Help" />
-              <SegmentedControlItem value="actions" label="Actions" />
-              <SegmentedControlItem value="settings" label="Settings" />
-            </SegmentedControl>
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent padding={0}>
-          <div style={styles.backdrop}>
-            <div style={styles.backdropInner}>
-              <VStack gap={3}>
-                <div
-                  ref={stageRef}
-                  tabIndex={0}
-                  aria-label={`${SURFACE_NAME} overlay demo stage`}
-                  style={styles.stage}
-                  onKeyDown={handleStageKeyDown}
-                  onMouseDown={() => stageRef.current?.focus()}>
-                  {backgroundChat}
-                  <div style={styles.scrim} aria-hidden />
-                  {overlay === 'help' && helpDialog}
-                  {overlay === 'actions' && actionsDialog}
-                  {overlay === 'settings' && settingsDialog}
-                </div>
-                <HStack gap={2} vAlign="center" style={styles.captionRow}>
-                  <Text type="supporting" color="secondary">
-                    {SURFACE_NAME} — overlay dialogs. Click the stage, then
-                    use {'↑ ↓'},
-                  </Text>
-                  <Kbd keys="enter" />
-                  <Text type="supporting" color="secondary">
-                    and
-                  </Text>
-                  <Kbd keys="escape" />
-                  <Text type="supporting" color="secondary">
-                    (or a row&apos;s own letter key) to drive the dialog.
-                  </Text>
-                </HStack>
-              </VStack>
-            </div>
-          </div>
-        </LayoutContent>
-      }
-    />
   );
 }

@@ -3,1571 +3,552 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs (140-person) spend
- *   policy catalog frozen at Fri Jul 3, 2026: five policies (Travel, Meals,
- *   Software, Equipment, Team Events) with per-category limit rows, tiered
- *   approval chains, receipt thresholds, 30-day effectiveness figures that
- *   reconcile (per-policy expenses 50+88+24+12+9 = 183; in-policy
- *   47+86+23+12+8 = 176 → 96.2% overall; violations 3+2+1+0+1 = 7 match
- *   each policy's expenses − in-policy delta and its rail count), and a
- *   seven-row violation ledger with fixed ISO timestamps. No clocks, no
- *   randomness, no locale money APIs.
- * @output Spend Policy Builder — the Finance-pillar policy administration
- *   surface where Elena Voss's team defines how Kestrel Labs money may be
- *   spent. A policy rail (five policies with 30-day violation-count chips
- *   and a pinned org-wide in-policy strip); the selected Travel policy
- *   detail: an effectiveness stat strip (94.0% in-policy with +2.1 pt
- *   trend and a labeled weekly mini bar chart, violations, avg approval
- *   time, spend under policy), a per-category limits Table (domestic
- *   flights $450 / international $1,400, hotel $275/night with a city-tier
- *   note, travel meals $75/day), an approval-chain builder rendered as
- *   connected tier rows (under $500 auto-approve → manager → over $5,000
- *   Finance review) with working add/remove-tier actions, and a receipt
- *   -requirement rule (itemized receipts over $25, working Switch); an
- *   end panel with the 30-day violation feed (over-limit amounts and
- *   justification status, working approve/escalate actions) above a
- *   recent-policy-changes audit list.
- * @position Page template; emitted by `astryx template fin-spend-policies`
+ * Spend Policies: move a line, see last month's purchases change sides.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header | rail 280 (policy List + pinned in-policy strip)
- *   | content (policy title block, stat strip, limits Table, approval
- *   chain, receipt rule — one vertical scroller) | end panel 340
- *   (violation feed + policy-change audit, scrolls independently).
- * Container policy: app-shell admin archetype — frame rows and panels
- *   only; no Cards. Stat tiles, chain tiers, violation rows, and the
- *   receipt rule block are styled divs inside frame regions.
- * Color policy: token-pure everywhere; the only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens (the
- *   demo does not inject `--color-data-categorical-*`) used for policy
- *   glyphs, chain-tier nodes, and the weekly-rate bars, plus `light-dark()`
- *   tint pairs on the over-limit amount text and the trend delta.
+ * Frame: LayoutHeader 56 | LayoutPanel start 216 (four policies) |
+ * LayoutContent (approval lines over a dot plot of June purchases, price caps,
+ * receipts, blocked shops, publish bar) | LayoutPanel end 372 (try a purchase
+ * and watch the route it takes).
+ *
+ * One function decides what happens to a purchase. The dots, the counts, the
+ * publish bar and the try-out all call it, so what you test is what you ship.
+ * The purchase you try is also drawn on the plot as a ring.
  *
  * Responsive contract:
- * - > 1180px: full three-region frame (rail 280 | content | end 340).
- * - <= 1180px: the end panel is dropped; the violation feed and the
- *   change audit render inline below the receipt rule so nothing becomes
- *   unreachable.
- * - <= 860px: the rail is dropped and a policy Selector (with violation
- *   counts in the option labels) appears in the content toolbar; stat
- *   tiles wrap 2-up; the limits Table drops the Notes column (notes stay
- *   reachable as supporting text under the category name); header and
- *   title rows wrap instead of clipping.
- * - Rail, content, and end panel each scroll independently
- *   (`minHeight: 0` down every flex chain); the header and the rail's
- *   in-policy strip are pinned.
+ * - >=1180px: policies, builder and try-out side by side.
+ * - 760-1179px: the try-out follows the builder in one scroll.
+ * - <760px: policies become tabs, cap rows stack.
+ *
+ * Fixture policy: June 2026 purchases come from a fixed formula, no clocks,
+ * no randomness, no network.
  */
 
-import {useMemo, useState, type CSSProperties, type ReactNode} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  BadgeCheckIcon,
-  BuildingIcon,
-  CalendarDaysIcon,
-  CheckIcon,
-  DownloadIcon,
-  HistoryIcon,
-  LandmarkIcon,
-  LaptopIcon,
-  PartyPopperIcon,
-  PencilIcon,
-  PlaneIcon,
-  PlusIcon,
-  ReceiptTextIcon,
-  ShieldAlertIcon,
-  ShieldCheckIcon,
-  TrendingDownIcon,
-  TrendingUpIcon,
-  UserCheckIcon,
-  UtensilsIcon,
-  ZapIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MoreMenu} from '@astryxdesign/core/MoreMenu';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Switch} from '@astryxdesign/core/Switch';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {Token} from '@astryxdesign/core/Token';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {NumberInput} from '@astryxdesign/core/NumberInput';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Selector} from '@astryxdesign/core/Selector';
+import {Slider} from '@astryxdesign/core/Slider';
+import {Switch} from '@astryxdesign/core/Switch';
+import {BanIcon, CheckIcon, LaptopIcon, MonitorIcon, PlaneIcon, UtensilsIcon, XIcon, type LucideIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= POLICIES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  railScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-2)'},
-  railStrip: {flexShrink: 0, padding: 'var(--spacing-3)'},
-  contentScroll: {
-    height: '100%',
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4) var(--spacing-5) var(--spacing-6)',
-  },
-  detailScroll: {height: '100%', minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)'},
-  policyGlyph: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 32,
-    height: 32,
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    flexShrink: 0,
-  },
-  // Stat strip -------------------------------------------------------------
-  statStrip: {display: 'flex', gap: 'var(--spacing-3)', flexWrap: 'wrap'},
-  statTile: {
-    flex: '1 1 150px',
-    minWidth: 150,
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  statTileWide: {flex: '1 1 220px', minWidth: 220},
-  trendUp: {color: 'light-dark(#0B991F, #34C759)', display: 'inline-flex', alignItems: 'center', gap: 4},
-  trendDown: {color: 'light-dark(#DC2626, #F87171)', display: 'inline-flex', alignItems: 'center', gap: 4},
-  // Weekly mini bar chart — one shared px-per-percent scale; bars are
-  // value-labeled and week-labeled (no axis-less charts). No fixed row
-  // height: the columns size intrinsically (label + bar + label) so the
-  // tallest bar never overflows the tile.
-  sparkRow: {display: 'flex', alignItems: 'flex-end', gap: 'var(--spacing-2)'},
-  sparkCol: {flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, minWidth: 0},
-  sparkBar: {
-    width: '100%',
-    maxWidth: 40,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  },
-  sparkLabel: {whiteSpace: 'nowrap'},
-  // Section shells ----------------------------------------------------------
-  section: {
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    overflow: 'hidden',
-  },
-  sectionHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  sectionBody: {padding: 'var(--spacing-3) var(--spacing-4)'},
-  limitsTableWrap: {paddingInline: 'var(--spacing-2)', paddingBottom: 'var(--spacing-2)', overflowX: 'auto'},
-  numericCell: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  // Approval chain — tier rows joined by a vertical connector spine.
-  chainList: {display: 'flex', flexDirection: 'column'},
-  chainRow: {display: 'flex', gap: 'var(--spacing-3)', alignItems: 'stretch'},
-  chainRail: {display: 'flex', flexDirection: 'column', alignItems: 'center', width: 28, flexShrink: 0},
-  chainNode: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 28,
-    height: 28,
-    borderRadius: '50%',
-    flexShrink: 0,
-    color: 'light-dark(#FFFFFF, #0B0F14)',
-  },
-  chainConnector: {width: 2, flex: 1, minHeight: 12, backgroundColor: 'var(--color-border)'},
-  // The card is a non-wrapping row of [wrapping content | MoreMenu] so the
-  // menu stays anchored top-right no matter how the content wraps at
-  // narrow pane widths.
-  chainCard: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    marginBottom: 'var(--spacing-2)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-  },
-  chainCardBody: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    gap: 'var(--spacing-2) var(--spacing-3)',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-  },
-  chainThreshold: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // Violation feed ----------------------------------------------------------
-  violationRow: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-2)',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-  },
-  overAmount: {
-    color: 'light-dark(#DC2626, #F87171)',
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  amountCol: {textAlign: 'end'},
-  auditRow: {display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
-};
+type PolicyId = 'travel' | 'meals' | 'software' | 'equipment';
 
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const CATEGORICAL = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-} as const;
-
-// ---------------------------------------------------------------------------
-// DATA — Kestrel Labs (140-person platform company), frozen Fri Jul 3, 2026.
-// Signed-in admin: Elena Voss (Finance lead). All money in USD.
-// 30-day window (Jun 4 – Jul 3) reconciles everywhere it repeats:
-//   expenses  50 + 88 + 24 + 12 + 9 = 183
-//   in-policy 47 + 86 + 23 + 12 + 8 = 176  → 96.2% org-wide
-//   violations = expenses − in-policy per policy: 3, 2, 1, 0, 1 (7 total)
-// and each policy's violation feed holds exactly that many rows.
-// ---------------------------------------------------------------------------
-
-type PolicyId = 'travel' | 'meals' | 'software' | 'equipment' | 'events';
-
-// The Table generic requires rows assignable to Record<string, unknown>.
-interface LimitRow extends Record<string, unknown> {
+interface Cap {
   id: string;
-  category: string;
-  /** null renders as "Not covered" (e.g. solo meals outside travel). */
-  limitUsd: number | null;
+  name: string;
   per: string;
-  note?: string;
-}
-
-type TierKind = 'auto' | 'manager' | 'finance' | 'it';
-
-interface ChainStep {
-  id: string;
-  /** Threshold band, e.g. "Under $500". */
-  condition: string;
-  kind: TierKind;
-  title: string;
-  /** Named approver (must stay consistent with the suite roster). */
-  approver?: string;
-  approverRole?: string;
-  detail: string;
-  slaLabel: string;
-}
-
-type ViolationStatus = 'pending' | 'justified' | 'escalated';
-
-interface Violation {
-  id: string;
-  person: string;
-  role: string;
-  category: string;
-  memo: string;
-  amountUsd: number;
-  limitLabel: string;
-  overByUsd: number;
-  at: string;
-  status: ViolationStatus;
-  reviewer?: string;
-}
-
-interface Effectiveness {
-  ratePct: number;
-  trendPts: number;
-  expenses30d: number;
-  inPolicy30d: number;
-  avgApprovalHrs: number;
-  spend30dUsd: number;
-  /** Weekly in-policy rate, oldest → newest; weeks ending Jun 12/19/26, Jul 3. */
-  weeklyRatePct: number[];
+  max: number;
+  isHard: boolean;
 }
 
 interface Policy {
   id: PolicyId;
   name: string;
-  icon: typeof PlaneIcon;
-  color: string;
-  scope: string;
-  owner: string;
-  ownerRole: string;
-  version: string;
-  effectiveDate: string;
-  updatedAt: string;
-  updatedBy: string;
-  summary: string;
-  limits: LimitRow[];
-  chain: ChainStep[];
-  receiptThresholdUsd: number;
-  receiptNote: string;
-  effectiveness: Effectiveness;
-  violations: Violation[];
+  /** Up to this, no one has to look. */
+  auto: number;
+  /** Above this, Finance looks too. */
+  finance: number;
+  receiptOver: number;
+  needsReceipt: boolean;
+  caps: Cap[];
+  blocked: string[];
 }
 
-const WEEK_LABELS = ['Jun 12', 'Jun 19', 'Jun 26', 'Jul 3'];
+const ICON: Record<PolicyId, LucideIcon> = {travel: PlaneIcon, meals: UtensilsIcon, software: LaptopIcon, equipment: MonitorIcon};
 
-const TRAVEL_POLICY: Policy = {
-  id: 'travel',
-  name: 'Travel',
-  icon: PlaneIcon,
-  color: CATEGORICAL.blue,
-  scope: 'All 140 employees',
-  owner: 'Elena Voss',
-  ownerRole: 'Finance lead',
-  version: 'v4',
-  // Midday UTC so the date renders as Jul 1 in every US timezone —
-  // midnight UTC shows the previous day and contradicts the audit feed.
-  effectiveDate: '2026-07-01T15:00:00Z',
-  updatedAt: '2026-07-01T09:15:00Z',
-  updatedBy: 'Elena Voss',
-  summary:
-    'Booked travel for customer onsites, the Lisbon office, and company events. Limits apply per traveler; city-tier uplifts are automatic.',
-  limits: [
-    {id: 'l-t1', category: 'Flights — domestic', limitUsd: 450, per: 'per flight',
-      note: 'Economy; booked 14+ days ahead'},
-    {id: 'l-t2', category: 'Flights — international', limitUsd: 1400, per: 'per flight',
-      note: 'Premium economy allowed over 8h'},
-    {id: 'l-t3', category: 'Hotel', limitUsd: 275, per: 'per night',
-      note: 'City-tier A (SF, NYC, London) +$75/night'},
-    {id: 'l-t4', category: 'Meals while traveling', limitUsd: 75, per: 'per day',
-      note: 'Per diem; alcohol excluded'},
-    {id: 'l-t5', category: 'Ground transport', limitUsd: 60, per: 'per day',
-      note: 'Rideshare and transit; no premium tiers'},
-  ],
-  chain: [
-    {id: 'c-t1', condition: 'Under $500', kind: 'auto', title: 'Auto-approve',
-      detail: 'Policy engine checks limits and receipt', slaLabel: 'Instant'},
-    {id: 'c-t2', condition: '$500 – $5,000', kind: 'manager', title: 'Manager approval',
-      detail: 'Direct manager from the org chain', slaLabel: '24h SLA'},
-    {id: 'c-t3', condition: 'Over $5,000', kind: 'finance', title: 'Finance review',
-      approver: 'Elena Voss', approverRole: 'Finance lead',
-      detail: 'Booked through the travel desk only', slaLabel: '48h SLA'},
-  ],
-  receiptThresholdUsd: 25,
-  receiptNote: 'Itemized receipt required over the threshold; hotel folios are always required.',
-  effectiveness: {
-    ratePct: 94.0, trendPts: 2.1, expenses30d: 50, inPolicy30d: 47,
-    avgApprovalHrs: 11.2, spend30dUsd: 48210,
-    weeklyRatePct: [92.0, 93.1, 94.4, 95.6],
-  },
-  violations: [
-    {id: 'v-t1', person: 'Jonah Fields', role: 'GTM', category: 'Hotel',
-      memo: 'Meridian renewal onsite — The Alcott, SF, 2 nights at $342/night',
-      amountUsd: 684, limitLabel: '$275/night cap', overByUsd: 134,
-      at: '2026-07-02T18:40:00Z', status: 'pending'},
-    {id: 'v-t2', person: 'Marcus Webb', role: 'Platform lead', category: 'Flight — international',
-      memo: 'Lisbon platform summit — only direct SFO→LIS fare',
-      amountUsd: 1612.4, limitLabel: '$1,400 cap', overByUsd: 212.4,
-      at: '2026-06-28T14:05:00Z', status: 'justified', reviewer: 'Elena Voss'},
-    {id: 'v-t3', person: 'Ravi Menon', role: 'Engineering', category: 'Meals while traveling',
-      memo: 'Recruiting dinner rolled into the per-diem day',
-      amountUsd: 96.5, limitLabel: '$75/day per diem', overByUsd: 21.5,
-      at: '2026-06-30T21:20:00Z', status: 'escalated'},
-  ],
+const SHOPS: Record<PolicyId, string[]> = {
+  travel: ['First class', 'Party buses', 'Resorts', 'Travel insurance'],
+  meals: ['Bars', 'Liquor stores', 'Gift cards', 'Meal kits'],
+  software: ['App stores', 'Games', 'Crypto', 'Streaming'],
+  equipment: ['Resale sites', 'Phone cases', 'Gift cards', 'Game consoles'],
 };
 
-const MEALS_POLICY: Policy = {
-  id: 'meals',
-  name: 'Meals',
-  icon: UtensilsIcon,
-  color: CATEGORICAL.orange,
-  scope: 'All 140 employees',
-  owner: 'Elena Voss',
-  ownerRole: 'Finance lead',
-  version: 'v3',
-  effectiveDate: '2026-05-01T15:00:00Z',
-  updatedAt: '2026-06-24T10:30:00Z',
-  updatedBy: 'Dana Whitfield',
-  summary:
-    'Non-travel meals: team lunches, client meals, and office snacks. Per-person caps apply to the whole check, split evenly.',
-  limits: [
-    {id: 'l-m1', category: 'Team lunch', limitUsd: 25, per: 'per person',
-      note: 'Same-team attendees only'},
-    {id: 'l-m2', category: 'Client meal', limitUsd: 75, per: 'per person',
-      note: 'Attendee list required on the report'},
-    {id: 'l-m3', category: 'Coffee & snacks', limitUsd: 15, per: 'per day'},
-    {id: 'l-m4', category: 'Solo meals (non-travel)', limitUsd: null, per: '—',
-      note: 'Not reimbursable outside booked travel'},
-  ],
-  chain: [
-    {id: 'c-m1', condition: 'Under $100', kind: 'auto', title: 'Auto-approve',
-      detail: 'Policy engine checks per-person caps', slaLabel: 'Instant'},
-    {id: 'c-m2', condition: '$100 – $1,000', kind: 'manager', title: 'Manager approval',
-      detail: 'Direct manager from the org chain', slaLabel: '24h SLA'},
-    {id: 'c-m3', condition: 'Over $1,000', kind: 'finance', title: 'Finance review',
-      approver: 'Elena Voss', approverRole: 'Finance lead',
-      detail: 'Large-group checks need the event context', slaLabel: '48h SLA'},
-  ],
-  receiptThresholdUsd: 25,
-  receiptNote: 'Itemized receipt required over the threshold; client meals also need the attendee list.',
-  effectiveness: {
-    ratePct: 97.7, trendPts: 0.6, expenses30d: 88, inPolicy30d: 86,
-    avgApprovalHrs: 4.1, spend30dUsd: 9840,
-    weeklyRatePct: [96.8, 97.5, 97.9, 98.2],
-  },
-  violations: [
-    {id: 'v-m1', person: 'Leah Kim', role: 'GTM', category: 'Team lunch',
-      memo: 'Pipeline-review lunch — $31.40/person for 5',
-      amountUsd: 157, limitLabel: '$25/person cap ($125)', overByUsd: 32,
-      at: '2026-07-01T20:10:00Z', status: 'pending'},
-    {id: 'v-m2', person: 'Noor Haddad', role: 'GTM', category: 'Client meal',
-      memo: 'Halcyon prospect dinner — $86.30/person for 3',
-      amountUsd: 258.9, limitLabel: '$75/person cap ($225)', overByUsd: 33.9,
-      at: '2026-06-26T22:45:00Z', status: 'justified', reviewer: 'Elena Voss'},
-  ],
-};
-
-const SOFTWARE_POLICY: Policy = {
-  id: 'software',
-  name: 'Software',
-  icon: ZapIcon,
-  color: CATEGORICAL.purple,
-  scope: 'All 140 employees',
-  owner: 'Tom Okonkwo',
-  ownerRole: 'IT admin',
-  version: 'v5',
-  effectiveDate: '2026-06-18T15:00:00Z',
-  updatedAt: '2026-06-18T15:00:00Z',
-  updatedBy: 'Tom Okonkwo',
-  summary:
-    'SaaS seats and licenses bought outside the managed app catalog. Anything recurring routes through IT so seats land in the provisioning matrix.',
-  limits: [
-    {id: 'l-s1', category: 'Individual SaaS seat', limitUsd: 30, per: 'per month',
-      note: 'Self-serve from the managed app catalog'},
-    {id: 'l-s2', category: 'Team tool', limitUsd: 250, per: 'per month',
-      note: 'IT review; joins the provisioning matrix'},
-    {id: 'l-s3', category: 'Annual license', limitUsd: 2500, per: 'per year',
-      note: 'Procurement + security review'},
-    {id: 'l-s4', category: 'One-time plugin / asset', limitUsd: 100, per: 'per purchase'},
-  ],
-  chain: [
-    {id: 'c-s1', condition: 'Under $50/mo', kind: 'auto', title: 'Auto-approve',
-      detail: 'Catalog apps only; seat is logged automatically', slaLabel: 'Instant'},
-    {id: 'c-s2', condition: '$50 – $250/mo', kind: 'manager', title: 'Manager approval',
-      detail: 'Direct manager from the org chain', slaLabel: '24h SLA'},
-    {id: 'c-s3', condition: 'Over $250/mo', kind: 'it', title: 'IT review',
-      approver: 'Tom Okonkwo', approverRole: 'IT admin',
-      detail: 'Security review + SSO enrollment', slaLabel: '48h SLA'},
-  ],
-  receiptThresholdUsd: 0,
-  receiptNote: 'Every software purchase needs an invoice or receipt, regardless of amount.',
-  effectiveness: {
-    ratePct: 95.8, trendPts: -1.9, expenses30d: 24, inPolicy30d: 23,
-    avgApprovalHrs: 18.5, spend30dUsd: 12360,
-    weeklyRatePct: [97.2, 96.4, 95.5, 94.8],
-  },
-  violations: [
-    {id: 'v-s1', person: 'Ben Carver', role: 'Engineering', category: 'Individual SaaS seat',
-      memo: 'Datadog seat add-on bought on card, outside the catalog',
-      amountUsd: 58, limitLabel: '$30/month seat cap', overByUsd: 28,
-      at: '2026-06-29T16:55:00Z', status: 'escalated'},
-  ],
-};
-
-const EQUIPMENT_POLICY: Policy = {
-  id: 'equipment',
-  name: 'Equipment',
-  icon: LaptopIcon,
-  color: CATEGORICAL.teal,
-  scope: 'All 140 employees',
-  owner: 'Tom Okonkwo',
-  ownerRole: 'IT admin',
-  version: 'v2',
-  effectiveDate: '2026-04-01T15:00:00Z',
-  updatedAt: '2026-05-12T11:20:00Z',
-  updatedBy: 'Tom Okonkwo',
-  summary:
-    'Endpoint hardware and home-office spend. Laptops and monitors are IT-imaged assets and appear in device inventory once approved.',
-  limits: [
-    {id: 'l-e1', category: 'Laptop refresh', limitUsd: 2400, per: 'per 36 months',
-      note: 'Standard config; IT-imaged before handoff'},
-    {id: 'l-e2', category: 'External monitor', limitUsd: 450, per: 'per 24 months'},
-    {id: 'l-e3', category: 'Peripherals', limitUsd: 150, per: 'per year',
-      note: 'Keyboard, mouse, headset, cables'},
-    {id: 'l-e4', category: 'Home-office stipend', limitUsd: 500, per: 'per year',
-      note: 'Remote-US and Lisbon remote staff'},
-  ],
-  chain: [
-    {id: 'c-e1', condition: 'Under $150', kind: 'auto', title: 'Auto-approve',
-      detail: 'Peripherals from the standard list', slaLabel: 'Instant'},
-    {id: 'c-e2', condition: '$150 – $1,000', kind: 'manager', title: 'Manager approval',
-      detail: 'Direct manager from the org chain', slaLabel: '24h SLA'},
-    {id: 'c-e3', condition: 'Over $1,000', kind: 'it', title: 'IT provisioning',
-      approver: 'Tom Okonkwo', approverRole: 'IT admin',
-      detail: 'Asset-tagged and enrolled in MDM', slaLabel: '72h SLA'},
-  ],
-  receiptThresholdUsd: 25,
-  receiptNote: 'Itemized receipt required over the threshold; serial numbers on laptops and monitors.',
-  effectiveness: {
-    ratePct: 100.0, trendPts: 3.4, expenses30d: 12, inPolicy30d: 12,
-    avgApprovalHrs: 22.0, spend30dUsd: 14520,
-    weeklyRatePct: [98.0, 100.0, 100.0, 100.0],
-  },
-  violations: [],
-};
-
-const EVENTS_POLICY: Policy = {
-  id: 'events',
-  name: 'Team Events',
-  icon: PartyPopperIcon,
-  color: CATEGORICAL.green,
-  scope: 'All 140 employees',
-  owner: 'Dana Whitfield',
-  ownerRole: 'People Ops',
-  version: 'v2',
-  effectiveDate: '2026-04-01T15:00:00Z',
-  updatedAt: '2026-06-10T09:45:00Z',
-  updatedBy: 'Dana Whitfield',
-  summary:
-    'Team celebrations, quarterly meals, and the annual offsite. Per-person caps apply across the full attendee list on the report.',
-  limits: [
-    {id: 'l-v1', category: 'Team meal (quarterly)', limitUsd: 75, per: 'per person',
-      note: 'Attendee list required'},
-    {id: 'l-v2', category: 'Annual offsite', limitUsd: 400, per: 'per person / year',
-      note: 'Travel booked under the Travel policy'},
-    {id: 'l-v3', category: 'Venue deposit', limitUsd: 1000, per: 'per event',
-      note: 'Refundable deposits only'},
-    {id: 'l-v4', category: 'Gifts & swag', limitUsd: 50, per: 'per person / year'},
-  ],
-  chain: [
-    {id: 'c-v1', condition: 'Under $500', kind: 'auto', title: 'Auto-approve',
-      detail: 'Attendee list attached to the report', slaLabel: 'Instant'},
-    {id: 'c-v2', condition: '$500 – $2,500', kind: 'manager', title: 'Manager approval',
-      detail: 'Organizing manager signs off', slaLabel: '24h SLA'},
-    {id: 'c-v3', condition: 'Over $2,500', kind: 'finance', title: 'Finance review',
-      approver: 'Elena Voss', approverRole: 'Finance lead',
-      detail: 'Budget line confirmed before booking', slaLabel: '48h SLA'},
-  ],
-  receiptThresholdUsd: 25,
-  receiptNote: 'Itemized receipt over the threshold, plus the attendee list on every event report.',
-  effectiveness: {
-    ratePct: 88.9, trendPts: -4.2, expenses30d: 9, inPolicy30d: 8,
-    avgApprovalHrs: 9.0, spend30dUsd: 6180,
-    weeklyRatePct: [94.1, 92.2, 90.4, 88.9],
-  },
-  violations: [
-    {id: 'v-v1', person: 'Dana Whitfield', role: 'People Ops', category: 'Team meal (quarterly)',
-      memo: 'Design + People joint dinner — $92/person for 16',
-      amountUsd: 1472, limitLabel: '$75/person cap ($1,200)', overByUsd: 272,
-      at: '2026-06-27T23:10:00Z', status: 'pending'},
-  ],
-};
-
-const POLICIES: Policy[] = [
-  TRAVEL_POLICY,
-  MEALS_POLICY,
-  SOFTWARE_POLICY,
-  EQUIPMENT_POLICY,
-  EVENTS_POLICY,
+const START: Policy[] = [
+  {id: 'travel', name: 'Travel', auto: 250, finance: 2000, receiptOver: 25, needsReceipt: true, caps: [{id: 'hotel', name: 'Hotel', per: 'a night', max: 275, isHard: false}, {id: 'flight', name: 'Flight', per: 'one way', max: 650, isHard: false}, {id: 'ride', name: 'Taxi or ride', per: 'a trip', max: 90, isHard: false}], blocked: ['First class', 'Party buses']},
+  {id: 'meals', name: 'Meals', auto: 75, finance: 1000, receiptOver: 25, needsReceipt: true, caps: [{id: 'team', name: 'Team dinner', per: 'a person', max: 75, isHard: false}, {id: 'client', name: 'Client meal', per: 'a person', max: 120, isHard: false}, {id: 'solo', name: 'Meal on the road', per: 'a meal', max: 40, isHard: false}], blocked: ['Liquor stores', 'Gift cards']},
+  {id: 'software', name: 'Software', auto: 50, finance: 1500, receiptOver: 100, needsReceipt: false, caps: [{id: 'tool', name: 'New tool', per: 'a month', max: 200, isHard: true}, {id: 'seat', name: 'Extra seat', per: 'a month', max: 45, isHard: false}], blocked: ['Games', 'Crypto', 'Streaming']},
+  {id: 'equipment', name: 'Equipment', auto: 150, finance: 2500, receiptOver: 50, needsReceipt: true, caps: [{id: 'laptop', name: 'Laptop', per: 'each', max: 2600, isHard: true}, {id: 'monitor', name: 'Monitor', per: 'each', max: 600, isHard: false}, {id: 'chair', name: 'Chair', per: 'each', max: 450, isHard: false}], blocked: ['Resale sites', 'Gift cards']},
 ];
 
-// Org-wide roll-up — sums of the per-policy figures above (183 expenses,
-// 176 in-policy, 7 violations, $91,110 spend under policy).
-const ORG_ROLLUP = {
-  expenses30d: 183,
-  inPolicy30d: 176,
-  ratePct: 96.2,
-  violations: 7,
-  spend30dUsd: 91110,
-};
+/** Center and spread of June purchases on the log scale, and how many. */
+const JUNE: Record<PolicyId, [mid: number, spread: number, count: number]> = {travel: [2.32, 0.5, 74], meals: [1.78, 0.36, 88], software: [1.95, 0.52, 46], equipment: [2.4, 0.46, 38]};
 
-// Recent policy changes — entity-anchored audit rows (per-policy edits by
-// named admins), not a query-driven log stream.
-interface AuditEntry {
-  id: string;
-  actor: string;
-  policyId: PolicyId;
-  change: string;
-  at: string;
+// ============= DECIDING =============
+
+type Outcome = 'auto' | 'manager' | 'finance' | 'declined';
+
+interface Purchase {
+  amount: number;
+  capId: string;
+  hasReceipt: boolean;
 }
 
-const AUDIT_FEED: AuditEntry[] = [
-  {id: 'au-1', actor: 'Elena Voss', policyId: 'travel',
-    change: 'Raised the international flight cap $1,250 → $1,400 (Travel v4)',
-    at: '2026-07-01T09:15:00Z'},
-  {id: 'au-2', actor: 'Dana Whitfield', policyId: 'meals',
-    change: 'Added the attendee-list requirement to client meals (Meals v3)',
-    at: '2026-06-24T10:30:00Z'},
-  {id: 'au-3', actor: 'Tom Okonkwo', policyId: 'software',
-    change: 'Added the IT review tier for tools over $250/month (Software v5)',
-    at: '2026-06-18T15:00:00Z'},
-];
-
-// ---------------------------------------------------------------------------
-// HELPERS
-// ---------------------------------------------------------------------------
-
-/** Deterministic USD formatting — no locale APIs. */
-function fmtUsd(amount: number): string {
-  const cents = Math.round(amount * 100);
-  const whole = Math.trunc(cents / 100);
-  const frac = Math.abs(cents % 100);
-  const grouped = String(Math.abs(whole)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  const sign = whole < 0 ? '-' : '';
-  return frac === 0 ? `${sign}$${grouped}` : `${sign}$${grouped}.${String(frac).padStart(2, '0')}`;
+function outcomeOf(p: Policy, amount: number, cap?: Cap): Outcome {
+  if (cap && cap.isHard && amount > cap.max) return 'declined';
+  if (amount > p.finance) return 'finance';
+  if (amount > p.auto || (cap && amount > cap.max)) return 'manager';
+  return 'auto';
 }
 
-function fmtPct(value: number): string {
-  return `${value.toFixed(1)}%`;
+const usd = (n: number) => n.toLocaleString('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0});
+
+// ============= LOG SCALE =============
+
+const LOW = 1;
+const HIGH = 4;
+const place = (amount: number) => Math.min(1, Math.max(0, (Math.log10(Math.max(10, amount)) - LOW) / (HIGH - LOW)));
+
+function amountAt(v: number): number {
+  const raw = 10 ** (LOW + (v / 300) * (HIGH - LOW));
+  const step = raw < 100 ? 5 : raw < 1000 ? 25 : 250;
+  return Math.max(10, Math.round(raw / step) * step);
+}
+const slideOf = (amount: number) => Math.round(place(amount) * 300);
+
+/** One key press can land on the same round number. Then move a full step instead. */
+function nudge(current: number, v: number): number {
+  const next = amountAt(v);
+  const was = slideOf(current);
+  if (next !== current || v === was) return next;
+  let to = v;
+  while (to > 0 && to < 300 && amountAt(to) === current) to += v > was ? 1 : -1;
+  return amountAt(to);
 }
 
-const TIER_META: Record<TierKind, {icon: typeof ZapIcon; color: string; label: string}> = {
-  auto: {icon: ZapIcon, color: CATEGORICAL.green, label: 'Automatic'},
-  manager: {icon: UserCheckIcon, color: CATEGORICAL.blue, label: 'Manager'},
-  finance: {icon: LandmarkIcon, color: CATEGORICAL.purple, label: 'Finance'},
-  it: {icon: BuildingIcon, color: CATEGORICAL.teal, label: 'IT'},
-};
+const BINS = 46;
 
-const VIOLATION_STATUS_META: Record<
-  ViolationStatus,
-  {label: string; color: 'yellow' | 'green' | 'red'}
-> = {
-  pending: {label: 'Justification pending', color: 'yellow'},
-  justified: {label: 'Justified — approved', color: 'green'},
-  escalated: {label: 'Escalated to Finance', color: 'red'},
-};
-
-function policyById(id: PolicyId): Policy {
-  return POLICIES.find(policy => policy.id === id) ?? TRAVEL_POLICY;
-}
-
-// ---------------------------------------------------------------------------
-// RAIL — policy list with 30-day violation-count chips and a pinned
-// org-wide in-policy strip whose figures are the per-policy sums.
-// ---------------------------------------------------------------------------
-
-function PolicyRail({
-  activeId,
-  onSelect,
-}: {
-  activeId: PolicyId;
-  onSelect: (id: PolicyId) => void;
-}) {
-  return (
-    <div style={styles.panelFill}>
-      <div style={styles.railScroll}>
-        <List density="compact" aria-label="Spend policies">
-          {POLICIES.map(policy => (
-            <ListItem
-              key={policy.id}
-              label={policy.name}
-              description={`${policy.version} · ${fmtPct(policy.effectiveness.ratePct)} in-policy`}
-              isSelected={policy.id === activeId}
-              onClick={() => onSelect(policy.id)}
-              startContent={
-                <span style={{...styles.policyGlyph, color: policy.color}}>
-                  <Icon icon={policy.icon} size="sm" color="inherit" />
-                </span>
-              }
-              endContent={
-                policy.violations.length > 0 ? (
-                  <Badge
-                    label={String(policy.violations.length)}
-                    variant="warning"
-                  />
-                ) : (
-                  <Icon icon={CheckIcon} size="sm" color="secondary" />
-                )
-              }
-            />
-          ))}
-        </List>
-      </div>
-      <Divider />
-      {/* Pinned org-wide strip — 176 of 183 = 96.2%; 7 violations. */}
-      <VStack gap={2} style={styles.railStrip}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Text type="label" size="sm">
-              In-policy · 30 days
-            </Text>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {fmtPct(ORG_ROLLUP.ratePct)}
-          </Text>
-        </HStack>
-        <ProgressBar
-          label="Org-wide in-policy rate"
-          isLabelHidden
-          value={ORG_ROLLUP.inPolicy30d}
-          max={ORG_ROLLUP.expenses30d}
-          variant="neutral"
-          style={{minWidth: 0}}
-        />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {ORG_ROLLUP.inPolicy30d} of {ORG_ROLLUP.expenses30d} expenses ·{' '}
-          {ORG_ROLLUP.violations} violations
-        </Text>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {fmtUsd(ORG_ROLLUP.spend30dUsd)} spend under policy
-        </Text>
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// STAT STRIP — per-policy effectiveness tiles + a labeled weekly mini bar
-// chart sharing one px-per-percent scale (bars span the 80–100% band).
-// ---------------------------------------------------------------------------
-
-const SPARK_MIN_PCT = 80;
-const SPARK_MAX_PCT = 100;
-const SPARK_MAX_PX = 44;
-
-function sparkHeight(ratePct: number): number {
-  const clamped = Math.max(SPARK_MIN_PCT, Math.min(SPARK_MAX_PCT, ratePct));
-  const span = SPARK_MAX_PCT - SPARK_MIN_PCT;
-  return Math.round(((clamped - SPARK_MIN_PCT) / span) * (SPARK_MAX_PX - 8)) + 8;
-}
-
-function TrendDelta({points}: {points: number}) {
-  const isUp = points >= 0;
-  return (
-    <span style={isUp ? styles.trendUp : styles.trendDown}>
-      <Icon icon={isUp ? TrendingUpIcon : TrendingDownIcon} size="xsm" color="inherit" />
-      <Text type="supporting" color="inherit" hasTabularNumbers>
-        {isUp ? '+' : ''}
-        {points.toFixed(1)} pts vs prior 30d
-      </Text>
-    </span>
-  );
-}
-
-function StatTile({
-  label,
-  value,
-  caption,
-  children,
-  isWide,
-}: {
-  label: string;
-  value?: string;
-  caption?: string;
-  children?: ReactNode;
-  isWide?: boolean;
-}) {
-  return (
-    <div style={isWide ? {...styles.statTile, ...styles.statTileWide} : styles.statTile}>
-      <VStack gap={1}>
-        <Text type="label" size="sm" color="secondary">
-          {label}
-        </Text>
-        {value !== undefined ? (
-          <Heading level={3} style={styles.numericCell}>
-            {value}
-          </Heading>
-        ) : null}
-        {caption !== undefined ? (
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {caption}
-          </Text>
-        ) : null}
-        {children}
-      </VStack>
-    </div>
-  );
-}
-
-function EffectivenessStrip({policy}: {policy: Policy}) {
-  const stats = policy.effectiveness;
-  return (
-    <div style={styles.statStrip}>
-      <StatTile label="In-policy rate · 30d" value={fmtPct(stats.ratePct)}>
-        <TrendDelta points={stats.trendPts} />
-      </StatTile>
-      <StatTile
-        label="Violations · 30d"
-        value={String(policy.violations.length)}
-        caption={`${stats.inPolicy30d} of ${stats.expenses30d} expenses in policy`}
-      />
-      <StatTile
-        label="Avg approval time"
-        value={`${stats.avgApprovalHrs.toFixed(1)}h`}
-        caption="Across manager and reviewer tiers"
-      />
-      <StatTile
-        label="Spend under policy · 30d"
-        value={fmtUsd(stats.spend30dUsd)}
-        caption={`${policy.scope}`}
-      />
-      <StatTile label="Weekly in-policy rate" isWide>
-        <div style={styles.sparkRow} role="img"
-          aria-label={`Weekly in-policy rate: ${stats.weeklyRatePct
-            .map((rate, index) => `week ending ${WEEK_LABELS[index]} ${fmtPct(rate)}`)
-            .join(', ')}`}>
-          {stats.weeklyRatePct.map((rate, index) => (
-            <div key={WEEK_LABELS[index]} style={styles.sparkCol}>
-              <Text type="supporting" size="sm" color="secondary" hasTabularNumbers
-                style={styles.sparkLabel}>
-                {rate.toFixed(0)}%
-              </Text>
-              <div style={{...styles.sparkBar, height: sparkHeight(rate)}} />
-              <Text type="supporting" size="sm" color="secondary" style={styles.sparkLabel}>
-                {WEEK_LABELS[index]}
-              </Text>
-            </div>
-          ))}
-        </div>
-      </StatTile>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// LIMITS TABLE — per-category caps. Fixed-width columns use pixel() so the
-// header carries both width and minWidth (Table cells have max-width: 0).
-// ---------------------------------------------------------------------------
-
-function buildLimitColumns(isCompact: boolean): TableColumn<LimitRow>[] {
-  const columns: TableColumn<LimitRow>[] = [
-    {
-      key: 'category',
-      header: 'Category',
-      width: proportional(1.4, {minWidth: 180}),
-      renderCell: (row: LimitRow) => (
-        <VStack gap={0}>
-          <Text type="label" maxLines={1}>
-            {row.category}
-          </Text>
-          {/* <=860px the Notes column is dropped — the note folds in here. */}
-          {isCompact && row.note !== undefined ? (
-            <Text type="supporting" color="secondary" maxLines={2}>
-              {row.note}
-            </Text>
-          ) : null}
-        </VStack>
-      ),
-    },
-    {
-      key: 'limit',
-      header: 'Limit',
-      align: 'end',
-      width: pixel(96),
-      renderCell: (row: LimitRow) => (
-        <Text type="body" hasTabularNumbers style={styles.numericCell}>
-          {row.limitUsd === null ? '—' : fmtUsd(row.limitUsd)}
-        </Text>
-      ),
-    },
-    {
-      key: 'per',
-      header: 'Applies',
-      width: pixel(130),
-      renderCell: (row: LimitRow) => (
-        <Text type="body" color="secondary" maxLines={1}>
-          {row.limitUsd === null ? 'Not covered' : row.per}
-        </Text>
-      ),
-    },
-  ];
-  if (!isCompact) {
-    columns.push({
-      key: 'note',
-      header: 'Notes',
-      width: proportional(1.6, {minWidth: 200}),
-      renderCell: (row: LimitRow) =>
-        row.note !== undefined ? (
-          <Text type="supporting" color="secondary" maxLines={2}>
-            {row.note}
-          </Text>
-        ) : (
-          <Text type="supporting" color="secondary">
-            —
-          </Text>
-        ),
-    });
-  }
-  return columns;
-}
-
-function LimitsSection({policy, isCompact}: {policy: Policy; isCompact: boolean}) {
-  const columns = useMemo(() => buildLimitColumns(isCompact), [isCompact]);
-  return (
-    <section style={styles.section} aria-label={`${policy.name} category limits`}>
-      <div style={styles.sectionHeader}>
-        <Icon icon={ReceiptTextIcon} size="sm" color="secondary" />
-        <Heading level={2}>Category limits</Heading>
-        <Token size="sm" color="gray" label={`${policy.limits.length} categories`} />
-        <StackItem size="fill" />
-        <Button
-          label="Edit"
-          aria-label={`Edit ${policy.name} category limits`}
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={PencilIcon} size="sm" />}
-        />
-      </div>
-      <div style={styles.limitsTableWrap}>
-        <Table<LimitRow>
-          data={policy.limits}
-          columns={columns}
-          idKey="id"
-          density="compact"
-          dividers="rows"
-        />
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// APPROVAL CHAIN — tier rows joined by a connector spine; add/remove work.
-// ---------------------------------------------------------------------------
-
-function ChainTierRow({
-  step,
-  isLast,
-  canRemove,
-  onRemove,
-}: {
-  step: ChainStep;
-  isLast: boolean;
-  canRemove: boolean;
-  onRemove: () => void;
-}) {
-  const meta = TIER_META[step.kind];
-  return (
-    <div style={styles.chainRow}>
-      <div style={styles.chainRail}>
-        <span style={{...styles.chainNode, backgroundColor: meta.color}}>
-          <Icon icon={meta.icon} size="sm" color="inherit" />
-        </span>
-        {!isLast ? <span style={styles.chainConnector} /> : null}
-      </div>
-      <div style={styles.chainCard}>
-        <div style={styles.chainCardBody}>
-          <VStack gap={0} style={{minWidth: 118}}>
-            <Text type="label" hasTabularNumbers style={styles.chainThreshold}>
-              {step.condition}
-            </Text>
-            <Text type="supporting" color="secondary">
-              {meta.label} tier
-            </Text>
-          </VStack>
-          <StackItem size="fill" style={{minWidth: 160}}>
-            <VStack gap={0}>
-              <HStack gap={2} vAlign="center">
-                <Text type="label" maxLines={1}>
-                  {step.title}
-                </Text>
-                <Token size="sm" color="gray" label={step.slaLabel} />
-              </HStack>
-              <Text type="supporting" color="secondary" maxLines={2}>
-                {step.detail}
-              </Text>
-            </VStack>
-          </StackItem>
-          {step.approver !== undefined ? (
-            <HStack gap={2} vAlign="center">
-              <Avatar name={step.approver} size="sm" />
-              <VStack gap={0}>
-                <Text type="supporting" maxLines={1}>
-                  {step.approver}
-                </Text>
-                <Text type="supporting" color="secondary" maxLines={1}>
-                  {step.approverRole}
-                </Text>
-              </VStack>
-            </HStack>
-          ) : null}
-        </div>
-        <MoreMenu
-          label={`Actions for the ${step.condition} tier`}
-          size="sm"
-          items={[
-            {label: 'Edit tier', onClick: () => {}},
-            {label: 'Change approver', onClick: () => {}},
-            {type: 'divider' as const},
-            {
-              label: 'Remove tier',
-              onClick: onRemove,
-              isDisabled: !canRemove,
-            },
-          ]}
-        />
-      </div>
-    </div>
-  );
-}
-
-function ApprovalChainSection({
-  steps,
-  onAddTier,
-  onRemoveTier,
-}: {
-  steps: ChainStep[];
-  onAddTier: () => void;
-  onRemoveTier: (id: string) => void;
-}) {
-  return (
-    <section style={styles.section} aria-label="Approval chain">
-      <div style={styles.sectionHeader}>
-        <Icon icon={BadgeCheckIcon} size="sm" color="secondary" />
-        <Heading level={2}>Approval chain</Heading>
-        <Token size="sm" color="gray" label={`${steps.length} tiers`} />
-        <StackItem size="fill" />
-        <Button
-          label="Add tier"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" />}
-          onClick={onAddTier}
-        />
-      </div>
-      <div style={styles.sectionBody}>
-        <div style={styles.chainList}>
-          {steps.map((step, index) => (
-            <ChainTierRow
-              key={step.id}
-              step={step}
-              isLast={index === steps.length - 1}
-              canRemove={steps.length > 1}
-              onRemove={() => onRemoveTier(step.id)}
-            />
-          ))}
-        </div>
-        <Text type="supporting" color="secondary">
-          Expenses route to the first tier whose threshold matches; tiers
-          escalate top to bottom.
-        </Text>
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RECEIPT RULE — threshold + working Switch.
-// ---------------------------------------------------------------------------
-
-function ReceiptRuleSection({
-  policy,
-  isEnabled,
-  onToggle,
-}: {
-  policy: Policy;
-  isEnabled: boolean;
-  onToggle: (checked: boolean) => void;
-}) {
-  const thresholdLabel =
-    policy.receiptThresholdUsd === 0
-      ? 'for every amount'
-      : `over ${fmtUsd(policy.receiptThresholdUsd)}`;
-  return (
-    <section style={styles.section} aria-label="Receipt requirements">
-      <div style={styles.sectionHeader}>
-        <Icon icon={ReceiptTextIcon} size="sm" color="secondary" />
-        <Heading level={2}>Receipt requirements</Heading>
-        <StackItem size="fill" />
-        <Token
-          size="sm"
-          color={isEnabled ? 'green' : 'gray'}
-          label={isEnabled ? 'Rule active' : 'Rule off'}
-        />
-      </div>
-      <div style={styles.sectionBody}>
-        <VStack gap={2}>
-          <Switch
-            label="Require itemized receipts"
-            value={isEnabled}
-            onChange={onToggle}
-          />
-          <Text type="body">
-            Itemized receipt required {thresholdLabel}
-            {policy.receiptThresholdUsd > 0 ? ' per expense line.' : '.'}
-          </Text>
-          <Text type="supporting" color="secondary">
-            {policy.receiptNote}
-          </Text>
-          {!isEnabled ? (
-            <HStack gap={1} vAlign="center">
-              <Icon icon={ShieldAlertIcon} size="xsm" color="secondary" />
-              <Text type="supporting" color="secondary">
-                Receipts are optional while this rule is off — flagged
-                expenses lose their audit evidence.
-              </Text>
-            </HStack>
-          ) : null}
-        </VStack>
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// VIOLATION FEED — 30-day out-of-policy expenses with over-limit amounts
-// and justification status; approve/escalate actions update status only
-// (the 30-day count is an immutable fixture, so rail chips stay honest).
-// ---------------------------------------------------------------------------
-
-function ViolationRow({
-  violation,
-  onSetStatus,
-  onRemind,
-}: {
-  violation: Violation;
-  onSetStatus: (id: string, status: ViolationStatus, reviewer?: string) => void;
-  onRemind: (violation: Violation) => void;
-}) {
-  const statusMeta = VIOLATION_STATUS_META[violation.status];
-  return (
-    <div style={styles.violationRow}>
-      <HStack gap={2} vAlign="center">
-        <Avatar name={violation.person} size="md" />
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <VStack gap={0}>
-            <Text type="label" maxLines={1}>
-              {violation.person}
-            </Text>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {violation.role} · {violation.category}
-            </Text>
-          </VStack>
-        </StackItem>
-        <VStack gap={0} style={styles.amountCol}>
-          <Text type="label" hasTabularNumbers style={styles.numericCell}>
-            {fmtUsd(violation.amountUsd)}
-          </Text>
-          <Text type="supporting" style={styles.overAmount}>
-            {fmtUsd(violation.overByUsd)} over
-          </Text>
-        </VStack>
-      </HStack>
-      <Text type="supporting" color="secondary" maxLines={2}>
-        {violation.memo}
-      </Text>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Token size="sm" color={statusMeta.color} label={statusMeta.label} />
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {violation.limitLabel}
-        </Text>
-        <StackItem size="fill" />
-        <Timestamp value={violation.at} format="date" color="secondary" />
-        {violation.status !== 'justified' ? (
-          <MoreMenu
-            label={`Actions for ${violation.person}'s ${violation.category} violation`}
-            size="sm"
-            items={[
-              {
-                label: 'Approve justification',
-                onClick: () => onSetStatus(violation.id, 'justified', 'Elena Voss'),
-              },
-              ...(violation.status === 'pending'
-                ? [
-                    {
-                      label: 'Escalate to Finance',
-                      onClick: () => onSetStatus(violation.id, 'escalated'),
-                    },
-                  ]
-                : []),
-              {label: 'Send reminder', onClick: () => onRemind(violation)},
-            ]}
-          />
-        ) : null}
-      </HStack>
-      {violation.status === 'justified' && violation.reviewer !== undefined ? (
-        <Text type="supporting" color="secondary">
-          Approved by {violation.reviewer}
-        </Text>
-      ) : null}
-    </div>
-  );
-}
-
-function ViolationFeed({
-  policy,
-  violations,
-  onSetStatus,
-  onRemind,
-}: {
-  policy: Policy;
-  violations: Violation[];
-  onSetStatus: (id: string, status: ViolationStatus, reviewer?: string) => void;
-  onRemind: (violation: Violation) => void;
-}) {
-  return (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={ShieldAlertIcon} size="sm" color="secondary" />
-        <StackItem size="fill">
-          <Heading level={2}>Violations · 30 days</Heading>
-        </StackItem>
-        {violations.length > 0 ? (
-          <Badge label={String(violations.length)} variant="warning" />
-        ) : null}
-      </HStack>
-      {violations.length === 0 ? (
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ShieldCheckIcon} size="sm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            No out-of-policy expenses against {policy.name} in the last 30
-            days — {policy.effectiveness.inPolicy30d} of{' '}
-            {policy.effectiveness.expenses30d} expenses cleared.
-          </Text>
-        </HStack>
-      ) : (
-        violations.map(violation => (
-          <ViolationRow
-            key={violation.id}
-            violation={violation}
-            onSetStatus={onSetStatus}
-            onRemind={onRemind}
-          />
-        ))
-      )}
-    </VStack>
-  );
-}
-
-function AuditList() {
-  return (
-    <VStack gap={3}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={HistoryIcon} size="sm" color="secondary" />
-        <Heading level={2}>Recent policy changes</Heading>
-      </HStack>
-      <VStack gap={3}>
-        {AUDIT_FEED.map(entry => (
-          <div key={entry.id} style={styles.auditRow}>
-            <Avatar name={entry.actor} size="sm" />
-            <VStack gap={0} style={{minWidth: 0}}>
-              <Text type="supporting" maxLines={3}>
-                <strong>{entry.actor}</strong> — {entry.change}
-              </Text>
-              <Timestamp value={entry.at} format="date" color="secondary" />
-            </VStack>
-          </div>
-        ))}
-      </VStack>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-const POLICY_SELECT_OPTIONS = POLICIES.map(policy => ({
-  value: policy.id,
-  label:
-    policy.violations.length > 0
-      ? `${policy.name} · ${policy.violations.length} violation${
-          policy.violations.length === 1 ? '' : 's'
-        }`
-      : policy.name,
-}));
-
-function initialChains(): Record<PolicyId, ChainStep[]> {
-  return {
-    travel: TRAVEL_POLICY.chain,
-    meals: MEALS_POLICY.chain,
-    software: SOFTWARE_POLICY.chain,
-    equipment: EQUIPMENT_POLICY.chain,
-    events: EVENTS_POLICY.chain,
-  };
-}
-
-function initialViolations(): Record<PolicyId, Violation[]> {
-  return {
-    travel: TRAVEL_POLICY.violations,
-    meals: MEALS_POLICY.violations,
-    software: SOFTWARE_POLICY.violations,
-    equipment: EQUIPMENT_POLICY.violations,
-    events: EVENTS_POLICY.violations,
-  };
-}
-
-export default function FinSpendPoliciesTemplate() {
-  const [activeId, setActiveId] = useState<PolicyId>('travel');
-  const [chains, setChains] = useState<Record<PolicyId, ChainStep[]>>(initialChains);
-  const [violations, setViolations] =
-    useState<Record<PolicyId, Violation[]>>(initialViolations);
-  const [receiptEnabled, setReceiptEnabled] = useState<Record<PolicyId, boolean>>({
-    travel: true,
-    meals: true,
-    software: true,
-    equipment: true,
-    events: true,
+/** A fixed bell of purchases, stacked into columns. */
+function dotsOf(id: PolicyId): {amount: number; bin: number; level: number}[] {
+  const [mid, spread, count] = JUNE[id];
+  const stacks = new Array<number>(BINS).fill(0);
+  return Array.from({length: count}, (_, i) => {
+    const u = ((i + 1) * 0.6180339887) % 1;
+    const z = Math.log(Math.max(0.004, u) / Math.max(0.004, 1 - u)) / 1.7;
+    const log = Math.min(3.96, Math.max(1.02, mid + z * spread));
+    const bin = Math.min(BINS - 1, Math.floor(((log - LOW) / (HIGH - LOW)) * BINS));
+    const amount = 10 ** (LOW + ((bin + 0.5) / BINS) * (HIGH - LOW));
+    stacks[bin] += 1;
+    return {amount, bin, level: stacks[bin] - 1};
   });
-  const [announcement, setAnnouncement] = useState('');
-  const [addedTierCount, setAddedTierCount] = useState(0);
+}
 
-  // Responsive contract: <=1180px drops the end panel (feed renders
-  // inline); <=860px drops the rail (policy Selector appears).
-  const isPanelHidden = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
+const DOTS: Record<PolicyId, ReturnType<typeof dotsOf>> = {travel: dotsOf('travel'), meals: dotsOf('meals'), software: dotsOf('software'), equipment: dotsOf('equipment')};
 
-  const policy = policyById(activeId);
-  const policySteps = chains[activeId];
-  const policyViolations = violations[activeId];
+function countsOf(p: Policy): Record<Outcome, number> {
+  const counts: Record<Outcome, number> = {auto: 0, manager: 0, finance: 0, declined: 0};
+  for (const d of DOTS[p.id]) counts[outcomeOf(p, d.amount)] += 1;
+  return counts;
+}
 
-  const selectPolicy = (id: PolicyId) => {
-    setActiveId(id);
-    setAnnouncement(`Showing the ${policyById(id).name} policy`);
-  };
+function changesBetween(a: Policy, b: Policy): number {
+  let n = 0;
+  if (a.auto !== b.auto) n += 1;
+  if (a.finance !== b.finance) n += 1;
+  if (a.needsReceipt !== b.needsReceipt || a.receiptOver !== b.receiptOver) n += 1;
+  if (a.blocked.join() !== b.blocked.join()) n += 1;
+  return n + b.caps.filter((c, i) => c.max !== a.caps[i].max || c.isHard !== a.caps[i].isHard).length;
+}
 
-  const addTier = () => {
-    const nextCount = addedTierCount + 1;
-    setAddedTierCount(nextCount);
-    setChains(prev => ({
-      ...prev,
-      [activeId]: [
-        ...prev[activeId],
-        {
-          id: `c-added-${nextCount}`,
-          condition: 'New tier',
-          kind: 'manager',
-          title: 'Manager approval',
-          detail: 'Set the threshold band and approver for this tier',
-          slaLabel: '24h SLA',
-        },
-      ],
-    }));
-    setAnnouncement(`Added an approval tier to ${policy.name}`);
-  };
+// ============= STYLES =============
 
-  const removeTier = (stepId: string) => {
-    setChains(prev => ({
-      ...prev,
-      [activeId]: prev[activeId].filter(step => step.id !== stepId),
-    }));
-    setAnnouncement(`Removed an approval tier from ${policy.name}`);
-  };
+const NARROW = '@media (max-width: 759px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+const INSET = 10;
 
-  const setViolationStatus = (
-    violationId: string,
-    status: ViolationStatus,
-    reviewer?: string,
-  ) => {
-    setViolations(prev => ({
-      ...prev,
-      [activeId]: prev[activeId].map(violation =>
-        violation.id === violationId ? {...violation, status, reviewer} : violation,
-      ),
-    }));
-    setAnnouncement(
-      status === 'justified'
-        ? 'Justification approved'
-        : 'Violation escalated to Finance',
-    );
-  };
+const s = stylex.create({
+  head: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 56, paddingInline: {default: 24, [NARROW]: 16}},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  brand: {fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
 
-  const remind = (violation: Violation) => {
-    setAnnouncement(`Reminder sent to ${violation.person}`);
-  };
+  // ---- policies ----
+  list: {display: 'flex', flexDirection: {default: 'column', [NARROW]: 'row'}, gap: {default: 2, [NARROW]: 4}, marginInline: {default: 0, [NARROW]: -4}, padding: {default: 12, [NARROW]: 0}, overflowX: {default: 'visible', [NARROW]: 'auto'}},
+  policy: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: {default: 12, [NARROW]: 7},
+    minHeight: {default: 44, [NARROW]: 36},
+    paddingInline: 12,
+    border: 'none',
+    borderRadius: 12,
+    font: 'inherit',
+    fontSize: {default: 15, [NARROW]: 14},
+    textAlign: 'start',
+    whiteSpace: 'nowrap',
+    color: 'var(--color-text-secondary)',
+    cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
+  },
+  policyIcon: {display: {default: 'grid', [NARROW]: 'none'}},
+  policyOn: {backgroundColor: {default: 'var(--sp-tint)', [HOVER]: {default: 'var(--sp-tint)', ':hover': 'var(--sp-tint)'}}, color: 'var(--color-accent)', fontWeight: 600},
+  dirty: {width: 8, height: 8, borderRadius: 4, marginInlineStart: 'auto', backgroundColor: 'var(--sp-manager)'},
 
-  const toggleReceipt = (checked: boolean) => {
-    setReceiptEnabled(prev => ({...prev, [activeId]: checked}));
-    setAnnouncement(
-      checked
-        ? `Receipt rule enabled for ${policy.name}`
-        : `Receipt rule disabled for ${policy.name}`,
-    );
-  };
+  // ---- page ----
+  frame: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  scroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
+  page: {maxWidth: 860, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 32, [NARROW]: 16}, paddingBlock: {default: '28px 48px', [NARROW]: '14px 32px'}, display: 'flex', flexDirection: 'column', gap: 32},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 28, [NARROW]: 24}, lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.02em'},
+  say: {margin: 0, marginBlockStart: 8, fontSize: {default: 18, [NARROW]: 16}, lineHeight: 1.5, color: 'var(--color-text-secondary)', maxWidth: 640, textWrap: 'pretty', fontVariantNumeric: 'tabular-nums'},
+  sayMoney: {color: 'var(--color-text-primary)', fontWeight: 600},
+  h2: {margin: 0, fontSize: 16, lineHeight: '24px', fontWeight: 600},
 
-  // ----- header: brand, org-wide roll-up chip, export + new policy -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : 'nowrap'}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ShieldCheckIcon} size="md" color="secondary" />
-          <Heading level={1}>Spend Policies</Heading>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs · 140 employees
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        {!isCompact ? (
-          <Token
-            size="sm"
-            color="green"
-            label={`${fmtPct(ORG_ROLLUP.ratePct)} in-policy · ${ORG_ROLLUP.violations} violations (30d)`}
-          />
-        ) : null}
-        <Button
-          label="Export"
-          variant="ghost"
-          size="sm"
-          icon={<Icon icon={DownloadIcon} size="sm" />}
-        />
-        <Button
-          label="New policy"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" color="inherit" />}
-        />
-      </HStack>
-    </LayoutHeader>
+  // ---- plot ----
+  board: {display: 'flex', flexDirection: 'column', gap: 0, paddingInline: {default: 20, [NARROW]: 10}, paddingBlock: 18, borderRadius: 18, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  zones: {display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12, marginBlockEnd: 18, paddingInline: 4},
+  zone: {display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', columnGap: 10, alignItems: 'baseline'},
+  zoneCount: {fontFamily: 'var(--font-family-heading)', fontSize: 30, lineHeight: '34px', fontWeight: 600, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums'},
+  zoneName: {fontSize: 14, lineHeight: '18px', fontWeight: 500, gridColumn: {default: 'auto', [NARROW]: '1 / -1'}},
+  plot: {position: 'relative', height: 156, '--sp-dot-gap': {default: '14px', [NARROW]: '8px'}},
+  wash: {position: 'absolute', insetBlock: 0, transition: {default: 'left .12s, width .12s', [CALM]: 'none'}},
+  washAuto: {backgroundColor: 'var(--sp-auto-wash)', borderRadius: '8px 0 0 8px'},
+  washManager: {backgroundColor: 'var(--sp-manager-wash)'},
+  washFinance: {backgroundColor: 'var(--sp-finance-wash)', borderRadius: '0 8px 8px 0'},
+  dot: {position: 'absolute', width: {default: 12, [NARROW]: 6}, height: {default: 12, [NARROW]: 6}, borderRadius: 6, transform: 'translateX(-50%)', transition: {default: 'background-color .25s', [CALM]: 'none'}},
+  dotAuto: {backgroundColor: 'var(--color-accent)'},
+  dotManager: {backgroundColor: 'var(--sp-manager)'},
+  dotFinance: {backgroundColor: 'var(--sp-finance)'},
+  wall: {position: 'absolute', insetBlockStart: 0, insetBlockEnd: -8, width: 2, marginInlineStart: -1, backgroundColor: 'var(--color-text-primary)'},
+  wallTag: {position: 'absolute', insetBlockStart: -2, insetInlineStart: 6, paddingInline: 7, borderRadius: 6, fontSize: 13, lineHeight: '22px', fontWeight: 600, whiteSpace: 'nowrap', backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-surface)', fontVariantNumeric: 'tabular-nums'},
+  wallTagStart: {insetInlineStart: 'auto', insetInlineEnd: 6},
+  ring: {position: 'absolute', insetBlockEnd: 6, width: 22, height: 22, boxSizing: 'border-box', borderRadius: 11, borderWidth: 3, borderStyle: 'solid', borderColor: 'var(--color-text-primary)', transform: 'translateX(-50%)', transition: {default: 'left .15s', [CALM]: 'none'}},
+  axis: {position: 'relative', height: 20, marginBlockStart: 2},
+  axisTick: {position: 'absolute', transform: 'translateX(-50%)', fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+
+  // ---- rules ----
+  rules: {borderRadius: 18, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  rule: {display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 14, rowGap: 10, minHeight: 60, boxSizing: 'border-box', paddingInline: 20, paddingBlock: 12, borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  ruleName: {fontSize: 15, lineHeight: '20px', fontWeight: 600, width: {default: 136, [NARROW]: '100%'}},
+  ruleText: {fontSize: 14, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  block: {display: 'flex', flexDirection: 'column', gap: 12},
+  chips: {display: 'flex', flexWrap: 'wrap', gap: 8},
+  chip: {display: 'inline-flex', alignItems: 'center', gap: 6, height: 34, paddingInline: 13, border: 'none', borderRadius: 17, font: 'inherit', fontSize: 14, color: 'var(--color-text-secondary)', backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 2},
+  chipOn: {color: 'var(--sp-no)', fontWeight: 600, backgroundColor: 'var(--sp-no-wash)', boxShadow: 'none'},
+
+  // ---- try it ----
+  side: {display: 'flex', flexDirection: 'column', gap: 20, padding: 24},
+  sideIn: {padding: 0, paddingBlockStart: 4},
+  form: {display: 'flex', flexDirection: 'column', gap: 16},
+  tryAmount: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between'},
+  big: {fontFamily: 'var(--font-family-heading)', fontSize: 40, lineHeight: '46px', fontWeight: 600, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums'},
+  verdict: {display: 'flex', flexDirection: 'column', gap: 18, padding: 20, borderRadius: 18, transition: {default: 'background-color .25s', [CALM]: 'none'}},
+  verdictText: {fontFamily: 'var(--font-family-heading)', fontSize: 22, lineHeight: '28px', fontWeight: 600, letterSpacing: '-0.015em', textWrap: 'balance'},
+  route: {margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column'},
+  hop: {position: 'relative', display: 'grid', gridTemplateColumns: '32px minmax(0, 1fr)', columnGap: 12, alignItems: 'center', minHeight: 52},
+  hopLine: {position: 'absolute', insetInlineStart: 15, insetBlockStart: 43, width: 2, height: 18, backgroundColor: 'currentColor', opacity: 0.35},
+  hopDot: {width: 32, height: 32, borderRadius: 16, display: 'grid', placeItems: 'center', color: 'var(--sp-on)'},
+  stack: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  hopName: {fontSize: 14, lineHeight: '20px', fontWeight: 600},
+
+  bar: {display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', paddingInline: {default: 32, [NARROW]: 16}, paddingBlock: 12, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  barText: {flex: 1, minWidth: 200, fontSize: 14, lineHeight: '20px', fontVariantNumeric: 'tabular-nums'},
+});
+
+const ROOT = {
+  '--color-accent': 'light-dark(#0A6787, #7CCBE8)',
+  '--sp-on': 'light-dark(#FFFFFF, #0B1C24)',
+  '--sp-tint': 'light-dark(#DCEEF5, #16303B)',
+  '--sp-auto-wash': 'light-dark(#E3F1F7, #15282F)',
+  '--sp-manager': 'light-dark(#C77A12, #EDB057)',
+  '--sp-manager-text': 'light-dark(#8C5000, #EDB057)',
+  '--sp-manager-wash': 'light-dark(#FBF0DC, #30271A)',
+  '--sp-finance': 'light-dark(#7A4FB0, #BE9DEB)',
+  '--sp-finance-wash': 'light-dark(#EFE8F8, #2A2238)',
+  '--sp-no': 'light-dark(#A32638, #FF9DA6)',
+  '--sp-no-wash': 'light-dark(#FBE4E7, #3B1E23)',
+  height: '100dvh',
+} as CSSProperties;
+
+const TONE: Record<Outcome, {ink: string; wash: string; text: string}> = {
+  auto: {ink: 'var(--color-accent)', wash: 'var(--sp-auto-wash)', text: 'var(--color-accent)'},
+  manager: {ink: 'var(--sp-manager)', wash: 'var(--sp-manager-wash)', text: 'var(--sp-manager-text)'},
+  finance: {ink: 'var(--sp-finance)', wash: 'var(--sp-finance-wash)', text: 'var(--sp-finance)'},
+  declined: {ink: 'var(--sp-no)', wash: 'var(--sp-no-wash)', text: 'var(--sp-no)'},
+};
+
+// ============= PARTS =============
+
+function Mark() {
+  return (
+    <svg viewBox="0 0 28 28" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M7 10h14M7 18h14" stroke="var(--sp-on)" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="17.500" cy="10" r="3" fill="var(--sp-on)" />
+      <circle cx="10.500" cy="18" r="3" fill="var(--sp-on)" />
+    </svg>
   );
+}
 
-  // ----- policy title block (policy Selector replaces the rail <=860px) --
-  const titleBlock = (
-    <VStack gap={2}>
-      {isCompact ? (
-        <Selector
-          label="Spend policy"
-          isLabelHidden
-          options={POLICY_SELECT_OPTIONS}
-          value={activeId}
-          onChange={value => selectPolicy(value as PolicyId)}
-          size="sm"
-          width={260}
-        />
-      ) : null}
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <span style={{...styles.policyGlyph, color: policy.color}}>
-          <Icon icon={policy.icon} size="sm" color="inherit" />
-        </span>
-        <Heading level={2}>{policy.name} policy</Heading>
-        <Token size="sm" color="green" label={`Active · ${policy.version}`} />
-        <HStack gap={1} vAlign="center">
-          <Icon icon={CalendarDaysIcon} size="xsm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            Effective <Timestamp value={policy.effectiveDate} format="date" />
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        <HStack gap={2} vAlign="center">
-          <Avatar name={policy.owner} size="sm" />
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {policy.owner} · {policy.ownerRole}
-          </Text>
-        </HStack>
-        <MoreMenu
-          label={`${policy.name} policy actions`}
-          size="sm"
-          items={[
-            {label: 'Duplicate policy', onClick: () => {}},
-            {label: 'View change history', onClick: () => {}},
-            {type: 'divider' as const},
-            {label: 'Archive policy', onClick: () => {}},
-          ]}
-        />
-      </HStack>
-      <Text type="supporting" color="secondary">
-        {policy.summary} Applies to {policy.scope.toLowerCase()} · last
-        updated <Timestamp value={policy.updatedAt} format="date" /> by{' '}
-        {policy.updatedBy}.
-      </Text>
-    </VStack>
-  );
+const at = (share: number) => `calc(${INSET}px + ${share} * (100% - ${INSET * 2}px))`;
 
-  const feed = (
-    <ViolationFeed
-      policy={policy}
-      violations={policyViolations}
-      onSetStatus={setViolationStatus}
-      onRemind={remind}
-    />
+function ApprovalPlot({policy, trying, onChange}: {policy: Policy; trying: number; onChange: (patch: Partial<Policy>) => void}) {
+  const counts = countsOf(policy);
+  const a = place(policy.auto);
+  const f = place(policy.finance);
+  return (
+    <div {...stylex.props(s.board)}>
+      <div {...stylex.props(s.zones)}>
+        <div {...stylex.props(s.zone)}><span {...stylex.props(s.zoneCount)} style={{color: TONE.auto.ink}}>{counts.auto}</span><span {...stylex.props(s.zoneName)}>pay themselves</span></div>
+        <div {...stylex.props(s.zone)}><span {...stylex.props(s.zoneCount)} style={{color: TONE.manager.text}}>{counts.manager}</span><span {...stylex.props(s.zoneName)}>go to a manager</span></div>
+        <div {...stylex.props(s.zone)}><span {...stylex.props(s.zoneCount)} style={{color: TONE.finance.ink}}>{counts.finance}</span><span {...stylex.props(s.zoneName)}>go to Finance too</span></div>
+      </div>
+      <div {...stylex.props(s.plot)} role="img" aria-label={`${DOTS[policy.id].length} purchases in June by size`}>
+        <span {...stylex.props(s.wash, s.washAuto)} style={{left: 0, width: at(a)}} />
+        <span {...stylex.props(s.wash, s.washManager)} style={{left: at(a), width: `calc(${f - a} * (100% - ${INSET * 2}px))`}} />
+        <span {...stylex.props(s.wash, s.washFinance)} style={{left: at(f), right: 0}} />
+        {DOTS[policy.id].map((d, i) => {
+          const outcome = outcomeOf(policy, d.amount);
+          return <span key={i} {...stylex.props(s.dot, outcome === 'auto' && s.dotAuto, outcome === 'manager' && s.dotManager, outcome === 'finance' && s.dotFinance)} style={{left: at(place(d.amount)), bottom: `calc(8px + ${d.level} * var(--sp-dot-gap))`}} />;
+        })}
+        <span {...stylex.props(s.ring)} style={{left: at(place(trying))}} />
+        <span {...stylex.props(s.wall)} style={{left: at(a)}}><span {...stylex.props(s.wallTag, s.wallTagStart)}>{usd(policy.auto)}</span></span>
+        <span {...stylex.props(s.wall)} style={{left: at(f)}}><span {...stylex.props(s.wallTag)}>{usd(policy.finance)}</span></span>
+      </div>
+      <Slider
+        label="Approval lines"
+        isLabelHidden
+        min={0}
+        max={300}
+        step={1}
+        minStepsBetweenThumbs={20}
+        value={[slideOf(policy.auto), slideOf(policy.finance)]}
+        valueDisplay="none"
+        formatValue={v => usd(amountAt(v))}
+        onChange={(v: [number, number]) => {
+          const next: Partial<Policy> = {};
+          if (v[0] !== slideOf(policy.auto)) next.auto = nudge(policy.auto, v[0]);
+          if (v[1] !== slideOf(policy.finance)) next.finance = nudge(policy.finance, v[1]);
+          onChange(next);
+        }}
+      />
+      <div aria-hidden {...stylex.props(s.axis)}>
+        {[20, 100, 1000, 5000].map(n => <span key={n} {...stylex.props(s.axisTick)} style={{left: at(place(n))}}>{usd(n)}</span>)}
+      </div>
+    </div>
   );
+}
+
+interface Hop {
+  name: string;
+  note: string;
+  person?: string;
+  tone: Outcome;
+}
+
+function TryIt({policy, purchase, onChange, isInline}: {policy: Policy; purchase: Purchase; onChange: (patch: Partial<Purchase>) => void; isInline: boolean}) {
+  const cap = policy.caps.find(c => c.id === purchase.capId);
+  const {amount, hasReceipt} = purchase;
+  const shop = purchase.capId.startsWith('shop:') ? purchase.capId.slice(5) : '';
+  const isBlockedShop = policy.blocked.includes(shop);
+  const outcome = isBlockedShop ? 'declined' : outcomeOf(policy, amount, cap);
+  const isOverCap = Boolean(cap && amount > cap.max);
+  const lacksReceipt = policy.needsReceipt && amount > policy.receiptOver && !hasReceipt;
+  const tone = TONE[outcome];
+
+  const hops: Hop[] = [{name: 'Jo taps the card', note: `${cap ? cap.name : shop || 'Something else'}, ${usd(amount)}`, tone: 'auto'}];
+  if (outcome === 'declined') {
+    hops.push({name: 'Card is declined', note: cap ? `${cap.name} stops at ${usd(cap.max)} ${cap.per}` : `${shop} is on the never list`, tone: 'declined'});
+  } else {
+    if (lacksReceipt) hops.push({name: 'Jo gets a text', note: `Send a receipt, it’s over ${usd(policy.receiptOver)}`, tone: 'manager'});
+    if (outcome !== 'auto') hops.push({name: 'Maya approves', note: isOverCap && cap ? `${usd(amount - cap.max)} over the ${cap.name.toLowerCase()} cap` : `Over ${usd(policy.auto)}`, person: 'Maya Ortiz', tone: 'manager'});
+    if (outcome === 'finance') hops.push({name: 'Dana approves', note: `Over ${usd(policy.finance)}`, person: 'Dana Whitfield', tone: 'finance'});
+    hops.push({name: 'Goes to the books', note: 'Coded and synced on its own', tone: 'auto'});
+  }
+  let verdict = 'Pays itself. No one has to look.';
+  if (outcome === 'manager') verdict = 'Goes to Jo’s manager.';
+  if (outcome === 'finance') verdict = 'Goes to the manager, then Finance.';
+  if (outcome === 'declined') verdict = 'Declined at the register.';
 
   return (
-    <div style={styles.root}>
+    <div {...stylex.props(s.side, isInline && s.sideIn)}>
+      <h2 {...stylex.props(s.h2)}>Try a purchase</h2>
+      <div {...stylex.props(s.form)}>
+        <Selector label="What Jo buys" value={purchase.capId} width="100%" options={[...policy.caps.map(c => ({value: c.id, label: `${c.name}, ${c.per}`})), ...SHOPS[policy.id].map(name => ({value: `shop:${name}`, label: name})), {value: 'other', label: 'Something else'}]} onChange={capId => onChange({capId})} />
+        <div>
+          <span {...stylex.props(s.big)}>{usd(amount)}</span>
+          <Slider label="Amount" isLabelHidden min={0} max={300} step={1} value={slideOf(amount)} valueDisplay="none" formatValue={v => usd(amountAt(v))} onChange={(v: number) => onChange({amount: nudge(amount, v)})} />
+        </div>
+        <Switch label="Jo adds a receipt" labelPosition="start" labelSpacing="spread" width="100%" value={hasReceipt} onChange={v => onChange({hasReceipt: v})} />
+      </div>
+      <div aria-live="polite" {...stylex.props(s.verdict)} style={{backgroundColor: tone.wash}}>
+        <span {...stylex.props(s.verdictText)} style={{color: tone.text}}>{verdict}</span>
+        <ol {...stylex.props(s.route)}>
+          {hops.map((h, i) => (
+            <li key={h.name} {...stylex.props(s.hop)}>
+              {h.person ? <Avatar name={h.person} size={32} /> : (
+                <span {...stylex.props(s.hopDot)} style={{backgroundColor: TONE[h.tone].ink}}><Icon icon={h.tone === 'declined' ? XIcon : CheckIcon} size="sm" color="inherit" /></span>
+              )}
+              <span {...stylex.props(s.stack)}><span {...stylex.props(s.hopName)}>{h.name}</span><span {...stylex.props(s.quiet, s.num)}>{h.note}</span></span>
+              {i < hops.length - 1 && <span {...stylex.props(s.hopLine)} />}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+// ============= PAGE =============
+
+export default function SpendPolicies() {
+  const hasTry = useMediaQuery('(min-width: 1180px)');
+  const hasRail = useMediaQuery('(min-width: 760px)');
+  const [live, setLive] = useState(START);
+  const [drafts, setDrafts] = useState(START);
+  const [selected, setSelected] = useState<PolicyId>('travel');
+  const [published, setPublished] = useState<PolicyId | null>(null);
+  const [purchase, setPurchase] = useState<Purchase>({amount: 325, capId: 'hotel', hasReceipt: false});
+
+  const index = drafts.findIndex(p => p.id === selected);
+  const policy = drafts[index];
+  const current = live[index];
+  const changed = changesBetween(current, policy);
+  const before = countsOf(current);
+  const after = countsOf(policy);
+  const moved = after.auto - before.auto;
+
+  const patch = (change: Partial<Policy>) => {
+    setPublished(null);
+    setDrafts(prev => prev.map(p => (p.id === selected ? {...p, ...change} : p)));
+  };
+  const patchCap = (id: string, change: Partial<Cap>) => patch({caps: policy.caps.map(c => (c.id === id ? {...c, ...change} : c))});
+  const pick = (id: PolicyId) => {
+    const to = drafts.find(p => p.id === id);
+    setSelected(id);
+    setPublished(null);
+    if (to) setPurchase({amount: Math.round((to.caps[0].max * 1.2) / 5) * 5, capId: to.caps[0].id, hasReceipt: false});
+  };
+
+  const rail = (
+    <nav aria-label="Policies" {...stylex.props(s.list)}>
+      {drafts.map((p, i) => (
+        <button key={p.id} type="button" aria-current={p.id === selected ? 'page' : undefined} onClick={() => pick(p.id)} {...stylex.props(s.policy, p.id === selected && s.policyOn)}>
+          <span {...stylex.props(s.policyIcon)}><Icon icon={ICON[p.id]} size="sm" color="inherit" /></span>
+          {p.name}
+          {changesBetween(live[i], p) > 0 && <span role="img" aria-label="Not published" {...stylex.props(s.dirty)} />}
+        </button>
+      ))}
+    </nav>
+  );
+  const tryIt = <TryIt policy={policy} purchase={purchase} onChange={change => setPurchase({...purchase, ...change})} isInline={!hasTry} />;
+
+  let barText = 'Everything here is live.';
+  if (published === selected) barText = `${policy.name} is live for all 140 people.`;
+  if (changed > 0) {
+    barText = `${changed} ${changed === 1 ? 'change' : 'changes'} not published.`;
+    if (moved !== 0) barText += ` In June, ${Math.abs(moved)} ${moved > 0 ? 'more' : 'fewer'} purchases would have paid themselves.`;
+  }
+
+  return (
+    <div style={ROOT}>
       <Layout
         height="fill"
-        header={header}
-        start={
-          isCompact ? undefined : (
-            <LayoutPanel width={280} padding={0} hasDivider label="Spend policies">
-              <PolicyRail activeId={activeId} onSelect={selectPolicy} />
-            </LayoutPanel>
-          )
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <span {...stylex.props(s.brand)}>Spend policies</span>
+            </div>
+          </LayoutHeader>
         }
+        start={hasRail ? <LayoutPanel width={216} padding={0} hasDivider label="Policies">{rail}</LayoutPanel> : undefined}
         content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentScroll}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
+          <LayoutContent padding={0} isScrollable={false}>
+            <div {...stylex.props(s.frame)}>
+              <div key={selected} {...stylex.props(s.scroll)}>
+                <div {...stylex.props(s.page)}>
+                  {!hasRail && rail}
+                  <div>
+                    <h1 {...stylex.props(s.title)}>{policy.name}</h1>
+                    <p {...stylex.props(s.say)}>
+                      Up to <span {...stylex.props(s.sayMoney)}>{usd(policy.auto)}</span> pays itself. Up to <span {...stylex.props(s.sayMoney)}>{usd(policy.finance)}</span> goes to a manager. Anything bigger goes to Finance too.
+                    </p>
+                  </div>
+
+                  <section {...stylex.props(s.block)}>
+                    <h2 {...stylex.props(s.h2)}>June’s {DOTS[policy.id].length} purchases, by who approves</h2>
+                    <ApprovalPlot policy={policy} trying={purchase.amount} onChange={patch} />
+                  </section>
+
+                  <section {...stylex.props(s.block)}>
+                    <h2 {...stylex.props(s.h2)}>Price caps</h2>
+                    <div {...stylex.props(s.rules)}>
+                      {policy.caps.map(c => (
+                        <div key={c.id} {...stylex.props(s.rule)}>
+                          <span {...stylex.props(s.ruleName)}>{c.name}</span>
+                          <NumberInput label={`${c.name} cap`} isLabelHidden value={c.max} min={5} max={10000} step={5} units="USD" width={124} onChange={(max: number) => patchCap(c.id, {max})} />
+                          <span {...stylex.props(s.ruleText)}>{c.per}</span>
+                          <span {...stylex.props(s.gap)} />
+                          <SegmentedControl label={`Over the ${c.name.toLowerCase()} cap`} size="sm" value={c.isHard ? 'decline' : 'ask'} onChange={v => patchCap(c.id, {isHard: v === 'decline'})}>
+                            <SegmentedControlItem value="ask" label="Ask manager" />
+                            <SegmentedControlItem value="decline" label="Decline" />
+                          </SegmentedControl>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section {...stylex.props(s.block)}>
+                    <h2 {...stylex.props(s.h2)}>Receipts</h2>
+                    <div {...stylex.props(s.rules)}>
+                      <div {...stylex.props(s.rule)}>
+                        <span {...stylex.props(s.ruleName)}>Ask above</span>
+                        <NumberInput label="Ask for a receipt above" isLabelHidden isDisabled={!policy.needsReceipt} value={policy.receiptOver} min={0} max={1000} step={5} units="USD" width={124} onChange={(receiptOver: number) => patch({receiptOver})} />
+                        <span {...stylex.props(s.gap)} />
+                        <Switch label="Ask for receipts" isLabelHidden value={policy.needsReceipt} onChange={needsReceipt => patch({needsReceipt})} />
+                      </div>
+                    </div>
+                  </section>
+
+                  <section {...stylex.props(s.block)}>
+                    <h2 {...stylex.props(s.h2)}>Never allowed</h2>
+                    <div {...stylex.props(s.chips)}>
+                      {SHOPS[policy.id].map(shop => {
+                        const isOn = policy.blocked.includes(shop);
+                        return (
+                          <button key={shop} type="button" aria-pressed={isOn} onClick={() => patch({blocked: SHOPS[policy.id].filter(x => (x === shop ? !isOn : policy.blocked.includes(x)))})} {...stylex.props(s.chip, isOn && s.chipOn)}>
+                            {isOn && <Icon icon={BanIcon} size="sm" color="inherit" />}
+                            {shop}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                  {!hasTry && tryIt}
+                </div>
               </div>
-              <VStack gap={4}>
-                {titleBlock}
-                <EffectivenessStrip policy={policy} />
-                <LimitsSection policy={policy} isCompact={isCompact} />
-                <ApprovalChainSection
-                  steps={policySteps}
-                  onAddTier={addTier}
-                  onRemoveTier={removeTier}
+              <div {...stylex.props(s.bar)}>
+                <span role="status" {...stylex.props(s.barText)}>{barText}</span>
+                {changed > 0 && <Button label="Undo changes" variant="ghost" size="lg" onClick={() => setDrafts(prev => prev.map(p => (p.id === selected ? current : p)))} />}
+                <Button
+                  label="Publish"
+                  variant="primary"
+                  size="lg"
+                  isDisabled={changed === 0}
+                  onClick={() => {
+                    setLive(prev => prev.map(p => (p.id === selected ? policy : p)));
+                    setPublished(selected);
+                  }}
                 />
-                <ReceiptRuleSection
-                  policy={policy}
-                  isEnabled={receiptEnabled[activeId]}
-                  onToggle={toggleReceipt}
-                />
-                {/* <=1180px: the end panel is dropped — the violation feed
-                    and change audit render inline so nothing is lost. */}
-                {isPanelHidden ? (
-                  <>
-                    <Divider />
-                    {feed}
-                    <Divider />
-                    <AuditList />
-                  </>
-                ) : null}
-              </VStack>
+              </div>
             </div>
           </LayoutContent>
         }
-        end={
-          !isPanelHidden ? (
-            <LayoutPanel
-              width={340}
-              padding={0}
-              hasDivider
-              label={`${policy.name} violations and policy changes`}>
-              <div style={styles.detailScroll}>
-                <VStack gap={5}>
-                  {feed}
-                  <Divider />
-                  <AuditList />
-                </VStack>
-              </div>
-            </LayoutPanel>
-          ) : undefined
-        }
+        end={hasTry ? <LayoutPanel width={372} padding={0} hasDivider label="Try a purchase">{tryIt}</LayoutPanel> : undefined}
       />
     </div>
   );

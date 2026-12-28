@@ -3,1552 +3,645 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — Kestrel Labs (140 people; 126 US,
- *   14 Lisbon) payroll tax compliance frozen at Thu Jul 16, 2026 09:00 PT.
- *   Integer cents that reconcile across every panel: the filed Q2 Form 941
- *   line summary (L3 $461,184.00 + L5e $518,240.00 = L12 $979,424.00 =
- *   L13 deposits, balance due $0.00) sums the six semi-monthly federal
- *   deposits listed in the schedule; the CA DE-9 draft ($87,372.00 PIT +
- *   $7,596.00 UI/ETT = $94,968.00) is blocked on the $1,842.00 EDD
- *   discrepancy notice; the June Portugal DMR ($4,588.00 IRS + $12,726.00
- *   Segurança Social = $17,314.00) matches the Jul 20 remittance row.
- *   Fixed ISO timestamps; countdowns are fixed strings — no clocks,
- *   randomness, or locale money APIs.
- * @output Payroll Tax Filings Tracker — the Finance-pillar compliance
- *   console: a quarter SegmentedControl (Q4 2025 / Q1 2026 / Q2 2026,
- *   Q2 active), reconciling summary tiles (quarter liability, filings
- *   progress, next deposit countdown, open notices), a filings Table
- *   (form + agency, jurisdiction chip, period, due date, right-aligned
- *   amount, Filed/Scheduled/Action-needed status pill with one
- *   red-tinted action row), an agency-notice inbox (IRS CP 136
- *   informational + CA EDD discrepancy with amount, respond-by date, and
- *   assigned owner), a deposit schedule (federal semi-weekly EFTPS rows
- *   with a next-deposit countdown and a settled row with acknowledgment
- *   number), a filing-detail end panel showing the filed 941's form-line
- *   summary and confirmation number, and a penalties-avoided stat chip.
- * @position Page template; emitted by `astryx template fin-tax-filings`
+ * Payroll Tax Filings: every agency, every quarter, and what is still open.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (title, quarter SegmentedControl, penalties-avoided chip)
- *   | content (summary tiles, filings Table section, two-up deposit
- *   schedule + notice inbox grid — one vertical scroller)
- *   | end panel 340 (filing detail for the active row — scrolls).
- * Container policy: app-shell compliance-console archetype — frame rows
- *   and panels only; no Cards. Summary tiles, deposit rows, notice rows,
- *   and form-line rows are styled divs inside frame regions.
- * Color policy: token-pure everywhere; the only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens (the
- *   demo does not inject `--color-data-categorical-*`) used for
- *   jurisdiction dots, plus `light-dark()` tint pairs on the
- *   action-needed table row, the discrepancy notice accent, and the
- *   penalties-avoided chip.
+ * Frame: LayoutHeader 56 | LayoutContent (agency by quarter grid, July
+ * calendar, letters from agencies) | LayoutPanel end 384 (the picked filing as
+ * a numbered form, with the one thing it needs) | Drawer end 480 (a letter,
+ * what it means, and the answer).
+ *
+ * Filings and letters share state. Answering California's rate letter reprices
+ * and unblocks its form, filing a form stamps it and clears it from the
+ * calendar, and the headline counts what is left.
  *
  * Responsive contract:
- * - > 1180px: content + 340px filing-detail end panel.
- * - <= 1180px: the end panel is dropped; the filings table stays the
- *   source of truth and each row keeps its status pill and amount.
- * - <= 860px: summary tiles wrap 2-up; the filings table drops the
- *   Jurisdiction column (jurisdiction stays readable in the form cell's
- *   agency line); the deposit/notice grid stacks; the header row wraps
- *   instead of clipping the quarter control or the penalties chip; the
- *   table scrolls horizontally below its column floor. (Period lives in
- *   the detail panel — the column set is sized to fit the demo stage
- *   with the end panel open, so Amount/Status never scroll off-screen.)
- * - Content and end panel scroll independently (`minHeight: 0` down every
- *   flex chain); the header and the filings-section toolbar are pinned.
+ * - >=1120px: grid with the form panel.
+ * - <1120px: picking a filing opens the form in a sheet.
+ * - <720px: each agency name sits above its four cells, the calendar becomes a
+ *   list of dates, letters open at full width.
+ *
+ * Fixture policy: fixed at July 13, 2026, no clocks, no randomness, no network.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  BellIcon,
-  CalendarClockIcon,
-  CheckCircle2Icon,
-  DownloadIcon,
-  FileCheck2Icon,
-  FileClockIcon,
-  FileWarningIcon,
-  InboxIcon,
-  InfoIcon,
-  LandmarkIcon,
-  MailCheckIcon,
-  ShieldCheckIcon,
-  TimerIcon,
-  TriangleAlertIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {
-  Table,
-  pixel,
-  proportional,
-} from '@astryxdesign/core/Table';
-import type {TableColumn, TablePlugin} from '@astryxdesign/core/Table';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {useToast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
+import {Drawer, DrawerHeader} from '@astryxdesign/core/Drawer';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {CheckIcon, ClockIcon, HandIcon, MailIcon, MailOpenIcon, PenLineIcon, type LucideIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  contentScroll: {
-    flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-4)',
-  },
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  panelScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)'},
-  // Header ------------------------------------------------------------------
-  penaltyChip: {
-    display: 'inline-flex', alignItems: 'center', gap: 6,
-    padding: '3px 10px', borderRadius: 999, whiteSpace: 'nowrap',
-    fontSize: 12, fontWeight: 600, fontVariantNumeric: 'tabular-nums',
-    // Intentional literal: a soft success tint so the compliance streak
-    // reads at a glance in both schemes.
-    color: 'light-dark(#0B7A20, #4ADE80)',
-    backgroundColor: 'light-dark(rgba(11,153,31,0.09), rgba(52,199,89,0.14))',
-    border: 'var(--border-width) solid light-dark(rgba(11,153,31,0.28), rgba(52,199,89,0.32))',
-  },
-  // Summary tiles ------------------------------------------------------------
-  tileRow: {display: 'flex', gap: 'var(--spacing-3)', flexWrap: 'wrap', flexShrink: 0},
-  summaryTile: {
-    flex: '1 1 240px', minWidth: 220, padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)',
-  },
-  tileValue: {
-    fontSize: 22, lineHeight: 1.2, fontWeight: 650,
-    fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
-  },
-  // Filings table section ------------------------------------------------------
-  filingsSection: {
-    display: 'flex', flexDirection: 'column', overflow: 'hidden', flexShrink: 0,
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  sectionToolbar: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', flexWrap: 'wrap',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  filingsTableWrap: {overflowX: 'auto', paddingInline: 'var(--spacing-2)'},
-  numericCell: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', textAlign: 'end'},
-  jurisdictionChip: {
-    display: 'inline-flex', alignItems: 'center', gap: 6,
-    padding: '2px 9px', borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap',
-  },
-  jurisdictionDot: {width: 7, height: 7, borderRadius: '50%', flexShrink: 0},
-  formGlyph: {display: 'inline-flex', flexShrink: 0},
-  // Two-up deposit schedule + notice inbox grid --------------------------------
-  twoUpGrid: {display: 'flex', gap: 'var(--spacing-4)', alignItems: 'stretch', flexShrink: 0},
-  twoUpColumn: {
-    flex: '1 1 0', minWidth: 0,
-    display: 'flex', flexDirection: 'column', overflow: 'hidden',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  columnBody: {display: 'flex', flexDirection: 'column'},
-  depositRow: {
-    display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  depositRowNext: {
-    // Intentional literal: soft accent tint marks the next deposit due.
-    backgroundColor: 'light-dark(rgba(1,113,227,0.05), rgba(76,158,255,0.09))',
-  },
-  depositRowLast: {borderBottom: 'none'},
-  depositGlyph: {display: 'inline-flex', flexShrink: 0, marginTop: 2},
-  noticeRow: {
-    display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  noticeRowLast: {borderBottom: 'none'},
-  noticeRowDiscrepancy: {
-    // Intentional literal: soft danger tint + edge marks the notice that
-    // needs a response before its deadline.
-    backgroundColor: 'light-dark(rgba(220,38,38,0.045), rgba(248,113,113,0.08))',
-    boxShadow: 'inset 3px 0 0 light-dark(#DC2626, #F87171)',
-  },
-  noticeRowRead: {opacity: 0.68},
-  // Detail panel ----------------------------------------------------------------
-  detailStatBlock: {
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)',
-  },
-  lineRow: {
-    display: 'flex', alignItems: 'baseline', gap: 'var(--spacing-3)',
-    padding: '6px 0',
-  },
-  lineNo: {
-    flexShrink: 0, width: 34, fontSize: 11,
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)',
-  },
-  confirmationCode: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums', fontSize: 12, whiteSpace: 'nowrap',
-  },
-  blockerBox: {
-    display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    // Intentional literal: danger tint pairs with the action-needed row.
-    backgroundColor: 'light-dark(rgba(220,38,38,0.06), rgba(248,113,113,0.10))',
-    border: 'var(--border-width) solid light-dark(rgba(220,38,38,0.30), rgba(248,113,113,0.34))',
-  },
-  visuallyHidden: {
-    position: 'absolute', width: 1, height: 1, margin: -1, overflow: 'hidden',
-    clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap',
-  },
-};
+type AgencyId = 'irs' | 'futa' | 'ca' | 'ny' | 'tx' | 'wa';
+type State = 'filed' | 'scheduled' | 'ready' | 'blocked';
 
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const CAT_COLOR = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  red: 'light-dark(#DC2626, #F87171)',
-} as const;
+const QUARTERS = [
+  {name: 'Jul to Sep', year: '2025', share: 0.86, filed: ['Oct 28', 'Oct 28', 'Oct 24', 'Oct 27', 'Oct 22', '']},
+  {name: 'Oct to Dec', year: '2025', share: 0.91, filed: ['Jan 29', 'Jan 29', 'Jan 26', 'Jan 28', 'Jan 21', '']},
+  {name: 'Jan to Mar', year: '2026', share: 0.95, filed: ['Apr 28', 'Apr 28', 'Apr 27', 'Apr 29', 'Apr 22', 'Apr 24']},
+  {name: 'Apr to Jun', year: '2026', share: 1, filed: ['', '', '', 'Jul 10', '', '']},
+];
+const NOW = 3;
 
-// Action-needed table row tint (composed into the row plugin).
-const ACTION_ROW_TINT = 'light-dark(rgba(220,38,38,0.05), rgba(248,113,113,0.09))';
-
-// ---------------------------------------------------------------------------
-// MONEY — integer cents everywhere; one pure formatter, no locale APIs.
-// ---------------------------------------------------------------------------
-
-function usd(cents: number | null): string {
-  if (cents === null) {
-    return '—';
-  }
-  const sign = cents < 0 ? '−' : '';
-  const abs = Math.abs(cents);
-  const grouped = String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `${sign}$${grouped}.${String(abs % 100).padStart(2, '0')}`;
+interface Agency {
+  id: AgencyId;
+  name: string;
+  form: string;
+  what: string;
+  /** First quarter with people there. */
+  since: number;
 }
 
-// ---------------------------------------------------------------------------
-// DATA — Kestrel Labs (140 people; 126 US, 14 Lisbon), EIN 88-2417036.
-// Compliance instant frozen at Thu Jul 16, 2026 09:00 PT; every countdown
-// is a fixed string derived from that instant. Signed-in owner: Elena Voss
-// (Finance lead). Reconciliation spine:
-// - Q2 Form 941: L3 461,184.00 + L5e 518,240.00 = L12 979,424.00 = L13
-//   deposits (160,982 ×2 + 163,410 ×2 + 164,733 + 165,907), balance 0.00.
-// - CA DE-9 draft: PIT 87,372.00 + UI/ETT 7,596.00 = 94,968.00; blocked on
-//   the 1,842.00 EDD wage discrepancy (notice n-edd, respond by Jul 24).
-// - June Portugal DMR: IRS 4,588.00 + Segurança Social 12,726.00 =
-//   17,314.00 — the same figure as the Jul 20 remittance row.
-// - Next federal deposit (Jul 15 payday, semi-weekly → Wed Jul 22):
-//   166,654.00 = the Jul 15 run's withheld 78,414.00 + FICA 88,240.00.
-// ---------------------------------------------------------------------------
-
-const TODAY_LABEL = 'Thu, Jul 16, 2026';
-const EIN = 'EIN 88-2417036';
-
-type Jurisdiction = 'federal' | 'california' | 'portugal';
-
-interface JurisdictionMeta {
-  label: string;
-  dotColor: string;
-}
-
-const JURISDICTIONS: Record<Jurisdiction, JurisdictionMeta> = {
-  federal: {label: 'Federal', dotColor: CAT_COLOR.blue},
-  california: {label: 'California', dotColor: CAT_COLOR.orange},
-  portugal: {label: 'Portugal', dotColor: CAT_COLOR.teal},
-};
-
-type FilingStatus = 'filed' | 'scheduled' | 'action';
+const AGENCIES: Agency[] = [
+  {id: 'irs', name: 'IRS', form: 'Form 941', what: 'Income tax, Social Security, Medicare', since: 0},
+  {id: 'futa', name: 'IRS unemployment', form: 'Form 940', what: 'Federal unemployment deposit', since: 0},
+  {id: 'ca', name: 'California', form: 'DE 9', what: 'Income tax, unemployment, disability', since: 0},
+  {id: 'ny', name: 'New York', form: 'NYS-45', what: 'Income tax and unemployment', since: 0},
+  {id: 'tx', name: 'Texas', form: 'C-3', what: 'Unemployment', since: 0},
+  {id: 'wa', name: 'Washington', form: 'Paid leave report', what: 'Paid leave and unemployment', since: 2},
+];
 
 interface FormLine {
   no: string;
-  label: string;
-  value: string;
-  isEmphasized?: boolean;
+  name: string;
+  amount: number;
+  note?: string;
 }
 
-interface FilingBlocker {
-  title: string;
-  body: string;
-  amountCents: number;
-  respondBy: string;
-  respondCountdown: string;
-  noticeId: string;
+const round = (n: number) => Math.round(n * 100) / 100;
+
+/** Every amount comes from wages, a rate and the size of that quarter. */
+function linesOf(id: AgencyId, quarter: number, caRate: number): FormLine[] {
+  const k = QUARTERS[quarter].share;
+  const of = (wages: number, rate: number) => round(wages * k * rate);
+  const pct = (rate: number) => `${round(rate * 100)}%`;
+  if (id === 'irs') {
+    return [
+      {no: '3', name: 'Income tax you held back', amount: of(1458600, 0.165)},
+      {no: '5a', name: 'Social Security', amount: of(1412300, 0.124), note: '12.4% of wages under the cap'},
+      {no: '5c', name: 'Medicare', amount: of(1458600, 0.029), note: '2.9% of all wages'},
+    ];
+  }
+  if (id === 'futa') return [{no: '8', name: 'Federal unemployment', amount: of(91000, 0.006), note: '0.6% of each person’s first $7,000'}];
+  if (id === 'ca') {
+    return [
+      {no: 'D', name: 'Unemployment', amount: of(42000, caRate), note: `${pct(caRate)}, your rate`},
+      {no: 'E', name: 'Training tax', amount: of(42000, 0.001), note: '0.1%'},
+      {no: 'F', name: 'Disability', amount: of(918000, 0.013), note: '1.3%, paid by employees'},
+      {no: 'G', name: 'Income tax you held back', amount: of(918000, 0.064)},
+    ];
+  }
+  if (id === 'ny') return [{no: '9', name: 'Unemployment', amount: of(38400, 0.031), note: '3.1%, your rate'}, {no: '12', name: 'Income tax you held back', amount: of(331200, 0.06)}];
+  if (id === 'tx') return [{no: '15', name: 'Unemployment', amount: of(18000, 0.027), note: '2.7%, new employer rate'}];
+  return [{no: '1', name: 'Paid leave', amount: of(148400, 0.0113), note: '1.13% of wages'}, {no: '2', name: 'Unemployment', amount: of(148400, 0.012), note: '1.2%, your rate'}];
 }
 
-// The Table generic requires rows assignable to Record<string, unknown>.
-interface FilingRow extends Record<string, unknown> {
+interface Letter {
   id: string;
-  form: string;
-  formTitle: string;
-  agency: string;
-  jurisdiction: Jurisdiction;
-  period: string;
-  /** Fixed display string; countdowns are frozen at the review instant. */
-  due: string;
-  dueNote: string;
-  amountCents: number | null;
-  status: FilingStatus;
-  /** One-line status context shown under the pill in the detail panel. */
-  statusNote: string;
-  filedAtIso?: string;
-  filedBy?: string;
-  method?: string;
-  confirmation?: string;
-  /** Form-line summary rendered in the detail panel (filed + drafts). */
-  lines?: FormLine[];
-  blocker?: FilingBlocker;
-  /** Cross-link chip: an open agency notice references this filing. */
-  hasOpenNotice?: boolean;
+  from: AgencyId;
+  title: string;
+  arrived: string;
+  answerBy?: string;
+  amount?: string;
+  body: string[];
+  plain: string;
+  reply?: string;
+  action: string;
+  done: string;
 }
 
-type QuarterId = 'q4-2025' | 'q1-2026' | 'q2-2026';
-
-interface QuarterMeta {
-  id: QuarterId;
-  label: string;
-  rangeLabel: string;
-  /** Sum of the quarter's monetary filings — repeats in the first tile. */
-  liabilityCents: number;
-  defaultActiveId: string;
-  filings: FilingRow[];
-}
-
-// ---- Q2 2026 (active quarter) ---------------------------------------------
-
-const Q2_FILINGS: FilingRow[] = [
+const LETTERS: Letter[] = [
   {
-    id: 'f941-q2', form: 'Form 941',
-    formTitle: "Employer's Quarterly Federal Tax Return",
-    agency: 'IRS', jurisdiction: 'federal',
-    period: 'Apr 1 – Jun 30, 2026', due: 'Jul 31, 2026', dueNote: 'Filed 22 days early',
-    amountCents: 97_942_400, status: 'filed',
-    statusNote: 'E-filed via Modernized e-File; balance due $0.00.',
-    filedAtIso: '2026-07-09T16:42:00Z', filedBy: 'Elena Voss',
-    method: 'IRS Modernized e-File', confirmation: '941-26Q2-0748215',
-    lines: [
-      {no: '1', label: 'Employees who received wages', value: '126'},
-      {no: '2', label: 'Wages, tips, other compensation', value: usd(342_180_600)},
-      {no: '3', label: 'Federal income tax withheld', value: usd(46_118_400)},
-      {no: '5e', label: 'Social Security & Medicare taxes', value: usd(51_824_000)},
-      {no: '12', label: 'Total taxes after adjustments', value: usd(97_942_400)},
-      {no: '13', label: 'Deposits for the quarter', value: usd(97_942_400)},
-      {no: '14', label: 'Balance due', value: usd(0), isEmphasized: true},
-    ],
+    id: 'owed', from: 'ca', title: 'California says you owe $1,842', arrived: 'July 9', answerBy: 'July 24', amount: '$1,842.00',
+    body: ['Our records show a balance due for the quarter ended March 31, 2026.', 'If you believe this is wrong, reply with proof of payment by July 24, 2026.'],
+    plain: 'You already paid this. The money arrived on April 3 and California counted it toward the next quarter.',
+    reply: 'We paid $1,842.00 on April 3, 2026. Please move it to the quarter ended March 31, 2026. The bank confirmation is attached.',
+    action: 'Send the proof', done: 'Proof sent. California usually answers in 3 weeks.',
   },
   {
-    id: 'de9-q2', form: 'CA DE-9 / DE-9C',
-    formTitle: 'Quarterly Contribution Return and Report of Wages',
-    agency: 'CA EDD', jurisdiction: 'california',
-    period: 'Apr 1 – Jun 30, 2026', due: 'Jul 31, 2026', dueNote: 'Due in 15 days',
-    amountCents: 9_496_800, status: 'action',
-    statusNote:
-      'Draft ready; e-file is blocked until the EDD wage discrepancy is resolved.',
-    method: 'EDD e-Services',
-    lines: [
-      {no: 'D', label: 'CA PIT withheld', value: usd(8_737_200)},
-      {no: 'C', label: 'UI + ETT employer contributions', value: usd(759_600)},
-      {no: '—', label: 'Total contributions due', value: usd(9_496_800), isEmphasized: true},
-    ],
-    blocker: {
-      title: 'EDD wage discrepancy — $1,842.00',
-      body: 'Q1 subject wages differ from EDD records by $1,842.00 (UI wage base on 2 corrected checks). Resolve the notice response before filing Q2.',
-      amountCents: 184_200,
-      respondBy: 'Fri, Jul 24, 2026',
-      respondCountdown: 'in 8 days',
-      noticeId: 'n-edd',
-    },
-    hasOpenNotice: true,
+    id: 'rate', from: 'ca', title: 'Your California rate went down', arrived: 'July 8', amount: '2.9%',
+    body: ['Your unemployment insurance rate has been updated.', 'The new rate replaces 3.4% and applies from April 1, 2026.'],
+    plain: 'Good news. You pay 2.9% instead of 3.4%. Your April to June form is waiting for this number.',
+    action: 'Use 2.9%', done: 'Rate updated. The California form is ready to file.',
   },
   {
-    id: 'dmr-jun', form: 'Portugal DMR',
-    formTitle: 'Declaração Mensal de Remunerações — June 2026',
-    agency: 'AT / Segurança Social', jurisdiction: 'portugal',
-    period: 'Jun 1 – Jun 30, 2026', due: 'Jul 10, 2026', dueNote: 'Filed 2 days early',
-    amountCents: 1_731_400, status: 'filed',
-    statusNote: 'Submitted on Portal das Finanças; remittance debits Jul 20.',
-    filedAtIso: '2026-07-08T11:05:00Z', filedBy: 'Elena Voss',
-    method: 'Portal das Finanças', confirmation: 'DMR-2026-06-114982',
-    lines: [
-      {no: 'R', label: 'Remunerations declared (14 employees)', value: usd(5_358_300)},
-      {no: 'IRS', label: 'IRS withheld', value: usd(458_800)},
-      {no: 'SS', label: 'Segurança Social contributions', value: usd(1_272_600)},
-      {no: '—', label: 'Total to remit by Jul 20', value: usd(1_731_400), isEmphasized: true},
-    ],
-  },
-  {
-    id: 'w2-prep', form: 'W-2 / W-3 prep',
-    formTitle: 'Annual wage statements — tax year 2026',
-    agency: 'SSA', jurisdiction: 'federal',
-    period: 'Tax year 2026', due: 'Feb 1, 2027', dueNote: 'Mid-year checkpoint',
-    amountCents: null, status: 'scheduled',
-    statusNote: 'Mid-year reconciliation on track — 126 employees, 0 mismatches.',
-    method: 'SSA Business Services Online',
-    lines: [
-      {no: '—', label: 'SSN verification (SSNVS)', value: '126 / 126 passed'},
-      {no: '—', label: 'YTD wage reconciliation variance', value: usd(0)},
-      {no: '—', label: 'Next checkpoint', value: 'Oct 15, 2026'},
-    ],
-  },
-  {
-    id: 'n1099-prep', form: '1099-NEC prep',
-    formTitle: 'Nonemployee compensation — tax year 2026',
-    agency: 'IRS', jurisdiction: 'federal',
-    period: 'Tax year 2026', due: 'Feb 1, 2027', dueNote: 'Tracking 12 payees',
-    amountCents: null, status: 'scheduled',
-    statusNote: '12 contractors tracked · W-9 on file for 11 of 12.',
-    method: 'IRS FIRE / IRIS',
-    lines: [
-      {no: '—', label: 'Contractors above $600 YTD', value: '12'},
-      {no: '—', label: 'W-9 on file', value: '11 / 12'},
-      {no: '—', label: 'Missing W-9', value: 'Meridian QA Services'},
-    ],
+    id: 'schedule', from: 'irs', title: 'The IRS confirmed how often you pay', arrived: 'June 29',
+    body: ['Based on the taxes you reported, you are a semiweekly schedule depositor for 2026.'],
+    plain: 'Nothing to do. We already send your federal taxes on this schedule after every payday.',
+    action: 'Got it', done: 'Nothing left to do here.',
   },
 ];
 
-// ---- Q1 2026 (all filed; the EDD notice traces back to this DE-9) ----------
+// ============= HELPERS =============
 
-const Q1_FILINGS: FilingRow[] = [
-  {
-    id: 'f941-q1', form: 'Form 941',
-    formTitle: "Employer's Quarterly Federal Tax Return",
-    agency: 'IRS', jurisdiction: 'federal',
-    period: 'Jan 1 – Mar 31, 2026', due: 'Apr 30, 2026', dueNote: 'Filed 16 days early',
-    amountCents: 86_841_000, status: 'filed',
-    statusNote: 'E-filed via Modernized e-File; balance due $0.00.',
-    filedAtIso: '2026-04-14T15:20:00Z', filedBy: 'Elena Voss',
-    method: 'IRS Modernized e-File', confirmation: '941-26Q1-0329846',
-    lines: [
-      {no: '1', label: 'Employees who received wages', value: '118'},
-      {no: '12', label: 'Total taxes after adjustments', value: usd(86_841_000)},
-      {no: '13', label: 'Deposits for the quarter', value: usd(86_841_000)},
-      {no: '14', label: 'Balance due', value: usd(0), isEmphasized: true},
-    ],
-  },
-  {
-    id: 'de9-q1', form: 'CA DE-9 / DE-9C',
-    formTitle: 'Quarterly Contribution Return and Report of Wages',
-    agency: 'CA EDD', jurisdiction: 'california',
-    period: 'Jan 1 – Mar 31, 2026', due: 'Apr 30, 2026', dueNote: 'Filed 9 days early',
-    amountCents: 8_914_200, status: 'filed',
-    statusNote:
-      'Filed Apr 21; the EDD later flagged a $1,842.00 subject-wage discrepancy — see the notice inbox.',
-    filedAtIso: '2026-04-21T18:02:00Z', filedBy: 'Elena Voss',
-    method: 'EDD e-Services', confirmation: 'E-987211440',
-    hasOpenNotice: true,
-    lines: [
-      {no: 'D', label: 'CA PIT withheld', value: usd(8_211_600)},
-      {no: 'C', label: 'UI + ETT employer contributions', value: usd(702_600)},
-      {no: '—', label: 'Total contributions paid', value: usd(8_914_200), isEmphasized: true},
-    ],
-  },
-  {
-    id: 'dmr-mar', form: 'Portugal DMR',
-    formTitle: 'Declaração Mensal de Remunerações — March 2026',
-    agency: 'AT / Segurança Social', jurisdiction: 'portugal',
-    period: 'Mar 1 – Mar 31, 2026', due: 'Apr 10, 2026', dueNote: 'Filed on time',
-    amountCents: 863_000, status: 'filed',
-    statusNote: 'Submitted on Portal das Finanças; remitted Apr 20.',
-    filedAtIso: '2026-04-08T10:12:00Z', filedBy: 'Elena Voss',
-    method: 'Portal das Finanças', confirmation: 'DMR-2026-03-098414',
-  },
-  {
-    id: 'dmr-feb', form: 'Portugal DMR',
-    formTitle: 'Declaração Mensal de Remunerações — February 2026',
-    agency: 'AT / Segurança Social', jurisdiction: 'portugal',
-    period: 'Feb 1 – Feb 28, 2026', due: 'Mar 10, 2026', dueNote: 'Filed on time',
-    amountCents: 834_200, status: 'filed',
-    statusNote: 'Submitted on Portal das Finanças; remitted Mar 19.',
-    filedAtIso: '2026-03-09T09:44:00Z', filedBy: 'Elena Voss',
-    method: 'Portal das Finanças', confirmation: 'DMR-2026-02-091257',
-  },
-  {
-    id: 'dmr-jan', form: 'Portugal DMR',
-    formTitle: 'Declaração Mensal de Remunerações — January 2026',
-    agency: 'AT / Segurança Social', jurisdiction: 'portugal',
-    period: 'Jan 1 – Jan 31, 2026', due: 'Feb 10, 2026', dueNote: 'Filed on time',
-    amountCents: 834_200, status: 'filed',
-    statusNote: 'Submitted on Portal das Finanças; remitted Feb 19.',
-    filedAtIso: '2026-02-09T09:31:00Z', filedBy: 'Elena Voss',
-    method: 'Portal das Finanças', confirmation: 'DMR-2026-01-084633',
-  },
-];
+const usd = (n: number, digits = 2) => n.toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits});
+const sumOf = (lines: FormLine[]) => lines.reduce((sum, l) => sum + l.amount, 0);
+const agencyOf = (id: AgencyId) => AGENCIES.find(a => a.id === id) ?? AGENCIES[0];
 
-// ---- Q4 2025 (closed quarter incl. year-end annuals) ------------------------
-
-const Q4_FILINGS: FilingRow[] = [
-  {
-    id: 'f941-q4', form: 'Form 941',
-    formTitle: "Employer's Quarterly Federal Tax Return",
-    agency: 'IRS', jurisdiction: 'federal',
-    period: 'Oct 1 – Dec 31, 2025', due: 'Feb 2, 2026', dueNote: 'Filed 7 days early',
-    amountCents: 87_214_000, status: 'filed',
-    statusNote: 'E-filed via Modernized e-File; balance due $0.00.',
-    filedAtIso: '2026-01-26T17:10:00Z', filedBy: 'Elena Voss',
-    method: 'IRS Modernized e-File', confirmation: '941-25Q4-0287119',
-    lines: [
-      {no: '1', label: 'Employees who received wages', value: '114'},
-      {no: '12', label: 'Total taxes after adjustments', value: usd(87_214_000)},
-      {no: '13', label: 'Deposits for the quarter', value: usd(87_214_000)},
-      {no: '14', label: 'Balance due', value: usd(0), isEmphasized: true},
-    ],
-  },
-  {
-    id: 'de9-q4', form: 'CA DE-9 / DE-9C',
-    formTitle: 'Quarterly Contribution Return and Report of Wages',
-    agency: 'CA EDD', jurisdiction: 'california',
-    period: 'Oct 1 – Dec 31, 2025', due: 'Feb 2, 2026', dueNote: 'Filed 7 days early',
-    amountCents: 9_120_800, status: 'filed',
-    statusNote: 'Filed and paid through EDD e-Services.',
-    filedAtIso: '2026-01-26T17:31:00Z', filedBy: 'Elena Voss',
-    method: 'EDD e-Services', confirmation: 'E-961408233',
-  },
-  {
-    id: 'f940-2025', form: 'Form 940',
-    formTitle: 'Annual Federal Unemployment (FUTA) Return — 2025',
-    agency: 'IRS', jurisdiction: 'federal',
-    period: 'Tax year 2025', due: 'Feb 2, 2026', dueNote: 'Filed 7 days early',
-    amountCents: 764_400, status: 'filed',
-    statusNote: 'Annual FUTA return; quarterly deposits covered the liability.',
-    filedAtIso: '2026-01-26T17:48:00Z', filedBy: 'Elena Voss',
-    method: 'IRS Modernized e-File', confirmation: '940-2025-0114378',
-  },
-  {
-    id: 'w2-2025', form: 'W-2 / W-3',
-    formTitle: 'Annual wage statements — tax year 2025',
-    agency: 'SSA', jurisdiction: 'federal',
-    period: 'Tax year 2025', due: 'Feb 2, 2026', dueNote: '128 forms issued',
-    amountCents: null, status: 'filed',
-    statusNote: '128 W-2s accepted by SSA Business Services Online.',
-    filedAtIso: '2026-01-28T14:25:00Z', filedBy: 'Elena Voss',
-    method: 'SSA Business Services Online', confirmation: 'WFID-2025-664102',
-  },
-  {
-    id: 'n1099-2025', form: '1099-NEC',
-    formTitle: 'Nonemployee compensation — tax year 2025',
-    agency: 'IRS', jurisdiction: 'federal',
-    period: 'Tax year 2025', due: 'Feb 2, 2026', dueNote: '11 forms issued',
-    amountCents: null, status: 'filed',
-    statusNote: '11 1099-NEC forms accepted via IRS IRIS.',
-    filedAtIso: '2026-01-27T19:03:00Z', filedBy: 'Elena Voss',
-    method: 'IRS IRIS', confirmation: 'IRIS-2025-2208441',
-  },
-  {
-    id: 'dmr-dec', form: 'Portugal DMR',
-    formTitle: 'Declaração Mensal de Remunerações — December 2025',
-    agency: 'AT / Segurança Social', jurisdiction: 'portugal',
-    period: 'Dec 1 – Dec 31, 2025', due: 'Jan 12, 2026', dueNote: 'Filed on time',
-    amountCents: 810_100, status: 'filed',
-    statusNote: 'Submitted on Portal das Finanças; remitted Jan 20.',
-    filedAtIso: '2026-01-08T10:40:00Z', filedBy: 'Elena Voss',
-    method: 'Portal das Finanças', confirmation: 'DMR-2025-12-078926',
-  },
-];
-
-// Quarter registry — liability = sum of each quarter's monetary filings:
-// Q2 979,424.00 + 94,968.00 + 17,314.00 = 1,091,706.00
-// Q1 868,410.00 + 89,142.00 + 8,630.00 + 8,342.00 + 8,342.00 = 982,866.00
-// Q4-25 872,140.00 + 91,208.00 + 7,644.00 + 8,101.00 = 979,093.00
-const QUARTERS: Record<QuarterId, QuarterMeta> = {
-  'q4-2025': {
-    id: 'q4-2025', label: 'Q4 2025',
-    rangeLabel: 'Oct 1 – Dec 31, 2025 · closed',
-    liabilityCents: 97_909_300, defaultActiveId: 'f941-q4', filings: Q4_FILINGS,
-  },
-  'q1-2026': {
-    id: 'q1-2026', label: 'Q1 2026',
-    rangeLabel: 'Jan 1 – Mar 31, 2026 · closed',
-    liabilityCents: 98_286_600, defaultActiveId: 'f941-q1', filings: Q1_FILINGS,
-  },
-  'q2-2026': {
-    id: 'q2-2026', label: 'Q2 2026',
-    rangeLabel: 'Apr 1 – Jun 30, 2026 · filing window open',
-    liabilityCents: 109_170_600, defaultActiveId: 'f941-q2', filings: Q2_FILINGS,
-  },
+const STATE: Record<State, {text: string; icon: LucideIcon}> = {
+  filed: {text: 'Filed', icon: CheckIcon},
+  scheduled: {text: 'Jul 31', icon: ClockIcon},
+  ready: {text: 'Ready', icon: PenLineIcon},
+  blocked: {text: 'Needs you', icon: HandIcon},
 };
 
-const QUARTER_ORDER: QuarterId[] = ['q4-2025', 'q1-2026', 'q2-2026'];
-
-// ---------------------------------------------------------------------------
-// AGENCY NOTICES — one informational, one discrepancy. The discrepancy's
-// $1,842.00 figure repeats on the blocked DE-9 row and its detail blocker.
-// ---------------------------------------------------------------------------
-
-interface AgencyNotice {
-  id: string;
-  agency: string;
-  code: string;
-  title: string;
-  receivedIso: string;
-  kind: 'info' | 'discrepancy';
-  body: string;
-  amountCents?: number;
-  respondBy?: string;
-  respondCountdown?: string;
-  owner?: string;
-  ownerRole?: string;
-  relatedFilingId?: string;
+function receiptOf(id: AgencyId, quarter: number): string {
+  const seed = id.charCodeAt(0) * 7919 + id.charCodeAt(1) * 613 + quarter * 4513;
+  return `${QUARTERS[quarter].year}-${String(seed % 100000).padStart(5, '0')}`;
 }
 
-const NOTICES: AgencyNotice[] = [
-  {
-    id: 'n-edd', agency: 'CA EDD', code: 'DE 2176',
-    title: 'Notice of discrepancy — Q1 2026 DE-9',
-    receivedIso: '2026-07-06T15:12:00Z', kind: 'discrepancy',
-    body: 'Subject wages reported on the Q1 2026 DE-9 differ from EDD records by $1,842.00 — UI wage base on 2 corrected checks (off-cycle adjustments dated Mar 27). File a DE-9ADJ or dispute with supporting payroll registers.',
-    amountCents: 184_200,
-    respondBy: 'Fri, Jul 24, 2026', respondCountdown: 'in 8 days',
-    owner: 'Elena Voss', ownerRole: 'Finance lead', relatedFilingId: 'de9-q1',
+// ============= STYLES =============
+
+const NARROW = '@media (max-width: 719px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+
+const stampIn = stylex.keyframes({from: {opacity: 0, transform: 'scale(1.5) rotate(-2deg)'}, to: {opacity: 1, transform: 'none'}});
+
+const s = stylex.create({
+  head: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 56, paddingInline: {default: 24, [NARROW]: 16}},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  brand: {fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  warn: {color: 'var(--tf-warn)'},
+
+  page: {boxSizing: 'border-box', maxWidth: 1080, marginInline: 'auto', paddingInline: {default: 32, [NARROW]: 16}, paddingBlock: {default: '28px 48px', [NARROW]: '20px 32px'}, display: 'flex', flexDirection: 'column', gap: 30},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 28, [NARROW]: 24}, lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.02em', textWrap: 'balance'},
+  lead: {margin: 0, marginBlockStart: 6, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)'},
+  h2: {margin: 0, fontSize: 16, lineHeight: '24px', fontWeight: 600},
+
+  // ---- grid ----
+  grid: {display: 'flex', flexDirection: 'column', gap: {default: 6, [NARROW]: 16}},
+  row: {display: 'grid', gridTemplateColumns: {default: '228px repeat(4, minmax(0, 1fr))', [NARROW]: 'repeat(4, minmax(0, 1fr))'}, gap: 6, alignItems: 'stretch'},
+  quarter: {display: 'flex', flexDirection: 'column', paddingInline: {default: 14, [NARROW]: 2}, paddingBlockEnd: 4, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  quarterNow: {color: 'var(--color-text-primary)', fontWeight: 600},
+  corner: {display: {default: 'block', [NARROW]: 'none'}},
+  agency: {display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, gridColumn: {default: 'auto', [NARROW]: '1 / -1'}},
+  seal: {width: 34, height: 34, flexShrink: 0, color: 'var(--color-accent)'},
+  stack: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  name: {fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  cell: {
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
+    gap: 1,
+    minHeight: {default: 58, [NARROW]: 54},
+    paddingInline: {default: 14, [NARROW]: 8},
+    border: 'none',
+    borderRadius: 12,
+    font: 'inherit',
+    fontSize: 14,
+    lineHeight: '19px',
+    textAlign: 'start',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    color: 'var(--color-text-primary)',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
+    transition: {default: 'background-color .25s', [CALM]: 'none'},
   },
-  {
-    id: 'n-irs', agency: 'IRS', code: 'CP 136',
-    title: 'Semi-weekly deposit schedule confirmed',
-    receivedIso: '2026-07-02T12:00:00Z', kind: 'info',
-    body: 'Based on the 2025 lookback period ($3.49M in reported taxes), Kestrel Labs remains a semi-weekly schedule depositor for 2026. No action is required; deposit rules are unchanged.',
+  filed: {backgroundColor: {default: 'var(--tf-tint)', [HOVER]: {default: 'var(--tf-tint)', ':hover': 'var(--tf-tint-on)'}}},
+  open: {backgroundColor: 'var(--color-background-surface)', boxShadow: 'inset 0 0 0 1px var(--color-border-emphasized)'},
+  blocked: {backgroundColor: {default: 'var(--tf-warn-tint)', [HOVER]: {default: 'var(--tf-warn-tint)', ':hover': 'var(--tf-warn-on)'}}},
+  picked: {boxShadow: 'inset 0 0 0 2px var(--color-accent)'},
+  empty: {display: 'grid', placeItems: 'center', borderRadius: 12, minHeight: {default: 58, [NARROW]: 54}, color: 'var(--color-text-secondary)', fontSize: 13, backgroundImage: 'repeating-linear-gradient(-45deg, var(--tf-hatch) 0 1px, transparent 1px 7px)'},
+  cellTop: {display: 'flex', alignItems: 'center', gap: {default: 6, [NARROW]: 4}, fontWeight: 600, whiteSpace: 'nowrap', fontSize: {default: 14, [NARROW]: 13}},
+  cellIcon: {display: {default: 'grid', [NARROW]: 'none'}},
+  cellIconOn: {color: 'var(--color-accent)'},
+  mailDot: {position: 'absolute', insetBlockStart: 8, insetInlineEnd: 8, color: 'var(--tf-warn)', display: 'grid'},
+
+  // ---- calendar and letters ----
+  lower: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.55fr) minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'}, gap: 32, alignItems: 'start'},
+  block: {display: 'flex', flexDirection: 'column', gap: 12},
+  month: {display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', borderRadius: 14, overflow: 'hidden', backgroundColor: 'var(--color-border)', gap: 1, boxShadow: '0 0 0 1px var(--color-border)'},
+  weekday: {paddingInline: 8, paddingBlock: 6, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', backgroundColor: 'var(--color-background-surface)'},
+  day: {minHeight: 62, boxSizing: 'border-box', padding: 6, display: 'flex', flexDirection: 'column', gap: 4, backgroundColor: 'var(--color-background-surface)', fontSize: 13, lineHeight: '20px', fontVariantNumeric: 'tabular-nums'},
+  dayPast: {color: 'var(--color-text-secondary)', backgroundColor: 'var(--color-background-body)'},
+  dayNo: {width: 24, height: 20, textAlign: 'center', borderRadius: 10},
+  dayToday: {backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-surface)', fontWeight: 600},
+  event: {display: 'block', width: '100%', padding: '2px 7px', border: 'none', borderRadius: 6, font: 'inherit', fontSize: 13, lineHeight: '18px', textAlign: 'start', color: 'var(--color-text-primary)', backgroundColor: 'var(--tf-tint)', boxSizing: 'border-box', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
+  eventBtn: {cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  eventWarn: {backgroundColor: 'var(--tf-warn-tint)'},
+  eventStrong: {backgroundColor: 'var(--color-accent)', color: 'var(--tf-on)', fontWeight: 600},
+  agenda: {display: 'flex', flexDirection: 'column', gap: 8, margin: 0, padding: 0, listStyle: 'none'},
+  agendaRow: {display: 'grid', gridTemplateColumns: '64px minmax(0, 1fr)', alignItems: 'center', gap: 10, fontSize: 14, fontVariantNumeric: 'tabular-nums'},
+  agendaEvent: {fontSize: 14, lineHeight: '20px', padding: '8px 12px', borderRadius: 10},
+  letters: {display: 'flex', flexDirection: 'column', gap: 8, margin: 0, padding: 0, listStyle: 'none'},
+  letter: {
+    display: 'grid',
+    gridTemplateColumns: '20px minmax(0, 1fr)',
+    columnGap: 12,
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: 14,
+    border: 'none',
+    borderRadius: 14,
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    backgroundColor: 'var(--color-background-surface)',
+    boxShadow: {default: '0 0 0 1px var(--color-border)', [HOVER]: {default: '0 0 0 1px var(--color-border)', ':hover': '0 0 0 1px var(--color-border-emphasized)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
   },
-];
+  letterIcon: {display: 'grid', paddingBlockStart: 2, color: 'var(--color-text-secondary)'},
+  letterTitle: {fontSize: 14, lineHeight: '20px', fontWeight: 600, textWrap: 'pretty'},
+  letterRead: {fontWeight: 500, color: 'var(--color-text-secondary)'},
 
-// ---------------------------------------------------------------------------
-// DEPOSIT SCHEDULE — federal semi-weekly (EFTPS). The Jul 15 payday
-// (Wednesday) makes the next 941 deposit due the following Wednesday,
-// Jul 22 — 6 days from the frozen instant. The settled Jun 30 deposit
-// closes out the Q2 941's Line 13 total.
-// ---------------------------------------------------------------------------
+  // ---- form panel ----
+  panel: {display: 'flex', flexDirection: 'column', gap: 20, padding: 24},
+  panelSheet: {paddingBlockStart: 32},
+  form: {position: 'relative', borderRadius: 4, overflow: 'hidden', backgroundColor: 'var(--tf-paper)', color: '#1F221C', boxShadow: '0 1px 2px rgba(20, 24, 10, .2), 0 8px 24px rgba(20, 24, 10, .12)', fontVariantNumeric: 'tabular-nums'},
+  formTop: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 12, padding: 16, borderBlockEndWidth: 2, borderBlockEndStyle: 'solid', borderBlockEndColor: '#1F221C'},
+  formName: {margin: 0, color: 'inherit', fontFamily: 'var(--font-family-heading)', fontSize: 22, lineHeight: '26px', fontWeight: 700, letterSpacing: '-0.01em'},
+  formInk: {fontSize: 13, lineHeight: '18px', color: '#5A5F52'},
+  formRow: {display: 'grid', gridTemplateColumns: '34px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 10, minHeight: 46, paddingInlineEnd: 16, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'rgba(31, 34, 28, .16)', fontSize: 14, lineHeight: '18px'},
+  formNo: {alignSelf: 'stretch', display: 'grid', placeItems: 'center', fontSize: 13, fontWeight: 600, backgroundColor: 'rgba(31, 34, 28, .07)'},
+  formSum: {borderBlockEndWidth: 0, minHeight: 52, fontSize: 16, fontWeight: 700},
+  formFoot: {position: 'relative', minHeight: 92, paddingInline: 16, paddingBlock: 14, borderBlockStartWidth: 2, borderBlockStartStyle: 'solid', borderBlockStartColor: '#1F221C'},
+  stamp: {position: 'absolute', insetInlineEnd: 14, insetBlockStart: 8, width: 128, height: 78, animationName: {default: stampIn, [CALM]: 'none'}, animationDuration: '.28s', animationTimingFunction: 'cubic-bezier(.2,.9,.3,1)'},
+  need: {display: 'flex', flexDirection: 'column', gap: 12, padding: 16, borderRadius: 14, backgroundColor: 'var(--tf-warn-tint)', fontSize: 14, lineHeight: '20px'},
+  strong: {fontWeight: 600},
 
-type DepositStatus = 'next' | 'scheduled' | 'settled';
+  // ---- letter drawer ----
+  drawer: {display: 'flex', flexDirection: 'column', gap: 22, paddingBlockStart: 14, paddingInline: {default: 16, [NARROW]: 0}},
+  sheet: {position: 'relative', padding: 24, paddingBlockEnd: 28, borderRadius: 3, backgroundColor: 'var(--tf-paper)', color: '#1F221C', fontSize: 14, lineHeight: '21px', boxShadow: '0 1px 2px rgba(20, 24, 10, .2), 0 8px 24px rgba(20, 24, 10, .12)'},
+  sheetTop: {display: 'flex', alignItems: 'center', gap: 10, paddingBlockEnd: 14, marginBlockEnd: 14, borderBlockEndWidth: 1, borderBlockEndStyle: 'solid', borderBlockEndColor: 'rgba(31, 34, 28, .3)', fontWeight: 600},
+  sheetSeal: {width: 30, height: 30, color: '#4E5A12'},
+  sheetAmount: {display: 'inline-block', marginBlock: '4px 10px', paddingInline: 6, fontSize: 24, lineHeight: '32px', fontWeight: 700, backgroundColor: '#FFE88A', fontVariantNumeric: 'tabular-nums'},
+  p: {margin: 0, marginBlockEnd: 8, color: 'inherit'},
+  plain: {margin: 0, fontSize: 16, lineHeight: '24px', textWrap: 'pretty'},
+  reply: {padding: 14, borderRadius: 12, fontSize: 14, lineHeight: '21px', backgroundColor: 'var(--tf-tint)'},
+  done: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 15, lineHeight: '21px', fontWeight: 600},
+  doneDot: {width: 28, height: 28, borderRadius: 14, flexShrink: 0, display: 'grid', placeItems: 'center', backgroundColor: 'var(--color-accent)', color: 'var(--tf-on)'},
+});
 
-interface DepositRow {
-  id: string;
-  label: string;
-  agency: string;
-  jurisdiction: Jurisdiction;
-  source: string;
-  due: string;
-  amountCents: number;
-  status: DepositStatus;
-  /** Fixed countdown string for the `next` row. */
-  countdown?: string;
-  /** EFTPS acknowledgment, autopay, or breakdown detail. */
-  note: string;
-}
+const ROOT = {
+  '--color-accent': 'light-dark(#5C6A14, #CAD67C)',
+  '--tf-on': 'light-dark(#FFFFFF, #23290A)',
+  '--tf-tint': 'light-dark(#E8ECCF, #2B301B)',
+  '--tf-tint-on': 'light-dark(#DDE3BA, #363D21)',
+  '--tf-hatch': 'light-dark(#C9D0DB, #3A3B40)',
+  '--tf-paper': 'light-dark(#FFFFFF, #EAE8DF)',
+  '--tf-warn': 'light-dark(#A2410B, #FFAF7E)',
+  '--tf-warn-tint': 'light-dark(#FCE5D7, #40271A)',
+  '--tf-warn-on': 'light-dark(#F8D7C2, #4E3020)',
+  height: '100dvh',
+} as CSSProperties;
 
-const DEPOSITS: DepositRow[] = [
-  {
-    id: 'd-941-jul22', label: 'Federal 941 deposit',
-    agency: 'IRS', jurisdiction: 'federal',
-    source: 'Jul 15 payday · EFTPS semi-weekly rule',
-    due: 'Wed, Jul 22, 2026', amountCents: 16_665_400,
-    status: 'next', countdown: 'in 6 days',
-    note: 'Withheld $78,414.00 + FICA $88,240.00',
-  },
-  {
-    id: 'd-de88-jul22', label: 'California DE-88',
-    agency: 'CA EDD', jurisdiction: 'california',
-    source: 'Jul 15 payday · follows federal dates',
-    due: 'Wed, Jul 22, 2026', amountCents: 1_582_800, status: 'scheduled',
-    note: 'Autopay · PIT $14,562.00 + UI/ETT $1,266.00',
-  },
-  {
-    id: 'd-pt-jul20', label: 'Portugal remittance',
-    agency: 'AT / Segurança Social', jurisdiction: 'portugal',
-    source: 'June DMR (filed Jul 8) · monthly',
-    due: 'Mon, Jul 20, 2026', amountCents: 1_731_400, status: 'scheduled',
-    note: 'SEPA debit · matches DMR-2026-06-114982',
-  },
-  {
-    id: 'd-futa-jul31', label: 'FUTA deposit · 940',
-    agency: 'IRS', jurisdiction: 'federal',
-    source: 'Q2 accrual above the $500 threshold',
-    due: 'Fri, Jul 31, 2026', amountCents: 187_200, status: 'scheduled',
-    note: 'EFTPS scheduled with the quarter close',
-  },
-  {
-    id: 'd-941-jul6', label: 'Federal 941 deposit',
-    agency: 'IRS', jurisdiction: 'federal',
-    source: 'Jun 30 payday · shifted for Jul 3 holiday',
-    due: 'Mon, Jul 6, 2026', amountCents: 16_590_700, status: 'settled',
-    note: 'EFTPS ack EFT-26188-004417 · final Q2 (L13)',
-  },
-];
+// ============= PARTS =============
 
-// Penalties-avoided stat chip. The streak counts consecutive on-time
-// quarters since Q4 2023; the avoided figure is the platform's estimate
-// of late-deposit and late-filing penalties dodged YTD (fixed fixture).
-const PENALTIES = {
-  streakQuarters: 11,
-  avoidedYtdCents: 2_314_000,
-};
-
-const NEXT_DEPOSIT = DEPOSITS[0];
-
-// ---------------------------------------------------------------------------
-// SHARED CELLS — jurisdiction chip, status pill, right-aligned money.
-// ---------------------------------------------------------------------------
-
-function JurisdictionChip({jurisdiction}: {jurisdiction: Jurisdiction}) {
-  const meta = JURISDICTIONS[jurisdiction];
+function Mark() {
   return (
-    <span style={styles.jurisdictionChip}>
-      <span style={{...styles.jurisdictionDot, backgroundColor: meta.dotColor}} />
-      {meta.label}
-    </span>
+    <svg viewBox="0 0 28 28" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M6.500 12 14 7l7.500 5Z" fill="var(--tf-on)" />
+      <path d="M8.500 14v5M14 14v5M19.500 14v5M6.500 21.500h15" stroke="var(--tf-on)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
   );
 }
 
-const STATUS_META: Record<
-  FilingStatus,
-  {label: string; icon: typeof FileCheck2Icon}
-> = {
-  filed: {label: 'Filed', icon: FileCheck2Icon},
-  scheduled: {label: 'Scheduled', icon: FileClockIcon},
-  action: {label: 'Action needed', icon: FileWarningIcon},
+const SHAPE: Record<AgencyId, string> = {
+  irs: 'M18 5 30 9v8c0 7-5 11-12 14C11 28 6 24 6 17V9Z',
+  futa: 'M18 5 30 9v8c0 7-5 11-12 14C11 28 6 24 6 17V9Z',
+  ca: 'M9 5h10v9l11 12-1 6h-7l-2-4-5-3-2-7-3-5Z',
+  ny: 'M4 24l3-5 9-1 3-8 7-3 1 12 1 5 5 1-6 3-5-5H5Z',
+  tx: 'M14 5h7v8l8 2 2 8-7 5-1 5-4-2-3-6-4 1-5-7h7Z',
+  wa: 'M5 9l6 3 1-4h20v18H14l-7-2Z',
 };
 
-function StatusPill({status}: {status: FilingStatus}) {
-  if (status === 'filed') {
-    return <Badge variant="success" label="Filed" />;
-  }
-  if (status === 'action') {
-    return <Badge variant="error" label="Action needed" />;
-  }
-  return <Token size="sm" color="gray" label="Scheduled" />;
-}
-
-function MoneyCell({
-  cents,
-  isEmphasized = false,
-}: {
-  cents: number | null;
-  isEmphasized?: boolean;
-}) {
+function Seal({id, isOnPaper}: {id: AgencyId; isOnPaper?: boolean}) {
   return (
-    <Text
-      type={isEmphasized ? 'label' : 'body'}
-      color={cents === null ? 'secondary' : undefined}
-      hasTabularNumbers
-      style={styles.numericCell}>
-      {usd(cents)}
-    </Text>
+    <svg viewBox="0 0 36 36" aria-hidden {...stylex.props(s.seal, isOnPaper && s.sheetSeal)}>
+      <path d={SHAPE[id]} fill="currentColor" fillOpacity={id === 'futa' ? 0 : 0.9} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      {(id === 'irs' || id === 'futa') && <path d="M12 14h12M12 19h12" stroke={id === 'futa' ? 'currentColor' : isOnPaper ? '#FFFFFF' : 'var(--tf-on)'} strokeWidth="2" strokeLinecap="round" />}
+    </svg>
   );
 }
 
-function SummaryTile({
-  label,
-  value,
-  sub,
-  icon,
-  valueColor,
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  icon: typeof LandmarkIcon;
-  valueColor?: string;
-}) {
+function Stamp({date}: {date: string}) {
   return (
-    <div style={styles.summaryTile}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={icon} size="sm" color="secondary" />
-        <Text type="label" size="sm" color="secondary">
-          {label}
-        </Text>
-      </HStack>
-      <span style={{...styles.tileValue, color: valueColor}}>{value}</span>
-      <Text type="supporting" color="secondary" maxLines={2}>
-        {sub}
-      </Text>
+    <svg viewBox="0 0 128 78" role="img" aria-label={`Filed ${date}`} {...stylex.props(s.stamp)}>
+      <g transform="rotate(-7 64 39)" fill="none" stroke="#5C6A14">
+        <rect x="10" y="12" width="108" height="54" rx="8" strokeWidth="3" />
+        <rect x="15" y="17" width="98" height="44" rx="5" strokeWidth="1" />
+        <text x="64" y="39" textAnchor="middle" fontSize="20" fontWeight="800" fill="#5C6A14" stroke="none">Filed</text>
+        <text x="64" y="55" textAnchor="middle" fontSize="13" fontWeight="600" fill="#5C6A14" stroke="none">{date}, 2026</text>
+      </g>
+    </svg>
+  );
+}
+
+interface Pick {
+  agency: AgencyId;
+  quarter: number;
+}
+
+function FilingPanel({pick, state, filedOn, caRate, isSheet, onFile, onAccount, onRateLetter, onUndoSchedule}: {pick: Pick; state: State; filedOn: string; caRate: number; isSheet: boolean; onFile: () => void; onAccount: () => void; onRateLetter: () => void; onUndoSchedule: () => void}) {
+  const [account, setAccount] = useState('');
+  const [hasTried, setHasTried] = useState(false);
+  const agency = agencyOf(pick.agency);
+  const lines = linesOf(pick.agency, pick.quarter, caRate);
+  const total = sumOf(lines);
+  const quarter = QUARTERS[pick.quarter];
+  const digits = account.replace(/\D/g, '');
+  const isBad = hasTried && digits.length !== 9;
+  const isPaidAhead = pick.agency !== 'futa' && pick.agency !== 'tx' && pick.agency !== 'wa';
+  const save = () => {
+    setHasTried(true);
+    if (digits.length === 9) onAccount();
+  };
+  return (
+    <div {...stylex.props(s.panel, isSheet && s.panelSheet)}>
+      <div {...stylex.props(s.form)}>
+        <div {...stylex.props(s.formTop)}>
+          <div>
+            <h2 {...stylex.props(s.formName)}>{agency.form}</h2>
+            <div {...stylex.props(s.formInk)}>{agency.what}</div>
+          </div>
+          <div style={{textAlign: 'end'}}>
+            <div {...stylex.props(s.strong)}>{quarter.name}</div>
+            <div {...stylex.props(s.formInk)}>{quarter.year}</div>
+          </div>
+        </div>
+        {lines.map(l => (
+          <div key={l.no} {...stylex.props(s.formRow)}>
+            <span {...stylex.props(s.formNo)}>{l.no}</span>
+            <span {...stylex.props(s.stack)}><span>{l.name}</span>{l.note && <span {...stylex.props(s.formInk)}>{l.note}</span>}</span>
+            <span>{usd(l.amount)}</span>
+          </div>
+        ))}
+        <div {...stylex.props(s.formRow, s.formSum)}><span {...stylex.props(s.formNo)} /><span>Total</span><span>{usd(total)}</span></div>
+        <div {...stylex.props(s.formFoot)}>
+          <div {...stylex.props(s.formInk)}>Kestrel Labs, Inc.</div>
+          <div {...stylex.props(s.formInk)}>{state === 'filed' ? `Receipt ${receiptOf(pick.agency, pick.quarter)}` : 'Due July 31, 2026'}</div>
+          {state === 'filed' && <Stamp date={filedOn} />}
+        </div>
+      </div>
+
+      {state === 'filed' && <span {...stylex.props(s.quiet)}>{agency.name} accepted this form. Nothing left to pay.</span>}
+      {state === 'scheduled' && (
+        <>
+          <span {...stylex.props(s.quiet)}>We send the form and {usd(total)} on July 31. There is nothing you need to do.</span>
+          <Button label="Send it today instead" variant="secondary" size="lg" width="100%" onClick={onUndoSchedule} />
+        </>
+      )}
+      {state === 'ready' && (
+        <>
+          <span {...stylex.props(s.quiet)}>{isPaidAhead ? 'You paid all of this after each payday, so nothing more leaves your account.' : `Filing also takes ${usd(total)} from Operating account 4417.`}</span>
+          <Button label={`File with ${agency.id === 'irs' ? 'the IRS' : agency.name}`} variant="primary" size="lg" width="100%" onClick={onFile} />
+        </>
+      )}
+      {state === 'blocked' && pick.agency === 'ca' && (
+        <div {...stylex.props(s.need)}>
+          <span><span {...stylex.props(s.strong)}>California sent you a new rate.</span> Check the letter so we use the right one.</span>
+          <Button label="Open the letter" variant="primary" size="lg" width="100%" onClick={onRateLetter} />
+        </div>
+      )}
+      {state === 'blocked' && pick.agency === 'wa' && (
+        <div {...stylex.props(s.need)}>
+          <span><span {...stylex.props(s.strong)}>We need your paid leave account number.</span> It has 9 digits and is on your welcome letter from Washington.</span>
+          <TextInput label="Account number" placeholder="000 000 000" value={account} onChange={setAccount} onEnter={save} width="100%" status={isBad ? {type: 'error', message: `That has ${digits.length} digits. It needs 9.`} : undefined} />
+          <Button label="Save number" variant="primary" size="lg" width="100%" onClick={save} />
+        </div>
+      )}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// FILINGS TABLE — fixed-width columns use pixel() so the header carries
-// both width and minWidth (Table cells have max-width: 0).
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-function FormCell({filing, isCompact}: {filing: FilingRow; isCompact: boolean}) {
-  const meta = STATUS_META[filing.status];
-  const glyphColor =
-    filing.status === 'action'
-      ? CAT_COLOR.red
-      : filing.status === 'filed'
-        ? CAT_COLOR.green
-        : 'var(--color-text-secondary)';
-  return (
-    <HStack gap={2} vAlign="center">
-      <span style={{...styles.formGlyph, color: glyphColor}}>
-        <Icon icon={meta.icon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={0}>
-          <Text type="label" maxLines={1}>
-            {filing.form}
-          </Text>
-          <HStack gap={2} vAlign="center">
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {isCompact
-                ? `${filing.agency} · ${JURISDICTIONS[filing.jurisdiction].label}`
-                : filing.agency}
-            </Text>
-            {filing.hasOpenNotice ? (
-              <span style={{flexShrink: 0, display: 'inline-flex'}}>
-                <Token size="sm" color="orange" label="Notice open" />
-              </span>
-            ) : null}
-          </HStack>
-        </VStack>
-      </StackItem>
-    </HStack>
-  );
-}
+export default function TaxFilings() {
+  const hasPanel = useMediaQuery('(min-width: 1120px)');
+  const isSmall = useMediaQuery('(max-width: 719px)');
+  const [states, setStates] = useState<Record<AgencyId, State>>({irs: 'ready', futa: 'scheduled', ca: 'blocked', ny: 'filed', tx: 'ready', wa: 'blocked'});
+  const [caRate, setCaRate] = useState(0.034);
+  const [pick, setPick] = useState<Pick>({agency: 'ca', quarter: NOW});
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [letterId, setLetterId] = useState<string | null>(null);
+  const [answered, setAnswered] = useState<string[]>([]);
 
-function buildFilingColumns(isCompact: boolean): TableColumn<FilingRow>[] {
-  const columns: TableColumn<FilingRow>[] = [
-    {
-      key: 'form',
-      header: 'Form',
-      width: proportional(2, {minWidth: 188}),
-      renderCell: (filing: FilingRow) => (
-        <FormCell filing={filing} isCompact={isCompact} />
-      ),
-    },
+  const stateOf = (id: AgencyId, quarter: number): State => (quarter === NOW ? states[id] : 'filed');
+  const filedOn = (id: AgencyId, quarter: number) => QUARTERS[quarter].filed[AGENCIES.findIndex(a => a.id === id)] || 'Jul 13';
+  const rateFor = (quarter: number) => (quarter === NOW ? caRate : 0.034);
+  const choose = (next: Pick) => {
+    setPick(next);
+    setIsFormOpen(true);
+  };
+  const file = (id: AgencyId) => setStates({...states, [id]: 'filed'});
+
+  const needsYou = AGENCIES.filter(a => states[a.id] === 'ready' || states[a.id] === 'blocked');
+  const blocked = needsYou.filter(a => states[a.id] === 'blocked');
+  const unfiled = AGENCIES.filter(a => states[a.id] !== 'filed').length;
+  const letter = LETTERS.find(l => l.id === letterId) ?? null;
+  const [shownLetter, setShownLetter] = useState<Letter>(LETTERS[0]);
+  const openLetter = (id: string) => {
+    setShownLetter(LETTERS.find(l => l.id === id) ?? LETTERS[0]);
+    setIsFormOpen(false);
+    setLetterId(id);
+  };
+  const isOwedOpen = !answered.includes('owed');
+  const isAnswered = answered.includes(shownLetter.id);
+  const answer = () => {
+    setAnswered([...answered, shownLetter.id]);
+    if (shownLetter.id === 'rate') {
+      setCaRate(0.029);
+      if (states.ca === 'blocked') setStates({...states, ca: 'ready'});
+      setPick({agency: 'ca', quarter: NOW});
+    }
+  };
+
+  interface CalendarEvent {
+    day: number;
+    text: string;
+    long: string;
+    tone: 'plain' | 'warn' | 'strong';
+    onClick?: () => void;
+  }
+  const events: CalendarEvent[] = [
+    {day: 6, text: 'Taxes paid', long: 'Federal and state taxes paid', tone: 'plain'},
+    {day: 15, text: 'Payday', long: 'Payday', tone: 'plain'},
+    {day: 22, text: 'Taxes go out', long: 'Taxes for the July 15 payday go out', tone: 'plain'},
+    ...(isOwedOpen ? [{day: 24, text: 'Letter due', long: 'Answer California’s letter', tone: 'warn' as const, onClick: () => openLetter('owed')}] : []),
+    {day: 31, text: unfiled > 0 ? `${unfiled} ${unfiled === 1 ? 'form' : 'forms'} due` : 'All filed', long: unfiled > 0 ? `${unfiled} ${unfiled === 1 ? 'form' : 'forms'} due` : 'Every form is filed', tone: unfiled > 0 ? 'strong' : 'plain', onClick: () => choose({agency: needsYou[0]?.id ?? 'irs', quarter: NOW})},
   ];
-  if (!isCompact) {
-    columns.push({
-      key: 'jurisdiction',
-      header: 'Jurisdiction',
-      width: pixel(104),
-      renderCell: (filing: FilingRow) => (
-        <JurisdictionChip jurisdiction={filing.jurisdiction} />
-      ),
-    });
+  const eventOf = (e: CalendarEvent, isLong: boolean) => {
+    const isWarn = e.tone === 'warn';
+    const isStrong = e.tone === 'strong';
+    return e.onClick ? (
+      <button key={e.text} type="button" onClick={e.onClick} {...stylex.props(s.event, s.eventBtn, isLong && s.agendaEvent, isWarn && s.eventWarn, isStrong && s.eventStrong)}>{isLong ? e.long : e.text}</button>
+    ) : (
+      <span key={e.text} {...stylex.props(s.event, isLong && s.agendaEvent)}>{isLong ? e.long : e.text}</span>
+    );
+  };
+
+  const form = (isSheet: boolean) => (
+    <FilingPanel
+      key={`${pick.agency}-${pick.quarter}`}
+      pick={pick}
+      state={stateOf(pick.agency, pick.quarter)}
+      filedOn={filedOn(pick.agency, pick.quarter)}
+      caRate={rateFor(pick.quarter)}
+      isSheet={isSheet}
+      onFile={() => file(pick.agency)}
+      onUndoSchedule={() => file(pick.agency)}
+      onAccount={() => setStates({...states, wa: 'ready'})}
+      onRateLetter={() => openLetter('rate')}
+    />
+  );
+
+  let title = `${needsYou.length} ${needsYou.length === 1 ? 'form needs' : 'forms need'} you by July 31`;
+  let lead = blocked.length > 0 ? `${blocked.map(a => a.name).join(' and ')} ${blocked.length === 1 ? 'is' : 'are'} missing something. The rest you can file now.` : 'All of them are ready to file.';
+  if (needsYou.length === 0) {
+    title = 'April to June is done';
+    lead = 'The next forms are due October 31.';
   }
-  columns.push(
-    {
-      key: 'due',
-      header: 'Due',
-      width: pixel(140),
-      renderCell: (filing: FilingRow) => (
-        <VStack gap={0}>
-          <Text type="body" hasTabularNumbers style={{whiteSpace: 'nowrap'}}>
-            {filing.due}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {filing.dueNote}
-          </Text>
-        </VStack>
-      ),
-    },
-    {
-      key: 'amount',
-      header: 'Amount',
-      align: 'end',
-      width: pixel(100),
-      renderCell: (filing: FilingRow) => <MoneyCell cents={filing.amountCents} />,
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      width: pixel(118),
-      renderCell: (filing: FilingRow) => <StatusPill status={filing.status} />,
-    },
-  );
-  return columns;
-}
-
-// ---------------------------------------------------------------------------
-// DEPOSIT SCHEDULE — pinned to the frozen instant regardless of the
-// selected quarter; the `next` row carries the countdown chip.
-// ---------------------------------------------------------------------------
-
-function DepositScheduleRow({
-  deposit,
-  isLast,
-}: {
-  deposit: DepositRow;
-  isLast: boolean;
-}) {
-  const isSettled = deposit.status === 'settled';
-  return (
-    <div
-      style={{
-        ...styles.depositRow,
-        ...(deposit.status === 'next' ? styles.depositRowNext : null),
-        ...(isLast ? styles.depositRowLast : null),
-      }}>
-      <span
-        style={{
-          ...styles.depositGlyph,
-          color: isSettled
-            ? CAT_COLOR.green
-            : deposit.status === 'next'
-              ? CAT_COLOR.blue
-              : 'var(--color-text-secondary)',
-        }}>
-        <Icon
-          icon={
-            isSettled
-              ? CheckCircle2Icon
-              : deposit.status === 'next'
-                ? TimerIcon
-                : CalendarClockIcon
-          }
-          size="sm"
-          color="inherit"
-        />
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={1}>
-          <HStack gap={3} vAlign="start">
-            <StackItem size="fill" style={{minWidth: 0}}>
-              <Text type="label" maxLines={1}>
-                {deposit.label}
-              </Text>
-            </StackItem>
-            <Text type="label" hasTabularNumbers style={{whiteSpace: 'nowrap'}}>
-              {usd(deposit.amountCents)}
-            </Text>
-          </HStack>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <JurisdictionChip jurisdiction={deposit.jurisdiction} />
-            {deposit.status === 'next' && deposit.countdown !== undefined ? (
-              <Token size="sm" color="orange" label={`Due ${deposit.countdown}`} />
-            ) : null}
-            {isSettled ? <Token size="sm" color="green" label="Settled" /> : null}
-            <StackItem size="fill" />
-            <Text
-              type="supporting"
-              color="secondary"
-              hasTabularNumbers
-              style={{whiteSpace: 'nowrap'}}>
-              {/* Weekday lives in the fixture for the tile copy; the row
-                  keeps the compact date so the chips line never wraps. */}
-              {deposit.due.replace(/^[A-Za-z]{3}, /, '')}
-            </Text>
-          </HStack>
-          <VStack gap={0}>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {deposit.source}
-            </Text>
-            <Text type="supporting" color="secondary" maxLines={1} hasTabularNumbers>
-              {deposit.note}
-            </Text>
-          </VStack>
-        </VStack>
-      </StackItem>
-    </div>
-  );
-}
-
-function DepositSchedule() {
-  return (
-    <section style={styles.twoUpColumn} aria-label="Deposit schedule">
-      <div style={styles.sectionToolbar}>
-        <Icon icon={LandmarkIcon} size="sm" color="secondary" />
-        <Heading level={2}>Deposit schedule</Heading>
-        <Token size="sm" color="blue" label="Semi-weekly" />
-      </div>
-      <div style={styles.columnBody}>
-        {DEPOSITS.map((deposit, index) => (
-          <DepositScheduleRow
-            key={deposit.id}
-            deposit={deposit}
-            isLast={index === DEPOSITS.length - 1}
-          />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// AGENCY-NOTICE INBOX — one discrepancy (amount, respond-by, owner) and
-// one informational notice with a working acknowledge action.
-// ---------------------------------------------------------------------------
-
-function NoticeInboxRow({
-  notice,
-  isLast,
-  isHighlighted,
-  isAcknowledged,
-  onAcknowledge,
-}: {
-  notice: AgencyNotice;
-  isLast: boolean;
-  isHighlighted: boolean;
-  isAcknowledged: boolean;
-  onAcknowledge: (id: string) => void;
-}) {
-  const isDiscrepancy = notice.kind === 'discrepancy';
-  return (
-    <div
-      style={{
-        ...styles.noticeRow,
-        ...(isDiscrepancy ? styles.noticeRowDiscrepancy : null),
-        ...(isLast ? styles.noticeRowLast : null),
-        ...(isAcknowledged ? styles.noticeRowRead : null),
-        ...(isHighlighted
-          ? {boxShadow: 'inset 0 0 0 2px var(--color-accent)'}
-          : null),
-      }}>
-      <span
-        style={{
-          ...styles.depositGlyph,
-          color: isDiscrepancy ? CAT_COLOR.red : CAT_COLOR.blue,
-        }}>
-        <Icon
-          icon={isDiscrepancy ? TriangleAlertIcon : InfoIcon}
-          size="sm"
-          color="inherit"
-        />
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Text type="label" maxLines={1}>
-              {notice.title}
-            </Text>
-            {isDiscrepancy ? (
-              <Badge variant="error" label="Respond by Jul 24" />
-            ) : (
-              <Token size="sm" color="blue" label="Informational" />
-            )}
-            {isAcknowledged ? (
-              <Token size="sm" color="green" label="Acknowledged" />
-            ) : null}
-          </HStack>
-          <Text type="supporting" color="secondary" hasTabularNumbers maxLines={1}>
-            {notice.agency} · {notice.code} · received{' '}
-            <Timestamp value={notice.receivedIso} format="date" />
-          </Text>
-          <Text type="body" color="secondary">
-            {notice.body}
-          </Text>
-          {isDiscrepancy &&
-          notice.amountCents !== undefined &&
-          notice.respondBy !== undefined ? (
-            <HStack gap={3} vAlign="center" wrap="wrap">
-              <Text type="label" hasTabularNumbers>
-                {usd(notice.amountCents)} at issue
-              </Text>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                Respond by {notice.respondBy} ({notice.respondCountdown})
-              </Text>
-              {notice.owner !== undefined ? (
-                <HStack gap={1} vAlign="center">
-                  <Avatar name={notice.owner} size="sm" />
-                  <Text type="supporting" color="secondary">
-                    {notice.owner} · {notice.ownerRole}
-                  </Text>
-                </HStack>
-              ) : null}
-            </HStack>
-          ) : null}
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            {isDiscrepancy ? (
-              <>
-                <Button label="Open response draft" variant="secondary" size="sm" />
-                <Button
-                  label="Download"
-                  variant="ghost"
-                  size="sm"
-                  icon={<Icon icon={DownloadIcon} size="sm" />}
-                />
-              </>
-            ) : (
-              <Button
-                label={isAcknowledged ? 'Acknowledged' : 'Acknowledge & file'}
-                variant="ghost"
-                size="sm"
-                isDisabled={isAcknowledged}
-                icon={<Icon icon={MailCheckIcon} size="sm" />}
-                onClick={() => onAcknowledge(notice.id)}
-              />
-            )}
-          </HStack>
-        </VStack>
-      </StackItem>
-    </div>
-  );
-}
-
-function NoticeInbox({
-  highlightedId,
-  acknowledgedIds,
-  onAcknowledge,
-}: {
-  highlightedId: string | null;
-  acknowledgedIds: Set<string>;
-  onAcknowledge: (id: string) => void;
-}) {
-  const openCount = NOTICES.filter(
-    notice => notice.kind === 'discrepancy' && !acknowledgedIds.has(notice.id),
-  ).length;
-  return (
-    <section style={styles.twoUpColumn} aria-label="Agency notices">
-      <div style={styles.sectionToolbar}>
-        <Icon icon={InboxIcon} size="sm" color="secondary" />
-        <Heading level={2}>Agency notices</Heading>
-        {openCount > 0 ? (
-          <Badge variant="warning" label={`${openCount} needs response`} />
-        ) : (
-          <Badge variant="success" label="All clear" />
-        )}
-      </div>
-      <div style={styles.columnBody}>
-        {NOTICES.map((notice, index) => (
-          <NoticeInboxRow
-            key={notice.id}
-            notice={notice}
-            isLast={index === NOTICES.length - 1}
-            isHighlighted={highlightedId === notice.id}
-            isAcknowledged={acknowledgedIds.has(notice.id)}
-            onAcknowledge={onAcknowledge}
-          />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// FILING DETAIL PANEL — form-line summary + confirmation number for filed
-// forms; draft lines + the blocking discrepancy for the action row.
-// ---------------------------------------------------------------------------
-
-function FormLineRow({line}: {line: FormLine}) {
-  return (
-    <div style={styles.lineRow}>
-      <span style={styles.lineNo}>{line.no}</span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <Text
-          type={line.isEmphasized ? 'label' : 'body'}
-          color={line.isEmphasized ? undefined : 'secondary'}
-          maxLines={2}>
-          {line.label}
-        </Text>
-      </StackItem>
-      <Text
-        type={line.isEmphasized ? 'label' : 'body'}
-        hasTabularNumbers
-        style={{whiteSpace: 'nowrap'}}>
-        {line.value}
-      </Text>
-    </div>
-  );
-}
-
-function FilingDetailPanel({
-  filing,
-  onViewNotice,
-  onDownloadReceipt,
-}: {
-  filing: FilingRow;
-  onViewNotice: (noticeId: string) => void;
-  onDownloadReceipt: (filing: FilingRow) => void;
-}) {
-  const jurisdiction = JURISDICTIONS[filing.jurisdiction];
-  return (
-    <div style={styles.panelScroll}>
-      <VStack gap={4}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <Heading level={3}>{filing.form}</Heading>
-            <StatusPill status={filing.status} />
-          </HStack>
-          <Text type="supporting" color="secondary">
-            {filing.formTitle}
-          </Text>
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <JurisdictionChip jurisdiction={filing.jurisdiction} />
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {filing.period}
-            </Text>
-          </HStack>
-        </VStack>
-
-        {filing.status === 'filed' && filing.confirmation !== undefined ? (
-          <div style={styles.detailStatBlock}>
-            <HStack gap={2} vAlign="center">
-              <Icon icon={CheckCircle2Icon} size="sm" color="success" />
-              <Text type="label" size="sm">
-                Accepted by {filing.agency}
-              </Text>
-            </HStack>
-            <Text type="supporting" color="secondary">
-              Confirmation number
-            </Text>
-            <span style={styles.confirmationCode}>{filing.confirmation}</span>
-            {filing.filedAtIso !== undefined ? (
-              <Text type="supporting" color="secondary">
-                Filed <Timestamp value={filing.filedAtIso} format="date_time" />{' '}
-                by {filing.filedBy}
-              </Text>
-            ) : null}
-          </div>
-        ) : null}
-
-        {filing.blocker !== undefined ? (
-          <div style={styles.blockerBox}>
-            <span style={{...styles.depositGlyph, color: CAT_COLOR.red}}>
-              <Icon icon={TriangleAlertIcon} size="sm" color="inherit" />
-            </span>
-            <StackItem size="fill" style={{minWidth: 0}}>
-              <VStack gap={2}>
-                <Text type="label" size="sm">
-                  {filing.blocker.title}
-                </Text>
-                <Text type="supporting" color="secondary">
-                  {filing.blocker.body}
-                </Text>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  Respond by {filing.blocker.respondBy} (
-                  {filing.blocker.respondCountdown})
-                </Text>
-                <HStack gap={2} vAlign="center">
-                  <Button
-                    label="View notice"
-                    variant="secondary"
-                    size="sm"
-                    icon={<Icon icon={BellIcon} size="sm" />}
-                    onClick={() => onViewNotice(filing.blocker?.noticeId ?? '')}
-                  />
-                </HStack>
-              </VStack>
-            </StackItem>
-          </div>
-        ) : null}
-
-        <MetadataList columns={1} label={{position: 'start', width: 104}}>
-          <MetadataListItem label="Agency">
-            <Text type="body">{filing.agency}</Text>
-          </MetadataListItem>
-          <MetadataListItem label="Jurisdiction">
-            <Text type="body">{jurisdiction.label}</Text>
-          </MetadataListItem>
-          <MetadataListItem label="Due date">
-            <Text type="body" hasTabularNumbers>
-              {filing.due} · {filing.dueNote}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Amount">
-            <Text type="body" hasTabularNumbers>
-              {usd(filing.amountCents)}
-            </Text>
-          </MetadataListItem>
-          {filing.method !== undefined ? (
-            <MetadataListItem label="Channel">
-              <Text type="body">{filing.method}</Text>
-            </MetadataListItem>
-          ) : null}
-          <MetadataListItem label="Status">
-            <Text type="body">{filing.statusNote}</Text>
-          </MetadataListItem>
-        </MetadataList>
-
-        {filing.lines !== undefined ? (
-          <VStack gap={1}>
-            <Divider />
-            <Text type="label" size="sm" color="secondary">
-              {filing.status === 'filed' ? 'Form-line summary' : 'Draft summary'}
-            </Text>
-            <div>
-              {filing.lines.map(line => (
-                <FormLineRow key={`${filing.id}-${line.no}-${line.label}`} line={line} />
-              ))}
-            </div>
-          </VStack>
-        ) : null}
-
-        {filing.status === 'filed' ? (
-          <Button
-            label="Download filed PDF"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={DownloadIcon} size="sm" />}
-            onClick={() => onDownloadReceipt(filing)}
-          />
-        ) : filing.status === 'scheduled' ? (
-          <Text type="supporting" color="secondary">
-            Nothing to submit yet — this prep item rolls into the annual
-            filing window.
-          </Text>
-        ) : null}
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-export default function FinTaxFilingsTemplate() {
-  const toast = useToast();
-  const [quarterId, setQuarterId] = useState<QuarterId>('q2-2026');
-  const [activeId, setActiveId] = useState<string>(
-    QUARTERS['q2-2026'].defaultActiveId,
-  );
-  const [acknowledgedIds, setAcknowledgedIds] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [highlightedNoticeId, setHighlightedNoticeId] = useState<string | null>(
-    null,
-  );
-  const [announcement, setAnnouncement] = useState('');
-
-  // Responsive contract: <=1180px drops the detail panel; <=860px drops
-  // the Jurisdiction/Period columns and stacks the two-up grid.
-  const isDetailHidden = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
-
-  const quarter = QUARTERS[quarterId];
-  const filings = quarter.filings;
-  const activeFiling = filings.find(row => row.id === activeId) ?? filings[0];
-
-  const filedCount = filings.filter(row => row.status === 'filed').length;
-  const scheduledCount = filings.filter(row => row.status === 'scheduled').length;
-  const actionCount = filings.filter(row => row.status === 'action').length;
-  const monetaryCount = filings.filter(row => row.amountCents !== null).length;
-  const openNoticeCount = NOTICES.filter(
-    notice => notice.kind === 'discrepancy' && !acknowledgedIds.has(notice.id),
-  ).length;
-
-  const changeQuarter = (nextId: string) => {
-    const next = nextId as QuarterId;
-    setQuarterId(next);
-    setActiveId(QUARTERS[next].defaultActiveId);
-    setAnnouncement(`Showing ${QUARTERS[next].label} filings`);
-  };
-
-  const acknowledgeNotice = (id: string) => {
-    setAcknowledgedIds(prev => {
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
-    toast({body: 'Notice acknowledged and filed', uniqueID: 'tax-notice'});
-  };
-
-  const viewNotice = (noticeId: string) => {
-    setHighlightedNoticeId(noticeId);
-    setAnnouncement('Related notice highlighted in the agency-notice inbox');
-  };
-
-  const downloadReceipt = (filing: FilingRow) => {
-    toast({
-      body: `${filing.form.replaceAll(' ', '-')}-${filing.confirmation ?? 'draft'}.pdf saved to Downloads`,
-      uniqueID: 'tax-download',
-    });
-  };
-
-  const columns = useMemo(() => buildFilingColumns(isCompact), [isCompact]);
-
-  // Row-click plugin: clicking a row makes it the detail-panel subject.
-  // The action-needed row carries a persistent danger tint; the active
-  // row gets an inset accent edge so it never bleeds onto neighbors.
-  const activePlugin = useMemo<TablePlugin<FilingRow>>(
-    () => ({
-      transformBodyRow: (props, item) => {
-        const prevOnClick = props.htmlProps.onClick;
-        const isActive = item.id === activeId;
-        return {
-          ...props,
-          htmlProps: {
-            ...props.htmlProps,
-            onClick: event => {
-              prevOnClick?.(event);
-              setActiveId(item.id);
-            },
-            'aria-selected': isActive || undefined,
-            style: {
-              ...props.htmlProps.style,
-              cursor: 'pointer',
-              ...(item.status === 'action'
-                ? {backgroundColor: ACTION_ROW_TINT}
-                : null),
-              ...(isActive
-                ? {boxShadow: 'inset 2px 0 0 var(--color-accent)'}
-                : null),
-            },
-          },
-        };
-      },
-    }),
-    [activeId],
-  );
-
-  // ----- header: brand, quarter selector, penalties-avoided chip -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap={isCompact ? 'wrap' : 'nowrap'}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={LandmarkIcon} size="md" color="secondary" />
-          <Heading level={1}>Payroll tax filings</Heading>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Kestrel Labs · {EIN}
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        <span style={styles.penaltyChip}>
-          <Icon icon={ShieldCheckIcon} size="xsm" color="inherit" />
-          {usd(PENALTIES.avoidedYtdCents)} penalties avoided ·{' '}
-          {PENALTIES.streakQuarters} on-time quarters
-        </span>
-        <SegmentedControl
-          label="Filing quarter"
-          value={quarterId}
-          onChange={changeQuarter}
-          size="sm">
-          {QUARTER_ORDER.map(id => (
-            <SegmentedControlItem
-              key={id}
-              label={QUARTERS[id].label}
-              value={id}
-            />
-          ))}
-        </SegmentedControl>
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- summary tiles: figures repeat the table, schedule, and inbox -----
-  const tiles = (
-    <div style={styles.tileRow}>
-      <SummaryTile
-        icon={LandmarkIcon}
-        label={`${quarter.label} liability`}
-        value={usd(quarter.liabilityCents)}
-        sub={`${monetaryCount} monetary filings · ${quarter.rangeLabel}`}
-      />
-      <SummaryTile
-        icon={FileCheck2Icon}
-        label="Filings"
-        value={`${filedCount} of ${filings.length} filed`}
-        sub={`${scheduledCount} scheduled · ${actionCount} action needed`}
-      />
-      <SummaryTile
-        icon={TimerIcon}
-        label="Next deposit"
-        value={usd(NEXT_DEPOSIT.amountCents)}
-        sub={`Federal 941 · due ${NEXT_DEPOSIT.due} · ${NEXT_DEPOSIT.countdown ?? ''}`}
-      />
-      <SummaryTile
-        icon={InboxIcon}
-        label="Open notices"
-        value={openNoticeCount > 0 ? `${openNoticeCount} open` : 'All clear'}
-        valueColor={openNoticeCount > 0 ? CAT_COLOR.red : CAT_COLOR.green}
-        sub="CA EDD $1,842.00 discrepancy · respond by Jul 24 (in 8 days)"
-      />
-    </div>
-  );
 
   return (
-    <div style={styles.root}>
+    <div style={ROOT}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <span {...stylex.props(s.brand)}>Payroll taxes</span>
+              <span {...stylex.props(s.gap)} />
+              <span {...stylex.props(s.quiet)}>Monday, July 13</span>
+            </div>
+          </LayoutHeader>
+        }
         content={
           <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div aria-live="polite" style={styles.visuallyHidden}>
-                {announcement}
+            <div {...stylex.props(s.page)}>
+              <div>
+                <h1 {...stylex.props(s.title)}>{title}</h1>
+                <p {...stylex.props(s.lead)}>{lead}</p>
               </div>
-              <div style={styles.contentScroll}>
-                {tiles}
-                <section style={styles.filingsSection} aria-label="Filings">
-                  <div style={styles.sectionToolbar}>
-                    <Icon icon={FileCheck2Icon} size="sm" color="secondary" />
-                    <Heading level={2}>Filings — {quarter.label}</Heading>
-                    <Token size="sm" color="gray" label={String(filings.length)} />
-                    {actionCount > 0 ? (
-                      <Badge variant="error" label={`${actionCount} blocked`} />
-                    ) : null}
-                    <StackItem size="fill" />
-                    <Text type="supporting" color="secondary" hasTabularNumbers>
-                      As of {TODAY_LABEL}
-                    </Text>
-                  </div>
-                  <div style={styles.filingsTableWrap}>
-                    <Table<FilingRow>
-                      data={filings}
-                      columns={columns}
-                      idKey="id"
-                      density="balanced"
-                      dividers="rows"
-                      hasHover
-                      plugins={{active: activePlugin}}
-                    />
-                  </div>
-                </section>
-                <div
-                  style={{
-                    ...styles.twoUpGrid,
-                    flexDirection: isCompact ? 'column' : 'row',
-                  }}>
-                  <DepositSchedule />
-                  <NoticeInbox
-                    highlightedId={highlightedNoticeId}
-                    acknowledgedIds={acknowledgedIds}
-                    onAcknowledge={acknowledgeNotice}
-                  />
+
+              <section aria-label="Forms by agency and quarter" {...stylex.props(s.grid)}>
+                <div {...stylex.props(s.row)}>
+                  <span {...stylex.props(s.corner)} />
+                  {QUARTERS.map((q, i) => <span key={q.name} {...stylex.props(s.quarter, i === NOW && s.quarterNow)}><span>{q.name}</span><span>{q.year}</span></span>)}
                 </div>
+                {AGENCIES.map(a => (
+                  <div key={a.id} {...stylex.props(s.row)}>
+                    <div {...stylex.props(s.agency)}>
+                      <Seal id={a.id} />
+                      <span {...stylex.props(s.stack)}><span {...stylex.props(s.name)}>{a.name}</span><span {...stylex.props(s.quiet)}>{a.form}</span></span>
+                    </div>
+                    {QUARTERS.map((q, i) => {
+                      if (i < a.since) return <span key={q.name} {...stylex.props(s.empty)}>{i === 0 ? (isSmall ? 'No one' : 'No one there yet') : ''}</span>;
+                      const state = stateOf(a.id, i);
+                      const isPicked = hasPanel && pick.agency === a.id && pick.quarter === i;
+                      const hasMail = a.id === 'ca' && i === 2 && isOwedOpen;
+                      const text = state === 'filed' ? filedOn(a.id, i) : STATE[state].text;
+                      return (
+                        <button
+                          key={q.name}
+                          type="button"
+                          aria-pressed={isPicked}
+                          aria-label={`${a.name}, ${q.name} ${q.year}, ${state === 'filed' ? `filed ${text}` : text}`}
+                          onClick={() => choose({agency: a.id, quarter: i})}
+                          {...stylex.props(s.cell, state === 'filed' && s.filed, (state === 'ready' || state === 'scheduled') && s.open, state === 'blocked' && s.blocked, isPicked && s.picked)}>
+                          <span {...stylex.props(s.cellTop, state === 'blocked' && s.warn)}>
+                            <span {...stylex.props(s.cellIcon, state !== 'blocked' && s.cellIconOn)}><Icon icon={STATE[state].icon} size="sm" color="inherit" /></span>
+                            {text}
+                          </span>
+                          <span {...stylex.props(s.quiet, s.num)}>{usd(sumOf(linesOf(a.id, i, rateFor(i))), 0)}</span>
+                          {hasMail && <span role="img" aria-label="Has a letter" {...stylex.props(s.mailDot)}><Icon icon={MailIcon} size="sm" color="inherit" /></span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </section>
+
+              <div {...stylex.props(s.lower)}>
+                <section {...stylex.props(s.block)}>
+                  <h2 {...stylex.props(s.h2)}>July</h2>
+                  {isSmall ? (
+                    <ol {...stylex.props(s.agenda)}>
+                      {events.map(e => <li key={e.day} {...stylex.props(s.agendaRow)}><span {...stylex.props(e.day < 13 && s.quiet)}>July {e.day}</span>{eventOf(e, true)}</li>)}
+                    </ol>
+                  ) : (
+                    <div {...stylex.props(s.month)}>
+                      {['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map(d => <span key={d} {...stylex.props(s.weekday)}>{d}</span>)}
+                      {Array.from({length: 25}, (_, i) => {
+                        const day = Math.floor(i / 5) * 7 + (i % 5) - 1;
+                        const mine = events.filter(e => e.day === day);
+                        return (
+                          <div key={i} {...stylex.props(s.day, day < 13 && s.dayPast)}>
+                            <span {...stylex.props(s.dayNo, day === 13 && s.dayToday)}>{day < 1 ? day + 30 : day}</span>
+                            {mine.map(e => eventOf(e, false))}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+                <section {...stylex.props(s.block)}>
+                  <h2 {...stylex.props(s.h2)}>Letters</h2>
+                  <ul {...stylex.props(s.letters)}>
+                    {LETTERS.map(l => {
+                      const isDone = answered.includes(l.id);
+                      return (
+                        <li key={l.id}>
+                          <button type="button" onClick={() => openLetter(l.id)} {...stylex.props(s.letter)}>
+                            <span {...stylex.props(s.letterIcon, Boolean(l.answerBy) && !isDone && s.warn)}><Icon icon={isDone ? MailOpenIcon : MailIcon} size="sm" color="inherit" /></span>
+                            <span {...stylex.props(s.stack)}>
+                              <span {...stylex.props(s.letterTitle, isDone && s.letterRead)}>{l.title}</span>
+                              <span {...stylex.props(s.quiet, Boolean(l.answerBy) && !isDone && s.warn)}>{isDone ? 'Answered today' : l.answerBy ? `Answer by ${l.answerBy}` : `Came ${l.arrived}`}</span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               </div>
             </div>
+            {!hasPanel && (
+              <BottomSheet label={`${agencyOf(pick.agency).name}, ${agencyOf(pick.agency).form}`} padding={0} isOpen={isFormOpen} onOpenChange={setIsFormOpen}>{form(true)}</BottomSheet>
+            )}
+            <Drawer label={shownLetter.title} isOpen={letter !== null} onOpenChange={isOpen => { if (!isOpen) setLetterId(null); }} width={500} experimental={{isFullWidthOnMobile: true}}>
+              <DrawerHeader title={shownLetter.title} subtitle={`Came ${shownLetter.arrived}`} onOpenChange={() => setLetterId(null)} />
+              <div {...stylex.props(s.drawer)}>
+                <div {...stylex.props(s.sheet)}>
+                  <div {...stylex.props(s.sheetTop)}><Seal id={shownLetter.from} isOnPaper />{shownLetter.from === 'ca' ? 'State of California' : 'Internal Revenue Service'}</div>
+                  <p {...stylex.props(s.p)}>{shownLetter.body[0]}</p>
+                  {shownLetter.amount && <span {...stylex.props(s.sheetAmount)}>{shownLetter.amount}</span>}
+                  {shownLetter.body[1] && <p {...stylex.props(s.p)}>{shownLetter.body[1]}</p>}
+                </div>
+                <div {...stylex.props(s.block)}>
+                  <h3 {...stylex.props(s.h2)}>What it means</h3>
+                  <p {...stylex.props(s.plain)}>{shownLetter.plain}</p>
+                </div>
+                {shownLetter.reply && (
+                  <div {...stylex.props(s.block)}>
+                    <h3 {...stylex.props(s.h2)}>{isAnswered ? 'What you sent' : 'Your answer'}</h3>
+                    <div {...stylex.props(s.reply)}>{shownLetter.reply}</div>
+                  </div>
+                )}
+                {isAnswered ? (
+                  <div role="status" {...stylex.props(s.done)}><span {...stylex.props(s.doneDot)}><Icon icon={CheckIcon} size="sm" color="inherit" /></span>{shownLetter.done}</div>
+                ) : (
+                  <Button label={shownLetter.action} variant="primary" size="lg" width="100%" onClick={answer} />
+                )}
+              </div>
+            </Drawer>
           </LayoutContent>
         }
-        end={
-          !isDetailHidden ? (
-            <LayoutPanel width={340} padding={0} hasDivider label="Filing detail">
-              <div style={styles.panelFill}>
-                <FilingDetailPanel
-                  filing={activeFiling}
-                  onViewNotice={viewNotice}
-                  onDownloadReceipt={downloadReceipt}
-                />
-              </div>
-            </LayoutPanel>
-          ) : undefined
-        }
+        end={hasPanel ? <LayoutPanel width={384} padding={0} hasDivider label={`${agencyOf(pick.agency).name}, ${agencyOf(pick.agency).form}`}>{form(false)}</LayoutPanel> : undefined}
       />
     </div>
   );

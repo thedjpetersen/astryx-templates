@@ -3,1576 +3,661 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs (140-person) July
- *   2026 contractor payout batch (CTR-2026-07, June work, pays Jul 15)
- *   frozen at Mon Jul 13, 2026 10:00 PT: 12 contractors across Portugal
- *   (4), Brazil (3), India (3), and Canada (2); integer-cent amounts whose
- *   FX math reconciles exactly at the locked rates (EUR 1.0870, BRL
- *   5.4200, INR 83.50, CAD 1.3600) — per-country local subtotals convert
- *   to the per-country USD subtotals, which sum to the $48,220.00 batch
- *   total; one missing W-8BEN blocks $2,192.00, leaving $46,028.00
- *   payable. Fixed ISO timestamps; the FX-lock countdown is a fixed
- *   string derived from the frozen review instant. No clocks, no
- *   randomness, no locale money APIs.
- * @output Global Contractor Payments — the Finance-pillar payout console
- *   for the July 2026 contractor cycle. A blocked-payout Banner (Ravi
- *   Menon's missing W-8BEN holds ₹183,032.00 / $2,192.00) with a working
- *   send-request CTA; four summary tiles (12 contractors with payable /
- *   blocked split, $48,220.00 batch total, FX-lock countdown across 4
- *   currencies, Jul 15 payout date across 4 local rails); a filter +
- *   search toolbar; per-country grouping strips (flag chip, headcount,
- *   SEPA / PIX / UPI / EFT rail badge, locked FX rate, local + USD
- *   subtotal) over aligned contractor rows (name + country flag chip,
- *   fixed / hourly engagement, local rate, this-cycle local + USD in
- *   tabular numerics, W-9 / W-8BEN status, payment-method icon + mask); a
- *   contractor-vs-employee classification callout for one flagged hourly
- *   engagement; a 320px inspector panel (engagement, payment method, tax
- *   form, cycle amounts, payout timeline); and a pinned approve bar gated
- *   through an AlertDialog that approves the 11 ready payouts.
- * @position Page template; emitted by `astryx template fin-contractor-payments`
+ * Contractor Pay: approve what contractors billed, then pay everyone at once.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header | content (blocked-payout banner, summary tiles, toolbar,
- *   country-grouped payout rows, compliance callout — one vertical
- *   scroller) | end panel 320 (contractor inspector, scrolls)
- *   | footer approve bar (pinned).
- * Container policy: app-shell finance-console archetype — frame rows and
- *   panels only; no Cards. Summary tiles, country strips, contractor
- *   rows, and the compliance callout are styled divs inside frame
- *   regions; the only Banner is the blocked-payout notice.
- * Color policy: token-pure everywhere; the only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens (the
- *   demo does not inject `--color-data-categorical-*`) used for country
- *   dots and rail badges, plus `light-dark()` tint pairs on the blocked
- *   row wash and the classification callout.
+ * Frame: LayoutHeader 56 (mark, view switch, search) | LayoutContent (invoices
+ * grouped by what they need, or the tax form ledger) | LayoutPanel end 368
+ * (the July 15 batch as a running receipt, one line per currency).
+ *
+ * Approving an invoice moves its row down into the batch and adds it to the
+ * receipt. A missing or expired tax form keeps an invoice on hold until the
+ * form arrives. The tax form ledger tracks who gets a 1099 this year.
  *
  * Responsive contract:
- * - > 1180px: content + 320px inspector end panel + pinned footer.
- * - <= 1180px: the inspector panel is dropped; every figure it repeats
- *   (amounts, tax status, method mask) stays readable in the rows.
- * - Compact grid: the payout grid drops the Rate and Method columns (rate
- *   moves into the engagement cell subtext; the method stays in the
- *   inspector and the country strip's rail badge) whenever the viewport is
- *   <= 980px OR the content REGION is under 1080px (measured via
- *   ResizeObserver — the 320px inspector and host chrome shrink it
- *   independently of the viewport). <= 980px also wraps the summary tiles
- *   2-up and lets the header, toolbar and footer rows wrap instead of
- *   clipping.
- * - The payout grid keeps a column floor and scrolls horizontally inside
- *   its own wrapper below that floor rather than crushing numeric cells.
- * - Content and end panel scroll independently (`minHeight: 0` down every
- *   flex chain); the header, toolbar, and footer bar are pinned.
+ * - >=1120px: queue with the batch panel.
+ * - <1120px: the batch folds into a bottom bar and opens as a sheet.
+ * - <760px: rows drop the tax form column and stack the action under the name.
+ *
+ * Fixture policy: fixed July 2026 invoices and rates, no clocks, no network.
  */
 
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  AlertTriangleIcon,
-  BanknoteIcon,
-  CalendarClockIcon,
-  CheckCircle2Icon,
-  DownloadIcon,
-  FileCheck2Icon,
-  FileClockIcon,
-  FileWarningIcon,
-  GlobeIcon,
-  LandmarkIcon,
-  ReceiptTextIcon,
-  ScaleIcon,
-  SearchIcon,
-  SendIcon,
-  SmartphoneIcon,
-  TimerIcon,
-  UsersIcon,
-  ZapIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {List, ListItem} from '@astryxdesign/core/List';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {useToast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {CheckIcon, ChevronDownIcon, ChevronUpIcon, FileCheckIcon, FileWarningIcon, SearchIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  contentScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  panelScroll: {flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)'},
-  // Summary tiles ----------------------------------------------------------
-  tileRow: {display: 'flex', flexWrap: 'wrap', gap: 'var(--spacing-3)'},
-  tile: {
-    flex: '1 1 240px',
-    minWidth: 220,
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-surface)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-1)',
-  },
-  tileFigure: {fontVariantNumeric: 'tabular-nums'},
-  fxChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    padding: '2px 8px',
-    borderRadius: 999,
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    color: 'light-dark(#8A5300, #FFC66E)',
-    backgroundColor: 'light-dark(rgba(235,110,0,0.10), rgba(255,147,48,0.16))',
-    border: 'var(--border-width) solid light-dark(rgba(235,110,0,0.35), rgba(255,147,48,0.4))',
-  },
-  // Toolbar ----------------------------------------------------------------
-  toolbar: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--spacing-3)'},
-  // Payout grid ------------------------------------------------------------
-  // Column floor lives on gridMin; the wrapper scrolls horizontally below
-  // it instead of crushing numeric cells. Footgun: `overflow: auto` gives a
-  // flex item an automatic min-height of 0, so without `flexShrink: 0` the
-  // column-flex scroller squeezes the whole grid into a tiny nested scroll
-  // window instead of letting the page scroll.
-  gridWrap: {overflowX: 'auto', flexShrink: 0},
-  gridMin: {minWidth: 1020, display: 'flex', flexDirection: 'column'},
-  gridMinCompact: {minWidth: 680},
-  gridHeader: {
-    display: 'grid',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-1) var(--spacing-3)',
-    color: 'var(--color-text-secondary)',
-  },
-  countryStrip: {
-    display: 'flex',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    marginTop: 'var(--spacing-3)',
-  },
-  countryDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  row: {
-    display: 'grid',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    cursor: 'pointer',
-    borderRadius: 'var(--radius-control, 6px)',
-  },
-  // Inset outline so the active row never bleeds onto neighbors.
-  rowActive: {boxShadow: 'inset 2px 0 0 var(--color-accent)'},
-  rowBlocked: {backgroundColor: 'light-dark(rgba(220,38,38,0.05), rgba(248,113,113,0.09))'},
-  flagChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    padding: '1px 7px',
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    color: 'var(--color-text-secondary)',
-    fontSize: 11,
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  railBadge: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    padding: '1px 8px',
-    borderRadius: 999,
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.02em',
-    whiteSpace: 'nowrap',
-  },
-  numericCell: {textAlign: 'end', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
-  methodCell: {display: 'flex', alignItems: 'center', gap: 6, minWidth: 0},
-  methodMask: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontSize: 12,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // Compliance callout ------------------------------------------------------
-  complianceCallout: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid light-dark(rgba(235,110,0,0.35), rgba(255,147,48,0.4))',
-    backgroundColor: 'light-dark(rgba(235,110,0,0.06), rgba(255,147,48,0.1))',
-  },
-  complianceGlyph: {
-    display: 'inline-flex',
-    flexShrink: 0,
-    marginTop: 2,
-    color: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  },
-  // Inspector panel ---------------------------------------------------------
-  holdNote: {
-    display: 'flex',
-    gap: 'var(--spacing-2)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'light-dark(rgba(220,38,38,0.07), rgba(248,113,113,0.12))',
-  },
-  holdGlyph: {
-    display: 'inline-flex',
-    flexShrink: 0,
-    marginTop: 2,
-    color: 'light-dark(#DC2626, #F87171)',
-  },
-  panelNote: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Footer -------------------------------------------------------------------
-  footerBar: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-  },
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-  },
+type Currency = 'USD' | 'EUR' | 'BRL' | 'INR' | 'CAD' | 'GBP';
+type Country = 'US' | 'PT' | 'BR' | 'IN' | 'CA' | 'GB';
+type Stage = 'review' | 'hold' | 'batch' | 'returned';
+type FormState = 'filed' | 'missing' | 'expired' | 'asked';
+
+const COUNTRY: Record<Country, {name: string; currency: Currency; rail: string; lands: string}> = {
+  US: {name: 'United States', currency: 'USD', rail: 'ACH', lands: 'Wednesday, July 15'},
+  PT: {name: 'Portugal', currency: 'EUR', rail: 'SEPA', lands: 'Wednesday, July 15'},
+  BR: {name: 'Brazil', currency: 'BRL', rail: 'Pix', lands: 'Monday, July 13'},
+  IN: {name: 'India', currency: 'INR', rail: 'NEFT', lands: 'Tuesday, July 14'},
+  CA: {name: 'Canada', currency: 'CAD', rail: 'EFT', lands: 'Thursday, July 16'},
+  GB: {name: 'United Kingdom', currency: 'GBP', rail: 'Faster Payments', lands: 'Monday, July 13'},
 };
 
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const CATEGORICAL = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-} as const;
+/** US dollars for one unit. */
+const RATE: Record<Currency, number> = {USD: 1, EUR: 1.1712, BRL: 0.1824, INR: 0.01164, CAD: 0.7308, GBP: 1.3465};
 
-// One shared grid template keeps the header row, contractor rows, and the
-// numeric columns registered on the same gridlines in every country group.
-// Columns: contractor | engagement | rate | this cycle (local) | USD | tax
-// form | method. Compact (viewport <=980px or content region <1080px)
-// drops Rate + Method; the rate moves into the engagement cell subtext.
-// The compact floor (690px) fits the demo's ~700px content region without
-// horizontal scroll.
-const GRID_TEMPLATE_FULL =
-  'minmax(210px, 1.6fr) 120px 120px 140px 110px 120px 150px';
-const GRID_TEMPLATE_COMPACT = 'minmax(205px, 1.6fr) 100px 100px 85px 120px';
+/** Since 2026 a US contractor gets a 1099-NEC at $2,000 a year. */
+const LIMIT_1099 = 2000;
+const BALANCE = 186204.18;
 
-// ---------------------------------------------------------------------------
-// DATA — Kestrel Labs (140-person platform company) July 2026 contractor
-// payout batch CTR-2026-07: June 2026 work, pays Wed Jul 15, 2026. Frozen
-// review instant: Mon Jul 13, 2026 10:00 PT. FX rates locked Jul 12, 16:00
-// PT for 72h -> the fixed countdown string "2d 6h".
-//
-// Reconciliation (all integer cents; local x rate = USD exactly):
-//   Portugal EUR 19,000.00 x 1.0870          = $20,653.00
-//   Brazil   BRL 61,246.00 / 5.4200          = $11,300.00
-//   India    INR 784,232.00 / 83.50          =  $9,392.00
-//   Canada   CAD  9,350.00 / 1.3600          =  $6,875.00
-//   Batch total                              = $48,220.00
-//   Blocked (Ravi Menon, missing W-8BEN)     =  $2,192.00
-//   Payable now                              = $46,028.00
-// ---------------------------------------------------------------------------
-
-type CountryId = 'PT' | 'BR' | 'IN' | 'CA';
-type Engagement = 'fixed' | 'hourly';
-type TaxFormKind = 'W-9' | 'W-8BEN';
-type TaxFormState = 'on-file' | 'missing' | 'requested';
-type StatusFilter = 'all' | 'ready' | 'attention';
-type BatchStage = 'review' | 'approved';
-
-interface CountryMeta {
-  id: CountryId;
-  name: string;
-  flag: string;
-  currency: string;
-  /** Currency prefix used by the deterministic money formatter. */
-  symbol: string;
-  /** Locked FX rate, displayed verbatim — never recomputed. */
-  fxLabel: string;
-  rail: string;
-  railDetail: string;
-  railIcon: typeof LandmarkIcon;
-  railColor: string;
-  /** Local-currency subtotal for the group strip, in cents. */
-  localSubtotalCents: number;
-  /** USD subtotal for the group strip, in cents. */
-  usdSubtotalCents: number;
+interface Line {
+  what: string;
+  /** Hours, when the work is billed by the hour. */
+  hours?: number;
+  rate: number;
 }
-
-const COUNTRY_ORDER: CountryId[] = ['PT', 'BR', 'IN', 'CA'];
-
-const COUNTRIES: Record<CountryId, CountryMeta> = {
-  PT: {
-    id: 'PT',
-    name: 'Portugal',
-    flag: '🇵🇹',
-    currency: 'EUR',
-    symbol: '€',
-    fxLabel: '1 EUR = 1.0870 USD',
-    rail: 'SEPA',
-    railDetail: 'SEPA credit transfer · 1 business day',
-    railIcon: LandmarkIcon,
-    railColor: CATEGORICAL.blue,
-    localSubtotalCents: 1_900_000, // €19,000.00
-    usdSubtotalCents: 2_065_300, // $20,653.00 = 19,000 x 1.0870
-  },
-  BR: {
-    id: 'BR',
-    name: 'Brazil',
-    flag: '🇧🇷',
-    currency: 'BRL',
-    symbol: 'R$',
-    fxLabel: '1 USD = 5.4200 BRL',
-    rail: 'PIX',
-    railDetail: 'PIX instant transfer · same day',
-    railIcon: ZapIcon,
-    railColor: CATEGORICAL.green,
-    localSubtotalCents: 6_124_600, // R$61,246.00
-    usdSubtotalCents: 1_130_000, // $11,300.00 = 61,246 / 5.42
-  },
-  IN: {
-    id: 'IN',
-    name: 'India',
-    flag: '🇮🇳',
-    currency: 'INR',
-    symbol: '₹',
-    fxLabel: '1 USD = 83.50 INR',
-    rail: 'UPI',
-    railDetail: 'UPI transfer · same day',
-    railIcon: SmartphoneIcon,
-    railColor: CATEGORICAL.orange,
-    localSubtotalCents: 78_423_200, // ₹784,232.00
-    usdSubtotalCents: 939_200, // $9,392.00 = 784,232 / 83.50
-  },
-  CA: {
-    id: 'CA',
-    name: 'Canada',
-    flag: '🇨🇦',
-    currency: 'CAD',
-    symbol: 'C$',
-    fxLabel: '1 USD = 1.3600 CAD',
-    rail: 'EFT',
-    railDetail: 'EFT batch transfer · 2 business days',
-    railIcon: BanknoteIcon,
-    railColor: CATEGORICAL.teal,
-    localSubtotalCents: 935_000, // C$9,350.00
-    usdSubtotalCents: 687_500, // $6,875.00 = 9,350 / 1.36
-  },
-};
 
 interface Contractor {
   id: string;
   name: string;
-  role: string;
-  country: CountryId;
-  engagement: Engagement;
-  /** Local-currency rate in cents (per hour for hourly, per month fixed). */
-  rateCents: number;
-  /** Hours billed this cycle — hourly engagements only. */
-  hours?: number;
-  /** This-cycle amount in local-currency cents. */
-  localCents: number;
-  /** This-cycle amount in USD cents at the locked rate. */
-  usdCents: number;
-  taxForm: TaxFormKind;
-  /** Initial tax-form state; Ravi's `missing` state is lifted into state. */
-  taxState: TaxFormState;
-  taxDetail: string;
-  /** Payment-method mask shown next to the rail icon. */
-  methodMask: string;
-  contractStart: string;
-  invoiceRef: string;
-  /** True for the contractor-vs-employee classification flag. */
-  isFlagged?: boolean;
+  job: string;
+  country: Country;
+  invoice: string;
+  lines: Line[];
+  /** Hours the contract allows this month. */
+  agreed?: number;
+  form: FormState;
+  goodUntil: string;
+  /** Dollars paid January through June. */
+  ytd: number;
+  stage: Stage;
+  account: string;
 }
 
-// Per-row FX math (cents, exact at the locked rates):
-//   PT: EUR x 1.0870   BR: BRL / 5.4200   IN: INR / 83.50   CA: CAD / 1.3600
-const CONTRACTORS: Contractor[] = [
-  // ---- Portugal · SEPA · EUR 19,000.00 -> $20,653.00 ----
-  {
-    id: 'c-almeida', name: 'Inês Almeida', role: 'Backend engineer', country: 'PT',
-    engagement: 'fixed', rateCents: 580_000, localCents: 580_000, usdCents: 630_460,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since Mar 2025 · valid through 2027',
-    methodMask: 'PT50 ···· 4821', contractStart: '2025-03-02', invoiceRef: 'INV-2026-06-014',
-  },
-  {
-    id: 'c-silva', name: 'Duarte Silva', role: 'Site reliability engineer', country: 'PT',
-    engagement: 'hourly', rateCents: 8_000, hours: 60.5, localCents: 484_000, usdCents: 526_108,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since Sep 2025 · valid through 2028',
-    methodMask: 'PT50 ···· 1177', contractStart: '2025-09-15', invoiceRef: 'INV-2026-06-019',
-  },
-  {
-    id: 'c-costa', name: 'Mariana Costa', role: 'Product designer', country: 'PT',
-    engagement: 'fixed', rateCents: 490_000, localCents: 490_000, usdCents: 532_630,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since Jan 2026 · valid through 2028',
-    methodMask: 'PT50 ···· 9034', contractStart: '2026-01-12', invoiceRef: 'INV-2026-06-021',
-  },
-  {
-    id: 'c-rocha', name: 'Tiago Rocha', role: 'QA engineer', country: 'PT',
-    engagement: 'hourly', rateCents: 4_000, hours: 86.5, localCents: 346_000, usdCents: 376_102,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since Jun 2025 · valid through 2027',
-    methodMask: 'PT50 ···· 6650', contractStart: '2025-06-01', invoiceRef: 'INV-2026-06-025',
-  },
-  // ---- Brazil · PIX · R$61,246.00 -> $11,300.00 ----
-  {
-    id: 'c-ferreira', name: 'Lucas Ferreira', role: 'Mobile engineer', country: 'BR',
-    engagement: 'hourly', rateCents: 13_550, hours: 152, localCents: 2_059_600, usdCents: 380_000,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since Apr 2025 · valid through 2027',
-    methodMask: 'PIX ···· 7093 (CPF)', contractStart: '2025-04-14', invoiceRef: 'INV-2026-06-016',
-    isFlagged: true,
-  },
-  {
-    id: 'c-santos', name: 'Beatriz Santos', role: 'Data analyst', country: 'BR',
-    engagement: 'fixed', rateCents: 1_897_000, localCents: 1_897_000, usdCents: 350_000,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since Nov 2025 · valid through 2028',
-    methodMask: 'PIX ···· 2841 (CPF)', contractStart: '2025-11-03', invoiceRef: 'INV-2026-06-018',
-  },
-  {
-    id: 'c-lima', name: 'Rafael Lima', role: 'Frontend engineer', country: 'BR',
-    engagement: 'fixed', rateCents: 2_168_000, localCents: 2_168_000, usdCents: 400_000,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since Feb 2026 · valid through 2028',
-    methodMask: 'PIX ···· 5518 (CNPJ)', contractStart: '2026-02-09', invoiceRef: 'INV-2026-06-022',
-  },
-  // ---- India · UPI · ₹784,232.00 -> $9,392.00 ----
-  {
-    id: 'c-iyer', name: 'Ananya Iyer', role: 'ML engineer', country: 'IN',
-    engagement: 'fixed', rateCents: 35_070_000, localCents: 35_070_000, usdCents: 420_000,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since May 2025 · valid through 2027',
-    methodMask: 'UPI ananya@···hdfc', contractStart: '2025-05-19', invoiceRef: 'INV-2026-06-015',
-  },
-  {
-    id: 'c-menon', name: 'Ravi Menon', role: 'Platform engineer', country: 'IN',
-    engagement: 'hourly', rateCents: 334_000, hours: 54.8, localCents: 18_303_200, usdCents: 219_200,
-    taxForm: 'W-8BEN', taxState: 'missing', taxDetail: 'Never submitted — payout held',
-    methodMask: 'UPI ravi@···icici', contractStart: '2026-05-04', invoiceRef: 'INV-2026-06-027',
-  },
-  {
-    id: 'c-pillai', name: 'Sanjay Pillai', role: 'DevOps engineer', country: 'IN',
-    engagement: 'fixed', rateCents: 25_050_000, localCents: 25_050_000, usdCents: 300_000,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since Aug 2025 · valid through 2027',
-    methodMask: 'UPI sanjay@···axis', contractStart: '2025-08-25', invoiceRef: 'INV-2026-06-020',
-  },
-  // ---- Canada · EFT · C$9,350.00 -> $6,875.00 ----
-  {
-    id: 'c-tran', name: 'Emily Tran', role: 'Technical writer', country: 'CA',
-    engagement: 'hourly', rateCents: 8_500, hours: 52, localCents: 442_000, usdCents: 325_000,
-    taxForm: 'W-9', taxState: 'on-file', taxDetail: 'US person abroad · on file since Oct 2025',
-    methodMask: 'EFT ···· 2210', contractStart: '2025-10-06', invoiceRef: 'INV-2026-06-017',
-  },
-  {
-    id: 'c-bergeron', name: 'Noah Bergeron', role: 'Security consultant', country: 'CA',
-    engagement: 'fixed', rateCents: 493_000, localCents: 493_000, usdCents: 362_500,
-    taxForm: 'W-8BEN', taxState: 'on-file', taxDetail: 'On file since Jul 2025 · valid through 2027',
-    methodMask: 'EFT ···· 8804', contractStart: '2025-07-07', invoiceRef: 'INV-2026-06-023',
-  },
+const START: Contractor[] = [
+  {id: 'ines', name: 'Inês Carvalho', job: 'Brand design', country: 'PT', invoice: 'IC-0714', agreed: 80, lines: [{what: 'Launch campaign', hours: 62, rate: 65}, {what: 'Sales deck refresh', hours: 32, rate: 65}], form: 'filed', goodUntil: 'December 2028', ytd: 31840, stage: 'review', account: 'Millennium 0091'},
+  {id: 'marcus', name: 'Marcus Webb', job: 'Security review', country: 'US', invoice: '2026-19', lines: [{what: 'Q3 penetration test', rate: 9500}], form: 'filed', goodUntil: 'No end date', ytd: 9500, stage: 'review', account: 'Chase 7720'},
+  {id: 'rafael', name: 'Rafael Moura', job: 'Android engineering', country: 'BR', invoice: 'NF-318', agreed: 160, lines: [{what: 'Offline sync', hours: 118, rate: 210}, {what: 'Crash fixes', hours: 34, rate: 210}], form: 'filed', goodUntil: 'December 2027', ytd: 34910, stage: 'review', account: 'Pix, email key'},
+  {id: 'joy', name: 'Joy Adeyemi', job: 'Copywriting', country: 'US', invoice: 'JA-06', lines: [{what: 'Help center, 12 articles', rate: 1500}], form: 'filed', goodUntil: 'No end date', ytd: 0, stage: 'review', account: 'Ally 2206'},
+  {id: 'ananya', name: 'Ananya Rao', job: 'Data labeling lead', country: 'IN', invoice: 'AR/26/07', lines: [{what: 'July retainer', rate: 183000}], form: 'missing', goodUntil: '', ytd: 0, stage: 'hold', account: 'HDFC 5514'},
+  {id: 'owen', name: 'Owen Pritchard', job: 'Field research', country: 'GB', invoice: 'OP-0088', lines: [{what: 'Leeds interviews', rate: 2400}, {what: 'Travel', rate: 186}], form: 'expired', goodUntil: 'June 2026', ytd: 6120, stage: 'hold', account: 'Monzo 3391'},
+  {id: 'tomas', name: 'Tomás Figueira', job: 'Site reliability', country: 'PT', invoice: 'TF-22', agreed: 120, lines: [{what: 'On-call and upgrades', hours: 116, rate: 78}], form: 'filed', goodUntil: 'December 2027', ytd: 54230, stage: 'batch', account: 'Novo Banco 6108'},
+  {id: 'dev', name: 'Dev Malhotra', job: 'iOS engineering', country: 'IN', invoice: 'DM-114', agreed: 160, lines: [{what: 'Camera module', hours: 152, rate: 2100}], form: 'filed', goodUntil: 'December 2026', ytd: 21480, stage: 'batch', account: 'ICICI 0847'},
+  {id: 'claire', name: 'Claire Bouchard', job: 'French translation', country: 'CA', invoice: 'CB-41', lines: [{what: '38,000 words', rate: 5320}], form: 'filed', goodUntil: 'December 2028', ytd: 15660, stage: 'batch', account: 'Desjardins 1175'},
+  {id: 'lena', name: 'Lena Fischer', job: 'Motion design', country: 'US', invoice: 'LF-2607', agreed: 60, lines: [{what: 'Product tour', hours: 44, rate: 110}], form: 'filed', goodUntil: 'No end date', ytd: 27390, stage: 'batch', account: 'Mercury 9034'},
+  {id: 'bruno', name: 'Bruno Teixeira', job: 'QA testing', country: 'BR', invoice: 'NF-0052', agreed: 120, lines: [{what: 'Regression pass 7.4', hours: 96, rate: 95}], form: 'filed', goodUntil: 'December 2028', ytd: 9870, stage: 'batch', account: 'Pix, phone key'},
 ];
 
-// Batch-level constants — every figure repeats verbatim wherever it appears.
-const BATCH = {
-  id: 'CTR-2026-07',
-  cycleLabel: 'June 2026 work',
-  payDate: 'Jul 15, 2026',
-  fundingDeadline: 'Jul 14, 18:00 PT',
-  fxLockedAt: '2026-07-12T23:00:00Z', // Jul 12, 16:00 PT
-  // Frozen review instant Jul 13, 10:00 PT; the 72h lock expires Jul 15,
-  // 16:00 PT -> fixed countdown string, never computed from a clock.
-  fxCountdown: '2d 6h',
-  totalUsdCents: 4_822_000, // $48,220.00
-  payableUsdCents: 4_602_800, // $46,028.00
-  blockedUsdCents: 219_200, // $2,192.00 (Ravi Menon)
-  contractorCount: 12,
-  payableCount: 11,
-  blockedCount: 1,
-  approvedBy: 'Elena Voss',
-  approvedOn: '2026-07-12T17:30:00Z',
+// ============= MATH =============
+
+const localOf = (c: Contractor) => c.lines.reduce((sum, l) => sum + (l.hours ?? 1) * l.rate, 0);
+const currencyOf = (c: Contractor) => COUNTRY[c.country].currency;
+const dollarsOf = (c: Contractor) => Math.round(localOf(c) * RATE[currencyOf(c)] * 100) / 100;
+const hoursOf = (c: Contractor) => c.lines.reduce((sum, l) => sum + (l.hours ?? 0), 0);
+const overBy = (c: Contractor) => (c.agreed ? Math.max(0, hoursOf(c) - c.agreed) : 0);
+const isUS = (c: Contractor) => c.country === 'US';
+const formName = (c: Contractor) => (isUS(c) ? 'W-9' : 'W-8BEN');
+const first = (c: Contractor) => c.name.split(' ')[0];
+
+function money(n: number, currency: Currency, digits = 2): string {
+  return new Intl.NumberFormat('en-US', {style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: digits, maximumFractionDigits: digits}).format(n);
+}
+const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
+
+// ============= STYLES =============
+
+const NARROW = '@media (max-width: 759px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+
+const riseIn = stylex.keyframes({from: {opacity: 0, transform: 'translateY(6px)'}, to: {opacity: 1, transform: 'none'}});
+
+const s = stylex.create({
+  head: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 56, paddingInline: {default: 24, [NARROW]: 16}, paddingBlock: {default: 0, [NARROW]: 10}, flexWrap: 'wrap', rowGap: 10},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  brand: {fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  views: {marginInlineStart: 'auto'},
+  search: {width: {default: 220, [NARROW]: '100%'}},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+
+  frame: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  scroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
+  page: {maxWidth: 940, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 32, [NARROW]: 16}, paddingBlock: {default: '28px 48px', [NARROW]: '20px 32px'}, display: 'flex', flexDirection: 'column', gap: 28},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 28, [NARROW]: 24}, lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.02em', textWrap: 'balance'},
+  lead: {margin: 0, marginBlockStart: 6, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)', maxWidth: 560},
+
+  // ---- groups and rows ----
+  group: {display: 'flex', flexDirection: 'column', gap: 10},
+  groupHead: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 32},
+  groupName: {margin: 0, whiteSpace: 'nowrap', fontSize: 16, lineHeight: '24px', fontWeight: 600},
+  count: {fontSize: 15, color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  list: {borderRadius: 14, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)', overflow: 'hidden'},
+  item: {borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', animationName: {default: riseIn, [CALM]: 'none'}, animationDuration: '.25s'},
+  row: {position: 'relative', display: 'flex', alignItems: 'center', gap: 12, paddingInlineEnd: 16, rowGap: 0, flexWrap: {default: 'nowrap', [NARROW]: 'wrap'}, backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}},
+  rowMain: {
+    flex: 1,
+    minWidth: 0,
+    display: 'grid',
+    gridTemplateColumns: {default: '36px minmax(0, 1fr) 148px 116px 16px', [NARROW]: '36px minmax(0, 1fr) auto 16px'},
+    alignItems: 'center',
+    columnGap: 12,
+    minHeight: 64,
+    paddingInlineStart: 16,
+    paddingBlock: 8,
+    border: 'none',
+    background: 'none',
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -3,
+  },
+  face: {position: 'relative', width: 36, height: 36},
+  flag: {position: 'absolute', insetInlineEnd: -4, insetBlockEnd: -3, width: 16, height: 16, borderRadius: 8, boxShadow: '0 0 0 2px var(--color-background-surface)'},
+  flagInline: {width: 18, height: 18, borderRadius: 9, flexShrink: 0},
+  stack: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  name: {fontSize: 15, lineHeight: '21px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  formCol: {display: {default: 'flex', [NARROW]: 'none'}, flexDirection: 'column'},
+  formLine: {display: 'flex', alignItems: 'center', gap: 5, fontSize: 14, lineHeight: '21px'},
+  warn: {color: 'var(--cp-warn)'},
+  good: {color: 'var(--color-accent)'},
+  amount: {textAlign: 'end', display: 'flex', flexDirection: 'column'},
+  amountBig: {fontSize: 15, lineHeight: '21px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  chev: {display: 'grid', color: 'var(--color-text-secondary)', transition: {default: 'transform .2s', [CALM]: 'none'}},
+  chevOpen: {transform: 'rotate(180deg)'},
+  act: {width: {default: 124, [NARROW]: '100%'}, display: 'flex', justifyContent: {default: 'flex-end', [NARROW]: 'flex-start'}, paddingInlineStart: {default: 0, [NARROW]: 64}, paddingBlockEnd: {default: 0, [NARROW]: 14}, flexShrink: 0},
+  actLater: {display: {default: 'flex', [NARROW]: 'none'}},
+
+  // ---- opened invoice ----
+  open: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.25fr) minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'}, gap: {default: 32, [NARROW]: 20}, paddingInline: {default: '64px 20px', [NARROW]: '16px 16px'}, paddingBlock: '6px 20px'},
+  lineRow: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, fontSize: 14, lineHeight: '20px', paddingBlock: 7, fontVariantNumeric: 'tabular-nums'},
+  lineSum: {borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', marginBlockStart: 4, paddingBlockStart: 11, fontWeight: 600},
+  hours: {display: 'flex', flexDirection: 'column', gap: 6, marginBlockStart: 14},
+  track: {position: 'relative', height: 10, borderRadius: 5, backgroundColor: 'var(--cp-track)', display: 'flex', overflow: 'hidden'},
+  fill: {display: 'block', height: '100%', backgroundColor: 'var(--color-accent)'},
+  fillOver: {display: 'block', height: '100%', backgroundColor: 'var(--cp-over)', marginInlineStart: 2},
+  facts: {display: 'grid', gridTemplateColumns: '84px minmax(0, 1fr)', columnGap: 12, rowGap: 8, margin: 0, fontSize: 14, lineHeight: '20px', alignContent: 'start', paddingBlockStart: 7},
+  dd: {margin: 0, fontVariantNumeric: 'tabular-nums'},
+  openEnd: {gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap'},
+
+  // ---- batch receipt ----
+  batch: {display: 'flex', flexDirection: 'column', gap: 20, padding: 24},
+  batchTight: {paddingBlockStart: 32},
+  h2: {margin: 0, fontSize: 17, lineHeight: '24px', fontWeight: 600},
+  total: {fontFamily: 'var(--font-family-heading)', fontSize: 42, lineHeight: '48px', fontWeight: 600, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums'},
+  cents: {fontSize: 24, letterSpacing: '-0.02em', color: 'var(--color-text-secondary)'},
+  ribbon: {display: 'flex', gap: 2, height: 14, borderRadius: 4, overflow: 'hidden', backgroundColor: 'var(--cp-track)'},
+  seg: {display: 'block', transition: {default: 'flex-grow .35s cubic-bezier(.2,.7,.2,1)', [CALM]: 'none'}},
+  pays: {display: 'flex', flexDirection: 'column'},
+  pay: {display: 'grid', gridTemplateColumns: '18px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center', paddingBlock: 10, borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  payName: {fontSize: 14, lineHeight: '20px', fontWeight: 500},
+  from: {display: 'flex', flexDirection: 'column', gap: 6, padding: 14, borderRadius: 12, backgroundColor: 'var(--cp-tint)'},
+  pair: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, fontSize: 14, lineHeight: '20px', fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
+  sent: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 15, fontWeight: 600},
+  sentDot: {width: 28, height: 28, borderRadius: 14, display: 'grid', placeItems: 'center', backgroundColor: 'var(--color-accent)', color: 'var(--cp-on)', flexShrink: 0},
+
+  bar: {display: 'flex', alignItems: 'center', gap: 12, paddingInline: 16, paddingBlock: 12, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  barBtn: {display: 'flex', flexDirection: 'column', flex: 1, padding: 0, border: 'none', background: 'none', font: 'inherit', color: 'inherit', textAlign: 'start', cursor: 'pointer', borderRadius: 6, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 4},
+  barTotal: {display: 'flex', alignItems: 'center', gap: 4, fontSize: 18, lineHeight: '24px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
+
+  // ---- tax forms ----
+  tax: {display: 'grid', gridTemplateColumns: {default: '36px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.5fr) 100px', [NARROW]: '36px minmax(0, 1fr) auto'}, alignItems: 'center', columnGap: 16, rowGap: 6, minHeight: 60, paddingInline: 16, paddingBlock: 9},
+  taxHead: {minHeight: 36, paddingBlock: 6, fontSize: 13, color: 'var(--color-text-secondary)', display: {default: 'grid', [NARROW]: 'none'}},
+  wideOnly: {display: {default: 'flex', [NARROW]: 'none'}},
+  meter: {display: 'flex', flexDirection: 'column', gap: 5, order: {default: 0, [NARROW]: 2}, gridColumn: {default: 'auto', [NARROW]: '2 / -1'}},
+  meterTrack: {position: 'relative', height: 8, borderRadius: 4, backgroundColor: 'var(--cp-track)'},
+  meterFill: {position: 'absolute', insetBlock: 0, insetInlineStart: 0, borderRadius: 4, backgroundColor: 'var(--color-accent)'},
+  meterMark: {position: 'absolute', insetBlock: -3, width: 2, borderRadius: 1, backgroundColor: 'var(--color-text-primary)'},
+  end: {textAlign: 'end'},
+});
+
+const ROOT = {
+  '--color-accent': 'light-dark(#0B6B70, #6FD0D0)',
+  '--cp-on': 'light-dark(#FFFFFF, #06282A)',
+  '--cp-track': 'light-dark(#E1E9EA, #293334)',
+  '--cp-tint': 'light-dark(#E2F1F0, #16302F)',
+  '--cp-warn': 'light-dark(#93480A, #F3B56B)',
+  '--cp-over': 'light-dark(#D9822B, #E9A254)',
+  height: '100dvh',
+} as CSSProperties;
+
+const SEG_COLOR: Record<Country, string> = {
+  US: 'light-dark(#0B6B70, #6FD0D0)',
+  PT: 'light-dark(#3C9A97, #3F9C9A)',
+  BR: 'light-dark(#D9822B, #E9A254)',
+  IN: 'light-dark(#7FC0B8, #2A6B69)',
+  CA: 'light-dark(#5A7485, #8FA9B8)',
+  GB: 'light-dark(#A9BAC4, #5A6F7B)',
 };
 
-// ---------------------------------------------------------------------------
-// HELPERS — deterministic money formatting (no locale APIs).
-// ---------------------------------------------------------------------------
+// ============= PARTS =============
 
-function money(cents: number, symbol: string): string {
-  const dollars = Math.floor(cents / 100);
-  const rem = String(cents % 100).padStart(2, '0');
-  const grouped = String(dollars).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `${symbol}${grouped}.${rem}`;
-}
-
-function usd(cents: number): string {
-  return money(cents, '$');
-}
-
-function local(cents: number, country: CountryId): string {
-  return money(cents, COUNTRIES[country].symbol);
-}
-
-function formatHours(hours: number): string {
-  return Number.isInteger(hours) ? `${hours} hrs` : `${hours.toFixed(1)} hrs`;
-}
-
-function rateLabel(contractor: Contractor): string {
-  const symbol = COUNTRIES[contractor.country].symbol;
-  return contractor.engagement === 'hourly'
-    ? `${money(contractor.rateCents, symbol)}/hr`
-    : `${money(contractor.rateCents, symbol)}/mo`;
-}
-
-/**
- * Method mask without its rail prefix — next to a RailBadge the prefix
- * ("UPI UPI ravi@…") would read as a duplicate.
- */
-function maskWithoutRail(contractor: Contractor): string {
-  const rail = COUNTRIES[contractor.country].rail;
-  return contractor.methodMask.startsWith(`${rail} `)
-    ? contractor.methodMask.slice(rail.length + 1)
-    : contractor.methodMask;
-}
-
-/** Effective tax state — Ravi's row is lifted into component state. */
-function taxStateFor(contractor: Contractor, raviState: TaxFormState): TaxFormState {
-  return contractor.id === 'c-menon' ? raviState : contractor.taxState;
-}
-
-function isBlocked(contractor: Contractor, raviState: TaxFormState): boolean {
-  return taxStateFor(contractor, raviState) !== 'on-file';
-}
-
-function needsAttention(contractor: Contractor, raviState: TaxFormState): boolean {
-  return isBlocked(contractor, raviState) || contractor.isFlagged === true;
-}
-
-// ---------------------------------------------------------------------------
-// SMALL PIECES — flag chip, rail badge, tax cell.
-// ---------------------------------------------------------------------------
-
-function FlagChip({country}: {country: CountryId}) {
-  const meta = COUNTRIES[country];
+function Mark() {
   return (
-    <span style={styles.flagChip} title={meta.name}>
-      <span aria-hidden="true">{meta.flag}</span>
-      {meta.id}
-    </span>
+    <svg viewBox="0 0 28 28" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <circle cx="8.5" cy="14" r="2.500" fill="var(--cp-on)" />
+      <path d="M11 14h3.500c2.500 0 2-5 5.500-5M14.500 14c2.500 0 2 5 5.500 5M11 14h9" fill="none" stroke="var(--cp-on)" strokeWidth="1.800" strokeLinecap="round" />
+    </svg>
   );
 }
 
-function RailBadge({country}: {country: CountryId}) {
-  const meta = COUNTRIES[country];
+function Flag({country, isInline}: {country: Country; isInline?: boolean}) {
+  const id = `cp-flag-${country}`;
   return (
-    <span
-      style={{
-        ...styles.railBadge,
-        color: meta.railColor,
-        border: `var(--border-width) solid ${meta.railColor}`,
-      }}
-      title={meta.railDetail}>
-      <Icon icon={meta.railIcon} size="xsm" color="inherit" />
-      {meta.rail}
-    </span>
+    <svg viewBox="0 0 18 18" role="img" aria-label={COUNTRY[country].name} {...stylex.props(isInline ? s.flagInline : s.flag)}>
+      <clipPath id={id}><circle cx="9" cy="9" r="9" /></clipPath>
+      <g clipPath={`url(#${id})`}>
+        {country === 'US' && (
+          <>
+            <path fill="#fff" d="M0 0h18v18H0z" />
+            <path fill="#C8313E" d="M0 0h18v2.600H0zM0 5.200h18v2.600H0zM0 10.400h18V13H0zM0 15.600h18V18H0z" />
+            <path fill="#2B4A8B" d="M0 0h9.500v7.800H0z" />
+          </>
+        )}
+        {country === 'PT' && (
+          <>
+            <path fill="#C8313E" d="M0 0h18v18H0z" />
+            <path fill="#1F7A44" d="M0 0h7v18H0z" />
+            <circle cx="7" cy="9" r="2.800" fill="#F2C73B" />
+          </>
+        )}
+        {country === 'BR' && (
+          <>
+            <path fill="#1F8A4C" d="M0 0h18v18H0z" />
+            <path fill="#F2C73B" d="M9 3l7 6-7 6-7-6z" />
+            <circle cx="9" cy="9" r="2.900" fill="#2B4A8B" />
+          </>
+        )}
+        {country === 'IN' && (
+          <>
+            <path fill="#F0913A" d="M0 0h18v6H0z" />
+            <path fill="#fff" d="M0 6h18v6H0z" />
+            <path fill="#1F8A4C" d="M0 12h18v6H0z" />
+            <circle cx="9" cy="9" r="2" fill="none" stroke="#2B4A8B" strokeWidth="1" />
+          </>
+        )}
+        {country === 'CA' && (
+          <>
+            <path fill="#fff" d="M0 0h18v18H0z" />
+            <path fill="#C8313E" d="M0 0h4.500v18H0zM13.500 0H18v18h-4.500zM9 4.500l1.200 2 1.600-.5-.5 2.400 1.200.9-2.300 1.400.1 2.300h-.7L9 12l-.6 1h-.7l.1-2.300L5.500 9.300l1.200-.9L6.200 6l1.600.5z" />
+          </>
+        )}
+        {country === 'GB' && (
+          <>
+            <path fill="#2B4A8B" d="M0 0h18v18H0z" />
+            <path stroke="#fff" strokeWidth="3.400" d="M0 0l18 18M18 0L0 18" />
+            <path stroke="#fff" strokeWidth="5.600" d="M9 0v18M0 9h18" />
+            <path stroke="#C8313E" strokeWidth="3" d="M9 0v18M0 9h18" />
+          </>
+        )}
+      </g>
+    </svg>
   );
 }
 
-function TaxFormCell({
-  contractor,
-  raviState,
-  isCompact,
-}: {
-  contractor: Contractor;
-  raviState: TaxFormState;
-  isCompact: boolean;
-}) {
-  const state = taxStateFor(contractor, raviState);
-  if (state === 'on-file') {
-    return (
-      <HStack gap={1} vAlign="center">
-        <Icon icon={FileCheck2Icon} size="xsm" color="secondary" />
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {contractor.taxForm} on file
-        </Text>
-      </HStack>
-    );
-  }
-  // Compact drops the form name from the tokens (the column header and the
-  // inspector carry it) so the state never truncates mid-word.
-  if (state === 'requested') {
-    return (
-      <HStack gap={1} vAlign="center">
-        <Icon icon={FileClockIcon} size="xsm" color="secondary" />
-        <Token
-          size="sm"
-          color="orange"
-          label={isCompact ? 'Requested' : `${contractor.taxForm} requested`}
-        />
-      </HStack>
-    );
-  }
-  return (
-    <HStack gap={1} vAlign="center">
-      <Icon icon={FileWarningIcon} size="xsm" color="secondary" />
-      <Token
-        size="sm"
-        color="red"
-        label={isCompact ? 'Missing' : `${contractor.taxForm} missing`}
-      />
-    </HStack>
-  );
+function formStatus(c: Contractor): {text: string; note: string; isBad: boolean} {
+  if (c.form === 'missing') return {text: 'No W-8BEN', note: 'Needed before we pay', isBad: true};
+  if (c.form === 'expired') return {text: 'W-8BEN expired', note: `Ran out ${c.goodUntil}`, isBad: true};
+  if (c.form === 'asked') return {text: 'W-8BEN asked', note: 'Emailed just now', isBad: true};
+  return {text: formName(c), note: isUS(c) ? 'On file' : `Good to ${c.goodUntil.replace('December', 'Dec')}`, isBad: false};
 }
 
-// ---------------------------------------------------------------------------
-// SUMMARY TILES — 12 contractors (11 payable / 1 blocked), $48,220.00 batch
-// total, FX lock countdown, Jul 15 payout date across 4 rails. Figures
-// repeat the BATCH constants verbatim.
-// ---------------------------------------------------------------------------
+interface Actions {
+  approve: (id: string) => void;
+  remove: (id: string) => void;
+  sendBack: (id: string) => void;
+  ask: (id: string) => void;
+  fileForm: (id: string) => void;
+}
 
-function SummaryTiles() {
+function InvoiceRow({c, isOpen, isSent, onToggle, act}: {c: Contractor; isOpen: boolean; isSent: boolean; onToggle: () => void; act: Actions}) {
+  const currency = currencyOf(c);
+  const over = overBy(c);
+  const form = formStatus(c);
+  const hours = hoursOf(c);
+  const scale = Math.max(hours, c.agreed ?? 1);
+  const isBatchClosed = c.stage === 'batch' && !isOpen;
+  const isReviewOpen = c.stage === 'review' && isOpen;
+  const wasReturned = c.stage === 'returned';
+  let sub = c.job;
+  if (c.stage === 'review' && over > 0) sub = `${over} hours over contract`;
+  if (wasReturned) sub = `Sent back to ${first(c)}`;
   return (
-    <div style={styles.tileRow}>
-      <div style={styles.tile}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={UsersIcon} size="sm" color="secondary" />
-          <Text type="label" size="sm" color="secondary">
-            Contractors
-          </Text>
-        </HStack>
-        <Heading level={2} style={styles.tileFigure}>
-          {BATCH.contractorCount}
-        </Heading>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {BATCH.payableCount} payable · {BATCH.blockedCount} blocked
-        </Text>
-      </div>
-      <div style={styles.tile}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ReceiptTextIcon} size="sm" color="secondary" />
-          <Text type="label" size="sm" color="secondary">
-            This cycle (USD)
-          </Text>
-        </HStack>
-        <Heading level={2} style={styles.tileFigure}>
-          {usd(BATCH.totalUsdCents)}
-        </Heading>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {usd(BATCH.payableUsdCents)} payable now · {usd(BATCH.blockedUsdCents)} held
-        </Text>
-      </div>
-      <div style={styles.tile}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={GlobeIcon} size="sm" color="secondary" />
-          <Text type="label" size="sm" color="secondary">
-            FX rates
-          </Text>
-          <StackItem size="fill" />
-          <span style={styles.fxChip} title={`FX lock expires in ${BATCH.fxCountdown}`}>
-            <Icon icon={TimerIcon} size="xsm" color="inherit" />
-            Expires in {BATCH.fxCountdown}
+    <div {...stylex.props(s.item)}>
+      <div {...stylex.props(s.row)}>
+        <button type="button" aria-expanded={isOpen} onClick={onToggle} {...stylex.props(s.rowMain)}>
+          <span {...stylex.props(s.face)}><Avatar name={c.name} size={36} /><Flag country={c.country} /></span>
+          <span {...stylex.props(s.stack)}>
+            <span {...stylex.props(s.name)}>{c.name}</span>
+            <span {...stylex.props(s.quiet, (over > 0 && c.stage === 'review') && s.warn)}>{sub}</span>
           </span>
-        </HStack>
-        <Heading level={2} style={styles.tileFigure}>
-          4 currencies
-        </Heading>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          Locked Jul 12, 16:00 PT · EUR · BRL · INR · CAD
-        </Text>
+          <span {...stylex.props(s.formCol)}>
+            <span {...stylex.props(s.formLine, form.isBad && s.warn)}>
+              <Icon icon={form.isBad ? FileWarningIcon : FileCheckIcon} size="sm" color={form.isBad ? 'inherit' : 'secondary'} />
+              {form.text}
+            </span>
+            <span {...stylex.props(s.quiet)}>{form.note}</span>
+          </span>
+          <span {...stylex.props(s.amount)}>
+            <span {...stylex.props(s.amountBig)}>{money(localOf(c), currency)}</span>
+            {currency !== 'USD' && <span {...stylex.props(s.quiet, s.num)}>{money(dollarsOf(c), 'USD')}</span>}
+          </span>
+          <span {...stylex.props(s.chev, isOpen && s.chevOpen)}><Icon icon={ChevronDownIcon} size="sm" color="inherit" /></span>
+        </button>
+        {!isSent && (
+          <span {...stylex.props(s.act, (isBatchClosed || isReviewOpen) && s.actLater)}>
+            {c.stage === 'review' && !isOpen && <Button label="Approve" aria-label={`Approve ${c.name}`} variant="secondary" onClick={() => act.approve(c.id)} />}
+            {c.stage === 'batch' && <Button label="Remove" aria-label={`Remove ${c.name}`} variant="ghost" onClick={() => act.remove(c.id)} />}
+            {c.stage === 'hold' && (c.form === 'asked'
+              ? <Button label="Add form" aria-label={`Add the form from ${c.name}`} variant="secondary" onClick={() => act.fileForm(c.id)} />
+              : <Button label="Ask for form" aria-label={`Ask ${c.name} for a form`} variant="secondary" onClick={() => act.ask(c.id)} />)}
+            {wasReturned && <Button label="Undo" variant="ghost" onClick={() => act.remove(c.id)} />}
+          </span>
+        )}
       </div>
-      <div style={styles.tile}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={CalendarClockIcon} size="sm" color="secondary" />
-          <Text type="label" size="sm" color="secondary">
-            Payout date
-          </Text>
-        </HStack>
-        <Heading level={2} style={styles.tileFigure}>
-          {BATCH.payDate}
-        </Heading>
-        <Text type="supporting" color="secondary">
-          4 local rails · SEPA · PIX · UPI · EFT
-        </Text>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAYOUT GRID — one shared grid template registers the header row and every
-// contractor row on the same gridlines across all four country groups.
-// ---------------------------------------------------------------------------
-
-function GridHeaderRow({isCompact}: {isCompact: boolean}) {
-  const template = isCompact ? GRID_TEMPLATE_COMPACT : GRID_TEMPLATE_FULL;
-  return (
-    <div style={{...styles.gridHeader, gridTemplateColumns: template}} aria-hidden="true">
-      <Text type="label" size="sm" color="secondary">
-        Contractor
-      </Text>
-      <Text type="label" size="sm" color="secondary">
-        Engagement
-      </Text>
-      {!isCompact && (
-        <Text type="label" size="sm" color="secondary" style={styles.numericCell}>
-          Rate
-        </Text>
-      )}
-      <Text type="label" size="sm" color="secondary" style={styles.numericCell}>
-        This cycle
-      </Text>
-      <Text type="label" size="sm" color="secondary" style={styles.numericCell}>
-        USD
-      </Text>
-      <Text type="label" size="sm" color="secondary">
-        Tax form
-      </Text>
-      {!isCompact && (
-        <Text type="label" size="sm" color="secondary">
-          Method
-        </Text>
+      {isOpen && (
+        <div {...stylex.props(s.open)}>
+          <div>
+            {c.lines.map(l => (
+              <div key={l.what} {...stylex.props(s.lineRow)}>
+                <span>{l.what}{l.hours ? <span {...stylex.props(s.quiet)}>{`\u2002${l.hours} h × ${money(l.rate, currency, 0)}`}</span> : null}</span>
+                <span>{money((l.hours ?? 1) * l.rate, currency)}</span>
+              </div>
+            ))}
+            <div {...stylex.props(s.lineRow, s.lineSum)}><span>Invoice {c.invoice}</span><span>{money(localOf(c), currency)}</span></div>
+            {c.agreed && (
+              <div {...stylex.props(s.hours)}>
+                <div {...stylex.props(s.track)}>
+                  <span {...stylex.props(s.fill)} style={{width: `${(Math.min(hours, c.agreed) / scale) * 100}%`}} />
+                  {over > 0 && <span {...stylex.props(s.fillOver)} style={{width: `${(over / scale) * 100}%`}} />}
+                </div>
+                <span {...stylex.props(s.quiet, s.num)}>{over > 0 ? `${hours} hours billed, ${c.agreed} in the contract` : `${hours} of ${c.agreed} contract hours`}</span>
+              </div>
+            )}
+          </div>
+          <dl {...stylex.props(s.facts)}>
+            <dt {...stylex.props(s.quiet)}>Paid to</dt><dd {...stylex.props(s.dd)}>{c.account}</dd>
+            <dt {...stylex.props(s.quiet)}>Sent by</dt><dd {...stylex.props(s.dd)}>{COUNTRY[c.country].rail}</dd>
+            <dt {...stylex.props(s.quiet)}>Tax form</dt><dd {...stylex.props(s.dd)}>{form.isBad ? form.text : `${formName(c)}, on file`}</dd>
+            <dt {...stylex.props(s.quiet)}>This year</dt><dd {...stylex.props(s.dd)}>{money(c.ytd, 'USD', 0)} before this</dd>
+          </dl>
+          {c.stage === 'review' && !isSent && (
+            <div {...stylex.props(s.openEnd)}>
+              <Button label={over > 0 ? `Approve all ${hours} hours` : 'Approve'} variant="primary" onClick={() => act.approve(c.id)} />
+              <Button label="Send back" variant="ghost" onClick={() => act.sendBack(c.id)} />
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
 }
 
-function ContractorRow({
-  contractor,
-  raviState,
-  isActive,
-  isCompact,
-  onSelect,
-}: {
-  contractor: Contractor;
-  raviState: TaxFormState;
-  isActive: boolean;
-  isCompact: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const meta = COUNTRIES[contractor.country];
-  const blocked = isBlocked(contractor, raviState);
-  const template = isCompact ? GRID_TEMPLATE_COMPACT : GRID_TEMPLATE_FULL;
-  const rowStyle: CSSProperties = {
-    ...styles.row,
-    gridTemplateColumns: template,
-    ...(blocked ? styles.rowBlocked : null),
-    ...(isActive ? styles.rowActive : null),
-  };
+function Batch({rows, isSent, onPay, isSheet}: {rows: Contractor[]; isSent: boolean; onPay: () => void; isSheet?: boolean}) {
+  const total = rows.reduce((sum, c) => sum + dollarsOf(c), 0);
+  const [whole, cents] = money(total, 'USD').split('.');
+  const countries = (Object.keys(COUNTRY) as Country[])
+    .map(country => {
+      const mine = rows.filter(c => c.country === country);
+      return {country, n: mine.length, local: mine.reduce((sum, c) => sum + localOf(c), 0), dollars: mine.reduce((sum, c) => sum + dollarsOf(c), 0)};
+    })
+    .filter(p => p.n > 0)
+    .sort((a, b) => b.dollars - a.dollars);
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-pressed={isActive}
-      aria-label={`${contractor.name}, ${meta.name}, ${usd(contractor.usdCents)} this cycle`}
-      style={rowStyle}
-      onClick={() => onSelect(contractor.id)}
-      onKeyDown={event => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onSelect(contractor.id);
-        }
-      }}>
-      {/* Contractor: avatar, name + flag chip, role */}
-      <HStack gap={2} vAlign="center" style={{minWidth: 0}}>
-        <Avatar name={contractor.name} size="md" />
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <VStack gap={0}>
-            <HStack gap={2} vAlign="center">
-              <Text type="label" maxLines={1}>
-                {contractor.name}
-              </Text>
-              <FlagChip country={contractor.country} />
-              {contractor.isFlagged &&
-                (isCompact ? (
-                  // The full token has no room in the compact name cell; the
-                  // callout and inspector carry the full label.
-                  <span
-                    title="Classification review"
-                    style={{
-                      display: 'inline-flex',
-                      flexShrink: 0,
-                      color: CATEGORICAL.orange,
-                    }}>
-                    <Icon icon={ScaleIcon} size="xsm" color="inherit" />
+    <div {...stylex.props(s.batch, isSheet && s.batchTight)}>
+      <div>
+        <h2 {...stylex.props(s.h2)}>{isSent ? 'Sent today' : 'July 15 batch'}</h2>
+        <div {...stylex.props(s.total)} aria-live="polite">{whole}<span {...stylex.props(s.cents)}>.{cents}</span></div>
+        <div {...stylex.props(s.quiet)}>{rows.length === 0 ? 'Approve an invoice to start the batch' : `to ${people(rows.length)} in ${countries.length} ${countries.length === 1 ? 'country' : 'countries'}`}</div>
+      </div>
+      {rows.length > 0 && (
+        <>
+          <div {...stylex.props(s.ribbon)} role="img" aria-label="Share of the batch by country">
+            {countries.map(p => <span key={p.country} {...stylex.props(s.seg)} style={{flexGrow: p.dollars, backgroundColor: SEG_COLOR[p.country]}} />)}
+          </div>
+          <div {...stylex.props(s.pays)}>
+            {countries.map(p => {
+              const {name, currency, rail, lands} = COUNTRY[p.country];
+              return (
+                <div key={p.country} {...stylex.props(s.pay)}>
+                  <Flag country={p.country} isInline />
+                  <span {...stylex.props(s.stack)}>
+                    <span {...stylex.props(s.payName)}>{name}</span>
+                    <span {...stylex.props(s.quiet, s.num)}>{isSent ? `Lands ${lands}` : currency === 'USD' ? `${people(p.n)}, ${rail}` : `${people(p.n)}, 1 ${currency} = $${RATE[currency].toFixed(currency === 'INR' ? 5 : 4)}`}</span>
                   </span>
-                ) : (
-                  <Token size="sm" color="orange" label="Classification review" />
-                ))}
-            </HStack>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {contractor.role}
-            </Text>
-          </VStack>
-        </StackItem>
-      </HStack>
-      {/* Engagement (compact folds the rate in as subtext) */}
-      <VStack gap={0}>
-        <Token
-          size="sm"
-          color={contractor.engagement === 'fixed' ? 'blue' : 'purple'}
-          label={contractor.engagement === 'fixed' ? 'Fixed' : 'Hourly'}
-        />
-        {isCompact ? (
-          <Text type="supporting" color="secondary" hasTabularNumbers maxLines={1}>
-            {rateLabel(contractor)}
-          </Text>
-        ) : contractor.hours !== undefined ? (
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {formatHours(contractor.hours)}
-          </Text>
-        ) : (
-          <Text type="supporting" color="secondary">
-            Monthly retainer
-          </Text>
-        )}
-      </VStack>
-      {/* Rate (full layout only) */}
-      {!isCompact && (
-        <Text type="body" color="secondary" hasTabularNumbers style={styles.numericCell}>
-          {rateLabel(contractor)}
-        </Text>
+                  <span {...stylex.props(s.amount)}>
+                    <span {...stylex.props(s.payName, s.num)}>{money(p.local, currency)}</span>
+                    {currency !== 'USD' && <span {...stylex.props(s.quiet, s.num)}>{money(p.dollars, 'USD')}</span>}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <div {...stylex.props(s.from)}>
+            <div {...stylex.props(s.pair)}><span>Operating account</span><span>{money(BALANCE, 'USD')}</span></div>
+            <div {...stylex.props(s.pair, s.strong)}><span>{isSent ? 'Left now' : 'Left after this'}</span><span>{money(BALANCE - total, 'USD')}</span></div>
+          </div>
+        </>
       )}
-      {/* This cycle — local currency */}
-      <Text type="body" hasTabularNumbers style={styles.numericCell}>
-        {local(contractor.localCents, contractor.country)}
-      </Text>
-      {/* This cycle — USD at the locked rate */}
-      <Text
-        type="body"
-        hasTabularNumbers
-        color={blocked ? 'secondary' : undefined}
-        style={styles.numericCell}>
-        {usd(contractor.usdCents)}
-      </Text>
-      {/* Tax form status */}
-      <TaxFormCell contractor={contractor} raviState={raviState} isCompact={isCompact} />
-      {/* Payment method (full layout only) */}
-      {!isCompact && (
-        <div style={styles.methodCell}>
-          <span style={{display: 'inline-flex', color: meta.railColor}}>
-            <Icon icon={meta.railIcon} size="sm" color="inherit" />
-          </span>
-          <span style={styles.methodMask}>{contractor.methodMask}</span>
+      {isSent ? (
+        <div {...stylex.props(s.sent)} role="status"><span {...stylex.props(s.sentDot)}><Icon icon={CheckIcon} size="sm" color="inherit" /></span>Everyone got a receipt by email</div>
+      ) : (
+        <div>
+          <Button label={rows.length === 0 ? 'Nothing to pay yet' : `Pay ${people(rows.length)}`} variant="primary" size="lg" width="100%" isDisabled={rows.length === 0} onClick={onPay} />
+          {rows.length > 0 && <p {...stylex.props(s.quiet)} style={{margin: '10px 0 0', textAlign: 'center'}}>Exchange rates hold until 5 PM today</p>}
         </div>
       )}
     </div>
   );
 }
 
-/**
- * Country grouping strip + its contractor rows. The strip repeats the
- * country's canonical subtotals (local -> USD at the locked rate) and the
- * local rail badge; rows below share the page-wide grid template.
- */
-function CountryGroup({
-  country,
-  contractors,
-  raviState,
-  activeId,
-  isCompact,
-  onSelect,
-}: {
-  country: CountryId;
-  contractors: Contractor[];
-  raviState: TaxFormState;
-  activeId: string | null;
-  isCompact: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const meta = COUNTRIES[country];
-  if (contractors.length === 0) {
-    return null;
-  }
-  // Canonical group size (PT 4 / BR 3 / IN 3 / CA 2). The strip's subtotal
-  // only renders when the group is complete, so a filtered view never shows
-  // a total that disagrees with the rows beneath it.
-  const totalInCountry = CONTRACTORS.filter(
-    row => row.country === country,
-  ).length;
-  const isComplete = contractors.length === totalInCountry;
+function TaxForms({rows, isSent, act}: {rows: Contractor[]; isSent: boolean; act: Actions}) {
+  const top = 60000;
   return (
-    <div>
-      <div style={styles.countryStrip}>
-        <HStack gap={2} vAlign="center">
-          <span style={{...styles.countryDot, backgroundColor: meta.railColor}} />
-          <Text type="label">
-            <span aria-hidden="true">{meta.flag} </span>
-            {meta.name}
-          </Text>
-          <Token
-            size="sm"
-            color="gray"
-            label={
-              isComplete
-                ? String(totalInCountry)
-                : `${contractors.length} of ${totalInCountry}`
-            }
-          />
-          <RailBadge country={country} />
-        </HStack>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {meta.fxLabel}
-        </Text>
-        {isComplete && (
-          <HStack gap={1} vAlign="center">
-            <Text type="body" hasTabularNumbers>
-              {money(meta.localSubtotalCents, meta.symbol)}
-            </Text>
-            <span aria-hidden="true" style={{color: 'var(--color-text-secondary)'}}>
-              →
+    <div {...stylex.props(s.list)}>
+      <div {...stylex.props(s.tax, s.taxHead)}><span /><span>Contractor</span><span>Tax form</span><span>Paid in 2026, mark at $2,000</span><span {...stylex.props(s.end)}>1099-NEC</span></div>
+      {rows.map(c => {
+        const paid = c.ytd + (isSent && c.stage === 'batch' ? dollarsOf(c) : 0);
+        const form = formStatus(c);
+        const canAsk = c.form === 'missing' || c.form === 'expired';
+        const gets = isUS(c) && paid >= LIMIT_1099;
+        return (
+          <div key={c.id} {...stylex.props(s.item, s.tax)}>
+            <span {...stylex.props(s.face)}><Avatar name={c.name} size={36} /><Flag country={c.country} /></span>
+            <span {...stylex.props(s.stack)}>
+              <span {...stylex.props(s.name)}>{c.name}</span>
+              <span {...stylex.props(s.quiet)}>{COUNTRY[c.country].name}</span>
             </span>
-            <Text type="body" hasTabularNumbers>
-              {usd(meta.usdSubtotalCents)}
-            </Text>
-          </HStack>
-        )}
-      </div>
-      {contractors.map(contractor => (
-        <ContractorRow
-          key={contractor.id}
-          contractor={contractor}
-          raviState={raviState}
-          isActive={contractor.id === activeId}
-          isCompact={isCompact}
-          onSelect={onSelect}
-        />
-      ))}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// COMPLIANCE CALLOUT — contractor-vs-employee classification note for the
-// one flagged engagement (Lucas Ferreira, Brazil, hourly).
-// ---------------------------------------------------------------------------
-
-function ComplianceCallout({onOpenReview}: {onOpenReview: () => void}) {
-  return (
-    <div style={styles.complianceCallout}>
-      <span style={styles.complianceGlyph}>
-        <Icon icon={ScaleIcon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill">
-        <VStack gap={1}>
-          <Text type="label">Classification review — Lucas Ferreira (Brazil, hourly)</Text>
-          <Text type="supporting" color="secondary">
-            Billed 152 hrs in June (≈38 hrs/week for the 12th consecutive
-            week), works core team hours, and takes day-to-day direction from
-            the mobile lead — 2 of 3 misclassification markers under Brazil's
-            CLT tests. People Ops recommends converting this engagement to
-            EOR employment before the Aug 1 cycle; payouts continue on the
-            contractor rail until the review closes.
-          </Text>
-        </VStack>
-      </StackItem>
-      <Button label="Open review" variant="secondary" size="sm" onClick={onOpenReview} />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// INSPECTOR PANEL — engagement, payment method, tax form, cycle amounts at
-// the locked FX rate, and the payout timeline for the active contractor.
-// ---------------------------------------------------------------------------
-
-function PayoutTimeline({contractor}: {contractor: Contractor}) {
-  return (
-    <List density="compact">
-      <ListItem
-        label="Invoice received"
-        description={`${contractor.invoiceRef} · Jul 1, 2026`}
-        startContent={<Icon icon={ReceiptTextIcon} size="sm" color="secondary" />}
-      />
-      <ListItem
-        label={`Approved by ${BATCH.approvedBy}`}
-        description="Finance lead · Jul 2, 2026"
-        startContent={<Icon icon={CheckCircle2Icon} size="sm" color="secondary" />}
-      />
-      <ListItem
-        label="FX rate locked"
-        description={`${COUNTRIES[contractor.country].fxLabel} · Jul 12, 16:00 PT`}
-        startContent={<Icon icon={GlobeIcon} size="sm" color="secondary" />}
-      />
-      <ListItem
-        label={`Pays out via ${COUNTRIES[contractor.country].rail}`}
-        description={`${BATCH.payDate} · ${COUNTRIES[contractor.country].railDetail}`}
-        startContent={<Icon icon={SendIcon} size="sm" color="secondary" />}
-      />
-    </List>
-  );
-}
-
-function DetailsPanel({
-  contractor,
-  raviState,
-  onSendTaxRequest,
-  onOpenReview,
-}: {
-  contractor: Contractor | null;
-  raviState: TaxFormState;
-  onSendTaxRequest: () => void;
-  onOpenReview: () => void;
-}) {
-  if (contractor === null) {
-    return (
-      <div style={styles.panelScroll}>
-        <EmptyState
-          isCompact
-          icon={<Icon icon={UsersIcon} size="lg" />}
-          title="No contractor selected"
-          description="Select a payout row to inspect the engagement, payment method, and tax form."
-        />
-      </div>
-    );
-  }
-  const meta = COUNTRIES[contractor.country];
-  const state = taxStateFor(contractor, raviState);
-  const blocked = state !== 'on-file';
-  return (
-    <div style={styles.panelScroll}>
-      <VStack gap={4}>
-        <HStack gap={3} vAlign="center">
-          <Avatar name={contractor.name} size="lg" />
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <VStack gap={0}>
-              <Heading level={3}>{contractor.name}</Heading>
-              <Text type="supporting" color="secondary" maxLines={1}>
-                {contractor.role}
-              </Text>
-            </VStack>
-          </StackItem>
-          <FlagChip country={contractor.country} />
-        </HStack>
-
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <Token
-            size="sm"
-            color={contractor.engagement === 'fixed' ? 'blue' : 'purple'}
-            label={contractor.engagement === 'fixed' ? 'Fixed retainer' : 'Hourly'}
-          />
-          {blocked ? (
-            <Token
-              size="sm"
-              color={state === 'requested' ? 'orange' : 'red'}
-              label={state === 'requested' ? 'Payout held · form requested' : 'Payout blocked'}
-            />
-          ) : (
-            <Token size="sm" color="green" label="Ready to pay" />
-          )}
-          {contractor.isFlagged && (
-            <Token size="sm" color="orange" label="Classification review" />
-          )}
-        </HStack>
-
-        {blocked && (
-          <div style={styles.holdNote}>
-            <span style={styles.holdGlyph}>
-              <Icon icon={AlertTriangleIcon} size="sm" color="inherit" />
+            <span {...stylex.props(s.stack, s.wideOnly)}>
+              <span {...stylex.props(s.formLine, form.isBad && s.warn)}>{form.text}</span>
+              <span {...stylex.props(s.quiet)}>{form.note}</span>
             </span>
-            <StackItem size="fill">
-              <VStack gap={2}>
-                <Text type="supporting" color="secondary">
-                  {state === 'requested'
-                    ? `W-8BEN request sent Jul 13, 2026. The ${local(contractor.localCents, contractor.country)} (${usd(contractor.usdCents)}) payout stays held until the signed form is on file.`
-                    : `No W-8BEN on file. The ${local(contractor.localCents, contractor.country)} (${usd(contractor.usdCents)}) payout is held and drops from the Jul 15 batch unless the form arrives before funding.`}
-                </Text>
-                {state === 'missing' && (
-                  <Button
-                    label="Send W-8BEN request"
-                    variant="secondary"
-                    size="sm"
-                    icon={<Icon icon={SendIcon} size="sm" />}
-                    onClick={onSendTaxRequest}
-                  />
-                )}
-              </VStack>
-            </StackItem>
+            <span {...stylex.props(s.meter)}>
+              <span {...stylex.props(s.meterTrack)}>
+                <span {...stylex.props(s.meterFill)} style={{width: `${(paid / top) * 100}%`}} />
+                {isUS(c) && <span {...stylex.props(s.meterMark)} style={{insetInlineStart: `${(LIMIT_1099 / top) * 100}%`}} />}
+              </span>
+              <span {...stylex.props(s.quiet, s.num)}>{money(paid, 'USD', 0)}</span>
+            </span>
+            <span {...stylex.props(s.end)}>
+              {canAsk ? (
+                <Button label="Ask" aria-label={`Ask ${c.name} for a form`} size="sm" variant="secondary" onClick={() => act.ask(c.id)} />
+              ) : c.form === 'asked' ? (
+                <Button label="Add form" aria-label={`Add the form from ${c.name}`} size="sm" variant="secondary" onClick={() => act.fileForm(c.id)} />
+              ) : (
+                <span {...stylex.props(s.quiet, gets && s.good)}>{gets ? 'January 31' : isUS(c) ? 'Under $2,000' : 'Not needed'}</span>
+              )}
+            </span>
           </div>
-        )}
-
-        <MetadataList columns={1} label={{position: 'start', width: 104}}>
-          <MetadataListItem label="Engagement">
-            <Text type="body">
-              {contractor.engagement === 'fixed' ? 'Fixed monthly retainer' : 'Hourly'} · since{' '}
-              {/* Noon UTC keeps the calendar date stable in every viewer TZ. */}
-              <Timestamp value={`${contractor.contractStart}T12:00:00Z`} format="date" />
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Rate">
-            <Text type="body" hasTabularNumbers>
-              {rateLabel(contractor)}
-            </Text>
-          </MetadataListItem>
-          {contractor.hours !== undefined && (
-            <MetadataListItem label="Hours (June)">
-              <Text type="body" hasTabularNumbers>
-                {formatHours(contractor.hours)}
-              </Text>
-            </MetadataListItem>
-          )}
-          <MetadataListItem label="This cycle">
-            <Text type="body" hasTabularNumbers>
-              {local(contractor.localCents, contractor.country)} → {usd(contractor.usdCents)}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="FX rate">
-            <Text type="body" hasTabularNumbers>
-              {meta.fxLabel} · locked
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Method">
-            <HStack gap={1} vAlign="center">
-              <RailBadge country={contractor.country} />
-              <span style={styles.methodMask}>{maskWithoutRail(contractor)}</span>
-            </HStack>
-          </MetadataListItem>
-          <MetadataListItem label="Tax form">
-            <Text type="body">
-              {contractor.taxForm} ·{' '}
-              {state === 'on-file'
-                ? contractor.taxDetail
-                : state === 'requested'
-                  ? 'Requested Jul 13, 2026'
-                  : 'Missing'}
-            </Text>
-          </MetadataListItem>
-          <MetadataListItem label="Invoice">
-            <Text type="body" hasTabularNumbers>
-              {contractor.invoiceRef}
-            </Text>
-          </MetadataListItem>
-        </MetadataList>
-
-        {contractor.isFlagged && (
-          <div style={styles.panelNote}>
-            <VStack gap={2}>
-              <HStack gap={1} vAlign="center">
-                <Icon icon={ScaleIcon} size="sm" color="secondary" />
-                <Text type="label" size="sm">
-                  Classification note
-                </Text>
-              </HStack>
-              <Text type="supporting" color="secondary">
-                152 hrs in June (≈38 hrs/week, 12th consecutive week) under
-                direct manager assignment. People Ops recommends EOR
-                conversion before the Aug 1 cycle.
-              </Text>
-              <Button label="Open classification review" variant="ghost" size="sm" onClick={onOpenReview} />
-            </VStack>
-          </div>
-        )}
-
-        <Divider />
-        <VStack gap={2}>
-          <Text type="label" size="sm" color="secondary">
-            Payout timeline
-          </Text>
-          <PayoutTimeline contractor={contractor} />
-        </VStack>
-      </VStack>
+        );
+      })}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-/**
- * Observe the content region's real width. The 320px inspector panel and
- * any host chrome shrink the payout grid independently of the viewport, so
- * viewport media queries alone cannot tell when the full column set is out
- * of room.
- */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
-}
+const GROUPS: {id: string; name: string; stages: Stage[]}[] = [
+  {id: 'review', name: 'Needs your approval', stages: ['review']},
+  {id: 'hold', name: 'On hold', stages: ['hold', 'returned']},
+  {id: 'batch', name: 'In the batch', stages: ['batch']},
+];
 
-export default function FinContractorPaymentsTemplate() {
-  const [raviState, setRaviState] = useState<TaxFormState>('missing');
-  const [stage, setStage] = useState<BatchStage>('review');
-  const [activeId, setActiveId] = useState<string | null>('c-menon');
-  const [filter, setFilter] = useState<StatusFilter>('all');
+export default function ContractorPayments() {
+  const hasPanel = useMediaQuery('(min-width: 1120px)');
+  const [rows, setRows] = useState(START);
+  const [view, setView] = useState('invoices');
   const [query, setQuery] = useState('');
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-  const toast = useToast();
+  const [openId, setOpenId] = useState<string | null>('ines');
+  const [isAsking, setIsAsking] = useState(false);
+  const [isSent, setIsSent] = useState(false);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
 
-  // Responsive contract: <=1180px drops the inspector panel; the grid drops
-  // its Rate/Method columns when the viewport is <=980px OR the measured
-  // content region is under the full column set's ~1066px floor.
-  const isPanelHidden = useMediaQuery('(max-width: 1180px)');
-  const isViewportCompact = useMediaQuery('(max-width: 980px)');
-  const contentRegionRef = useRef<HTMLDivElement | null>(null);
-  const contentRegionWidth = useElementWidth(contentRegionRef);
-  const isCompact =
-    isViewportCompact || (contentRegionWidth > 0 && contentRegionWidth < 1080);
-
-  // Filter + search, derived during render. Counts stay fixed at the
-  // canonical figures (all 12 / ready 10 / attention 2) because the tax
-  // request keeps Ravi's payout held.
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return CONTRACTORS.filter(contractor => {
-      if (filter === 'ready' && needsAttention(contractor, raviState)) {
-        return false;
-      }
-      if (filter === 'attention' && !needsAttention(contractor, raviState)) {
-        return false;
-      }
-      if (needle.length === 0) {
-        return true;
-      }
-      const haystack =
-        `${contractor.name} ${contractor.role} ${COUNTRIES[contractor.country].name}`.toLowerCase();
-      return haystack.includes(needle);
-    });
-  }, [filter, query, raviState]);
-
-  const visibleByCountry = useMemo(() => {
-    const groups = new Map<CountryId, Contractor[]>();
-    for (const country of COUNTRY_ORDER) {
-      groups.set(country, []);
-    }
-    for (const contractor of visible) {
-      groups.get(contractor.country)?.push(contractor);
-    }
-    return groups;
-  }, [visible]);
-
-  const activeContractor =
-    CONTRACTORS.find(contractor => contractor.id === activeId) ?? null;
-  const attentionCount = CONTRACTORS.filter(contractor =>
-    needsAttention(contractor, raviState),
-  ).length;
-
-  const sendTaxRequest = () => {
-    setRaviState('requested');
-    toast({
-      body: 'W-8BEN request emailed to Ravi Menon — payout stays held until the signed form is back',
-      uniqueID: 'contractor-tax-request',
-    });
+  const patch = (id: string, change: Partial<Contractor>) => setRows(prev => prev.map(c => (c.id === id ? {...c, ...change} : c)));
+  const act: Actions = {
+    approve: id => {
+      patch(id, {stage: 'batch'});
+      setOpenId(null);
+    },
+    remove: id => patch(id, {stage: 'review'}),
+    sendBack: id => {
+      patch(id, {stage: 'returned'});
+      setOpenId(null);
+    },
+    ask: id => patch(id, {form: 'asked'}),
+    fileForm: id => {
+      const c = rows.find(r => r.id === id);
+      patch(id, {form: 'filed', goodUntil: 'December 2029', stage: c?.stage === 'hold' ? 'review' : c?.stage});
+    },
   };
 
-  const openReview = () => {
-    toast({
-      body: 'Classification review CLS-2026-014 opened with People Ops (Dana Whitfield)',
-      uniqueID: 'contractor-classification',
-    });
-  };
+  const needle = query.trim().toLowerCase();
+  const shown = rows.filter(c => !needle || `${c.name} ${c.job} ${COUNTRY[c.country].name} ${c.invoice}`.toLowerCase().includes(needle));
+  const batch = rows.filter(c => c.stage === 'batch');
+  const review = rows.filter(c => c.stage === 'review');
+  const easy = review.filter(c => overBy(c) === 0);
+  const total = batch.reduce((sum, c) => sum + dollarsOf(c), 0);
+  const fast = [batch.some(c => c.country === 'BR') && 'Brazil', batch.some(c => c.country === 'GB') && 'the United Kingdom'].filter(Boolean);
+  const badForms = rows.filter(c => c.form !== 'filed').length;
+  const gets1099 = rows.filter(c => isUS(c) && c.ytd >= LIMIT_1099).length;
 
-  const approveBatch = () => {
-    // AlertDialog does not auto-close on action — close it explicitly.
-    setIsConfirmOpen(false);
-    setStage('approved');
-    toast({
-      body: `Approved ${BATCH.payableCount} payouts — ${usd(BATCH.payableUsdCents)} funds by ${BATCH.fundingDeadline}`,
-      uniqueID: 'contractor-batch-approve',
-    });
-  };
-
-  // ----- header: title, batch chips, export -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={2} vAlign="center">
-          <Icon icon={GlobeIcon} size="md" color="secondary" />
-          <Heading level={1}>Contractor payments</Heading>
-          <Token size="sm" color="gray" label={BATCH.id} />
-          {stage === 'approved' ? (
-            <Token size="sm" color="green" label="Approved" />
-          ) : (
-            <Token size="sm" color="blue" label="In review" />
-          )}
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {BATCH.cycleLabel} · pays {BATCH.payDate}
-        </Text>
-        <StackItem size="fill" />
-        <span style={styles.fxChip}>
-          <Icon icon={TimerIcon} size="xsm" color="inherit" />
-          FX lock expires in {BATCH.fxCountdown}
-        </span>
-        <Button
-          label="Export batch"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={DownloadIcon} size="sm" />}
-          onClick={() =>
-            toast({
-              body: 'Batch preview CTR-2026-07.csv exported',
-              uniqueID: 'contractor-batch-export',
-            })
-          }
-        />
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- blocked-payout banner: missing W-8BEN with a working fix CTA -----
-  const blockedBanner =
-    raviState === 'missing' ? (
-      <Banner
-        status="error"
-        icon={<Icon icon={FileWarningIcon} size="sm" color="inherit" />}
-        title="1 payout blocked — missing W-8BEN"
-        description={`Ravi Menon (India, hourly) has no W-8BEN on file, so his ₹183,032.00 ($2,192.00) payout is held. Unless the signed form is back before funding closes ${BATCH.fundingDeadline}, it drops from the ${BATCH.payDate} batch.`}
-        endContent={
-          <Button
-            label="Send W-8BEN request"
-            variant="secondary"
-            size="sm"
-            icon={<Icon icon={SendIcon} size="sm" />}
-            onClick={sendTaxRequest}
-          />
-        }
-      />
-    ) : (
-      <Banner
-        status="info"
-        icon={<Icon icon={FileClockIcon} size="sm" color="inherit" />}
-        title="W-8BEN request sent to Ravi Menon"
-        description={`Requested Jul 13, 2026. His ₹183,032.00 ($2,192.00) payout stays held until the signed form is on file; the other ${BATCH.payableCount} payouts are unaffected.`}
-      />
-    );
-
-  // ----- toolbar: status filter + search + visible count -----
-  const toolbar = (
-    <div style={styles.toolbar}>
-      <SegmentedControl
-        label="Payout status filter"
-        value={filter}
-        onChange={value => setFilter(value as StatusFilter)}
-        size="sm">
-        <SegmentedControlItem label={`All ${BATCH.contractorCount}`} value="all" />
-        <SegmentedControlItem
-          label={`Ready ${BATCH.contractorCount - attentionCount}`}
-          value="ready"
-        />
-        <SegmentedControlItem label={`Attention ${attentionCount}`} value="attention" />
-      </SegmentedControl>
-      <TextInput
-        label="Search contractors"
-        isLabelHidden
-        size="sm"
-        width={260}
-        placeholder="Search name, role, country…"
-        startIcon={<Icon icon={SearchIcon} size="sm" />}
-        value={query}
-        onChange={setQuery}
-        hasClear
-      />
-      <StackItem size="fill" />
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        {visible.length} of {BATCH.contractorCount} contractors ·{' '}
-        {COUNTRY_ORDER.length} countries
-      </Text>
-    </div>
-  );
-
-  // ----- payout groups (or the search empty state) -----
-  const groups =
-    visible.length === 0 ? (
-      <EmptyState
-        isCompact
-        icon={<Icon icon={SearchIcon} size="lg" />}
-        title="No matching contractors"
-        description="Try a different name, role, or country — or clear the status filter."
-      />
-    ) : (
-      <div style={styles.gridWrap}>
-        <div style={{...styles.gridMin, ...(isCompact ? styles.gridMinCompact : null)}}>
-          <GridHeaderRow isCompact={isCompact} />
-          <Divider />
-          {COUNTRY_ORDER.map(country => (
-            <CountryGroup
-              key={country}
-              country={country}
-              contractors={visibleByCountry.get(country) ?? []}
-              raviState={raviState}
-              activeId={activeId}
-              isCompact={isCompact}
-              onSelect={setActiveId}
-            />
-          ))}
-        </div>
-      </div>
-    );
-
-  // ----- pinned footer: funding summary + approve bar -----
-  const footer = (
-    <LayoutFooter hasDivider>
-      <div style={styles.footerBar}>
-        {/* StatusDot's `label` is aria-only — the visible copy rides Text. */}
-        {stage === 'approved' ? (
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <StatusDot variant="success" label="Batch approved" />
-            <Text type="label" size="sm">
-              Batch approved
-            </Text>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {BATCH.payableCount} payouts · {usd(BATCH.payableUsdCents)} funding by{' '}
-              {BATCH.fundingDeadline}
-            </Text>
-          </HStack>
-        ) : (
-          <HStack gap={2} vAlign="center" wrap="wrap">
-            <StatusDot
-              variant="warning"
-              label={`${BATCH.payableCount} of ${BATCH.contractorCount} payouts ready`}
-            />
-            <Text type="label" size="sm" hasTabularNumbers>
-              {BATCH.payableCount} of {BATCH.contractorCount} payouts ready
-            </Text>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {usd(BATCH.payableUsdCents)} payable now · {usd(BATCH.blockedUsdCents)} held ·
-              fund by {BATCH.fundingDeadline}
-            </Text>
-          </HStack>
-        )}
-        <StackItem size="fill" />
-        <Badge
-          variant={raviState === 'missing' ? 'error' : 'warning'}
-          label={raviState === 'missing' ? '1 blocker' : '1 form pending'}
-        />
-        <Button
-          label={`Approve ${BATCH.payableCount} payouts`}
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-          isDisabled={stage === 'approved'}
-          onClick={() => setIsConfirmOpen(true)}
-        />
-      </div>
-    </LayoutFooter>
-  );
+  let title = `${review.length} ${review.length === 1 ? 'invoice needs' : 'invoices need'} your approval`;
+  let lead = 'Approve them today and everyone gets paid by Thursday.';
+  if (review.length === 1) lead = 'Approve it today to pay it with the others.';
+  if (review.length === 0) title = 'Everything is approved';
+  if (review.length === 0) lead = 'Pay the batch today and the money lands by Thursday.';
+  if (isSent) {
+    title = `You paid ${people(batch.length)}`;
+    lead = `${money(total, 'USD')} left your operating account at 9:24 AM.`;
+  }
+  if (view === 'forms') {
+    title = 'Tax forms for 2026';
+    lead = `${gets1099} contractors get a 1099 next January. ${badForms === 0 ? 'Every form is on file.' : `${badForms} ${badForms === 1 ? 'form is' : 'forms are'} still missing.`}`;
+  }
 
   return (
-    <div style={styles.root}>
+    <div style={ROOT}>
       <Layout
         height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div ref={contentRegionRef} style={styles.contentScroll}>
-                {stage === 'approved' && (
-                  <Banner
-                    status="success"
-                    icon={<Icon icon={CheckCircle2Icon} size="sm" color="inherit" />}
-                    title="Batch approved"
-                    description={`${BATCH.payableCount} payouts locked at the Jul 12 FX rates. ${usd(BATCH.payableUsdCents)} funds by ${BATCH.fundingDeadline}; contractors are paid ${BATCH.payDate} on their local rails.`}
-                  />
-                )}
-                {blockedBanner}
-                <SummaryTiles />
-                {toolbar}
-                {groups}
-                <ComplianceCallout onOpenReview={openReview} />
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <span {...stylex.props(s.brand)}>Contractor pay</span>
+              <div {...stylex.props(s.views)}>
+                <SegmentedControl label="View" value={view} onChange={setView}>
+                  <SegmentedControlItem value="invoices" label="Invoices" />
+                  <SegmentedControlItem value="forms" label="Tax forms" />
+                </SegmentedControl>
+              </div>
+              <div {...stylex.props(s.search)}>
+                <TextInput label="Search contractors" isLabelHidden placeholder="Name, country, invoice" startIcon={SearchIcon} hasClear value={query} onChange={setQuery} width="100%" />
               </div>
             </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <div {...stylex.props(s.frame)}>
+              <div {...stylex.props(s.scroll)}>
+                <div {...stylex.props(s.page)}>
+                  <div>
+                    <h1 {...stylex.props(s.title)}>{title}</h1>
+                    <p {...stylex.props(s.lead)}>{lead}</p>
+                  </div>
+                  {shown.length === 0 && (
+                    <EmptyState title={`No one matches “${query.trim()}”`} description="Try a first name, a country or an invoice number." actions={<Button label="Clear search" variant="secondary" onClick={() => setQuery('')} />} />
+                  )}
+                  {shown.length > 0 && view === 'forms' && <TaxForms rows={shown} isSent={isSent} act={act} />}
+                  {view === 'invoices' && GROUPS.map(g => {
+                    const mine = shown.filter(c => g.stages.includes(c.stage));
+                    if (mine.length === 0) return null;
+                    return (
+                      <section key={g.id} {...stylex.props(s.group)}>
+                        <div {...stylex.props(s.groupHead)}>
+                          <h2 {...stylex.props(s.groupName)}>{!isSent ? g.name : g.id === 'batch' ? 'Paid' : g.id === 'review' ? 'Waiting for the next batch' : g.name}</h2>
+                          <span {...stylex.props(s.count)}>{mine.length}</span>
+                          <span {...stylex.props(s.gap)} />
+                          {g.id === 'review' && !isSent && !needle && easy.length > 1 && (
+                            <Button label={hasPanel ? `Approve the ${easy.length} that match` : `Approve ${easy.length}`} variant="ghost" tooltip="These invoices match their contracts" onClick={() => setRows(prev => prev.map(c => (c.stage === 'review' && overBy(c) === 0 ? {...c, stage: 'batch'} : c)))} />
+                          )}
+                        </div>
+                        <div {...stylex.props(s.list)}>
+                          {mine.map(c => (
+                            <InvoiceRow key={c.id} c={c} isOpen={openId === c.id} isSent={isSent} onToggle={() => setOpenId(openId === c.id ? null : c.id)} act={act} />
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })}
+                </div>
+              </div>
+              {!hasPanel && (
+                <div {...stylex.props(s.bar)}>
+                  <button type="button" aria-label="Show the batch" onClick={() => setIsSheetOpen(true)} {...stylex.props(s.barBtn)}>
+                    <span {...stylex.props(s.quiet)}>{isSent ? 'Sent today' : 'July 15 batch'}</span>
+                    <span {...stylex.props(s.barTotal)}>{money(total, 'USD')}<Icon icon={ChevronUpIcon} size="sm" color="secondary" /></span>
+                  </button>
+                  <Button label={isSent ? 'Sent' : `Pay ${people(batch.length)}`} variant="primary" size="lg" isDisabled={isSent || batch.length === 0} onClick={() => setIsAsking(true)} />
+                </div>
+              )}
+            </div>
+            {!hasPanel && (
+              <BottomSheet label="July 15 batch" padding={0} isOpen={isSheetOpen} onOpenChange={setIsSheetOpen}>
+              <Batch rows={batch} isSent={isSent} isSheet onPay={() => { setIsSheetOpen(false); setIsAsking(true); }} />
+            </BottomSheet>
+            )}
+            <AlertDialog
+              isOpen={isAsking}
+              onOpenChange={setIsAsking}
+              title={`Pay ${people(batch.length)}?`}
+              description={`${money(total, 'USD')} leaves your operating account now.${fast.length > 0 ? ` Payments to ${fast.join(' and ')} land in minutes and can’t be called back.` : ''}`}
+              cancelLabel="Not yet"
+              actionLabel={`Pay ${money(total, 'USD')}`}
+              actionVariant="primary"
+              onAction={() => { setIsSent(true); setIsAsking(false); setOpenId(null); }}
+            />
           </LayoutContent>
         }
-        end={
-          !isPanelHidden ? (
-            <LayoutPanel width={320} padding={0} hasDivider label="Contractor details">
-              <div style={styles.panelFill}>
-                <DetailsPanel
-                  contractor={activeContractor}
-                  raviState={raviState}
-                  onSendTaxRequest={sendTaxRequest}
-                  onOpenReview={openReview}
-                />
-              </div>
-            </LayoutPanel>
-          ) : undefined
-        }
-        footer={footer}
-      />
-      <AlertDialog
-        isOpen={isConfirmOpen}
-        onOpenChange={setIsConfirmOpen}
-        title={`Approve ${BATCH.payableCount} contractor payouts?`}
-        description={`Approves ${usd(BATCH.payableUsdCents)} across SEPA, PIX, UPI, and EFT at the locked FX rates (expire in ${BATCH.fxCountdown}). Funding debits the Kestrel operating account by ${BATCH.fundingDeadline}; contractors are paid ${BATCH.payDate}. Ravi Menon's held ${usd(BATCH.blockedUsdCents)} is excluded until his W-8BEN is on file.`}
-        actionLabel="Approve payouts"
-        actionVariant="primary"
-        cancelLabel="Keep reviewing"
-        onAction={approveBatch}
+        end={hasPanel ? (
+          <LayoutPanel width={368} padding={0} hasDivider label="July 15 batch">
+            <Batch rows={batch} isSent={isSent} onPay={() => setIsAsking(true)} />
+          </LayoutPanel>
+        ) : undefined}
       />
     </div>
   );

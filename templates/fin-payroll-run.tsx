@@ -3,1516 +3,686 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Kestrel Labs (140-person) Jul 15
- *   2026 semi-monthly pay run frozen at Fri Jul 10, 2026 09:00 PT. Integer
- *   cents that reconcile across every panel (gross $612,480.00 − pre-tax
- *   $54,610.00 − employee taxes $139,390.00 = net $418,480.00; employer
- *   taxes $52,061.00; debit $664,541.00), 15 highlighted register rows
- *   whose per-row gross − pre-tax − taxes = net exactly, 3 anomalies, one
- *   off-cycle signing bonus. Fixed ISO timestamps; no clocks, randomness,
- *   or locale money APIs — the countdown is a fixed string.
- * @output Payroll Run Review — the Finance-pillar pay-run console for run
- *   REG-2026-07-15: a run-status stepper (Drafted → In review → Approvals
- *   → Submitted, currently In review with a submit-by countdown chip),
- *   four reconciling summary cards, a sortable pay-register Table
- *   (employee, gross, pre-tax, taxes, net — right-aligned tabular
- *   numerics) with filter/search toolbar and run-totals strip, an
- *   off-cycle payments section, a review-queue panel (3 anomalies with
- *   working resolve actions: expected 62% promo increase, negative-PTO
- *   deduction, blocking missing timesheet; pre-flight checks; dual
- *   approvers — Elena Voss approved, Dana Whitfield pending), and a pinned
- *   approve-and-submit bar gated on the blocker, confirming via
- *   AlertDialog before the run advances to Submitted.
- * @position Page template; emitted by `astryx template fin-payroll-run`
+ * Payroll Run: check what changed, follow the money, submit.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header | content (stepper strip, summary cards, register toolbar +
- *   Table scrolling, off-cycle section — one vertical scroller)
- *   | end panel 340 (anomalies, pre-flight checks, approvals — scrolls)
- *   | footer approve-and-submit bar (pinned).
- * Container policy: app-shell finance-console archetype — frame rows and
- *   panels only; no Cards. Summary tiles, stepper nodes, anomaly rows,
- *   check rows, and off-cycle rows are styled divs inside frame regions.
- * Color policy: token-pure everywhere; the only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens (the
- *   demo does not inject `--color-data-categorical-*`) used for
- *   department dots and anomaly severity accents, plus `light-dark()`
- *   tint pairs on the stepper "current" halo and the deadline chip.
+ * Frame: LayoutHeader 56 (mark, pay date, deadline) | LayoutPanel start 272
+ * (four steps, then a running total against the last run) | LayoutContent (one
+ * step at a time, with Back and Continue pinned below).
+ *
+ * One function pays each person. Settling a flag, filling in hours or adding a
+ * bonus runs it again, so the rail total, the register, the money map and the
+ * debit on the last step can never disagree.
  *
  * Responsive contract:
- * - > 1180px: content + 340px review-queue end panel + pinned footer.
- * - <= 1180px: the end panel is dropped; the review queue renders inline
- *   between the summary cards and the register.
- * - <= 860px: summary cards wrap 2-up; the register drops the Pre-tax
- *   column (still reachable via the totals strip); the stepper hides step
- *   captions; header/footer rows wrap instead of clipping; the register
- *   scrolls horizontally below its column floor rather than crushing.
- * - Content and end panel scroll independently (`minHeight: 0` down every
- *   flex chain); the header, footer bar, and register toolbar are pinned.
+ * - >=1000px: step rail beside the step.
+ * - <1000px: the rail becomes four numbered tabs above the step.
+ * - <700px: change charts drop under the name, the register keeps name and
+ *   take-home, the money map is redrawn at phone width.
+ *
+ * Fixture policy: fixed July 15, 2026 run, no clocks, no randomness, no network.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  AlertTriangleIcon,
-  BellIcon,
-  CalendarClockIcon,
-  CheckCircle2Icon,
-  CheckIcon,
-  ClockIcon,
-  DownloadIcon,
-  InfoIcon,
-  LandmarkIcon,
-  SearchIcon,
-  SendIcon,
-  ShieldCheckIcon,
-  TimerIcon,
-  TrendingUpIcon,
-  UsersIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutFooter,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import {Banner} from '@astryxdesign/core/Banner';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Icon} from '@astryxdesign/core/Icon';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {
-  Table,
-  pixel,
-  proportional,
-  useTableSortable,
-  useTableSortableState,
-} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Timestamp} from '@astryxdesign/core/Timestamp';
-import {useToast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {NumberInput} from '@astryxdesign/core/NumberInput';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ArrowDownIcon, ArrowRightIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, SearchIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  contentScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    // Clearance equal to the pinned approve-and-submit bar (~100px when its
-    // rows wrap) so the last register row scrolls fully clear of it.
-    paddingBottom: 'calc(var(--spacing-4) + 100px)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  panelScroll: {
-    flex: 1, minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)',
-    // Same footer-bar clearance as contentScroll — keeps the last pre-flight
-    // check and approver rows visible at full scroll.
-    paddingBottom: 'calc(var(--spacing-4) + 100px)',
-  },
-  // Stepper ----------------------------------------------------------------
-  stepperStrip: {
-    display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-2)', flexShrink: 0,
-    padding: 'var(--spacing-3) var(--spacing-4)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  stepNode: {display: 'flex', alignItems: 'flex-start', gap: 'var(--spacing-2)', minWidth: 0},
-  stepDisc: {
-    width: 26, height: 26, borderRadius: '50%', flexShrink: 0,
-    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    fontVariantNumeric: 'tabular-nums', fontSize: 12, fontWeight: 600,
-  },
-  stepDiscDone: {backgroundColor: 'var(--color-accent)', color: 'var(--color-on-accent)'},
-  stepDiscCurrent: {
-    border: '2px solid var(--color-accent)',
-    color: 'var(--color-accent)',
-    // Intentional literal: a soft accent halo so the live step reads at a
-    // glance in both schemes.
-    backgroundColor: 'light-dark(rgba(1,113,227,0.08), rgba(76,158,255,0.16))',
-  },
-  stepDiscUpcoming: {border: '2px solid var(--color-border)', color: 'var(--color-text-secondary)'},
-  stepConnector: {
-    flex: '1 1 24px', height: 2, marginTop: 12, borderRadius: 1, minWidth: 16,
-    backgroundColor: 'var(--color-border)',
-  },
-  stepConnectorDone: {backgroundColor: 'var(--color-accent)'},
-  // Summary cards ----------------------------------------------------------
-  cardRow: {display: 'flex', gap: 'var(--spacing-3)', flexWrap: 'wrap', flexShrink: 0},
-  summaryCard: {
-    flex: '1 1 240px', minWidth: 220, padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    display: 'flex', flexDirection: 'column', gap: 'var(--spacing-1)',
-  },
-  summaryValue: {
-    fontSize: 24, lineHeight: 1.2, fontWeight: 650,
-    fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
-  },
-  // Register ---------------------------------------------------------------
-  registerSection: {
-    display: 'flex', flexDirection: 'column', overflow: 'hidden', flexShrink: 0,
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  registerToolbar: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', flexWrap: 'wrap',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  registerTableWrap: {overflowX: 'auto', paddingInline: 'var(--spacing-2)'},
-  numericCell: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', textAlign: 'end'},
-  totalsStrip: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-4)', flexWrap: 'wrap',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  totalFigure: {display: 'flex', flexDirection: 'column', alignItems: 'flex-end', minWidth: 0},
-  deptDot: {width: 8, height: 8, borderRadius: '50%', flexShrink: 0},
-  // Anomalies / checks / approvals ------------------------------------------
-  anomalyRow: {
-    display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start',
-    padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  anomalyRowResolved: {opacity: 0.72},
-  severityGlyph: {display: 'inline-flex', flexShrink: 0, marginTop: 1},
-  checkRow: {display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start'},
-  // Off-cycle rows + pinned footer bar ---------------------------------------
-  offCycleRow: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-3)', flexWrap: 'wrap',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-  },
-  footerBar: {
-    display: 'flex', alignItems: 'center', gap: 'var(--spacing-4)', flexWrap: 'wrap',
-    padding: 'var(--spacing-2) var(--spacing-4)', width: '100%',
-  },
-  approverCell: {display: 'flex', alignItems: 'center', gap: 'var(--spacing-2)', minWidth: 0},
-};
-
-// The sortable-header button is a left-packed flex row, so the 'Gross' and
-// 'Net pay' labels of the end-aligned numeric columns stop short of their
-// right-aligned data edges (non-sortable 'Pre-tax'/'Taxes' sit flush). The
-// Table exposes no header-justify hook, so a scoped rule pushes the
-// label + sort-icon cluster to the column's end edge.
-const REGISTER_SORT_HEADER_CSS = `
-  .fin-payroll-register th[data-column-key='gross'] > button,
-  .fin-payroll-register th[data-column-key='net'] > button {
-    justify-content: flex-end;
-  }
-`;
-
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const CAT_COLOR = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  red: 'light-dark(#DC2626, #F87171)',
-} as const;
-
-// ---------------------------------------------------------------------------
-// MONEY — integer cents everywhere; one pure formatter, no locale APIs.
-// ---------------------------------------------------------------------------
-
-function usd(cents: number | null): string {
-  if (cents === null) {
-    return '—';
-  }
-  const sign = cents < 0 ? '−' : '';
-  const abs = Math.abs(cents);
-  const grouped = String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `${sign}$${grouped}.${String(abs % 100).padStart(2, '0')}`;
+interface Flag {
+  /** What happened, in one line. */
+  what: string;
+  why: string;
+  yes: string;
+  /** The other way out: replaces the extra pay line. */
+  fix?: {label: string; extra: number; done: string};
+  isBlocking?: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// DATA — Kestrel Labs (140 people; Engineering 52, Design 18, GTM 34,
-// Ops 16, Finance 8, People 12). Signed-in approver: Dana Whitfield.
-// Review instant frozen at Fri Jul 10, 2026 09:00 PT. Run totals reconcile:
-// gross 612,480.00 − pre-tax 54,610.00 − employee taxes 139,390.00
-// = net 418,480.00; employer taxes 52,061.00; debit = gross + employer
-// taxes = 664,541.00. Prior (Jun 30) gross 598,125.00 → +2.4%.
-// ---------------------------------------------------------------------------
-
-const RUN = {
-  id: 'REG-2026-07-15',
-  label: 'Jul 15 semi-monthly',
-  period: 'Jul 1 – Jul 15, 2026',
-  payDate: 'Wed, Jul 15',
-  debitDate: 'Mon, Jul 13',
-  submitBy: 'Jul 13, 2:00 PM PT',
-  countdown: '3d 5h',
-  draftedAt: '2026-07-08T13:00:00Z', // Jul 8, 6:00 AM PT (auto-draft)
-  bankAccount: 'Operating ••4821',
-  bankAvailableCents: 70_241_000,
-  employees: 140,
-  grossCents: 61_248_000,
-  preTaxCents: 5_461_000,
-  employeeTaxCents: 13_939_000,
-  netCents: 41_848_000,
-  employerTaxCents: 5_206_100,
-  totalDebitCents: 66_454_100,
-  priorGrossCents: 59_812_500,
-  grossDeltaLabel: '+2.4% vs Jun 30 run',
-} as const;
-
-const SUBMITTED_AT = '2026-07-10T16:14:00Z'; // Jul 10, 9:14 AM PT
-const ELENA_APPROVED_AT = '2026-07-09T23:32:00Z'; // Jul 9, 4:32 PM PT
-
-type FlagKind = 'promo' | 'pto' | 'timesheet';
-type CheckKind = 'first' | 'prorated';
-
-// The Table generic requires rows assignable to Record<string, unknown>.
-interface RegisterRow extends Record<string, unknown> {
+interface Employee {
   id: string;
   name: string;
-  role: string;
-  dept: 'Engineering' | 'Design' | 'GTM' | 'Ops' | 'Finance' | 'People';
-  office: 'SF HQ' | 'Lisbon' | 'Remote-US';
-  payType: 'Salaried' | 'Hourly';
-  grossCents: number | null;
-  preTaxCents: number | null;
-  taxCents: number | null;
-  netCents: number | null;
-  flag?: FlagKind;
-  firstCheck?: CheckKind;
+  job: string;
+  pay: string;
+  base: number;
+  extra: number;
+  extraName?: string;
+  last: number;
+  /** Share of gross into the 401(k). */
+  save: number;
+  health: number;
+  federal: number;
+  flag?: Flag;
 }
 
-const DEPT_COLOR: Record<RegisterRow['dept'], string> = {
-  Engineering: CAT_COLOR.blue,
-  Design: CAT_COLOR.purple,
-  GTM: CAT_COLOR.orange,
-  Ops: CAT_COLOR.teal,
-  Finance: CAT_COLOR.green,
-  People: CAT_COLOR.red,
+const START: Employee[] = [
+  {id: 'mei', name: 'Mei Tanaka', job: 'Lab technician', pay: '$40 an hour', base: 0, extra: 0, extraName: 'Scheduled hours', last: 2880, save: 0.04, health: 74, federal: 0.1, flag: {what: 'No hours yet', why: 'Mei didn’t send a timesheet for July 1 to 15. Her schedule says 72 hours.', yes: 'Use 72 hours', isBlocking: true}},
+  {id: 'priya', name: 'Priya Nair', job: 'Account executive', pay: '$96,000 a year', base: 4000, extra: 4500, extraName: 'Q2 commission', last: 4000, save: 0.06, health: 112, federal: 0.19, flag: {what: '$4,500 more than last time', why: 'Q2 commission. It matches the signed plan.', yes: 'Looks right'}},
+  {id: 'jonah', name: 'Jonah Reyes', job: 'Warehouse lead', pay: '$30 an hour', base: 2400, extra: 1395, extraName: 'Overtime, 31 hours', last: 2490, save: 0.03, health: 74, federal: 0.1, flag: {what: '31 hours of overtime', why: 'He usually has 2. Tahoe inventory ran three nights, but one night is logged twice.', yes: 'Pay all 31', fix: {label: 'Pay 21 hours', extra: 945, done: 'Paying 21 hours of overtime'}}},
+  {id: 'aisha', name: 'Aisha Bello', job: 'Product designer', pay: '$132,000 a year', base: 5500, extra: -2200, extraName: 'Parental leave', last: 5500, save: 0.05, health: 168, federal: 0.13, flag: {what: '$2,200 less than last time', why: 'Parental leave began July 9. California pays her the rest.', yes: 'Looks right'}},
+  {id: 'theo', name: 'Theo Lindqvist', job: 'Engineering manager', pay: '$198,000 a year', base: 8250, extra: 0, last: 7000, save: 0.08, health: 224, federal: 0.21, flag: {what: '$1,250 raise', why: 'Promoted to manager on July 1. Dana signed the letter.', yes: 'Looks right'}},
+  {id: 'dana', name: 'Dana Whitfield', job: 'Finance lead', pay: '$186,000 a year', base: 7750, extra: 0, last: 7750, save: 0.1, health: 224, federal: 0.2},
+  {id: 'marcus', name: 'Marcus Webb', job: 'Staff engineer', pay: '$228,000 a year', base: 9500, extra: 0, last: 9500, save: 0.12, health: 168, federal: 0.22},
+  {id: 'nadia', name: 'Nadia Osei', job: 'People partner', pay: '$148,800 a year', base: 6200, extra: 0, last: 6200, save: 0.06, health: 188, federal: 0.16},
+  {id: 'jo', name: 'Jo Okafor', job: 'Growth marketer', pay: '$124,800 a year', base: 5200, extra: 0, last: 5200, save: 0.05, health: 74, federal: 0.16},
+  {id: 'luis', name: 'Luis Herrera', job: 'Support specialist', pay: '$31 an hour', base: 2480, extra: 0, last: 2480, save: 0.04, health: 74, federal: 0.09},
+  {id: 'hana', name: 'Hana Kim', job: 'Firmware engineer', pay: '$187,200 a year', base: 7800, extra: 0, last: 7800, save: 0.1, health: 112, federal: 0.2},
+  {id: 'omar', name: 'Omar Haddad', job: 'Office manager', pay: '$81,600 a year', base: 3400, extra: 0, last: 3400, save: 0.04, health: 112, federal: 0.11},
+];
+
+const STEPS = [
+  {id: 'changes', name: 'What changed'},
+  {id: 'people', name: 'Everyone’s pay'},
+  {id: 'money', name: 'Where it goes'},
+  {id: 'submit', name: 'Submit'},
+];
+
+// ============= THE MATH =============
+
+const STATE = 0.058;
+const FICA = 0.0765;
+const MATCH = 0.04;
+const MEI_HOURS = 2880;
+
+function payOf(e: Employee, bonus = 0, gross = e.base + e.extra + bonus) {
+  const save = gross * e.save;
+  const health = gross > 0 ? e.health : 0;
+  const taxable = gross - save - health;
+  const federal = taxable * e.federal;
+  const state = taxable * STATE;
+  const fica = (gross - health) * FICA;
+  return {gross, save, health, federal, state, fica, taxes: federal + state + fica, net: taxable - federal - state - fica, companyTax: (gross - health) * FICA, match: gross * Math.min(MATCH, e.save)};
+}
+
+type Pay = ReturnType<typeof payOf>;
+
+function sumPay(list: Pay[]): Pay {
+  const zero: Pay = {gross: 0, save: 0, health: 0, federal: 0, state: 0, fica: 0, taxes: 0, net: 0, companyTax: 0, match: 0};
+  return list.reduce((a, b) => {
+    const next = {...a};
+    for (const k of Object.keys(zero) as (keyof Pay)[]) next[k] = a[k] + b[k];
+    return next;
+  }, zero);
+}
+
+const cashOf = (p: Pay) => p.gross + p.companyTax + p.match;
+const LAST = sumPay(START.map(e => payOf(e, 0, e.last)));
+
+const usd = (n: number, digits = 0) => {
+  const text = Math.abs(n).toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits});
+  return n < 0 && Math.abs(n) >= 0.5 ? `−${text}` : text;
 };
 
-// Compact fixture rows (tuple pattern): [id, name, role, dept, office,
-// payType, gross, preTax, taxes, net, flag?, firstCheck?]. Every row's
-// gross − preTax − taxes equals net exactly (integer cents).
-type RowSpec = [
-  string,
-  string,
-  string,
-  RegisterRow['dept'],
-  RegisterRow['office'],
-  RegisterRow['payType'],
-  number | null,
-  number | null,
-  number | null,
-  number | null,
-  FlagKind?,
-  CheckKind?,
-];
+// ============= STYLES =============
 
-const ROW_SPECS: RowSpec[] = [
-  ['e-priya', 'Priya Raman', 'VP Engineering', 'Engineering', 'SF HQ', 'Salaried',
-    1_300_000, 156_000, 391_900, 752_100],
-  ['e-marcus', 'Marcus Webb', 'Platform lead', 'Engineering', 'SF HQ', 'Salaried',
-    937_500, 112_500, 268_100, 556_900],
-  ['e-sofia', 'Sofia Ortiz', 'Design lead', 'Design', 'SF HQ', 'Salaried',
-    875_000, 96_250, 246_650, 532_100],
-  ['e-elena', 'Elena Voss', 'Finance lead', 'Finance', 'Remote-US', 'Salaried',
-    825_000, 90_750, 230_150, 504_100],
-  ['e-grace', 'Grace Liu', 'Staff engineer', 'Engineering', 'Remote-US', 'Salaried',
-    812_500, 81_250, 229_650, 501_600],
-  // Anomaly 1 — promotion: Jun 30 gross 4,750.00 × 1.62 = 7,695.00 (+62%).
-  ['e-nadia', 'Nadia Kerr', 'Staff engineer', 'Engineering', 'SF HQ', 'Salaried',
-    769_500, 76_950, 225_750, 466_800, 'promo'],
-  ['e-jonah', 'Jonah Fields', 'GTM lead', 'GTM', 'SF HQ', 'Salaried',
-    725_000, 72_500, 198_800, 453_700],
-  ['e-dana', 'Dana Whitfield', 'People Ops', 'People', 'SF HQ', 'Salaried',
-    687_500, 68_750, 185_750, 433_000],
-  ['e-tom', 'Tom Okonkwo', 'IT admin', 'Ops', 'SF HQ', 'Salaried',
-    650_000, 65_000, 174_200, 410_800],
-  // First checks — the two in-flight hires; benefits start Aug 1, so no
-  // pre-tax deductions on these checks.
-  ['e-ava', 'Ava Lindqvist', 'Product designer', 'Design', 'SF HQ', 'Salaried',
-    625_000, 0, 174_250, 450_750, undefined, 'first'],
-  ['e-hannah', 'Hannah Cole', 'Payroll analyst', 'Finance', 'Remote-US', 'Salaried',
-    587_500, 58_750, 158_550, 370_200],
-  ['e-mateo', 'Mateo Silva', 'Account executive', 'GTM', 'Lisbon', 'Salaried',
-    562_500, 56_250, 148_650, 357_600],
-  // Ken starts Mon Jul 6 → 8 of 11 working days: 7,000.00 × 8/11 = 5,090.91.
-  ['e-ken', 'Ken Tanaka', 'Platform engineer', 'Engineering', 'Remote-US', 'Salaried',
-    509_091, 0, 147_791, 361_300, undefined, 'prorated'],
-  // Anomaly 2 — PTO overdraw: base 5,400.00 − 486.00 (−12.0 hrs) = 4,914.00.
-  ['e-owen', 'Owen Marsh', 'SDR manager', 'GTM', 'Remote-US', 'Salaried',
-    491_400, 24_570, 125_430, 341_400, 'pto'],
-  // Anomaly 3 — hourly, no approved timesheet for Jul 6–12; blocked.
-  ['e-rosa', 'Rosa Duarte', 'Facilities coordinator', 'Ops', 'Lisbon', 'Hourly',
-    null, null, null, null, 'timesheet'],
-];
+const NARROW = '@media (max-width: 699px)';
+const STACKED = '@media (max-width: 999px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
 
-const REGISTER_ROWS: RegisterRow[] = ROW_SPECS.map(
-  ([id, name, role, dept, office, payType, grossCents, preTaxCents, taxCents, netCents, flag, firstCheck]) => ({
-    id, name, role, dept, office, payType,
-    grossCents, preTaxCents, taxCents, netCents, flag, firstCheck,
-  }),
-);
+const s = stylex.create({
+  head: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 56, paddingInline: {default: 24, [NARROW]: 16}},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  brand: {fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  bad: {color: 'var(--color-text-error)'},
+  end: {textAlign: 'end'},
 
-// ---------------------------------------------------------------------------
-// ANOMALIES — three flagged rows; only the missing timesheet blocks
-// submission. Resolution state lives in the page component.
-// ---------------------------------------------------------------------------
-
-type AnomalyId = 'a-promo' | 'a-pto' | 'a-timesheet';
-type Severity = 'info' | 'warning' | 'error';
-
-interface Anomaly {
-  id: AnomalyId;
-  severity: Severity;
-  employee: string;
-  rowId: string;
-  title: string;
-  detail: string;
-  isBlocking: boolean;
-}
-
-const ANOMALIES: Anomaly[] = [
-  {
-    id: 'a-promo',
-    severity: 'info',
-    employee: 'Nadia Kerr',
-    rowId: 'e-nadia',
-    title: 'Gross +62% vs Jun 30 run',
-    detail:
-      '$4,750.00 → $7,695.00. Promotion to Staff engineer effective Jul 1 — comp change CC-2041, approved by Priya Raman.',
-    isBlocking: false,
+  // ---- rail ----
+  rail: {display: 'flex', flexDirection: 'column', gap: 28, minHeight: '100%', boxSizing: 'border-box', padding: 20, paddingBlockStart: 24},
+  steps: {display: 'flex', flexDirection: {default: 'column', [STACKED]: 'row'}, margin: 0, padding: 0, listStyle: 'none', gap: {default: 0, [STACKED]: 4}},
+  stepItem: {position: 'relative', flex: {default: 'none', [STACKED]: 1}},
+  thread: {position: 'absolute', insetInlineStart: 23, insetBlockStart: 42, width: 2, height: 16, borderRadius: 1, backgroundColor: 'var(--color-border-emphasized)', display: {default: 'block', [STACKED]: 'none'}},
+  threadOn: {backgroundColor: 'var(--color-accent)'},
+  step: {
+    display: 'flex',
+    flexDirection: {default: 'row', [NARROW]: 'column'},
+    alignItems: 'center',
+    gap: {default: 12, [NARROW]: 4},
+    width: '100%',
+    minHeight: 50,
+    paddingInline: {default: 10, [NARROW]: 2},
+    paddingBlock: {default: 0, [NARROW]: 6},
+    border: 'none',
+    borderRadius: 12,
+    font: 'inherit',
+    fontSize: {default: 15, [NARROW]: 13},
+    lineHeight: {default: '20px', [NARROW]: '16px'},
+    textAlign: {default: 'start', [NARROW]: 'center'},
+    color: 'var(--color-text-secondary)',
+    cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  {
-    id: 'a-pto',
-    severity: 'warning',
-    employee: 'Owen Marsh',
-    rowId: 'e-owen',
-    title: 'Negative PTO balance (−12.0 hrs)',
-    detail:
-      'Policy deducts the $486.00 overdraw from this check: base $5,400.00 → $4,914.00 gross.',
-    isBlocking: false,
-  },
-  {
-    id: 'a-timesheet',
-    severity: 'error',
-    employee: 'Rosa Duarte',
-    rowId: 'e-rosa',
-    title: 'Missing timesheet — payment blocked',
-    detail:
-      'Hourly ($31.50/hr, Lisbon). No approved timesheet for Jul 6–12; her payment and run submission are blocked until resolved.',
-    isBlocking: true,
-  },
-];
+  stepOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  dot: {width: 28, height: 28, flexShrink: 0, borderRadius: 14, display: 'grid', placeItems: 'center', fontSize: 14, fontWeight: 600, boxSizing: 'border-box', color: 'var(--color-text-secondary)', boxShadow: 'inset 0 0 0 1.5px var(--color-border-emphasized)'},
+  dotOn: {backgroundColor: 'var(--color-accent)', color: 'var(--pr-on)', boxShadow: 'none'},
+  dotDone: {color: 'var(--color-accent)', boxShadow: 'inset 0 0 0 1.5px var(--color-accent)'},
+  badge: {marginInlineStart: 'auto', minWidth: 20, height: 20, boxSizing: 'border-box', paddingInline: 6, borderRadius: 10, fontSize: 13, lineHeight: '20px', fontWeight: 600, textAlign: 'center', backgroundColor: 'var(--pr-tint)', color: 'var(--color-accent)', display: {default: 'block', [STACKED]: 'none'}},
+  tally: {marginBlockStart: 'auto', display: 'flex', flexDirection: 'column', gap: 2},
+  tallyBig: {fontFamily: 'var(--font-family-heading)', fontSize: 32, lineHeight: '38px', fontWeight: 600, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
 
-type SeverityMeta = {icon: typeof InfoIcon; color: string; label: string};
-const SEVERITY_META: Record<Severity, SeverityMeta> = {
-  info: {icon: InfoIcon, color: CAT_COLOR.blue, label: 'Info'},
-  warning: {icon: AlertTriangleIcon, color: CAT_COLOR.orange, label: 'Warning'},
-  error: {icon: AlertTriangleIcon, color: CAT_COLOR.red, label: 'Blocking'},
-};
+  // ---- page ----
+  frame: {display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0},
+  scroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
+  page: {maxWidth: 980, boxSizing: 'border-box', marginInline: 'auto', paddingInline: {default: 32, [NARROW]: 16}, paddingBlock: {default: '28px 44px', [NARROW]: '16px 28px'}, display: 'flex', flexDirection: 'column', gap: 24},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 30, [NARROW]: 25}, lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.02em', textWrap: 'balance'},
+  lead: {margin: 0, marginBlockStart: 6, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)', maxWidth: 600},
+  bar: {display: 'flex', alignItems: 'center', gap: 8, paddingInline: {default: 32, [NARROW]: 16}, paddingBlock: 12, borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  barTotal: {display: {default: 'none', [STACKED]: 'flex'}, flexDirection: 'column', fontSize: 17, lineHeight: '22px', fontWeight: 600, fontVariantNumeric: 'tabular-nums'},
 
-// ---------------------------------------------------------------------------
-// OFF-CYCLE — one seeded row; moving Rosa off-cycle appends a second. The
-// signing-bonus math is exact: 5,000.00 − 1,542.50 = 3,457.50 net;
-// employer taxes 382.50 → 5,382.50 debit.
-// ---------------------------------------------------------------------------
+  // ---- changes ----
+  flags: {margin: 0, padding: 0, listStyle: 'none', borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)', overflow: 'hidden'},
+  flag: {display: 'grid', gridTemplateColumns: {default: '40px minmax(0, 1fr) minmax(0, 300px)', [NARROW]: '40px minmax(0, 1fr)'}, columnGap: 16, rowGap: 14, padding: {default: 20, [NARROW]: 16}, borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)'},
+  flagText: {display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0},
+  flagWhat: {fontSize: 16, lineHeight: '22px', fontWeight: 600},
+  flagWhy: {margin: 0, fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)', textWrap: 'pretty'},
+  flagActs: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBlockStart: 10, minHeight: 32},
+  settled: {display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 600, color: 'var(--color-accent)'},
+  jump: {position: 'relative', height: 70, gridColumn: {default: 'auto', [NARROW]: '1 / -1'}, alignSelf: 'center', marginInline: 24},
+  jumpLine: {position: 'absolute', insetInline: 0, insetBlockStart: 33, height: 4, borderRadius: 2, backgroundColor: 'var(--pr-track)'},
+  jumpMove: {position: 'absolute', insetBlockStart: 33, height: 4, backgroundColor: 'var(--color-accent)', transition: {default: 'left .3s, width .3s', [CALM]: 'none'}},
+  jumpDot: {position: 'absolute', insetBlockStart: 27, width: 16, height: 16, marginInlineStart: -8, borderRadius: 8, boxSizing: 'border-box', transition: {default: 'left .3s', [CALM]: 'none'}},
+  jumpWas: {backgroundColor: 'var(--color-background-surface)', borderWidth: 3, borderStyle: 'solid', borderColor: 'var(--pr-was)'},
+  jumpNow: {backgroundColor: 'var(--color-accent)'},
+  jumpText: {position: 'absolute', transform: 'translateX(-50%)', fontSize: 13, lineHeight: '18px', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', transition: {default: 'left .3s', [CALM]: 'none'}},
+  jumpTop: {insetBlockStart: 3, fontWeight: 600},
+  jumpLow: {insetBlockStart: 49, color: 'var(--color-text-secondary)'},
 
-interface OffCyclePayment {
-  id: string;
-  payee: string;
-  reason: string;
-  paysOn: string;
-  grossCents: number | null;
-  taxCents: number | null;
-  netCents: number | null;
-  note?: string;
-}
+  // ---- register ----
+  tools: {display: 'flex', alignItems: 'center', gap: 12},
+  table: {borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)', overflow: 'hidden'},
+  tr: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.8fr) repeat(4, minmax(0, 1fr)) 20px', [NARROW]: 'minmax(0, 1fr) auto 20px'}, alignItems: 'center', columnGap: 12, width: '100%', boxSizing: 'border-box', minHeight: 52, paddingInline: 16, border: 'none', borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', background: 'none', font: 'inherit', fontSize: 14, color: 'inherit', textAlign: 'start', fontVariantNumeric: 'tabular-nums'},
+  trBtn: {cursor: 'pointer', backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}}, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -3},
+  trHead: {minHeight: 40, borderBlockStartWidth: 0},
+  trSum: {fontWeight: 600, backgroundColor: 'var(--pr-tint)'},
+  th: {display: 'inline-flex', alignItems: 'center', gap: 4, padding: 0, border: 'none', background: 'none', font: 'inherit', fontSize: 13, color: 'var(--color-text-secondary)', cursor: 'pointer', borderRadius: 4, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 3},
+  thEnd: {justifyContent: 'flex-end'},
+  thOn: {color: 'var(--color-text-primary)', fontWeight: 600},
+  wide: {display: {default: 'block', [NARROW]: 'none'}},
+  wideFlex: {display: {default: 'inline-flex', [NARROW]: 'none'}},
+  who: {display: 'flex', alignItems: 'center', gap: 12, minWidth: 0},
+  stack: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  name: {fontSize: 14, lineHeight: '20px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  chev: {display: 'grid', color: 'var(--color-text-secondary)', transition: {default: 'transform .2s', [CALM]: 'none'}},
+  chevOpen: {transform: 'rotate(180deg)'},
+  more: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr) 176px', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 32, rowGap: 14, paddingInline: {default: '60px 48px', [NARROW]: '16px'}, paddingBlock: '4px 20px'},
+  pair: {display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 14, lineHeight: '20px', paddingBlock: 4, fontVariantNumeric: 'tabular-nums'},
 
-const OFF_CYCLE_SEED: OffCyclePayment[] = [
-  {
-    id: 'OC-2026-0712',
-    payee: 'Ken Tanaka',
-    reason: 'Signing bonus — offer OL-118',
-    paysOn: 'Jul 13',
-    grossCents: 500_000,
-    taxCents: 154_250,
-    netCents: 345_750,
-    note: 'Supplemental rate · debits $5,382.50 with employer taxes',
-  },
-];
+  // ---- money map ----
+  map: {display: 'block', width: '100%', height: 'auto'},
+  flow: {transition: {default: 'opacity .2s', [CALM]: 'none'}},
+  due: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) 110px', [NARROW]: 'minmax(0, 1fr) auto'}, columnGap: 16, alignItems: 'center', minHeight: 48, paddingInline: 16, fontSize: 14, borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
 
-const ROSA_OFF_CYCLE: OffCyclePayment = {
-  id: 'OC-2026-0713',
-  payee: 'Rosa Duarte',
-  reason: 'Jul 1–15 hours — pending timesheet approval',
-  paysOn: 'Jul 17',
-  grossCents: null,
-  taxCents: null,
-  netCents: null,
-  note: 'Amount calculates when the Jul 6–12 timesheet is approved',
-};
+  // ---- submit ----
+  compare: {gridColumn: '1 / -1'},
+  versus: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1.6fr) repeat(3, minmax(0, 1fr))', [NARROW]: 'minmax(0, 1.3fr) repeat(3, minmax(0, 1fr))'}, columnGap: 8, alignItems: 'center', minHeight: 44, paddingInline: 16, fontSize: 14, lineHeight: '18px', borderBlockStartWidth: {default: 1, ':first-child': 0}, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', fontVariantNumeric: 'tabular-nums'},
+  versusHead: {minHeight: 36, fontSize: 13, color: 'var(--color-text-secondary)'},
+  final: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 1fr)', [NARROW]: 'minmax(0, 1fr)'}, gap: {default: 48, [NARROW]: 28}},
+  debit: {fontFamily: 'var(--font-family-heading)', fontSize: {default: 60, [NARROW]: 46}, lineHeight: 1.1, fontWeight: 600, letterSpacing: '-0.04em', fontVariantNumeric: 'tabular-nums'},
+  track: {margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column'},
+  stop: {position: 'relative', display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr)', columnGap: 14, paddingBlockEnd: 24},
+  stopDot: {width: 14, height: 14, marginBlockStart: 4, marginInlineStart: 3, borderRadius: 7, boxSizing: 'border-box', borderWidth: 3, borderStyle: 'solid', borderColor: 'var(--color-accent)'},
+  stopDone: {backgroundColor: 'var(--color-accent)'},
+  stopLine: {position: 'absolute', insetInlineStart: 9, insetBlockStart: 22, insetBlockEnd: 0, width: 2, backgroundColor: 'var(--pr-track)'},
+  check: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 44, fontSize: 15, lineHeight: '20px'},
+  checkDot: {width: 24, height: 24, borderRadius: 12, flexShrink: 0, display: 'grid', placeItems: 'center', backgroundColor: 'var(--color-accent)', color: 'var(--pr-on)'},
+  checkOff: {backgroundColor: 'transparent', boxShadow: 'inset 0 0 0 1.5px var(--color-text-error)'},
+});
 
-// ---- PRE-FLIGHT CHECKS + APPROVERS ----------------------------------------
+const ROOT = {
+  '--color-accent': 'light-dark(#A83F1B, #F4A17C)',
+  '--pr-on': 'light-dark(#FFFFFF, #3A1405)',
+  '--pr-tint': 'light-dark(#FAE9E1, #3A241B)',
+  '--pr-track': 'light-dark(#DDE2EA, #35363C)',
+  '--pr-was': 'light-dark(#8893A3, #8D929B)',
+  '--pr-net': 'light-dark(#C2552C, #F4A17C)',
+  '--pr-irs': 'light-dark(#4A5F86, #8FA6D0)',
+  '--pr-state': 'light-dark(#2F8F87, #63BDB4)',
+  '--pr-save': 'light-dark(#C99A2C, #E2BB5C)',
+  '--pr-health': 'light-dark(#8A6BB8, #B79ADF)',
+  '--pr-gross': 'light-dark(#7D4A35, #C98B70)',
+  '--pr-company': 'light-dark(#9AA4B3, #6D7480)',
+  height: '100dvh',
+} as CSSProperties;
 
-interface PreflightCheck {
-  id: string;
-  label: string;
-  detail: string;
-}
+// ============= PARTS =============
 
-const PREFLIGHT_PASSED: PreflightCheck[] = [
-  {
-    id: 'c-funds',
-    label: 'Bank funds verified',
-    detail: `$702,410.00 available in ${RUN.bankAccount} — covers the $664,541.00 debit`,
-  },
-  {
-    id: 'c-tax',
-    label: 'Tax registrations current',
-    detail: '6 jurisdictions · CA, WA, NY, MA, TX, Portugal (EOR)',
-  },
-  {
-    id: 'c-dd',
-    label: 'First-check direct deposits verified',
-    detail: 'Ava Lindqvist and Ken Tanaka — penny-test cleared Jul 8',
-  },
-  {
-    id: 'c-gl',
-    label: 'GL mapping synced',
-    detail: 'Department mapping pushed to the ledger Jul 8, 6:04 AM PT',
-  },
-];
-
-const APPROVERS = [
-  {name: 'Elena Voss', role: 'Finance lead', isYou: false},
-  {name: 'Dana Whitfield', role: 'People Ops', isYou: true},
-] as const;
-
-type RunStage = 'review' | 'submitted';
-
-interface StepDef {
-  id: string;
-  label: string;
-  caption: (stage: RunStage, approvals: number) => string;
-}
-
-const STEPS: StepDef[] = [
-  {id: 'draft', label: 'Drafted', caption: () => 'Auto-drafted Jul 8, 6:00 AM PT'},
-  {
-    id: 'review',
-    label: 'In review',
-    caption: stage =>
-      stage === 'review' ? '140 employees · 3 flagged' : 'Completed Jul 10',
-  },
-  {
-    id: 'approve',
-    label: 'Approvals',
-    caption: (stage, approvals) =>
-      stage === 'submitted' ? '2 of 2 · Jul 10, 9:14 AM PT' : `${approvals} of 2 approvers`,
-  },
-  {
-    id: 'submit',
-    label: 'Submitted',
-    caption: stage =>
-      stage === 'submitted' ? 'Jul 10, 9:14 AM PT' : `Submit by ${RUN.submitBy}`,
-  },
-];
-
-function stepStatus(index: number, stage: RunStage): 'done' | 'current' | 'upcoming' {
-  if (stage === 'submitted') {
-    return 'done';
-  }
-  return index === 0 ? 'done' : index === 1 ? 'current' : 'upcoming';
-}
-
-// ---------------------------------------------------------------------------
-// STEPPER — Drafted → In review → Approvals → Submitted. Done discs are
-// accent-filled with a check; the live step carries an accent halo.
-// ---------------------------------------------------------------------------
-
-function RunStepper({
-  stage,
-  approvals,
-  hideCaptions,
-}: {
-  stage: RunStage;
-  approvals: number;
-  hideCaptions: boolean;
-}) {
+function Mark() {
   return (
-    <div style={styles.stepperStrip} role="list" aria-label="Run status">
-      {STEPS.map((step, index) => {
-        const status = stepStatus(index, stage);
-        const discStyle = {
-          ...styles.stepDisc,
-          ...(status === 'done'
-            ? styles.stepDiscDone
-            : status === 'current'
-              ? styles.stepDiscCurrent
-              : styles.stepDiscUpcoming),
-        };
-        const isConnectorDone = status === 'done';
+    <svg viewBox="0 0 28 28" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M7 17.500c2.300 0 2.300-7 4.700-7s2.300 7 4.600 7 2.400-7 4.700-7" fill="none" stroke="var(--pr-on)" strokeWidth="2.200" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Last check and this check on one shared dollar scale. */
+function Jump({was, now}: {was: number; now: number}) {
+  const top = 9000;
+  const x = (n: number) => (Math.min(top, Math.max(0, n)) / top) * 100;
+  const from = Math.min(x(was), x(now));
+  const isClose = Math.abs(x(was) - x(now)) < 1;
+  return (
+    <div role="img" aria-label={`Last time ${usd(was)}, now ${usd(now)}`} {...stylex.props(s.jump)}>
+      <span {...stylex.props(s.jumpLine)} />
+      <span {...stylex.props(s.jumpMove)} style={{left: `${from}%`, width: `${Math.abs(x(was) - x(now))}%`}} />
+      {!isClose && <span {...stylex.props(s.jumpDot, s.jumpWas)} style={{left: `${x(was)}%`}} />}
+      <span {...stylex.props(s.jumpDot, s.jumpNow)} style={{left: `${x(now)}%`}} />
+      <span {...stylex.props(s.jumpText, s.jumpTop)} style={{left: `${x(now)}%`}}>{usd(now)}</span>
+      <span {...stylex.props(s.jumpText, s.jumpLow)} style={{left: `${x(was)}%`}}>{usd(was)} last time</span>
+    </div>
+  );
+}
+
+interface Settled {
+  [id: string]: string;
+}
+
+function Changes({people, settled, onSettle, onUndo}: {people: Employee[]; settled: Settled; onSettle: (e: Employee, extra: number, text: string) => void; onUndo: (id: string) => void}) {
+  return (
+    <ul {...stylex.props(s.flags)}>
+      {people.filter(e => e.flag).map(e => {
+        const flag = e.flag as Flag;
+        const done = settled[e.id];
         return (
-          <div
-            key={step.id}
-            role="listitem"
-            aria-current={status === 'current' ? 'step' : undefined}
-            style={{
-              ...styles.stepNode,
-              flex: index < STEPS.length - 1 ? '1 1 auto' : '0 1 auto',
-            }}>
-            <span style={discStyle} aria-hidden>
-              {status === 'done' ? (
-                <Icon icon={CheckIcon} size="sm" color="inherit" />
-              ) : (
-                index + 1
-              )}
-            </span>
-            <VStack gap={0} style={{minWidth: 0}}>
-              <Text
-                type="label"
-                size="sm"
-                color={status === 'upcoming' ? 'secondary' : undefined}>
-                {step.label}
-              </Text>
-              {!hideCaptions && (
-                <Text type="supporting" color="secondary" maxLines={2}>
-                  {step.caption(stage, approvals)}
-                </Text>
-              )}
-            </VStack>
-            {index < STEPS.length - 1 && (
-              <span
-                aria-hidden
-                style={
-                  isConnectorDone
-                    ? {...styles.stepConnector, ...styles.stepConnectorDone}
-                    : styles.stepConnector
-                }
-              />
-            )}
-          </div>
+          <li key={e.id} {...stylex.props(s.flag)}>
+            <Avatar name={e.name} size={40} />
+            <div {...stylex.props(s.flagText)}>
+              <span {...stylex.props(s.quiet)}>{e.name}, {e.job.toLowerCase()}</span>
+              <span {...stylex.props(s.flagWhat, Boolean(flag.isBlocking) && !done && s.bad)}>{flag.what}</span>
+              <p {...stylex.props(s.flagWhy)}>{flag.why}</p>
+              <div {...stylex.props(s.flagActs)}>
+                {done ? (
+                  <>
+                    <span {...stylex.props(s.settled)}><Icon icon={CheckIcon} size="sm" color="inherit" />{done}</span>
+                    <Button label="Undo" aria-label={`Undo for ${e.name}`} size="sm" variant="ghost" onClick={() => onUndo(e.id)} />
+                  </>
+                ) : (
+                  <>
+                    <Button label={flag.yes} aria-label={`${flag.yes}, ${e.name}`} variant="secondary" onClick={() => onSettle(e, flag.isBlocking ? MEI_HOURS : e.extra, flag.isBlocking ? 'Paying 72 hours' : flag.yes === 'Looks right' ? 'Checked' : 'Paying all 31 hours')} />
+                    {flag.fix && <Button label={flag.fix.label} variant="ghost" onClick={() => flag.fix && onSettle(e, flag.fix.extra, flag.fix.done)} />}
+                  </>
+                )}
+              </div>
+            </div>
+            <Jump was={e.last} now={e.base + e.extra} />
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
-// ---------------------------------------------------------------------------
-// SUMMARY CARDS — four figures that repeat (and reconcile) elsewhere:
-// gross/net/taxes in the totals strip, the employee split in the queue.
-// ---------------------------------------------------------------------------
+type SortKey = 'name' | 'gross' | 'save' | 'taxes' | 'net';
 
-function SummaryCard({
-  icon,
-  label,
-  value,
-  sub,
-}: {
-  icon: typeof LandmarkIcon;
-  label: string;
-  value: string;
-  sub: string;
-}) {
-  return (
-    <div style={styles.summaryCard}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={icon} size="sm" color="secondary" />
-        <Text type="label" size="sm" color="secondary">
-          {label}
-        </Text>
-      </HStack>
-      <span style={styles.summaryValue}>{value}</span>
-      <Text type="supporting" color="secondary" maxLines={1} hasTabularNumbers>
-        {sub}
-      </Text>
-    </div>
-  );
-}
-
-function SummaryCards({rosaMoved}: {rosaMoved: boolean}) {
-  return (
-    <div style={styles.cardRow}>
-      <SummaryCard
-        icon={TrendingUpIcon}
-        label="Gross pay"
-        value={usd(RUN.grossCents)}
-        sub={RUN.grossDeltaLabel}
-      />
-      <SummaryCard
-        icon={LandmarkIcon}
-        label="Net pay"
-        value={usd(RUN.netCents)}
-        sub={`Taxes ${usd(RUN.employeeTaxCents)} · Pre-tax ${usd(RUN.preTaxCents)}`}
-      />
-      <SummaryCard
-        icon={ShieldCheckIcon}
-        label="Employer taxes"
-        value={usd(RUN.employerTaxCents)}
-        sub={`Total debit ${usd(RUN.totalDebitCents)}`}
-      />
-      <SummaryCard
-        icon={UsersIcon}
-        label="Employees"
-        value="140"
-        sub={
-          rosaMoved
-            ? '139 payable · 1 moved off-cycle · 2 first checks'
-            : '139 payable · 1 blocked · 2 first checks'
-        }
-      />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAY REGISTER — cells and columns. Fixed-width numeric columns use
-// pixel() so the header carries both width and minWidth (Table cells have
-// max-width: 0); all money is right-aligned tabular numerals.
-// ---------------------------------------------------------------------------
-
-function rowChip(
-  row: RegisterRow,
-  owenWaived: boolean,
-  rosaMoved: boolean,
-): {label: string; color: 'blue' | 'orange' | 'red' | 'green' | 'gray' | 'teal'} | null {
-  if (row.flag === 'promo') {
-    return {label: '+62% · expected', color: 'blue'};
-  }
-  if (row.flag === 'pto') {
-    return owenWaived
-      ? {label: 'PTO waived · repays Jul 31', color: 'green'}
-      : {label: 'PTO −12.0 hr', color: 'orange'};
-  }
-  if (row.flag === 'timesheet') {
-    return rosaMoved
-      ? {label: 'Moved to off-cycle', color: 'gray'}
-      : {label: 'Timesheet missing', color: 'red'};
-  }
-  if (row.firstCheck === 'first') {
-    return {label: 'First check', color: 'teal'};
-  }
-  if (row.firstCheck === 'prorated') {
-    return {label: 'Prorated · started Jul 6', color: 'teal'};
-  }
-  return null;
-}
-
-function EmployeeCell({
-  row,
-  owenWaived,
-  rosaMoved,
-}: {
-  row: RegisterRow;
-  owenWaived: boolean;
-  rosaMoved: boolean;
-}) {
-  const chip = rowChip(row, owenWaived, rosaMoved);
-  return (
-    <HStack gap={2} vAlign="center">
-      <Avatar name={row.name} size="sm" />
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={0}>
-          <HStack gap={2} vAlign="center">
-            <Text type="label" maxLines={1}>
-              {row.name}
-            </Text>
-            {chip !== null && (
-              <Token size="sm" color={chip.color} label={chip.label} />
-            )}
-          </HStack>
-          <HStack gap={1} vAlign="center">
-            <span
-              style={{...styles.deptDot, backgroundColor: DEPT_COLOR[row.dept]}}
-              aria-hidden
-            />
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {row.dept} · {row.office} · {row.payType}
-            </Text>
-          </HStack>
-        </VStack>
-      </StackItem>
-    </HStack>
-  );
-}
-
-function MoneyCell({
-  cents,
-  isEmphasized,
-}: {
-  cents: number | null;
-  isEmphasized?: boolean;
-}) {
-  return (
-    <Text
-      type={isEmphasized ? 'label' : 'body'}
-      color={cents === null ? 'secondary' : undefined}
-      hasTabularNumbers
-      style={styles.numericCell}>
-      {usd(cents)}
-    </Text>
-  );
-}
-
-function buildColumns(
-  isCompact: boolean,
-  owenWaived: boolean,
-  rosaMoved: boolean,
-): TableColumn<RegisterRow>[] {
-  const columns: TableColumn<RegisterRow>[] = [
-    {
-      key: 'name',
-      header: 'Employee',
-      width: proportional(2, {minWidth: 220}),
-      sortable: true,
-      renderCell: (row: RegisterRow) => (
-        <EmployeeCell row={row} owenWaived={owenWaived} rosaMoved={rosaMoved} />
-      ),
-    },
-    {
-      key: 'gross',
-      header: 'Gross',
-      align: 'end',
-      width: pixel(104),
-      sortable: {sortKey: 'grossCents'},
-      renderCell: (row: RegisterRow) => <MoneyCell cents={row.grossCents} />,
-    },
-  ];
-  if (!isCompact) {
-    columns.push({
-      key: 'pretax',
-      header: 'Pre-tax',
-      align: 'end',
-      width: pixel(96),
-      renderCell: (row: RegisterRow) => <MoneyCell cents={row.preTaxCents} />,
-    });
-  }
-  columns.push(
-    {
-      key: 'taxes',
-      header: 'Taxes',
-      align: 'end',
-      width: pixel(96),
-      renderCell: (row: RegisterRow) => <MoneyCell cents={row.taxCents} />,
-    },
-    {
-      key: 'net',
-      header: 'Net pay',
-      align: 'end',
-      width: pixel(112),
-      sortable: {sortKey: 'netCents'},
-      renderCell: (row: RegisterRow) => (
-        <MoneyCell cents={row.netCents} isEmphasized />
-      ),
-    },
-  );
-  return columns;
-}
-
-function FigureCell({label, value}: {label: string; value: string}) {
-  return (
-    <div style={styles.totalFigure}>
-      <Text type="supporting" color="secondary">
-        {label}
-      </Text>
-      <Text type="label" hasTabularNumbers style={{whiteSpace: 'nowrap'}}>
-        {value}
-      </Text>
-    </div>
-  );
-}
-
-function TotalFigure({label, cents}: {label: string; cents: number}) {
-  return <FigureCell label={label} value={usd(cents)} />;
-}
-
-// ---------------------------------------------------------------------------
-// REVIEW QUEUE — anomalies with working resolve actions, pre-flight
-// checks, and the dual-approver ledger. Renders in the 340px end panel
-// (>1180px) or inline above the register (<=1180px).
-// ---------------------------------------------------------------------------
-
-interface AnomalyActions {
-  onConfirmPromo: () => void;
-  onKeepDeduction: () => void;
-  onWaiveDeduction: () => void;
-  onMoveOffCycle: () => void;
-  onRemindManager: () => void;
-}
-
-interface AnomalyButton {
-  label: string;
-  variant: 'secondary' | 'ghost';
-  icon?: typeof CheckIcon;
-  onClick: () => void;
-}
-
-/** Per-anomaly resolve actions; the first button is the primary path. */
-function anomalyButtons(id: AnomalyId, actions: AnomalyActions): AnomalyButton[] {
-  if (id === 'a-promo') {
-    return [
-      {label: 'Confirm expected', variant: 'secondary', icon: CheckIcon, onClick: actions.onConfirmPromo},
-    ];
-  }
-  if (id === 'a-pto') {
-    return [
-      {label: 'Keep deduction', variant: 'secondary', icon: CheckIcon, onClick: actions.onKeepDeduction},
-      {label: 'Waive — repay Jul 31', variant: 'ghost', icon: CalendarClockIcon, onClick: actions.onWaiveDeduction},
-    ];
-  }
-  return [
-    {label: 'Move to off-cycle', variant: 'secondary', icon: CalendarClockIcon, onClick: actions.onMoveOffCycle},
-    {label: 'Remind manager', variant: 'ghost', icon: BellIcon, onClick: actions.onRemindManager},
-  ];
-}
-
-function AnomalyItem({
-  anomaly,
-  resolution,
-  actions,
-}: {
-  anomaly: Anomaly;
-  resolution: string | null;
-  actions: AnomalyActions;
-}) {
-  const meta = SEVERITY_META[anomaly.severity];
-  const isResolved = resolution !== null;
-  return (
-    <div style={isResolved ? {...styles.anomalyRow, ...styles.anomalyRowResolved} : styles.anomalyRow}>
-      <span style={{...styles.severityGlyph, color: meta.color}}>
-        <Icon icon={isResolved ? CheckCircle2Icon : meta.icon} size="sm" color="inherit" />
-      </span>
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={2}>
-          <VStack gap={0}>
-            <HStack gap={2} vAlign="center">
-              <StackItem size="fill" style={{minWidth: 0}}>
-                <Text type="label" size="sm" maxLines={1}>
-                  {anomaly.employee}
-                </Text>
-              </StackItem>
-              {anomaly.isBlocking && !isResolved ? (
-                <Badge variant="error" label="Blocking" />
-              ) : anomaly.severity === 'info' && !isResolved ? (
-                <Token size="sm" color="blue" label="Expected" />
-              ) : null}
-              {isResolved && <Token size="sm" color="green" label="Reviewed" />}
-            </HStack>
-            <Text type="label" size="sm" color="secondary">
-              {anomaly.title}
-            </Text>
-          </VStack>
-          <Text type="supporting" color="secondary">
-            {anomaly.detail}
-          </Text>
-          {isResolved ? (
-            <Text type="supporting" color="secondary">
-              {resolution}
-            </Text>
-          ) : (
-            <HStack gap={2} wrap="wrap">
-              {anomalyButtons(anomaly.id, actions).map(button => (
-                <Button
-                  key={button.label}
-                  label={button.label}
-                  variant={button.variant}
-                  size="sm"
-                  icon={
-                    button.icon !== undefined ? (
-                      <Icon icon={button.icon} size="sm" />
-                    ) : undefined
-                  }
-                  onClick={button.onClick}
-                />
-              ))}
-            </HStack>
-          )}
-        </VStack>
-      </StackItem>
-    </div>
-  );
-}
-
-function ApproverRow({
-  name,
-  role,
-  isYou,
-  approvedAtIso,
-}: {
-  name: string;
-  role: string;
-  isYou: boolean;
-  approvedAtIso: string | null;
-}) {
-  return (
-    <HStack gap={2} vAlign="center" style={styles.approverCell}>
-      <Avatar name={name} size="md" />
-      <StackItem size="fill" style={{minWidth: 0}}>
-        <VStack gap={0}>
-          <Text type="label" size="sm" maxLines={1}>
-            {name}
-            {isYou ? ' (you)' : ''}
-          </Text>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {role}
-          </Text>
-        </VStack>
-      </StackItem>
-      {approvedAtIso !== null ? (
-        <HStack gap={1} vAlign="center">
-          <StatusDot variant="success" label={`${name} approved`} />
-          <Timestamp value={approvedAtIso} format="date_time" color="secondary" />
-        </HStack>
-      ) : (
-        <HStack gap={1} vAlign="center">
-          <StatusDot variant="warning" label={`${name} pending`} />
-          <Text type="supporting" color="secondary">
-            {isYou ? 'Your approval' : 'Awaiting'}
-          </Text>
-        </HStack>
-      )}
-    </HStack>
-  );
-}
-
-function ReviewQueue({
-  resolutions,
-  actions,
-  danaApproved,
-}: {
-  resolutions: Record<AnomalyId, string | null>;
-  actions: AnomalyActions;
-  danaApproved: boolean;
-}) {
-  const openCount = ANOMALIES.filter(a => resolutions[a.id] === null).length;
-  return (
-    <VStack gap={4}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <Heading level={3}>Anomalies</Heading>
-          </StackItem>
-          {openCount > 0 ? (
-            <Badge variant="warning" label={`${openCount} open`} />
-          ) : (
-            <Badge variant="success" label="All reviewed" />
-          )}
-        </HStack>
-        {ANOMALIES.map(anomaly => (
-          <AnomalyItem
-            key={anomaly.id}
-            anomaly={anomaly}
-            resolution={resolutions[anomaly.id]}
-            actions={actions}
-          />
-        ))}
-      </VStack>
-      <Divider />
-      <VStack gap={2}>
-        <Heading level={3}>Pre-flight checks</Heading>
-        {PREFLIGHT_PASSED.map(check => (
-          <div key={check.id} style={styles.checkRow}>
-            <span style={{...styles.severityGlyph, color: CAT_COLOR.green}}>
-              <Icon icon={CheckCircle2Icon} size="sm" color="inherit" />
-            </span>
-            <VStack gap={0} style={{minWidth: 0}}>
-              <Text type="label" size="sm">
-                {check.label}
-              </Text>
-              <Text type="supporting" color="secondary">
-                {check.detail}
-              </Text>
-            </VStack>
-          </div>
-        ))}
-      </VStack>
-      <Divider />
-      <VStack gap={2}>
-        <Heading level={3}>Approvals</Heading>
-        <ApproverRow
-          name={APPROVERS[0].name}
-          role={APPROVERS[0].role}
-          isYou={false}
-          approvedAtIso={ELENA_APPROVED_AT}
-        />
-        <ApproverRow
-          name={APPROVERS[1].name}
-          role={APPROVERS[1].role}
-          isYou
-          approvedAtIso={danaApproved ? SUBMITTED_AT : null}
-        />
-        <Text type="supporting" color="secondary">
-          Two approvals are required before this run can be submitted.
-        </Text>
-      </VStack>
-    </VStack>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// OFF-CYCLE PAYMENTS — flat rows under the register; not part of the
-// regular-run totals (each row states its own debit).
-// ---------------------------------------------------------------------------
-
-function OffCycleSection({payments}: {payments: OffCyclePayment[]}) {
-  return (
-    <div style={styles.registerSection}>
-      <div style={styles.registerToolbar}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={CalendarClockIcon} size="sm" color="secondary" />
-          <Heading level={3}>Off-cycle payments</Heading>
-          <Token size="sm" color="gray" label={String(payments.length)} />
-        </HStack>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary">
-          Debits separately from the regular run
-        </Text>
-      </div>
-      <VStack gap={0}>
-        {payments.map((payment, index) => (
-          <VStack gap={0} key={payment.id}>
-            {index > 0 && <Divider />}
-            <div style={styles.offCycleRow}>
-              <Avatar name={payment.payee} size="sm" />
-              <StackItem size="fill" style={{minWidth: 200}}>
-                <VStack gap={0}>
-                  <HStack gap={2} vAlign="center">
-                    <Text type="label" maxLines={1}>
-                      {payment.payee}
-                    </Text>
-                    <Token size="sm" color="purple" label={payment.id} />
-                  </HStack>
-                  <Text type="supporting" color="secondary" maxLines={1}>
-                    {payment.reason}
-                    {payment.note !== undefined ? ` · ${payment.note}` : ''}
-                  </Text>
-                </VStack>
-              </StackItem>
-              <HStack gap={4} vAlign="center">
-                <FigureCell label="Pays" value={payment.paysOn} />
-                <FigureCell label="Gross" value={usd(payment.grossCents)} />
-                <FigureCell label="Taxes" value={usd(payment.taxCents)} />
-                <FigureCell label="Net" value={usd(payment.netCents)} />
-              </HStack>
-            </div>
-          </VStack>
-        ))}
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
-
-type RegisterFilter = 'all' | 'flagged' | 'first';
-
-export default function FinPayrollRunTemplate() {
-  const toast = useToast();
-
-  const [stage, setStage] = useState<RunStage>('review');
-  const [filter, setFilter] = useState<RegisterFilter>('all');
+function Register({people, bonus, onBonus}: {people: Employee[]; bonus: Record<string, number>; onBonus: (id: string, n: number) => void}) {
   const [query, setQuery] = useState('');
-  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-  const [resolutions, setResolutions] = useState<Record<AnomalyId, string | null>>({
-    'a-promo': null,
-    'a-pto': null,
-    'a-timesheet': null,
+  const [sort, setSort] = useState<{key: SortKey; isUp: boolean}>({key: 'gross', isUp: false});
+  const [openId, setOpenId] = useState<string | null>(null);
+  const needle = query.trim().toLowerCase();
+  const rows = people
+    .filter(e => !needle || `${e.name} ${e.job}`.toLowerCase().includes(needle))
+    .map(e => ({e, pay: payOf(e, bonus[e.id] ?? 0)}))
+    .sort((a, b) => {
+      const by = sort.key === 'name' ? a.e.name.localeCompare(b.e.name) : a.pay[sort.key] - b.pay[sort.key];
+      return sort.isUp ? by : -by;
+    });
+  const sum = sumPay(rows.map(r => r.pay));
+  const head = (key: SortKey, label: string, isEnd: boolean, isWide: boolean) => {
+    const isOn = sort.key === key;
+    return (
+      <button type="button" onClick={() => setSort({key, isUp: isOn ? !sort.isUp : key === 'name'})} {...stylex.props(s.th, isEnd && s.thEnd, isOn && s.thOn, isWide && s.wideFlex)}>
+        {label}{isOn && <Icon icon={sort.isUp ? ArrowUpIcon : ArrowDownIcon} size="xsm" color="inherit" />}
+      </button>
+    );
+  };
+  return (
+    <>
+      <div {...stylex.props(s.tools)}>
+        <TextInput label="Search people" isLabelHidden placeholder="Name or job" startIcon={SearchIcon} hasClear value={query} onChange={setQuery} width={260} />
+      </div>
+      {rows.length === 0 ? (
+        <EmptyState title={`No one matches “${query.trim()}”`} actions={<Button label="Clear search" variant="secondary" onClick={() => setQuery('')} />} />
+      ) : (
+        <div {...stylex.props(s.table)}>
+          <div {...stylex.props(s.tr, s.trHead)}>
+            {head('name', 'Person', false, false)}{head('gross', 'Gross', true, true)}{head('save', 'Savings', true, true)}{head('taxes', 'Taxes', true, true)}{head('net', 'Take-home', true, false)}<span />
+          </div>
+          {rows.map(({e, pay}) => {
+            const isOpen = openId === e.id;
+            return (
+              <div key={e.id}>
+                <button type="button" aria-expanded={isOpen} onClick={() => setOpenId(isOpen ? null : e.id)} {...stylex.props(s.tr, s.trBtn)}>
+                  <span {...stylex.props(s.who)}>
+                    <Avatar name={e.name} size={32} />
+                    <span {...stylex.props(s.stack)}><span {...stylex.props(s.name)}>{e.name}</span><span {...stylex.props(s.quiet)}>{e.pay}</span></span>
+                  </span>
+                  <span {...stylex.props(s.end, s.wide)}>{usd(pay.gross)}</span>
+                  <span {...stylex.props(s.end, s.wide)}>{usd(pay.save)}</span>
+                  <span {...stylex.props(s.end, s.wide)}>{usd(pay.taxes)}</span>
+                  <span {...stylex.props(s.end, s.strong, pay.net === 0 && s.bad)}>{pay.net === 0 ? 'No hours' : usd(pay.net)}</span>
+                  <span {...stylex.props(s.chev, isOpen && s.chevOpen)}><Icon icon={ChevronDownIcon} size="sm" color="inherit" /></span>
+                </button>
+                {isOpen && (
+                  <div {...stylex.props(s.more)}>
+                    <div>
+                      <div {...stylex.props(s.pair)}><span>Regular pay</span><span>{usd(e.base)}</span></div>
+                      {e.extra !== 0 && <div {...stylex.props(s.pair)}><span>{e.extraName}</span><span>{usd(e.extra)}</span></div>}
+                      <div {...stylex.props(s.pair)}><span>Health plan</span><span>{usd(-pay.health)}</span></div>
+                      <div {...stylex.props(s.pair)}><span>401(k), {Math.round(e.save * 100)}%</span><span>{usd(-pay.save)}</span></div>
+                    </div>
+                    <div>
+                      <div {...stylex.props(s.pair)}><span>Federal income tax</span><span>{usd(-pay.federal)}</span></div>
+                      <div {...stylex.props(s.pair)}><span>California income tax</span><span>{usd(-pay.state)}</span></div>
+                      <div {...stylex.props(s.pair)}><span>Social Security, Medicare</span><span>{usd(-pay.fica)}</span></div>
+                    </div>
+                    <NumberInput label="One-time bonus" value={bonus[e.id] ?? 0} min={0} max={20000} step={100} units="USD" width="100%" onChange={(n: number) => onBonus(e.id, n)} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <div {...stylex.props(s.tr, s.trSum)}>
+            <span>{rows.length} people</span>
+            <span {...stylex.props(s.end, s.wide)}>{usd(sum.gross)}</span>
+            <span {...stylex.props(s.end, s.wide)}>{usd(sum.save)}</span>
+            <span {...stylex.props(s.end, s.wide)}>{usd(sum.taxes)}</span>
+            <span {...stylex.props(s.end)}>{usd(sum.net)}</span>
+            <span />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ============= MONEY MAP =============
+
+interface Target {
+  id: string;
+  name: string;
+  note: string;
+  due: string;
+  color: string;
+  fromGross: number;
+  fromCompany: number;
+}
+
+function targetsOf(sum: Pay): Target[] {
+  return [
+    {id: 'net', name: 'Your team', note: 'Take-home pay', due: 'Wednesday, July 15', color: 'var(--pr-net)', fromGross: sum.net, fromCompany: 0},
+    {id: 'irs', name: 'IRS', note: 'Income tax, Social Security, Medicare', due: 'Friday, July 17', color: 'var(--pr-irs)', fromGross: sum.federal + sum.fica, fromCompany: sum.companyTax},
+    {id: 'save', name: 'Guideline 401(k)', note: 'Savings and your match', due: 'Friday, July 17', color: 'var(--pr-save)', fromGross: sum.save, fromCompany: sum.match},
+    {id: 'state', name: 'California', note: 'State income tax', due: 'Friday, July 17', color: 'var(--pr-state)', fromGross: sum.state, fromCompany: 0},
+    {id: 'health', name: 'Meridian Health', note: 'Employee premiums', due: 'August 1', color: 'var(--pr-health)', fromGross: sum.health, fromCompany: 0},
+  ];
+}
+
+function MoneyMap({sum, isSmall}: {sum: Pay; isSmall: boolean}) {
+  const [hot, setHot] = useState<string | null>(null);
+  const targets = targetsOf(sum);
+  const W = isSmall ? 358 : 916;
+  const H = isSmall ? 470 : 430;
+  const gap = 40;
+  const total = cashOf(sum);
+  const k = (H - gap * (targets.length - 1) - 16) / total;
+  const left = 0;
+  const right = isSmall ? 210 : 670;
+  const nodeW = 14;
+  const company = sum.companyTax + sum.match;
+  const grossH = sum.gross * k;
+  const companyH = company * k;
+  const startY = (H - grossH - companyH - 48 - 40) / 2 + 4;
+  let gy = startY;
+  let cy = startY + grossH + 48;
+  let ty = 4;
+  const flows = targets.map(t => {
+    const top = ty;
+    const parts: {d: string; from: 'gross' | 'company'}[] = [];
+    const band = (y0: number, h: number, y1: number) => {
+      const x0 = left + nodeW;
+      const mid = (x0 + right) / 2;
+      return `M${x0} ${y0}C${mid} ${y0} ${mid} ${y1} ${right} ${y1}V${y1 + h}C${mid} ${y1 + h} ${mid} ${y0 + h} ${x0} ${y0 + h}Z`;
+    };
+    if (t.fromGross > 0) {
+      parts.push({d: band(gy, t.fromGross * k, ty), from: 'gross'});
+      gy += t.fromGross * k;
+      ty += t.fromGross * k;
+    }
+    if (t.fromCompany > 0) {
+      parts.push({d: band(cy, t.fromCompany * k, ty), from: 'company'});
+      cy += t.fromCompany * k;
+      ty += t.fromCompany * k;
+    }
+    const h = ty - top;
+    ty += gap;
+    return {t, top, h, parts, amount: t.fromGross + t.fromCompany};
   });
-  const [owenWaived, setOwenWaived] = useState(false);
-  const [rosaMoved, setRosaMoved] = useState(false);
+  const label = (y: number, h: number) => Math.min(H - 22, y + h / 2 - 3);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`How ${usd(total)} is split`} {...stylex.props(s.map)}>
+      {flows.map(({t, parts}) => (
+        <g key={t.id} onMouseEnter={() => setHot(t.id)} onMouseLeave={() => setHot(null)} fill={t.color} {...stylex.props(s.flow)} style={{opacity: hot === null ? 0.34 : hot === t.id ? 0.62 : 0.12}}>
+          {parts.map(p => <path key={p.from} d={p.d} />)}
+        </g>
+      ))}
+      <rect x={left} y={startY} width={nodeW} height={grossH} rx="4" fill="var(--pr-gross)" />
+      <rect x={left} y={startY + grossH + 48} width={nodeW} height={companyH} rx="4" fill="var(--pr-company)" />
+      <g fill="var(--color-text-primary)" pointerEvents="none">
+        <text x={left + 26} y={startY + (sum.net * k) / 2 - 4} fontSize="15" fontWeight="600">Gross pay</text>
+        <text x={left + 26} y={startY + (sum.net * k) / 2 + 16} fontSize="15">{usd(sum.gross)}</text>
+        <text x={left} y={startY + grossH + companyH + 48 + 21} fontSize="15" fontWeight="600">Kestrel adds</text>
+        <text x={left} y={startY + grossH + companyH + 48 + 40} fontSize="15">{usd(company)}</text>
+      </g>
+      {flows.map(({t, top, h, amount}) => (
+        <g key={t.id} onMouseEnter={() => setHot(t.id)} onMouseLeave={() => setHot(null)}>
+          <rect x={right} y={top} width={nodeW} height={Math.max(3, h)} rx="4" fill={t.color} />
+          <text x={right + 26} y={label(top, h)} fontSize="15" fontWeight="600" fill="var(--color-text-primary)">{t.name}</text>
+          <text x={right + 26} y={label(top, h) + 19} fontSize="14" fill="var(--color-text-secondary)">{usd(amount)}{isSmall ? '' : `, ${Math.round((amount / total) * 100)}%`}</text>
+        </g>
+      ))}
+    </svg>
+  );
+}
 
-  // Responsive contract: <=1180px inlines the review queue; <=860px drops
-  // the Pre-tax column, wraps the cards 2-up, and hides step captions.
-  const isQueueInline = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
+// ============= PAGE =============
 
-  const resolveAnomaly = (id: AnomalyId, summary: string) => {
-    setResolutions(prev => ({...prev, [id]: summary}));
+export default function PayrollRun() {
+  const hasRail = useMediaQuery('(min-width: 1000px)');
+  const isSmall = useMediaQuery('(max-width: 699px)');
+  const [people, setPeople] = useState(START);
+  const [settled, setSettled] = useState<Settled>({});
+  const [bonus, setBonus] = useState<Record<string, number>>({});
+  const [step, setStep] = useState(0);
+  const [isAsking, setIsAsking] = useState(false);
+  const [isSubmitted, setIsSubmitted] = useState(false);
+
+  const sum = sumPay(people.map(e => payOf(e, bonus[e.id] ?? 0)));
+  const cash = cashOf(sum);
+  const change = cash - cashOf(LAST);
+  const open = people.filter(e => e.flag && !settled[e.id]);
+  const isBlocked = open.some(e => e.flag?.isBlocking);
+  const bonusSum = Object.values(bonus).reduce((a, b) => a + b, 0);
+
+  const settle = (e: Employee, extra: number, text: string) => {
+    setPeople(prev => prev.map(p => (p.id === e.id ? {...p, extra} : p)));
+    setSettled({...settled, [e.id]: text});
+  };
+  const undo = (id: string) => {
+    const was = START.find(e => e.id === id);
+    if (was) setPeople(prev => prev.map(p => (p.id === id ? {...p, extra: was.extra} : p)));
+    setSettled(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== id)));
   };
 
-  const anomalyActions: AnomalyActions = {
-    onConfirmPromo: () => {
-      resolveAnomaly('a-promo', 'Confirmed expected — comp change CC-2041 on file.');
-      toast({body: 'Nadia Kerr’s increase confirmed as expected', uniqueID: 'payroll-anomaly'});
-    },
-    onKeepDeduction: () => {
-      resolveAnomaly('a-pto', 'Deduction kept — $486.00 withheld on this check per policy.');
-      toast({body: 'PTO overdraw deduction kept for Owen Marsh', uniqueID: 'payroll-anomaly'});
-    },
-    onWaiveDeduction: () => {
-      setOwenWaived(true);
-      resolveAnomaly('a-pto', 'Deduction waived — $486.00 will be recovered on the Jul 31 run.');
-      toast({body: 'Deduction waived — repayment scheduled for Jul 31', uniqueID: 'payroll-anomaly'});
-    },
-    onMoveOffCycle: () => {
-      setRosaMoved(true);
-      resolveAnomaly(
-        'a-timesheet',
-        'Moved to off-cycle OC-2026-0713 — pays Jul 17 once the timesheet is approved.',
-      );
-      toast({body: 'Rosa Duarte moved to the Jul 17 off-cycle run', uniqueID: 'payroll-anomaly'});
-    },
-    onRemindManager: () => {
-      toast({
-        body: 'Reminder sent to Hugo Mendes (Ops manager, Lisbon)',
-        uniqueID: 'payroll-remind',
-      });
-    },
-  };
+  const heads: {title: string; lead: string}[] = [
+    {title: open.length === 0 ? 'Every change is checked' : `${open.length} ${open.length === 1 ? 'paycheck looks' : 'paychecks look'} different`, lead: `The other ${people.length - people.filter(e => e.flag).length} people get what they got on June 30.`},
+    {title: 'What each person gets', lead: 'Open a person to see every line or add a one-time bonus.'},
+    {title: `${usd(cash)} leaves your account`, lead: 'Your team gets the largest share. We send the rest to each agency for you.'},
+    isSubmitted
+      ? {title: 'Payroll is on its way', lead: 'You can still cancel until 5 PM today.'}
+      : {title: 'Ready when you are', lead: 'Submit by 5 PM today so everyone gets paid on Wednesday.'},
+  ];
 
-  // ----- derived state (no effects — everything derives during render) -----
-  const isBlockerOpen = resolutions['a-timesheet'] === null;
-  const canSubmit = stage === 'review' && !isBlockerOpen;
-  const approvals = stage === 'submitted' ? 2 : 1;
-  const flaggedCount = REGISTER_ROWS.filter(row => row.flag !== undefined).length;
-  const firstCheckCount = REGISTER_ROWS.filter(
-    row => row.firstCheck !== undefined,
-  ).length;
-
-  const visibleRows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return REGISTER_ROWS.filter(row => {
-      if (filter === 'flagged' && row.flag === undefined) {
-        return false;
-      }
-      if (filter === 'first' && row.firstCheck === undefined) {
-        return false;
-      }
-      if (needle.length === 0) {
-        return true;
-      }
-      return `${row.name} ${row.role} ${row.dept} ${row.office}`
-        .toLowerCase()
-        .includes(needle);
-    });
-  }, [filter, query]);
-
-  // Default sort: gross descending (blocked/null rows sink to the bottom).
-  const {sortedData, sortConfig} = useTableSortableState<RegisterRow>({
-    data: visibleRows,
-    defaultSort: [{sortKey: 'grossCents', direction: 'descending'}],
-    comparators: {
-      grossCents: (a, b) => (a.grossCents ?? -1) - (b.grossCents ?? -1),
-      netCents: (a, b) => (a.netCents ?? -1) - (b.netCents ?? -1),
-      name: (a, b) => a.name.localeCompare(b.name),
-    },
-  });
-  const sortPlugin = useTableSortable<RegisterRow>(sortConfig);
-
-  const columns = useMemo(
-    () => buildColumns(isCompact, owenWaived, rosaMoved),
-    [isCompact, owenWaived, rosaMoved],
-  );
-
-  const offCyclePayments = rosaMoved
-    ? [...OFF_CYCLE_SEED, ROSA_OFF_CYCLE]
-    : OFF_CYCLE_SEED;
-
-  const submitRun = () => {
-    setStage('submitted');
-    setIsConfirmOpen(false);
-    toast({
-      body: `Run ${RUN.id} submitted — ${usd(RUN.totalDebitCents)} debits ${RUN.debitDate}`,
-      uniqueID: 'payroll-submit',
-    });
-  };
-
-  const exportRegister = () => {
-    toast({
-      body: 'pay-register-2026-07-15.csv (140 rows) saved to Downloads',
-      uniqueID: 'payroll-export',
-    });
-  };
-
-  // ----- header: run identity + deadline chip -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={2} vAlign="center">
-          <Icon icon={LandmarkIcon} size="md" color="secondary" />
-          <Heading level={1}>Payroll</Heading>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs
-          </Text>
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <Text type="label" color="secondary">
-            {RUN.label}
-          </Text>
-          <Token size="sm" color="gray" label={RUN.id} />
-          <Text type="supporting" color="secondary">
-            {RUN.period} · pays {RUN.payDate}
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        {stage === 'review' ? (
-          <Token
-            color="orange"
-            label={`Submit in ${RUN.countdown} · by ${RUN.submitBy}`}
-            icon={<Icon icon={TimerIcon} size="xsm" color="inherit" />}
-          />
-        ) : (
-          <Token
-            color="green"
-            label="Submitted · Jul 10, 9:14 AM PT"
-            icon={<Icon icon={CheckCircle2Icon} size="xsm" color="inherit" />}
-          />
-        )}
-        <Button
-          label="Export register"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={DownloadIcon} size="sm" />}
-          onClick={exportRegister}
-        />
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- register section: toolbar + table + totals strip -----
-  const registerSection = (
-    <div style={styles.registerSection}>
-      <div style={styles.registerToolbar}>
-        <Heading level={2}>Pay register</Heading>
-        <SegmentedControl
-          label="Register filter"
-          value={filter}
-          onChange={value => setFilter(value as RegisterFilter)}
-          size="sm">
-          <SegmentedControlItem label="All" value="all" />
-          <SegmentedControlItem label={`Flagged (${flaggedCount})`} value="flagged" />
-          <SegmentedControlItem label={`First checks (${firstCheckCount})`} value="first" />
-        </SegmentedControl>
-        <StackItem size="fill" />
-        <TextInput
-          label="Search the register"
-          isLabelHidden
-          size="sm"
-          width={isCompact ? 160 : 220}
-          placeholder="Search name or department…"
-          startIcon={<Icon icon={SearchIcon} size="sm" />}
-          value={query}
-          onChange={setQuery}
-          hasClear
-        />
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {filter === 'all' && query.trim().length === 0
-            ? 'Showing 15 of 140'
-            : `${sortedData.length} ${sortedData.length === 1 ? 'row' : 'rows'}`}
-        </Text>
-      </div>
-      <div style={styles.registerTableWrap} className="fin-payroll-register">
-        <style>{REGISTER_SORT_HEADER_CSS}</style>
-        <Table<RegisterRow>
-          data={sortedData}
-          columns={columns}
-          idKey="id"
-          density="compact"
-          dividers="rows"
-          hasHover
-          plugins={{sort: sortPlugin}}
-          emptyState={
-            <div style={{padding: 'var(--spacing-6) var(--spacing-4)'}}>
-              <EmptyState
-                isCompact
-                icon={<Icon icon={SearchIcon} size="lg" />}
-                title="No matching employees"
-                description="Try a different name, role, or department."
-              />
-            </div>
-          }
-        />
-      </div>
-      {/* Run totals repeat the summary-card figures exactly; the 15 rows
-          above are the highlighted subset (flagged, first-check, and
-          leadership rows) of the 140-employee register. */}
-      <div style={styles.totalsStrip}>
-        <VStack gap={0} style={{minWidth: 0}}>
-          <Text type="label" size="sm">
-            Run totals · 139 payable of 140
-          </Text>
-          <Text type="supporting" color="secondary">
-            Full register in the CSV export
-          </Text>
-        </VStack>
-        <StackItem size="fill" />
-        <TotalFigure label="Gross" cents={RUN.grossCents} />
-        {!isCompact && <TotalFigure label="Pre-tax" cents={RUN.preTaxCents} />}
-        <TotalFigure label="Taxes" cents={RUN.employeeTaxCents} />
-        <TotalFigure label="Net pay" cents={RUN.netCents} />
-      </div>
-    </div>
-  );
-
-  // ----- pinned approve-and-submit bar -----
-  const footer = (
-    <LayoutFooter hasDivider padding={0}>
-      <div style={styles.footerBar}>
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <ApproverRow
-            name="Elena Voss"
-            role="Finance lead"
-            isYou={false}
-            approvedAtIso={ELENA_APPROVED_AT}
-          />
-          <ApproverRow
-            name="Dana Whitfield"
-            role="People Ops"
-            isYou
-            approvedAtIso={stage === 'submitted' ? SUBMITTED_AT : null}
-          />
-        </HStack>
-        <StackItem size="fill" style={{minWidth: 160}}>
-          <VStack gap={0} hAlign={isCompact ? undefined : 'end'}>
-            <Text type="label" size="sm" hasTabularNumbers>
-              Debits {usd(RUN.totalDebitCents)} from {RUN.bankAccount}
-            </Text>
-            <Text type="supporting" color="secondary">
-              {stage === 'submitted'
-                ? `Submitted Jul 10, 9:14 AM PT · initiates ${RUN.debitDate}`
-                : isBlockerOpen
-                  ? 'Resolve the blocking timesheet anomaly to submit'
-                  : `Initiates ${RUN.debitDate} · submit by ${RUN.submitBy}`}
-            </Text>
-          </VStack>
-        </StackItem>
-        {stage === 'review' && (
-          <HStack gap={2} vAlign="center">
-            <Button
-              label="Request changes"
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                toast({
-                  body: 'Change request drafted for Elena Voss',
-                  uniqueID: 'payroll-changes',
-                })
-              }
-            />
-            <Button
-              label="Approve & submit"
-              variant="primary"
-              size="sm"
-              icon={<Icon icon={SendIcon} size="sm" color="inherit" />}
-              isDisabled={!canSubmit}
-              tooltip={
-                canSubmit
-                  ? undefined
-                  : 'Blocked — resolve Rosa Duarte’s missing timesheet first'
-              }
-              onClick={() => setIsConfirmOpen(true)}
-            />
-          </HStack>
-        )}
-      </div>
-    </LayoutFooter>
-  );
-
-  const queue = (
-    <ReviewQueue
-      resolutions={resolutions}
-      actions={anomalyActions}
-      danaApproved={stage === 'submitted'}
-    />
+  const railSteps = (
+    <ol aria-label="Payroll steps" {...stylex.props(s.steps)}>
+      {STEPS.map((st, i) => {
+        const isOn = i === step;
+        const isDone = isSubmitted || (i === 0 ? open.length === 0 : i < step);
+        return (
+          <li key={st.id} {...stylex.props(s.stepItem)}>
+            <button type="button" aria-current={isOn ? 'step' : undefined} onClick={() => setStep(i)} {...stylex.props(s.step, isOn && s.stepOn)}>
+              <span {...stylex.props(s.dot, isDone && s.dotDone, isOn && s.dotOn)}>{isDone && !isOn ? <Icon icon={CheckIcon} size="sm" color="inherit" /> : i + 1}</span>
+              {st.name}
+              {i === 0 && open.length > 0 && <span {...stylex.props(s.badge)}>{open.length}</span>}
+            </button>
+            {i < STEPS.length - 1 && <span {...stylex.props(s.thread, i < step && s.threadOn)} />}
+          </li>
+        );
+      })}
+    </ol>
   );
 
   return (
-    <div style={styles.root}>
+    <div style={ROOT}>
       <Layout
         height="fill"
-        header={header}
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div style={styles.contentScroll}>
-                {stage === 'submitted' && (
-                  <Banner
-                    status="success"
-                    icon={<Icon icon={CheckCircle2Icon} size="sm" color="inherit" />}
-                    title="Run submitted"
-                    description={`139 payments locked. ${usd(RUN.totalDebitCents)} debits ${RUN.bankAccount} on ${RUN.debitDate}; employees are paid ${RUN.payDate}.`}
-                  />
-                )}
-                <RunStepper
-                  stage={stage}
-                  approvals={approvals}
-                  hideCaptions={isCompact}
-                />
-                <SummaryCards rosaMoved={rosaMoved} />
-                <HStack gap={1} vAlign="center">
-                  <Icon icon={ClockIcon} size="xsm" color="secondary" />
-                  <Text type="supporting" color="secondary">
-                    Figures frozen at review start — Fri, Jul 10, 9:00 AM PT
-                  </Text>
-                </HStack>
-                {isQueueInline && (
-                  <VStack gap={3}>
-                    <Divider />
-                    {queue}
-                    <Divider />
-                  </VStack>
-                )}
-                {registerSection}
-                <OffCycleSection payments={offCyclePayments} />
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <span {...stylex.props(s.brand)}>{isSmall ? 'July 15 payroll' : 'Payroll for July 1 to 15'}</span>
+              <span {...stylex.props(s.gap)} />
+              <span {...stylex.props(s.quiet)}>{isSubmitted ? 'Submitted at 10:12 AM' : isSmall ? 'Due 5 PM today' : 'Submit by 5 PM today'}</span>
+            </div>
+          </LayoutHeader>
+        }
+        start={hasRail ? (
+          <LayoutPanel width={272} padding={0} hasDivider label="Steps">
+            <div {...stylex.props(s.rail)}>
+              {railSteps}
+              <div {...stylex.props(s.tally)}>
+                <span {...stylex.props(s.quiet)}>Total cost</span>
+                <span aria-live="polite" {...stylex.props(s.tallyBig)}>{usd(cash)}</span>
+                <span {...stylex.props(s.quiet, s.num)}>{Math.abs(change) < 1 ? 'Same as June 30' : `${usd(Math.abs(change))} ${change > 0 ? 'more' : 'less'} than June 30`}</span>
               </div>
             </div>
+          </LayoutPanel>
+        ) : undefined}
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <div {...stylex.props(s.frame)}>
+              <div key={step} {...stylex.props(s.scroll)}>
+                <div {...stylex.props(s.page)}>
+                  {!hasRail && railSteps}
+                  <div>
+                    <h1 {...stylex.props(s.title)}>{heads[step].title}</h1>
+                    <p {...stylex.props(s.lead)}>{heads[step].lead}</p>
+                  </div>
+
+                  {step === 0 && <Changes people={people} settled={settled} onSettle={settle} onUndo={undo} />}
+                  {step === 1 && <Register people={people} bonus={bonus} onBonus={(id, n) => setBonus({...bonus, [id]: n || 0})} />}
+                  {step === 2 && (
+                    <>
+                      <MoneyMap sum={sum} isSmall={isSmall} />
+                      <div {...stylex.props(s.table)}>
+                        {targetsOf(sum).map(t => (
+                          <div key={t.id} {...stylex.props(s.due)}>
+                            <span {...stylex.props(s.strong)}>{t.name}</span>
+                            <span {...stylex.props(s.quiet, s.wide)}>{t.note}</span>
+                            <span {...stylex.props(s.quiet, s.wide)}>{t.due}</span>
+                            <span {...stylex.props(s.end)}>{usd(t.fromGross + t.fromCompany, 2)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {step === 3 && (
+                    <div {...stylex.props(s.final)}>
+                      <div>
+                        <div {...stylex.props(s.debit)}>{usd(cash)}</div>
+                        <p {...stylex.props(s.lead)}>from Operating account 4417, which has $412,960.</p>
+                        <div style={{marginBlockStart: 20}}>
+                          {[
+                            {ok: !isBlocked, yes: `All ${people.length} people have pay`, no: 'Mei still has no hours'},
+                            {ok: open.length === 0, yes: 'Every change is checked', no: `${open.length} ${open.length === 1 ? 'change' : 'changes'} still to check`},
+                            {ok: true, yes: bonusSum > 0 ? `${usd(bonusSum)} in one-time bonuses` : 'Your account covers the debit', no: ''},
+                          ].map(c => (
+                            <div key={c.yes} {...stylex.props(s.check)}>
+                              <span {...stylex.props(s.checkDot, !c.ok && s.checkOff)}>{c.ok && <Icon icon={CheckIcon} size="sm" color="inherit" />}</span>
+                              <span {...stylex.props(!c.ok && s.bad)}>{c.ok ? c.yes : c.no}</span>
+                              {!c.ok && <Button label="Fix" size="sm" variant="secondary" onClick={() => setStep(0)} />}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <ol {...stylex.props(s.track)}>
+                        {[
+                          {when: 'Today by 5 PM', what: isSubmitted ? 'You submitted at 10:12 AM' : 'You submit', isDone: isSubmitted},
+                          {when: 'Tuesday, July 14', what: `${usd(cash)} leaves your account`, isDone: false},
+                          {when: 'Wednesday, July 15', what: `${usd(sum.net)} lands with your team`, isDone: false},
+                          {when: 'Friday, July 17', what: `${usd(sum.federal + sum.fica + sum.companyTax + sum.state)} in taxes is filed and paid`, isDone: false},
+                        ].map((st, i, all) => (
+                          <li key={st.when} {...stylex.props(s.stop)}>
+                            <span {...stylex.props(s.stopDot, st.isDone && s.stopDone)} />
+                            {i < all.length - 1 && <span {...stylex.props(s.stopLine)} />}
+                            <span {...stylex.props(s.stack)}><span {...stylex.props(s.quiet)}>{st.when}</span><span {...stylex.props(s.flagWhat, s.num)}>{st.what}</span></span>
+                          </li>
+                        ))}
+                      </ol>
+                      <div {...stylex.props(s.table, s.compare)}>
+                        <div {...stylex.props(s.versus, s.versusHead)}><span /><span {...stylex.props(s.end)}>June 30</span><span {...stylex.props(s.end)}>July 15</span><span {...stylex.props(s.end)}>Change</span></div>
+                        {[
+                          {name: 'Gross pay', was: LAST.gross, now: sum.gross},
+                          {name: 'Payroll tax and match', was: LAST.companyTax + LAST.match, now: sum.companyTax + sum.match},
+                          {name: 'Total cost', was: cashOf(LAST), now: cash},
+                        ].map((v, i) => (
+                          <div key={v.name} {...stylex.props(s.versus, i === 2 && s.strong)}>
+                            <span>{v.name}</span>
+                            <span {...stylex.props(s.end)}>{usd(v.was)}</span>
+                            <span {...stylex.props(s.end)}>{usd(v.now)}</span>
+                            <span {...stylex.props(s.end)}>{v.now > v.was ? '+' : ''}{usd(v.now - v.was)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div {...stylex.props(s.bar)}>
+                <span {...stylex.props(s.barTotal)}><span {...stylex.props(s.quiet)}>Total cost</span>{usd(cash)}</span>
+                <span {...stylex.props(s.gap)} />
+                {step > 0 && <Button label="Back" variant="ghost" size="lg" onClick={() => setStep(step - 1)} />}
+                {step < 3 && <Button label="Continue" variant="primary" size="lg" endContent={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />} onClick={() => setStep(step + 1)} />}
+                {step === 3 && !isSubmitted && <Button label="Submit payroll" variant="primary" size="lg" isDisabled={open.length > 0} onClick={() => setIsAsking(true)} />}
+                {step === 3 && isSubmitted && <Button label="Cancel payroll" variant="secondary" size="lg" onClick={() => setIsSubmitted(false)} />}
+              </div>
+            </div>
+            <AlertDialog
+              isOpen={isAsking}
+              onOpenChange={setIsAsking}
+              title="Submit payroll?"
+              description={`${usd(cash, 2)} leaves your account on Tuesday and ${people.length} people get paid on Wednesday. You can cancel until 5 PM today.`}
+              cancelLabel="Not yet"
+              actionLabel="Submit"
+              actionVariant="primary"
+              onAction={() => { setIsSubmitted(true); setIsAsking(false); }}
+            />
           </LayoutContent>
         }
-        end={
-          !isQueueInline ? (
-            <LayoutPanel width={340} padding={0} hasDivider label="Review queue">
-              <div style={styles.panelFill}>
-                <div style={styles.panelScroll}>{queue}</div>
-              </div>
-            </LayoutPanel>
-          ) : undefined
-        }
-        footer={footer}
-      />
-      <AlertDialog
-        isOpen={isConfirmOpen}
-        onOpenChange={setIsConfirmOpen}
-        title="Approve and submit this run?"
-        description={`Submits ${RUN.id} for 139 employees. ${usd(RUN.totalDebitCents)} (gross ${usd(RUN.grossCents)} + employer taxes ${usd(RUN.employerTaxCents)}) debits ${RUN.bankAccount} on ${RUN.debitDate}. Payments land ${RUN.payDate}. This can't be undone from the console.`}
-        actionLabel="Approve & submit"
-        cancelLabel="Keep reviewing"
-        onAction={submitRun}
       />
     </div>
   );

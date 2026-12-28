@@ -3,1524 +3,530 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — Kestrel Labs' three payroll entities
- *   (US C-Corp, Portugal Lda, EOR contractor pool), July 2026 filing
- *   deadlines, per-entity compliance registers, EUR hedge positions, and one
- *   Ireland expansion request. All figures are frozen "as of Fri, Jul 3,
- *   2026"; no clocks, no randomness, no network media.
- * @output Global Payroll & Entities — the multi-entity oversight console of
- *   a Rippling-style workforce platform for Kestrel Labs (140 people).
- *   Entity cards (Kestrel Labs, Inc. US — 118 employees; Kestrel Portugal,
- *   Lda. — 16; EOR remote contractors — 6) with next-payday chips and
- *   local-currency payroll totals; a filing-deadline calendar strip (941
- *   quarterly, W-2 annual, Portugal Segurança Social monthly) with days-left
- *   chips and one urgent red filing; a per-entity compliance checklist Table
- *   (registrations, tax accounts, one pending Colorado registration amber);
- *   an FX exposure card splitting EUR payroll into hedged/unhedged; and a
- *   country-expansion request note (Ireland entity under review).
- * @position Page template; emitted by `astryx template fin-global-payroll`
+ * Global Payroll: eight countries, eight cutoffs, one clock.
  *
- * Frame: root 100dvh div > Layout height="fill".
- *   header (title + cycle totals + export) | content (entity card grid,
- *   filing-deadline strip, compliance section with entity filter + Table)
- *   | end panel 340 (FX exposure card, Ireland expansion note).
- * Container policy: app-shell archetype — frame rows and styled sections;
- *   the entity tiles are selectable <button> cards (they drive the
- *   compliance filter), and the FX/expansion blocks are genuine summary
- *   widgets, the only card-shaped chrome on the page.
- * Color policy: token-pure everywhere; the only literals are the
- *   `light-dark()` fallback pairs on the data-viz categorical tokens (the
- *   demo does not inject `--color-data-categorical-*`) and the soft accent /
- *   red tint pairs on the selected entity card and the urgent filing tile.
+ * Frame: LayoutHeader 56 (mark, currency switch) | LayoutContent (cutoff
+ * timeline with every country's local night shaded, then cost by country) |
+ * LayoutPanel end 380 (the selected country: cutoff, where the money goes,
+ * exchange rate, approval).
+ *
+ * All times live as hours since Monday July 13, 00:00 UTC. One offset per
+ * country turns them into local clocks, nights and cutoffs, so the lanes,
+ * the countdowns and the panel always agree.
  *
  * Responsive contract:
- * - > 1180px: full three-region frame; entity cards sit three-up.
- * - <= 1180px: the end panel is dropped; the FX exposure card and the
- *   Ireland expansion note render as a two-up wrap grid at the bottom of
- *   the content column so no spec'd region is lost.
- * - <= 860px: entity cards stack via the auto-fit grid, the deadline strip
- *   scrolls horizontally (deliberate), the compliance Table drops the Type
- *   and Verified columns, and the header row wraps instead of clipping.
- * - The content column is the single scroll body (`minHeight: 0` down the
- *   flex chain); the end panel scrolls independently.
+ * - >=1120px: timeline with the country panel.
+ * - <1120px: picking a country opens it in a sheet.
+ * - <760px: each lane drops under its country name, day labels stay.
  *
- * Fixture reconciliation (Kestrel Labs canon — 140 people):
- * - Headcount: US 118 + Portugal 16 + EOR 6 = 140.
- * - US state jurisdiction counts: CA 64 + WA 18 + NY 14 + MA 9 + TX 13 = 118.
- * - July cycle gross, USD-equivalent: US $521,180.00 + Portugal €58,400.00 ×
- *   1.0800 = $63,072.00 + EOR $28,228.00 = $612,480.00 — the same figure as
- *   the fin-payroll-run Jul 15 register.
- * - FX: monthly EUR employer cost €58,400.00 gross + €13,870.00 employer
- *   Segurança Social (23.75%) = €72,270.00; H2 2026 exposure 6 × €72,270.00
- *   = €433,620.00; hedged €260,000.00 (60%) via two €130,000.00 forwards,
- *   unhedged €173,620.00 × 1.0800 spot = $187,509.60.
- * - Segurança Social remittance: employee 11% (€6,424.00) + employer 23.75%
- *   (€13,870.00) = €20,294.00 due Jul 10.
+ * Fixture policy: the clock is fixed at 9:20 AM Pacific, no randomness, no network.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useState, type CSSProperties} from 'react';
 
-import {
-  AlertTriangleIcon,
-  ArrowRightLeftIcon,
-  Building2Icon,
-  CalendarClockIcon,
-  CalendarDaysIcon,
-  CheckCircle2Icon,
-  CircleDollarSignIcon,
-  ClockIcon,
-  DownloadIcon,
-  FileTextIcon,
-  GlobeIcon,
-  LandmarkIcon,
-  MapPinIcon,
-  PlusIcon,
-  ShieldCheckIcon,
-  UsersIcon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
+import * as stylex from '@stylexjs/stylex';
+import {BottomSheet} from '@astryxdesign/core/BottomSheet';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {MetadataList, MetadataListItem} from '@astryxdesign/core/MetadataList';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Table, pixel, proportional} from '@astryxdesign/core/Table';
-import type {TableColumn} from '@astryxdesign/core/Table';
-import {useToast} from '@astryxdesign/core/Toast';
-import {Token} from '@astryxdesign/core/Token';
-import type {TokenColor} from '@astryxdesign/core/Token';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Switch} from '@astryxdesign/core/Switch';
+import {CheckIcon, LockIcon, MoonIcon, SunIcon, TriangleAlertIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
+// ============= DATA =============
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  contentFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  contentScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  panelFill: {height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column'},
-  panelScroll: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-4)',
-  },
-  // Entity cards -----------------------------------------------------------
-  entityGrid: {
+type Code = 'US' | 'SG' | 'IN' | 'PT' | 'DE' | 'GB' | 'CA' | 'BR';
+type State = 'waiting' | 'approved' | 'sent';
+
+const NOW = 16 + 20 / 60;
+const AXIS_START = 12;
+const AXIS_END = 90;
+
+interface Country {
+  code: Code;
+  name: string;
+  city: string;
+  /** Hours ahead of UTC in July. */
+  offset: number;
+  currency: string;
+  /** US dollars for one unit today, and when June was paid. */
+  rate: number;
+  juneRate: number;
+  people: number;
+  gross: number;
+  /** Shares of gross. */
+  incomeTax: number;
+  social: number;
+  /** Paid on top of gross. */
+  employer: number;
+  employerName: string;
+  /** Hours since Monday 00:00 UTC. */
+  cutoff: number;
+  payday: number;
+  state: State;
+  note?: string;
+}
+
+const START: Country[] = [
+  {code: 'US', name: 'United States', city: 'San Francisco', offset: -7, currency: 'USD', rate: 1, juneRate: 1, people: 62, gross: 486200, incomeTax: 0.193, social: 0.0765, employer: 0.081, employerName: 'Employer FICA and FUTA', cutoff: 21, payday: 64, state: 'waiting'},
+  {code: 'SG', name: 'Singapore', city: 'Singapore', offset: 8, currency: 'SGD', rate: 0.7794, juneRate: 0.7751, people: 9, gross: 82800, incomeTax: 0, social: 0.182, employer: 0.158, employerName: 'Employer CPF', cutoff: 28, payday: 73, state: 'waiting'},
+  {code: 'IN', name: 'India', city: 'Bengaluru', offset: 5.5, currency: 'INR', rate: 0.01164, juneRate: 0.01171, people: 31, gross: 7440000, incomeTax: 0.146, social: 0.048, employer: 0.061, employerName: 'Employer provident fund', cutoff: 33.5, payday: 75.5, state: 'approved'},
+  {code: 'PT', name: 'Portugal', city: 'Lisbon', offset: 1, currency: 'EUR', rate: 1.1712, juneRate: 1.1584, people: 14, gross: 58900, incomeTax: 0.214, social: 0.11, employer: 0.2375, employerName: 'Employer Segurança Social', cutoff: 40, payday: 80, state: 'approved'},
+  {code: 'DE', name: 'Germany', city: 'Berlin', offset: 2, currency: 'EUR', rate: 1.1712, juneRate: 1.1584, people: 12, gross: 79400, incomeTax: 0.227, social: 0.204, employer: 0.209, employerName: 'Employer social insurance', cutoff: 57, payday: 79, state: 'waiting', note: 'Social insurance is up €318 from June. TK raised its health rate on July 1.'},
+  {code: 'GB', name: 'United Kingdom', city: 'London', offset: 1, currency: 'GBP', rate: 1.3465, juneRate: 1.3398, people: 18, gross: 96300, incomeTax: 0.198, social: 0.071, employer: 0.132, employerName: 'Employer National Insurance', cutoff: 62, payday: 80, state: 'waiting'},
+  {code: 'CA', name: 'Canada', city: 'Toronto', offset: -4, currency: 'CAD', rate: 0.7308, juneRate: 0.7322, people: 11, gross: 70950, incomeTax: 0.221, social: 0.074, employer: 0.077, employerName: 'Employer CPP and EI', cutoff: 66, payday: 85, state: 'approved'},
+  {code: 'BR', name: 'Brazil', city: 'São Paulo', offset: -3, currency: 'BRL', rate: 0.1824, juneRate: 0.1809, people: 8, gross: 142400, incomeTax: 0.163, social: 0.089, employer: 0.288, employerName: 'Employer INSS and FGTS', cutoff: 14, payday: 60, state: 'sent'},
+];
+
+// ============= TIME AND MONEY =============
+
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+
+function localOf(utc: number, offset: number): {day: number; hour: number} {
+  const h = utc + offset;
+  const day = Math.floor(h / 24);
+  return {day, hour: h - day * 24};
+}
+
+function clock(hour: number): string {
+  const total = Math.round(hour * 60);
+  const h = Math.floor(total / 60) % 24;
+  const m = total % 60;
+  return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+function when(utc: number, offset: number): string {
+  const {day, hour} = localOf(utc, offset);
+  return `${DAYS[day]} ${clock(hour)}`;
+}
+
+function leftText(cutoff: number): string {
+  const minutes = Math.round((cutoff - NOW) * 60);
+  const h = Math.floor(minutes / 60);
+  if (h < 24) return `${h} h ${minutes % 60} min`;
+  return `${Math.floor(h / 24)} ${h < 48 ? 'day' : 'days'} ${h % 24} h`;
+}
+
+const isNight = (hour: number) => hour >= 21 || hour < 7;
+const place = (utc: number) => ((utc - AXIS_START) / (AXIS_END - AXIS_START)) * 100;
+
+/** Local 9 PM to 7 AM, clipped to the axis. */
+function nightsOf(offset: number): {from: number; to: number}[] {
+  return [-1, 0, 1, 2, 3, 4]
+    .map(d => ({from: Math.max(AXIS_START, d * 24 + 21 - offset), to: Math.min(AXIS_END, d * 24 + 31 - offset)}))
+    .filter(n => n.to > n.from);
+}
+
+function split(c: Country) {
+  const tax = c.gross * c.incomeTax;
+  const social = c.gross * c.social;
+  const employer = c.gross * c.employer;
+  return {net: c.gross - tax - social, tax, social, employer, cost: c.gross + employer};
+}
+
+function money(n: number, currency: string): string {
+  return new Intl.NumberFormat('en-US', {style: 'currency', currency, maximumFractionDigits: 0}).format(n);
+}
+
+/** Thirty daily rates that end on today's rate. Fixed waves, no randomness. */
+function history(c: Country): number[] {
+  const seed = c.code.charCodeAt(0);
+  return Array.from({length: 30}, (_, i) => {
+    const t = i / 29;
+    const wave = (Math.sin(i * 0.62 + seed) * 0.0032 + Math.sin(i * 1.7 + seed * 2) * 0.0014) * (1 - t * 0.7);
+    const base = c.juneRate + (c.rate - c.juneRate) * t;
+    return i === 29 ? c.rate : base * (1 + wave);
+  });
+}
+
+// ============= STYLES =============
+
+const NARROW = '@media (max-width: 759px)';
+const HOVER = '@media (hover: hover)';
+const CALM = '@media (prefers-reduced-motion: reduce)';
+
+const s = stylex.create({
+  head: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 56, paddingInline: {default: 24, [NARROW]: 16}},
+  mark: {width: 28, height: 28, flexShrink: 0},
+  brand: {fontSize: 15, fontWeight: 600, whiteSpace: 'nowrap'},
+  gap: {flex: 1},
+  quiet: {fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  num: {fontVariantNumeric: 'tabular-nums'},
+  strong: {fontWeight: 600},
+  warn: {color: 'var(--gp-warn)'},
+  good: {color: 'var(--color-accent)'},
+
+  page: {boxSizing: 'border-box', maxWidth: 1080, marginInline: 'auto', paddingInline: {default: 32, [NARROW]: 16}, paddingBlock: {default: '28px 48px', [NARROW]: '20px 32px'}, display: 'flex', flexDirection: 'column', gap: 28},
+  title: {margin: 0, fontFamily: 'var(--font-family-heading)', fontSize: {default: 28, [NARROW]: 24}, lineHeight: 1.2, fontWeight: 600, letterSpacing: '-0.02em', textWrap: 'balance'},
+  lead: {margin: 0, marginBlockStart: 6, fontSize: 15, lineHeight: '22px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums'},
+  h2: {margin: 0, fontSize: 16, lineHeight: '24px', fontWeight: 600},
+
+  // ---- timeline ----
+  board: {position: 'relative', borderRadius: 16, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)', overflow: 'hidden'},
+  row: {
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-    gap: 'var(--spacing-3)',
-    flexShrink: 0,
-  },
-  entityCard: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    textAlign: 'start',
-    cursor: 'pointer',
+    gridTemplateColumns: {default: '196px minmax(0, 1fr) 148px', [NARROW]: 'minmax(0, 1fr) auto'},
+    alignItems: 'center',
+    columnGap: 16,
+    rowGap: 8,
+    width: '100%',
+    minHeight: 56,
+    paddingInline: 16,
+    paddingBlock: {default: 0, [NARROW]: 12},
+    border: 'none',
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: 'solid',
+    borderBlockStartColor: 'var(--color-border)',
     font: 'inherit',
     color: 'inherit',
-    minWidth: 0,
+    textAlign: 'start',
+    cursor: 'pointer',
+    backgroundColor: {default: 'transparent', [HOVER]: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}},
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -3,
   },
-  entityCardSelected: {
-    // Inset outline so selection never bleeds onto grid neighbors.
-    boxShadow: 'inset 0 0 0 2px var(--color-accent)',
-    // Intentional literal: soft accent wash pairing the selected card with
-    // the compliance filter below it; reads in both schemes.
-    backgroundColor: 'light-dark(rgba(1,113,227,0.05), rgba(76,158,255,0.10))',
-  },
-  entityGlyph: {
-    width: 36,
-    height: 36,
-    borderRadius: 'var(--radius-container)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  entityFigure: {
-    fontSize: 22,
-    lineHeight: 1.2,
-    fontWeight: 650,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  entityStatCol: {display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0},
-  entityFooter: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-2)',
-    flexWrap: 'wrap',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    paddingTop: 'var(--spacing-2)',
-  },
-  // Filing-deadline strip ----------------------------------------------------
-  deadlineStrip: {
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    overflowX: 'auto',
-    paddingBottom: 'var(--spacing-1)',
-    flexShrink: 0,
-  },
-  deadlineTile: {
-    flex: '0 0 360px',
-    display: 'flex',
-    gap: 'var(--spacing-3)',
-    alignItems: 'flex-start',
-    padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    minWidth: 0,
-  },
-  deadlineTileUrgent: {
-    // Intentional literal: red tint + border for the one urgent filing so
-    // it reads at a glance in both schemes.
-    borderColor: 'light-dark(#DC2626, #F87171)',
-    backgroundColor: 'light-dark(rgba(220,38,38,0.05), rgba(248,113,113,0.10))',
-  },
-  dateBlock: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 48,
-    flexShrink: 0,
-    padding: 'var(--spacing-1) 0',
-    borderRadius: 'var(--radius-container)',
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  dateBlockMonth: {
-    fontSize: 10,
-    fontWeight: 650,
-    letterSpacing: '0.08em',
-    color: 'var(--color-text-secondary)',
-  },
-  dateBlockDay: {
-    fontSize: 18,
-    fontWeight: 650,
-    lineHeight: 1.2,
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Compliance section -------------------------------------------------------
-  complianceSection: {
-    display: 'flex',
-    flexDirection: 'column',
-    overflow: 'hidden',
-    flexShrink: 0,
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-  },
-  complianceToolbar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 'var(--spacing-3)',
-    flexWrap: 'wrap',
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  complianceTableWrap: {overflowX: 'auto', paddingInline: 'var(--spacing-2)'},
-  numericCell: {fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', textAlign: 'end'},
-  refCell: {
-    fontFamily: 'var(--font-family-code, monospace)',
-    fontVariantNumeric: 'tabular-nums',
-    fontSize: 12,
-    whiteSpace: 'nowrap',
-  },
-  // End-panel widgets --------------------------------------------------------
-  widgetCard: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'var(--spacing-3)',
-    padding: 'var(--spacing-3)',
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-surface)',
-    minWidth: 0,
-  },
-  inlineWidgetGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-    gap: 'var(--spacing-3)',
-    alignItems: 'start',
-    flexShrink: 0,
-  },
-  fxBar: {
-    display: 'flex',
-    height: 14,
-    borderRadius: 999,
-    overflow: 'hidden',
-    border: 'var(--border-width) solid var(--color-border)',
-  },
-  fxLegendSwatch: {width: 10, height: 10, borderRadius: 3, flexShrink: 0},
-  fxFigure: {
-    fontSize: 20,
-    lineHeight: 1.2,
-    fontWeight: 650,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  timelineRow: {display: 'flex', gap: 'var(--spacing-2)', alignItems: 'flex-start'},
-  // Optically centers the 8px dot on the step-label cap height.
-  timelineDot: {display: 'inline-flex', flexShrink: 0, paddingTop: 5},
-  noteQuote: {
-    padding: 'var(--spacing-2) var(--spacing-3)',
-    borderRadius: 'var(--radius-container)',
-    backgroundColor: 'var(--color-background-muted)',
-    borderInlineStart: '3px solid var(--color-border)',
-  },
-};
+  rowOn: {backgroundColor: {default: 'var(--gp-tint)', [HOVER]: {default: 'var(--gp-tint)', ':hover': 'var(--gp-tint)'}}},
+  axis: {display: 'grid', gridTemplateColumns: {default: '196px minmax(0, 1fr) 148px', [NARROW]: 'minmax(0, 1fr)'}, columnGap: 16, paddingInline: 16, height: 40, alignItems: 'end'},
+  axisLane: {position: 'relative', height: 32, gridColumn: {default: 2, [NARROW]: 1}},
+  axisDay: {position: 'absolute', insetBlockEnd: 8, fontSize: 13, lineHeight: '16px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', paddingInlineStart: 6},
+  who: {display: 'flex', alignItems: 'center', gap: 12, minWidth: 0},
+  flag: {width: 26, height: 26, borderRadius: 13, flexShrink: 0, boxShadow: '0 0 0 1px var(--color-border)'},
+  flagBig: {width: 40, height: 40, borderRadius: 20, flexShrink: 0, boxShadow: '0 0 0 1px var(--color-border)'},
+  stack: {display: 'flex', flexDirection: 'column', minWidth: 0},
+  name: {fontSize: 15, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  local: {display: 'flex', alignItems: 'center', gap: 5, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  state: {textAlign: 'end', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gridRow: {default: 'auto', [NARROW]: 1}, gridColumn: {default: 'auto', [NARROW]: 2}},
+  stateTop: {display: 'flex', alignItems: 'center', gap: 5, fontSize: 14, lineHeight: '20px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'},
+  lane: {position: 'relative', height: {default: 56, [NARROW]: 26}, gridColumn: {default: 'auto', [NARROW]: '1 / -1'}, borderRadius: {default: 0, [NARROW]: 6}, overflow: {default: 'visible', [NARROW]: 'hidden'}},
+  night: {position: 'absolute', insetBlock: 0, backgroundColor: 'var(--gp-night)'},
+  midnight: {position: 'absolute', insetBlock: 0, width: 1, backgroundColor: 'var(--color-border-emphasized)'},
+  fuse: {position: 'absolute', insetBlockStart: '50%', height: 14, marginBlockStart: -7, borderRadius: '0 7px 7px 0', backgroundColor: 'var(--gp-open)', transition: {default: 'background-color .3s', [CALM]: 'none'}},
+  fuseHot: {backgroundColor: 'var(--gp-hot)'},
+  fuseDone: {backgroundColor: 'var(--color-accent)'},
+  tail: {position: 'absolute', insetBlockStart: '50%', height: 0, borderBlockStartWidth: 2, borderBlockStartStyle: 'dotted', borderBlockStartColor: 'var(--gp-tail)', marginBlockStart: -1},
+  payday: {position: 'absolute', insetBlockStart: '50%', width: 14, height: 14, margin: '-7px 0 0 -7px', borderRadius: 7, boxSizing: 'border-box', borderWidth: 3, borderStyle: 'solid', borderColor: 'var(--gp-tail)', backgroundColor: 'var(--color-background-surface)'},
+  paydayOn: {borderColor: 'var(--color-accent)'},
+  nowLine: {position: 'absolute', insetBlock: 0, width: 2, marginInlineStart: -1, backgroundColor: 'var(--color-text-primary)'},
+  nowTag: {position: 'absolute', insetBlockEnd: 5, transform: 'translateX(-50%)', paddingInline: 8, paddingBlock: 3, borderRadius: 10, fontSize: 13, lineHeight: '16px', fontWeight: 600, whiteSpace: 'nowrap', backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-surface)', fontVariantNumeric: 'tabular-nums'},
+  key: {display: 'flex', flexWrap: 'wrap', columnGap: 18, rowGap: 6, marginBlockStart: 12},
+  keyItem: {display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  keyBar: {width: 18, height: 10, borderRadius: '0 5px 5px 0'},
+  keyDot: {position: 'static', margin: 0, width: 12, height: 12},
+  keyNight: {width: 18, height: 14, borderRadius: 3, backgroundColor: 'var(--gp-night)', boxShadow: 'inset 0 0 0 1px var(--color-border)'},
+  swatch: {width: 10, height: 10, borderRadius: 3},
 
-// Data-viz categorical tokens are not injected by the demo — every use
-// carries the repo-standard `light-dark()` fallback pair.
-const CAT_COLOR = {
-  blue: 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))',
-  purple: 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))',
-  green: 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))',
-  orange: 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9330))',
-  teal: 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))',
-  red: 'light-dark(#DC2626, #F87171)',
-} as const;
+  // ---- cost ----
+  costHead: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBlockEnd: 10},
+  cost: {display: 'grid', gridTemplateColumns: {default: '148px minmax(0, 1fr) 108px 108px', [NARROW]: 'minmax(0, 1fr) auto'}, alignItems: 'center', columnGap: 16, rowGap: 6, minHeight: 40, fontSize: 14, fontVariantNumeric: 'tabular-nums', paddingBlock: {default: 0, [NARROW]: 8}},
+  costBar: {display: 'flex', gap: 2, height: 16, gridColumn: {default: 'auto', [NARROW]: '1 / -1'}, gridRow: {default: 'auto', [NARROW]: 2}},
+  seg: {display: 'block', borderRadius: 3, minWidth: 0, transition: {default: 'width .3s', [CALM]: 'none'}},
+  end: {textAlign: 'end'},
+  wide: {display: {default: 'block', [NARROW]: 'none'}},
 
-// Soft tint pairs for the entity glyph squares (dark side lightens).
-const GLYPH_TINT = {
-  blue: 'light-dark(rgba(1,113,227,0.10), rgba(76,158,255,0.18))',
-  teal: 'light-dark(rgba(14,126,139,0.10), rgba(51,184,199,0.18))',
-  purple: 'light-dark(rgba(107,30,253,0.08), rgba(157,107,255,0.18))',
-} as const;
+  // ---- country panel ----
+  panel: {display: 'flex', flexDirection: 'column', gap: 24, padding: 24},
+  panelSheet: {paddingBlockStart: 32},
+  panelTop: {display: 'flex', alignItems: 'center', gap: 12},
+  panelName: {margin: 0, fontSize: 20, lineHeight: '26px', fontWeight: 600, letterSpacing: '-0.01em'},
+  count: {display: 'flex', flexDirection: 'column', gap: 2},
+  big: {fontFamily: 'var(--font-family-heading)', fontSize: 36, lineHeight: '42px', fontWeight: 600, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums'},
+  note: {display: 'flex', gap: 10, padding: 14, borderRadius: 12, fontSize: 14, lineHeight: '20px', backgroundColor: 'var(--gp-warn-tint)', color: 'var(--color-text-primary)'},
+  noteIcon: {color: 'var(--gp-warn)', flexShrink: 0, paddingBlockStart: 2},
+  lines: {display: 'flex', flexDirection: 'column', margin: 0},
+  line: {display: 'grid', gridTemplateColumns: '10px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center', minHeight: 32, fontSize: 14, lineHeight: '20px', fontVariantNumeric: 'tabular-nums'},
+  lineSum: {borderBlockStartWidth: 1, borderBlockStartStyle: 'solid', borderBlockStartColor: 'var(--color-border)', marginBlockStart: 6, paddingBlockStart: 6, fontWeight: 600},
+  dd: {margin: 0},
+  fx: {display: 'flex', flexDirection: 'column', gap: 10, padding: 16, borderRadius: 14, backgroundColor: 'var(--color-background-surface)', boxShadow: '0 0 0 1px var(--color-border)'},
+  fxTop: {display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12},
+  spark: {display: 'block', width: '100%', height: 56, overflow: 'visible'},
+  lock: {display: 'flex', alignItems: 'center', gap: 10},
+  done: {display: 'flex', alignItems: 'center', gap: 10, minHeight: 36, fontSize: 15, fontWeight: 600},
+  doneDot: {width: 28, height: 28, borderRadius: 14, display: 'grid', placeItems: 'center', backgroundColor: 'var(--color-accent)', color: 'var(--gp-on)', flexShrink: 0},
+});
 
-// ---------------------------------------------------------------------------
-// MONEY — integer cents everywhere; pure formatters, no locale APIs.
-// ---------------------------------------------------------------------------
+const ROOT = {
+  '--color-accent': 'light-dark(#2748B8, #9DB4FF)',
+  '--gp-on': 'light-dark(#FFFFFF, #0E1A47)',
+  '--gp-tint': 'light-dark(#E8EDFC, #1E2541)',
+  '--gp-night': 'light-dark(rgba(39, 72, 184, .085), rgba(150, 170, 255, .085))',
+  '--gp-open': 'light-dark(#8DA2E3, #5B6FB8)',
+  '--gp-hot': 'light-dark(#E07B1A, #F0A24E)',
+  '--gp-tail': 'light-dark(#A3ACC4, #6B7390)',
+  '--gp-warn': 'light-dark(#93480A, #F3B56B)',
+  '--gp-warn-tint': 'light-dark(#FBEBD9, #38291A)',
+  '--gp-net': 'light-dark(#2748B8, #9DB4FF)',
+  '--gp-tax': 'light-dark(#8DA2E3, #5B6FB8)',
+  '--gp-social': 'light-dark(#C5CFF0, #3B4878)',
+  '--gp-employer': 'light-dark(#D9A05A, #C08A4A)',
+  height: '100dvh',
+} as CSSProperties;
 
-function group(units: number): string {
-  return String(units).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-}
+const PARTS = [
+  {id: 'net', name: 'Take-home pay', color: 'var(--gp-net)'},
+  {id: 'tax', name: 'Income tax', color: 'var(--gp-tax)'},
+  {id: 'social', name: 'Social insurance', color: 'var(--gp-social)'},
+  {id: 'employer', name: 'Paid by Kestrel', color: 'var(--gp-employer)'},
+] as const;
 
-function money(cents: number, symbol: '$' | '€'): string {
-  const abs = Math.abs(cents);
-  const sign = cents < 0 ? '−' : '';
-  return `${sign}${symbol}${group(Math.floor(abs / 100))}.${String(abs % 100).padStart(2, '0')}`;
-}
+// ============= PARTS =============
 
-const usd = (cents: number) => money(cents, '$');
-const eur = (cents: number) => money(cents, '€');
-
-// ---------------------------------------------------------------------------
-// DATA — Kestrel Labs (140 people; Engineering 52, Design 18, GTM 34,
-// Ops 16, Finance 8, People 12). Console frozen at Fri, Jul 3, 2026.
-// Signed-in admin: Elena Voss (Finance lead). Headcount reconciles:
-// US 118 + Portugal 16 + EOR 6 = 140. July cycle gross (USD equiv):
-// 521,180.00 + 63,072.00 + 28,228.00 = 612,480.00.
-// ---------------------------------------------------------------------------
-
-const AS_OF = 'Fri, Jul 3, 2026';
-const EUR_USD_SPOT = 1.08; // ECB fix, Jul 2, 2026
-
-type EntityId = 'us' | 'pt' | 'eor';
-type EntityFilter = 'all' | EntityId;
-
-interface Entity {
-  id: EntityId;
-  name: string;
-  legalLine: string;
-  kind: 'Local entity' | 'EOR';
-  glyphColor: keyof typeof GLYPH_TINT;
-  headcount: number;
-  headcountLabel: string;
-  currency: '$' | '€';
-  payrollCents: number; // July cycle gross, local currency
-  payrollCaption: string;
-  usdEquivCents: number | null; // non-null only for non-USD entities
-  frequency: string;
-  paydayLabel: string; // e.g. "Pays Wed, Jul 15"
-  paydayDaysLeft: number; // from Jul 3
-  jurisdictionLine: string;
-}
-
-const ENTITIES: Entity[] = [
-  {
-    id: 'us',
-    name: 'Kestrel Labs, Inc.',
-    legalLine: 'Delaware C-Corp · San Francisco, CA',
-    kind: 'Local entity',
-    glyphColor: 'blue',
-    headcount: 118,
-    headcountLabel: '118 employees',
-    currency: '$',
-    payrollCents: 52_118_000,
-    payrollCaption: 'Jul 1–15 run gross',
-    usdEquivCents: null,
-    frequency: 'Semi-monthly',
-    paydayLabel: 'Pays Wed, Jul 15',
-    paydayDaysLeft: 12,
-    jurisdictionLine: 'Federal + 5 states · CA 64 · WA 18 · NY 14 · MA 9 · TX 13',
-  },
-  {
-    id: 'pt',
-    name: 'Kestrel Portugal, Lda.',
-    legalLine: 'Sociedade por quotas · Lisbon',
-    kind: 'Local entity',
-    glyphColor: 'teal',
-    headcount: 16,
-    headcountLabel: '16 employees',
-    currency: '€',
-    payrollCents: 5_840_000,
-    payrollCaption: 'July gross',
-    usdEquivCents: 6_307_200, // €58,400.00 × 1.0800
-    frequency: 'Monthly',
-    paydayLabel: 'Pays Fri, Jul 24',
-    paydayDaysLeft: 21,
-    jurisdictionLine: 'Portugal · Segurança Social + AT withholding',
-  },
-  {
-    id: 'eor',
-    name: 'EOR — Remote contractors',
-    legalLine: 'via Anchorpoint EOR (MSA-2024-118)',
-    kind: 'EOR',
-    glyphColor: 'purple',
-    headcount: 6,
-    headcountLabel: '6 contractors',
-    currency: '$',
-    payrollCents: 2_822_800,
-    payrollCaption: 'July invoice',
-    usdEquivCents: null,
-    frequency: 'Monthly',
-    paydayLabel: 'Pays Fri, Jul 31',
-    paydayDaysLeft: 28,
-    jurisdictionLine: 'Canada 2 · Ireland 2 · Brazil 1 · Japan 1',
-  },
-];
-
-// Header roll-up: 140 people, $612,480.00 USD-equivalent July cycle gross —
-// the same figure as the fin-payroll-run Jul 15 register.
-const CYCLE_GROSS_USD_CENTS = 61_248_000;
-const TOTAL_HEADCOUNT = 140;
-
-// ---------------------------------------------------------------------------
-// FILING DEADLINES — days-left computed from the frozen Jul 3 instant.
-// Chip urgency: <= 7 days red, <= 21 amber, else neutral.
-// ---------------------------------------------------------------------------
-
-type FilingStatus = 'not-started' | 'in-prep' | 'scheduled' | 'not-due';
-
-interface Filing {
-  id: string;
-  entityId: EntityId;
-  month: string; // date-block month, e.g. 'JUL'
-  day: number;
-  name: string;
-  agency: string;
-  cadence: 'Monthly' | 'Quarterly' | 'Annual';
-  daysLeft: number;
-  status: FilingStatus;
-  amountLine: string;
-}
-
-const FILINGS: Filing[] = [
-  {
-    id: 'f-dri',
-    entityId: 'pt',
-    month: 'JUL',
-    day: 10,
-    name: 'Segurança Social — DRI',
-    agency: 'Instituto da Segurança Social',
-    cadence: 'Monthly',
-    daysLeft: 7,
-    status: 'not-started',
-    // €6,424.00 employee (11%) + €13,870.00 employer (23.75%) on €58,400.00.
-    amountLine: 'Remits €20,294.00 (June remuneration)',
-  },
-  {
-    id: 'f-dmr',
-    entityId: 'pt',
-    month: 'JUL',
-    day: 20,
-    name: 'IRS withholding — DMR',
-    agency: 'Autoridade Tributária',
-    cadence: 'Monthly',
-    daysLeft: 17,
-    status: 'in-prep',
-    amountLine: 'Remits €9,782.00 (June Cat. A withholding)',
-  },
-  {
-    id: 'f-941',
-    entityId: 'us',
-    month: 'JUL',
-    day: 31,
-    name: 'Form 941 — Q2 2026',
-    agency: 'IRS',
-    cadence: 'Quarterly',
-    daysLeft: 28,
-    status: 'in-prep',
-    amountLine: 'Reports Q2 wages · deposits already made via EFTPS',
-  },
-  {
-    id: 'f-de9',
-    entityId: 'us',
-    month: 'JUL',
-    day: 31,
-    name: 'DE 9 / DE 9C — Q2',
-    agency: 'California EDD',
-    cadence: 'Quarterly',
-    daysLeft: 28,
-    status: 'scheduled',
-    amountLine: 'Auto-files with the Q2 close · 64 CA employees',
-  },
-  {
-    id: 'f-wapfml',
-    entityId: 'us',
-    month: 'JUL',
-    day: 31,
-    name: 'WA Paid Leave & WA Cares — Q2',
-    agency: 'Washington ESD',
-    cadence: 'Quarterly',
-    daysLeft: 28,
-    status: 'scheduled',
-    amountLine: 'Auto-files with the Q2 close · 18 WA employees',
-  },
-  {
-    id: 'f-w2',
-    entityId: 'us',
-    month: 'FEB',
-    day: 1,
-    name: 'W-2 / W-3 — TY 2026',
-    agency: 'IRS / SSA',
-    cadence: 'Annual',
-    daysLeft: 213,
-    status: 'not-due',
-    amountLine: 'Annual wage statements · opens after the Dec 31 run',
-  },
-];
-
-const FILING_STATUS_META: Record<
-  FilingStatus,
-  {label: string; color: TokenColor}
-> = {
-  'not-started': {label: 'Not started', color: 'red'},
-  'in-prep': {label: 'In prep', color: 'blue'},
-  scheduled: {label: 'Scheduled', color: 'green'},
-  'not-due': {label: 'Not due yet', color: 'gray'},
-};
-
-function daysLeftChip(daysLeft: number): {label: string; color: TokenColor} {
-  if (daysLeft <= 7) {
-    return {label: `${daysLeft}d left`, color: 'red'};
-  }
-  if (daysLeft <= 21) {
-    return {label: `${daysLeft}d left`, color: 'orange'};
-  }
-  return {label: `${daysLeft}d left`, color: 'gray'};
-}
-
-// ---------------------------------------------------------------------------
-// COMPLIANCE REGISTER — registrations, tax accounts, insurance, agreements.
-// One amber row: the pending Colorado registration (first Denver hire
-// starts Aug 3). US state headcounts sum to 118: 64+18+14+9+13.
-// ---------------------------------------------------------------------------
-
-type ComplianceStatus = 'active' | 'pending' | 'review';
-
-// The Table generic requires rows assignable to Record<string, unknown>.
-interface ComplianceRow extends Record<string, unknown> {
-  id: string;
-  entityId: EntityId;
-  name: string;
-  note?: string;
-  type: 'Registration' | 'Tax account' | 'Insurance' | 'Agreement';
-  jurisdiction: string;
-  reference: string;
-  status: ComplianceStatus;
-  verified: string;
-  hasStatusCheck?: boolean;
-}
-
-// Compact fixture rows (tuple pattern): [id, entityId, name, type,
-// jurisdiction, reference, status, verified, note?, hasStatusCheck?].
-type ComplianceSpec = [
-  string,
-  EntityId,
-  string,
-  ComplianceRow['type'],
-  string,
-  string,
-  ComplianceStatus,
-  string,
-  string?,
-  boolean?,
-];
-
-const COMPLIANCE_SPECS: ComplianceSpec[] = [
-  // --- Kestrel Labs, Inc. (US) — 9 active, 1 pending -----------------------
-  ['c-ein', 'us', 'Federal EIN', 'Registration', 'Federal', '84-3921647',
-    'active', 'Mar 2, 2026'],
-  ['c-eftps', 'us', 'EFTPS deposit enrollment', 'Tax account', 'Federal',
-    'BATCH-2214', 'active', 'Mar 2, 2026'],
-  ['c-ca', 'us', 'CA EDD employer account', 'Tax account',
-    'California · 64 ppl', '921-4487-1', 'active', 'Apr 14, 2026'],
-  ['c-wa', 'us', 'WA ESD + L&I accounts', 'Tax account',
-    'Washington · 18 ppl', '604-118-334', 'active', 'Apr 14, 2026'],
-  ['c-ny', 'us', 'NY withholding + UI', 'Tax account', 'New York · 14 ppl',
-    'NY-88-41172', 'active', 'Apr 20, 2026'],
-  ['c-ma', 'us', 'MA DOR / DUA accounts', 'Tax account',
-    'Massachusetts · 9 ppl', 'WTH-4471820', 'active', 'Apr 20, 2026'],
-  ['c-tx', 'us', 'TX TWC unemployment account', 'Tax account',
-    'Texas · 13 ppl', '14-887729-6', 'active', 'May 5, 2026'],
-  ['c-co', 'us', 'CO wage withholding + UI', 'Registration',
-    'Colorado · hire Aug 3', 'FILED-0626', 'pending', 'Filed Jun 26, 2026',
-    'First Denver hire (Maya Brooks, Platform) starts Aug 3 — CDLE account number pending.',
-    true],
-  ['c-wc', 'us', 'Workers’ comp policy — The Hartford', 'Insurance',
-    'All US states', 'WC-8834412', 'active', 'Renews Jan 1, 2027'],
-  ['c-agent', 'us', 'Registered-agent coverage — CSC', 'Registration',
-    '5 states + DE', 'RA-118-05', 'active', 'Jun 1, 2026'],
-  // --- Kestrel Portugal, Lda. — 5 active ------------------------------------
-  ['c-nipc', 'pt', 'NIPC — commercial registry', 'Registration', 'Portugal',
-    'PT 517 442 908', 'active', 'Feb 6, 2026'],
-  ['c-ss', 'pt', 'Segurança Social employer no.', 'Tax account', 'Portugal',
-    '25118244716', 'active', 'Feb 6, 2026'],
-  ['c-at', 'pt', 'AT withholding — Cat. A', 'Tax account', 'Portugal',
-    '517442908', 'active', 'Feb 6, 2026'],
-  ['c-fid', 'pt', 'Work-accident insurance — Fidelidade', 'Insurance',
-    'Portugal', 'AP-2210443', 'active', 'Renews Mar 1, 2027'],
-  ['c-fct', 'pt', 'FCT / FGCT compensation funds', 'Tax account', 'Portugal',
-    '517442908-01', 'active', 'Mar 12, 2026'],
-  // --- EOR — Anchorpoint ----------------------------------------------------
-  ['c-msa', 'eor', 'Anchorpoint EOR master agreement', 'Agreement', 'Global',
-    'MSA-2024-118', 'active', 'Renewed May 8, 2026'],
-  ['c-contracts', 'eor', 'Local employment contracts', 'Agreement',
-    '4 countries', '6/6 signed', 'active', 'Jun 3, 2026'],
-  ['c-class', 'eor', 'Contractor classification review', 'Agreement',
-    'CA · IE · BR · JP', 'CR-2026-06', 'active', 'Jun 12, 2026'],
-  ['c-ie', 'eor', 'Ireland conversion assessment', 'Registration',
-    'Ireland · 2 contractors', 'EXP-IE-01', 'review', 'Opened Jun 18, 2026',
-    'Feeds the Ireland entity request — see the expansion note.'],
-];
-
-const COMPLIANCE_ROWS: ComplianceRow[] = COMPLIANCE_SPECS.map(
-  ([id, entityId, name, type, jurisdiction, reference, status, verified, note, hasStatusCheck]) => ({
-    id, entityId, name, type, jurisdiction, reference, status, verified, note, hasStatusCheck,
-  }),
-);
-
-const COMPLIANCE_STATUS_META: Record<
-  ComplianceStatus,
-  {label: string; variant: 'success' | 'warning' | 'info'}
-> = {
-  active: {label: 'Active', variant: 'success'},
-  pending: {label: 'Pending', variant: 'warning'},
-  review: {label: 'Under review', variant: 'info'},
-};
-
-// ---------------------------------------------------------------------------
-// FX EXPOSURE — EUR payroll hedge program, H2 2026 (Jul–Dec).
-// Monthly EUR employer cost: €58,400.00 gross + €13,870.00 employer SS
-// = €72,270.00; 6 months = €433,620.00. Hedged €260,000.00 (~60%) via two
-// forwards; unhedged €173,620.00 × 1.0800 spot = $187,509.60.
-// ---------------------------------------------------------------------------
-
-const FX = {
-  exposureCents: 43_362_000,
-  hedgedCents: 26_000_000,
-  unhedgedCents: 17_362_000,
-  hedgedPctLabel: '60%',
-  unhedgedPctLabel: '40%',
-  spotLabel: '1.0800 · ECB fix, Jul 2',
-  unhedgedAtSpotUsdCents: 18_750_960,
-  policyLine: 'Policy: keep ≥ 50% of rolling 6-month EUR payroll hedged',
-  forwards: [
-    {
-      id: 'FWD-2026-031',
-      amountCents: 13_000_000,
-      rateLabel: '@ 1.0765',
-      settles: 'Settles Sep 30, 2026',
-      bank: 'Meridian Bank',
-    },
-    {
-      id: 'FWD-2026-044',
-      amountCents: 13_000_000,
-      rateLabel: '@ 1.0812',
-      settles: 'Settles Dec 31, 2026',
-      bank: 'Meridian Bank',
-    },
-  ],
-} as const;
-
-// ---------------------------------------------------------------------------
-// COUNTRY EXPANSION — Ireland entity request EXP-IE-01, under review.
-// ---------------------------------------------------------------------------
-
-const EXPANSION = {
-  requestId: 'EXP-IE-01',
-  country: 'Ireland — Kestrel Ireland Ltd (proposed)',
-  summary:
-    'Convert 2 Anchorpoint EOR contractors (Aoife Byrne — Senior SRE, ' +
-    'Cillian Walsh — Data engineer) to a local entity; 3 Dublin ' +
-    'engineering hires planned for H2 2026.',
-  financeNote:
-    'EOR premium at current Ireland headcount runs $2,340.00/mo; the ' +
-    'entity breaks even at 4 heads. Recommend approval if all 3 H2 ' +
-    'requisitions are confirmed. — Elena Voss, Jun 30',
-  decisionTarget: 'Due Jul 24, 2026',
-  steps: [
-    {
-      id: 'x-req',
-      label: 'Requested — Priya Raman',
-      detail: 'Jun 18, 2026',
-      state: 'done' as const,
-    },
-    {
-      id: 'x-fin',
-      label: 'Finance model — Elena Voss',
-      detail: 'Jun 30, 2026',
-      state: 'done' as const,
-    },
-    {
-      id: 'x-legal',
-      label: 'Legal review — Arden & Gray LLP',
-      detail: 'Started Jul 2 · est. 3 weeks',
-      state: 'current' as const,
-    },
-    {
-      id: 'x-decision',
-      label: 'Decision — Finance & Legal',
-      detail: 'Target Jul 24, 2026',
-      state: 'upcoming' as const,
-    },
-  ],
-} as const;
-
-// ---------------------------------------------------------------------------
-// ENTITY CARD — selectable <button> tile; selection drives the compliance
-// filter below the fold.
-// ---------------------------------------------------------------------------
-
-function complianceSummary(entityId: EntityId): {
-  variant: 'success' | 'warning';
-  label: string;
-} {
-  const rows = COMPLIANCE_ROWS.filter(row => row.entityId === entityId);
-  const open = rows.filter(row => row.status === 'pending').length;
-  const done = rows.filter(row => row.status === 'active').length;
-  return open > 0
-    ? {variant: 'warning', label: `${done}/${rows.length} complete · ${open} pending`}
-    : {variant: 'success', label: `${done}/${rows.length} complete`};
-}
-
-function EntityCard({
-  entity,
-  isSelected,
-  onSelect,
-}: {
-  entity: Entity;
-  isSelected: boolean;
-  onSelect: (id: EntityId) => void;
-}) {
-  const summary = complianceSummary(entity.id);
-  const payday = daysLeftChip(entity.paydayDaysLeft);
-  const fmt = entity.currency === '€' ? eur : usd;
+function Mark() {
   return (
-    <button
-      type="button"
-      aria-pressed={isSelected}
-      onClick={() => onSelect(entity.id)}
-      style={
-        isSelected
-          ? {...styles.entityCard, ...styles.entityCardSelected}
-          : styles.entityCard
-      }>
-      <HStack gap={3} vAlign="center">
-        <span
-          style={{
-            ...styles.entityGlyph,
-            backgroundColor: GLYPH_TINT[entity.glyphColor],
-            color: CAT_COLOR[entity.glyphColor],
-          }}
-          aria-hidden>
-          <Icon
-            icon={entity.kind === 'EOR' ? GlobeIcon : Building2Icon}
-            size="sm"
-            color="inherit"
-          />
+    <svg viewBox="0 0 28 28" aria-hidden {...stylex.props(s.mark)}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <circle cx="14" cy="14" r="7.500" fill="none" stroke="var(--gp-on)" strokeWidth="1.700" />
+      <path d="M14 6.500v15A7.500 7.500 0 0 0 14 6.500Z" fill="var(--gp-on)" />
+    </svg>
+  );
+}
+
+function Flag({code, isBig}: {code: Code; isBig?: boolean}) {
+  const id = `gp-${code}${isBig ? '-big' : ''}`;
+  return (
+    <svg viewBox="0 0 18 18" aria-hidden {...stylex.props(isBig ? s.flagBig : s.flag)}>
+      <clipPath id={id}><circle cx="9" cy="9" r="9" /></clipPath>
+      <g clipPath={`url(#${id})`}>
+        {code === 'US' && <><path fill="#fff" d="M0 0h18v18H0z" /><path fill="#C8313E" d="M0 0h18v2.600H0zM0 5.200h18v2.600H0zM0 10.400h18V13H0zM0 15.600h18V18H0z" /><path fill="#2B4A8B" d="M0 0h9.500v7.800H0z" /></>}
+        {code === 'SG' && <><path fill="#fff" d="M0 0h18v18H0z" /><path fill="#D8313E" d="M0 0h18v9H0z" /><circle cx="6.500" cy="4.800" r="2.600" fill="#fff" /><circle cx="7.700" cy="4.800" r="2.300" fill="#D8313E" /><path d="M8 3.700h.8M10 3.700h.8M9 2.400h.8M8.400 5.800h.8M10 5.800h.8" stroke="#fff" strokeWidth=".9" /></>}
+        {code === 'IN' && <><path fill="#F0913A" d="M0 0h18v6H0z" /><path fill="#fff" d="M0 6h18v6H0z" /><path fill="#1F8A4C" d="M0 12h18v6H0z" /><circle cx="9" cy="9" r="2" fill="none" stroke="#2B4A8B" /></>}
+        {code === 'PT' && <><path fill="#C8313E" d="M0 0h18v18H0z" /><path fill="#1F7A44" d="M0 0h7v18H0z" /><circle cx="7" cy="9" r="2.800" fill="#F2C73B" /></>}
+        {code === 'DE' && <><path fill="#22242A" d="M0 0h18v6H0z" /><path fill="#C8313E" d="M0 6h18v6H0z" /><path fill="#F2C73B" d="M0 12h18v6H0z" /></>}
+        {code === 'GB' && <><path fill="#2B4A8B" d="M0 0h18v18H0z" /><path stroke="#fff" strokeWidth="3.400" d="M0 0l18 18M18 0L0 18" /><path stroke="#fff" strokeWidth="5.600" d="M9 0v18M0 9h18" /><path stroke="#C8313E" strokeWidth="3" d="M9 0v18M0 9h18" /></>}
+        {code === 'CA' && <><path fill="#fff" d="M0 0h18v18H0z" /><path fill="#C8313E" d="M0 0h4.500v18H0zM13.500 0H18v18h-4.500zM9 4.500l1.200 2 1.600-.5-.5 2.400 1.200.9-2.300 1.400.1 2.300h-.7L9 12l-.6 1h-.7l.1-2.300L5.500 9.300l1.200-.9L6.200 6l1.600.5z" /></>}
+        {code === 'BR' && <><path fill="#1F8A4C" d="M0 0h18v18H0z" /><path fill="#F2C73B" d="M9 3l7 6-7 6-7-6z" /><circle cx="9" cy="9" r="2.900" fill="#2B4A8B" /></>}
+      </g>
+    </svg>
+  );
+}
+
+function Lane({c}: {c: Country}) {
+  const isHot = c.state === 'waiting' && c.cutoff - NOW < 12;
+  const isDone = c.state !== 'waiting';
+  const from = Math.min(NOW, c.cutoff);
+  return (
+    <span {...stylex.props(s.lane)}>
+      {nightsOf(c.offset).map(n => <span key={n.from} {...stylex.props(s.night)} style={{insetInlineStart: `${place(n.from)}%`, width: `${place(n.to) - place(n.from)}%`}} />)}
+      <span {...stylex.props(s.tail)} style={{insetInlineStart: `${place(c.cutoff)}%`, width: `${place(c.payday) - place(c.cutoff)}%`}} />
+      <span {...stylex.props(s.fuse, isHot && s.fuseHot, isDone && s.fuseDone)} style={{insetInlineStart: `${place(c.state === 'sent' ? AXIS_START : from)}%`, width: `${place(c.cutoff) - place(c.state === 'sent' ? AXIS_START : from)}%`}} />
+      <span {...stylex.props(s.payday, isDone && s.paydayOn)} style={{insetInlineStart: `${place(c.payday)}%`}} />
+      <span {...stylex.props(s.nowLine)} style={{insetInlineStart: `${place(NOW)}%`}} />
+    </span>
+  );
+}
+
+function Spark({c, isLocked}: {c: Country; isLocked: boolean}) {
+  const points = history(c);
+  const low = Math.min(...points);
+  const high = Math.max(...points);
+  const x = (i: number) => (i / (points.length - 1)) * 300;
+  const y = (v: number) => 50 - ((v - low) / (high - low || 1)) * 44;
+  const d = points.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+  return (
+    <svg viewBox="0 0 300 56" preserveAspectRatio="none" role="img" aria-label={`${c.currency} to US dollars over 30 days`} {...stylex.props(s.spark)}>
+      <path d={`${d}L300 56L0 56Z`} fill="var(--gp-tint)" />
+      <path d={d} fill="none" stroke="var(--color-accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      {isLocked && <path d={`M0 ${y(c.rate)}H300`} stroke="var(--color-text-primary)" strokeWidth="1.500" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />}
+    </svg>
+  );
+}
+
+function CountryPanel({c, isSheet, isLocal, isLocked, onLock, onApprove}: {c: Country; isSheet?: boolean; isLocal: boolean; isLocked: boolean; onLock: (v: boolean) => void; onApprove: () => void}) {
+  const {net, tax, social, employer, cost} = split(c);
+  const show = (n: number) => (isLocal ? money(n, c.currency) : money(n * c.rate, 'USD'));
+  const values = {net, tax, social, employer};
+  const now = localOf(NOW, c.offset);
+  const isHot = c.state === 'waiting' && c.cutoff - NOW < 12;
+  const change = cost * (c.rate - c.juneRate);
+  return (
+    <div {...stylex.props(s.panel, isSheet && s.panelSheet)}>
+      <div {...stylex.props(s.panelTop)}>
+        <Flag code={c.code} isBig />
+        <div {...stylex.props(s.stack)}>
+          <h2 {...stylex.props(s.panelName)}>{c.name}</h2>
+          <span {...stylex.props(s.quiet, s.num)}>{c.people} people, {clock(now.hour)} in {c.city}</span>
+        </div>
+      </div>
+
+      <div {...stylex.props(s.count)}>
+        <span {...stylex.props(s.quiet)}>{c.state === 'sent' ? 'Sent to the bank' : c.state === 'approved' ? 'Goes to the bank in' : 'Time left to approve'}</span>
+        <span {...stylex.props(s.big, isHot && s.warn)}>{c.state === 'sent' ? when(c.cutoff, c.offset) : leftText(c.cutoff)}</span>
+        <span {...stylex.props(s.quiet, s.num)}>
+          {c.state === 'sent' ? `People get paid ${DAYS[localOf(c.payday, c.offset).day]}` : c.offset === -7 ? `Cutoff is ${when(c.cutoff, c.offset)}` : `${when(c.cutoff, c.offset)} there, ${when(c.cutoff, -7)} here`}
         </span>
-        <StackItem size="fill" style={{minWidth: 0}}>
-          <VStack gap={0}>
-            <HStack gap={2} vAlign="center">
-              <Text type="label" maxLines={1}>
-                {entity.name}
-              </Text>
-              <Token
-                size="sm"
-                color={entity.kind === 'EOR' ? 'purple' : 'gray'}
-                label={entity.kind}
-              />
-            </HStack>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {entity.legalLine}
-            </Text>
-          </VStack>
-        </StackItem>
-        {isSelected ? (
-          <Icon icon={CheckCircle2Icon} size="sm" color="accent" />
-        ) : null}
-      </HStack>
-      <HStack gap={4} vAlign="end" wrap="wrap">
-        <div style={styles.entityStatCol}>
-          <Text type="supporting" color="secondary">
-            {entity.payrollCaption}
-          </Text>
-          <span style={styles.entityFigure}>{fmt(entity.payrollCents)}</span>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {entity.usdEquivCents !== null
-              ? `≈ ${usd(entity.usdEquivCents)} @ ${EUR_USD_SPOT.toFixed(4)}`
-              : `${entity.frequency} · USD`}
-          </Text>
+      </div>
+
+      {c.note && c.state === 'waiting' && (
+        <div {...stylex.props(s.note)}>
+          <span {...stylex.props(s.noteIcon)}><Icon icon={TriangleAlertIcon} size="sm" color="inherit" /></span>
+          {c.note}
         </div>
-        <StackItem size="fill" />
-        <div style={{...styles.entityStatCol, alignItems: 'flex-end'}}>
-          <HStack gap={1} vAlign="center">
-            <Icon icon={UsersIcon} size="xsm" color="secondary" />
-            <Text type="label" size="sm" hasTabularNumbers>
-              {entity.headcountLabel}
-            </Text>
-          </HStack>
-          <Token
-            size="sm"
-            color={payday.color === 'red' ? 'orange' : payday.color}
-            icon={<Icon icon={CalendarClockIcon} size="xsm" color="inherit" />}
-            label={`${entity.paydayLabel} · ${payday.label}`}
-          />
-        </div>
-      </HStack>
-      <div style={styles.entityFooter}>
-        <HStack gap={1} vAlign="center">
-          <StatusDot
-            variant={summary.variant}
-            label={summary.variant === 'warning' ? 'Needs attention' : 'Complete'}
-          />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {summary.label}
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {entity.jurisdictionLine}
-        </Text>
-      </div>
-    </button>
-  );
-}
+      )}
 
-// ---------------------------------------------------------------------------
-// FILING TILE — one deadline in the calendar strip. The single red filing
-// (Segurança Social DRI, 7 days out) carries a working "Start prep" action.
-// ---------------------------------------------------------------------------
-
-// Short entity names keep the one-line tile meta from double-truncating.
-const ENTITY_SHORT: Record<EntityId, string> = {
-  us: 'US entity',
-  pt: 'Portugal',
-  eor: 'EOR',
-};
-
-function FilingTile({
-  filing,
-  status,
-  onStartPrep,
-}: {
-  filing: Filing;
-  status: FilingStatus;
-  onStartPrep: (id: string) => void;
-}) {
-  const isUrgent = filing.daysLeft <= 7;
-  const chip = daysLeftChip(filing.daysLeft);
-  const statusMeta = FILING_STATUS_META[status];
-  return (
-    <div
-      style={
-        isUrgent
-          ? {...styles.deadlineTile, ...styles.deadlineTileUrgent}
-          : styles.deadlineTile
-      }>
-      <div style={styles.dateBlock} aria-hidden>
-        <span style={styles.dateBlockMonth}>{filing.month}</span>
-        <span style={styles.dateBlockDay}>{filing.day}</span>
-      </div>
-      <VStack gap={1} style={{minWidth: 0, flex: 1}}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <Text type="label" maxLines={1}>
-              {filing.name}
-            </Text>
-          </StackItem>
-          <Token
-            size="sm"
-            color={chip.color}
-            label={chip.label}
-            style={{flexShrink: 0}}
-          />
-        </HStack>
-        <Text type="supporting" color="secondary" maxLines={1}>
-          {filing.agency} · {filing.cadence} · {ENTITY_SHORT[filing.entityId]}
-        </Text>
-        <Text type="supporting" color="secondary" maxLines={1} hasTabularNumbers>
-          {filing.amountLine}
-        </Text>
-        <HStack gap={2} vAlign="center">
-          <Token
-            size="sm"
-            color={statusMeta.color}
-            label={statusMeta.label}
-            style={{flexShrink: 0}}
-          />
-          {isUrgent && status === 'not-started' ? (
-            <Button
-              label="Start prep"
-              size="sm"
-              variant="secondary"
-              onClick={() => onStartPrep(filing.id)}
-            />
-          ) : null}
-          {isUrgent && status !== 'not-started' ? (
-            <Text type="supporting" color="secondary">
-              Assigned to Elena Voss
-            </Text>
-          ) : null}
-        </HStack>
-      </VStack>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// COMPLIANCE TABLE — columns; compact drops Type and Verified so item /
-// jurisdiction / reference / status never crush.
-// ---------------------------------------------------------------------------
-
-function ItemCell({
-  row,
-  onCheckStatus,
-}: {
-  row: ComplianceRow;
-  onCheckStatus: () => void;
-}) {
-  return (
-    <VStack gap={0} style={{minWidth: 0, paddingBlock: 'var(--spacing-1)'}}>
-      <Text type="label" maxLines={1}>
-        {row.name}
-      </Text>
-      {row.note !== undefined ? (
-        <Text type="supporting" color="secondary" maxLines={2}>
-          {row.note}
-        </Text>
-      ) : null}
-      {row.hasStatusCheck === true ? (
-        <div style={{marginTop: 'var(--spacing-1)'}}>
-          <Button
-            label="Check status"
-            size="sm"
-            variant="secondary"
-            onClick={onCheckStatus}
-          />
-        </div>
-      ) : null}
-    </VStack>
-  );
-}
-
-function buildComplianceColumns(
-  isCompact: boolean,
-  onCheckStatus: () => void,
-): TableColumn<ComplianceRow>[] {
-  const columns: TableColumn<ComplianceRow>[] = [
-    {
-      key: 'name',
-      header: 'Item',
-      width: proportional(2, {minWidth: 240}),
-      renderCell: (row: ComplianceRow) => (
-        <ItemCell row={row} onCheckStatus={onCheckStatus} />
-      ),
-    },
-  ];
-  if (!isCompact) {
-    columns.push({
-      key: 'type',
-      header: 'Type',
-      width: pixel(110),
-      renderCell: (row: ComplianceRow) => (
-        <Text type="body" color="secondary" maxLines={1}>
-          {row.type}
-        </Text>
-      ),
-    });
-  }
-  columns.push(
-    {
-      key: 'jurisdiction',
-      header: 'Jurisdiction',
-      width: pixel(170),
-      renderCell: (row: ComplianceRow) => (
-        <Text type="body" maxLines={1}>
-          {row.jurisdiction}
-        </Text>
-      ),
-    },
-    {
-      key: 'reference',
-      header: 'Account / ref',
-      width: pixel(140),
-      renderCell: (row: ComplianceRow) => (
-        <span style={styles.refCell}>{row.reference}</span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      width: pixel(120),
-      renderCell: (row: ComplianceRow) => {
-        const meta = COMPLIANCE_STATUS_META[row.status];
-        return <Badge variant={meta.variant} label={meta.label} />;
-      },
-    },
-  );
-  if (!isCompact) {
-    columns.push({
-      key: 'verified',
-      header: 'Verified',
-      width: pixel(130),
-      renderCell: (row: ComplianceRow) => (
-        <Text type="body" color="secondary" maxLines={1} hasTabularNumbers>
-          {row.verified}
-        </Text>
-      ),
-    });
-  }
-  return columns;
-}
-
-// ---------------------------------------------------------------------------
-// FX EXPOSURE WIDGET — hedged/unhedged split of the H2 2026 EUR payroll.
-// ---------------------------------------------------------------------------
-
-function FxExposureCard() {
-  return (
-    <div style={styles.widgetCard}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={ArrowRightLeftIcon} size="sm" color="secondary" />
-        <Heading level={2}>FX exposure</Heading>
-        <StackItem size="fill" />
-        <Token
-          size="sm"
-          color="green"
-          label="Within policy"
-          style={{flexShrink: 0}}
-        />
-      </HStack>
-      <VStack gap={1}>
-        <Text type="supporting" color="secondary">
-          H2 2026 EUR payroll + employer charges (Jul–Dec)
-        </Text>
-        <span style={styles.fxFigure}>{eur(FX.exposureCents)}</span>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          6 × €72,270.00/mo (€58,400.00 gross + €13,870.00 employer SS)
-        </Text>
-      </VStack>
-      {/* Hedged/unhedged split bar — legend below labels each segment. */}
-      <div
-        style={styles.fxBar}
-        role="img"
-        aria-label={`Hedged ${eur(FX.hedgedCents)} (${FX.hedgedPctLabel}), unhedged ${eur(FX.unhedgedCents)} (${FX.unhedgedPctLabel})`}>
-        <span
-          style={{flexGrow: 60, backgroundColor: CAT_COLOR.teal}}
-          aria-hidden
-        />
-        <span
-          style={{flexGrow: 40, backgroundColor: CAT_COLOR.orange}}
-          aria-hidden
-        />
-      </div>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <span
-            style={{...styles.fxLegendSwatch, backgroundColor: CAT_COLOR.teal}}
-            aria-hidden
-          />
-          <Text type="label" size="sm">
-            Hedged
-          </Text>
-          <StackItem size="fill" />
-          <Text type="body" hasTabularNumbers style={styles.numericCell}>
-            {eur(FX.hedgedCents)} · {FX.hedgedPctLabel}
-          </Text>
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <span
-            style={{...styles.fxLegendSwatch, backgroundColor: CAT_COLOR.orange}}
-            aria-hidden
-          />
-          <Text type="label" size="sm">
-            Unhedged
-          </Text>
-          <StackItem size="fill" />
-          <Text type="body" hasTabularNumbers style={styles.numericCell}>
-            {eur(FX.unhedgedCents)} · {FX.unhedgedPctLabel}
-          </Text>
-        </HStack>
-      </VStack>
-      <Divider />
-      <VStack gap={2}>
-        {FX.forwards.map(forward => (
-          <VStack key={forward.id} gap={0}>
-            <HStack gap={2} vAlign="center">
-              <Token
-                size="sm"
-                color="teal"
-                label={forward.id}
-                style={{flexShrink: 0}}
-              />
-              <StackItem size="fill" />
-              <Text type="body" hasTabularNumbers style={styles.numericCell}>
-                {eur(forward.amountCents)} {forward.rateLabel}
-              </Text>
-            </HStack>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {forward.settles} · {forward.bank}
-            </Text>
-          </VStack>
-        ))}
-      </VStack>
-      <MetadataList>
-        <MetadataListItem label="Spot rate">
-          <Text type="body" hasTabularNumbers>
-            {FX.spotLabel}
-          </Text>
-        </MetadataListItem>
-        <MetadataListItem label="Unhedged at spot">
-          <Text type="body" hasTabularNumbers>
-            {usd(FX.unhedgedAtSpotUsdCents)}
-          </Text>
-        </MetadataListItem>
-      </MetadataList>
-      <Text type="supporting" color="secondary">
-        {FX.policyLine}
-      </Text>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// COUNTRY-EXPANSION NOTE — Ireland entity request, under review.
-// ---------------------------------------------------------------------------
-
-function ExpansionCard({onOpenRequest}: {onOpenRequest: () => void}) {
-  return (
-    <div style={styles.widgetCard}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Icon icon={MapPinIcon} size="sm" color="secondary" />
-        <Heading level={2}>Entity expansion</Heading>
-        <StackItem size="fill" />
-        <Badge variant="info" label="Under review" />
-      </HStack>
-      <VStack gap={1}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill" style={{minWidth: 0}}>
-            <Text type="label">{EXPANSION.country}</Text>
-          </StackItem>
-          <Token
-            size="sm"
-            color="gray"
-            label={EXPANSION.requestId}
-            style={{flexShrink: 0}}
-          />
-        </HStack>
-        <Text type="supporting" color="secondary">
-          {EXPANSION.summary}
-        </Text>
-      </VStack>
-      <div style={styles.noteQuote}>
-        <HStack gap={2} vAlign="start">
-          <Avatar name="Elena Voss" size="sm" />
-          <Text type="supporting" color="secondary">
-            {EXPANSION.financeNote}
-          </Text>
-        </HStack>
-      </div>
-      <VStack gap={2}>
-        {EXPANSION.steps.map(step => (
-          <div key={step.id} style={styles.timelineRow}>
-            <span style={styles.timelineDot}>
-              <StatusDot
-                variant={
-                  step.state === 'done'
-                    ? 'success'
-                    : step.state === 'current'
-                      ? 'warning'
-                      : 'neutral'
-                }
-                label={
-                  step.state === 'done'
-                    ? 'Done'
-                    : step.state === 'current'
-                      ? 'In progress'
-                      : 'Upcoming'
-                }
-              />
-            </span>
-            <VStack gap={0} style={{minWidth: 0}}>
-              <Text type="label" size="sm">
-                {step.label}
-              </Text>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {step.detail}
-              </Text>
-            </VStack>
+      <dl {...stylex.props(s.lines)}>
+        {PARTS.filter(p => values[p.id] > 0).map(p => (
+          <div key={p.id} {...stylex.props(s.line)}>
+            <span {...stylex.props(s.swatch)} style={{backgroundColor: p.color}} />
+            <dt>{p.id === 'employer' ? c.employerName : p.name}</dt>
+            <dd {...stylex.props(s.dd)}>{show(values[p.id])}</dd>
           </div>
         ))}
-      </VStack>
-      <HStack gap={2} vAlign="center">
-        <Button
-          label="Open request"
-          size="sm"
-          variant="secondary"
-          icon={<Icon icon={FileTextIcon} size="sm" />}
-          onClick={onOpenRequest}
-        />
-        <StackItem size="fill" />
-        <HStack gap={1} vAlign="center">
-          <Icon icon={ClockIcon} size="xsm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            {EXPANSION.decisionTarget}
-          </Text>
-        </HStack>
-      </HStack>
+        <div {...stylex.props(s.line, s.lineSum)}><span /><dt>Total cost</dt><dd {...stylex.props(s.dd)}>{show(cost)}</dd></div>
+      </dl>
+
+      {c.currency !== 'USD' && (
+        <div {...stylex.props(s.fx)}>
+          <div {...stylex.props(s.fxTop)}>
+            <div {...stylex.props(s.stack)}>
+              <span {...stylex.props(s.name, s.num)}>1 {c.currency} = ${c.rate.toFixed(c.rate < 0.1 ? 5 : 4)}</span>
+              <span {...stylex.props(s.quiet, s.num)}>{change >= 0 ? `Costs ${money(change, 'USD')} more than at June’s rate` : `Costs ${money(-change, 'USD')} less than at June’s rate`}</span>
+            </div>
+            {isLocked && <Icon icon={LockIcon} size="sm" color="accent" />}
+          </div>
+          <Spark c={c} isLocked={isLocked} />
+          {c.state === 'sent' ? (
+            <span {...stylex.props(s.quiet)}>Converted when it was sent.</span>
+          ) : (
+            <Switch label={isLocked ? 'Rate locked until payday' : 'Lock this rate until payday'} labelPosition="start" labelSpacing="spread" width="100%" value={isLocked} onChange={onLock} />
+          )}
+        </div>
+      )}
+
+      {c.state === 'waiting' ? (
+        <Button label={`Approve ${show(cost)}`} variant="primary" size="lg" width="100%" onClick={onApprove} />
+      ) : (
+        <div role="status" {...stylex.props(s.done)}>
+          <span {...stylex.props(s.doneDot)}><Icon icon={CheckIcon} size="sm" color="inherit" /></span>
+          {c.state === 'sent' ? 'Sent this morning' : 'Approved'}
+        </div>
+      )}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-const ENTITY_FILTER_LABEL: Record<EntityFilter, string> = {
-  all: 'All entities',
-  us: 'Kestrel Labs, Inc. (US)',
-  pt: 'Kestrel Portugal, Lda.',
-  eor: 'EOR — Anchorpoint',
-};
+export default function GlobalPayroll() {
+  const hasPanel = useMediaQuery('(min-width: 1120px)');
+  const [countries, setCountries] = useState(START);
+  const [selected, setSelected] = useState<Code>('US');
+  const [isOpen, setIsOpen] = useState(false);
+  const [unit, setUnit] = useState('usd');
+  const [locked, setLocked] = useState<Code[]>(['IN']);
 
-export default function FinGlobalPayrollTemplate() {
-  const toast = useToast();
+  const isLocal = unit === 'local';
+  const current = countries.find(c => c.code === selected) ?? countries[0];
+  const waiting = countries.filter(c => c.state === 'waiting').sort((a, b) => a.cutoff - b.cutoff);
+  const costs = countries.map(c => ({c, parts: split(c), usd: split(c).cost * c.rate})).sort((a, b) => b.usd - a.usd);
+  const total = costs.reduce((sum, r) => sum + r.usd, 0);
+  const headcount = countries.reduce((sum, c) => sum + c.people, 0);
+  const next = waiting[0];
 
-  // Entity-card selection and the SegmentedControl share one filter value;
-  // clicking a selected card toggles back to "All entities".
-  const [filter, setFilter] = useState<EntityFilter>('all');
-  const [filingStatuses, setFilingStatuses] = useState<
-    Record<string, FilingStatus>
-  >({});
-
-  // Responsive contract: <=1180px inlines the end-panel widgets; <=860px
-  // drops the Type/Verified columns and stacks the entity cards.
-  const isPanelInline = useMediaQuery('(max-width: 1180px)');
-  const isCompact = useMediaQuery('(max-width: 860px)');
-
-  const selectEntity = (id: EntityId) => {
-    setFilter(prev => (prev === id ? 'all' : id));
-  };
-
-  const startPrep = (id: string) => {
-    setFilingStatuses(prev => ({...prev, [id]: 'in-prep'}));
-    toast({
-      body: 'DRI prep started — June remuneration data pulled from the Jul run',
-      uniqueID: 'global-payroll-filing',
-    });
-  };
-
-  const checkRegistrationStatus = () => {
-    toast({
-      body: 'CDLE portal: application received Jun 26 — account number expected by Jul 9',
-      uniqueID: 'global-payroll-registration',
-    });
-  };
-
-  const openExpansionRequest = () => {
-    toast({
-      body: `${EXPANSION.requestId} opened — legal review in progress since Jul 2`,
-      uniqueID: 'global-payroll-expansion',
-    });
-  };
-
-  const exportSummary = () => {
-    toast({
-      body: 'entity-summary-2026-07.csv (3 entities, 6 filings) saved to Downloads',
-      uniqueID: 'global-payroll-export',
-    });
-  };
-
-  const requestEntity = () => {
-    toast({
-      body: 'New entity request drafted — routes to Finance & Legal for review',
-      uniqueID: 'global-payroll-request',
-    });
-  };
-
-  // ----- derived state (no effects — everything derives during render) -----
-  const visibleRows = useMemo(
-    () =>
-      filter === 'all'
-        ? COMPLIANCE_ROWS
-        : COMPLIANCE_ROWS.filter(row => row.entityId === filter),
-    [filter],
-  );
-  const pendingCount = visibleRows.filter(
-    row => row.status === 'pending',
-  ).length;
-  // 19 static rows — cheap enough to rebuild per render, no memo needed.
-  const columns = buildComplianceColumns(isCompact, checkRegistrationStatus);
-
-  // ----- header: title + cycle roll-up + actions -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={3} vAlign="center" wrap="wrap">
-        <HStack gap={2} vAlign="center">
-          <Icon icon={LandmarkIcon} size="md" color="secondary" />
-          <Heading level={1}>Global Payroll & Entities</Heading>
-          <Text type="supporting" color="secondary">
-            Kestrel Labs
-          </Text>
-        </HStack>
-        <HStack gap={2} vAlign="center">
-          <Token size="sm" color="gray" label="3 entities" />
-          <Token
-            size="sm"
-            color="gray"
-            label={`${TOTAL_HEADCOUNT} people`}
-            icon={<Icon icon={UsersIcon} size="xsm" color="inherit" />}
-          />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Jul cycle gross {usd(CYCLE_GROSS_USD_CENTS)} (USD equiv)
-          </Text>
-        </HStack>
-        <StackItem size="fill" />
-        <HStack gap={1} vAlign="center">
-          <Icon icon={ClockIcon} size="xsm" color="secondary" />
-          <Text type="supporting" color="secondary">
-            As of {AS_OF}
-          </Text>
-        </HStack>
-        <Button
-          label="Export summary"
-          variant="secondary"
-          size="sm"
-          icon={<Icon icon={DownloadIcon} size="sm" />}
-          onClick={exportSummary}
-        />
-        <Button
-          label="Request entity"
-          variant="primary"
-          size="sm"
-          icon={<Icon icon={PlusIcon} size="sm" />}
-          onClick={requestEntity}
-        />
-      </HStack>
-    </LayoutHeader>
-  );
-
-  // ----- entity cards -----
-  const entitySection = (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <Icon icon={Building2Icon} size="sm" color="secondary" />
-        <Heading level={2}>Entities</Heading>
-        <Text type="supporting" color="secondary">
-          Select an entity to filter the compliance register
-        </Text>
-      </HStack>
-      <div style={styles.entityGrid}>
-        {ENTITIES.map(entity => (
-          <EntityCard
-            key={entity.id}
-            entity={entity}
-            isSelected={filter === entity.id}
-            onSelect={selectEntity}
-          />
-        ))}
-      </div>
-    </VStack>
-  );
-
-  // ----- filing-deadline strip -----
-  const filingSection = (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center" wrap="wrap">
-        <Icon icon={CalendarDaysIcon} size="sm" color="secondary" />
-        <Heading level={2}>Filing deadlines</Heading>
-        <Token
-          size="sm"
-          color="red"
-          icon={<Icon icon={AlertTriangleIcon} size="xsm" color="inherit" />}
-          label="1 due within 7 days"
-        />
-        <StackItem size="fill" />
-        <Text type="supporting" color="secondary">
-          Next 30 days + annual look-ahead · scrolls sideways
-        </Text>
-      </HStack>
-      <div style={styles.deadlineStrip}>
-        {FILINGS.map(filing => (
-          <FilingTile
-            key={filing.id}
-            filing={filing}
-            status={filingStatuses[filing.id] ?? filing.status}
-            onStartPrep={startPrep}
-          />
-        ))}
-      </div>
-    </VStack>
-  );
-
-  // ----- compliance register -----
-  const complianceSection = (
-    <div style={styles.complianceSection}>
-      <div style={styles.complianceToolbar}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={ShieldCheckIcon} size="sm" color="secondary" />
-          <Heading level={2}>Compliance</Heading>
-          <Text type="supporting" color="secondary" maxLines={1}>
-            {ENTITY_FILTER_LABEL[filter]}
-          </Text>
-        </HStack>
-        {pendingCount > 0 ? (
-          <Badge variant="warning" label={`${pendingCount} pending`} />
-        ) : (
-          <Badge variant="success" label="All active" />
-        )}
-        <StackItem size="fill" />
-        <SegmentedControl
-          label="Compliance entity filter"
-          value={filter}
-          onChange={value => setFilter(value as EntityFilter)}
-          size="sm">
-          <SegmentedControlItem label="All" value="all" />
-          <SegmentedControlItem label="US" value="us" />
-          <SegmentedControlItem label="Portugal" value="pt" />
-          <SegmentedControlItem label="EOR" value="eor" />
-        </SegmentedControl>
-      </div>
-      <div style={styles.complianceTableWrap}>
-        <Table<ComplianceRow>
-          data={visibleRows}
-          columns={columns}
-          idKey="id"
-          density="compact"
-          dividers="rows"
-          hasHover
-        />
-      </div>
-    </div>
-  );
-
-  // ----- end-panel widgets (inline below the fold at <=1180px) -----
-  const widgets = (
-    <>
-      <FxExposureCard />
-      <ExpansionCard onOpenRequest={openExpansionRequest} />
-    </>
+  const panel = (isSheet: boolean) => (
+    <CountryPanel
+      c={current}
+      isSheet={isSheet}
+      isLocal={isLocal}
+      isLocked={locked.includes(current.code)}
+      onLock={v => setLocked(prev => (v ? [...prev, current.code] : prev.filter(x => x !== current.code)))}
+      onApprove={() => setCountries(prev => prev.map(c => (c.code === current.code ? {...c, state: 'approved'} : c)))}
+    />
   );
 
   return (
-    <div style={styles.root}>
+    <div style={ROOT}>
       <Layout
         height="fill"
-        header={header}
+        header={
+          <LayoutHeader padding={0} hasDivider>
+            <div {...stylex.props(s.head)}>
+              <Mark />
+              <span {...stylex.props(s.brand)}>Global payroll</span>
+              <span {...stylex.props(s.gap)} />
+              <SegmentedControl label="Show amounts in" value={unit} onChange={setUnit}>
+                <SegmentedControlItem value="usd" label="Dollars" />
+                <SegmentedControlItem value="local" label="Local" />
+              </SegmentedControl>
+            </div>
+          </LayoutHeader>
+        }
         content={
           <LayoutContent padding={0}>
-            <div style={styles.contentFill}>
-              <div style={styles.contentScroll}>
-                {entitySection}
-                {filingSection}
-                {complianceSection}
-                {isPanelInline ? (
-                  <>
-                    <Divider />
-                    <div style={styles.inlineWidgetGrid}>{widgets}</div>
-                  </>
-                ) : null}
-                <HStack gap={1} vAlign="center">
-                  <Icon icon={CircleDollarSignIcon} size="xsm" color="secondary" />
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    Entity totals reconcile with the Jul 15 pay register:{' '}
-                    {usd(52_118_000)} + {eur(5_840_000)} (≈ {usd(6_307_200)}) +{' '}
-                    {usd(2_822_800)} = {usd(CYCLE_GROSS_USD_CENTS)}.
-                  </Text>
-                </HStack>
+            <div {...stylex.props(s.page)}>
+              <div>
+                <h1 {...stylex.props(s.title)}>{next ? `${next.name} closes in ${leftText(next.cutoff)}` : 'Every country is approved'}</h1>
+                <p {...stylex.props(s.lead)}>
+                  {next ? `${waiting.length} ${waiting.length === 1 ? 'country still needs' : 'countries still need'} your approval.` : 'Nothing left to do before Thursday.'} July payroll is {money(total, 'USD')} for {headcount} people.
+                </p>
               </div>
+
+              <section aria-label="Cutoffs this week">
+                <div {...stylex.props(s.board)}>
+                  <div {...stylex.props(s.axis)}>
+                    <div {...stylex.props(s.axisLane)}>
+                      {[1, 2, 3].map(d => <span key={d} {...stylex.props(s.axisDay)} style={{insetInlineStart: `${place(d * 24 + 7)}%`}}>{hasPanel ? `${DAYS[d]}, July ${13 + d}` : DAYS[d].slice(0, 3)}</span>)}
+                      <span {...stylex.props(s.nowTag)} style={{insetInlineStart: `max(28px, ${place(NOW)}%)`}}>9:20 AM</span>
+                    </div>
+                  </div>
+                  {[...countries].sort((a, b) => a.cutoff - b.cutoff).map(c => {
+                    const now = localOf(NOW, c.offset);
+                    const isDone = c.state !== 'waiting';
+                    const isHot = !isDone && c.cutoff - NOW < 12;
+                    return (
+                      <button key={c.code} type="button" aria-pressed={c.code === selected} onClick={() => { setSelected(c.code); setIsOpen(true); }} {...stylex.props(s.row, hasPanel && c.code === selected && s.rowOn)}>
+                        <span {...stylex.props(s.who)}>
+                          <Flag code={c.code} />
+                          <span {...stylex.props(s.stack)}>
+                            <span {...stylex.props(s.name)}>{c.name}</span>
+                            <span {...stylex.props(s.local)}><Icon icon={isNight(now.hour) ? MoonIcon : SunIcon} size="xsm" color="inherit" />{clock(now.hour)} there</span>
+                          </span>
+                        </span>
+                        <Lane c={c} />
+                        <span {...stylex.props(s.state)}>
+                          <span {...stylex.props(s.stateTop, isHot && s.warn, isDone && s.good)}>
+                            {isDone && <Icon icon={CheckIcon} size="sm" color="inherit" />}
+                            {c.state === 'sent' ? 'Sent' : isDone ? 'Approved' : leftText(c.cutoff)}
+                          </span>
+                          <span {...stylex.props(s.quiet, s.num)}>{isLocal ? money(split(c).cost, c.currency) : money(split(c).cost * c.rate, 'USD')}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div {...stylex.props(s.key)}>
+                  <span {...stylex.props(s.keyItem)}><span {...stylex.props(s.keyBar)} style={{backgroundColor: 'var(--gp-open)'}} />Time to approve</span>
+                  <span {...stylex.props(s.keyItem)}><span {...stylex.props(s.keyBar)} style={{backgroundColor: 'var(--color-accent)'}} />Approved</span>
+                  <span {...stylex.props(s.keyItem)}><span {...stylex.props(s.payday, s.keyDot)} />Payday</span>
+                  <span {...stylex.props(s.keyItem)}><span {...stylex.props(s.keyNight)} />Night there</span>
+                </div>
+              </section>
+
+              <section>
+                <div {...stylex.props(s.costHead)}>
+                  <h2 {...stylex.props(s.h2)}>What each country costs</h2>
+                  <div {...stylex.props(s.key)} style={{marginBlockStart: 0}}>
+                    {PARTS.map(p => <span key={p.id} {...stylex.props(s.keyItem)}><span {...stylex.props(s.swatch)} style={{backgroundColor: p.color}} />{p.name}</span>)}
+                  </div>
+                </div>
+                {costs.map(({c, parts, usd}) => (
+                  <div key={c.code} {...stylex.props(s.cost)}>
+                    <span>{c.name}</span>
+                    <span {...stylex.props(s.costBar)}>
+                      {PARTS.map(p => <span key={p.id} {...stylex.props(s.seg)} style={{width: `${((parts[p.id] * c.rate) / costs[0].usd) * 100}%`, backgroundColor: p.color}} />)}
+                    </span>
+                    <span {...stylex.props(s.end, s.strong)}>{isLocal ? money(parts.cost, c.currency) : money(usd, 'USD')}</span>
+                    <span {...stylex.props(s.quiet, s.end, s.wide)}>{isLocal ? money(parts.cost / c.people, c.currency) : money(usd / c.people, 'USD')} each</span>
+                  </div>
+                ))}
+              </section>
             </div>
+            {!hasPanel && (
+              <BottomSheet label={current.name} padding={0} isOpen={isOpen} onOpenChange={setIsOpen}>{panel(true)}</BottomSheet>
+            )}
           </LayoutContent>
         }
-        end={
-          !isPanelInline ? (
-            <LayoutPanel
-              width={340}
-              padding={0}
-              hasDivider
-              label="Treasury and expansion">
-              <div style={styles.panelFill}>
-                <div style={styles.panelScroll}>{widgets}</div>
-              </div>
-            </LayoutPanel>
-          ) : undefined
-        }
+        end={hasPanel ? <LayoutPanel width={380} padding={0} hasDivider label={current.name}>{panel(false)}</LayoutPanel> : undefined}
       />
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-

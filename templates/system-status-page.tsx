@@ -3,1010 +3,849 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (status scenarios, 24h headline stats,
- *   top-error rows, error-type and release breakdowns, 90-day per-service
- *   uptime day arrays, TTFT percentile tables per period, 14-day usage
- *   series with fixed values)
- * @output Public status/observability page for an AI agent platform: a
- *   tinted status band (StatusDot + headline retinted by a page-chrome
- *   scenario Selector), a left-border-divided HeaderStat strip with big
- *   tabular numbers, and a TabList (Errors / Health / Performance / Usage).
- *   Errors: Top Errors Table, By Error Type list with proportional thin
- *   bars, By Release rows with mono 7-char shas. Health: 90-day uptime
- *   segment bars (green/amber/red) for four services. Performance: TTFT
- *   p50/p90/p99 mini-table with a 1h/24h/7d period SegmentedControl.
- *   Usage: four stat cards plus a 14-day inline SVG bar chart with a
- *   per-bar hover readout
- * @position Page template; emitted by `astryx template system-status-page`
+ * System Status Page: the public answer to "is it you or is it me?"
  *
- * Frame: Layout height="fill". LayoutHeader carries the public chrome
- * (brand mark, status domain, scenario Selector, Subscribe button).
- * LayoutContent hosts a centered 960px column: status band, stat strip,
- * TabList, and the active tab's cards. Unlike error-events-monitor this
- * surface is the *public* rollup — aggregates and uptime, not triage.
+ * Frame: one 840px column. The answer comes first, in a sentence. Then the open
+ * incident with its updates, then ninety days of bars for each service, then
+ * what happened before. Subscribing opens a dialog.
  *
- * Responsive contract (useElementWidth on the page wrapper — viewport
- * media queries never fire in the inline demo stage):
- * - Column: maxWidth 960, centered; the page scrolls as one document.
- * - >720px: status band lays heading and "Updated" caption on one row;
- *   Top Errors keeps its Users column; header shows the status domain.
- * - <=720px: the band stacks vertically, the Users column drops, the
- *   header domain caption hides, and the usage chart labels every third
- *   day instead of every other. Stat strips and card grids reflow on
- *   their own via Grid minWidth tracks.
+ * Pressing on a day opens what happened that day under its service. Services
+ * with parts open to show each part. Response time has three ranges.
+ *
+ * Responsive contract:
+ * - >640px: ninety day bars per service.
+ * - <=640px: the last thirty days, so each bar stays wide enough to press.
+ *
+ * Fixture policy: ninety days ending July 12, 2026, with fixed bad days and
+ * fixed response times. No clocks, randomness, or network.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import {useMemo, useState, type CSSProperties} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Grid} from '@astryxdesign/core/Grid';
+import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
+import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Tab, TabList} from '@astryxdesign/core/TabList';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHeader,
-  TableHeaderCell,
-  TableRow,
-} from '@astryxdesign/core/Table';
-import {ActivityIcon, RssIcon} from 'lucide-react';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {ChevronDownIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  column: {
-    maxWidth: 960,
-    marginInline: 'auto',
-    paddingBottom: 'var(--spacing-8)',
-  },
-  // Status band: the tint (background) is applied per scenario at render.
-  band: {
-    border: 'var(--border-width) solid var(--color-border)',
-    borderRadius: 'var(--radius-container)',
-    paddingInline: 'var(--spacing-5)',
-    paddingBlock: 'var(--spacing-4)',
-  },
-  bandOperational: {backgroundColor: 'var(--color-success-muted)'},
-  bandDegraded: {backgroundColor: 'var(--color-warning-muted)'},
-  bandOutage: {backgroundColor: 'var(--color-error-muted)'},
-  eyebrow: {
-    fontSize: 11,
-    fontWeight: 600,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
-    color: 'var(--color-text-secondary)',
-  },
-  // Stat strip: quote-bar left borders divide the blocks.
-  statBlock: {
-    borderLeft: '2px solid var(--color-border)',
-    paddingLeft: 'var(--spacing-3)',
-  },
-  statValue: {
-    fontSize: 28,
-    lineHeight: 1.15,
-    fontWeight: 600,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-primary)',
-  },
-  monoCell: {
-    fontFamily: 'var(--font-family-code)',
-    fontSize: 12,
-    color: 'var(--color-text-primary)',
-  },
-  numCell: {textAlign: 'right'},
-  // By-error-type proportional bars: single accent hue (one measure),
-  // labels stay in text tokens — the mark carries the magnitude.
-  typeTrack: {
-    height: 6,
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  typeFill: {
-    height: '100%',
-    borderRadius: 'var(--radius-full)',
-    backgroundColor: 'var(--color-accent)',
-  },
-  breakdownRow: {paddingBlock: 'var(--spacing-2)'},
-  // 90-day uptime bars: one thin segment per day, 2px surface gaps.
-  uptimeBar: {display: 'flex', gap: 2, width: '100%'},
-  uptimeSegment: {flex: 1, height: 22, borderRadius: 2, minWidth: 0},
-  legendSwatch: {width: 10, height: 10, borderRadius: 2},
-  serviceRow: {paddingBlock: 'var(--spacing-2)'},
-  chartSvg: {width: '100%', height: 'auto', display: 'block'},
-};
+type Health = 'up' | 'slow' | 'down';
 
-const DAY_STATUS_COLOR: Record<DayStatus, string> = {
-  ok: 'var(--color-success)',
-  degraded: 'var(--color-warning)',
-  down: 'var(--color-error)',
-};
-
-// Local ResizeObserver width hook — the demo stage is ~1045-1075px inside
-// a 1440px window, so viewport media queries never fire there.
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
-      }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
+interface BadDay {
+  /** Days before today. */
+  ago: number;
+  health: 'slow' | 'down';
+  minutes: number;
+  why: string;
 }
-
-// ============= DATA =============
-// Deterministic fixtures: fixed ISO-derived dates, no clocks, no randomness.
-
-const BRAND_NAME = 'Lumen Status';
-const STATUS_DOMAIN = 'status.lumen.dev';
-
-type Scenario = 'operational' | 'degraded' | 'outage';
-
-const SCENARIO_OPTIONS = [
-  {value: 'operational', label: 'All operational'},
-  {value: 'degraded', label: 'Partial degradation'},
-  {value: 'outage', label: 'Major outage'},
-];
-
-const SCENARIOS: Record<
-  Scenario,
-  {
-    heading: string;
-    dot: 'success' | 'warning' | 'error';
-    dotLabel: string;
-    bandStyle: CSSProperties;
-    note: string | null;
-  }
-> = {
-  operational: {
-    heading: 'All systems operational',
-    dot: 'success',
-    dotLabel: 'Operational',
-    bandStyle: styles.bandOperational,
-    note: null,
-  },
-  degraded: {
-    heading: 'Some systems experiencing issues',
-    dot: 'warning',
-    dotLabel: 'Degraded',
-    bandStyle: styles.bandDegraded,
-    note: 'Realtime message delivery is degraded — investigating since 13:05 UTC.',
-  },
-  outage: {
-    heading: 'Major systems outage',
-    dot: 'error',
-    dotLabel: 'Outage',
-    bandStyle: styles.bandOutage,
-    note: 'API and Realtime are down — incident opened 13:41 UTC, next update in 15 min.',
-  },
-};
-
-const HEADER_STATS: ReadonlyArray<{
-  id: string;
-  label: string;
-  value: string;
-  detail: string;
-}> = [
-  {id: 'sessions', label: 'Sessions (24h)', value: '4,812', detail: '+8.2% vs prior day'},
-  {id: 'users', label: 'Users', value: '1,209', detail: '312 first-time'},
-  {id: 'errors', label: 'Error sessions', value: '38', detail: '0.8% of sessions'},
-  {id: 'runs', label: 'Agent runs', value: '12,430', detail: '2.6 runs / session'},
-];
-
-type TabId = 'errors' | 'health' | 'performance' | 'usage';
-
-// --- Errors tab ---
-
-const TOP_ERRORS: ReadonlyArray<{
-  id: string;
-  title: string;
-  count: number;
-  users: number;
-}> = [
-  {id: 'e-1', title: 'StreamTimeout: model stream idle for 60s', count: 214, users: 102},
-  {id: 'e-2', title: 'ToolExecutionError: sandbox exec timed out after 120s', count: 168, users: 74},
-  {id: 'e-3', title: 'RateLimited: model gateway returned 429', count: 121, users: 63},
-  {id: 'e-4', title: 'ContextOverflow: prompt exceeds 200k tokens', count: 84, users: 41},
-  {id: 'e-5', title: 'SandboxProvisionError: pool exhausted (us-east)', count: 47, users: 29},
-  {id: 'e-6', title: 'PermissionDenied: repo scope missing for connector', count: 23, users: 17},
-  {id: 'e-7', title: 'WebSocketClosed: 1006 abnormal closure', count: 19, users: 12},
-  {id: 'e-8', title: 'UnknownError: unhandled rejection in run worker', count: 12, users: 9},
-];
-
-const ERROR_TYPES: ReadonlyArray<{id: string; label: string; count: number}> = [
-  {id: 't-1', label: 'Stream timeout', count: 412},
-  {id: 't-2', label: 'Tool execution', count: 268},
-  {id: 't-3', label: 'Rate limited', count: 191},
-  {id: 't-4', label: 'Context overflow', count: 84},
-  {id: 't-5', label: 'Sandbox provisioning', count: 47},
-  {id: 't-6', label: 'Auth / permission', count: 23},
-  {id: 't-7', label: 'Unknown', count: 12},
-];
-
-const ERROR_TYPE_MAX = 412;
-
-const BY_RELEASE: ReadonlyArray<{
-  id: string;
-  sha: string;
-  branch: string;
-  pct: number;
-}> = [
-  {id: 'r-1', sha: 'f3a9c17', branch: 'main', pct: 46},
-  {id: 'r-2', sha: '8b24de0', branch: 'main', pct: 27},
-  {id: 'r-3', sha: 'c91f4a2', branch: 'release/0.9', pct: 15},
-  {id: 'r-4', sha: '27d80b3', branch: 'canary', pct: 8},
-  {id: 'r-5', sha: '5e10fb9', branch: 'older releases', pct: 4},
-];
-
-// --- Health tab ---
-
-type DayStatus = 'ok' | 'degraded' | 'down';
-
-const DAY_MS = 86400000;
-// 90 days ending 2026-07-12 (the page's "today").
-const HEALTH_START_UTC = Date.UTC(2026, 3, 14);
-const MONTH_NAMES = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
-function healthDayLabel(index: number): string {
-  const date = new Date(HEALTH_START_UTC + index * DAY_MS);
-  return `${MONTH_NAMES[date.getUTCMonth()]} ${date.getUTCDate()}`;
-}
-
-const DAY_STATUS_LABEL: Record<DayStatus, string> = {
-  ok: 'Operational',
-  degraded: 'Degraded',
-  down: 'Outage',
-};
 
 interface Service {
   id: string;
   name: string;
-  uptime: string;
-  incidents: string;
-  // Sparse map of day index (0 = 90 days ago) -> worst status that day.
-  days: Readonly<Record<number, DayStatus>>;
+  now: Health;
+  nowWord: string;
+  bad: BadDay[];
+  parts?: {name: string; now: Health; nowWord: string}[];
 }
 
-const SERVICES: readonly Service[] = [
+const DAYS = 90;
+const TODAY_UTC = Date.UTC(2026, 6, 12);
+
+const SERVICES: Service[] = [
+  {
+    id: 'chat',
+    name: 'Chat',
+    now: 'up',
+    nowWord: 'Working',
+    bad: [
+      {ago: 33, health: 'down', minutes: 24, why: 'New chats failed to open after a bad deploy.'},
+      {ago: 67, health: 'slow', minutes: 48, why: 'Replies took up to ten seconds to start.'},
+    ],
+  },
+  {
+    id: 'agents',
+    name: 'Agent runs',
+    now: 'slow',
+    nowWord: 'Slow to start',
+    bad: [
+      {ago: 0, health: 'slow', minutes: 52, why: 'New runs in the US wait up to four minutes for a machine.'},
+      {ago: 28, health: 'down', minutes: 95, why: 'No new runs could start. A storage server had filled up.'},
+      {ago: 29, health: 'slow', minutes: 210, why: 'Runs started late while a storage server filled up.'},
+      {ago: 59, health: 'slow', minutes: 36, why: 'Runs started late during a planned move.'},
+    ],
+    parts: [
+      {name: 'US runs', now: 'slow', nowWord: 'Slow to start'},
+      {name: 'EU runs', now: 'up', nowWord: 'Working'},
+      {name: 'Scheduled runs', now: 'up', nowWord: 'Working'},
+    ],
+  },
   {
     id: 'api',
     name: 'API',
-    uptime: '99.96%',
-    incidents: '2 incidents · 41m downtime',
-    days: {23: 'degraded', 57: 'down'},
+    now: 'up',
+    nowWord: 'Working',
+    bad: [{ago: 33, health: 'slow', minutes: 24, why: 'One in five requests failed after a bad deploy.'}],
+    parts: [
+      {name: 'Messages', now: 'up', nowWord: 'Working'},
+      {name: 'Files', now: 'up', nowWord: 'Working'},
+      {name: 'Webhooks', now: 'up', nowWord: 'Working'},
+    ],
   },
   {
-    id: 'realtime',
-    name: 'Realtime',
-    uptime: '99.87%',
-    incidents: '3 incidents · 1h 52m downtime',
-    days: {12: 'degraded', 44: 'down', 45: 'degraded', 71: 'degraded'},
+    id: 'files',
+    name: 'Files and search',
+    now: 'up',
+    nowWord: 'Working',
+    bad: [
+      {ago: 11, health: 'slow', minutes: 71, why: 'New files took up to an hour to show up in search.'},
+      {ago: 75, health: 'slow', minutes: 18, why: 'Uploads over 50 MB failed.'},
+    ],
   },
-  {
-    id: 'sandbox',
-    name: 'Sandbox pool',
-    uptime: '99.42%',
-    incidents: '2 incidents · 4h 10m downtime',
-    days: {
-      30: 'degraded',
-      31: 'degraded',
-      32: 'degraded',
-      61: 'down',
-      62: 'down',
-      63: 'degraded',
+  {id: 'signin', name: 'Sign-in', now: 'up', nowWord: 'Working', bad: []},
+];
+
+const INCIDENT = {
+  title: 'The US is short on machines',
+  since: '1:05 PM',
+  updates: [
+    {
+      at: '1:48 PM',
+      stage: 'Fixing',
+      text: 'We are adding machines. Waits are down from four minutes to about two. Runs that already started are not affected.',
     },
+    {
+      at: '1:22 PM',
+      stage: 'Found it',
+      text: 'A routine update took more machines out of service at once than it should have. We stopped the update.',
+    },
+    {
+      at: '1:05 PM',
+      stage: 'Looking',
+      text: 'New agent runs in the US are waiting longer than usual for a machine. Chat and the API are fine.',
+    },
+  ],
+};
+
+const HISTORY = [
+  {
+    day: 'July 1',
+    title: 'New files were missing from search',
+    length: '1 hr 11 min',
+    text: 'The search index fell behind after a large import. Files were safe the whole time. The index now has its own queue for imports.',
   },
   {
-    id: 'gateway',
-    name: 'Model gateway',
-    uptime: '99.98%',
-    incidents: '1 incident · 22m degraded',
-    days: {80: 'degraded'},
+    day: 'June 14',
+    title: 'Agent runs could not start',
+    length: '1 hr 35 min',
+    text: 'A storage server filled up because old run logs were not being removed. They now go after 30 days, and we get a page at 70% full.',
+  },
+  {
+    day: 'June 9',
+    title: 'Chats would not open',
+    length: '24 min',
+    text: 'A deploy shipped with a missing setting. We rolled it back. Deploys now stop if any setting is missing.',
   },
 ];
 
-// The preview scenario bleeds into today's segment so the Health tab
-// agrees with the band: degraded touches Realtime, outage takes down
-// API + Realtime.
-function todayOverride(serviceId: string, scenario: Scenario): DayStatus | null {
-  if (scenario === 'degraded' && serviceId === 'realtime') {
-    return 'degraded';
-  }
-  if (scenario === 'outage' && (serviceId === 'api' || serviceId === 'realtime')) {
-    return 'down';
-  }
-  return null;
-}
+type Range = 'day' | 'week' | 'month';
 
-// --- Performance tab ---
-
-type Period = '1h' | '24h' | '7d';
-
-const TTFT_ROWS: Record<
-  Period,
-  ReadonlyArray<{model: string; p50: string; p90: string; p99: string}>
-> = {
-  '1h': [
-    {model: 'lumen-ultra-2', p50: '0.58s', p90: '1.34s', p99: '3.2s'},
-    {model: 'lumen-core-2', p50: '0.39s', p90: '0.92s', p99: '2.0s'},
-    {model: 'lumen-mini-1', p50: '0.26s', p90: '0.58s', p99: '1.2s'},
-  ],
-  '24h': [
-    {model: 'lumen-ultra-2', p50: '0.62s', p90: '1.48s', p99: '3.9s'},
-    {model: 'lumen-core-2', p50: '0.41s', p90: '0.98s', p99: '2.2s'},
-    {model: 'lumen-mini-1', p50: '0.28s', p90: '0.64s', p99: '1.4s'},
-  ],
-  '7d': [
-    {model: 'lumen-ultra-2', p50: '0.66s', p90: '1.61s', p99: '4.4s'},
-    {model: 'lumen-core-2', p50: '0.44s', p90: '1.07s', p99: '2.5s'},
-    {model: 'lumen-mini-1', p50: '0.30s', p90: '0.71s', p99: '1.6s'},
-  ],
+const SPEED: Record<Range, {now: string; label: string[]; points: number[]}> = {
+  day: {
+    now: '0.62 s',
+    label: ['2 PM yesterday', '2 AM', 'now'],
+    points: [58, 60, 59, 62, 61, 57, 55, 52, 50, 49, 48, 49, 51, 54, 58, 61, 63, 64, 62, 66, 71, 69, 64, 62],
+  },
+  week: {
+    now: '0.59 s',
+    label: ['July 6', 'July 9', 'today'],
+    points: [57, 54, 60, 63, 58, 52, 55, 61, 64, 60, 57, 55, 62, 59, 56, 58, 65, 61, 57, 54, 59, 62],
+  },
+  month: {
+    now: '0.64 s',
+    label: ['June 13', 'June 27', 'today'],
+    points: [82, 96, 74, 70, 69, 71, 68, 66, 67, 65, 64, 66, 63, 62, 64, 61, 60, 63, 78, 66, 61, 60, 59, 61, 60, 58, 59, 61, 60, 62],
+  },
 };
 
-const TTFT_SAMPLE: Record<Period, string> = {
-  '1h': '2,140 runs sampled',
-  '24h': '12,430 runs sampled',
-  '7d': '81,204 runs sampled',
-};
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-// --- Usage tab ---
+// ============= LOGIC =============
 
-const USAGE_STATS: ReadonlyArray<{
-  id: string;
-  label: string;
-  value: string;
-  detail: string;
-}> = [
-  {id: 'u-1', label: 'Sessions (14d)', value: '51,032', detail: '+8.4% vs prior 14d'},
-  {id: 'u-2', label: 'Messages sent', value: '312,480', detail: '+6.1% vs prior 14d'},
-  {id: 'u-3', label: 'Tool invocations', value: '128,905', detail: '+11.9% vs prior 14d'},
-  {id: 'u-4', label: 'Peak concurrent', value: '312', detail: 'Jul 9, 15:00 UTC'},
-];
-
-// Sessions per day, Jun 29 – Jul 12. The last value matches the 24h
-// headline stat (4,812).
-const USAGE_DAYS: ReadonlyArray<{label: string; value: number; display: string}> = [
-  {label: 'Jun 29', value: 3120, display: '3,120'},
-  {label: 'Jun 30', value: 3260, display: '3,260'},
-  {label: 'Jul 1', value: 3480, display: '3,480'},
-  {label: 'Jul 2', value: 2890, display: '2,890'},
-  {label: 'Jul 3', value: 2410, display: '2,410'},
-  {label: 'Jul 4', value: 3610, display: '3,610'},
-  {label: 'Jul 5', value: 3890, display: '3,890'},
-  {label: 'Jul 6', value: 4120, display: '4,120'},
-  {label: 'Jul 7', value: 3950, display: '3,950'},
-  {label: 'Jul 8', value: 3720, display: '3,720'},
-  {label: 'Jul 9', value: 2980, display: '2,980'},
-  {label: 'Jul 10', value: 4230, display: '4,230'},
-  {label: 'Jul 11', value: 4560, display: '4,560'},
-  {label: 'Jul 12', value: 4812, display: '4,812'},
-];
-
-// ============= USAGE BAR CHART =============
-// Single-series column chart: accent marks, hairline gridlines, square
-// baseline with 4px rounded caps, per-slot hover with a readout line.
-
-const CHART_W = 560;
-const CHART_H = 176;
-const PAD_LEFT = 36;
-const PAD_RIGHT = 6;
-const PAD_TOP = 14;
-const PAD_BOTTOM = 20;
-const PLOT_W = CHART_W - PAD_LEFT - PAD_RIGHT;
-const PLOT_H = CHART_H - PAD_TOP - PAD_BOTTOM;
-const Y_MAX = 5000;
-const Y_TICKS: ReadonlyArray<{value: number; label: string}> = [
-  {value: 0, label: '0'},
-  {value: 2500, label: '2.5K'},
-  {value: 5000, label: '5K'},
-];
-const SLOT_W = PLOT_W / USAGE_DAYS.length;
-const BAR_W = 24;
-
-// Top-rounded column path: 4px radius at the data end, square baseline.
-function columnPath(x: number, y: number, width: number, height: number): string {
-  const r = Math.min(4, height);
-  const bottom = y + height;
-  return [
-    `M${x},${bottom}`,
-    `L${x},${y + r}`,
-    `Q${x},${y} ${x + r},${y}`,
-    `L${x + width - r},${y}`,
-    `Q${x + width},${y} ${x + width},${y + r}`,
-    `L${x + width},${bottom}`,
-    'Z',
-  ].join(' ');
+function dayName(ago: number): string {
+  if (ago === 0) return 'Today';
+  const date = new Date(TODAY_UTC - ago * 86400000);
+  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}`;
 }
 
-function UsageBarChart({isCompact}: {isCompact: boolean}) {
-  // Default readout is the current day; hover retargets it.
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  const activeIndex = hoverIndex ?? USAGE_DAYS.length - 1;
-  const active = USAGE_DAYS[activeIndex];
-  const labelStep = isCompact ? 3 : 2;
-  const lastIndex = USAGE_DAYS.length - 1;
+function howLong(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} hr${rest === 0 ? '' : ` ${rest} min`}`;
+}
 
+/** Only full outages count against uptime. */
+function uptime(service: Service, days: number): string {
+  const lost = service.bad
+    .filter(day => day.health === 'down' && day.ago < days)
+    .reduce((sum, day) => sum + day.minutes, 0);
+  const share = 100 - (lost / (days * 1440)) * 100;
+  return share === 100 ? '100%' : `${(Math.floor(share * 100) / 100).toFixed(2)}%`;
+}
+
+// ============= STYLES =============
+
+const HOVER = '@media (hover: hover)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+/** light-dark() lives here because StyleX rewrites it inside stylex.create. */
+const brandVars = {
+  '--color-accent': 'light-dark(#1F2A37, #EEF1F5)',
+  '--color-text-accent': 'light-dark(#1F2A37, #EEF1F5)',
+  '--color-icon-accent': 'light-dark(#1F2A37, #EEF1F5)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #161B22)',
+  '--color-accent-muted': 'light-dark(#E6EAF0, #2A313B)',
+  '--color-background-body': 'light-dark(#FFFFFF, #12161B)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #1A1F26)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #20262E)',
+  '--color-text-primary': 'light-dark(#1A222C, #E7EBF0)',
+  '--color-text-secondary': 'light-dark(#5A6675, #A1ACBA)',
+  '--color-border': 'light-dark(#E4E8ED, #2A313A)',
+  '--color-border-emphasized': 'light-dark(#C5CDD7, #434D5A)',
+  '--color-neutral': 'light-dark(#EBEEF2, #2A313B)',
+  '--ss-up': 'light-dark(#3BA776, #45B883)',
+  '--ss-up-ink': 'light-dark(#1B7049, #6BD3A1)',
+  '--ss-slow': 'light-dark(#F0A92E, #F2B345)',
+  '--ss-slow-ink': 'light-dark(#885600, #F6C76E)',
+  '--ss-slow-wash': 'light-dark(#FEF5E1, #2E2614)',
+  '--ss-down': 'light-dark(#DC4B41, #F0695F)',
+  '--ss-down-ink': 'light-dark(#B12B22, #FF9F97)',
+  '--ss-sun': 'light-dark(#F0A92E, #F2B345)',
+} as CSSProperties;
+
+const pulse = stylex.keyframes({
+  from: {transform: 'scale(1)', opacity: 0.5},
+  to: {transform: 'scale(2.4)', opacity: 0},
+});
+const unfold = stylex.keyframes({
+  from: {opacity: 0, transform: 'translateY(-4px)'},
+  to: {opacity: 1, transform: 'none'},
+});
+
+const s = stylex.create({
+  page: {
+    minHeight: '100dvh',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontFamily: 'var(--font-family-body)',
+    fontSize: 15,
+    lineHeight: 1.5,
+  },
+  column: {
+    maxWidth: 840,
+    marginInline: 'auto',
+    paddingInline: {default: 32, [PHONE]: 16},
+  },
+  bar: {display: 'flex', alignItems: 'center', gap: 10, height: 72},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 17, fontWeight: 650},
+  grow: {flex: 1, minWidth: 0},
+  svg: {display: 'block', flexShrink: 0},
+
+  // ---- answer ----
+  hero: {paddingBlock: {default: '44px 36px', [PHONE]: '20px 24px'}},
+  h1: {
+    margin: 0,
+    maxWidth: '16ch',
+    fontSize: {default: 46, [PHONE]: 32},
+    lineHeight: 1.08,
+    fontWeight: 680,
+    letterSpacing: '-0.028em',
+    textWrap: 'balance',
+  },
+  heroSlow: {
+    color: 'inherit',
+    textDecorationLine: 'underline',
+    textDecorationColor: 'var(--ss-slow)',
+    textDecorationThickness: 5,
+    textUnderlineOffset: 7,
+  },
+  heroSub: {margin: '16px 0 0', fontSize: 16, color: 'var(--color-text-secondary)'},
+
+  // ---- incident ----
+  incident: {
+    borderRadius: 14,
+    padding: {default: '22px 26px 24px', [PHONE]: '18px 16px'},
+    backgroundColor: 'var(--ss-slow-wash)',
+  },
+  incidentTop: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 14px'},
+  incidentTitle: {margin: 0, fontSize: 19, lineHeight: 1.35, fontWeight: 650, letterSpacing: '-0.01em'},
+  incidentSince: {color: 'var(--ss-slow-ink)', fontWeight: 600},
+  updates: {margin: '16px 0 0', padding: 0, listStyle: 'none'},
+  update: {
+    position: 'relative',
+    display: 'grid',
+    gridTemplateColumns: {default: '14px 76px minmax(0, 1fr)', [PHONE]: '14px minmax(0, 1fr)'},
+    gap: '2px 14px',
+    paddingBottom: 16,
+    animationName: {default: unfold, [REDUCED]: 'none'},
+    animationDuration: '180ms',
+  },
+  updateLast: {paddingBottom: 0},
+  node: {position: 'relative', gridRow: {default: 'auto', [PHONE]: '1 / 3'}},
+  dot: {
+    position: 'absolute',
+    top: 6,
+    left: 1,
+    width: 12,
+    height: 12,
+    borderRadius: 9,
+    boxSizing: 'border-box',
+    backgroundColor: 'var(--ss-slow-wash)',
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--ss-slow)',
+  },
+  dotNow: {backgroundColor: 'var(--ss-slow)'},
+  dotPulse: {
+    position: 'absolute',
+    top: 6,
+    left: 1,
+    width: 12,
+    height: 12,
+    borderRadius: 9,
+    backgroundColor: 'var(--ss-slow)',
+    animationName: {default: pulse, [REDUCED]: 'none'},
+    animationDuration: '1.8s',
+    animationTimingFunction: 'ease-out',
+    animationIterationCount: 'infinite',
+  },
+  thread: {
+    position: 'absolute',
+    top: 18,
+    bottom: -22,
+    left: 6,
+    width: 2,
+    backgroundColor: 'var(--ss-slow)',
+    opacity: 0.45,
+  },
+  updateAt: {fontVariantNumeric: 'tabular-nums', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  stage: {fontWeight: 650},
+  more: {
+    marginTop: 14,
+    marginInlineStart: 28,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    fontWeight: 600,
+    textDecorationLine: 'underline',
+    textDecorationColor: 'var(--ss-slow)',
+    textUnderlineOffset: 4,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+  },
+
+  // ---- services ----
+  section: {paddingTop: {default: 56, [PHONE]: 40}},
+  sectionTop: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: '4px 16px',
+  },
+  h2: {margin: 0, fontSize: 22, lineHeight: 1.3, fontWeight: 650, letterSpacing: '-0.014em'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  service: {
+    paddingBlock: 20,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  serviceTop: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 28, marginBottom: 10},
+  serviceName: {margin: 0, fontSize: 16, fontWeight: 600},
+  open: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 16,
+    fontWeight: 600,
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+    borderRadius: 4,
+  },
+  chevron: {
+    display: 'inline-flex',
+    transitionProperty: 'transform',
+    transitionDuration: {default: '160ms', [REDUCED]: '0ms'},
+  },
+  chevronOpen: {transform: 'rotate(180deg)'},
+  state: {display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 600, whiteSpace: 'nowrap'},
+  up: {color: 'var(--ss-up-ink)'},
+  slow: {color: 'var(--ss-slow-ink)'},
+  down: {color: 'var(--ss-down-ink)'},
+  days: {display: 'flex', height: 36},
+  day: {
+    display: 'block',
+    flex: 1,
+    minWidth: 0,
+    padding: 0,
+    paddingInline: {default: 1, [PHONE]: 1.5},
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+    borderRadius: 3,
+    opacity: {default: 1, ':hover': {default: null, [HOVER]: 0.65}},
+  },
+  tick: {
+    display: 'block',
+    height: '100%',
+    borderRadius: 3,
+    transitionProperty: 'transform',
+    transitionDuration: '120ms',
+  },
+  tickUp: {backgroundColor: 'var(--ss-up)'},
+  tickSlow: {backgroundColor: 'var(--ss-slow)'},
+  tickDown: {backgroundColor: 'var(--ss-down)'},
+  tickOn: {transform: 'scaleY(1.22)', boxShadow: '0 0 0 2px var(--color-text-primary)'},
+  scale: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    marginTop: 8,
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  note: {
+    display: 'grid',
+    gridTemplateColumns: {default: '148px minmax(0, 1fr)', [PHONE]: '1fr'},
+    gap: '2px 16px',
+    marginTop: 14,
+    animationName: {default: unfold, [REDUCED]: 'none'},
+    animationDuration: '160ms',
+  },
+  noteDay: {fontWeight: 600},
+  parts: {display: 'grid', gap: 2, margin: '14px 0 0', padding: 0, listStyle: 'none'},
+  part: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 34, paddingInlineStart: 14},
+
+  // ---- speed ----
+  speedNow: {
+    display: 'block',
+    marginTop: 18,
+    fontSize: {default: 38, [PHONE]: 32},
+    lineHeight: 1.1,
+    fontWeight: 650,
+    letterSpacing: '-0.02em',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  chartBox: {position: 'relative', marginTop: 20},
+  chartTop: {
+    position: 'absolute',
+    top: 3,
+    insetInlineEnd: 0,
+    fontSize: 13,
+    color: 'var(--color-text-secondary)',
+  },
+  chart: {display: 'block', width: '100%', height: 132, overflow: 'visible'},
+  chartAxis: {display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 13, color: 'var(--color-text-secondary)'},
+
+  // ---- history ----
+  past: {
+    display: 'grid',
+    gridTemplateColumns: {default: '148px minmax(0, 1fr)', [PHONE]: '1fr'},
+    gap: '2px 16px',
+    paddingBlock: 20,
+    borderBottomWidth: 1,
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'var(--color-border)',
+  },
+  pastTitle: {margin: 0, fontSize: 16, fontWeight: 600},
+  pastText: {margin: '6px 0 0', fontSize: 15, lineHeight: 1.5, maxWidth: '62ch', textWrap: 'pretty'},
+  foot: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '4px 20px',
+    paddingBlock: '36px 48px',
+    color: 'var(--color-text-secondary)',
+  },
+
+  // ---- dialog ----
+  form: {display: 'grid', gap: 18, paddingTop: 12, paddingInline: 8, paddingBottom: 4},
+  picks: {display: 'grid', gap: 10, margin: 0, padding: 0, borderWidth: 0},
+  legend: {padding: 0, marginBottom: 10, fontWeight: 600, fontSize: 14},
+  actions: {display: 'flex', justifyContent: 'flex-end', gap: 8},
+  sent: {display: 'grid', justifyItems: 'center', gap: 6, paddingBlock: 20, textAlign: 'center'},
+  sentTitle: {fontSize: 18, fontWeight: 650},
+});
+
+// ============= PIECES =============
+
+function BrandMark() {
   return (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <span style={styles.eyebrow}>Sessions per day · last 14 days</span>
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {active.label} · {active.display} sessions
-        </Text>
-      </HStack>
-      <svg
-        viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-        style={styles.chartSvg}
-        role="img"
-        aria-label="Bar chart of sessions per day for the last 14 days, peaking at 4,812 on Jul 12">
-        {/* Hairline gridlines + y ticks (recessive, text tokens). */}
-        {Y_TICKS.map(tick => {
-          const y = PAD_TOP + PLOT_H - (tick.value / Y_MAX) * PLOT_H;
-          return (
-            <g key={tick.value}>
-              <line
-                x1={PAD_LEFT}
-                x2={CHART_W - PAD_RIGHT}
-                y1={y}
-                y2={y}
-                stroke="var(--color-border)"
-                strokeWidth={1}
-              />
-              <text
-                x={PAD_LEFT - 6}
-                y={y + 3}
-                textAnchor="end"
-                fontSize={10}
-                fill="var(--color-text-secondary)">
-                {tick.label}
-              </text>
-            </g>
-          );
-        })}
-        {USAGE_DAYS.map((day, index) => {
-          const slotX = PAD_LEFT + index * SLOT_W;
-          const barX = slotX + (SLOT_W - BAR_W) / 2;
-          const barH = (day.value / Y_MAX) * PLOT_H;
-          const barY = PAD_TOP + PLOT_H - barH;
-          const isHovered = hoverIndex === index;
-          return (
-            <g
-              key={day.label}
-              onMouseEnter={() => setHoverIndex(index)}
-              onMouseLeave={() => setHoverIndex(null)}>
-              {/* Slot-wide hover target + tint (bigger than the mark). */}
-              <rect
-                x={slotX}
-                y={PAD_TOP}
-                width={SLOT_W}
-                height={PLOT_H}
-                fill={isHovered ? 'var(--color-background-muted)' : 'transparent'}
-              />
-              <path
-                d={columnPath(barX, barY, BAR_W, barH)}
-                fill="var(--color-accent)"
-              />
-              {/* Selective direct label: the current day only. */}
-              {index === lastIndex && (
-                <text
-                  x={slotX + SLOT_W / 2}
-                  y={barY - 4}
-                  textAnchor="middle"
-                  fontSize={10}
-                  fill="var(--color-text-secondary)">
-                  {day.display}
-                </text>
-              )}
-              {index % labelStep === labelStep - 1 && (
-                <text
-                  x={slotX + SLOT_W / 2}
-                  y={CHART_H - 6}
-                  textAnchor="middle"
-                  fontSize={10}
-                  fill="var(--color-text-secondary)">
-                  {day.label}
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
-    </VStack>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden {...stylex.props(s.svg)}>
+      <path d="M5 19a9 9 0 0 1 18 0z" fill="var(--ss-sun)" />
+      <path
+        d="M2 23h24M14 3v3M4.2 8.2l2.1 2.1M23.8 8.2l-2.1 2.1"
+        stroke="var(--color-text-primary)"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 
-// ============= HEALTH =============
-
-function UptimeRow({service, scenario}: {service: Service; scenario: Scenario}) {
-  const override = todayOverride(service.id, scenario);
+function StateGlyph({health}: {health: Health}) {
+  const d = {up: 'M4.5 8.2 7 10.7l4.5-5', slow: 'M8 4.5V8l2.5 1.7', down: 'M5.3 5.3l5.4 5.4m0-5.4-5.4 5.4'}[health];
+  const fill = {up: 'var(--ss-up)', slow: 'var(--ss-slow)', down: 'var(--ss-down)'}[health];
   return (
-    <VStack gap={1} style={styles.serviceRow}>
-      <HStack gap={2} vAlign="center">
-        <Text type="label">{service.name}</Text>
-        <StackItem size="fill">
-          <Text type="supporting" color="secondary">
-            {service.incidents}
-          </Text>
-        </StackItem>
-        <Text type="supporting" hasTabularNumbers>
-          {service.uptime}
-        </Text>
-      </HStack>
-      <div style={styles.uptimeBar}>
-        {Array.from({length: 90}, (_, index) => {
-          const base: DayStatus = service.days[index] ?? 'ok';
-          const status: DayStatus =
-            index === 89 && override != null ? override : base;
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden {...stylex.props(s.svg)}>
+      <circle cx="8" cy="8" r="8" fill={fill} />
+      <path d={d} fill="none" stroke="var(--color-background-body)" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function State({health, word}: {health: Health; word: string}) {
+  return (
+    <span {...stylex.props(s.state, health === 'up' ? s.up : health === 'slow' ? s.slow : s.down)}>
+      <StateGlyph health={health} />
+      {word}
+    </span>
+  );
+}
+
+function ServiceRow({service, days}: {service: Service; days: number}) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const bad = service.bad.find(day => day.ago === picked);
+  return (
+    <li {...stylex.props(s.service)}>
+      <div {...stylex.props(s.serviceTop)}>
+        <h3 {...stylex.props(s.serviceName)}>
+          {service.parts ? (
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => setIsOpen(!isOpen)}
+              {...stylex.props(s.open)}>
+              {service.name}
+              <span {...stylex.props(s.chevron, isOpen && s.chevronOpen)}>
+                <Icon icon={ChevronDownIcon} size="sm" color="secondary" />
+              </span>
+            </button>
+          ) : (
+            service.name
+          )}
+        </h3>
+        <span {...stylex.props(s.grow)} />
+        <State health={service.now} word={service.nowWord} />
+      </div>
+      <div role="group" aria-label={`${service.name}, last ${days} days`} {...stylex.props(s.days)}>
+        {Array.from({length: days}, (_, i) => {
+          const ago = days - 1 - i;
+          const day = service.bad.find(item => item.ago === ago);
+          const isOn = picked === ago;
+          const word = day ? (day.health === 'down' ? 'outage' : 'slow') : 'no problems';
           return (
-            <div
-              key={index}
-              style={{
-                ...styles.uptimeSegment,
-                backgroundColor: DAY_STATUS_COLOR[status],
-              }}
-              title={`${healthDayLabel(index)} · ${DAY_STATUS_LABEL[status]}`}
-            />
+            <button
+              key={ago}
+              type="button"
+              tabIndex={day || ago === 0 ? 0 : -1}
+              aria-pressed={isOn}
+              aria-label={`${dayName(ago)}: ${word}`}
+              title={`${dayName(ago)}: ${day ? `${word} for ${howLong(day.minutes)}` : word}`}
+              onClick={() => setPicked(isOn ? null : ago)}
+              {...stylex.props(s.day)}>
+              <span
+                {...stylex.props(
+                  s.tick,
+                  !day && s.tickUp,
+                  day?.health === 'slow' && s.tickSlow,
+                  day?.health === 'down' && s.tickDown,
+                  isOn && s.tickOn,
+                )}
+              />
+            </button>
           );
         })}
       </div>
-    </VStack>
+      <div {...stylex.props(s.scale)}>
+        <span>{days} days ago</span>
+        <span>{uptime(service, days)} up</span>
+        <span>Today</span>
+      </div>
+      {picked !== null && (
+        <div key={picked} role="status" {...stylex.props(s.note)}>
+          <span {...stylex.props(s.noteDay)}>{dayName(picked)}</span>
+          {bad ? (
+            <span>
+              {bad.why}{' '}
+              <span {...stylex.props(bad.health === 'down' ? s.down : s.slow, s.noteDay)}>
+                {howLong(bad.minutes)}
+                {picked === 0 && ' so far'}
+              </span>
+            </span>
+          ) : (
+            <span {...stylex.props(s.quiet)}>No problems.</span>
+          )}
+        </div>
+      )}
+      {isOpen && service.parts && (
+        <ul {...stylex.props(s.parts)}>
+          {service.parts.map(part => (
+            <li key={part.name} {...stylex.props(s.part)}>
+              <span {...stylex.props(s.grow)}>{part.name}</span>
+              <State health={part.now} word={part.nowWord} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function SpeedChart({range}: {range: Range}) {
+  const {points, label} = SPEED[range];
+  const step = 800 / (points.length - 1);
+  const y = (value: number) => 132 - (value / 100) * 132;
+  const line = points.map((value, i) => `${i === 0 ? 'M' : 'L'}${(i * step).toFixed(1)} ${y(value).toFixed(1)}`).join('');
+  return (
+    <div {...stylex.props(s.chartBox)}>
+      <span {...stylex.props(s.chartTop)}>1 s</span>
+      <svg
+        viewBox="0 0 800 132"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={`First reply time, now ${SPEED[range].now}`}
+        {...stylex.props(s.chart)}>
+        {[0, 0.5, 1].map(at => (
+          <path
+            key={at}
+            d={`M0 ${132 - at * 132}h800`}
+            stroke="var(--color-border)"
+            strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
+        <path d={`${line}L800 132L0 132Z`} fill="var(--ss-up)" opacity="0.14" />
+        <path
+          d={line}
+          fill="none"
+          stroke="var(--ss-up)"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <div {...stylex.props(s.chartAxis)}>
+        {label.map(text => (
+          <span key={text}>{text}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SubscribeDialog({isOpen, onOpenChange}: {isOpen: boolean; onOpenChange: (isOpen: boolean) => void}) {
+  const [email, setEmail] = useState('');
+  const [picked, setPicked] = useState<string[]>(SERVICES.map(item => item.id));
+  const [hasTried, setHasTried] = useState(false);
+  const [isSent, setIsSent] = useState(false);
+  const isValid = /^\S+@\S+\.\S+$/.test(email.trim());
+
+  function send() {
+    setHasTried(true);
+    if (isValid && picked.length > 0) setIsSent(true);
+  }
+  function close(next: boolean) {
+    onOpenChange(next);
+    if (!next) {
+      setIsSent(false);
+      setHasTried(false);
+    }
+  }
+
+  return (
+    <Dialog isOpen={isOpen} onOpenChange={close} width={420} purpose="form">
+      <DialogHeader title={isSent ? '' : 'Get email updates'} onOpenChange={close} />
+      {isSent ? (
+        <div role="status" {...stylex.props(s.sent)}>
+          <BrandMark />
+          <span {...stylex.props(s.sentTitle)}>Check your inbox</span>
+          <span {...stylex.props(s.quiet)}>We sent a link to {email.trim()}. Open it to finish.</span>
+        </div>
+      ) : (
+        <div {...stylex.props(s.form)}>
+          <TextInput
+            label="Email"
+            type="email"
+            width="100%"
+            autoComplete="email"
+            placeholder="you@company.com"
+            value={email}
+            onChange={setEmail}
+            onEnter={send}
+            status={hasTried && !isValid ? {type: 'error', message: 'Enter an email address.'} : undefined}
+          />
+          <fieldset {...stylex.props(s.picks)}>
+            <legend {...stylex.props(s.legend)}>
+              {hasTried && picked.length === 0 ? 'Pick at least one' : 'Tell me about'}
+            </legend>
+            {SERVICES.map(service => (
+              <CheckboxInput
+                key={service.id}
+                label={service.name}
+                value={picked.includes(service.id)}
+                onChange={isOn =>
+                  setPicked(all => (isOn ? [...all, service.id] : all.filter(id => id !== service.id)))
+                }
+              />
+            ))}
+          </fieldset>
+          <div {...stylex.props(s.actions)}>
+            <Button label="Cancel" variant="ghost" onClick={() => close(false)} />
+            <Button label="Subscribe" variant="primary" onClick={send} />
+          </div>
+        </div>
+      )}
+    </Dialog>
   );
 }
 
 // ============= PAGE =============
 
-export default function SystemStatusPageTemplate() {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const wrapWidth = useElementWidth(wrapRef);
-  const isCompact = wrapWidth > 0 && wrapWidth <= 720;
-
-  const [scenario, setScenario] = useState<Scenario>('operational');
-  const [tab, setTab] = useState<TabId>('errors');
-  const [period, setPeriod] = useState<Period>('24h');
-
-  const band = SCENARIOS[scenario];
-
-  const statusBand = (
-    <div style={{...styles.band, ...band.bandStyle}}>
-      <VStack gap={1}>
-        {isCompact ? (
-          <VStack gap={1}>
-            <HStack gap={2} vAlign="center">
-              <StatusDot
-                variant={band.dot}
-                label={band.dotLabel}
-                isPulsing={scenario !== 'operational'}
-              />
-              <Heading level={1}>{band.heading}</Heading>
-            </HStack>
-            <Text type="supporting" color="secondary">
-              Updated 2 min ago
-            </Text>
-          </VStack>
-        ) : (
-          <HStack gap={3} vAlign="center">
-            <StatusDot
-              variant={band.dot}
-              label={band.dotLabel}
-              isPulsing={scenario !== 'operational'}
-            />
-            <StackItem size="fill">
-              <Heading level={1}>{band.heading}</Heading>
-            </StackItem>
-            <Text type="supporting" color="secondary">
-              Updated 2 min ago
-            </Text>
-          </HStack>
-        )}
-        {band.note != null && (
-          <Text type="supporting" color="secondary">
-            {band.note}
-          </Text>
-        )}
-      </VStack>
-    </div>
-  );
-
-  const errorsTab = (
-    <VStack gap={4}>
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <StackItem size="fill">
-            <span style={styles.eyebrow}>Top errors (24h)</span>
-          </StackItem>
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            1,037 events across 38 sessions
-          </Text>
-        </HStack>
-        <Card padding={0}>
-          <Table density="compact" dividers="rows" hasHover>
-            <TableHeader>
-              <TableRow isHeaderRow>
-                <TableHeaderCell scope="col">Error</TableHeaderCell>
-                <TableHeaderCell
-                  scope="col"
-                  style={{width: 96, minWidth: 96, textAlign: 'right'}}>
-                  Count
-                </TableHeaderCell>
-                {!isCompact && (
-                  <TableHeaderCell
-                    scope="col"
-                    style={{width: 88, minWidth: 88, textAlign: 'right'}}>
-                    Users
-                  </TableHeaderCell>
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {TOP_ERRORS.map(error => (
-                <TableRow key={error.id}>
-                  <TableCell>
-                    <Text
-                      type="code"
-                      size="sm"
-                      maxLines={1}
-                      style={styles.monoCell}>
-                      {error.title}
-                    </Text>
-                  </TableCell>
-                  <TableCell style={styles.numCell}>
-                    <Text type="supporting" hasTabularNumbers>
-                      {error.count}
-                    </Text>
-                  </TableCell>
-                  {!isCompact && (
-                    <TableCell style={styles.numCell}>
-                      <Text
-                        type="supporting"
-                        color="secondary"
-                        hasTabularNumbers>
-                        {error.users}
-                      </Text>
-                    </TableCell>
-                  )}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Card>
-      </VStack>
-
-      <Grid columns={{minWidth: 340, max: 2}} gap={4}>
-        <VStack gap={2}>
-          <span style={styles.eyebrow}>By error type</span>
-          <Card padding={3}>
-            <VStack gap={0}>
-              {ERROR_TYPES.map((type, index) => (
-                <VStack key={type.id} gap={0}>
-                  <VStack gap={1} style={styles.breakdownRow}>
-                    <HStack gap={2} vAlign="center">
-                      <StackItem size="fill">
-                        <Text type="supporting">{type.label}</Text>
-                      </StackItem>
-                      <Text
-                        type="supporting"
-                        color="secondary"
-                        hasTabularNumbers>
-                        {type.count}
-                      </Text>
-                    </HStack>
-                    <div style={styles.typeTrack}>
-                      <div
-                        style={{
-                          ...styles.typeFill,
-                          width: `${(type.count / ERROR_TYPE_MAX) * 100}%`,
-                        }}
-                      />
-                    </div>
-                  </VStack>
-                  {index < ERROR_TYPES.length - 1 && <Divider />}
-                </VStack>
-              ))}
-            </VStack>
-          </Card>
-        </VStack>
-
-        <VStack gap={2}>
-          <span style={styles.eyebrow}>By release</span>
-          <Card padding={3}>
-            <VStack gap={0}>
-              {BY_RELEASE.map((release, index) => (
-                <VStack key={release.id} gap={0}>
-                  <HStack gap={2} vAlign="center" style={styles.breakdownRow}>
-                    <span style={styles.monoCell}>{release.sha}</span>
-                    <StackItem size="fill">
-                      <Text type="supporting" color="secondary" maxLines={1}>
-                        {release.branch}
-                      </Text>
-                    </StackItem>
-                    <Text type="supporting" hasTabularNumbers>
-                      {release.pct}%
-                    </Text>
-                  </HStack>
-                  {index < BY_RELEASE.length - 1 && <Divider />}
-                </VStack>
-              ))}
-              <Divider />
-              <HStack gap={2} vAlign="center" style={styles.breakdownRow}>
-                <StackItem size="fill">
-                  <Text type="supporting" color="secondary">
-                    Share of 24h error events by deployed release
-                  </Text>
-                </StackItem>
-                <Text type="supporting" color="secondary">
-                  last deploy 11:20 UTC
-                </Text>
-              </HStack>
-            </VStack>
-          </Card>
-        </VStack>
-      </Grid>
-    </VStack>
-  );
-
-  const healthTab = (
-    <VStack gap={2}>
-      <HStack gap={3} vAlign="center">
-        <StackItem size="fill">
-          <span style={styles.eyebrow}>Uptime · last 90 days</span>
-        </StackItem>
-        {(['ok', 'degraded', 'down'] as const).map(status => (
-          <HStack key={status} gap={1} vAlign="center">
-            <div
-              style={{
-                ...styles.legendSwatch,
-                backgroundColor: DAY_STATUS_COLOR[status],
-              }}
-            />
-            <Text type="supporting" color="secondary">
-              {DAY_STATUS_LABEL[status]}
-            </Text>
-          </HStack>
-        ))}
-      </HStack>
-      <Card padding={4}>
-        <VStack gap={0}>
-          {SERVICES.map((service, index) => (
-            <VStack key={service.id} gap={0}>
-              <UptimeRow service={service} scenario={scenario} />
-              {index < SERVICES.length - 1 && <Divider />}
-            </VStack>
-          ))}
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="supporting" color="secondary">
-                90 days ago
-              </Text>
-            </StackItem>
-            <Text type="supporting" color="secondary">
-              Today
-            </Text>
-          </HStack>
-        </VStack>
-      </Card>
-    </VStack>
-  );
-
-  const performanceTab = (
-    <VStack gap={2}>
-      <HStack gap={2} vAlign="center">
-        <StackItem size="fill">
-          <span style={styles.eyebrow}>Time to first token</span>
-        </StackItem>
-        <SegmentedControl
-          value={period}
-          onChange={value => setPeriod(value as Period)}
-          label="TTFT period"
-          size="sm">
-          <SegmentedControlItem value="1h" label="1h" />
-          <SegmentedControlItem value="24h" label="24h" />
-          <SegmentedControlItem value="7d" label="7d" />
-        </SegmentedControl>
-      </HStack>
-      <Card padding={0}>
-        <Table density="compact" dividers="rows">
-          <TableHeader>
-            <TableRow isHeaderRow>
-              <TableHeaderCell scope="col">Model</TableHeaderCell>
-              <TableHeaderCell
-                scope="col"
-                style={{width: 96, minWidth: 96, textAlign: 'right'}}>
-                p50
-              </TableHeaderCell>
-              <TableHeaderCell
-                scope="col"
-                style={{width: 96, minWidth: 96, textAlign: 'right'}}>
-                p90
-              </TableHeaderCell>
-              <TableHeaderCell
-                scope="col"
-                style={{width: 96, minWidth: 96, textAlign: 'right'}}>
-                p99
-              </TableHeaderCell>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {TTFT_ROWS[period].map(row => (
-              <TableRow key={row.model}>
-                <TableCell>
-                  <span style={styles.monoCell}>{row.model}</span>
-                </TableCell>
-                <TableCell style={styles.numCell}>
-                  <Text type="supporting" hasTabularNumbers>
-                    {row.p50}
-                  </Text>
-                </TableCell>
-                <TableCell style={styles.numCell}>
-                  <Text type="supporting" hasTabularNumbers>
-                    {row.p90}
-                  </Text>
-                </TableCell>
-                <TableCell style={styles.numCell}>
-                  <Text type="supporting" hasTabularNumbers>
-                    {row.p99}
-                  </Text>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </Card>
-      <Text type="supporting" color="secondary" hasTabularNumbers>
-        Measured server-side from request accept to first streamed token ·{' '}
-        {TTFT_SAMPLE[period]}
-      </Text>
-    </VStack>
-  );
-
-  const usageTab = (
-    <VStack gap={4}>
-      <Grid columns={{minWidth: 200, max: 4}} gap={4}>
-        {USAGE_STATS.map(stat => (
-          <Card key={stat.id} padding={3}>
-            <VStack gap={1}>
-              <Text type="supporting" color="secondary">
-                {stat.label}
-              </Text>
-              <span style={styles.statValue}>{stat.value}</span>
-              <Text type="supporting" color="secondary" hasTabularNumbers>
-                {stat.detail}
-              </Text>
-            </VStack>
-          </Card>
-        ))}
-      </Grid>
-      <Card padding={4}>
-        <UsageBarChart isCompact={isCompact} />
-      </Card>
-    </VStack>
-  );
-
-  const tabContent: Record<TabId, ReactNode> = {
-    errors: errorsTab,
-    health: healthTab,
-    performance: performanceTab,
-    usage: usageTab,
-  };
+export default function SystemStatusPage() {
+  const isPhone = useMediaQuery('(max-width: 640px)');
+  const [range, setRange] = useState<Range>('day');
+  const [isSubscribing, setIsSubscribing] = useState(false);
+  const [showsAll, setShowsAll] = useState(false);
+  const days = isPhone ? 30 : DAYS;
+  const updates = useMemo(() => (showsAll ? INCIDENT.updates : INCIDENT.updates.slice(0, 1)), [showsAll]);
+  const fine = SERVICES.filter(service => service.now === 'up').length;
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center">
-            <Icon icon={ActivityIcon} size="md" color="accent" />
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Heading level={2}>{BRAND_NAME}</Heading>
-                {!isCompact && (
-                  <Text type="supporting" color="secondary">
-                    {STATUS_DOMAIN}
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            {/* Page-chrome demo control: flips the scenario fixtures. */}
-            <Selector
-              label="Status scenario"
-              isLabelHidden
-              size="sm"
-              options={SCENARIO_OPTIONS}
-              value={scenario}
-              onChange={value => setScenario(value as Scenario)}
-            />
-            <Button
-              label="Subscribe to updates"
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={RssIcon} size="sm" color="inherit" />}
-              onClick={() => {}}
-            />
-          </HStack>
-        </LayoutHeader>
-      }
-      content={
-        <LayoutContent>
-          <div ref={wrapRef} style={styles.column}>
-            <VStack gap={5}>
-              {statusBand}
+    <div style={brandVars} {...stylex.props(s.page)}>
+      <div {...stylex.props(s.column)}>
+        <header {...stylex.props(s.bar)}>
+          <span {...stylex.props(s.brand)}>
+            <BrandMark />
+            Lumen status
+          </span>
+          <span {...stylex.props(s.grow)} />
+          <Button label="Subscribe" variant="primary" onClick={() => setIsSubscribing(true)} />
+        </header>
 
-              {/* Headline stats: left-border dividers, big tabular numbers. */}
-              <Grid columns={{minWidth: 200, max: 4}} gap={4}>
-                {HEADER_STATS.map(stat => (
-                  <div key={stat.id} style={styles.statBlock}>
-                    <VStack gap={1}>
-                      <Text type="supporting" color="secondary">
-                        {stat.label}
-                      </Text>
-                      <span style={styles.statValue}>{stat.value}</span>
-                      <Text
-                        type="supporting"
-                        color="secondary"
-                        hasTabularNumbers>
-                        {stat.detail}
-                      </Text>
-                    </VStack>
-                  </div>
-                ))}
-              </Grid>
-
-              <VStack gap={4}>
-                <TabList
-                  value={tab}
-                  onChange={value => setTab(value as TabId)}
-                  hasDivider
-                  aria-label="Status sections">
-                  <Tab value="errors" label="Errors" />
-                  <Tab value="health" label="Health" />
-                  <Tab value="performance" label="Performance" />
-                  <Tab value="usage" label="Usage" />
-                </TabList>
-                {tabContent[tab]}
-              </VStack>
-            </VStack>
+        <main>
+          <div {...stylex.props(s.hero)}>
+            <h1 {...stylex.props(s.h1)}>
+              Agent runs are <span {...stylex.props(s.heroSlow)}>slow to start</span>
+            </h1>
+            <p {...stylex.props(s.heroSub)}>The other {fine} services are working. Checked at 1:57 PM Pacific.</p>
           </div>
-        </LayoutContent>
-      }
-    />
+
+          <section aria-labelledby="ss-now" {...stylex.props(s.incident)}>
+            <div {...stylex.props(s.incidentTop)}>
+              <h2 id="ss-now" {...stylex.props(s.incidentTitle)}>
+                {INCIDENT.title}
+              </h2>
+              <span {...stylex.props(s.grow)} />
+              <span {...stylex.props(s.incidentSince)}>Since {INCIDENT.since}</span>
+            </div>
+            <ol {...stylex.props(s.updates)}>
+              {updates.map((update, i) => {
+                const isLast = i === updates.length - 1;
+                return (
+                  <li key={update.at} {...stylex.props(s.update, isLast && s.updateLast)}>
+                    <span {...stylex.props(s.node)}>
+                      {!isLast && <span {...stylex.props(s.thread)} />}
+                      {i === 0 && <span {...stylex.props(s.dotPulse)} />}
+                      <span {...stylex.props(s.dot, i === 0 && s.dotNow)} />
+                    </span>
+                    <span {...stylex.props(s.updateAt)}>{update.at}</span>
+                    <span>
+                      <span {...stylex.props(s.stage)}>{update.stage}.</span> {update.text}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+            <button type="button" onClick={() => setShowsAll(!showsAll)} {...stylex.props(s.more)}>
+              {showsAll ? 'Show only the latest' : `${INCIDENT.updates.length - 1} earlier updates`}
+            </button>
+          </section>
+
+          <section aria-labelledby="ss-services" {...stylex.props(s.section)}>
+            <div {...stylex.props(s.sectionTop)}>
+              <h2 id="ss-services" {...stylex.props(s.h2)}>
+                Last {days} days
+              </h2>
+              <span {...stylex.props(s.quiet)}>Press a day to see what happened</span>
+            </div>
+            <ul {...stylex.props(s.updates)}>
+              {SERVICES.map(service => (
+                <ServiceRow key={service.id} service={service} days={days} />
+              ))}
+            </ul>
+          </section>
+
+          <section aria-labelledby="ss-speed" {...stylex.props(s.section)}>
+            <div {...stylex.props(s.sectionTop)}>
+              <h2 id="ss-speed" {...stylex.props(s.h2)}>
+                Time to first reply
+              </h2>
+              <SegmentedControl label="Range" size="sm" value={range} onChange={value => setRange(value as Range)}>
+                <SegmentedControlItem value="day" label="Day" />
+                <SegmentedControlItem value="week" label="Week" />
+                <SegmentedControlItem value="month" label="Month" />
+              </SegmentedControl>
+            </div>
+            <span {...stylex.props(s.speedNow)}>{SPEED[range].now}</span>
+            <SpeedChart range={range} />
+          </section>
+
+          <section aria-labelledby="ss-past" {...stylex.props(s.section)}>
+            <h2 id="ss-past" {...stylex.props(s.h2)}>
+              Before this
+            </h2>
+            {HISTORY.map(item => (
+              <article key={item.day} {...stylex.props(s.past)}>
+                <span {...stylex.props(s.quiet)}>
+                  {item.day}, {item.length}
+                </span>
+                <div>
+                  <h3 {...stylex.props(s.pastTitle)}>{item.title}</h3>
+                  <p {...stylex.props(s.pastText)}>{item.text}</p>
+                </div>
+              </article>
+            ))}
+          </section>
+        </main>
+
+        <footer {...stylex.props(s.foot)}>
+          <span>Times are Pacific.</span>
+          <span>Uptime counts full outages, not slow periods.</span>
+        </footer>
+      </div>
+      <SubscribeDialog isOpen={isSubscribing} onOpenChange={setIsSubscribing} />
+    </div>
   );
 }

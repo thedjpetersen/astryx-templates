@@ -4,9 +4,9 @@ const template = {
   type: 'page',
   name: 'Terminal Agent Console',
   description:
-    'Flagship terminal surface: a full-window dark monospace TUI stage centered on a token backdrop — left Sessions pane (collapsible folders, unread dot, pinned/processing glyphs, compact right-aligned times, white-on-blue cursor row, arrow-key navigation) beside a Chat pane whose border title carries the session name, model, node badge, and a 20-char block context meter that turns yellow past 70%. The transcript mixes bordered user bubbles, markdown-ish assistant text, an expandable tool-call box, a collapsed tool-group header, a compaction divider, a verb-cycling processing row, and a queued steering pill above a bordered input and a key-hint status bar. Choose over ai-chat-tool-stream when the surface should read as a terminal TUI rather than a token-themed product chat.',
+    'A coding agent that lives in a terminal, driven from the keyboard. Four box-drawn panes hold sessions, a streaming transcript with an expandable tool tree and inline diffs, the plan, and the files changed. A slash command menu opens above the prompt and a status line shows mode, model and context. On a phone it becomes one pane at a time with a key row. The terminal stays dark on a themed backdrop. Choose over ai-chat-tool-stream when the surface should read as a terminal, not a product chat.',
   category: 'AI Chat - Terminal TUI',
-  componentsUsed: ['Layout', 'Text'],
+  componentsUsed: ['Text'],
 } satisfies AstryxPageTemplate;
 
 export default template;
