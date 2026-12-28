@@ -3,1431 +3,903 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (two quarters of company OKRs — Q2 2026
- *   in flight and Q1 2026 scored — each an objectives→key-results tree with
- *   owner, progress, confidence, score, and a newest-first check-in history
- *   per key result authored by its owner, all on fixed dates; no clocks,
- *   randomness, or network assets)
- * @output OKR tree console: LayoutHeader with quarter Selector, an
- *   at-risk-only Switch, and expand/collapse-all; a company summary Card row
- *   (aggregate ProgressBar, confidence StatusDot tallies, average score); an
- *   expandable two-level tree of objective and key-result rows — owner
- *   Avatar, ProgressBar with percent, confidence Badge (On track / At risk /
- *   Off track), tabular score — and a docked check-in history panel that
- *   opens when a key-result row is clicked
- * @position Page template; emitted by `astryx template okr-tree`
+ * OKR Tree: how each key result adds up to the company's quarter.
  *
- * Frame: Layout height="fill" owns the page. LayoutHeader carries the title,
- * quarter Selector, "At risk only" Switch, and Expand all / Collapse all.
- * LayoutContent scrolls a centered max-w-6xl column: summary Grid of company
- * roll-up Cards, then the tree Card. LayoutPanel end 360 hosts the check-in
- * history for the selected key result (EmptyState until one is picked).
+ * Frame: LayoutHeader (company, quarter, open or close all) | LayoutContent: a
+ * tree read from left to right, company to objectives to key results, joined by
+ * curved lines | Drawer end 440: one key result, its history and a check-in.
  *
- * Container policy: the roll-up stats are widget Cards in a Grid; the tree
- * itself is flat rows inside a single Card separated by Dividers (no
- * per-row cards) so both hierarchy levels share one column grid; check-ins
- * render as StatusDot rows, not cards.
- *
- * Interaction contract:
- * - Expanded objective ids live in useState as a Set; each objective row's
- *   chevron inserts/removes exactly that objective's key-result rows.
- * - The quarter Selector swaps the whole fixture set, resets expansion to
- *   that quarter's defaults, and clears the panel selection.
- * - The "At risk only" Switch prunes the tree to key results that are at
- *   risk or off track, drops objectives left empty, and force-expands the
- *   survivors (chevrons disable while the filter is on); an EmptyState
- *   covers the nothing-at-risk case.
- * - Clicking a key-result row selects it (click again to deselect) and the
- *   panel shows its metric, current status, and newest-first check-ins with
- *   progress deltas vs the prior check-in.
+ * Nothing but the key results is stored. Drag one and its objective's ring, the
+ * company's ring and the tally move with it. Confidence is five dots; it colors
+ * the key result, its line, and the worst of them colors the objective.
  *
  * Responsive contract:
- * - >768px: the check-in panel stays docked at 360px on the end edge; the
- *   header shows the company caption and Expand/Collapse all inline.
- * - <=768px: the panel undocks (single-pane fallback) — selecting a key
- *   result swaps LayoutContent to a full-width check-in view with a >=40px
- *   "Back to tree" control; the company caption and Expand/Collapse all
- *   hide, and the header row wraps so the Selector + Switch drop below the
- *   title when needed.
- * - <=640px rows go two-line: owner name folds into the Avatar (the Avatar
- *   itself stays visible), the title + confidence Badge share line one, and
- *   the ProgressBar + score take line two; the objective chevron grows to a
- *   40px tap target and key-result rows are full-width buttons with a
- *   >=44px min height. Everything is click/tap + focus driven — there are
- *   no hover-only interactions anywhere on the page.
- * - The tree Card never forces horizontal scroll: fixed Owner/Progress/
- *   Confidence/Score columns exist only >640px, and the title column
- *   truncates with maxLines instead of pushing width.
+ * - >1120px: the tree, on a fixed row grid so the lines land on their rows.
+ * - <=1120px: the same tree as an indented list with elbow lines.
+ * - <=640px: key results stack their slider under the title.
+ *
+ * Container policy: a card is one node of the tree. Nothing else has a box.
+ *
+ * Color policy: tokens, pine for the brand, and three inks for confidence.
+ *
+ * Fixture policy: two fixed quarters. "Today" is Jun 26, week 12 of 13.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useRef, useState, type CSSProperties, type PointerEvent, type ReactNode} from 'react';
 
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Text, Heading} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
-import {Grid} from '@astryxdesign/core/Grid';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {Selector} from '@astryxdesign/core/Selector';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Switch} from '@astryxdesign/core/Switch';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  ArrowLeftIcon,
-  ChevronRightIcon,
-  CrosshairIcon,
-  HistoryIcon,
-  ShieldAlertIcon,
-  TargetIcon,
-  XIcon,
-} from 'lucide-react';
+import {Layout, LayoutContent, LayoutHeader} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {TextArea} from '@astryxdesign/core/TextArea';
+import {XIcon} from 'lucide-react';
 
-// ============= STYLES =============
+// ============= FIXTURES =============
 
-const styles: Record<string, CSSProperties> = {
-  // Centered scrollable page column (max-w-6xl).
-  page: {maxWidth: 1152, marginInline: 'auto', width: '100%'},
-  // Chevron rotates 0deg → 90deg on expand; the wrapper span (not the
-  // button) carries the transform so focus rings stay upright.
-  chevron: {
-    display: 'inline-flex',
-    transition: 'transform 120ms ease',
-    transform: 'rotate(0deg)',
-  },
-  chevronOpen: {transform: 'rotate(90deg)'},
-  // <=640px the chevron grows from the 28px `sm` chrome to a 40px tap
-  // target — it is the only expand/collapse control on phones.
-  chevronTouch: {width: 40, height: 40},
-  // Key-result rows indent past the objective chevron + icon so both levels
-  // read as one hierarchy on a shared column grid.
-  krIndent: {width: 36, flexShrink: 0},
-  krIndentCompact: {width: 8, flexShrink: 0},
-  // Whole key-result row is an unstyled full-width button: tap/click and
-  // keyboard focus select it — never hover. Default focus outline is kept.
-  krButton: {
-    display: 'block',
-    width: '100%',
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    font: 'inherit',
-    textAlign: 'start',
-    cursor: 'pointer',
-    color: 'inherit',
-  },
-  krButtonSelected: {
-    // Fallback is scheme-aware: the light value keeps the original blue
-    // selection tint; dark uses the theme's dark brand blue, slightly
-    // stronger so the tint reads on dark ground.
-    backgroundColor:
-      'var(--color-background-selected, light-dark(rgba(1, 113, 227, 0.08), rgba(61, 135, 255, 0.16)))',
-  },
-  rowPad: {paddingBlock: 8, paddingInline: 12},
-  // <=640px key-result rows keep a comfortable two-line tap target.
-  rowPadCompact: {paddingBlock: 10, paddingInline: 12, minHeight: 44},
-  // Fixed desktop columns so avatars, bars, badges, and scores align across
-  // both hierarchy levels; the title column flexes and truncates. flexBasis 0
-  // (not auto) keeps the flex resolution identical on every row so the fixed
-  // columns stay on one shared grid, and minWidth guarantees titles render
-  // even when the fixed columns consume most of the row.
-  colTitle: {flexBasis: 0, minWidth: 120},
-  colOwner: {width: 112, flexShrink: 0},
-  colProgress: {width: 116, flexShrink: 0},
-  colConfidence: {width: 72, flexShrink: 0, display: 'flex'},
-  colScore: {width: 40, flexShrink: 0, textAlign: 'end'},
-  progressTrack: {flex: 1, minWidth: 0},
-  // Percent hugs its bar (start-aligned) so it groups with the progress it
-  // describes instead of drifting toward the Confidence badge.
-  progressPct: {width: 34, flexShrink: 0, textAlign: 'start'},
-  // Check-in panel scroll region (the docked panel owns its own scrollbar).
-  panelScroll: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-4)',
-  },
-  // <=768px single-pane fallback: the back control keeps a >=40px target.
-  backControl: {minHeight: 40, display: 'flex', alignItems: 'center'},
-  // The header Switch row reserves a >=40px touch target on phones.
-  switchWrap: {minHeight: 40, display: 'flex', alignItems: 'center'},
-};
+type PersonId = 'priya' | 'miguel' | 'aisha' | 'tom' | 'ines' | 'omar' | 'lena' | 'kofi';
+type Cut = 'short' | 'bob' | 'bun' | 'curly' | 'long';
 
-// ============= DATA =============
-// Deterministic fixtures: two quarters, fixed dates, fixed progress and
-// scores. Objective roll-ups (progress, score, worst confidence) and the
-// company summary derive from key results at render time so the at-risk
-// filter and quarter switch stay honest.
+/** A small drawn portrait, so people are told apart by more than initials. */
+function portrait(back: string, skin: string, hair: string, shirt: string, cut: Cut): string {
+  const behind =
+    cut === 'long'
+      ? `<path d="M10 18a10 10 0 0 1 20 0v13H10z" fill="${hair}"/>`
+      : cut === 'bob'
+        ? `<path d="M10.5 18a9.5 9.5 0 0 1 19 0v6a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3z" fill="${hair}"/>`
+        : cut === 'bun'
+          ? `<circle cx="20" cy="6.5" r="4" fill="${hair}"/>`
+          : cut === 'curly'
+            ? `<g fill="${hair}"><circle cx="13" cy="13" r="5"/><circle cx="20" cy="10" r="6"/><circle cx="27" cy="13" r="5"/><circle cx="11.5" cy="19" r="3.5"/><circle cx="28.5" cy="19" r="3.5"/></g>`
+            : '';
+  const front = cut === 'curly' ? '' : `<path d="M12.3 18.5c-.6-6.5 3-9.7 7.7-9.7s8.3 3.2 7.7 9.7c-1.2-3-3-4.6-5-5-3.2 1.6-7.4 1-8.4 1.2-1 .8-1.7 2.2-2 3.8z" fill="${hair}"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="${back}"/>${behind}<path d="M6 41c0-8.5 6-12 14-12s14 3.5 14 12z" fill="${shirt}"/><path d="M16.5 23h7v6.5a3.5 3.5 0 0 1-7 0z" fill="${skin}"/><ellipse cx="20" cy="18.5" rx="7.2" ry="8.3" fill="${skin}"/>${front}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 
-type Confidence = 'on-track' | 'at-risk' | 'off-track';
-
-const CONFIDENCE_META: Record<
-  Confidence,
-  {
-    label: string;
-    badge: 'success' | 'warning' | 'error';
-    bar: 'success' | 'warning' | 'error';
-    dot: 'success' | 'warning' | 'error';
-    rank: number;
-  }
-> = {
-  'on-track': {
-    label: 'On track',
-    badge: 'success',
-    bar: 'success',
-    dot: 'success',
-    rank: 0,
-  },
-  'at-risk': {
-    label: 'At risk',
-    badge: 'warning',
-    bar: 'warning',
-    dot: 'warning',
-    rank: 1,
-  },
-  'off-track': {
-    label: 'Off track',
-    badge: 'error',
-    bar: 'error',
-    dot: 'error',
-    rank: 2,
-  },
+const PEOPLE: Record<PersonId, {name: string; src: string}> = {
+  priya: {name: 'Priya Raman', src: portrait('#FFD9C7', '#B97B4F', '#1F1714', '#B4402F', 'long')},
+  miguel: {name: 'Miguel Santos', src: portrait('#CFE6D8', '#D9A27A', '#2A1C14', '#17603F', 'short')},
+  aisha: {name: 'Aisha Karim', src: portrait('#E4DAFB', '#A86B45', '#16110F', '#6B3FC4', 'bun')},
+  tom: {name: 'Tom Brennan', src: portrait('#D6E4FF', '#F2CDB0', '#B5622B', '#2F55D4', 'short')},
+  ines: {name: 'Ines Duarte', src: portrait('#FBE7B2', '#E6B48E', '#3B2417', '#A86A00', 'bob')},
+  omar: {name: 'Omar Haddad', src: portrait('#D2EEF0', '#C08A62', '#1B1512', '#0F7480', 'curly')},
+  lena: {name: 'Lena Fischer', src: portrait('#F9D6E4', '#F6D5BE', '#D9A94A', '#B0376C', 'long')},
+  kofi: {name: 'Kofi Mensah', src: portrait('#E3E7D0', '#6F452C', '#120D0B', '#5B6B1E', 'short')},
 };
 
 interface CheckIn {
-  id: string;
-  /** Fixed, pre-formatted date — no clocks in fixtures. */
   date: string;
-  author: string;
-  progress: number;
-  confidence: Confidence;
+  value: number;
+  confidence: number;
   note: string;
 }
 
 interface KeyResult {
   id: string;
-  title: string;
-  owner: string;
-  /** Human-readable current metric reading, e.g. "now 4.2 min". */
-  metric: string;
-  progress: number;
-  confidence: Confidence;
-  /** OKR score on the 0.0–1.0 scale (expected score while in flight). */
-  score: number;
+  name: string;
+  who: PersonId;
+  from: number;
+  to: number;
+  now: number;
+  step: number;
+  /** Written around the number: "$", " min", "%". */
+  before?: string;
+  unit: string;
+  /** One to five. */
+  confidence: number;
   /** Newest first. */
-  checkIns: CheckIn[];
+  history: CheckIn[];
 }
 
 interface Objective {
   id: string;
-  title: string;
-  owner: string;
-  keyResults: KeyResult[];
+  name: string;
+  who: PersonId;
+  results: KeyResult[];
 }
 
 interface Quarter {
   id: string;
-  label: string;
-  timeframe: string;
-  status: 'In flight' | 'Scored';
+  name: string;
+  when: string;
+  /** How much of the quarter is over, 0 to 1. */
+  elapsed: number;
+  isClosed: boolean;
   objectives: Objective[];
-  initiallyExpanded: string[];
 }
-
-/** Compact check-in fixture: [date, progress, confidence, note]. */
-type CheckInSpec = [
-  date: string,
-  progress: number,
-  confidence: Confidence,
-  note: string,
-];
-
-interface KeyResultSpec extends Omit<KeyResult, 'checkIns'> {
-  /** Newest first; every check-in is authored by the key result owner. */
-  checkIns: CheckInSpec[];
-}
-
-/** Expands compact check-in tuples into full CheckIn rows with stable ids. */
-function kr(spec: KeyResultSpec): KeyResult {
-  return {
-    ...spec,
-    checkIns: spec.checkIns.map(([date, progress, confidence, note], index) => ({
-      id: `${spec.id}-c${spec.checkIns.length - index}`,
-      date,
-      author: spec.owner,
-      progress,
-      confidence,
-      note,
-    })),
-  };
-}
-
-const COMPANY = 'Atlas Labs';
 
 const QUARTERS: Quarter[] = [
   {
-    id: 'q2-2026',
-    label: 'Q2 2026',
-    timeframe: 'Apr 1 – Jun 30 · week 12 of 13',
-    status: 'In flight',
-    initiallyExpanded: ['q2-o1', 'q2-o2'],
+    id: 'q1',
+    name: 'Q1',
+    when: 'Closed March 31',
+    elapsed: 1,
+    isClosed: true,
     objectives: [
       {
-        id: 'q2-o1',
-        title: 'Make onboarding self-serve',
-        owner: 'Priya Raman',
-        keyResults: [
-          kr({
-            id: 'q2-o1-kr1',
-            title: 'Cut median time-to-first-value from 9 min to 3 min',
-            owner: 'Miguel Santos',
-            metric: 'now 4.2 min',
-            progress: 72,
-            confidence: 'on-track',
-            score: 0.85,
-            checkIns: [
-              ['Jun 26', 72, 'on-track', 'Wizard v2 at 100%; median down from 5.1 to 4.2 min.'],
-              ['Jun 12', 61, 'on-track', 'Prefilled templates cut two steps from first run.'],
-              ['May 29', 48, 'at-risk', 'Lost a week to SSO edge cases; recovery plan set.'],
-            ],
-          }),
-          kr({
-            id: 'q2-o1-kr2',
-            title: 'Lift activation rate from 34% to 50%',
-            owner: 'Aisha Karim',
-            metric: 'now 43%',
-            progress: 56,
-            confidence: 'at-risk',
-            score: 0.55,
-            checkIns: [
-              ['Jun 26', 56, 'at-risk', '43%; nudges flat — betting on checklist experiment.'],
-              ['Jun 12', 50, 'at-risk', '41%; nudge test underpowered, extending a week.'],
-              ['May 29', 44, 'on-track', '39% after the templates launch.'],
-            ],
-          }),
-          kr({
-            id: 'q2-o1-kr3',
-            title: 'Ship guided setup for the top 5 integrations',
-            owner: 'Tom Brennan',
-            metric: '4 of 5 shipped',
-            progress: 80,
-            confidence: 'on-track',
-            score: 0.9,
-            checkIns: [
-              ['Jun 26', 80, 'on-track', 'Salesforce guide shipped; Slack guide in review.'],
-              ['Jun 12', 60, 'on-track', '3 of 5 live; tickets down 18% on covered paths.'],
-              ['May 29', 40, 'on-track', 'Stripe and HubSpot guides live at 100%.'],
-            ],
-          }),
+        id: 'o11',
+        name: 'Ship the new editor',
+        who: 'lena',
+        results: [
+          {id: 'k111', name: 'Move every team to the new editor', who: 'lena', from: 0, to: 100, now: 100, step: 1, unit: '%', confidence: 5, history: [{date: 'Mar 31', value: 100, confidence: 5, note: 'The last four teams moved this week.'}, {date: 'Feb 27', value: 71, confidence: 4, note: 'Large teams go last.'}]},
+          {id: 'k112', name: 'Open a document in under a second', who: 'tom', from: 2.4, to: 1, now: 1.1, step: 0.1, unit: ' s', confidence: 4, history: [{date: 'Mar 31', value: 1.1, confidence: 4, note: 'So close. Fonts are what is left.'}, {date: 'Feb 27', value: 1.6, confidence: 4, note: 'Loading images later helped most.'}]},
         ],
       },
       {
-        id: 'q2-o2',
-        title: 'Win the mid-market segment',
-        owner: 'Dana Whitfield',
-        keyResults: [
-          kr({
-            id: 'q2-o2-kr1',
-            title: 'Close 60 new mid-market logos',
-            owner: 'Dana Whitfield',
-            metric: '38 of 60 closed',
-            progress: 63,
-            confidence: 'at-risk',
-            score: 0.6,
-            checkIns: [
-              ['Jun 25', 63, 'at-risk', '38 closed; coverage 2.1x, need 2.5x to make 60.'],
-              ['Jun 11', 55, 'at-risk', '33 closed; two competitive losses on pricing.'],
-              ['May 28', 47, 'on-track', '28 closed, ahead of the 26 mid-quarter target.'],
-            ],
-          }),
-          kr({
-            id: 'q2-o2-kr2',
-            title: 'Grow mid-market ARR to $4.2M',
-            owner: 'Noah Park',
-            metric: 'now $3.3M',
-            progress: 74,
-            confidence: 'on-track',
-            score: 0.8,
-            checkIns: [
-              ['Jun 25', 74, 'on-track', '$3.3M; expansion revenue 8% ahead of plan.'],
-              ['Jun 11', 66, 'on-track', '$2.9M; two six-figure expansions closed.'],
-              ['May 28', 57, 'on-track', '$2.5M, on the linear path to target.'],
-            ],
-          }),
-          kr({
-            id: 'q2-o2-kr3',
-            title: 'Keep quarterly gross churn under 1.5%',
-            owner: 'Ines Beck',
-            metric: 'now 2.3%',
-            progress: 38,
-            confidence: 'off-track',
-            score: 0.3,
-            checkIns: [
-              ['Jun 25', 38, 'off-track', '2.3%; two SSO-blocked churns — escalated.'],
-              ['Jun 11', 45, 'at-risk', '1.9% and trending wrong; save-desk started.'],
-              ['May 28', 60, 'on-track', '1.4%, within target after renewal sweep.'],
-            ],
-          }),
-        ],
-      },
-      {
-        id: 'q2-o3',
-        title: 'Ship a rock-solid platform',
-        owner: 'Tom Brennan',
-        keyResults: [
-          kr({
-            id: 'q2-o3-kr1',
-            title: 'Reach 99.95% monthly uptime',
-            owner: 'Ines Beck',
-            metric: 'June tracking 99.97%',
-            progress: 90,
-            confidence: 'on-track',
-            score: 0.95,
-            checkIns: [
-              ['Jun 24', 90, 'on-track', 'June tracking 99.97%; failover drill passed.'],
-              ['Jun 10', 78, 'on-track', 'May closed at 99.96% — second clean month.'],
-              ['May 27', 65, 'at-risk', 'April incident drags the rolling average.'],
-            ],
-          }),
-          kr({
-            id: 'q2-o3-kr2',
-            title: 'Cut p95 API latency from 480ms to 250ms',
-            owner: 'Miguel Santos',
-            metric: 'now 340ms',
-            progress: 48,
-            confidence: 'at-risk',
-            score: 0.45,
-            checkIns: [
-              ['Jun 24', 48, 'at-risk', '340ms; query cache helped less than modeled.'],
-              ['Jun 10', 40, 'at-risk', '365ms; read replicas at 50% of tenants.'],
-              ['May 27', 30, 'on-track', '410ms after the index pass.'],
-            ],
-          }),
-          kr({
-            id: 'q2-o3-kr3',
-            title: 'Resolve every sev-1 in under 24 hours',
-            owner: 'Priya Raman',
-            metric: '9 of 10 within SLA',
-            progress: 85,
-            confidence: 'on-track',
-            score: 0.85,
-            checkIns: [
-              ['Jun 24', 85, 'on-track', '9 of 10 inside SLA; miss was a vendor outage.'],
-              ['Jun 10', 80, 'on-track', 'Doubled on-call for launch week; no misses.'],
-              ['May 27', 70, 'on-track', 'Runbooks cover the top 12 failure modes.'],
-            ],
-          }),
-        ],
-      },
-      {
-        id: 'q2-o4',
-        title: 'Grow the team without slowing down',
-        owner: 'Lena Fischer',
-        keyResults: [
-          kr({
-            id: 'q2-o4-kr1',
-            title: 'Hire 12 engineers with a 90% offer-accept rate',
-            owner: 'Lena Fischer',
-            metric: '7 of 12 hired',
-            progress: 58,
-            confidence: 'on-track',
-            score: 0.7,
-            checkIns: [
-              ['Jun 27', 58, 'on-track', '7 hires from 10 offers — 90% accept holds.'],
-              ['Jun 13', 45, 'on-track', '5 hires; pipeline healthy after referral push.'],
-              ['May 30', 30, 'at-risk', '3 hires; sourcing behind, referral bonus doubled.'],
-            ],
-          }),
-          kr({
-            id: 'q2-o4-kr2',
-            title: 'Hold the engineering pulse score at 8.0 or higher',
-            owner: 'Noah Park',
-            metric: 'June pulse 7.4',
-            progress: 32,
-            confidence: 'off-track',
-            score: 0.3,
-            checkIns: [
-              ['Jun 27', 32, 'off-track', 'June pulse 7.4; on-call load top complaint.'],
-              ['Jun 13', 50, 'at-risk', 'Pulse 7.7; focus-time blocks piloted.'],
-              ['May 30', 65, 'on-track', 'Pulse 7.9 — within noise of target.'],
-            ],
-          }),
-          kr({
-            id: 'q2-o4-kr3',
-            title: 'Pair every new hire with a buddy in week one',
-            owner: 'Aisha Karim',
-            metric: '11 of 11 hires paired',
-            progress: 88,
-            confidence: 'on-track',
-            score: 0.9,
-            checkIns: [
-              ['Jun 27', 88, 'on-track', 'All 11 hires paired in week one; playbook done.'],
-              ['Jun 13', 70, 'on-track', 'Buddy pool grown to 18 volunteers.'],
-              ['May 30', 55, 'on-track', 'Program live for all June starts.'],
-            ],
-          }),
+        id: 'o12',
+        name: 'Win back customers who left',
+        who: 'ines',
+        results: [
+          {id: 'k121', name: 'Bring back 60 accounts', who: 'ines', from: 0, to: 60, now: 24, step: 1, unit: '', confidence: 1, history: [{date: 'Mar 31', value: 24, confidence: 1, note: 'Email alone did not work. We should have called.'}, {date: 'Feb 27', value: 19, confidence: 2, note: 'Slow since the first week.'}]},
+          {id: 'k122', name: 'Answer support tickets within 2 hours', who: 'kofi', from: 9, to: 2, now: 2.5, step: 0.5, unit: ' h', confidence: 4, history: [{date: 'Mar 31', value: 2.5, confidence: 4, note: 'Weekends still pull the average up.'}, {date: 'Feb 27', value: 4, confidence: 3, note: 'Two new people started.'}]},
         ],
       },
     ],
   },
   {
-    id: 'q1-2026',
-    label: 'Q1 2026',
-    timeframe: 'Jan 5 – Mar 27 · closed',
-    status: 'Scored',
-    initiallyExpanded: ['q1-o1'],
+    id: 'q2',
+    name: 'Q2',
+    when: 'Week 12 of 13',
+    elapsed: 12 / 13,
+    isClosed: false,
     objectives: [
       {
-        id: 'q1-o1',
-        title: 'Launch the public API platform',
-        owner: 'Priya Raman',
-        keyResults: [
-          kr({
-            id: 'q1-o1-kr1',
-            title: 'GA the REST API with 25 design partners',
-            owner: 'Miguel Santos',
-            metric: '27 partners at GA',
-            progress: 100,
-            confidence: 'on-track',
-            score: 1.0,
-            checkIns: [
-              ['Mar 26', 100, 'on-track', 'GA shipped Mar 24 with 27 partners live.'],
-              ['Feb 27', 70, 'on-track', 'Beta at 19 partners; GA checklist on track.'],
-            ],
-          }),
-          kr({
-            id: 'q1-o1-kr2',
-            title: 'Publish SDKs for JavaScript, Python, and Go',
-            owner: 'Tom Brennan',
-            metric: 'Go slipped to Q2',
-            progress: 67,
-            confidence: 'at-risk',
-            score: 0.67,
-            checkIns: [
-              ['Mar 26', 67, 'at-risk', "JS and Python GA'd; Go slipped to Q2."],
-              ['Feb 27', 55, 'on-track', 'JS GA, Python in release candidate.'],
-            ],
-          }),
-          kr({
-            id: 'q1-o1-kr3',
-            title: 'Reach 500 external apps created in-quarter',
-            owner: 'Aisha Karim',
-            metric: '389 apps created',
-            progress: 78,
-            confidence: 'on-track',
-            score: 0.78,
-            checkIns: [
-              ['Mar 26', 78, 'on-track', '389 apps; hackathon drove the final surge.'],
-              ['Feb 27', 40, 'at-risk', '142 apps; launch marketing landed late.'],
-            ],
-          }),
+        id: 'o1',
+        name: 'Let customers set up on their own',
+        who: 'priya',
+        results: [
+          {id: 'k11', name: 'Get new teams started in 3 minutes', who: 'miguel', from: 9, to: 3, now: 4.2, step: 0.1, unit: ' min', confidence: 4, history: [{date: 'Jun 19', value: 4.2, confidence: 4, note: 'Everyone has the new setup now.'}, {date: 'Jun 5', value: 5.1, confidence: 4, note: 'Templates removed two steps.'}, {date: 'May 22', value: 6.6, confidence: 3, note: 'We lost a week to single sign-on.'}]},
+          {id: 'k12', name: 'Half of new teams invite a coworker', who: 'aisha', from: 34, to: 50, now: 43, step: 1, unit: '%', confidence: 3, history: [{date: 'Jun 19', value: 43, confidence: 3, note: 'Reminders did nothing. Trying a checklist next.'}, {date: 'Jun 5', value: 41, confidence: 3, note: 'The test needs one more week.'}, {date: 'May 22', value: 39, confidence: 4, note: 'Up since templates launched.'}]},
+          {id: 'k13', name: 'Guided setup for our top 5 integrations', who: 'tom', from: 0, to: 5, now: 4, step: 1, unit: '', confidence: 5, history: [{date: 'Jun 19', value: 4, confidence: 5, note: 'Salesforce is out. Slack is in review.'}, {date: 'Jun 5', value: 3, confidence: 4, note: 'Jira and GitHub shipped together.'}, {date: 'May 22', value: 1, confidence: 3, note: 'The first one took longest.'}]},
         ],
       },
       {
-        id: 'q1-o2',
-        title: 'Make support world-class',
-        owner: 'Dana Whitfield',
-        keyResults: [
-          kr({
-            id: 'q1-o2-kr1',
-            title: 'Median first response under 30 minutes',
-            owner: 'Ines Beck',
-            metric: 'closed at 31 min',
-            progress: 92,
-            confidence: 'on-track',
-            score: 0.92,
-            checkIns: [
-              ['Mar 25', 92, 'on-track', 'Closed at a 31 min median — just shy of target.'],
-              ['Feb 26', 74, 'on-track', '38 min; staffing shifted to EU mornings.'],
-            ],
-          }),
-          kr({
-            id: 'q1-o2-kr2',
-            title: 'Hold CSAT at 4.6+ across all tiers',
-            owner: 'Noah Park',
-            metric: 'closed at 4.55',
-            progress: 85,
-            confidence: 'on-track',
-            score: 0.85,
-            checkIns: [
-              ['Mar 25', 85, 'on-track', '4.55 CSAT; free tier still lags at 4.3.'],
-              ['Feb 26', 72, 'at-risk', '4.4 after the free-tier backlog cleared.'],
-            ],
-          }),
-          kr({
-            id: 'q1-o2-kr3',
-            title: 'Deflect 30% of tickets with the docs revamp',
-            owner: 'Aisha Karim',
-            metric: 'closed at 13% deflection',
-            progress: 43,
-            confidence: 'off-track',
-            score: 0.43,
-            checkIns: [
-              ['Mar 25', 43, 'off-track', '13% deflection; search rebuild slipped to Q2.'],
-              ['Feb 26', 35, 'at-risk', '9%; new IA shipped, search still weak.'],
-            ],
-          }),
+        id: 'o2',
+        name: 'Be steady enough for big companies',
+        who: 'omar',
+        results: [
+          {id: 'k21', name: 'Stay up 99.99% of the time', who: 'omar', from: 99.9, to: 99.99, now: 99.97, step: 0.01, unit: '%', confidence: 4, history: [{date: 'Jun 19', value: 99.97, confidence: 4, note: 'No outage in five weeks.'}, {date: 'Jun 5', value: 99.96, confidence: 4, note: 'Failover worked when we tested it.'}, {date: 'May 22', value: 99.93, confidence: 3, note: 'One bad deploy cost us 40 minutes.'}]},
+          {id: 'k22', name: 'Fix serious bugs within 12 hours', who: 'kofi', from: 48, to: 12, now: 31, step: 1, unit: ' h', confidence: 2, history: [{date: 'Jun 19', value: 31, confidence: 2, note: 'Two people are out. I do not think we get there.'}, {date: 'Jun 5', value: 30, confidence: 3, note: 'Triage every morning is helping.'}, {date: 'May 22', value: 37, confidence: 3, note: 'Better, not fast.'}]},
+          {id: 'k23', name: 'Pass all 60 security checks', who: 'lena', from: 0, to: 60, now: 58, step: 1, unit: '', confidence: 5, history: [{date: 'Jun 19', value: 58, confidence: 5, note: 'The last two are paperwork.'}, {date: 'Jun 5', value: 51, confidence: 5, note: 'The auditor visits on June 29.'}, {date: 'May 22', value: 38, confidence: 4, note: 'Laptops are done.'}]},
         ],
       },
       {
-        id: 'q1-o3',
-        title: 'Put security first',
-        owner: 'Ines Beck',
-        keyResults: [
-          kr({
-            id: 'q1-o3-kr1',
-            title: 'Complete the SOC 2 Type II audit with zero exceptions',
-            owner: 'Ines Beck',
-            metric: 'report issued Mar 20',
-            progress: 100,
-            confidence: 'on-track',
-            score: 1.0,
-            checkIns: [
-              ['Mar 25', 100, 'on-track', 'Report issued Mar 20 — zero exceptions.'],
-              ['Feb 26', 80, 'on-track', 'Fieldwork done; observations remediated.'],
-            ],
-          }),
-          kr({
-            id: 'q1-o3-kr2',
-            title: 'Patch 100% of criticals within 48 hours',
-            owner: 'Priya Raman',
-            metric: '21 of 24 within SLA',
-            progress: 88,
-            confidence: 'on-track',
-            score: 0.88,
-            checkIns: [
-              ['Mar 25', 88, 'on-track', '21 of 24 inside 48h; misses vendor-bound.'],
-              ['Feb 26', 75, 'on-track', 'Auto-patching live for the base fleet.'],
-            ],
-          }),
-          kr({
-            id: 'q1-o3-kr3',
-            title: 'Ship SSO and SCIM for the enterprise tier',
-            owner: 'Miguel Santos',
-            metric: 'SSO GA, SCIM in beta',
-            progress: 60,
-            confidence: 'at-risk',
-            score: 0.6,
-            checkIns: [
-              ['Mar 25', 60, 'at-risk', "SSO GA'd; SCIM held in beta on sync bugs."],
-              ['Feb 26', 45, 'at-risk', 'SSO in RC; SCIM design churned twice.'],
-            ],
-          }),
+        id: 'o3',
+        name: 'Grow without a bigger sales team',
+        who: 'ines',
+        results: [
+          {id: 'k31', name: 'Sell $200k a month without a call', who: 'ines', from: 120, to: 200, now: 138, step: 1, before: '$', unit: 'k', confidence: 1, history: [{date: 'Jun 19', value: 138, confidence: 1, note: 'Yearly plans slipped to July, and they were most of it.'}, {date: 'Jun 5', value: 135, confidence: 2, note: 'The price test hurt more than it helped.'}, {date: 'May 22', value: 129, confidence: 3, note: 'On pace if yearly plans ship.'}]},
+          {id: 'k32', name: 'Turn 4.5% of free teams into customers', who: 'aisha', from: 3.1, to: 4.5, now: 3.9, step: 0.1, unit: '%', confidence: 3, history: [{date: 'Jun 19', value: 3.9, confidence: 3, note: 'The new limits page adds 0.3.'}, {date: 'Jun 5', value: 3.6, confidence: 3, note: 'Still waiting on the limits page.'}, {date: 'May 22', value: 3.4, confidence: 3, note: 'A slow start.'}]},
+          {id: 'k33', name: 'Get 400 teams from referrals', who: 'miguel', from: 0, to: 400, now: 352, step: 1, unit: '', confidence: 5, history: [{date: 'Jun 19', value: 352, confidence: 5, note: 'About 30 a week. We will pass 400.'}, {date: 'Jun 5', value: 291, confidence: 5, note: 'The free month doubled it.'}, {date: 'May 22', value: 160, confidence: 4, note: 'Live for everyone since Monday.'}]},
+        ],
+      },
+      {
+        id: 'o4',
+        name: 'Hire people who stay',
+        who: 'kofi',
+        results: [
+          {id: 'k41', name: '8 in 10 people accept our offer', who: 'kofi', from: 62, to: 80, now: 77, step: 1, unit: '%', confidence: 4, history: [{date: 'Jun 19', value: 77, confidence: 4, note: 'Ten of the last thirteen said yes.'}, {date: 'Jun 5', value: 73, confidence: 4, note: 'We now make offers in two days.'}]},
+          {id: 'k42', name: 'Lose no more than 2 people we want to keep', who: 'priya', from: 6, to: 2, now: 3, step: 1, unit: '', confidence: 3, history: [{date: 'Jun 19', value: 3, confidence: 3, note: 'One left for grad school.'}, {date: 'Jun 5', value: 2, confidence: 4, note: 'Quiet month.'}]},
         ],
       },
     ],
   },
 ];
 
-const QUARTER_OPTIONS = QUARTERS.map(quarter => ({
-  value: quarter.id,
-  label: quarter.label,
-}));
+type Mood = 'on' | 'risk' | 'off';
 
-// ============= DERIVED ROLL-UPS =============
+const MOODS: {id: Mood; name: string}[] = [
+  {id: 'on', name: 'On track'},
+  {id: 'risk', name: 'At risk'},
+  {id: 'off', name: 'Off track'},
+];
 
-interface Rollup {
-  progress: number;
-  score: number;
-  confidence: Confidence;
+function moodOf(confidence: number): Mood {
+  if (confidence >= 4) return 'on';
+  return confidence === 3 ? 'risk' : 'off';
+}
+function shareOf(result: KeyResult): number {
+  return Math.min(1, Math.max(0, (result.now - result.from) / (result.to - result.from)));
+}
+function average(values: number[]): number {
+  return values.length === 0 ? 0 : values.reduce((total, value) => total + value, 0) / values.length;
+}
+function objectiveShare(objective: Objective): number {
+  return average(objective.results.map(shareOf));
+}
+function worstMood(objective: Objective): Mood {
+  return moodOf(Math.min(...objective.results.map(result => result.confidence)));
+}
+function write(result: KeyResult, value: number): string {
+  const digits = result.step >= 1 ? 0 : result.step >= 0.1 ? 1 : 2;
+  return `${result.before ?? ''}${Number.isInteger(value) ? value : value.toFixed(digits)}${result.unit}`;
+}
+function percent(share: number): string {
+  return `${Math.round(share * 100)}%`;
 }
 
-/** Objective roll-up: mean progress/score, worst child confidence. */
-function rollupObjective(objective: Objective): Rollup {
-  const krs = objective.keyResults;
-  const progress = Math.round(
-    krs.reduce((sum, keyResult) => sum + keyResult.progress, 0) / krs.length,
-  );
-  const score =
-    krs.reduce((sum, keyResult) => sum + keyResult.score, 0) / krs.length;
-  const confidence = krs.reduce<Confidence>(
-    (worst, keyResult) =>
-      CONFIDENCE_META[keyResult.confidence].rank > CONFIDENCE_META[worst].rank
-        ? keyResult.confidence
-        : worst,
-    'on-track',
-  );
-  return {progress, score, confidence};
-}
+// ============= STYLES =============
 
-interface QuarterSummary {
-  krCount: number;
-  progress: number;
-  avgScore: number;
-  counts: Record<Confidence, number>;
-}
+const PALETTE = {
+  '--color-accent': 'light-dark(#17603F, #6FD6A4)',
+  '--color-text-accent': 'light-dark(#17603F, #7ADBAD)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #0B2217)',
+  '--color-background-body': 'light-dark(#F3F5F1, #101311)',
+  '--color-background-surface': 'light-dark(#F3F5F1, #101311)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1A1E1B)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #222723)',
+  '--color-text-primary': 'light-dark(#18211C, #E9EDEA)',
+  '--color-text-secondary': 'light-dark(#58645C, #A1ACA5)',
+  '--color-border': 'light-dark(#DDE2DB, #2B312D)',
+  '--ok-on': 'light-dark(#1F8455, #56CB94)',
+  '--ok-risk': 'light-dark(#B87400, #F0B445)',
+  '--ok-off': 'light-dark(#C7382F, #FF8377)',
+  '--ok-track': 'light-dark(#E3E8E1, #313833)',
+  '--ok-lift': 'light-dark(rgba(20, 40, 28, 0.08), rgba(0, 0, 0, 0.4))',
+} as CSSProperties;
 
-function summarizeQuarter(quarter: Quarter): QuarterSummary {
-  const krs = quarter.objectives.flatMap(objective => objective.keyResults);
-  const counts: Record<Confidence, number> = {
-    'on-track': 0,
-    'at-risk': 0,
-    'off-track': 0,
-  };
-  for (const keyResult of krs) {
-    counts[keyResult.confidence] += 1;
-  }
-  return {
-    krCount: krs.length,
-    progress: Math.round(
-      krs.reduce((sum, keyResult) => sum + keyResult.progress, 0) / krs.length,
-    ),
-    avgScore:
-      krs.reduce((sum, keyResult) => sum + keyResult.score, 0) / krs.length,
-    counts,
-  };
-}
+const INK: Record<Mood, string> = {on: 'var(--ok-on)', risk: 'var(--ok-risk)', off: 'var(--ok-off)'};
 
-function formatScore(score: number): string {
-  return score.toFixed(2);
-}
+const LIST = '@media (max-width: 1120px)';
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
 
-/** Progress delta vs the prior (older) check-in, e.g. "+6 pts". */
-function deltaLabel(entry: CheckIn, prior: CheckIn | undefined): string {
-  if (prior == null) {
-    return 'first check-in';
-  }
-  const delta = entry.progress - prior.progress;
-  if (delta === 0) {
-    return 'no change';
-  }
-  return delta > 0 ? `+${delta} pts` : `${delta} pts`;
-}
+/** The tree's grid. Lines are drawn from these numbers, so rows must keep to them. */
+const COMPANY_W = 236;
+const OBJECTIVE_W = 292;
+const LINE_W = 72;
+const RESULT_H = 62;
+const RESULT_GAP = 10;
+const OBJECTIVE_H = 116;
+const GROUP_GAP = 26;
 
-// ============= WIDGETS =============
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  header: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto'},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  body: {boxSizing: 'border-box', maxWidth: 1480, marginInline: 'auto', paddingInline: {default: 32, [PHONE]: 16}, paddingBlockStart: {default: 14, [PHONE]: 10}, paddingBlockEnd: 48},
+  soft: {color: 'var(--color-text-secondary)'},
 
-/** Progress cell shared by both row levels: bar + tabular percent. */
-function ProgressCell({
-  progress,
-  confidence,
-  label,
-}: {
-  progress: number;
-  confidence: Confidence;
-  label: string;
-}) {
+  // ---- tree ----
+  tree: {position: 'relative'},
+  lines: {position: 'absolute', insetBlockStart: 0, insetInlineStart: 0, pointerEvents: 'none', overflow: 'visible'},
+  place: (left: number, top: number, width: string, height: number) => ({left, top, width, height}),
+  placed: {position: 'absolute', transitionProperty: 'top', transitionDuration: {default: '0.2s', [REDUCED]: '0s'}},
+  card: {
+    boxSizing: 'border-box',
+    borderRadius: 14,
+    backgroundColor: 'var(--color-background-card)',
+    boxShadow: '0 1px 2px var(--ok-lift)',
+  },
+
+  // ---- company ----
+  company: {display: 'flex', flexDirection: {default: 'column', [LIST]: 'row'}, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', gap: {default: 0, [LIST]: 24, [PHONE]: 18}, height: {default: '100%', [LIST]: 'auto'}, padding: 18},
+  companyWords: {textAlign: {default: 'center', [LIST]: 'start'}, marginBlockStart: {default: 10, [LIST]: 0}},
+  companyName: {fontSize: 17, lineHeight: '23px'},
+  companyWhen: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  tally: {display: 'flex', flexDirection: 'column', gap: 2, width: {default: '100%', [LIST]: 200, [PHONE]: '100%'}, marginBlockStart: {default: 14, [LIST]: 0}, marginInlineStart: {default: 0, [LIST]: 'auto', [PHONE]: 0}},
+  tallyRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 9,
+    height: 34,
+    paddingInline: 10,
+    borderWidth: 0,
+    borderRadius: 9,
+    backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  tallyOn: {backgroundColor: {default: 'var(--ok-track)', ':hover': 'var(--ok-track)'}, fontWeight: 600},
+  tallyCount: {marginInlineStart: 'auto'},
+  ink: (color: string) => ({backgroundColor: color}),
+  dotBase: {width: 10, height: 10, borderRadius: 5, flexShrink: 0},
+
+  // ---- objective ----
+  objective: {display: 'grid', gridTemplateColumns: '56px minmax(0, 1fr)', alignItems: 'center', columnGap: 14, height: {default: '100%', [LIST]: 'auto'}, paddingBlock: 14, paddingInline: 16},
+  objectiveName: {fontSize: 16, lineHeight: '21px', textWrap: 'balance'},
+  objectiveWho: {display: 'flex', alignItems: 'center', gap: 7, marginBlockStart: 7, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  fold: {
+    display: 'grid',
+    placeItems: 'center',
+    height: 26,
+    minWidth: 26,
+    paddingInline: 6,
+    borderWidth: 2,
+    borderStyle: 'solid',
+    borderColor: 'var(--color-background-body)',
+    borderRadius: 13,
+    color: 'var(--color-background-card)',
+    fontFamily: 'inherit',
+    fontSize: 13,
+    fontWeight: 700,
+    lineHeight: '14px',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 1,
+  },
+  foldPlace: {position: 'absolute', insetInlineEnd: -14, insetBlockStart: 'calc(50% - 13px)'},
+
+  // ---- key result ----
+  result: {
+    display: 'grid',
+    gridTemplateColumns: {default: '28px minmax(0, 1fr) minmax(140px, 210px) 74px 92px', [PHONE]: '28px minmax(0, 1fr) auto'},
+    alignItems: 'center',
+    columnGap: 12,
+    rowGap: 8,
+    height: {default: '100%', [LIST]: 'auto'},
+    minHeight: {default: 0, [LIST]: 62},
+    paddingBlock: {default: 0, [PHONE]: 12},
+    paddingInline: 14,
+  },
+  resultOpen: {
+    display: 'block',
+    minWidth: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14.5,
+    lineHeight: '20px',
+    fontWeight: 550,
+    textAlign: 'start',
+    textWrap: 'pretty',
+    cursor: 'pointer',
+    textDecorationLine: {default: 'none', ':hover': 'underline'},
+    textUnderlineOffset: 3,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 3,
+    gridColumn: {default: 'auto', [PHONE]: '2 / -1'},
+  },
+  resultBar: {gridColumn: {default: 'auto', [PHONE]: '1 / -1'}},
+  resultValue: {fontSize: 14.5, lineHeight: '20px', fontWeight: 650, whiteSpace: 'nowrap', gridColumn: {default: 'auto', [PHONE]: '1 / 3'}},
+  resultGoal: {fontSize: 12.5, lineHeight: '16px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap', fontWeight: 400},
+
+  // ---- slider ----
+  slider: {position: 'relative', height: 28, cursor: 'grab', touchAction: 'pan-y', borderRadius: 8, outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 2},
+  sliderFixed: {cursor: 'default'},
+  sliderTrack: {position: 'absolute', insetInline: 0, insetBlockStart: 11, height: 6, borderRadius: 3, backgroundColor: 'var(--ok-track)'},
+  sliderFill: (width: string, color: string) => ({width, backgroundColor: color}),
+  sliderFillBase: {position: 'absolute', insetInlineStart: 0, insetBlockStart: 11, height: 6, borderRadius: 3},
+  sliderThumb: (left: string, color: string) => ({left, borderColor: color}),
+  sliderThumbBase: {position: 'absolute', insetBlockStart: 6, width: 16, height: 16, boxSizing: 'border-box', borderWidth: 4, borderStyle: 'solid', borderRadius: 8, backgroundColor: 'var(--color-background-card)', transform: 'translateX(-50%)'},
+  sliderDue: (left: string) => ({left}),
+  sliderDueBase: {position: 'absolute', insetBlockStart: 6, width: 2, height: 16, borderRadius: 1, backgroundColor: 'var(--color-text-primary)', opacity: 0.55},
+
+  // ---- confidence ----
+  dots: {display: 'flex', justifyContent: 'flex-end', gridColumn: {default: 'auto', [PHONE]: '3'}},
+  dotButton: {
+    display: 'grid',
+    placeItems: 'center',
+    width: 18,
+    height: 32,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 6,
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+  },
+  dotFixed: {cursor: 'default'},
+
+  // ---- list form ----
+  list: {margin: 0, padding: 0, listStyle: 'none', marginBlockStart: 14, display: 'flex', flexDirection: 'column', gap: 14},
+  children: {margin: 0, padding: 0, paddingInlineStart: 34, listStyle: 'none'},
+  child: {position: 'relative', paddingBlockStart: 10},
+  elbow: (color: string) => ({borderColor: color}),
+  elbowBase: {position: 'absolute', insetInlineStart: -16, insetBlockStart: 0, width: 16, height: 40, borderInlineStartWidth: 2, borderBlockEndWidth: 2, borderBlockStartWidth: 0, borderInlineEndWidth: 0, borderStyle: 'solid', borderEndStartRadius: 12, boxSizing: 'border-box'},
+  spine: (color: string) => ({backgroundColor: color}),
+  spineBase: {position: 'absolute', insetInlineStart: -16, insetBlockStart: 0, insetBlockEnd: 0, width: 2},
+  objectiveList: {gridTemplateColumns: '56px minmax(0, 1fr) auto'},
+
+  // ---- drawer ----
+  drawer: {display: 'flex', flexDirection: 'column', minHeight: '100%', boxSizing: 'border-box', paddingBlockStart: 18, paddingBlockEnd: 28, paddingInline: 24, backgroundColor: 'var(--color-background-card)', fontVariantNumeric: 'tabular-nums'},
+  drawerBar: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, marginInlineEnd: -8, fontSize: 14, lineHeight: '20px'},
+  drawerWho: {marginInlineEnd: 'auto'},
+  drawerName: {marginBlockStart: 10, fontSize: 22, lineHeight: '29px', letterSpacing: '-0.015em', textWrap: 'balance'},
+  drawerNow: {display: 'flex', alignItems: 'baseline', gap: 10, marginBlockStart: 14, marginBlockEnd: 6},
+  drawerValue: {fontSize: 34, lineHeight: '40px', fontWeight: 650, letterSpacing: '-0.03em'},
+  drawerSub: {marginBlockStart: 28, marginBlockEnd: 8, fontSize: 15, lineHeight: '20px'},
+  drawerRow: {display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 14, lineHeight: '20px', minHeight: 36},
+  drawerSend: {display: 'flex', justifyContent: 'flex-end', marginBlockStart: 10},
+  history: {margin: 0, padding: 0, listStyle: 'none'},
+  past: {display: 'grid', gridTemplateColumns: '10px 58px minmax(0, 1fr)', columnGap: 12, alignItems: 'baseline', paddingBlock: 12, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontSize: 14, lineHeight: '20px'},
+  pastNote: {margin: 0, marginBlockStart: 2, textWrap: 'pretty'},
+});
+
+// ============= PIECES =============
+
+function Mark() {
   return (
-    <HStack gap={2} vAlign="center">
-      <div style={styles.progressTrack}>
-        <ProgressBar
-          value={progress}
-          max={100}
-          label={label}
-          isLabelHidden
-          variant={CONFIDENCE_META[confidence].bar}
-        />
-      </div>
-      <div style={styles.progressPct}>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {progress}%
-        </Text>
-      </div>
-    </HStack>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M8 14h3c4 0 3-6 7-6h1M11 14h8M11 14c4 0 3 6 7 6h1" fill="none" stroke="var(--color-on-accent)" strokeWidth="1.8" strokeLinecap="round" />
+      <g fill="var(--color-on-accent)">
+        <circle cx="7.5" cy="14" r="2.6" />
+        <circle cx="20.5" cy="8" r="2" />
+        <circle cx="20.5" cy="14" r="2" />
+        <circle cx="20.5" cy="20" r="2" />
+      </g>
+    </svg>
   );
 }
 
-function ConfidenceBadge({confidence}: {confidence: Confidence}) {
-  const meta = CONFIDENCE_META[confidence];
-  return <Badge label={meta.label} variant={meta.badge} />;
+function Face({who, size = 28}: {who: PersonId; size?: 20 | 24 | 28}) {
+  return <Avatar name={PEOPLE[who].name} src={PEOPLE[who].src} size={size === 28 ? 24 : size} />;
 }
 
-function ObjectiveRow({
-  objective,
-  rollup,
-  isExpanded,
-  isCompact,
-  isFilterActive,
-  onToggle,
-}: {
-  objective: Objective;
-  rollup: Rollup;
-  isExpanded: boolean;
-  isCompact: boolean;
-  isFilterActive: boolean;
-  onToggle: (id: string) => void;
-}) {
-  const chevron = (
-    <IconButton
-      label={`${isExpanded ? 'Collapse' : 'Expand'} ${objective.title}`}
-      icon={
-        <span
-          style={{
-            ...styles.chevron,
-            ...(isExpanded ? styles.chevronOpen : undefined),
-          }}>
-          <Icon icon={ChevronRightIcon} size="sm" />
-        </span>
-      }
-      variant="ghost"
-      size="sm"
-      isDisabled={isFilterActive}
-      onClick={() => onToggle(objective.id)}
-      style={isCompact ? styles.chevronTouch : undefined}
-    />
-  );
-
-  if (isCompact) {
-    // <=640px: two-line objective row — title + badge, then bar + score.
-    return (
-      <div style={styles.rowPadCompact}>
-        <VStack gap={1}>
-          <HStack gap={2} vAlign="center">
-            {chevron}
-            <Avatar name={objective.owner} size="sm" />
-            <StackItem size="fill">
-              <Text type="label" maxLines={1}>
-                {objective.title}
-              </Text>
-            </StackItem>
-            <ConfidenceBadge confidence={rollup.confidence} />
-          </HStack>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <ProgressCell
-                progress={rollup.progress}
-                confidence={rollup.confidence}
-                label={`${objective.title} progress`}
-              />
-            </StackItem>
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {formatScore(rollup.score)}
-            </Text>
-          </HStack>
-        </VStack>
-      </div>
-    );
-  }
-
+/** Progress as a ring. The notch marks where it should be by now. */
+function Ring({share, ink, size, due}: {share: number; ink: string; size: number; due?: number}) {
+  const width = size > 80 ? 11 : 6;
+  const radius = (size - width) / 2;
+  const around = Math.PI * 2 * radius;
+  const mid = size / 2;
+  const angle = (due ?? 0) * Math.PI * 2;
+  const reach = (length: number) => `${(mid + length * Math.sin(angle)).toFixed(2)} ${(mid - length * Math.cos(angle)).toFixed(2)}`;
   return (
-    <div style={styles.rowPad}>
-      <HStack gap={2} vAlign="center">
-        {chevron}
-        <Icon icon={TargetIcon} size="sm" color="secondary" />
-        <StackItem size="fill" style={styles.colTitle}>
-          <VStack gap={0}>
-            <Text type="label" maxLines={2}>
-              {objective.title}
-            </Text>
-            <Text type="supporting" color="secondary" size="sm">
-              {objective.keyResults.length} key results
-            </Text>
-          </VStack>
-        </StackItem>
-        <div style={styles.colOwner}>
-          <HStack gap={2} vAlign="center">
-            <Avatar name={objective.owner} size="sm" />
-            <Text type="supporting" maxLines={1}>
-              {objective.owner}
-            </Text>
-          </HStack>
-        </div>
-        <div style={styles.colProgress}>
-          <ProgressCell
-            progress={rollup.progress}
-            confidence={rollup.confidence}
-            label={`${objective.title} progress`}
-          />
-        </div>
-        <div style={styles.colConfidence}>
-          <ConfidenceBadge confidence={rollup.confidence} />
-        </div>
-        <div style={styles.colScore}>
-          <Text type="body" hasTabularNumbers>
-            {formatScore(rollup.score)}
-          </Text>
-        </div>
-      </HStack>
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`${percent(share)} done`} style={{display: 'block', flexShrink: 0, overflow: 'visible'}}>
+      <circle cx={mid} cy={mid} r={radius} fill="none" stroke="var(--ok-track)" strokeWidth={width} />
+      <circle cx={mid} cy={mid} r={radius} fill="none" stroke={ink} strokeWidth={width} strokeLinecap="round" strokeDasharray={`${(around * share).toFixed(1)} ${around.toFixed(1)}`} transform={`rotate(-90 ${mid} ${mid})`} />
+      {due !== undefined && due < 1 && <path d={`M${reach(radius - width / 2 - 2)}L${reach(radius + width / 2 + 3)}`} stroke="var(--color-text-primary)" strokeWidth="2" strokeLinecap="round" />}
+      <text x={mid} y={mid} dy="0.36em" textAnchor="middle" fontSize={size > 80 ? 30 : 14} fontWeight="650" letterSpacing={size > 80 ? '-0.03em' : '0'} fill="var(--color-text-primary)">
+        {percent(share)}
+      </text>
+    </svg>
+  );
+}
+
+function ProgressSlider({result, due, isFixed, onChange}: {result: KeyResult; due: number; isFixed: boolean; onChange: (value: number) => void}) {
+  const track = useRef<HTMLDivElement>(null);
+  const share = shareOf(result);
+  const ink = INK[moodOf(result.confidence)];
+  const low = Math.min(result.from, result.to);
+  const high = Math.max(result.from, result.to);
+  const set = (value: number) => {
+    const snapped = Math.round(value / result.step) * result.step;
+    onChange(Number(Math.min(high, Math.max(low, snapped)).toFixed(2)));
+  };
+  const drag = (event: PointerEvent) => {
+    const box = track.current?.getBoundingClientRect();
+    if (!box) return;
+    set(result.from + Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * (result.to - result.from));
+  };
+  // Right always means closer to the goal, even when the number goes down.
+  const way = Math.sign(result.to - result.from) * result.step;
+  return (
+    <div
+      ref={track}
+      role="slider"
+      tabIndex={isFixed ? -1 : 0}
+      aria-label={result.name}
+      aria-disabled={isFixed}
+      aria-valuemin={low}
+      aria-valuemax={high}
+      aria-valuenow={result.now}
+      aria-valuetext={`${write(result, result.now)}, goal ${write(result, result.to)}`}
+      onPointerDown={event => {
+        if (isFixed) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag(event);
+      }}
+      onPointerMove={event => {
+        if (!isFixed && event.currentTarget.hasPointerCapture(event.pointerId)) drag(event);
+      }}
+      onKeyDown={event => {
+        if (isFixed) return;
+        const next = {ArrowRight: result.now + way, ArrowUp: result.now + way, ArrowLeft: result.now - way, ArrowDown: result.now - way, Home: result.from, End: result.to}[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        set(next);
+      }}
+      {...stylex.props(s.slider, isFixed && s.sliderFixed)}>
+      <span {...stylex.props(s.sliderTrack)} />
+      <span {...stylex.props(s.sliderFillBase, s.sliderFill(`${share * 100}%`, ink))} />
+      {due < 1 && <span title="Where it should be by now" {...stylex.props(s.sliderDueBase, s.sliderDue(`${due * 100}%`))} />}
+      {!isFixed && <span {...stylex.props(s.sliderThumbBase, s.sliderThumb(`${share * 100}%`, ink))} />}
     </div>
   );
 }
 
-function KeyResultRow({
-  keyResult,
-  isSelected,
-  isCompact,
-  onSelect,
-}: {
-  keyResult: KeyResult;
-  isSelected: boolean;
-  isCompact: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const latest = keyResult.checkIns[0];
-
-  const body = isCompact ? (
-    // <=640px: owner name folds into the Avatar; bar + score on line two.
-    <VStack gap={1}>
-      <HStack gap={2} vAlign="center">
-        <span style={styles.krIndentCompact} />
-        <Avatar name={keyResult.owner} size="sm" />
-        <StackItem size="fill">
-          <VStack gap={0}>
-            <Text type="body" maxLines={1}>
-              {keyResult.title}
-            </Text>
-            <Text type="supporting" color="secondary" size="sm" maxLines={1}>
-              {keyResult.metric} · updated {latest.date}
-            </Text>
-          </VStack>
-        </StackItem>
-        <ConfidenceBadge confidence={keyResult.confidence} />
-      </HStack>
-      <HStack gap={2} vAlign="center">
-        <span style={styles.krIndentCompact} />
-        <StackItem size="fill">
-          <ProgressCell
-            progress={keyResult.progress}
-            confidence={keyResult.confidence}
-            label={`${keyResult.title} progress`}
-          />
-        </StackItem>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {formatScore(keyResult.score)}
-        </Text>
-      </HStack>
-    </VStack>
-  ) : (
-    <HStack gap={2} vAlign="center">
-      <span style={styles.krIndent} />
-      <Icon icon={CrosshairIcon} size="sm" color="secondary" />
-      <StackItem size="fill" style={styles.colTitle}>
-        <VStack gap={0}>
-          <Text type="body" maxLines={2}>
-            {keyResult.title}
-          </Text>
-          <Text type="supporting" color="secondary" size="sm" maxLines={1}>
-            {keyResult.metric} · updated {latest.date}
-          </Text>
-        </VStack>
-      </StackItem>
-      <div style={styles.colOwner}>
-        <HStack gap={2} vAlign="center">
-          <Avatar name={keyResult.owner} size="sm" />
-          <Text type="supporting" maxLines={1}>
-            {keyResult.owner}
-          </Text>
-        </HStack>
-      </div>
-      <div style={styles.colProgress}>
-        <ProgressCell
-          progress={keyResult.progress}
-          confidence={keyResult.confidence}
-          label={`${keyResult.title} progress`}
-        />
-      </div>
-      <div style={styles.colConfidence}>
-        <ConfidenceBadge confidence={keyResult.confidence} />
-      </div>
-      <div style={styles.colScore}>
-        <Text type="body" hasTabularNumbers>
-          {formatScore(keyResult.score)}
-        </Text>
-      </div>
-    </HStack>
-  );
-
+function ConfidenceDots({value, isFixed, onChange}: {value: number; isFixed: boolean; onChange: (value: number) => void}) {
+  const ink = INK[moodOf(value)];
   return (
-    <button
-      type="button"
-      style={{
-        ...styles.krButton,
-        ...(isSelected ? styles.krButtonSelected : undefined),
-        ...(isCompact ? styles.rowPadCompact : styles.rowPad),
-      }}
-      aria-pressed={isSelected}
-      aria-label={`${keyResult.title} — open check-in history`}
-      onClick={() => onSelect(keyResult.id)}>
-      {body}
+    <div role="radiogroup" aria-label="Confidence" {...stylex.props(s.dots)}>
+      {[1, 2, 3, 4, 5].map(step => (
+        <button key={step} type="button" role="radio" aria-checked={step === value} aria-label={`${step} of 5, ${MOODS.find(mood => mood.id === moodOf(step))?.name.toLowerCase()}`} disabled={isFixed} onClick={() => onChange(step)} {...stylex.props(s.dotButton, isFixed && s.dotFixed)}>
+          <span {...stylex.props(s.dotBase, s.ink(step <= value ? ink : 'var(--ok-track)'))} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+interface ResultCardProps {
+  result: KeyResult;
+  quarter: Quarter;
+  onChange: (patch: Partial<KeyResult>) => void;
+  onOpen: () => void;
+}
+
+function ResultCard({result, quarter, onChange, onOpen}: ResultCardProps) {
+  return (
+    <div {...stylex.props(s.card, s.result)}>
+      <Face who={result.who} />
+      <button type="button" aria-haspopup="dialog" onClick={onOpen} {...stylex.props(s.resultOpen)}>
+        {result.name}
+      </button>
+      <div {...stylex.props(s.resultBar)}>
+        <ProgressSlider result={result} due={quarter.elapsed} isFixed={quarter.isClosed} onChange={now => onChange({now})} />
+      </div>
+      <div {...stylex.props(s.resultValue)}>
+        {write(result, result.now)}
+        <div {...stylex.props(s.resultGoal)}>was {write(result, result.from)}</div>
+      </div>
+      <ConfidenceDots value={result.confidence} isFixed={quarter.isClosed} onChange={confidence => onChange({confidence})} />
+    </div>
+  );
+}
+
+function CompanyCard({quarter, tally, filter, onFilter}: {quarter: Quarter; tally: Record<Mood, number>; filter: Mood | null; onFilter: (mood: Mood | null) => void}) {
+  const share = average(quarter.objectives.map(objectiveShare));
+  return (
+    <div {...stylex.props(s.card, s.company)}>
+      <Ring share={share} ink="var(--color-accent)" size={116} due={quarter.elapsed} />
+      <div {...stylex.props(s.companyWords)}>
+        <Heading level={2} xstyle={s.companyName}>
+          Atlas Labs, {quarter.name}
+        </Heading>
+        <div {...stylex.props(s.companyWhen)}>{quarter.when}</div>
+      </div>
+      <div {...stylex.props(s.tally)}>
+        {MOODS.map(mood => (
+          <button key={mood.id} type="button" aria-pressed={filter === mood.id} onClick={() => onFilter(filter === mood.id ? null : mood.id)} {...stylex.props(s.tallyRow, filter === mood.id && s.tallyOn)}>
+            <span {...stylex.props(s.dotBase, s.ink(INK[mood.id]))} />
+            {mood.name}
+            <span {...stylex.props(s.tallyCount)}>{tally[mood.id]}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ObjectiveWords({objective}: {objective: Objective}) {
+  return (
+    <>
+      <Ring share={objectiveShare(objective)} ink={INK[worstMood(objective)]} size={56} />
+      <div>
+        <Heading level={3} xstyle={s.objectiveName}>
+          {objective.name}
+        </Heading>
+        <div {...stylex.props(s.objectiveWho)}>
+          <Face who={objective.who} size={20} />
+          {PEOPLE[objective.who].name}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function FoldButton({objective, isOpen, onToggle}: {objective: Objective; isOpen: boolean; onToggle: () => void}) {
+  return (
+    <button type="button" aria-expanded={isOpen} aria-label={`${isOpen ? 'Close' : 'Open'} ${objective.name}`} onClick={onToggle} {...stylex.props(s.fold, s.ink(INK[worstMood(objective)]))}>
+      {isOpen ? (
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path d="M1 5h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      ) : (
+        objective.results.length
+      )}
     </button>
   );
 }
 
-/**
- * Check-in history for the selected key result. Docked in the end panel
- * >768px; rendered as the whole content pane (with a Back control) below.
- */
-function CheckInHistory({
-  objective,
-  keyResult,
-  onBack,
-  onClose,
-}: {
-  objective: Objective;
-  keyResult: KeyResult;
-  onBack?: () => void;
-  onClose?: () => void;
-}) {
+/** Every check-in on one line, against the straight line to the goal. */
+function HistoryChart({result, quarter}: {result: KeyResult; quarter: Quarter}) {
+  const width = 392;
+  const height = 132;
+  const past = [...result.history].reverse();
+  const share = (value: number) => Math.min(1, Math.max(0, (value - result.from) / (result.to - result.from)));
+  const last = quarter.elapsed;
+  const points = [{x: 0, value: result.from}, ...past.map((item, i) => ({x: last * (0.45 + (0.55 * (i + 1)) / (past.length + (quarter.isClosed ? 0 : 1))), value: item.value})), ...(quarter.isClosed ? [] : [{x: last, value: result.now}])];
+  const x = (at: number) => 4 + at * (width - 8);
+  const y = (at: number) => height - 24 - at * (height - 44);
+  const ink = INK[moodOf(result.confidence)];
   return (
-    <VStack gap={4}>
-      {onBack != null && (
-        <div style={styles.backControl}>
-          <Button
-            label="Back to tree"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={ArrowLeftIcon} size="sm" />}
-            onClick={onBack}
-          />
-        </div>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`From ${write(result, result.from)} to ${write(result, result.now)}, goal ${write(result, result.to)}`} style={{display: 'block', width: '100%', overflow: 'visible', marginBlockStart: 14}}>
+      <path d={`M4 ${y(0)}H${width - 4}`} stroke="var(--color-border)" />
+      <path d={`M${x(0)} ${y(0)}L${x(1)} ${y(1)}`} stroke="var(--color-text-secondary)" strokeWidth="1.5" strokeDasharray="3 5" />
+      <path d={`M${points.map(point => `${x(point.x).toFixed(1)} ${y(share(point.value)).toFixed(1)}`).join('L')}L${x(last)} ${y(0)}L${x(0)} ${y(0)}Z`} fill={ink} opacity="0.12" />
+      <path d={`M${points.map(point => `${x(point.x).toFixed(1)} ${y(share(point.value)).toFixed(1)}`).join('L')}`} fill="none" stroke={ink} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+      {points.slice(1).map((point, i) => (
+        <circle key={i} cx={x(point.x)} cy={y(share(point.value))} r="4.5" fill={ink} stroke="var(--color-background-card)" strokeWidth="2" />
+      ))}
+      <g fontSize="13" fill="var(--color-text-secondary)">
+        <text x="4" y={height - 4}>
+          {write(result, result.from)}
+        </text>
+        <text x={width - 4} y={y(1) - 9} textAnchor="end">
+          Goal {write(result, result.to)}
+        </text>
+      </g>
+    </svg>
+  );
+}
+
+function ResultPanel({result, quarter, onChange, onClose}: {result: KeyResult; quarter: Quarter; onChange: (patch: Partial<KeyResult>) => void; onClose: () => void}) {
+  const [note, setNote] = useState('');
+  return (
+    <div {...stylex.props(s.drawer)} style={PALETTE}>
+      <div {...stylex.props(s.drawerBar)}>
+        <Face who={result.who} size={24} />
+        <span {...stylex.props(s.drawerWho)}>{PEOPLE[result.who].name}</span>
+        <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />
+      </div>
+      <Heading level={2} xstyle={s.drawerName}>
+        {result.name}
+      </Heading>
+      <div {...stylex.props(s.drawerNow)}>
+        <span {...stylex.props(s.drawerValue)}>{write(result, result.now)}</span>
+        <span {...stylex.props(s.soft)}>{percent(shareOf(result))} of the way</span>
+      </div>
+      <HistoryChart result={result} quarter={quarter} />
+      {!quarter.isClosed && (
+        <>
+          <Heading level={3} xstyle={s.drawerSub}>
+            Check in
+          </Heading>
+          <ProgressSlider result={result} due={quarter.elapsed} isFixed={false} onChange={now => onChange({now})} />
+          <div {...stylex.props(s.drawerRow)}>
+            Confidence
+            <ConfidenceDots value={result.confidence} isFixed={false} onChange={confidence => onChange({confidence})} />
+          </div>
+          <TextArea label="Note" isLabelHidden placeholder="What changed since last time?" rows={2} value={note} onChange={setNote} />
+          <div {...stylex.props(s.drawerSend)}>
+            <Button
+              label="Check in"
+              variant="primary"
+              isDisabled={note.trim() === ''}
+              onClick={() => {
+                onChange({history: [{date: 'Jun 26', value: result.now, confidence: result.confidence, note: note.trim()}, ...result.history]});
+                setNote('');
+              }}
+            />
+          </div>
+        </>
       )}
-      <HStack gap={2} vAlign="start">
-        <StackItem size="fill">
-          <VStack gap={1}>
-            <Text type="supporting" color="secondary" maxLines={1}>
-              {objective.title}
-            </Text>
-            <Heading level={2}>{keyResult.title}</Heading>
-          </VStack>
-        </StackItem>
-        {onClose != null && (
-          <IconButton
-            label="Close check-in history"
-            icon={<Icon icon={XIcon} size="sm" />}
-            variant="ghost"
-            size="sm"
-            onClick={onClose}
-          />
-        )}
-      </HStack>
-
-      <HStack gap={2} vAlign="center">
-        <Avatar name={keyResult.owner} size="sm" />
-        <Text type="supporting" maxLines={1}>
-          {keyResult.owner}
-        </Text>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          · {keyResult.metric}
-        </Text>
-      </HStack>
-
-      <VStack gap={2}>
-        <ProgressBar
-          value={keyResult.progress}
-          max={100}
-          label="Current progress"
-          hasValueLabel
-          variant={CONFIDENCE_META[keyResult.confidence].bar}
-        />
-        <HStack gap={2} vAlign="center">
-          <ConfidenceBadge confidence={keyResult.confidence} />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Score {formatScore(keyResult.score)}
-          </Text>
-        </HStack>
-      </VStack>
-
-      <Divider />
-
-      <HStack gap={2} vAlign="center">
-        <Heading level={3}>Check-in history</Heading>
-        <Text type="supporting" color="secondary" hasTabularNumbers>
-          {keyResult.checkIns.length} check-ins
-        </Text>
-      </HStack>
-
-      <VStack gap={0}>
-        {keyResult.checkIns.map((entry, index) => (
-          <VStack key={entry.id} gap={0}>
-            <HStack gap={2} vAlign="start" style={{paddingBlock: 8}}>
-              <StatusDot
-                variant={CONFIDENCE_META[entry.confidence].dot}
-                label={CONFIDENCE_META[entry.confidence].label}
-              />
-              <VStack gap={0.5}>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Text type="label" hasTabularNumbers>
-                    {entry.date}
-                  </Text>
-                  <Text type="supporting" color="secondary" maxLines={1}>
-                    {entry.author}
-                  </Text>
-                </HStack>
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {entry.progress}% ·{' '}
-                  {deltaLabel(entry, keyResult.checkIns[index + 1])}
-                </Text>
-                <Text type="supporting">{entry.note}</Text>
-              </VStack>
-            </HStack>
-            {index < keyResult.checkIns.length - 1 && <Divider />}
-          </VStack>
+      <Heading level={3} xstyle={s.drawerSub}>
+        History
+      </Heading>
+      <ol {...stylex.props(s.history)}>
+        {result.history.map((item, i) => (
+          <li key={`${item.date}-${result.history.length - i}`} {...stylex.props(s.past)}>
+            <span {...stylex.props(s.dotBase, s.ink(INK[moodOf(item.confidence)]))} />
+            <span {...stylex.props(s.soft)}>{item.date}</span>
+            <div>
+              <strong>{write(result, item.value)}</strong>
+              <p {...stylex.props(s.pastNote)}>{item.note}</p>
+            </div>
+          </li>
         ))}
-      </VStack>
-    </VStack>
+      </ol>
+    </div>
+  );
+}
+
+// ============= TREE =============
+
+/** Leaves flat, arrives flat. */
+function curve(x1: number, y1: number, x2: number, y2: number): string {
+  const mid = (x1 + x2) / 2;
+  return `M${x1} ${y1}C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`;
+}
+
+interface Group {
+  objective: Objective;
+  results: KeyResult[];
+  isOpen: boolean;
+}
+
+interface FormProps {
+  quarter: Quarter;
+  groups: Group[];
+  company: ReactNode;
+  onToggle: (id: string) => void;
+  onChange: (id: string, patch: Partial<KeyResult>) => void;
+  onOpen: (id: string) => void;
+}
+
+function Tree({quarter, groups, company, onToggle, onChange, onOpen}: FormProps) {
+  const objectiveX = COMPANY_W + LINE_W;
+  const resultX = objectiveX + OBJECTIVE_W + LINE_W;
+  let top = 0;
+  const laid = groups.map(group => {
+    const rows = group.isOpen ? group.results.length * (RESULT_H + RESULT_GAP) - RESULT_GAP : 0;
+    const height = Math.max(OBJECTIVE_H, rows);
+    const placed = {...group, top, mid: top + height / 2, rowsTop: top + (height - rows) / 2};
+    top += height + GROUP_GAP;
+    return placed;
+  });
+  const companyH = 330;
+  const total = Math.max(companyH, top - GROUP_GAP);
+  // The company sits level with the middle of its objectives.
+  const middle = laid.length === 0 ? companyH / 2 : (laid[0].mid + laid[laid.length - 1].mid) / 2;
+  const companyTop = Math.max(0, Math.min(total - companyH, middle - companyH / 2));
+  const companyMid = companyTop + companyH / 2;
+  return (
+    <div {...stylex.props(s.tree)} style={{height: total}}>
+      <svg width={resultX} height={total} aria-hidden="true" {...stylex.props(s.lines)}>
+        {laid.map(group => {
+          const ink = INK[worstMood(group.objective)];
+          return (
+            <g key={group.objective.id} fill="none">
+              <path d={curve(COMPANY_W, companyMid, objectiveX, group.mid)} stroke={ink} strokeWidth="2.5" />
+              {group.isOpen &&
+                group.results.map((result, i) => (
+                  <path key={result.id} d={curve(objectiveX + OBJECTIVE_W, group.mid, resultX, group.rowsTop + i * (RESULT_H + RESULT_GAP) + RESULT_H / 2)} stroke={INK[moodOf(result.confidence)]} strokeWidth="2" />
+                ))}
+            </g>
+          );
+        })}
+      </svg>
+      <div {...stylex.props(s.placed, s.place(0, companyTop, `${COMPANY_W}px`, companyH))}>{company}</div>
+      {laid.map(group => (
+        <section key={group.objective.id} aria-label={group.objective.name}>
+          <div {...stylex.props(s.placed, s.place(objectiveX, group.mid - OBJECTIVE_H / 2, `${OBJECTIVE_W}px`, OBJECTIVE_H))}>
+            <div {...stylex.props(s.card, s.objective)}>
+              <ObjectiveWords objective={group.objective} />
+            </div>
+            <div {...stylex.props(s.foldPlace)}>
+              <FoldButton objective={group.objective} isOpen={group.isOpen} onToggle={() => onToggle(group.objective.id)} />
+            </div>
+          </div>
+          {group.isOpen &&
+            group.results.map((result, i) => (
+              <div key={result.id} {...stylex.props(s.placed, s.place(resultX, group.rowsTop + i * (RESULT_H + RESULT_GAP), `calc(100% - ${resultX}px)`, RESULT_H))}>
+                <ResultCard result={result} quarter={quarter} onChange={patch => onChange(result.id, patch)} onOpen={() => onOpen(result.id)} />
+              </div>
+            ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function IndentedList({quarter, groups, company, onToggle, onChange, onOpen}: FormProps) {
+  return (
+    <>
+      {company}
+      <ul {...stylex.props(s.list)}>
+        {groups.map(group => (
+          <li key={group.objective.id}>
+            <div {...stylex.props(s.card, s.objective, s.objectiveList)}>
+              <ObjectiveWords objective={group.objective} />
+              <FoldButton objective={group.objective} isOpen={group.isOpen} onToggle={() => onToggle(group.objective.id)} />
+            </div>
+            {group.isOpen && (
+              <ul {...stylex.props(s.children)}>
+                {group.results.map((result, i) => (
+                  <li key={result.id} {...stylex.props(s.child)}>
+                    {i < group.results.length - 1 && <span {...stylex.props(s.spineBase, s.spine(INK[moodOf(group.results[i + 1].confidence)]))} />}
+                    <span {...stylex.props(s.elbowBase, s.elbow(INK[moodOf(result.confidence)]))} />
+                    <ResultCard result={result} quarter={quarter} onChange={patch => onChange(result.id, patch)} onOpen={() => onOpen(result.id)} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
 // ============= PAGE =============
 
-export default function OkrTreeTemplate() {
-  const [quarterId, setQuarterId] = useState(QUARTERS[0].id);
-  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
-    () => new Set(QUARTERS[0].initiallyExpanded),
-  );
-  const [showAtRiskOnly, setShowAtRiskOnly] = useState(false);
-  const [selectedKrId, setSelectedKrId] = useState<string | null>(null);
+export default function OkrTree() {
+  const isList = useMediaQuery(LIST.replace('@media ', ''));
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const [quarters, setQuarters] = useState(QUARTERS);
+  const [quarterId, setQuarterId] = useState('q2');
+  const [closedIds, setClosedIds] = useState<string[]>(['o4']);
+  const [filter, setFilter] = useState<Mood | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
 
-  // Responsive contract: <=768px undocks the check-in panel (single-pane
-  // fallback); <=640px switches rows to the two-line compact layout.
-  const isSinglePane = useMediaQuery('(max-width: 768px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
+  const quarter = quarters.find(item => item.id === quarterId) ?? quarters[0];
+  const all = quarter.objectives.flatMap(objective => objective.results);
+  const tally: Record<Mood, number> = {on: 0, risk: 0, off: 0};
+  for (const result of all) tally[moodOf(result.confidence)] += 1;
+  const open = all.find(result => result.id === openId);
 
-  const quarter = QUARTERS.find(q => q.id === quarterId) ?? QUARTERS[0];
-  const summary = useMemo(() => summarizeQuarter(quarter), [quarter]);
-
-  // At-risk filter: prune to at-risk/off-track key results, drop objectives
-  // left empty, and force-expand what remains (chevrons disable meanwhile).
-  const visibleObjectives = useMemo(() => {
-    if (!showAtRiskOnly) {
-      return quarter.objectives;
-    }
-    return quarter.objectives
-      .map(objective => ({
-        ...objective,
-        keyResults: objective.keyResults.filter(
-          keyResult => keyResult.confidence !== 'on-track',
-        ),
-      }))
-      .filter(objective => objective.keyResults.length > 0);
-  }, [quarter, showAtRiskOnly]);
-
-  // Roll-ups always reflect the full objective, not the filtered subset, so
-  // the at-risk view still reports honest objective progress.
-  const rollups = useMemo(() => {
-    const byId = new Map<string, Rollup>();
-    for (const objective of quarter.objectives) {
-      byId.set(objective.id, rollupObjective(objective));
-    }
-    return byId;
-  }, [quarter]);
-
-  // Selection resolves against the unfiltered quarter so a selected key
-  // result keeps its panel even while the at-risk filter hides its row.
-  const selected = useMemo(() => {
-    if (selectedKrId == null) {
-      return null;
-    }
-    for (const objective of quarter.objectives) {
-      for (const keyResult of objective.keyResults) {
-        if (keyResult.id === selectedKrId) {
-          return {objective, keyResult};
-        }
-      }
-    }
-    return null;
-  }, [quarter, selectedKrId]);
-
-  const changeQuarter = (id: string) => {
-    const next = QUARTERS.find(q => q.id === id) ?? QUARTERS[0];
-    setQuarterId(next.id);
-    setExpandedIds(new Set(next.initiallyExpanded));
-    setSelectedKrId(null);
-  };
-
-  const toggleObjective = (id: string) => {
-    setExpandedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-
-  /** Row click toggles selection; deselecting returns phones to the tree. */
-  const selectKeyResult = (id: string) => {
-    setSelectedKrId(prev => (prev === id ? null : id));
-  };
-
-  // ---- summary ----
-  const summarySection = (
-    <Grid columns={{minWidth: 200, max: 3}} gap={4}>
-      <Card>
-        <VStack gap={1}>
-          <Text type="supporting" color="secondary">
-            Company
-          </Text>
-          <Heading level={2}>{COMPANY}</Heading>
-          <HStack gap={2} vAlign="center">
-            <Badge
-              label={quarter.status}
-              variant={quarter.status === 'In flight' ? 'info' : 'neutral'}
-            />
-            <Text type="supporting" color="secondary" hasTabularNumbers>
-              {quarter.label}&nbsp;· {quarter.timeframe}
-            </Text>
-          </HStack>
-        </VStack>
-      </Card>
-      <Card>
-        <VStack gap={1}>
-          <Text type="supporting" color="secondary">
-            Aggregate progress
-          </Text>
-          <Heading level={2}>{summary.progress}%</Heading>
-          <ProgressBar
-            value={summary.progress}
-            max={100}
-            label="Aggregate progress across all key results"
-            isLabelHidden
-          />
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            Mean of {summary.krCount} key results ·{' '}
-            {quarter.objectives.length} objectives
-          </Text>
-        </VStack>
-      </Card>
-      <Card>
-        <VStack gap={1}>
-          <Text type="supporting" color="secondary">
-            Confidence
-          </Text>
-          <Heading level={2}>
-            {formatScore(summary.avgScore)} avg score
-          </Heading>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            {(Object.keys(CONFIDENCE_META) as Confidence[]).map(confidence => (
-              <HStack key={confidence} gap={1} vAlign="center">
-                <StatusDot
-                  variant={CONFIDENCE_META[confidence].dot}
-                  label={CONFIDENCE_META[confidence].label}
-                />
-                <Text type="supporting" color="secondary" hasTabularNumbers>
-                  {summary.counts[confidence]}{' '}
-                  {CONFIDENCE_META[confidence].label.toLowerCase()}
-                </Text>
-              </HStack>
-            ))}
-          </HStack>
-        </VStack>
-      </Card>
-    </Grid>
-  );
-
-  // ---- tree ----
-  const captionRow = (
-    <div style={styles.rowPad}>
-      <HStack gap={2} vAlign="center">
-        <span style={{width: 28, flexShrink: 0}} />
-        <span style={{width: 16, flexShrink: 0}} />
-        <StackItem size="fill" style={styles.colTitle}>
-          <Text type="supporting" color="secondary" size="sm">
-            Objective / key result
-          </Text>
-        </StackItem>
-        <div style={styles.colOwner}>
-          <Text type="supporting" color="secondary" size="sm">
-            Owner
-          </Text>
-        </div>
-        <div style={styles.colProgress}>
-          <Text type="supporting" color="secondary" size="sm">
-            Progress
-          </Text>
-        </div>
-        <div style={styles.colConfidence}>
-          <Text type="supporting" color="secondary" size="sm">
-            Confidence
-          </Text>
-        </div>
-        <div style={styles.colScore}>
-          <Text type="supporting" color="secondary" size="sm">
-            Score
-          </Text>
-        </div>
-      </HStack>
-    </div>
-  );
-
-  const treeCard = (
-    <Card padding={0}>
-      {visibleObjectives.length === 0 ? (
-        <div style={{padding: 'var(--spacing-8) var(--spacing-4)'}}>
-          <EmptyState
-            icon={<Icon icon={ShieldAlertIcon} size="lg" />}
-            title="Nothing at risk"
-            description={`Every key result in ${quarter.label} is on track. Turn the filter off to see the full tree.`}
-            actions={
-              <Button
-                label="Show all key results"
-                size="sm"
-                onClick={() => setShowAtRiskOnly(false)}
-              />
-            }
-            isCompact
-          />
-        </div>
-      ) : (
-        <VStack gap={0}>
-          {!isCompact && (
-            <>
-              {captionRow}
-              <Divider />
-            </>
-          )}
-          {visibleObjectives.map((objective, objectiveIndex) => {
-            const rollup = rollups.get(objective.id);
-            const isExpanded = showAtRiskOnly || expandedIds.has(objective.id);
-            if (rollup == null) {
-              return null;
-            }
-            return (
-              <VStack key={objective.id} gap={0}>
-                {objectiveIndex > 0 && <Divider />}
-                <ObjectiveRow
-                  objective={objective}
-                  rollup={rollup}
-                  isExpanded={isExpanded}
-                  isCompact={isCompact}
-                  isFilterActive={showAtRiskOnly}
-                  onToggle={toggleObjective}
-                />
-                {isExpanded &&
-                  objective.keyResults.map(keyResult => (
-                    <VStack key={keyResult.id} gap={0}>
-                      <Divider />
-                      <KeyResultRow
-                        keyResult={keyResult}
-                        isSelected={keyResult.id === selectedKrId}
-                        isCompact={isCompact}
-                        onSelect={selectKeyResult}
-                      />
-                    </VStack>
-                  ))}
-              </VStack>
-            );
-          })}
-        </VStack>
-      )}
-    </Card>
-  );
-
-  // ---- panel ----
-  const panelBody =
-    selected == null ? (
-      <EmptyState
-        icon={<Icon icon={HistoryIcon} size="lg" />}
-        title="No key result selected"
-        description="Click a key result row to see its check-in history, confidence changes, and progress deltas."
-        isCompact
-      />
-    ) : (
-      <CheckInHistory
-        objective={selected.objective}
-        keyResult={selected.keyResult}
-        onClose={() => setSelectedKrId(null)}
-      />
+  const change = (id: string, patch: Partial<KeyResult>) =>
+    setQuarters(list =>
+      list.map(item => ({
+        ...item,
+        objectives: item.objectives.map(objective => ({...objective, results: objective.results.map(result => (result.id === id ? {...result, ...patch} : result))})),
+      })),
     );
 
-  // <=768px single-pane fallback: a selected key result replaces the tree
-  // with a full-width check-in view behind a Back control.
-  const showMobileHistory = isSinglePane && selected != null;
+  const groups: Group[] = quarter.objectives
+    .map(objective => ({
+      objective,
+      results: objective.results.filter(result => filter === null || moodOf(result.confidence) === filter),
+      isOpen: filter !== null || !closedIds.includes(objective.id),
+    }))
+    .filter(group => group.results.length > 0);
+  const isAllOpen = quarter.objectives.every(objective => !closedIds.includes(objective.id));
+
+  const Form = isList ? IndentedList : Tree;
 
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <StackItem size="fill">
-              <HStack gap={2} vAlign="center">
-                <Heading level={1}>Company OKRs</Heading>
-                {!isSinglePane && (
-                  <Text type="supporting" color="secondary">
-                    {COMPANY} · {quarter.timeframe}
-                  </Text>
-                )}
-              </HStack>
-            </StackItem>
-            <Selector
-              label="Quarter"
-              isLabelHidden
-              size="sm"
-              options={QUARTER_OPTIONS}
-              value={quarterId}
-              onChange={changeQuarter}
-            />
-            <div style={styles.switchWrap}>
-              <Switch
-                label="At risk only"
-                value={showAtRiskOnly}
-                onChange={setShowAtRiskOnly}
-              />
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  OKRs
+                </Heading>
+              </div>
+              {filter === null && <Button label={isAllOpen ? 'Close all' : 'Open all'} variant="ghost" onClick={() => setClosedIds(isAllOpen ? quarter.objectives.map(objective => objective.id) : [])} />}
+              {filter !== null && <Button label="Show all" variant="ghost" onClick={() => setFilter(null)} />}
+              <SegmentedControl
+                label="Quarter"
+                value={quarterId}
+                onChange={id => {
+                  setQuarterId(id);
+                  setFilter(null);
+                }}>
+                {quarters.map(item => (
+                  <SegmentedControlItem key={item.id} value={item.id} label={item.name} />
+                ))}
+              </SegmentedControl>
             </div>
-            {!isSinglePane && (
-              <>
-                <Button
-                  label="Expand all"
-                  variant="secondary"
-                  size="sm"
-                  isDisabled={showAtRiskOnly}
-                  onClick={() =>
-                    setExpandedIds(new Set(quarter.objectives.map(o => o.id)))
-                  }
-                />
-                <Button
-                  label="Collapse all"
-                  variant="secondary"
-                  size="sm"
-                  isDisabled={showAtRiskOnly}
-                  onClick={() => setExpandedIds(new Set())}
-                />
-              </>
-            )}
-          </HStack>
-        </LayoutHeader>
-      }
-      end={
-        isSinglePane ? undefined : (
-          <LayoutPanel width={360} padding={0} label="Check-in history">
-            <div style={styles.panelScroll}>{panelBody}</div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={isCompact ? 4 : 6}>
-          <div style={styles.page}>
-            {showMobileHistory && selected != null ? (
-              <CheckInHistory
-                objective={selected.objective}
-                keyResult={selected.keyResult}
-                onBack={() => setSelectedKrId(null)}
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="OKRs">
+            <div {...stylex.props(s.body)}>
+              <Form
+                quarter={quarter}
+                groups={groups}
+                company={<CompanyCard quarter={quarter} tally={tally} filter={filter} onFilter={setFilter} />}
+                onToggle={id => setClosedIds(list => (list.includes(id) ? list.filter(item => item !== id) : [...list, id]))}
+                onChange={change}
+                onOpen={setOpenId}
               />
-            ) : (
-              <VStack gap={isCompact ? 4 : 6}>
-                {summarySection}
-                {showAtRiskOnly && visibleObjectives.length > 0 && (
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    Showing{' '}
-                    {visibleObjectives.reduce(
-                      (sum, objective) => sum + objective.keyResults.length,
-                      0,
-                    )}{' '}
-                    at-risk or off-track key results ·{' '}
-                    {summary.counts['on-track']} on-track hidden
-                  </Text>
-                )}
-                {treeCard}
-              </VStack>
-            )}
-          </div>
-        </LayoutContent>
-      }
-    />
+              {groups.length === 0 && <EmptyState title={`Nothing is ${MOODS.find(mood => mood.id === filter)?.name.toLowerCase()}`} actions={<Button label="Show all" variant="secondary" onClick={() => setFilter(null)} />} />}
+            </div>
+          </LayoutContent>
+        }
+      />
+      <Drawer isOpen={open !== undefined} onOpenChange={isOpen => !isOpen && setOpenId(null)} side="end" width={isPhone ? '100%' : 440} experimental={{isFullWidthOnMobile: true}} padding={0} label={open?.name ?? 'Key result'}>
+        {open && <ResultPanel key={open.id} result={open} quarter={quarter} onChange={patch => change(open.id, patch)} onClose={() => setOpenId(null)} />}
+      </Drawer>
+    </div>
   );
 }

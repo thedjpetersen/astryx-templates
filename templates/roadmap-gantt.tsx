@@ -3,1549 +3,862 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only (one calendar-year FY26 roadmap: four
- *   team swimlanes — Platform, Growth, Mobile, Infrastructure — carrying
- *   twelve initiatives with fixed ISO start/end dates, progress percentages,
- *   statuses, owners, and milestone dates; four finish-to-start dependency
- *   pairs; a fixed 2026-06-15 status date)
- * @output Quarter-roadmap Gantt surface: a header (roadmap title, Planning
- *   locked Badge, team/initiative counts, panel toggle, Share + New
- *   initiative Buttons), a controls row with a Quarter/Half/Year zoom
- *   SegmentedControl that rescales the shared px-per-day axis plus a
- *   status legend of toggleable filter chips (On track / At risk / Blocked
- *   / Done with counts), and the defining region: a horizontally scrolling
- *   Gantt canvas under a two-row time axis (Q1–Q4 FY26 quarter cells over
- *   twelve month cells), four collapsible team swimlanes whose initiative
- *   bars are width-proportional to fixture date ranges with a darker
- *   progress fill inside each bar, DiamondIcon-shaped milestone markers on
- *   the bar rows, an SVG overlay drawing elbow dependency arrows between
- *   four bar pairs (arrowhead markers, accent highlight when an endpoint is
- *   selected), and a dashed status-date line at Jun 15 — initiative click
- *   opens a 320px detail panel (owner Avatar, date range, duration,
- *   ProgressBar, milestone list, Blocked by / Blocks jump buttons)
- * @position Page template; emitted by `astryx template roadmap-gantt`
+ * Roadmap Gantt: the year's plan by team, that you change by dragging it.
  *
- * Frame: Layout height="fill", zero page scroll. LayoutHeader carries the
- * roadmap chrome. LayoutContent stacks the zoom/legend controls row over
- * the chart body: a fixed 176px team-header column (128px compact) that
- * never scrolls horizontally, beside a horizontally scrolling canvas where
- * the quarter/month axis, initiative bars, milestone diamonds, dependency
- * arrows, and status-date line all derive from one px-per-day scale — the
- * zoom control recomputes every width together. LayoutPanel end 320 holds
- * the initiative detail and opens on bar click. Choose over timeline when
- * work spans date ranges on team lanes rather than discrete events on a
- * feed, and over calendar-month-grid when the horizon is quarters, not one
- * month.
+ * Frame: LayoutHeader (zoom, fix, add) | LayoutContent: one scroller with the
+ * quarters stuck to the top and the names stuck to the left | LayoutPanel end
+ * 332: the initiative you picked, its dates, progress, dates to hit and links.
+ *
+ * A bar's solid part is finished work. When that part has not reached today,
+ * the gap is hatched, so being behind needs no label. Arrows run from what must
+ * finish to what waits for it. Drag a bar so that it starts too early and its
+ * arrow turns red; "Fix" moves the waiting work to the first free Monday.
+ *
+ * Bars move and stretch in whole weeks, with the pointer or the arrow keys
+ * (Shift stretches). Every move can be undone.
  *
  * Responsive contract:
- * - >960px: header | controls row | team column 176 + canvas (fill) |
- *   detail panel 320 (opens on selection, closable via the header toggle).
- * - <=960px (single-pane fallback for the docked panel): the detail panel
- *   leaves the frame and its header toggle disables; selecting an
- *   initiative swaps the whole content region to a full-width detail view
- *   with a 40px back IconButton that returns to the chart.
- * - <=640px: the header hides the counts caption and the Share button
- *   (New initiative stays); the controls row already wraps (flexWrap) so
- *   the legend chips flow under the zoom control instead of clipping. The
- *   zoom SegmentedControl raises --size-element-sm to 40px locally and the
- *   legend chips, collapse chevrons, and back button grow to 40px touch
- *   targets. The team column narrows to 128px and drops its initiative
- *   count caption.
- * - The Gantt canvas scrolls horizontally at every width by design — the
- *   365-day year is 2920px wide at Quarter zoom — while the team column
- *   stays fixed; if the lanes outgrow the viewport the chart body scrolls
- *   vertically as one unit so lane headers never desync from their lanes.
- * - No hover-only affordances: bars, milestones, legend chips, and
- *   dependency jump buttons are real buttons; milestone Tooltips also open
- *   on focus, and every detail lives in the detail panel reached by tap.
+ * - >1100px: names, timeline and panel side by side. "Year" fits the space.
+ * - <=1100px: the panel becomes a drawer.
+ * - <=640px: the name column goes away; each name sits above its bar and stays
+ *   in view while the timeline scrolls sideways.
  *
- * Container policy (planning-board archetype): frame-first rows and panels;
- * the only Cards are the initiative summary in the detail panel. The axis,
- * swimlanes, bars, and diamonds are styled divs/buttons and one SVG overlay
- * — CSS colors and fixture math, never chart libraries or network images.
+ * Container policy: rows and lines, no cards.
+ *
+ * Color policy: tokens, one ink per team, red only for behind and too early.
+ *
+ * Fixture policy: twelve fixed initiatives in 2026. "Today" is June 15.
  */
 
-import {useMemo, useState, type CSSProperties} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent} from 'react';
 
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  CalendarRangeIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  DiamondIcon,
-  PanelRightCloseIcon,
-  PanelRightOpenIcon,
-  Share2Icon,
-} from 'lucide-react';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Avatar} from '@astryxdesign/core/Avatar';
-import {Badge} from '@astryxdesign/core/Badge';
-import type {BadgeVariant} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Card} from '@astryxdesign/core/Card';
-import {Divider} from '@astryxdesign/core/Divider';
+import {Drawer} from '@astryxdesign/core/Drawer';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import type {ProgressBarVariant} from '@astryxdesign/core/ProgressBar';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
+import {Slider} from '@astryxdesign/core/Slider';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {useToast} from '@astryxdesign/core/Toast';
+import {ChevronDownIcon, MinusIcon, PlusIcon, XIcon} from 'lucide-react';
 
-// ============= CALENDAR CONSTANTS =============
+// ============= CALENDAR =============
 
-const ROADMAP_TITLE = 'FY26 Product Roadmap';
-const STATUS_DATE = '2026-06-15'; // fixed status/"today" line — never a clock
-const INITIAL_SELECTED = 'plat-billing';
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const MONTH_START = MONTH_DAYS.map((_, i) => MONTH_DAYS.slice(0, i).reduce((total, days) => total + days, 0));
+const YEAR = 365;
+const WEEK = 7;
 
-// 2026 is not a leap year: 365 days, cumulative offsets below.
-const MONTHS: ReadonlyArray<{label: string; days: number}> = [
-  {label: 'Jan', days: 31},
-  {label: 'Feb', days: 28},
-  {label: 'Mar', days: 31},
-  {label: 'Apr', days: 30},
-  {label: 'May', days: 31},
-  {label: 'Jun', days: 30},
-  {label: 'Jul', days: 31},
-  {label: 'Aug', days: 31},
-  {label: 'Sep', days: 30},
-  {label: 'Oct', days: 31},
-  {label: 'Nov', days: 30},
-  {label: 'Dec', days: 31},
-];
-const MONTH_STARTS: number[] = MONTHS.reduce<number[]>((starts, month, i) => {
-  starts.push(i === 0 ? 0 : starts[i - 1] + MONTHS[i - 1].days);
-  return starts;
-}, []);
-const YEAR_DAYS = MONTH_STARTS[11] + MONTHS[11].days; // 365
-
-const QUARTERS: ReadonlyArray<{label: string; firstMonth: number}> = [
-  {label: 'Q1 FY26', firstMonth: 0},
-  {label: 'Q2 FY26', firstMonth: 3},
-  {label: 'Q3 FY26', firstMonth: 6},
-  {label: 'Q4 FY26', firstMonth: 9},
-];
-
-type ZoomPreset = 'quarter' | 'half' | 'year';
-/** Shared px-per-day scale: axis cells, bar widths, milestone x positions,
- * dependency arrows, and the status-date line all derive from this one
- * number, so the zoom control rescales everything together. */
-const PX_PER_DAY: Record<ZoomPreset, number> = {quarter: 8, half: 4, year: 2};
-
-// Axis + swimlane geometry (px).
-const QUARTER_ROW_H = 22;
-const MONTH_ROW_H = 24;
-const AXIS_H = QUARTER_ROW_H + MONTH_ROW_H;
-const ROW_H = 44;
-const BAR_H = 28;
-const LANE_PAD = 6;
-const COLLAPSED_LANE_H = 36;
-const TEAM_COL_W = 176;
-// <=640px: the column narrows and drops the count caption so the canvas
-// keeps a usable share of a 375px viewport.
-const TEAM_COL_W_COMPACT = 128;
-
-const MONO = 'var(--font-family-code, monospace)';
-
-/** '2026-03-02' -> zero-based day-of-year (fixture math, no Date object). */
-function dayIndex(iso: string): number {
-  const month = Number(iso.slice(5, 7));
-  const day = Number(iso.slice(8, 10));
-  return MONTH_STARTS[month - 1] + (day - 1);
+/** Day of 2026, counted from zero. on(5, 15) is May 15. */
+function on(month: number, day: number): number {
+  return MONTH_START[month - 1] + day - 1;
+}
+function write(day: number): string {
+  const month = MONTH_START.filter(start => start <= day).length - 1;
+  return `${MONTHS[month]} ${day - MONTH_START[month] + 1}`;
+}
+/** 2026 starts on a Thursday, so day 4 is the first Monday. */
+function nextMonday(day: number): number {
+  return day + ((4 - (day % WEEK) + WEEK) % WEEK);
 }
 
-/** '2026-03-02' -> 'Mar 2'. */
-function formatDay(iso: string): string {
-  const month = Number(iso.slice(5, 7));
-  const day = Number(iso.slice(8, 10));
-  return `${MONTHS[month - 1].label} ${day}`;
-}
-
-function formatRange(start: string, end: string): string {
-  return `${formatDay(start)} – ${formatDay(end)}`;
-}
-
-function durationWeeks(start: string, end: string): number {
-  return Math.round((dayIndex(end) - dayIndex(start) + 1) / 7);
-}
+const TODAY = on(6, 15);
 
 // ============= FIXTURES =============
-// Fixed date ranges, progress, and dependencies — no clocks, no randomness.
 
-type StatusId = 'on-track' | 'at-risk' | 'blocked' | 'done';
-type TeamId = 'platform' | 'growth' | 'mobile' | 'infra';
+type PersonId = 'priya' | 'marcus' | 'lena' | 'sofia' | 'jonah' | 'aisha' | 'tom' | 'omar';
+type Cut = 'short' | 'bob' | 'bun' | 'curly' | 'long';
 
-interface StatusMeta {
-  label: string;
-  /** Bar border + legend dot. */
-  line: string;
-  /** Translucent bar background. */
-  track: string;
-  /** Darker progress fill inside the bar. */
-  fill: string;
-  badge: BadgeVariant;
-  progressVariant: ProgressBarVariant;
+/** A small drawn portrait, so people are told apart by more than initials. */
+function portrait(back: string, skin: string, hair: string, shirt: string, cut: Cut): string {
+  const behind =
+    cut === 'long'
+      ? `<path d="M10 18a10 10 0 0 1 20 0v13H10z" fill="${hair}"/>`
+      : cut === 'bob'
+        ? `<path d="M10.5 18a9.5 9.5 0 0 1 19 0v6a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3z" fill="${hair}"/>`
+        : cut === 'bun'
+          ? `<circle cx="20" cy="6.5" r="4" fill="${hair}"/>`
+          : cut === 'curly'
+            ? `<g fill="${hair}"><circle cx="13" cy="13" r="5"/><circle cx="20" cy="10" r="6"/><circle cx="27" cy="13" r="5"/><circle cx="11.5" cy="19" r="3.5"/><circle cx="28.5" cy="19" r="3.5"/></g>`
+            : '';
+  const front = cut === 'curly' ? '' : `<path d="M12.3 18.5c-.6-6.5 3-9.7 7.7-9.7s8.3 3.2 7.7 9.7c-1.2-3-3-4.6-5-5-3.2 1.6-7.4 1-8.4 1.2-1 .8-1.7 2.2-2 3.8z" fill="${hair}"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="${back}"/>${behind}<path d="M6 41c0-8.5 6-12 14-12s14 3.5 14 12z" fill="${shirt}"/><path d="M16.5 23h7v6.5a3.5 3.5 0 0 1-7 0z" fill="${skin}"/><ellipse cx="20" cy="18.5" rx="7.2" ry="8.3" fill="${skin}"/>${front}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-const STATUS_ORDER: StatusId[] = ['on-track', 'at-risk', 'blocked', 'done'];
-
-const STATUS_META: Record<StatusId, StatusMeta> = {
-  // Status hues are explicit light-dark() pairs (500-weight light, 400-weight
-  // dark) so bars stay saturated-but-legible over the dark canvas; the
-  // translucent track/fill alphas ride the same hue in both schemes.
-  'on-track': {
-    label: 'On track',
-    line: 'light-dark(#3B82F6, #60A5FA)',
-    track: 'light-dark(rgba(59, 130, 246, 0.16), rgba(96, 165, 250, 0.2))',
-    fill: 'light-dark(rgba(59, 130, 246, 0.45), rgba(96, 165, 250, 0.45))',
-    badge: 'info',
-    progressVariant: 'accent',
-  },
-  'at-risk': {
-    label: 'At risk',
-    line: 'light-dark(#F59E0B, #FBBF24)',
-    track: 'light-dark(rgba(245, 158, 11, 0.16), rgba(251, 191, 36, 0.2))',
-    fill: 'light-dark(rgba(245, 158, 11, 0.45), rgba(251, 191, 36, 0.45))',
-    badge: 'warning',
-    progressVariant: 'warning',
-  },
-  blocked: {
-    label: 'Blocked',
-    line: 'light-dark(#EF4444, #F87171)',
-    track: 'light-dark(rgba(239, 68, 68, 0.16), rgba(248, 113, 113, 0.2))',
-    fill: 'light-dark(rgba(239, 68, 68, 0.45), rgba(248, 113, 113, 0.45))',
-    badge: 'error',
-    progressVariant: 'error',
-  },
-  done: {
-    label: 'Done',
-    line: 'light-dark(#22C55E, #4ADE80)',
-    track: 'light-dark(rgba(34, 197, 94, 0.16), rgba(74, 222, 128, 0.2))',
-    fill: 'light-dark(rgba(34, 197, 94, 0.45), rgba(74, 222, 128, 0.45))',
-    badge: 'success',
-    progressVariant: 'success',
-  },
+const PEOPLE: Record<PersonId, {name: string; src: string}> = {
+  priya: {name: 'Priya Raman', src: portrait('#FFD9C7', '#B97B4F', '#1F1714', '#B4402F', 'long')},
+  marcus: {name: 'Marcus Bell', src: portrait('#E3E7D0', '#6F452C', '#120D0B', '#5B6B1E', 'short')},
+  lena: {name: 'Lena Fischer', src: portrait('#F9D6E4', '#F6D5BE', '#D9A94A', '#B0376C', 'long')},
+  sofia: {name: 'Sofia Andersson', src: portrait('#FBE7B2', '#F1C9A5', '#7A3F1D', '#A86A00', 'bun')},
+  jonah: {name: 'Jonah Kim', src: portrait('#D6E4FF', '#F1C9A5', '#23222B', '#2F55D4', 'short')},
+  aisha: {name: 'Aisha Karim', src: portrait('#E4DAFB', '#A86B45', '#16110F', '#6B3FC4', 'bob')},
+  tom: {name: 'Tom Brennan', src: portrait('#CFE6D8', '#F2CDB0', '#B5622B', '#17603F', 'short')},
+  omar: {name: 'Omar Haddad', src: portrait('#D2EEF0', '#C08A62', '#1B1512', '#0F7480', 'curly')},
 };
 
-interface Milestone {
-  id: string;
-  label: string;
-  date: string; // fixed ISO date inside the initiative's range
-}
+type TeamId = 'platform' | 'growth' | 'mobile' | 'infra';
 
-interface Initiative {
-  id: string;
-  name: string;
-  start: string;
-  end: string;
-  /** Zero-based stacking row inside the team lane (fixture-assigned so
-   * overlapping ranges never collide). */
-  row: number;
-  progress: number; // 0..100
-  status: StatusId;
-  owner: string;
-  ownerRole: string;
-  summary: string;
-  milestones: Milestone[];
-}
-
-interface Team {
-  id: TeamId;
-  name: string;
-  color: string;
-  initiatives: Initiative[];
-}
-
-const TEAMS: Team[] = [
-  {
-    id: 'platform',
-    name: 'Platform',
-    color: 'light-dark(#6366F1, #818CF8)',
-    initiatives: [
-      {
-        id: 'plat-auth',
-        name: 'Unified auth service',
-        start: '2026-01-12',
-        end: '2026-04-03',
-        row: 0,
-        progress: 78,
-        status: 'on-track',
-        owner: 'Priya Raman',
-        ownerRole: 'Staff engineer',
-        summary:
-          'Consolidate the three legacy login paths behind one token service so every surface shares sessions and MFA.',
-        milestones: [
-          {id: 'ms-auth-beta', label: 'Beta', date: '2026-03-02'},
-          {id: 'ms-auth-ga', label: 'GA', date: '2026-04-03'},
-        ],
-      },
-      {
-        id: 'plat-billing',
-        name: 'Usage-based billing engine',
-        start: '2026-04-06',
-        end: '2026-08-21',
-        row: 1,
-        progress: 34,
-        status: 'at-risk',
-        owner: 'Marcus Bell',
-        ownerRole: 'Eng manager',
-        summary:
-          'Meter API calls and storage per workspace and rate them nightly; pricing sign-off is the gating decision.',
-        milestones: [
-          {id: 'ms-bill-price', label: 'Pricing sign-off', date: '2026-05-15'},
-        ],
-      },
-      {
-        id: 'plat-api',
-        name: 'Public API v3',
-        start: '2026-08-24',
-        end: '2026-11-27',
-        row: 0,
-        progress: 5,
-        status: 'on-track',
-        owner: 'Lena Fischer',
-        ownerRole: 'API lead',
-        summary:
-          'Cursor pagination, idempotency keys, and a versioning policy — the last breaking revision before enterprise GA.',
-        milestones: [
-          {id: 'ms-api-freeze', label: 'Spec freeze', date: '2026-09-18'},
-        ],
-      },
-    ],
-  },
-  {
-    id: 'growth',
-    name: 'Growth',
-    color: 'light-dark(#EC4899, #F472B6)',
-    initiatives: [
-      {
-        id: 'gro-onboard',
-        name: 'Self-serve onboarding revamp',
-        start: '2026-02-02',
-        end: '2026-05-15',
-        row: 0,
-        progress: 62,
-        status: 'on-track',
-        owner: 'Sofia Andersson',
-        ownerRole: 'Product manager',
-        summary:
-          'Replace the 9-step wizard with a 3-step checklist plus templates; target is +8pt week-1 activation.',
-        milestones: [
-          {id: 'ms-onb-ab', label: 'A/B readout', date: '2026-04-20'},
-        ],
-      },
-      {
-        id: 'gro-referral',
-        name: 'Referral program',
-        start: '2026-05-18',
-        end: '2026-07-31',
-        row: 0,
-        progress: 18,
-        status: 'blocked',
-        owner: 'Jonah Kim',
-        ownerRole: 'Growth engineer',
-        summary:
-          'Double-sided credits for workspace invites. Blocked: reward credits cannot post until the billing engine meters usage.',
-        milestones: [],
-      },
-      {
-        id: 'gro-lifecycle',
-        name: 'Lifecycle email engine',
-        start: '2026-07-06',
-        end: '2026-10-16',
-        row: 1,
-        progress: 8,
-        status: 'at-risk',
-        owner: 'Noor Haddad',
-        ownerRole: 'Marketing eng',
-        summary:
-          'Event-triggered sends off the warehouse; deliverability review moved the first sends out by two weeks.',
-        milestones: [
-          {id: 'ms-life-send', label: 'First sends', date: '2026-09-14'},
-        ],
-      },
-    ],
-  },
-  {
-    id: 'mobile',
-    name: 'Mobile',
-    color: 'light-dark(#14B8A6, #2DD4BF)',
-    initiatives: [
-      {
-        id: 'mob-rewrite',
-        name: 'Navigation rewrite (RN 0.78)',
-        start: '2026-01-19',
-        end: '2026-06-12',
-        row: 0,
-        progress: 88,
-        status: 'on-track',
-        owner: 'Alex Wu',
-        ownerRole: 'Mobile lead',
-        summary:
-          'Move both apps to the new stack navigator and kill the last three native bridges; dogfood ran clean.',
-        milestones: [
-          {id: 'ms-nav-dog', label: 'Dogfood', date: '2026-04-13'},
-          {id: 'ms-nav-100', label: '100% rollout', date: '2026-06-12'},
-        ],
-      },
-      {
-        id: 'mob-offline',
-        name: 'Offline sync',
-        start: '2026-06-15',
-        end: '2026-10-02',
-        row: 0,
-        progress: 12,
-        status: 'at-risk',
-        owner: 'Dana Reyes',
-        ownerRole: 'Senior engineer',
-        summary:
-          'Local-first cache with conflict-free merges for notes and tasks; the merge-rule spike is running long.',
-        milestones: [{id: 'ms-off-alpha', label: 'Alpha', date: '2026-08-24'}],
-      },
-      {
-        id: 'mob-widgets',
-        name: 'Home-screen widgets',
-        start: '2026-09-07',
-        end: '2026-12-11',
-        row: 1,
-        progress: 4,
-        status: 'on-track',
-        owner: 'Maya Lindqvist',
-        ownerRole: 'Product engineer',
-        summary:
-          'iOS and Android widgets for today view and quick capture, reusing the offline cache read path.',
-        milestones: [],
-      },
-    ],
-  },
-  {
-    id: 'infra',
-    name: 'Infrastructure',
-    color: 'light-dark(#F97316, #FB923C)',
-    initiatives: [
-      {
-        id: 'inf-obs',
-        name: 'Observability consolidation',
-        start: '2026-01-05',
-        end: '2026-03-20',
-        row: 0,
-        progress: 100,
-        status: 'done',
-        owner: 'Tomás Herrera',
-        ownerRole: 'SRE',
-        summary:
-          'Shipped: one tracing pipeline and a shared dashboard taxonomy; retired two vendor contracts at cutover.',
-        milestones: [{id: 'ms-obs-cut', label: 'Cutover', date: '2026-03-06'}],
-      },
-      {
-        id: 'inf-multi',
-        name: 'Multi-region failover',
-        start: '2026-03-23',
-        end: '2026-08-28',
-        row: 0,
-        progress: 45,
-        status: 'on-track',
-        owner: 'Ravi Patel',
-        ownerRole: 'Principal SRE',
-        summary:
-          'Active-passive Postgres with a 15-minute RTO; the June region drill is the go/no-go checkpoint.',
-        milestones: [
-          {id: 'ms-mr-drill', label: 'Region drill', date: '2026-06-26'},
-        ],
-      },
-      {
-        id: 'inf-cost',
-        name: 'Compute cost program',
-        start: '2026-09-01',
-        end: '2026-12-18',
-        row: 0,
-        progress: 10,
-        status: 'on-track',
-        owner: 'Owen Clarke',
-        ownerRole: 'Infra PM',
-        summary:
-          'Rightsize the batch fleet and put per-team spend on the billing meters once usage rating lands.',
-        milestones: [],
-      },
-    ],
-  },
+const TEAMS: {id: TeamId; name: string; ink: string; soft: string}[] = [
+  {id: 'platform', name: 'Platform', ink: 'var(--rg-platform)', soft: 'var(--rg-platform-soft)'},
+  {id: 'growth', name: 'Growth', ink: 'var(--rg-growth)', soft: 'var(--rg-growth-soft)'},
+  {id: 'mobile', name: 'Mobile', ink: 'var(--rg-mobile)', soft: 'var(--rg-mobile-soft)'},
+  {id: 'infra', name: 'Infrastructure', ink: 'var(--rg-infra)', soft: 'var(--rg-infra-soft)'},
 ];
 
-/** Finish-to-start dependencies drawn as SVG elbow arrows on the canvas. */
-const DEPENDENCIES: ReadonlyArray<{id: string; from: string; to: string}> = [
-  {id: 'dep-1', from: 'plat-auth', to: 'plat-billing'},
-  {id: 'dep-2', from: 'plat-billing', to: 'gro-referral'},
-  {id: 'dep-3', from: 'mob-rewrite', to: 'mob-offline'},
-  {id: 'dep-4', from: 'plat-billing', to: 'inf-cost'},
+interface Plan {
+  id: string;
+  team: TeamId;
+  name: string;
+  who: PersonId;
+  start: number;
+  end: number;
+  /** 0 to 100. */
+  done: number;
+  about: string;
+  /** Days after the start, so they move with the bar. */
+  marks: {name: string; after: number}[];
+  /** What has to finish first. */
+  needs: string[];
+}
+
+function plan(id: string, team: TeamId, name: string, who: PersonId, start: number, end: number, done: number, about: string, marks: [string, number][], needs: string[]): Plan {
+  return {id, team, name, who, start, end, done, about, needs, marks: marks.map(([label, day]) => ({name: label, after: day - start}))};
+}
+
+const PLANS: Plan[] = [
+  plan('signin', 'platform', 'One sign-in', 'priya', on(1, 12), on(4, 3), 100, 'Three old login pages become one, with the same session everywhere.', [['Beta', on(3, 2)]], []),
+  plan('billing', 'platform', 'Usage-based billing', 'marcus', on(4, 6), on(8, 21), 34, 'Count what each team uses and bill them for it at the end of the month.', [['Prices agreed', on(5, 15)], ['First invoice', on(7, 31)]], ['signin']),
+  plan('api', 'platform', 'Public API v3', 'lena', on(8, 24), on(11, 27), 0, 'The last version that breaks anything, before large companies build on it.', [['Spec final', on(9, 18)]], ['billing']),
+  plan('setup', 'growth', 'Self-serve setup', 'sofia', on(2, 2), on(5, 15), 100, 'A short checklist instead of nine screens of questions.', [['Test results', on(4, 20)]], []),
+  plan('referral', 'growth', 'Referral program', 'jonah', on(5, 18), on(7, 31), 45, 'Both teams get a free month when one invites the other.', [['Open to all', on(7, 13)]], ['setup']),
+  plan('pricing', 'growth', 'Team pricing', 'sofia', on(8, 10), on(10, 30), 0, 'One price per team, with usage on top.', [['Price test ends', on(9, 25)]], ['billing']),
+  plan('offline', 'mobile', 'Offline reading', 'aisha', on(3, 2), on(6, 26), 91, 'Your last 50 documents open on a plane.', [['Beta', on(4, 27)]], []),
+  plan('tablet', 'mobile', 'Tablet layout', 'tom', on(6, 29), on(9, 25), 0, 'Two columns, a keyboard bar and drag and drop.', [['Beta', on(8, 17)]], ['offline']),
+  plan('widgets', 'mobile', 'Home screen widgets', 'aisha', on(9, 28), on(12, 4), 0, 'Today, drafts and mentions, without opening the app.', [], ['tablet']),
+  plan('region', 'infra', 'Second EU region', 'omar', on(1, 5), on(5, 29), 100, 'Frankfurt can take over when Dublin is down.', [['First traffic', on(3, 23)]], []),
+  plan('upgrades', 'infra', 'Upgrades without downtime', 'priya', on(6, 1), on(8, 14), 18, 'Databases update one at a time while everyone keeps working.', [], ['region']),
+  plan('costs', 'infra', 'Cut cloud costs by 20%', 'omar', on(8, 17), on(12, 18), 0, 'Smaller machines at night and cheaper storage for old files.', [['Halfway check', on(10, 16)]], ['upgrades']),
 ];
 
-interface InitiativeWithTeam {
-  initiative: Initiative;
-  team: Team;
+function moved(item: Plan, by: number): Plan {
+  const step = Math.max(-item.start, Math.min(YEAR - 1 - item.end, by));
+  return {...item, start: item.start + step, end: item.end + step};
 }
-
-const ALL_INITIATIVES: InitiativeWithTeam[] = TEAMS.flatMap(team =>
-  team.initiatives.map(initiative => ({initiative, team})),
-);
-
-function findInitiative(id: string | null): InitiativeWithTeam | null {
-  return ALL_INITIATIVES.find(entry => entry.initiative.id === id) ?? null;
+function stretched(item: Plan, by: number, edge: 'start' | 'end'): Plan {
+  if (edge === 'end') return {...item, end: Math.min(YEAR - 1, Math.max(item.start + 11, item.end + by))};
+  const start = Math.max(0, Math.min(item.end - 11, item.start + by));
+  return {...item, start, marks: item.marks.map(mark => ({...mark, after: mark.after + item.start - start}))};
 }
-
-/** Rows a team lane needs = max fixture row index + 1. */
-const TEAM_ROW_COUNT: Record<TeamId, number> = TEAMS.reduce(
-  (acc, team) => {
-    acc[team.id] = Math.max(...team.initiatives.map(i => i.row)) + 1;
-    return acc;
-  },
-  {} as Record<TeamId, number>,
-);
-
-const STATUS_COUNTS: Record<StatusId, number> = ALL_INITIATIVES.reduce(
-  (acc, entry) => {
-    acc[entry.initiative.status] += 1;
-    return acc;
-  },
-  {'on-track': 0, 'at-risk': 0, blocked: 0, done: 0} as Record<StatusId, number>,
-);
+function isEarly(item: Plan, first: Plan): boolean {
+  return item.start <= first.end;
+}
+function earlyLinks(items: Plan[]): [Plan, Plan][] {
+  return items.flatMap(item => items.filter(first => item.needs.includes(first.id) && isEarly(item, first)).map(first => [first, item] as [Plan, Plan]));
+}
+/** Pushes waiting work to the first free Monday, and whatever waits on that, and so on. */
+function untangled(items: Plan[]): Plan[] {
+  let next = items;
+  for (let pass = 0; pass < items.length; pass += 1) {
+    const [link] = earlyLinks(next);
+    if (!link) break;
+    const [first, item] = link;
+    const pushed = moved(item, nextMonday(first.end + 1) - item.start);
+    if (pushed.start === item.start) break;
+    next = next.map(other => (other.id === item.id ? pushed : other));
+  }
+  return next;
+}
+/** How much should be finished by today if work went at an even speed. */
+function due(item: Plan): number {
+  return Math.min(100, Math.max(0, ((TODAY - item.start) / (item.end - item.start + 1)) * 100));
+}
+function isBehind(item: Plan): boolean {
+  return due(item) - item.done > 6;
+}
 
 // ============= STYLES =============
 
-const styles: Record<string, CSSProperties> = {
-  mono: {fontFamily: MONO},
-  // Header controls wrap onto a second row instead of clipping — the
-  // roadmap title plus two buttons overflow half a phone viewport.
-  headerRow: {flexWrap: 'wrap', rowGap: 'var(--spacing-2)'},
-  // <=640px: grow legend chips / chevrons / back button to 40px touch
-  // targets (28px "sm" boxes are fine for pointers, too small for thumbs).
-  tapTarget: {minWidth: 40, minHeight: 40},
-  // SegmentedControlItem height derives from --size-element-sm; raising the
-  // token locally gives the zoom control ~40px segments at phone widths
-  // while keeping size="sm" padding so three segments fit a 360px row.
-  zoomTapTarget: {'--size-element-sm': '40px'} as CSSProperties,
-  // Controls row: zoom left, legend right; wraps at narrow widths.
-  controlsRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 'var(--spacing-2) var(--spacing-3)',
-    padding: 'var(--spacing-2) var(--spacing-4)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    flexShrink: 0,
-  },
-  legendRow: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 'var(--spacing-1)',
-    marginLeft: 'auto',
-  },
-  legendChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 28,
-    paddingInline: 10,
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'transparent',
-    cursor: 'pointer',
-    font: 'inherit',
+const PALETTE = {
+  '--color-accent': 'light-dark(#1C1D22, #F0F0F2)',
+  '--color-text-accent': 'light-dark(#1C1D22, #F0F0F2)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #17181C)',
+  '--color-background-body': 'light-dark(#FFFFFF, #121316)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #121316)',
+  '--color-background-card': 'light-dark(#FFFFFF, #1C1D21)',
+  '--color-background-popover': 'light-dark(#FFFFFF, #26282D)',
+  '--color-text-primary': 'light-dark(#1C1D22, #ECECEF)',
+  '--color-text-secondary': 'light-dark(#5E606A, #A4A6B0)',
+  '--color-border': 'light-dark(#E5E5E9, #2B2D33)',
+  '--rg-band': 'light-dark(#F8F8FA, #17181C)',
+  '--rg-line': 'light-dark(#A9ABB5, #62656F)',
+  '--rg-late': 'light-dark(#D13B2E, #FF8678)',
+  '--rg-platform': 'light-dark(#3A5FD9, #7E9DFF)',
+  '--rg-platform-soft': 'light-dark(#D3DDFB, #2A3663)',
+  '--rg-growth': 'light-dark(#BE3B78, #F08BB8)',
+  '--rg-growth-soft': 'light-dark(#F7D3E2, #552A3E)',
+  '--rg-mobile': 'light-dark(#117F6E, #4CC9B4)',
+  '--rg-mobile-soft': 'light-dark(#C5E8E1, #1D4740)',
+  '--rg-infra': 'light-dark(#A66300, #EDB04C)',
+  '--rg-infra-soft': 'light-dark(#F6E0BD, #513C1B)',
+} as CSSProperties;
+
+const PHONE = '@media (max-width: 640px)';
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+
+const NAME_W = 268;
+const AXIS_H = 56;
+const TEAM_H = 42;
+const ROW_H = 44;
+const PHONE_ROW_H = 60;
+const BAR_H = 24;
+
+const s = stylex.create({
+  page: {
+    height: '100dvh',
+    width: '100%',
+    overflow: 'hidden',
+    backgroundColor: 'var(--color-background-body)',
     color: 'var(--color-text-primary)',
+    fontVariantNumeric: 'tabular-nums',
   },
-  legendChipOff: {opacity: 0.45},
-  legendDot: {width: 8, height: 8, borderRadius: 999, flexShrink: 0},
-  // Chart body: one shared vertical scroller so the fixed team column and
-  // the horizontal canvas can never desync while scrolling down.
-  chartColumn: {height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0},
-  chartBody: {flex: 1, minHeight: 0, display: 'flex', overflowY: 'auto'},
-  teamCol: {
-    flexShrink: 0,
-    borderRight: 'var(--border-width) solid var(--color-border)',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  teamColSpacer: {
-    height: AXIS_H,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'flex-end',
-    padding: '0 var(--spacing-2) 4px',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  teamCell: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 'var(--spacing-2)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    overflow: 'hidden',
-  },
-  teamSwatch: {width: 8, height: 8, borderRadius: 2, flexShrink: 0},
-  // Horizontally scrolling canvas; everything inside shares px-per-day.
-  canvasScroll: {flex: 1, minWidth: 0, overflowX: 'auto', overflowY: 'hidden'},
-  canvas: {position: 'relative'},
-  axis: {
-    position: 'relative',
-    height: AXIS_H,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  quarterCell: {
-    position: 'absolute',
-    top: 0,
-    height: QUARTER_ROW_H,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRight: 'var(--border-width) solid var(--color-border)',
-    fontFamily: MONO,
-    fontSize: 10,
-    letterSpacing: '0.05em',
-    color: 'var(--color-text-secondary)',
-    userSelect: 'none',
-  },
-  monthCell: {
-    position: 'absolute',
-    top: QUARTER_ROW_H,
-    height: MONTH_ROW_H,
-    display: 'flex',
-    alignItems: 'center',
-    paddingLeft: 6,
-    borderRight: 'var(--border-width) solid var(--color-border)',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    fontFamily: MONO,
-    fontSize: 10,
-    color: 'var(--color-text-secondary)',
-    overflow: 'hidden',
-    whiteSpace: 'nowrap',
-    userSelect: 'none',
-  },
-  lanesWrap: {position: 'relative'},
-  lane: {
-    position: 'relative',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  // Faint month gridlines behind the bars keep long lanes scannable.
-  gridline: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 1,
-    backgroundColor: 'var(--color-border)',
-    opacity: 0.45,
-    pointerEvents: 'none',
-  },
-  bar: {
-    position: 'absolute',
-    height: BAR_H,
-    // Short bars keep enough width for a recognizable label at Year zoom.
-    minWidth: 56,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderStyle: 'solid',
-    overflow: 'hidden',
-    padding: 0,
-    cursor: 'pointer',
-    textAlign: 'left',
-    font: 'inherit',
-  },
-  barFill: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    pointerEvents: 'none',
-  },
-  barLabel: {
-    position: 'absolute',
-    inset: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    paddingInline: 8,
-    fontSize: 11,
-    lineHeight: `${BAR_H - 2}px`,
-    color: 'var(--color-text-primary)',
-    pointerEvents: 'none',
-    // Above the dependency arrows so labels stay legible where they cross.
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: {default: 12, [PHONE]: 8}, minHeight: 32},
+  brand: {display: 'flex', alignItems: 'center', gap: 10, marginInlineEnd: 'auto'},
+  brandName: {fontSize: 16, lineHeight: '20px', whiteSpace: 'nowrap'},
+  zoom: {order: {default: 0, [PHONE]: 3}, width: {default: 'auto', [PHONE]: '100%'}},
+  soft: {color: 'var(--color-text-secondary)'},
+  late: {color: 'var(--rg-late)'},
+
+  // ---- scroller ----
+  scroller: {position: 'relative', height: '100%', overflow: 'auto', overscrollBehavior: 'contain', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  size: (width: number, height: number) => ({width, height}),
+  sheet: {position: 'relative'},
+  axis: {position: 'sticky', insetBlockStart: 0, zIndex: 5, display: 'flex', height: AXIS_H, backgroundColor: 'var(--color-background-body)', borderBottomWidth: 1, borderBottomStyle: 'solid', borderBottomColor: 'var(--color-border)', boxSizing: 'border-box'},
+  corner: {position: 'sticky', insetInlineStart: 0, zIndex: 1, width: NAME_W, flexShrink: 0, backgroundColor: 'var(--color-background-body)', borderInlineEndWidth: 1, borderInlineEndStyle: 'solid', borderInlineEndColor: 'var(--color-border)', boxSizing: 'border-box'},
+  ticks: {position: 'relative', flexGrow: 1},
+  at: (left: number) => ({left}),
+  quarter: {position: 'absolute', insetBlockStart: 7, paddingInlineStart: 8, fontSize: 14, lineHeight: '20px', fontWeight: 600, whiteSpace: 'nowrap'},
+  month: {position: 'absolute', insetBlockStart: 30, paddingInlineStart: 8, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  monthNow: {color: 'var(--color-text-primary)', fontWeight: 600},
+  picture: {position: 'absolute', insetBlockStart: AXIS_H, pointerEvents: 'none', overflow: 'visible'},
+  today: {position: 'absolute', insetBlockStart: 6, zIndex: 1, transform: 'translateX(-50%)', height: 20, paddingInline: 7, borderRadius: 10, backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-body)', fontSize: 12, lineHeight: '20px', fontWeight: 600},
+
+  // ---- rows ----
+  row: {position: 'relative', display: 'flex'},
+  tall: (height: number) => ({height}),
+  nameCell: {
+    position: 'sticky',
+    insetInlineStart: 0,
     zIndex: 3,
-  },
-  barName: {
-    overflow: 'hidden',
-    whiteSpace: 'nowrap',
-    textOverflow: 'ellipsis',
-    minWidth: 0,
-  },
-  barPct: {
-    marginLeft: 'auto',
-    fontFamily: MONO,
-    fontSize: 10,
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  // 24px milestone hit area wrapping a 10px rotated-square diamond.
-  milestoneButton: {
-    position: 'absolute',
-    width: 24,
-    height: 24,
+    boxSizing: 'border-box',
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 0,
-    border: 'none',
-    background: 'transparent',
-    cursor: 'pointer',
-    zIndex: 4,
-  },
-  milestoneDiamond: {
-    width: 10,
-    height: 10,
-    transform: 'rotate(45deg)',
-    borderRadius: 2,
-    border: '1.5px solid var(--color-background-body)',
+    gap: 10,
+    width: NAME_W,
     flexShrink: 0,
+    paddingInlineStart: 38,
+    paddingInlineEnd: 14,
+    borderWidth: 0,
+    borderInlineEndWidth: 1,
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
+    backgroundColor: 'var(--color-background-body)',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '19px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  // Collapsed team lane: one condensed strip spanning the team's extent.
-  collapsedStrip: {
-    position: 'absolute',
-    top: (COLLAPSED_LANE_H - 10) / 2,
-    height: 10,
-    borderRadius: 999,
-    opacity: 0.5,
-    pointerEvents: 'none',
+  nameOn: {backgroundColor: 'var(--rg-band)', fontWeight: 600},
+  nameText: {flexGrow: 1, minWidth: 0},
+  share: {fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 400},
+  team: {
+    position: 'sticky',
+    insetInlineStart: 0,
+    zIndex: 3,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    boxSizing: 'border-box',
+    width: {default: NAME_W, [PHONE]: 'auto'},
+    paddingBlockStart: 6,
+    paddingInline: 12,
+    borderWidth: 0,
+    borderInlineEndWidth: {default: 1, [PHONE]: 0},
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: 'var(--color-border)',
+    backgroundColor: {default: 'var(--color-background-body)', [PHONE]: 'transparent'},
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    fontWeight: 650,
+    textAlign: 'start',
+    cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: -2,
   },
-  depSvg: {
+  teamCount: {fontWeight: 400, color: 'var(--color-text-secondary)'},
+  chevron: {display: 'flex', transitionProperty: 'transform', transitionDuration: {default: '0.15s', [REDUCED]: '0s'}},
+  chevronShut: {transform: 'rotate(-90deg)'},
+  track: {position: 'relative', flexGrow: 1},
+  floatName: {position: 'sticky', insetInlineStart: 16, zIndex: 2, display: 'inline-block', marginBlockStart: 5, marginInlineStart: -4, paddingInline: 4, borderRadius: 5, backgroundColor: 'color-mix(in srgb, var(--color-background-body) 88%, transparent)', fontSize: 14, lineHeight: '20px', fontWeight: 550, whiteSpace: 'nowrap', pointerEvents: 'none'},
+
+  // ---- bar ----
+  bar: (left: number, width: number, top: number, color: string) => ({left, width, top, backgroundColor: color}),
+  barBase: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    pointerEvents: 'none',
-    zIndex: 2,
-  },
-  statusDateLine: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 0,
-    borderLeft: '2px dashed var(--color-accent)',
-    opacity: 0.7,
-    pointerEvents: 'none',
     zIndex: 1,
-  },
-  statusDatePill: {
-    position: 'absolute',
-    top: 2,
-    transform: 'translateX(-50%)',
-    fontFamily: MONO,
-    fontSize: 9,
-    lineHeight: '14px',
-    paddingInline: 5,
-    borderRadius: 999,
-    backgroundColor: 'var(--color-accent)',
-    color: 'var(--color-background-body)',
-    whiteSpace: 'nowrap',
+    height: BAR_H,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 7,
+    color: 'inherit',
+    fontFamily: 'inherit',
+    cursor: 'grab',
+    touchAction: 'pan-y pan-x',
     userSelect: 'none',
-    zIndex: 2,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
+    outlineOffset: 2,
   },
-  panelScroll: {height: '100%', overflowY: 'auto', padding: 'var(--spacing-3)'},
-  panelEmpty: {paddingTop: 'var(--spacing-8)', textAlign: 'center'},
-  // <=960px single-pane detail view replacing the chart.
-  detailPane: {
-    height: '100%',
-    overflowY: 'auto',
-    padding: 'var(--spacing-3) var(--spacing-4)',
+  barOn: {boxShadow: '0 0 0 2px var(--color-background-body), 0 0 0 4px var(--color-text-primary)'},
+  barHeld: {cursor: 'grabbing', zIndex: 4, boxShadow: '0 0 0 2px var(--color-background-body), 0 0 0 4px var(--color-text-primary), var(--shadow-med)'},
+  fill: (width: number, color: string) => ({width, backgroundColor: color}),
+  fillBase: {position: 'absolute', insetInlineStart: 0, insetBlock: 0, borderRadius: 7, overflow: 'hidden', paddingInlineStart: 9, boxSizing: 'border-box', fontSize: 12.5, lineHeight: `${BAR_H}px`, fontWeight: 650, textAlign: 'start', color: 'var(--color-background-body)', whiteSpace: 'nowrap'},
+  gap: (left: number, width: number) => ({left, width}),
+  gapBase: {position: 'absolute', insetBlock: 0, backgroundImage: 'repeating-linear-gradient(135deg, var(--rg-late) 0 2px, transparent 2px 7px)'},
+  grip: {position: 'absolute', insetBlock: 0, width: 10, cursor: 'ew-resize'},
+  gripStart: {insetInlineStart: -2},
+  gripEnd: {insetInlineEnd: -2},
+  mark: (left: number) => ({left}),
+  markBase: {position: 'absolute', insetBlockStart: '50%', width: 11, height: 11, transform: 'translate(-50%, -50%) rotate(45deg)', borderRadius: 2.5, backgroundColor: 'var(--color-background-body)', borderWidth: 2, borderStyle: 'solid', borderColor: 'var(--color-text-primary)', boxSizing: 'border-box'},
+  tip: {position: 'absolute', insetInlineStart: '50%', insetBlockEnd: 'calc(100% + 8px)', transform: 'translateX(-50%)', paddingBlock: 4, paddingInline: 9, borderRadius: 8, backgroundColor: 'var(--color-text-primary)', color: 'var(--color-background-body)', fontSize: 13, lineHeight: '18px', fontWeight: 600, whiteSpace: 'nowrap', pointerEvents: 'none'},
+  mini: (left: number, width: number, color: string) => ({left, width, backgroundColor: color}),
+  miniBase: {position: 'absolute', insetBlockStart: 20, height: 8, borderRadius: 4},
+
+  // ---- panel ----
+  panel: {display: 'flex', flexDirection: 'column', boxSizing: 'border-box', minHeight: '100%', paddingBlockStart: 16, paddingBlockEnd: 28, paddingInline: 20, backgroundColor: 'var(--color-background-body)', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontVariantNumeric: 'tabular-nums'},
+  panelTop: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, marginInlineEnd: -8, fontSize: 14, lineHeight: '20px'},
+  panelTeam: {marginInlineEnd: 'auto', fontWeight: 600},
+  ink: (color: string) => ({color}),
+  dot: (color: string) => ({backgroundColor: color}),
+  dotBase: {width: 11, height: 11, borderRadius: 4, flexShrink: 0},
+  panelName: {marginBlockStart: 8, fontSize: 21, lineHeight: '27px', letterSpacing: '-0.015em', textWrap: 'balance'},
+  panelText: {margin: 0, marginBlockStart: 6, fontSize: 14.5, lineHeight: '22px', textWrap: 'pretty'},
+  panelWho: {display: 'flex', alignItems: 'center', gap: 8, marginBlockStart: 12, fontSize: 14, lineHeight: '20px'},
+  alarm: {marginBlockStart: 16, paddingBlock: 12, paddingInline: 14, borderRadius: 12, borderWidth: 1.5, borderStyle: 'solid', borderColor: 'var(--rg-late)', fontSize: 14, lineHeight: '20px'},
+  alarmText: {margin: 0, marginBlockEnd: 10, textWrap: 'pretty'},
+  sub: {marginBlockStart: 24, marginBlockEnd: 4, fontSize: 14, lineHeight: '20px'},
+  line: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 38, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontSize: 14, lineHeight: '20px'},
+  lineMain: {marginInlineEnd: 'auto'},
+  lineDate: {minWidth: 52, textAlign: 'center', fontWeight: 550},
+  jump: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 9,
+    width: '100%',
+    minHeight: 40,
+    padding: 0,
+    borderWidth: 0,
+    borderTopWidth: 1,
+    borderTopStyle: 'solid',
+    borderTopColor: 'var(--color-border)',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    lineHeight: '20px',
+    textAlign: 'start',
+    cursor: 'pointer',
+    textDecorationLine: {default: 'none', ':hover': 'underline'},
+    textUnderlineOffset: 3,
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'},
   },
-  detailPaneColumn: {maxWidth: 560, marginInline: 'auto'},
-};
+});
 
-// ============= LANE LAYOUT =============
+// ============= PIECES =============
 
-interface LaneLayout {
-  top: number;
-  height: number;
-}
-
-/** Vertical geometry for every team lane given the collapse state; bar
- * tops, milestone centers, and arrow endpoints all read from this map. */
-function computeLaneLayout(collapsed: Record<TeamId, boolean>): {
-  map: Record<TeamId, LaneLayout>;
-  totalHeight: number;
-} {
-  const map = {} as Record<TeamId, LaneLayout>;
-  let y = 0;
-  for (const team of TEAMS) {
-    const height = collapsed[team.id]
-      ? COLLAPSED_LANE_H
-      : TEAM_ROW_COUNT[team.id] * ROW_H + LANE_PAD * 2;
-    map[team.id] = {top: y, height};
-    y += height;
-  }
-  return {map, totalHeight: y};
-}
-
-function rowCenterY(laneTop: number, row: number): number {
-  return laneTop + LANE_PAD + row * ROW_H + ROW_H / 2;
-}
-
-// ============= AXIS =============
-
-function TimeAxis({pxPerDay}: {pxPerDay: number}) {
+function Mark() {
   return (
-    <div style={{...styles.axis, width: YEAR_DAYS * pxPerDay}} aria-hidden>
-      {QUARTERS.map(quarter => {
-        const startDay = MONTH_STARTS[quarter.firstMonth];
-        const days =
-          MONTHS[quarter.firstMonth].days +
-          MONTHS[quarter.firstMonth + 1].days +
-          MONTHS[quarter.firstMonth + 2].days;
-        return (
-          <div
-            key={quarter.label}
-            style={{
-              ...styles.quarterCell,
-              left: startDay * pxPerDay,
-              width: days * pxPerDay,
-            }}>
-            {quarter.label}
-          </div>
-        );
-      })}
-      {MONTHS.map((month, i) => (
-        <div
-          key={month.label}
-          style={{
-            ...styles.monthCell,
-            left: MONTH_STARTS[i] * pxPerDay,
-            width: month.days * pxPerDay,
-          }}>
-          {month.label}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// ============= BARS + MILESTONES =============
-
-function InitiativeBar({
-  entry,
-  pxPerDay,
-  isSelected,
-  isDimmed,
-  onSelect,
-}: {
-  entry: InitiativeWithTeam;
-  pxPerDay: number;
-  isSelected: boolean;
-  isDimmed: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const {initiative, team} = entry;
-  const meta = STATUS_META[initiative.status];
-  const left = dayIndex(initiative.start) * pxPerDay;
-  const width = (dayIndex(initiative.end) - dayIndex(initiative.start) + 1) * pxPerDay;
-  const top = LANE_PAD + initiative.row * ROW_H + (ROW_H - BAR_H) / 2;
-  const barStyle: CSSProperties = {
-    ...styles.bar,
-    left,
-    width,
-    top,
-    backgroundColor: meta.track,
-    borderColor: isSelected ? 'var(--color-accent)' : meta.line,
-    // Inset ring keeps the selection outline inside the bar so it never
-    // bleeds over neighbors or the lane divider.
-    boxShadow: isSelected ? 'inset 0 0 0 1px var(--color-accent)' : undefined,
-    opacity: isDimmed && !isSelected ? 0.25 : 1,
-  };
-  return (
-    <button
-      type="button"
-      style={barStyle}
-      aria-label={`${initiative.name}, ${team.name}, ${formatRange(
-        initiative.start,
-        initiative.end,
-      )}, ${initiative.progress}% complete, ${meta.label}`}
-      aria-pressed={isSelected}
-      onClick={() => onSelect(initiative.id)}>
-      <span
-        style={{
-          ...styles.barFill,
-          width: `${initiative.progress}%`,
-          backgroundColor: meta.fill,
-        }}
-        aria-hidden
-      />
-      <span style={styles.barLabel} aria-hidden>
-        <span style={styles.barName}>{initiative.name}</span>
-        {width >= 120 && <span style={styles.barPct}>{initiative.progress}%</span>}
-      </span>
-    </button>
-  );
-}
-
-function MilestoneMarker({
-  entry,
-  milestone,
-  pxPerDay,
-  onSelect,
-}: {
-  entry: InitiativeWithTeam;
-  milestone: Milestone;
-  pxPerDay: number;
-  onSelect: (id: string) => void;
-}) {
-  const {initiative, team} = entry;
-  const isReached = dayIndex(milestone.date) <= dayIndex(STATUS_DATE);
-  const centerY = LANE_PAD + initiative.row * ROW_H + ROW_H / 2;
-  return (
-    <Tooltip
-      content={`${milestone.label} · ${formatDay(milestone.date)}${
-        isReached ? ' · reached' : ''
-      }`}>
-      <button
-        type="button"
-        style={{
-          ...styles.milestoneButton,
-          left: dayIndex(milestone.date) * pxPerDay - 12,
-          top: centerY - 12,
-        }}
-        aria-label={`Milestone ${milestone.label}, ${formatDay(
-          milestone.date,
-        )}, ${initiative.name}`}
-        onClick={() => onSelect(initiative.id)}>
-        <span
-          style={{
-            ...styles.milestoneDiamond,
-            backgroundColor: isReached ? team.color : 'var(--color-background-body)',
-            borderColor: team.color,
-            border: `2px solid ${team.color}`,
-          }}
-          aria-hidden
-        />
-      </button>
-    </Tooltip>
-  );
-}
-
-// ============= DEPENDENCY ARROWS =============
-
-/** SVG overlay across the lanes area: one elbow path per dependency, an
- * arrowhead marker at the successor's start edge, accent highlight when
- * either endpoint is the current selection. Skips pairs whose team lane is
- * collapsed — there is no bar to point at. */
-function DependencyArrows({
-  pxPerDay,
-  laneMap,
-  totalHeight,
-  collapsed,
-  selectedId,
-}: {
-  pxPerDay: number;
-  laneMap: Record<TeamId, LaneLayout>;
-  totalHeight: number;
-  collapsed: Record<TeamId, boolean>;
-  selectedId: string | null;
-}) {
-  const width = YEAR_DAYS * pxPerDay;
-  return (
-    <svg
-      style={styles.depSvg}
-      width={width}
-      height={totalHeight}
-      viewBox={`0 0 ${width} ${totalHeight}`}
-      aria-hidden>
-      <defs>
-        <marker
-          id="roadmap-dep-arrow"
-          markerWidth="7"
-          markerHeight="7"
-          refX="6"
-          refY="3.5"
-          orient="auto">
-          <path
-            d="M0,0 L7,3.5 L0,7 Z"
-            fill="light-dark(rgba(100, 116, 139, 0.9), rgba(148, 163, 184, 0.9))"
-          />
-        </marker>
-        <marker
-          id="roadmap-dep-arrow-active"
-          markerWidth="7"
-          markerHeight="7"
-          refX="6"
-          refY="3.5"
-          orient="auto">
-          <path d="M0,0 L7,3.5 L0,7 Z" fill="var(--color-accent)" />
-        </marker>
-      </defs>
-      {DEPENDENCIES.map(dep => {
-        const from = findInitiative(dep.from);
-        const to = findInitiative(dep.to);
-        if (from == null || to == null) {
-          return null;
-        }
-        if (collapsed[from.team.id] || collapsed[to.team.id]) {
-          return null;
-        }
-        const x1 = (dayIndex(from.initiative.end) + 1) * pxPerDay;
-        const y1 = rowCenterY(laneMap[from.team.id].top, from.initiative.row);
-        const x2 = dayIndex(to.initiative.start) * pxPerDay;
-        const y2 = rowCenterY(laneMap[to.team.id].top, to.initiative.row);
-        // Elbow: out of the predecessor's end, down/up to the successor's
-        // row, then into its start edge. All fixtures are finish-to-start
-        // so the elbow x always sits between the two bars.
-        const elbowX = Math.min(x1 + 10, Math.max(x1 + 4, x2 - 8));
-        const isActive = selectedId === dep.from || selectedId === dep.to;
-        return (
-          <path
-            key={dep.id}
-            d={`M ${x1} ${y1} L ${elbowX} ${y1} L ${elbowX} ${y2} L ${x2 - 2} ${y2}`}
-            fill="none"
-            stroke={
-              isActive
-                ? 'var(--color-accent)'
-                : 'light-dark(rgba(100, 116, 139, 0.7), rgba(148, 163, 184, 0.7))'
-            }
-            strokeWidth={isActive ? 2 : 1.5}
-            markerEnd={
-              isActive
-                ? 'url(#roadmap-dep-arrow-active)'
-                : 'url(#roadmap-dep-arrow)'
-            }
-          />
-        );
-      })}
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <rect x="6" y="7.5" width="9" height="3.4" rx="1.7" fill="var(--rg-platform)" />
+      <rect x="10" y="12.4" width="12" height="3.4" rx="1.7" fill="var(--color-on-accent)" />
+      <rect x="15" y="17.3" width="7" height="3.4" rx="1.7" fill="var(--rg-infra)" />
     </svg>
   );
 }
 
-// ============= LEGEND =============
+function Face({who, size}: {who: PersonId; size: 20 | 24}) {
+  return <Avatar name={PEOPLE[who].name} src={PEOPLE[who].src} size={size} />;
+}
 
-function LegendChip({
-  status,
-  isVisible,
-  isCompact,
-  onToggle,
-}: {
-  status: StatusId;
-  isVisible: boolean;
-  isCompact: boolean;
-  onToggle: (status: StatusId) => void;
-}) {
-  const meta = STATUS_META[status];
+/** A line through right angles, with the corners rounded off. */
+function bent(points: [number, number][]): string {
+  const [first, ...rest] = points;
+  let d = `M${first[0].toFixed(1)} ${first[1].toFixed(1)}`;
+  rest.forEach(([x, y], i) => {
+    const [px, py] = points[i];
+    const next = rest[i + 1];
+    if (!next) {
+      d += `L${x.toFixed(1)} ${y.toFixed(1)}`;
+      return;
+    }
+    const r = Math.min(6, Math.hypot(x - px, y - py) / 2, Math.hypot(next[0] - x, next[1] - y) / 2);
+    const inX = x - Math.sign(x - px) * r;
+    const inY = y - Math.sign(y - py) * r;
+    const outX = x + Math.sign(next[0] - x) * r;
+    const outY = y + Math.sign(next[1] - y) * r;
+    d += `L${inX.toFixed(1)} ${inY.toFixed(1)}Q${x.toFixed(1)} ${y.toFixed(1)} ${outX.toFixed(1)} ${outY.toFixed(1)}`;
+  });
+  return d;
+}
+
+interface Hold {
+  id: string;
+  mode: 'move' | 'start' | 'end';
+  fromX: number;
+  weeks: number;
+}
+
+function held(item: Plan, hold: Hold | null): Plan {
+  if (!hold || hold.id !== item.id || hold.weeks === 0) return item;
+  return hold.mode === 'move' ? moved(item, hold.weeks * WEEK) : stretched(item, hold.weeks * WEEK, hold.mode);
+}
+
+interface BarProps {
+  item: Plan;
+  scale: number;
+  top: number;
+  isPicked: boolean;
+  hold: Hold | null;
+  onGrab: (event: PointerEvent<HTMLButtonElement>) => void;
+  onDrag: (event: PointerEvent<HTMLButtonElement>) => void;
+  onDrop: () => void;
+  onCancel: () => void;
+  onPick: () => void;
+  onKey: (event: KeyboardEvent) => void;
+}
+
+function Bar({item, scale, top, isPicked, hold, onGrab, onDrag, onDrop, onCancel, onPick, onKey}: BarProps) {
+  const team = TEAMS.find(entry => entry.id === item.team) ?? TEAMS[0];
+  const width = (item.end - item.start + 1) * scale;
+  const filled = (width * item.done) / 100;
+  const reach = Math.min(width, (TODAY - item.start) * scale);
+  const isHeld = hold?.id === item.id;
   return (
     <button
       type="button"
-      style={{
-        ...styles.legendChip,
-        ...(isCompact ? styles.tapTarget : undefined),
-        ...(isVisible ? undefined : styles.legendChipOff),
-      }}
-      aria-pressed={isVisible}
-      aria-label={`${meta.label}: ${STATUS_COUNTS[status]} initiatives, ${
-        isVisible ? 'shown' : 'dimmed'
-      }`}
-      onClick={() => onToggle(status)}>
-      <span style={{...styles.legendDot, backgroundColor: meta.line}} aria-hidden />
-      <Text type="supporting" color="secondary">
-        {meta.label} · {STATUS_COUNTS[status]}
-      </Text>
+      aria-pressed={isPicked}
+      aria-label={`${item.name}, ${write(item.start)} to ${write(item.end)}, ${item.done}% done${isBehind(item) ? ', behind' : ''}`}
+      onPointerDown={onGrab}
+      onPointerMove={onDrag}
+      onPointerUp={onDrop}
+      onPointerCancel={onCancel}
+      onClick={event => event.detail === 0 && onPick()}
+      onKeyDown={onKey}
+      {...stylex.props(s.barBase, s.bar(item.start * scale, width, top, team.soft), isPicked && s.barOn, isHeld && s.barHeld)}>
+      {item.done > 0 && <span {...stylex.props(s.fillBase, s.fill(filled, team.ink))}>{filled > 46 ? `${item.done}%` : ''}</span>}
+      {isBehind(item) && reach > filled && <span {...stylex.props(s.gapBase, s.gap(filled, reach - filled))} />}
+      {item.marks.map(mark => (mark.after * scale > width ? null : <span key={mark.name} title={`${mark.name}, ${write(item.start + mark.after)}`} {...stylex.props(s.markBase, s.mark(mark.after * scale))} />))}
+      <span data-edge="start" {...stylex.props(s.grip, s.gripStart)} />
+      <span data-edge="end" {...stylex.props(s.grip, s.gripEnd)} />
+      {isHeld && hold.weeks !== 0 && (
+        <span {...stylex.props(s.tip)}>
+          {write(item.start)} to {write(item.end)}
+        </span>
+      )}
     </button>
   );
 }
 
-// ============= DETAIL PANEL =============
-
-/** Detail body shared by the 320px docked panel (>960px) and the
- * single-pane fallback view (<=960px). */
-function InitiativeDetail({
-  entry,
-  onSelect,
-}: {
-  entry: InitiativeWithTeam;
-  onSelect: (id: string) => void;
-}) {
-  const {initiative, team} = entry;
-  const meta = STATUS_META[initiative.status];
-  const blockedBy = DEPENDENCIES.filter(dep => dep.to === initiative.id)
-    .map(dep => findInitiative(dep.from))
-    .filter((e): e is InitiativeWithTeam => e != null);
-  const blocks = DEPENDENCIES.filter(dep => dep.from === initiative.id)
-    .map(dep => findInitiative(dep.to))
-    .filter((e): e is InitiativeWithTeam => e != null);
-
+function Stepper({label, value, onStep}: {label: string; value: number; onStep: (weeks: number) => void}) {
   return (
-    <VStack gap={3}>
-      <Card padding={3}>
-        <VStack gap={2}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="body" weight="semibold" maxLines={2}>
-                {initiative.name}
-              </Text>
-            </StackItem>
-            <Badge label={meta.label} variant={meta.badge} />
-          </HStack>
-          <HStack gap={2} vAlign="center">
-            <span
-              style={{...styles.teamSwatch, backgroundColor: team.color}}
-              aria-hidden
-            />
-            <Text type="supporting" color="secondary">
-              {team.name} · {formatRange(initiative.start, initiative.end)} ·{' '}
-              {durationWeeks(initiative.start, initiative.end)} wks
-            </Text>
-          </HStack>
-        </VStack>
-      </Card>
+    <div {...stylex.props(s.line)}>
+      <span {...stylex.props(s.lineMain)}>{label}</span>
+      <IconButton label={`${label} a week earlier`} size="sm" variant="ghost" icon={<Icon icon={MinusIcon} size="sm" />} onClick={() => onStep(-1)} />
+      <span {...stylex.props(s.lineDate)}>{write(value)}</span>
+      <IconButton label={`${label} a week later`} size="sm" variant="ghost" icon={<Icon icon={PlusIcon} size="sm" />} onClick={() => onStep(1)} />
+    </div>
+  );
+}
 
-      <HStack gap={2} vAlign="center">
-        <Avatar name={initiative.owner} size="sm" />
-        <VStack gap={0}>
-          <Text type="body" weight="semibold">
-            {initiative.owner}
-          </Text>
-          <Text type="supporting" color="secondary">
-            {initiative.ownerRole}
-          </Text>
-        </VStack>
-      </HStack>
+interface PanelProps {
+  item: Plan;
+  items: Plan[];
+  onChange: (next: Plan) => void;
+  onPick: (id: string) => void;
+  onClose: () => void;
+}
 
-      <ProgressBar
-        label="Progress"
-        value={initiative.progress}
-        max={100}
-        hasValueLabel
-        variant={meta.progressVariant}
-      />
-
-      <Text type="supporting" color="secondary">
-        {initiative.summary}
-      </Text>
-
-      <Divider />
-
-      <VStack gap={1}>
-        <Text type="label" color="secondary">
-          Milestones
-        </Text>
-        {initiative.milestones.length === 0 ? (
-          <Text type="supporting" color="secondary">
-            No milestones on this initiative.
-          </Text>
-        ) : (
-          initiative.milestones.map(milestone => {
-            const isReached = dayIndex(milestone.date) <= dayIndex(STATUS_DATE);
-            return (
-              <HStack key={milestone.id} gap={2} vAlign="center">
-                <Icon
-                  icon={DiamondIcon}
-                  size="sm"
-                  color={isReached ? 'success' : 'secondary'}
-                />
-                <StackItem size="fill">
-                  <Text type="supporting">{milestone.label}</Text>
-                </StackItem>
-                <Text type="supporting" color="secondary" style={styles.mono}>
-                  {formatDay(milestone.date)}
-                </Text>
-              </HStack>
-            );
-          })
-        )}
-      </VStack>
-
-      {(blockedBy.length > 0 || blocks.length > 0) && <Divider />}
-
-      {blockedBy.length > 0 && (
-        <VStack gap={1}>
-          <Text type="label" color="secondary">
-            Blocked by
-          </Text>
-          {blockedBy.map(other => (
-            <Button
-              key={other.initiative.id}
-              label={other.initiative.name}
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" />}
-              onClick={() => onSelect(other.initiative.id)}
-            />
-          ))}
-        </VStack>
+function PlanPanel({item, items, onChange, onPick, onClose}: PanelProps) {
+  const team = TEAMS.find(entry => entry.id === item.team) ?? TEAMS[0];
+  const first = items.filter(other => item.needs.includes(other.id));
+  const after = items.filter(other => other.needs.includes(item.id));
+  const blocker = first.filter(other => isEarly(item, other)).sort((a, b) => b.end - a.end)[0];
+  const weeks = Math.round((item.end - item.start + 1) / WEEK);
+  const jump = (other: Plan, isBad: boolean) => (
+    <button key={other.id} type="button" onClick={() => onPick(other.id)} {...stylex.props(s.jump)}>
+      <span {...stylex.props(s.dotBase, s.dot(TEAMS.find(entry => entry.id === other.team)?.ink ?? ''))} />
+      <span {...stylex.props(s.lineMain)}>{other.name}</span>
+      <span {...stylex.props(isBad ? s.late : s.soft)}>{first.includes(other) ? write(other.end) : write(other.start)}</span>
+    </button>
+  );
+  return (
+    <div {...stylex.props(s.panel)} style={PALETTE}>
+      <div {...stylex.props(s.panelTop)}>
+        <span {...stylex.props(s.dotBase, s.dot(team.ink))} />
+        <span {...stylex.props(s.panelTeam, s.ink(team.ink))}>{team.name}</span>
+        <IconButton label="Close" variant="ghost" icon={<Icon icon={XIcon} size="sm" />} onClick={onClose} />
+      </div>
+      {item.id.startsWith('new') ? (
+        <TextInput label="Name" isLabelHidden size="lg" containerStyle={{marginBlockStart: 8}} value={item.name} onChange={name => onChange({...item, name})} />
+      ) : (
+        <>
+          <Heading level={2} xstyle={s.panelName}>
+            {item.name}
+          </Heading>
+          <p {...stylex.props(s.panelText)}>{item.about}</p>
+        </>
       )}
-
-      {blocks.length > 0 && (
-        <VStack gap={1}>
-          <Text type="label" color="secondary">
-            Blocks
-          </Text>
-          {blocks.map(other => (
-            <Button
-              key={other.initiative.id}
-              label={other.initiative.name}
-              variant="ghost"
-              size="sm"
-              icon={<Icon icon={ArrowRightIcon} size="sm" color="inherit" />}
-              onClick={() => onSelect(other.initiative.id)}
-            />
-          ))}
-        </VStack>
+      <div {...stylex.props(s.panelWho)}>
+        <Face who={item.who} size={24} />
+        {PEOPLE[item.who].name}
+      </div>
+      {blocker && (
+        <div {...stylex.props(s.alarm)}>
+          <p {...stylex.props(s.alarmText)}>
+            This starts {write(item.start)}, before {blocker.name} ends on {write(blocker.end)}.
+          </p>
+          <Button label={`Start ${write(nextMonday(blocker.end + 1))} instead`} size="sm" variant="secondary" onClick={() => onChange(moved(item, nextMonday(blocker.end + 1) - item.start))} />
+        </div>
       )}
-    </VStack>
+      <Heading level={3} xstyle={s.sub}>
+        {weeks} weeks
+      </Heading>
+      <Stepper label="Start" value={item.start} onStep={by => onChange(moved(item, by * WEEK))} />
+      <Stepper label="End" value={item.end} onStep={by => onChange(stretched(item, by * WEEK, 'end'))} />
+      <Heading level={3} xstyle={s.sub}>
+        {item.done}% done{isBehind(item) && <span {...stylex.props(s.late)}>, should be {Math.round(due(item))}%</span>}
+      </Heading>
+      <Slider label="Done" isLabelHidden min={0} max={100} value={item.done} valueDisplay="none" onChange={(done: number) => onChange({...item, done})} />
+      {item.marks.length > 0 && (
+        <>
+          <Heading level={3} xstyle={s.sub}>
+            Dates to hit
+          </Heading>
+          {item.marks.map(mark => (
+            <div key={mark.name} {...stylex.props(s.line)}>
+              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                <path d="M6 1.2 10.8 6 6 10.8 1.2 6z" fill={item.start + mark.after <= TODAY ? 'var(--color-text-primary)' : 'none'} stroke="var(--color-text-primary)" strokeWidth="1.7" strokeLinejoin="round" />
+              </svg>
+              <span {...stylex.props(s.lineMain)}>{mark.name}</span>
+              <span {...stylex.props(s.soft)}>{write(item.start + mark.after)}</span>
+            </div>
+          ))}
+        </>
+      )}
+      {first.length > 0 && (
+        <>
+          <Heading level={3} xstyle={s.sub}>
+            Waits for
+          </Heading>
+          {first.map(other => jump(other, isEarly(item, other)))}
+        </>
+      )}
+      {after.length > 0 && (
+        <>
+          <Heading level={3} xstyle={s.sub}>
+            Holds up
+          </Heading>
+          {after.map(other => jump(other, isEarly(other, item)))}
+        </>
+      )}
+    </div>
   );
 }
 
 // ============= PAGE =============
 
-export default function RoadmapGanttTemplate() {
-  const [zoom, setZoom] = useState<ZoomPreset>('half');
-  const [selectedId, setSelectedId] = useState<string | null>(INITIAL_SELECTED);
-  const [isPanelOpen, setIsPanelOpen] = useState(true);
-  const [statusVisible, setStatusVisible] = useState<Record<StatusId, boolean>>({
-    'on-track': true,
-    'at-risk': true,
-    blocked: true,
-    done: true,
+const ZOOMS = [
+  {id: 'year', name: 'Year', by: 1},
+  {id: 'half', name: 'Half', by: 2},
+  {id: 'quarter', name: 'Quarter', by: 4},
+];
+
+export default function RoadmapGantt() {
+  const toast = useToast();
+  const isPhone = useMediaQuery(PHONE.replace('@media ', ''));
+  const isDocked = !useMediaQuery('(max-width: 1100px)');
+  const [plans, setPlans] = useState(PLANS);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [shut, setShut] = useState<TeamId[]>([]);
+  const [zoom, setZoom] = useState('year');
+  const [hold, setHold] = useState<Hold | null>(null);
+  const [room, setRoom] = useState(0);
+  const [tallest, setTallest] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const dragged = useRef(false);
+
+  // The panel starts on the work that is behind, but a phone starts on the plan.
+  useEffect(() => {
+    if (window.matchMedia('(min-width: 1101px)').matches) setPickedId('billing');
+  }, []);
+
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => {
+      setRoom(Math.floor(entry.contentRect.width));
+      setTallest(Math.floor(entry.contentRect.height));
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const names = isPhone ? 0 : NAME_W;
+  const rowH = isPhone ? PHONE_ROW_H : ROW_H;
+  const scale = (Math.max(640, room - names) * (ZOOMS.find(item => item.id === zoom)?.by ?? 1)) / YEAR;
+  const width = Math.floor(YEAR * scale);
+
+  // Changing the zoom keeps today where you can see it.
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (!node || room === 0) return;
+    node.scrollLeft = TODAY * scale - (node.clientWidth - names) * 0.45;
+  }, [scale, names, room]);
+
+  const shown = plans.map(item => held(item, hold));
+  const early = earlyLinks(shown);
+  const picked = shown.find(item => item.id === pickedId);
+
+  // Every row's place, shared by the bars and the arrows.
+  let y = 0;
+  const rows = TEAMS.map(team => {
+    const isShut = shut.includes(team.id);
+    const top = y;
+    y += TEAM_H;
+    const items = shown.filter(item => item.team === team.id);
+    const placed = isShut ? [] : items.map((item, i) => ({item, top: y + i * rowH}));
+    y += placed.length * rowH;
+    return {team, isShut, top, items, placed};
   });
-  const [collapsedTeams, setCollapsedTeams] = useState<Record<TeamId, boolean>>({
-    platform: false,
-    growth: false,
-    mobile: false,
-    infra: false,
-  });
-
-  const isNarrow = useMediaQuery('(max-width: 960px)');
-  const isCompact = useMediaQuery('(max-width: 640px)');
-  const teamColW = isCompact ? TEAM_COL_W_COMPACT : TEAM_COL_W;
-
-  const pxPerDay = PX_PER_DAY[zoom];
-  const canvasWidth = YEAR_DAYS * pxPerDay;
-  const statusDateX = dayIndex(STATUS_DATE) * pxPerDay;
-
-  const {map: laneMap, totalHeight: lanesHeight} = useMemo(
-    () => computeLaneLayout(collapsedTeams),
-    [collapsedTeams],
-  );
-
-  const selected = findInitiative(selectedId);
-
-  const selectInitiative = (id: string) => {
-    setSelectedId(prev => (prev === id ? null : id));
-    // Bar click opens the detail panel on desktop; on narrow viewports the
-    // selection itself swaps the content region to the single-pane detail.
-    setIsPanelOpen(true);
-  };
-  const jumpToInitiative = (id: string) => {
-    // Dependency jump buttons never deselect — they move the selection.
-    setSelectedId(id);
-    setIsPanelOpen(true);
+  // The grid runs to the bottom of the window, even when the rows do not.
+  const height = Math.max(y + 20, tallest - AXIS_H);
+  const barTop = isPhone ? 30 : (ROW_H - BAR_H) / 2;
+  const middleOf = (id: string) => {
+    const found = rows.flatMap(row => row.placed).find(entry => entry.item.id === id);
+    return found ? found.top + barTop + BAR_H / 2 : null;
   };
 
-  const toggleStatus = (status: StatusId) => {
-    setStatusVisible(prev => ({...prev, [status]: !prev[status]}));
+  const save = (next: Plan[], words: string) => {
+    const before = plans;
+    setPlans(next);
+    toast({body: words, endContent: <Button label="Undo" size="sm" variant="ghost" onClick={() => setPlans(before)} />, uniqueID: 'roadmap-move', collisionBehavior: 'overwrite'});
   };
-  const toggleTeam = (teamId: TeamId) => {
-    setCollapsedTeams(prev => ({...prev, [teamId]: !prev[teamId]}));
+  const change = (next: Plan) => setPlans(list => list.map(item => (item.id === next.id ? next : item)));
+
+  const drop = () => {
+    if (!hold) return;
+    const item = plans.find(entry => entry.id === hold.id);
+    if (item) {
+      const next = held(item, hold);
+      if (next.start !== item.start || next.end !== item.end) save(plans.map(entry => (entry.id === item.id ? next : entry)), `${item.name} now runs ${write(next.start)} to ${write(next.end)}`);
+      if (!dragged.current || isDocked) setPickedId(item.id);
+    }
+    setHold(null);
   };
 
-  // ----- Header -----
-  const header = (
-    <LayoutHeader hasDivider>
-      <HStack gap={2} vAlign="center" style={styles.headerRow}>
-        <StackItem size="fill">
-          <HStack gap={2} vAlign="center">
-            <Icon icon={CalendarRangeIcon} size="md" color="secondary" />
-            <Heading level={1}>{ROADMAP_TITLE}</Heading>
-            <Badge label="Planning locked" variant="success" />
-            {!isCompact && (
-              <Text type="supporting" color="secondary">
-                {TEAMS.length} teams · {ALL_INITIATIVES.length} initiatives ·
-                Jan – Dec 2026
-              </Text>
-            )}
-          </HStack>
-        </StackItem>
-        {!isCompact && (
-          <Button
-            label="Share"
-            variant="ghost"
-            size="sm"
-            icon={<Icon icon={Share2Icon} size="sm" color="inherit" />}
-            onClick={() => {}}
-          />
-        )}
-        <IconButton
-          label={isPanelOpen ? 'Hide initiative detail' : 'Show initiative detail'}
-          tooltip={isPanelOpen ? 'Hide detail' : 'Show detail'}
-          icon={
-            <Icon
-              icon={isPanelOpen ? PanelRightCloseIcon : PanelRightOpenIcon}
-              size="sm"
-              color="inherit"
-            />
-          }
-          variant="ghost"
-          size="sm"
-          isDisabled={isNarrow}
-          onClick={() => setIsPanelOpen(prev => !prev)}
-        />
-        <Button
-          label="New initiative"
-          variant="primary"
-          size="sm"
-          onClick={() => {}}
-        />
-      </HStack>
-    </LayoutHeader>
-  );
+  const key = (event: KeyboardEvent, item: Plan) => {
+    const by = {ArrowLeft: -WEEK, ArrowRight: WEEK}[event.key];
+    if (!by) return;
+    event.preventDefault();
+    change(event.shiftKey ? stretched(item, by, 'end') : moved(item, by));
+  };
 
-  // ----- Controls row: zoom + status legend -----
-  const controls = (
-    <div style={styles.controlsRow}>
-      <SegmentedControl
-        value={zoom}
-        onChange={v => setZoom(v as ZoomPreset)}
-        label="Axis zoom"
-        size="sm"
-        style={isCompact ? styles.zoomTapTarget : undefined}>
-        <SegmentedControlItem value="quarter" label="Quarter" />
-        <SegmentedControlItem value="half" label="Half" />
-        <SegmentedControlItem value="year" label="Year" />
-      </SegmentedControl>
-      {!isCompact && (
-        <Text type="supporting" color="secondary" style={styles.mono}>
-          {pxPerDay} px/day · status {formatDay(STATUS_DATE)}
-        </Text>
-      )}
-      <div style={styles.legendRow} role="group" aria-label="Status legend">
-        {STATUS_ORDER.map(status => (
-          <LegendChip
-            key={status}
-            status={status}
-            isVisible={statusVisible[status]}
-            isCompact={isCompact}
-            onToggle={toggleStatus}
-          />
-        ))}
-      </div>
-    </div>
-  );
+  const add = () => {
+    const id = `new${plans.length}`;
+    const start = nextMonday(TODAY);
+    setShut(list => list.filter(team => team !== 'platform'));
+    setPlans(list => [...list, {id, team: 'platform', name: 'New initiative', who: 'priya', start, end: start + 6 * WEEK - 3, done: 0, about: '', marks: [], needs: []}]);
+    setPickedId(id);
+  };
 
-  // ----- Gantt chart body -----
-  const chart = (
-    <div style={styles.chartColumn}>
-      {controls}
-      <div style={styles.chartBody}>
-        {/* Fixed team column (176px, 128px compact) — never scrolls
-            horizontally; heights mirror the lane layout exactly. */}
-        <div style={{...styles.teamCol, width: teamColW}}>
-          <div style={styles.teamColSpacer}>
-            <Text type="supporting" color="secondary" style={styles.mono}>
-              FY26
-            </Text>
-          </div>
-          {TEAMS.map(team => (
-            <div
-              key={team.id}
-              style={{...styles.teamCell, height: laneMap[team.id].height}}>
-              <IconButton
-                label={
-                  collapsedTeams[team.id]
-                    ? `Expand ${team.name} lane`
-                    : `Collapse ${team.name} lane`
-                }
-                icon={
-                  <Icon
-                    icon={collapsedTeams[team.id] ? ChevronRightIcon : ChevronDownIcon}
-                    size="sm"
-                    color="inherit"
-                  />
-                }
-                variant="ghost"
-                size="sm"
-                style={isCompact ? styles.tapTarget : undefined}
-                onClick={() => toggleTeam(team.id)}
-              />
-              <span
-                style={{...styles.teamSwatch, backgroundColor: team.color}}
-                aria-hidden
-              />
-              <StackItem size="fill">
-                <VStack gap={0}>
-                  <Text type="body" weight="semibold" maxLines={1}>
-                    {team.name}
-                  </Text>
-                  {!isCompact && !collapsedTeams[team.id] && (
-                    <Text type="supporting" color="secondary">
-                      {team.initiatives.length} initiatives
-                    </Text>
-                  )}
-                </VStack>
-              </StackItem>
-            </div>
-          ))}
-        </div>
-        {/* Horizontally scrolling canvas; axis, bars, diamonds, arrows, and
-            the status-date line share one px-per-day scale. */}
-        <div style={styles.canvasScroll}>
-          <div style={{...styles.canvas, width: canvasWidth}}>
-            <TimeAxis pxPerDay={pxPerDay} />
-            <div style={{...styles.lanesWrap, height: lanesHeight}}>
-              {/* Month gridlines behind everything. */}
-              {MONTH_STARTS.slice(1).map(startDay => (
-                <div
-                  key={startDay}
-                  style={{...styles.gridline, left: startDay * pxPerDay}}
-                  aria-hidden
-                />
-              ))}
-              {TEAMS.map(team => {
-                const layout = laneMap[team.id];
-                if (collapsedTeams[team.id]) {
-                  const firstDay = Math.min(
-                    ...team.initiatives.map(i => dayIndex(i.start)),
-                  );
-                  const lastDay = Math.max(
-                    ...team.initiatives.map(i => dayIndex(i.end)),
-                  );
-                  return (
-                    <div
-                      key={team.id}
-                      style={{...styles.lane, height: layout.height}}>
-                      <div
-                        style={{
-                          ...styles.collapsedStrip,
-                          left: firstDay * pxPerDay,
-                          width: (lastDay - firstDay + 1) * pxPerDay,
-                          backgroundColor: team.color,
-                        }}
-                        aria-hidden
-                      />
-                    </div>
-                  );
-                }
-                return (
-                  <div key={team.id} style={{...styles.lane, height: layout.height}}>
-                    {team.initiatives.map(initiative => (
-                      <InitiativeBar
-                        key={initiative.id}
-                        entry={{initiative, team}}
-                        pxPerDay={pxPerDay}
-                        isSelected={initiative.id === selectedId}
-                        isDimmed={!statusVisible[initiative.status]}
-                        onSelect={selectInitiative}
-                      />
-                    ))}
-                    {team.initiatives.flatMap(initiative =>
-                      initiative.milestones.map(milestone => (
-                        <MilestoneMarker
-                          key={milestone.id}
-                          entry={{initiative, team}}
-                          milestone={milestone}
-                          pxPerDay={pxPerDay}
-                          onSelect={selectInitiative}
-                        />
-                      )),
-                    )}
-                  </div>
-                );
-              })}
-              <DependencyArrows
-                pxPerDay={pxPerDay}
-                laneMap={laneMap}
-                totalHeight={lanesHeight}
-                collapsed={collapsedTeams}
-                selectedId={selectedId}
-              />
-            </div>
-            {/* Fixed status-date line across the axis and every lane. */}
-            <div
-              style={{
-                ...styles.statusDateLine,
-                left: statusDateX,
-                height: AXIS_H + lanesHeight,
-              }}
-              aria-hidden
-            />
-            <div style={{...styles.statusDatePill, left: statusDateX}} aria-hidden>
-              {formatDay(STATUS_DATE)}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-
-  // ----- <=960px single-pane fallback: detail swaps in for the chart -----
-  const singlePaneDetail = selected != null && (
-    <div style={styles.detailPane}>
-      <div style={styles.detailPaneColumn}>
-        <VStack gap={3}>
-          <HStack gap={2} vAlign="center">
-            <IconButton
-              label="Back to roadmap"
-              icon={<Icon icon={ArrowLeftIcon} size="sm" color="inherit" />}
-              variant="ghost"
-              size="sm"
-              style={styles.tapTarget}
-              onClick={() => setSelectedId(null)}
-            />
-            <Text type="body" weight="semibold">
-              Initiative detail
-            </Text>
-          </HStack>
-          <InitiativeDetail entry={selected} onSelect={jumpToInitiative} />
-        </VStack>
-      </div>
-    </div>
-  );
-
-  const content = (
-    <LayoutContent padding={0}>
-      {isNarrow && selected != null ? singlePaneDetail : chart}
-    </LayoutContent>
-  );
-
-  // ----- Detail panel (320px, desktop only) -----
-  const detailPanel =
-    isPanelOpen && !isNarrow ? (
-      <LayoutPanel width={320} padding={0} hasDivider label="Initiative detail">
-        <div style={styles.panelScroll}>
-          {selected == null ? (
-            <div style={styles.panelEmpty}>
-              <VStack gap={1} hAlign="center">
-                <Text type="body" weight="semibold">
-                  No initiative selected
-                </Text>
-                <Text type="supporting" color="secondary">
-                  Click a bar or a milestone diamond on the roadmap to inspect
-                  it.
-                </Text>
-              </VStack>
-            </div>
-          ) : (
-            <InitiativeDetail entry={selected} onSelect={jumpToInitiative} />
-          )}
-        </div>
-      </LayoutPanel>
-    ) : undefined;
+  const panel = picked && <PlanPanel item={picked} items={shown} onChange={change} onPick={setPickedId} onClose={() => setPickedId(null)} />;
 
   return (
-    <Layout height="fill" header={header} content={content} end={detailPanel} />
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader>
+            <div {...stylex.props(s.header)}>
+              <div {...stylex.props(s.brand)}>
+                <Mark />
+                <Heading level={1} xstyle={s.brandName}>
+                  Roadmap 2026
+                </Heading>
+              </div>
+              {early.length > 0 && <Button label={`Fix ${early.length} early ${early.length === 1 ? 'start' : 'starts'}`} variant="secondary" onClick={() => save(untangled(plans), 'Moved waiting work to the first free Monday')} />}
+              <div {...stylex.props(s.zoom)}>
+                <SegmentedControl label="Zoom" value={zoom} onChange={setZoom} layout={isPhone ? 'fill' : 'hug'}>
+                  {ZOOMS.map(item => (
+                    <SegmentedControlItem key={item.id} value={item.id} label={item.name} />
+                  ))}
+                </SegmentedControl>
+              </div>
+              <Button label="Add" variant="primary" isIconOnly={isPhone} icon={<Icon icon={PlusIcon} size="sm" />} onClick={add} />
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false} role="main" label="Roadmap 2026">
+            <div ref={scroller} {...stylex.props(s.scroller)}>
+              {room > 0 && (
+                <div {...stylex.props(s.sheet, s.size(names + width, AXIS_H + height))}>
+                  <div {...stylex.props(s.axis)}>
+                    {!isPhone && <span {...stylex.props(s.corner)} />}
+                    <div {...stylex.props(s.ticks)}>
+                      {[0, 1, 2, 3].map(quarter => (
+                        <span key={quarter} {...stylex.props(s.quarter, s.at(MONTH_START[quarter * 3] * scale))}>
+                          Q{quarter + 1}
+                        </span>
+                      ))}
+                      <span {...stylex.props(s.today, s.at(TODAY * scale))}>Today</span>
+                      {MONTHS.map((month, i) => (
+                        <span key={month} {...stylex.props(s.month, i === 5 && s.monthNow, s.at(MONTH_START[i] * scale))}>
+                          {month}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <svg width={width} height={height} aria-hidden="true" {...stylex.props(s.picture)} style={{left: names}}>
+                    <defs>
+                      {['line', 'on', 'late'].map(kind => (
+                        <marker key={kind} id={`rg-${kind}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+                          <path d="M0 0.5 8 4 0 7.5Z" fill={kind === 'line' ? 'var(--rg-line)' : kind === 'on' ? 'var(--color-text-primary)' : 'var(--rg-late)'} />
+                        </marker>
+                      ))}
+                    </defs>
+                    {[0, 2].map(quarter => (
+                      <rect key={quarter} x={MONTH_START[quarter * 3] * scale} y="0" width={((MONTH_START[quarter * 3 + 3] ?? YEAR) - MONTH_START[quarter * 3]) * scale} height={height} fill="var(--rg-band)" />
+                    ))}
+                    {MONTH_START.slice(1).map((start, i) => (
+                      <path key={start} d={`M${Math.round(start * scale) + 0.5} 0V${height}`} stroke="var(--color-border)" strokeWidth="1" opacity={(i + 1) % 3 === 0 ? 1 : 0.55} />
+                    ))}
+                    {rows.slice(1).map(row => (
+                      <path key={row.team.id} d={`M0 ${row.top + 0.5}H${width}`} stroke="var(--color-border)" />
+                    ))}
+                    <path d={`M${TODAY * scale} 0V${height}`} stroke="var(--color-text-primary)" strokeWidth="1.5" />
+                    {shown.flatMap(item =>
+                      item.needs.map(id => {
+                        const first = shown.find(other => other.id === id);
+                        const from = middleOf(id);
+                        const to = middleOf(item.id);
+                        if (!first || from === null || to === null) return null;
+                        const isBad = isEarly(item, first);
+                        const isOn = pickedId === item.id || pickedId === id;
+                        const kind = isBad ? 'late' : isOn ? 'on' : 'line';
+                        const x1 = (first.end + 1) * scale;
+                        const x2 = item.start * scale;
+                        const way = Math.sign(to - from);
+                        // With room between the bars the line drops into the row. Without it, it goes around the ends.
+                        const points: [number, number][] =
+                          x2 - x1 >= 18
+                            ? [[x1, from], [x2 - 10, from], [x2 - 10, to], [x2 - 1, to]]
+                            : [[x1, from], [x1 + 9, from], [x1 + 9, to - way * (BAR_H / 2 + 7)], [x2 - 12, to - way * (BAR_H / 2 + 7)], [x2 - 12, to], [x2 - 1, to]];
+                        return <path key={`${id}-${item.id}`} d={bent(points)} fill="none" stroke={isBad ? 'var(--rg-late)' : isOn ? 'var(--color-text-primary)' : 'var(--rg-line)'} strokeWidth={isBad || isOn ? 2 : 1.5} markerEnd={`url(#rg-${kind})`} />;
+                      }),
+                    )}
+                  </svg>
+
+                  {rows.map(({team, isShut, items, placed}) => (
+                    <section key={team.id} aria-label={team.name}>
+                      <div {...stylex.props(s.row, s.tall(TEAM_H))}>
+                        <button type="button" aria-expanded={!isShut} onClick={() => setShut(list => (isShut ? list.filter(id => id !== team.id) : [...list, team.id]))} {...stylex.props(s.team)}>
+                          <span {...stylex.props(s.chevron, isShut && s.chevronShut)}>
+                            <Icon icon={ChevronDownIcon} size="sm" color="secondary" />
+                          </span>
+                          <span {...stylex.props(s.ink(team.ink))}>{team.name}</span>
+                          <span {...stylex.props(s.teamCount)}>{items.length}</span>
+                        </button>
+                        {isShut && (
+                          <div {...stylex.props(s.track)}>
+                            {items.map(item => (
+                              <span key={item.id} title={item.name} {...stylex.props(s.miniBase, s.mini(item.start * scale - (isPhone ? 130 : 0), (item.end - item.start) * scale - 2, team.ink))} />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      {placed.map(({item}) => (
+                        <div key={item.id} {...stylex.props(s.row, s.tall(rowH))}>
+                          {!isPhone && (
+                            <button type="button" aria-pressed={item.id === pickedId} onClick={() => setPickedId(item.id)} {...stylex.props(s.nameCell, item.id === pickedId && s.nameOn)}>
+                              <span {...stylex.props(s.nameText)}>{item.name}</span>
+                              <Face who={item.who} size={20} />
+                            </button>
+                          )}
+                          <div {...stylex.props(s.track)}>
+                            {isPhone && <span {...stylex.props(s.floatName)}>{item.name}</span>}
+                            <Bar
+                              item={item}
+                              scale={scale}
+                              top={barTop}
+                              isPicked={item.id === pickedId}
+                              hold={hold}
+                              onGrab={event => {
+                                if (event.button !== 0) return;
+                                dragged.current = false;
+                                // A finger scrolls the plan. Only a mouse or pen drags bars.
+                                if (event.pointerType !== 'touch') event.currentTarget.setPointerCapture(event.pointerId);
+                                const edge = (event.target as HTMLElement).dataset.edge as 'start' | 'end' | undefined;
+                                setHold({id: item.id, mode: edge ?? 'move', fromX: event.clientX, weeks: 0});
+                              }}
+                              onDrag={event => {
+                                if (!hold || hold.id !== item.id || event.pointerType === 'touch') return;
+                                const weeks = Math.round((event.clientX - hold.fromX) / (WEEK * scale));
+                                if (Math.abs(event.clientX - hold.fromX) > 4) dragged.current = true;
+                                if (weeks !== hold.weeks) setHold({...hold, weeks});
+                              }}
+                              onDrop={drop}
+                              onCancel={() => setHold(null)}
+                              onPick={() => setPickedId(item.id)}
+                              onKey={event => key(event, item)}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </section>
+                  ))}
+                  {!isPhone && <div {...stylex.props(s.corner, s.tall(height - y))} />}
+                </div>
+              )}
+            </div>
+          </LayoutContent>
+        }
+        end={
+          isDocked && picked ? (
+            <LayoutPanel width={332} padding={0} hasDivider label={picked.name}>
+              {panel}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+      {!isDocked && (
+        <Drawer isOpen={picked !== undefined} onOpenChange={isOpen => !isOpen && setPickedId(null)} side="end" width={isPhone ? '100%' : 380} experimental={{isFullWidthOnMobile: true}} padding={0} label={picked?.name ?? 'Initiative'}>
+          {panel}
+        </Drawer>
+      )}
+    </div>
   );
 }

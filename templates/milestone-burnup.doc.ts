@@ -4,21 +4,17 @@ const template = {
   type: 'page',
   name: 'Milestone Burnup',
   description:
-    'Delivery burnup analytics surface: a layered static-SVG burnup chart whose total-scope line steps up and down on scope changes over a rising completed area, with a velocity forecast band projected to the GA-target column, tappable scope-change annotation markers that open a change-record card, a 6wk/12wk/All range SegmentedControl, a 4-up KPI Stat row (percent complete, 4-week velocity, forecast date vs. target, scope growth), and a per-milestone table whose rows expand in place into a colSpan drill-down (owner, ProgressBar, work items, scope-change notes). Choose over roadmap-gantt when the question is "will the release land by the date" — cumulative points vs. time — rather than who is doing what on which lane, and over kpi-dashboard when the page centers on one release burnup instead of a widget grid.',
+    'Will the release make its date? A large projected date over a full-width SVG burnup chart: finished points stacked by workstream, a stepped scope line, a hatched band for scope added since the start, flags that explain each scope change, and a forecast band that runs to the launch date. Below it, the open work by workstream. Hide a workstream, cut an item or drag the pace slider, and the date, band and chart recalculate. Hover or use the arrow keys to read any week. Choose over roadmap-gantt when the question is whether work lands on time, and over kpi-dashboard when the page is about one release.',
   category: 'Planning - Milestone Burnup',
   componentsUsed: [
-    'Badge',
     'Button',
-    'Card',
-    'Divider',
-    'Grid',
-    'IconButton',
+    'CheckboxInput',
+    'EmptyState',
+    'Heading',
     'Layout',
-    'ProgressBar',
+    'Popover',
     'SegmentedControl',
-    'Stat',
-    'Table',
-    'Token',
+    'Slider',
   ],
 } satisfies AstryxPageTemplate;
 

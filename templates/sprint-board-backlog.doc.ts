@@ -4,20 +4,19 @@ const template = {
   type: 'page',
   name: 'Sprint Board',
   description:
-    'Sprint execution surface with a docked backlog rail (estimate points and add-to-sprint actions), four fixed-width board columns of story cards carrying points, assignee avatar, priority icon, and blocked badge, a sprint header with a committed-vs-capacity meter and days-remaining badge, assignee filtering, and accessible card movement paths.',
+    "This sprint and what comes next, side by side. A capacity strip draws one block per story point beside the team's velocity; pointing at a backlog story shows the blocks it would take, in red past the limit. A ranked backlog marks where the next sprint would end at the average velocity, next to a four-column board. Stories drag between both, or move from a menu; points, owners and blocked state change in place, people filter the board and show overload, and finishing the sprint updates the velocity and returns open stories to the backlog. Choose over kanban-board when work is estimated and planned in sprints.",
   category: 'Planning - Sprint Board',
   componentsUsed: [
+    'AlertDialog',
     'Avatar',
-    'Badge',
     'Button',
-    'ClickableCard',
+    'DropdownMenu',
     'EmptyState',
+    'Heading',
+    'Icon',
     'Layout',
-    'LayoutPanel',
     'MoreMenu',
-    'ProgressBar',
-    'Selector',
-    'Token',
+    'TabList',
   ],
 } satisfies AstryxPageTemplate;
 
