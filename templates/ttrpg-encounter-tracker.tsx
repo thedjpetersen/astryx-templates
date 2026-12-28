@@ -3,2837 +3,831 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — Torchward's game-master combat
- *   console for "Session 14 — The Hollowmere Crypts", frozen at Round 3
- *   with Korrin Blackbriar's turn active: nine combatants (four party,
- *   five foes), a 12-entry roll ledger spanning rounds 1–3 whose damage
- *   totals reconcile to every HP delta by hand-checked arithmetic, and
- *   an 8-turn pre-authored SCRIPTED_TURNS array consumed by a pointer —
- *   the clock is TURNS, not wall time. No Date.now(), no Math.random(),
- *   no network assets.
- * @output TTRPG Encounter Tracker — a turn-based session console where
- *   one End Turn action fans out consequences across every surface: the
- *   initiative ribbon's caret slides and the incoming token lights, the
- *   outgoing combatant's condition rings each lose a segment (expiries
- *   pop off and post system ledger lines), scripted rolls append to the
- *   ledger and drive HP re-derivation in the list rows, ribbon HP
- *   strips, and statblock aside simultaneously, and the round pill
- *   increments on wrap. Dice rows render parsed expressions with struck
- *   dropped dice; durations are geometry (depleting hex rings).
- * @position Page template; emitted by `astryx template
- *   ttrpg-encounter-tracker`
+ * Tabletop Encounter Tracker: run a fight without losing the thread.
  *
- * FIXED DENSITY GRID (verbatim from spec): 44px session header bar;
- * 72px InitiativeRibbon rail; 32px combatant filter row; 48px combatant
- * list rows; 380px statblock detail aside; 220px roll-ledger drawer
- * expanded / 36px collapsed summary bar; 40px RollLedgerRow rows inside
- * the drawer; 12px gutter token (GUTTER = 12) used for ALL padding/gaps
- * — no other spacing literals (sub-gutter gaps derive as GUTTER/2 and
- * GUTTER/3).
+ * Frame: LayoutHeader (mark, scene, round, undo, end turn) | LayoutContent: who
+ * goes next, the battle map, then what the current creature can do and the dice |
+ * LayoutPanel end 332: the picked creature and everything that has happened.
  *
- * Frame: root 100dvh div > view root (measured; flex column) >
- *   [1] 44px session header  >  [2] 72px InitiativeRibbon  >
- *   [3] body row (main column: 32px filter row + scrollable 48px rows |
- *   380px StatblockAside, own scroll)  >  [4] RollLedgerDrawer
- *   (220px expanded / 36px collapsed).
- * Container policy: app-shell archetype — rails, rows, panels, drawer;
- *   no Cards. The aside is a fixed-width bordered column, not a
- *   LayoutPanel, because the drawer must span under both columns.
- * Color policy: token-pure chrome. ONE quarantined brand literal EMBER
- *   (#B3452E), used ONLY as the TorchwardMark facet fill and the active
- *   token outline + caret — never as text and never on tinted fills.
- *   HP thresholds, verdicts, and condition severities use data-viz
- *   categorical tokens with repo-standard light-dark fallbacks. CRIT
- *   verdict uses the danger token, NOT the brand literal (quarantine).
+ * The map is the interface. Squares you can still reach are lit; click one to
+ * walk there. Click a creature to aim at it, then click an action to roll. The
+ * roll is checked against armor, damage comes off, the rail, token, panel and log
+ * update, and End turn counts down effects and skips anyone who is down.
  *
- * Responsive contract (subtraction only; bands key off the MEASURED
- * CONTAINER width of the view root via a ResizeObserver hook — the demo
- * stage is ~1045–1075px inside a 1440px window, so viewport queries
- * would lie; a viewport query covers only the pre-observer first frame):
- * - width >= 1000: full layout (default stage lands here).
- * - width < 1000: the 380px aside unmounts; a "Statblock" button joins
- *   the header right cluster and the statblock re-renders in a Dialog.
- * - width < 860: ribbon condenses (40px tokens, 32px hold tokens, round
- *   pill drops its arrow label); rows hide the AC chip and clamp the
- *   GM-note subtitle.
- * - width < 720: drawer forces the 36px collapsed summary bar
- *   ("12 rolls — last: …", a pre-composed display string); expanding
- *   overlays upward as an absolutely-positioned panel instead of
- *   consuming flex height.
+ * Responsive contract:
+ * - >=1120px: rail, map and actions fill the height; creature in the panel.
+ * - <1120px: the creature and log follow the actions and the page scrolls.
+ * - <760px: the map keeps 31px squares and scrolls to whoever is acting.
+ *
+ * Container policy: one rail, one map, one tray. Actions are buttons.
+ *
+ * Color policy: ember is the accent and the monsters' side; the party is teal.
+ * Health is green, ochre under half and red under a quarter.
+ *
+ * Fixture policy: an invented crypt. Dice come from a fixed sequence, so the same
+ * clicks always give the same fight.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type RefObject,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type KeyboardEvent} from 'react';
 
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  EyeIcon,
-  FlameIcon,
-  DropletIcon,
-  GhostIcon,
-  LinkIcon,
-  ArrowDownIcon,
-  MoonIcon,
-  ShieldIcon,
-  SkullIcon,
-  SwordsIcon,
-} from 'lucide-react';
-
-import {HStack, Layout, LayoutContent, VStack} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
+import * as stylex from '@stylexjs/stylex';
 import {Button} from '@astryxdesign/core/Button';
-import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
-import {Divider} from '@astryxdesign/core/Divider';
-import {Icon} from '@astryxdesign/core/Icon';
-import {NumberInput} from '@astryxdesign/core/NumberInput';
-import {Popover} from '@astryxdesign/core/Popover';
-import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Token} from '@astryxdesign/core/Token';
-import {Tooltip} from '@astryxdesign/core/Tooltip';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Icon} from '@astryxdesign/core/Icon';
+import {IconButton} from '@astryxdesign/core/IconButton';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {BoneIcon, BowArrowIcon, CrownIcon, FlameIcon, FlaskConicalIcon, GhostIcon, HandHeartIcon, ShieldIcon, SkullIcon, SnailIcon, SwordIcon, Undo2Icon, WandSparklesIcon, ZapIcon, type LucideIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color on the page, each a light-dark pair
-// (dark side shifted to the lighter 300–400-weight hue). Data-viz categorical
-// tokens carry the repo-standard fallbacks (the demo does not inject them).
-// ---------------------------------------------------------------------------
+// ============= THE CRYPT =============
 
-// BRAND LITERAL — quarantined. Used ONLY as the TorchwardMark facet fill and
-// the active-turn outline/caret (2px strokes on chrome backgrounds — never
-// text, so no 4.5:1 text-contrast obligation; as a 2px non-text indicator it
-// clears the 3:1 graphics floor: #B3452E vs #FFF ≈ 5.4:1, #E06B52 vs #1E1E1E
-// ≈ 4.7:1).
-const EMBER = 'light-dark(#B3452E, #E06B52)';
+/** # wall, o pillar, S stone coffin, ~ water, + doorway. One square is 5 feet. */
+const ROOM = [
+  '##################',
+  '#......##........#',
+  '#.o..o.##.SS..o..#',
+  '#...............~#',
+  '+..............~~#',
+  '+..............~~#',
+  '#.o..o.##.SS..o..#',
+  '#......##........#',
+  '##################',
+];
+const WIDE = ROOM[0].length;
+const TALL = ROOM.length;
+const SQUARE = 58;
 
-const HP_OK = 'var(--color-data-categorical-green, light-dark(#0B991F, #34C759))';
-const HP_WARN = 'var(--color-data-categorical-orange, light-dark(#EB6E00, #FF9838))';
-const HP_DANGER = 'var(--color-data-categorical-red, light-dark(#D92D20, #F2655A))';
-const SAVE_BLUE = 'var(--color-data-categorical-blue, light-dark(#0171E3, #4C9EFF))';
-const COND_PURPLE = 'var(--color-data-categorical-purple, light-dark(#6B1EFD, #9D6BFF))';
-const COND_TEAL = 'var(--color-data-categorical-teal, light-dark(#0E7E8B, #33B8C7))';
-const SELECTED_WASH =
-  'var(--color-background-selected, light-dark(rgba(1, 113, 227, 0.08), rgba(61, 135, 255, 0.16)))';
+type Spot = [x: number, y: number];
 
-const MONO = 'var(--font-family-code, ui-monospace, monospace)';
+const isWalkable = (x: number, y: number) => '.~+'.includes(ROOM[y]?.[x] ?? '#');
+const apart = (one: Spot, two: Spot) => Math.max(Math.abs(one[0] - two[0]), Math.abs(one[1] - two[1])) * 5;
 
-// The 12px gutter token — every padding/gap on the page derives from it.
-const GUTTER = 12;
+// ============= CREATURES =============
 
-// ---------------------------------------------------------------------------
-// INJECTED CSS — the typed style-object idiom covers everything except
-// :focus-visible rings, row hover, the caret slide, and the reduced-motion
-// guard. Transitions animate transform/opacity/color only.
-// ---------------------------------------------------------------------------
+type Effect = 'Poisoned' | 'Burning' | 'Slowed' | 'Stunned';
 
-const TET_CSS = `
-.tet-focusable:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-.tet-caret {
-  transition: transform 160ms ease;
-}
-.tet-hoverable:hover {
-  background-color: var(--color-background-muted);
-}
-.tet-fade {
-  transition: opacity 200ms ease, color 200ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tet-caret { transition: none; }
-  .tet-fade { transition: none; }
-}
-`;
+const EFFECTS: {name: Effect; icon: LucideIcon; does: string}[] = [
+  {name: 'Poisoned', icon: FlaskConicalIcon, does: 'Rolls twice, keeps the lower'},
+  {name: 'Burning', icon: FlameIcon, does: 'Loses 3 at the start of its turn'},
+  {name: 'Slowed', icon: SnailIcon, does: 'Walks half as far'},
+  {name: 'Stunned', icon: ZapIcon, does: 'Cannot act'},
+];
 
-// ---------------------------------------------------------------------------
-// STYLES
-// ---------------------------------------------------------------------------
-
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  viewRoot: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    minHeight: 0,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  // [1] 44px session header bar — top-left brand corner, top-right the
-  // always-visible signature action (Round pill + End Turn).
-  header: {
-    height: 44,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  brandCluster: {display: 'flex', alignItems: 'center', gap: GUTTER / 2, minWidth: 0},
-  wordmark: {fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap'},
-  sessionTitle: {
-    fontSize: 12,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    minWidth: 0,
-  },
-  headerRight: {
-    marginLeft: 'auto',
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    flexShrink: 0,
-  },
-  roundPill: {
-    height: 24,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: GUTTER / 2 + GUTTER / 3,
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontFamily: MONO,
-    fontSize: 12,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // [2] 72px InitiativeRibbon rail: 24px upper hold-rail + 48px main track.
-  ribbon: {
-    height: 72,
-    flexShrink: 0,
-    position: 'relative',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    overflow: 'hidden',
-  },
-  ribbonTrack: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: GUTTER / 2,
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-  },
-  ribbonToken: {
-    position: 'relative',
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    cursor: 'pointer',
-    padding: 0,
-    overflow: 'hidden',
-    fontFamily: 'inherit',
-    color: 'var(--color-text-primary)',
-  },
-  ribbonMonogram: {
-    fontSize: 24,
-    fontWeight: 600,
-    lineHeight: 1,
-    letterSpacing: '-0.02em',
-  },
-  ribbonMonogramCondensed: {fontSize: 16},
-  hpStrip: {position: 'absolute', insetInline: 0, bottom: 0, height: 3},
-  holdToken: {
-    position: 'relative',
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: '1px dashed var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    cursor: 'pointer',
-    padding: 0,
-    fontFamily: 'inherit',
-    color: 'var(--color-text-secondary)',
-  },
-  holdLabel: {fontSize: 9, fontWeight: 600, letterSpacing: '0.08em'},
-  roundTick: {
-    alignSelf: 'stretch',
-    width: 1,
-    backgroundColor: 'var(--color-border)',
-    flexShrink: 0,
-  },
-  roundTickPill: {
-    alignSelf: 'center',
-    height: 20,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: GUTTER / 2,
-    borderRadius: 999,
-    border: 'var(--border-width) solid var(--color-border)',
-    fontFamily: MONO,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  // 12x8 triangle caret under the active token; slides via translateX.
-  caret: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    width: 0,
-    height: 0,
-    borderLeft: '6px solid transparent',
-    borderRight: '6px solid transparent',
-    borderBottom: `8px solid ${EMBER}`,
-  },
-  // [3] body row.
-  body: {display: 'flex', flex: 1, minHeight: 0},
-  main: {flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0},
-  // 32px combatant filter row.
-  filterRow: {
-    height: 32,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  listScroll: {flex: 1, minHeight: 0, overflowY: 'auto'},
-  // 48px combatant list rows.
-  row: {
-    height: 48,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  rowSelected: {
-    backgroundColor: SELECTED_WASH,
-    boxShadow: 'inset 2px 0 0 var(--color-accent)',
-  },
-  rowDown: {opacity: 0.4},
-  rowMonogram: {
-    width: 28,
-    height: 28,
-    flexShrink: 0,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 6,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontSize: 12,
-    fontWeight: 600,
-  },
-  nameBtn: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 0,
-    minWidth: 0,
-    flex: 1,
-    background: 'none',
-    border: 'none',
-    padding: 0,
-    cursor: 'pointer',
-    textAlign: 'start',
-    fontFamily: 'inherit',
-    color: 'var(--color-text-primary)',
-  },
-  rowName: {
-    fontSize: 13,
-    fontWeight: 600,
-    lineHeight: '16px',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    maxWidth: '100%',
-  },
-  rowSub: {
-    fontSize: 11,
-    lineHeight: '14px',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    maxWidth: '100%',
-  },
-  acChip: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: GUTTER / 3,
-    height: 22,
-    paddingInline: GUTTER / 2,
-    borderRadius: 4,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontFamily: MONO,
-    fontSize: 11,
-    cursor: 'pointer',
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  initCell: {
-    width: 84,
-    flexShrink: 0,
-    textAlign: 'end',
-    fontFamily: MONO,
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // HPBar: 120px wide, 6px track — thresholds + dual display.
-  hpWrap: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: GUTTER / 2,
-    background: 'none',
-    border: 'none',
-    padding: 0,
-    cursor: 'pointer',
-    fontFamily: 'inherit',
-    flexShrink: 0,
-  },
-  hpTrack: {
-    width: 120,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  hpFill: {height: '100%', borderRadius: 3},
-  hpLabel: {
-    fontFamily: MONO,
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    width: 52,
-    textAlign: 'end',
-  },
-  // [aside] 380px StatblockAside.
-  aside: {
-    width: 380,
-    flexShrink: 0,
-    borderLeft: 'var(--border-width) solid var(--color-border)',
-    overflowY: 'auto',
-    minHeight: 0,
-  },
-  asideHeader: {
-    height: 64,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  asideMonogram: {
-    width: 40,
-    height: 40,
-    flexShrink: 0,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 8,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontSize: 16,
-    fontWeight: 600,
-  },
-  acShield: {
-    marginLeft: 'auto',
-    height: 28,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: GUTTER / 3,
-    paddingInline: GUTTER / 2,
-    borderRadius: 6,
-    border: 'var(--border-width) solid var(--color-border)',
-    fontFamily: MONO,
-    fontSize: 13,
-    fontVariantNumeric: 'tabular-nums',
-    flexShrink: 0,
-  },
-  // 6-column ability grid, 44px cells.
-  abilityGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(6, 1fr)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  abilityCell: {
-    height: 44,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 0,
-    borderRight: 'var(--border-width) solid var(--color-border)',
-  },
-  abilityKey: {fontSize: 9, fontWeight: 600, letterSpacing: '0.08em', color: 'var(--color-text-secondary)'},
-  abilityScore: {fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', lineHeight: '16px'},
-  abilityMod: {fontFamily: MONO, fontSize: 10, color: 'var(--color-text-secondary)'},
-  // Actions list, 44px rows; damage chips reuse the ledger chip record.
-  actionRow: {
-    height: 44,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER / 2,
-    paddingInline: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  asideSection: {padding: GUTTER, display: 'flex', flexDirection: 'column', gap: GUTTER / 2},
-  asideFooter: {display: 'flex', gap: GUTTER, padding: GUTTER},
-  // [4] RollLedgerDrawer.
-  drawer: {
-    flexShrink: 0,
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    display: 'flex',
-    flexDirection: 'column',
-    backgroundColor: 'var(--color-background)',
-  },
-  drawerHeader: {
-    height: 36,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-  },
-  drawerList: {flex: 1, minHeight: 0, overflowY: 'auto'},
-  // Drawer overlay mode (<720): expands upward over the list instead of
-  // consuming flex height.
-  drawerOverlayPanel: {
-    position: 'absolute',
-    insetInline: 0,
-    bottom: 36,
-    height: 220 - 36,
-    overflowY: 'auto',
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background)',
-    boxShadow: '0 -8px 24px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.4))',
-    zIndex: 4,
-  },
-  checksum: {
-    marginLeft: 'auto',
-    fontFamily: MONO,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  drawerSummary: {
-    fontSize: 11,
-    fontFamily: MONO,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    minWidth: 0,
-  },
-  // 40px RollLedgerRow.
-  ledgerRow: {
-    minHeight: 40,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-    paddingBlock: GUTTER / 3,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  ledgerRowHighlight: {backgroundColor: SELECTED_WASH},
-  stampCell: {
-    width: 72,
-    flexShrink: 0,
-    fontFamily: MONO,
-    fontSize: 11,
-    fontVariantNumeric: 'tabular-nums',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  actorCell: {
-    width: 140,
-    flexShrink: 0,
-    fontSize: 12,
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  chipLane: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER / 3,
-    flexWrap: 'wrap',
-  },
-  // Expression chips: 22px tall, 12px mono, radius 4 — shared with the
-  // statblock action rows (spec: shared chipStyle record).
-  chip: {
-    height: 22,
-    display: 'inline-flex',
-    alignItems: 'center',
-    paddingInline: GUTTER / 2,
-    borderRadius: 4,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    fontFamily: MONO,
-    fontSize: 12,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  chipDropped: {textDecoration: 'line-through', opacity: 0.5},
-  chipTotal: {fontWeight: 700, fontSize: 14, backgroundColor: 'var(--color-background-card)'},
-  eqGlyph: {fontFamily: MONO, fontSize: 12, color: 'var(--color-text-secondary)'},
-  vsSeg: {
-    fontFamily: MONO,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    flexShrink: 0,
-  },
-  verdictCell: {
-    width: 60,
-    flexShrink: 0,
-    textAlign: 'end',
-    fontFamily: MONO,
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: '0.06em',
-  },
-  consequenceBtn: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: GUTTER / 3,
-    background: 'none',
-    border: 'none',
-    padding: 0,
-    cursor: 'pointer',
-    fontFamily: MONO,
-    fontSize: 11,
-    color: 'var(--color-accent)',
-    whiteSpace: 'nowrap',
-  },
-  systemRow: {
-    minHeight: 40,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Expiry toast — pinned near the top of the drawer list.
-  toastRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER / 2,
-    marginInline: GUTTER,
-    marginBlock: GUTTER / 2,
-    paddingInline: GUTTER,
-    paddingBlock: GUTTER / 2,
-    borderRadius: 6,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-  },
-  // Condition hex cluster.
-  hexBtn: {
-    position: 'relative',
-    width: 24,
-    height: 24,
-    background: 'none',
-    border: 'none',
-    padding: 0,
-    cursor: 'pointer',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  hexOverflow: {
-    width: 24,
-    height: 24,
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontFamily: MONO,
-    fontSize: 10,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-    flexShrink: 0,
-  },
-  clusterWrap: {display: 'inline-flex', alignItems: 'center', flexShrink: 0},
-  popoverBody: {padding: GUTTER, display: 'flex', flexDirection: 'column', gap: GUTTER / 2, minWidth: 220},
-  srOnly: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    padding: 0,
-    margin: -1,
-    overflow: 'hidden',
-    clip: 'rect(0 0 0 0)',
-    whiteSpace: 'nowrap',
-    border: 0,
-  },
-};
-
-// ---------------------------------------------------------------------------
-// DATA — one deterministic world: Torchward running "Session 14 — The
-// Hollowmere Crypts", frozen at Round 3, Korrin's turn. The clock is TURNS:
-// every timestamp is a pre-computed 'R3·T2' string. Identity consts BY LAW.
-// ---------------------------------------------------------------------------
-
-const C_SERAPHINE = 'cmb-seraphine';
-const C_KORRIN = 'cmb-korrin';
-const C_MAEVIS = 'cmb-maevis';
-const C_ALDOUS = 'cmb-aldous';
-const C_VESS = 'cmb-vess';
-const C_GHAST = 'cmb-ghast';
-const C_SENTINEL_A = 'cmb-sentinel-a';
-const C_SENTINEL_B = 'cmb-sentinel-b';
-const C_INQUISITOR = 'cmb-inquisitor';
-
-const COND_S_POISONED = 'cond-seraphine-poisoned';
-const COND_M_CONC = 'cond-maevis-concentration';
-const COND_A_UNCON = 'cond-aldous-unconscious';
-const COND_G_POISONED = 'cond-ghast-poisoned';
-const COND_G_PRONE = 'cond-ghast-prone';
-const COND_G_RESTRAINED = 'cond-ghast-restrained';
-const COND_G_BURNING = 'cond-ghast-burning';
-const COND_G_FRIGHTENED = 'cond-ghast-frightened';
-
-type ConditionKind =
-  | 'poisoned'
-  | 'prone'
-  | 'concentration'
-  | 'unconscious'
-  | 'restrained'
-  | 'burning'
-  | 'frightened';
-
-interface Condition {
-  id: string;
-  kind: ConditionKind;
+interface Action {
   name: string;
-  /** Dual fields: remaining/total drive the hex-ring geometry. */
-  remainingRounds: number;
-  totalRounds: number;
-  source: string; // e.g. 'from Vess the Pale Warden (R2)'
+  /** Added to the 20-sided roll. Healing needs no roll. */
+  hit: number | null;
+  dice: [count: number, sides: number, plus: number];
+  reach: number;
+  gives?: Effect;
 }
 
-interface AbilityScore {
-  key: 'STR' | 'DEX' | 'CON' | 'INT' | 'WIS' | 'CHA';
-  score: number;
-  modDisplay: string;
-}
-
-interface CombatAction {
+interface Creature {
   id: string;
   name: string;
-  bonusDisplay: string; // '+8' attack bonus or 'DC 15' save rider
-  damageDisplay: string; // '2d6+4' — rendered with the shared chip record
+  what: string;
+  icon: LucideIcon;
+  side: 'party' | 'foes';
+  /** Place in the order, highest first. */
+  order: number;
+  armor: number;
+  most: number;
+  health: number;
+  speed: number;
+  spot: Spot;
+  effects: {name: Effect; rounds: number}[];
+  actions: Action[];
 }
 
-interface Combatant {
-  id: string;
-  name: string;
-  monogram: string;
-  kind: 'party' | 'foe';
-  classLine: string; // 'Paladin 6' | 'CR 5 Undead'
-  ac: number;
-  hpCurrent: number;
-  hpMax: number;
-  hpDisplay: string; // dual field: '34 / 51'
-  initiative: number;
-  initiativeDisplay: string; // dual field: '21 (Dex +5)'
-  conditions: Condition[];
-  note: string; // GM note — imperative, rule-citation voice
-  abilities: AbilityScore[];
-  actions: CombatAction[];
-}
-
-const ABILITY_KEYS: AbilityScore['key'][] = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
-
-/** Dual-field helper: score 18 renders '+4'. Deterministic derivation. */
-function abil(scores: [number, number, number, number, number, number]): AbilityScore[] {
-  return scores.map((score, i) => {
-    const mod = Math.floor((score - 10) / 2);
-    return {
-      key: ABILITY_KEYS[i],
-      score,
-      modDisplay: mod >= 0 ? `+${mod}` : `−${Math.abs(mod)}`,
-    };
-  });
-}
-
-// Initiative order on track (desc): Korrin 21 → Seraphine 18 → [Vess 16,
-// DELAYED — hold rail] → Malachai 15 → Maevis 14 → Ghast 12 → Sentinel A 11
-// → Sentinel B 10 → Aldous 9.
-const COMBATANTS: Combatant[] = [
-  {
-    id: C_KORRIN,
-    name: 'Korrin Blackbriar',
-    monogram: 'KB',
-    kind: 'party',
-    classLine: 'Rogue 6',
-    ac: 15,
-    hpCurrent: 40,
-    hpMax: 45,
-    hpDisplay: '40 / 45',
-    initiative: 21,
-    initiativeDisplay: '21 (Dex +5)',
-    conditions: [],
-    note: 'Sneak Attack once per turn when an ally is within 5 ft of the target. Cunning Action: bonus-action Dash, Disengage, or Hide.',
-    abilities: abil([10, 20, 14, 12, 13, 14]),
-    actions: [
-      {id: 'act-korrin-sword', name: 'Shortsword (sneak)', bonusDisplay: '+8', damageDisplay: '2d6+4'},
-      {id: 'act-korrin-bow', name: 'Shortbow', bonusDisplay: '+8', damageDisplay: '1d6+5'},
-    ],
-  },
-  {
-    id: C_SERAPHINE,
-    name: 'Seraphine Vail',
-    monogram: 'SV',
-    kind: 'party',
-    classLine: 'Paladin 6',
-    ac: 19,
-    hpCurrent: 34,
-    hpMax: 51,
-    hpDisplay: '34 / 51',
-    initiative: 18,
-    initiativeDisplay: '18 (Dex +1)',
-    conditions: [
-      {
-        id: COND_S_POISONED,
-        kind: 'poisoned',
-        name: 'Poisoned',
-        remainingRounds: 2,
-        totalRounds: 4,
-        source: 'from Vess the Pale Warden (R2)',
-      },
-    ],
-    note: 'Aura of Protection: +3 to all saves within 10 ft. Lay on Hands pool 12 — reach Aldous before his next failed death save.',
-    abilities: abil([18, 12, 14, 10, 12, 16]),
-    actions: [
-      {id: 'act-seraphine-sword', name: 'Longsword', bonusDisplay: '+7', damageDisplay: '1d8+4'},
-      {id: 'act-seraphine-smite', name: 'Divine Smite (rider)', bonusDisplay: 'on hit', damageDisplay: '2d8'},
-    ],
-  },
-  {
-    id: C_VESS,
-    name: 'Vess the Pale Warden',
-    monogram: 'VP',
-    kind: 'foe',
-    classLine: 'CR 5 Undead',
-    ac: 17,
-    hpCurrent: 88,
-    hpMax: 120,
-    hpDisplay: '88 / 120',
-    initiative: 16,
-    initiativeDisplay: '16 (Dex +2)',
-    conditions: [],
-    note: 'Holding: re-enters when the party clusters — open with Pall of Silence (DC 15 CON, 20-ft radius) before the greatsword.',
-    abilities: abil([20, 14, 18, 14, 15, 16]),
-    actions: [
-      {id: 'act-vess-blade', name: 'Grave Blade', bonusDisplay: '+8', damageDisplay: '2d10+6'},
-      {id: 'act-vess-pall', name: 'Pall of Silence', bonusDisplay: 'DC 15', damageDisplay: '3d8'},
-    ],
-  },
-  {
-    id: C_INQUISITOR,
-    // 47-char stress fixture: forces ellipsis in the 140px ledger actor
-    // cell, the ribbon monogram fallback, and 48px row truncation.
-    name: 'Grand Inquisitor Malachai of the Sundered Choir of Vhalen',
-    monogram: 'GM',
-    kind: 'foe',
-    classLine: 'CR 4 Humanoid',
-    ac: 16,
-    hpCurrent: 52,
-    hpMax: 58,
-    hpDisplay: '52 / 58',
-    initiative: 15,
-    initiativeDisplay: '15 (Dex +1)',
-    conditions: [],
-    note: 'Censure (recharge 5–6): DC 14 WIS or frightened 1 round. Focuses whoever damaged him last — currently Maevis.',
-    abilities: abil([16, 12, 14, 13, 16, 15]),
-    actions: [
-      {id: 'act-inq-flail', name: 'Flail', bonusDisplay: '+6', damageDisplay: '1d8+3'},
-      {id: 'act-inq-censure', name: 'Censure', bonusDisplay: 'DC 14', damageDisplay: '2d6'},
-    ],
-  },
-  {
-    id: C_MAEVIS,
-    name: 'Maevis Thornbury',
-    monogram: 'MT',
-    kind: 'party',
-    classLine: 'Wizard 6',
-    ac: 12,
-    hpCurrent: 28,
-    hpMax: 32,
-    hpDisplay: '28 / 32',
-    initiative: 14,
-    initiativeDisplay: '14 (Dex +2)',
-    conditions: [
-      {
-        id: COND_M_CONC,
-        kind: 'concentration',
-        name: 'Concentration — Haste',
-        remainingRounds: 3,
-        totalRounds: 10,
-        source: 'on Korrin Blackbriar (R1)',
-      },
-    ],
-    note: 'Concentrating on Haste (Korrin). CON save DC 10 on damage or the spell drops and Korrin loses his next turn.',
-    abilities: abil([8, 14, 12, 18, 13, 10]),
-    actions: [
-      {id: 'act-maevis-bolt', name: 'Fire Bolt', bonusDisplay: '+7', damageDisplay: '1d10'},
-      {id: 'act-maevis-fireball', name: 'Fireball', bonusDisplay: 'DC 15', damageDisplay: '8d6'},
-    ],
-  },
-  {
-    id: C_GHAST,
-    name: 'Ghast of Hollowmere',
-    monogram: 'GH',
-    kind: 'foe',
-    classLine: 'CR 2 Undead',
-    ac: 13,
-    hpCurrent: 23,
-    hpMax: 36,
-    hpDisplay: '23 / 36',
-    initiative: 12,
-    initiativeDisplay: '12 (Dex +2)',
-    // Stress fixture: 5 conditions exercises the max-4 + '+1' overflow hex.
-    conditions: [
-      {
-        id: COND_G_POISONED,
-        kind: 'poisoned',
-        name: 'Poisoned',
-        remainingRounds: 2,
-        totalRounds: 4,
-        source: 'from Seraphine Vail (R2)',
-      },
-      {
-        id: COND_G_PRONE,
-        kind: 'prone',
-        name: 'Prone',
-        remainingRounds: 1,
-        totalRounds: 1,
-        source: 'from Korrin Blackbriar (R3)',
-      },
-      {
-        id: COND_G_RESTRAINED,
-        kind: 'restrained',
-        name: 'Restrained',
-        remainingRounds: 3,
-        totalRounds: 3,
-        source: 'from Maevis Thornbury (R2)',
-      },
-      {
-        id: COND_G_BURNING,
-        kind: 'burning',
-        name: 'Burning',
-        remainingRounds: 1,
-        totalRounds: 2,
-        source: "from Maevis Thornbury's fireball (R2)",
-      },
-      {
-        id: COND_G_FRIGHTENED,
-        kind: 'frightened',
-        name: 'Frightened',
-        remainingRounds: 2,
-        totalRounds: 2,
-        source: "from Seraphine Vail's Channel Divinity (R2)",
-      },
-    ],
-    note: 'Stench aura: CON save DC 10 on entering 5 ft, poisoned 1 round on fail. Turn Resistance: advantage vs Turn Undead.',
-    abilities: abil([16, 15, 10, 11, 10, 8]),
-    actions: [
-      {id: 'act-ghast-claws', name: 'Claws', bonusDisplay: '+5', damageDisplay: '2d6+2'},
-      {id: 'act-ghast-bite', name: 'Bite', bonusDisplay: '+5', damageDisplay: '2d8+2'},
-    ],
-  },
-  {
-    id: C_SENTINEL_A,
-    name: 'Bone Sentinel A',
-    monogram: 'BA',
-    kind: 'foe',
-    classLine: 'CR 1/2 Undead',
-    ac: 14,
-    hpCurrent: 11,
-    hpMax: 25,
-    hpDisplay: '11 / 25',
-    initiative: 11,
-    initiativeDisplay: '11 (Dex +1)',
-    conditions: [],
-    note: 'Vulnerable to bludgeoning. Crumbles at 0 hp — no death saves for constructs of the Choir.',
-    abilities: abil([14, 12, 13, 6, 8, 5]),
-    actions: [
-      {id: 'act-senta-blade', name: 'Rusted Blade', bonusDisplay: '+4', damageDisplay: '1d6+2'},
-    ],
-  },
-  {
-    id: C_SENTINEL_B,
-    // Stress fixture: untouched at 25/25 — the HP-from-ledger cross-check's
-    // zero case (no ledger entry targets this id).
-    name: 'Bone Sentinel B',
-    monogram: 'BB',
-    kind: 'foe',
-    classLine: 'CR 1/2 Undead',
-    ac: 14,
-    hpCurrent: 25,
-    hpMax: 25,
-    hpDisplay: '25 / 25',
-    initiative: 10,
-    initiativeDisplay: '10 (Dex +1)',
-    conditions: [],
-    note: 'Untouched — holding the ossuary door. Vulnerable to bludgeoning; same statblock as Sentinel A.',
-    abilities: abil([14, 12, 13, 6, 8, 5]),
-    actions: [
-      {id: 'act-sentb-blade', name: 'Rusted Blade', bonusDisplay: '+4', damageDisplay: '1d6+2'},
-    ],
-  },
-  {
-    id: C_ALDOUS,
-    // Stress fixture: 0/38 unconscious — down-state row styling (40%
-    // opacity + skull), single 'unconscious' hex with a full 10/10 ring.
-    name: 'Brother Aldous Penn',
-    monogram: 'AP',
-    kind: 'party',
-    classLine: 'Cleric 6',
-    ac: 16,
-    hpCurrent: 0,
-    hpMax: 38,
-    hpDisplay: '0 / 38',
-    initiative: 9,
-    initiativeDisplay: '9 (Dex −1)',
-    conditions: [
-      {
-        id: COND_A_UNCON,
-        kind: 'unconscious',
-        name: 'Unconscious',
-        remainingRounds: 10,
-        totalRounds: 10,
-        source: "from Vess the Pale Warden's crit (R2)",
-      },
-    ],
-    note: 'Death saves: 1 success, 1 failure. Stabilize DC 10 Medicine, or any healing brings him up at 1 hp — Seraphine has Lay on Hands 12.',
-    abilities: abil([14, 8, 14, 10, 18, 12]),
-    actions: [
-      {id: 'act-aldous-mace', name: 'Mace', bonusDisplay: '+5', damageDisplay: '1d6+2'},
-      {id: 'act-aldous-flame', name: 'Sacred Flame', bonusDisplay: 'DC 15', damageDisplay: '2d8'},
-    ],
-  },
+const FIRST_CREATURES: Creature[] = [
+  {id: 'tobin', name: 'Tobin', what: 'Ranger', icon: BowArrowIcon, side: 'party', order: 22, armor: 15, most: 40, health: 40, speed: 35, spot: [3, 5], effects: [], actions: [{name: 'Longbow', hit: 8, dice: [1, 8, 5], reach: 150}, {name: 'Short sword', hit: 7, dice: [1, 6, 4], reach: 5}]},
+  {id: 'warden', name: 'Warden', what: 'Pale keeper of the crypt', icon: CrownIcon, side: 'foes', order: 19, armor: 17, most: 120, health: 88, speed: 30, spot: [10, 4], effects: [], actions: [{name: 'Grave blade', hit: 9, dice: [2, 8, 5], reach: 10}, {name: 'Cold gaze', hit: 7, dice: [2, 6, 0], reach: 60, gives: 'Slowed'}]},
+  {id: 'korrin', name: 'Korrin', what: 'Fighter', icon: SwordIcon, side: 'party', order: 17, armor: 18, most: 52, health: 34, speed: 30, spot: [8, 4], effects: [{name: 'Slowed', rounds: 1}], actions: [{name: 'Greatsword', hit: 8, dice: [2, 6, 5], reach: 5}, {name: 'Throw a spear', hit: 7, dice: [1, 8, 5], reach: 60}]},
+  {id: 'ghoul', name: 'Ghoul', what: 'Hungry dead', icon: GhostIcon, side: 'foes', order: 14, armor: 12, most: 36, health: 21, speed: 30, spot: [7, 5], effects: [{name: 'Burning', rounds: 2}], actions: [{name: 'Claws', hit: 5, dice: [2, 4, 3], reach: 5, gives: 'Poisoned'}]},
+  {id: 'sera', name: 'Sera', what: 'Cleric', icon: HandHeartIcon, side: 'party', order: 12, armor: 16, most: 44, health: 29, speed: 25, spot: [6, 3], effects: [], actions: [{name: 'Heal', hit: null, dice: [2, 8, 4], reach: 60}, {name: 'Mace', hit: 6, dice: [1, 6, 3], reach: 5}]},
+  {id: 'guard1', name: 'Guard', what: 'Old soldier', icon: BoneIcon, side: 'foes', order: 10, armor: 13, most: 26, health: 26, speed: 30, spot: [12, 3], effects: [], actions: [{name: 'Rusty spear', hit: 4, dice: [1, 6, 2], reach: 10}]},
+  {id: 'maeve', name: 'Maeve', what: 'Wizard', icon: WandSparklesIcon, side: 'party', order: 8, armor: 12, most: 31, health: 11, speed: 30, spot: [4, 4], effects: [{name: 'Poisoned', rounds: 2}], actions: [{name: 'Fire bolt', hit: 7, dice: [3, 10, 0], reach: 120, gives: 'Burning'}, {name: 'Frost ray', hit: 7, dice: [2, 8, 0], reach: 60, gives: 'Slowed'}]},
+  {id: 'guard2', name: 'Archer', what: 'Old soldier', icon: SkullIcon, side: 'foes', order: 5, armor: 13, most: 26, health: 14, speed: 30, spot: [13, 6], effects: [], actions: [{name: 'Bone bow', hit: 5, dice: [1, 8, 2], reach: 80}]},
 ];
 
-// ---------------------------------------------------------------------------
-// ROLL LEDGER — 12 precomputed entries LGR_01..LGR_12 spanning rounds 1–3.
-// AGGREGATE CROSS-CHECKS (verified by hand):
-//   Seraphine  9 (LGR_03) +  8 (LGR_10) = 17 = 51 − 34  ✓
-//   Vess       5 (LGR_02) + 27 (LGR_09) = 32 = 120 − 88 ✓
-//   Aldous    11 (LGR_05) + 27 (LGR_07) = 38 = 38 − 0   ✓
-//   Sentinel A 14 (LGR_12)              = 14 = 25 − 11  ✓
-//   Ghast     13 (LGR_09)               = 13 = 36 − 23  ✓
-//   Malachai   6 (LGR_04)               =  6 = 58 − 52  ✓
-//   Korrin     5 (LGR_06)               =  5 = 45 − 40  ✓
-//   Maevis     4 (LGR_08)               =  4 = 32 − 28  ✓
-//   Sentinel B — ZERO entries target C_SENTINEL_B (hp full)               ✓
-// Round math: round = 3, active turn = Korrin (R3·T1 already rolled: the
-// active turn's rolls exist before End Turn); within each round every actor
-// logs at most one action and T-stamps follow initiative-slot order.
-// ---------------------------------------------------------------------------
-
-const LGR_01 = 'lgr-01';
-const LGR_02 = 'lgr-02';
-const LGR_03 = 'lgr-03';
-const LGR_04 = 'lgr-04';
-const LGR_05 = 'lgr-05';
-const LGR_06 = 'lgr-06';
-const LGR_07 = 'lgr-07';
-const LGR_08 = 'lgr-08';
-const LGR_09 = 'lgr-09';
-const LGR_10 = 'lgr-10';
-const LGR_11 = 'lgr-11';
-const LGR_12 = 'lgr-12';
-
-interface DiceTerm {
-  label: string; // 'd6: 5' | '+4'
-  isDropped?: boolean; // advantage/disadvantage discard — struck through
+/** Monsters read as "the Ghoul"; friends go by name. */
+function called(creature: Creature, isFirst = false): string {
+  return creature.side === 'party' ? creature.name : `${isFirst ? 'The' : 'the'} ${creature.name}`;
 }
 
-type Verdict = 'HIT' | 'MISS' | 'SAVE' | 'CRIT';
-
-interface LedgerTargetPatch {
-  targetId: string;
-  targetName: string;
-  amount: number;
-  hpAfterCurrent: number;
-  hpAfterDisplay: string; // '34 / 51'
+interface Roll {
+  /** Counts up so the same number still tumbles again. */
+  turn: number;
+  words: string;
+  verdict: string;
+  isGood: boolean;
+  dice: {sides: number; value: number; isDropped?: boolean}[];
 }
 
-interface LedgerEntry {
-  id: string;
-  stamp: string; // 'R3·T2' — timestamp in turns, never wall time
-  actorId?: string;
-  actorName: string;
-  terms: DiceTerm[];
-  total: number;
-  totalDisplay: string; // dual field: '2d6+4 = 12'
-  vsAc?: string; // 'vs AC 14' — OMITTED on saves and ability checks
-  vsTargetId?: string; // drives the AC-chip → last-roll-against highlight
-  verdict?: Verdict;
-  targets?: LedgerTargetPatch[]; // damage entries name target + amount
-  note?: string; // save detail / death-save line
-  isSystem?: boolean; // condition-expiry system lines
-  summaryDisplay: string; // pre-composed for the <720 collapsed bar
+interface Game {
+  creatures: Creature[];
+  round: number;
+  active: string;
+  picked: string;
+  walked: number;
+  hasActed: boolean;
+  seed: number;
+  roll: Roll | null;
+  log: {round: number; words: string}[];
 }
 
-const INITIAL_LEDGER: LedgerEntry[] = [
-  {
-    id: LGR_01,
-    stamp: 'R1·T1',
-    actorId: C_KORRIN,
-    actorName: 'Korrin Blackbriar',
-    terms: [{label: 'd20: 8'}, {label: '+8'}],
-    total: 16,
-    totalDisplay: 'd20+8 = 16',
-    vsAc: 'vs AC 17',
-    vsTargetId: C_VESS,
-    verdict: 'MISS',
-    summaryDisplay: 'Korrin d20+8 = 16 vs AC 17, miss',
-  },
-  {
-    id: LGR_02,
-    stamp: 'R1·T2',
-    actorId: C_SERAPHINE,
-    actorName: 'Seraphine Vail',
-    terms: [{label: 'd8: 1'}, {label: '+4'}],
-    total: 5,
-    totalDisplay: '1d8+4 = 5',
-    vsAc: 'vs AC 17',
-    vsTargetId: C_VESS,
-    verdict: 'HIT',
-    targets: [
-      {targetId: C_VESS, targetName: 'Vess the Pale Warden', amount: 5, hpAfterCurrent: 115, hpAfterDisplay: '115 / 120'},
-    ],
-    summaryDisplay: 'Seraphine 1d8+4 = 5 vs AC 17, hit',
-  },
-  {
-    id: LGR_03,
-    stamp: 'R1·T4',
-    actorId: C_INQUISITOR,
-    actorName: 'Grand Inquisitor Malachai of the Sundered Choir of Vhalen',
-    terms: [{label: 'd8: 6'}, {label: '+3'}],
-    total: 9,
-    totalDisplay: '1d8+3 = 9',
-    vsAc: 'vs AC 19',
-    vsTargetId: C_SERAPHINE,
-    verdict: 'HIT',
-    targets: [
-      {targetId: C_SERAPHINE, targetName: 'Seraphine Vail', amount: 9, hpAfterCurrent: 42, hpAfterDisplay: '42 / 51'},
-    ],
-    summaryDisplay: 'Malachai 1d8+3 = 9 vs AC 19, hit',
-  },
-  {
-    id: LGR_04,
-    stamp: 'R1·T5',
-    actorId: C_MAEVIS,
-    actorName: 'Maevis Thornbury',
-    terms: [{label: 'd10: 6'}],
-    total: 6,
-    totalDisplay: '1d10 = 6',
-    vsAc: 'vs AC 16',
-    vsTargetId: C_INQUISITOR,
-    verdict: 'HIT',
-    targets: [
-      {
-        targetId: C_INQUISITOR,
-        targetName: 'Grand Inquisitor Malachai of the Sundered Choir of Vhalen',
-        amount: 6,
-        hpAfterCurrent: 52,
-        hpAfterDisplay: '52 / 58',
-      },
-    ],
-    summaryDisplay: 'Maevis 1d10 = 6 vs AC 16, hit',
-  },
-  {
-    id: LGR_05,
-    stamp: 'R1·T6',
-    actorId: C_GHAST,
-    actorName: 'Ghast of Hollowmere',
-    terms: [{label: 'd6: 4'}, {label: 'd6: 5'}, {label: '+2'}],
-    total: 11,
-    totalDisplay: '2d6+2 = 11',
-    vsAc: 'vs AC 16',
-    vsTargetId: C_ALDOUS,
-    verdict: 'HIT',
-    targets: [
-      {targetId: C_ALDOUS, targetName: 'Brother Aldous Penn', amount: 11, hpAfterCurrent: 27, hpAfterDisplay: '27 / 38'},
-    ],
-    summaryDisplay: 'Ghast 2d6+2 = 11 vs AC 16, hit',
-  },
-  {
-    id: LGR_06,
-    stamp: 'R1·T7',
-    actorId: C_SENTINEL_A,
-    actorName: 'Bone Sentinel A',
-    terms: [{label: 'd6: 3'}, {label: '+2'}],
-    total: 5,
-    totalDisplay: '1d6+2 = 5',
-    vsAc: 'vs AC 15',
-    vsTargetId: C_KORRIN,
-    verdict: 'HIT',
-    targets: [
-      {targetId: C_KORRIN, targetName: 'Korrin Blackbriar', amount: 5, hpAfterCurrent: 40, hpAfterDisplay: '40 / 45'},
-    ],
-    summaryDisplay: 'Sentinel A 1d6+2 = 5 vs AC 15, hit',
-  },
-  {
-    id: LGR_07,
-    stamp: 'R2·T3',
-    actorId: C_VESS,
-    actorName: 'Vess the Pale Warden',
-    terms: [{label: 'd10: 8'}, {label: 'd10: 7'}, {label: 'd10: 6'}, {label: '+6'}],
-    total: 27,
-    totalDisplay: '3d10+6 = 27 (crit)',
-    vsAc: 'vs AC 16',
-    vsTargetId: C_ALDOUS,
-    verdict: 'CRIT',
-    targets: [
-      {targetId: C_ALDOUS, targetName: 'Brother Aldous Penn', amount: 27, hpAfterCurrent: 0, hpAfterDisplay: '0 / 38'},
-    ],
-    summaryDisplay: 'Vess 3d10+6 = 27 vs AC 16, crit',
-  },
-  {
-    id: LGR_08,
-    stamp: 'R2·T4',
-    actorId: C_INQUISITOR,
-    actorName: 'Grand Inquisitor Malachai of the Sundered Choir of Vhalen',
-    terms: [{label: 'd8: 1'}, {label: '+3'}],
-    total: 4,
-    totalDisplay: '1d8+3 = 4',
-    vsAc: 'vs AC 12',
-    vsTargetId: C_MAEVIS,
-    verdict: 'HIT',
-    targets: [
-      {targetId: C_MAEVIS, targetName: 'Maevis Thornbury', amount: 4, hpAfterCurrent: 28, hpAfterDisplay: '28 / 32'},
-    ],
-    summaryDisplay: 'Malachai 1d8+3 = 4 vs AC 12, hit',
-  },
-  {
-    // Stress fixture: 8 term chips wrap-test the flex-1 chip lane; the
-    // vs-AC segment is OMITTED (save entry). NOTE — deviation from the spec
-    // sample text: the spec's own HP cross-checks (Sentinel A at 11/25 =
-    // 14 total damage) cannot absorb a 27-point failed save, so the failed
-    // target here is Vess (27) and the saved target is the Ghast (13);
-    // both figures land exactly on their HP-delta cross-checks above.
-    id: LGR_09,
-    stamp: 'R2·T5',
-    actorId: C_MAEVIS,
-    actorName: 'Maevis Thornbury',
-    terms: [
-      {label: 'd6: 6'},
-      {label: 'd6: 5'},
-      {label: 'd6: 4'},
-      {label: 'd6: 4'},
-      {label: 'd6: 3'},
-      {label: 'd6: 2'},
-      {label: 'd6: 2'},
-      {label: 'd6: 1'},
-    ],
-    total: 27,
-    totalDisplay: '8d6 = 27',
-    verdict: 'SAVE',
-    note: 'Fireball — DEX save DC 15: Vess the Pale Warden failed (27), Ghast of Hollowmere saved (13).',
-    targets: [
-      {targetId: C_VESS, targetName: 'Vess the Pale Warden', amount: 27, hpAfterCurrent: 88, hpAfterDisplay: '88 / 120'},
-      {targetId: C_GHAST, targetName: 'Ghast of Hollowmere', amount: 13, hpAfterCurrent: 23, hpAfterDisplay: '23 / 36'},
-    ],
-    summaryDisplay: 'Maevis 8d6 = 27, DEX save DC 15',
-  },
-  {
-    id: LGR_10,
-    stamp: 'R2·T6',
-    actorId: C_GHAST,
-    actorName: 'Ghast of Hollowmere',
-    terms: [{label: 'd6: 3'}, {label: 'd6: 3'}, {label: '+2'}],
-    total: 8,
-    totalDisplay: '2d6+2 = 8',
-    vsAc: 'vs AC 19',
-    vsTargetId: C_SERAPHINE,
-    verdict: 'HIT',
-    targets: [
-      {targetId: C_SERAPHINE, targetName: 'Seraphine Vail', amount: 8, hpAfterCurrent: 34, hpAfterDisplay: '34 / 51'},
-    ],
-    summaryDisplay: 'Ghast 2d6+2 = 8 vs AC 19, hit',
-  },
-  {
-    // Stress fixture: advantage — 'd20: 8' struck through (dropped),
-    // 'd20: 17' kept.
-    id: LGR_11,
-    stamp: 'R3·T1',
-    actorId: C_KORRIN,
-    actorName: 'Korrin Blackbriar',
-    terms: [{label: 'd20: 8', isDropped: true}, {label: 'd20: 17'}, {label: '+8'}],
-    total: 25,
-    totalDisplay: 'd20+8 = 25 (adv)',
-    vsAc: 'vs AC 14',
-    vsTargetId: C_SENTINEL_A,
-    verdict: 'HIT',
-    summaryDisplay: 'Korrin d20+8 = 25 vs AC 14, hit',
-  },
-  {
-    id: LGR_12,
-    stamp: 'R3·T1',
-    actorId: C_KORRIN,
-    actorName: 'Korrin Blackbriar',
-    terms: [{label: 'd6: 6'}, {label: 'd6: 4'}, {label: '+4'}],
-    total: 14,
-    totalDisplay: '2d6+4 = 14',
-    vsAc: 'vs AC 14',
-    vsTargetId: C_SENTINEL_A,
-    verdict: 'HIT',
-    targets: [
-      {targetId: C_SENTINEL_A, targetName: 'Bone Sentinel A', amount: 14, hpAfterCurrent: 11, hpAfterDisplay: '11 / 25'},
-    ],
-    summaryDisplay: 'Korrin 2d6+4 = 14 vs AC 14, hit → Bone Sentinel A 11/25',
-  },
-];
-
-// ---------------------------------------------------------------------------
-// SCRIPTED TURNS — turn advancement is scripted, not random. Each End Turn
-// pops the next entry via a pointer; the outgoing combatant's conditions
-// each lose one round (0 → pop + system ledger line), the incoming
-// combatant's pre-rolled ledger entries append (damage patches drive HP
-// everywhere), and the caret/aside follow. 8 turns (spec said 6 — extended
-// by two so the sequence reaches the R3→R4 wrap and the round pill's
-// observable increment; scripts assume Vess stays on the hold rail).
-// ---------------------------------------------------------------------------
-
-interface ScriptedTurn {
-  outgoingId: string;
-  /** Conditions expected to hit 0 on this advance — cross-check against
-   * the decrement logic; drives the expiry system lines + toast. */
-  expiringConditionIds: string[];
-  newLedgerEntries: LedgerEntry[];
-  incomingId: string;
-  wrapsRound?: boolean;
-}
-
-const SCRIPTED_TURNS: ScriptedTurn[] = [
-  {
-    outgoingId: C_KORRIN,
-    expiringConditionIds: [],
-    incomingId: C_SERAPHINE,
-    newLedgerEntries: [
-      {
-        id: 'lgr-13',
-        stamp: 'R3·T2',
-        actorId: C_SERAPHINE,
-        actorName: 'Seraphine Vail',
-        terms: [{label: 'd8: 7'}, {label: '+4'}],
-        total: 11,
-        totalDisplay: '1d8+4 = 11',
-        vsAc: 'vs AC 17',
-        vsTargetId: C_VESS,
-        verdict: 'HIT',
-        targets: [
-          {targetId: C_VESS, targetName: 'Vess the Pale Warden', amount: 11, hpAfterCurrent: 77, hpAfterDisplay: '77 / 120'},
-        ],
-        summaryDisplay: 'Seraphine 1d8+4 = 11 vs AC 17, hit',
-      },
-    ],
-  },
-  {
-    outgoingId: C_SERAPHINE, // poisoned 2 → 1 (ring loses a segment)
-    expiringConditionIds: [],
-    incomingId: C_INQUISITOR,
-    newLedgerEntries: [
-      {
-        id: 'lgr-14',
-        stamp: 'R3·T3',
-        actorId: C_INQUISITOR,
-        actorName: 'Grand Inquisitor Malachai of the Sundered Choir of Vhalen',
-        terms: [{label: 'd8: 4'}, {label: '+3'}],
-        total: 7,
-        totalDisplay: '1d8+3 = 7',
-        vsAc: 'vs AC 19',
-        vsTargetId: C_SERAPHINE,
-        verdict: 'HIT',
-        targets: [
-          {targetId: C_SERAPHINE, targetName: 'Seraphine Vail', amount: 7, hpAfterCurrent: 27, hpAfterDisplay: '27 / 51'},
-        ],
-        summaryDisplay: 'Malachai 1d8+3 = 7 vs AC 19, hit',
-      },
-    ],
-  },
-  {
-    outgoingId: C_INQUISITOR,
-    expiringConditionIds: [],
-    incomingId: C_MAEVIS,
-    newLedgerEntries: [
-      {
-        id: 'lgr-15',
-        stamp: 'R3·T4',
-        actorId: C_MAEVIS,
-        actorName: 'Maevis Thornbury',
-        terms: [{label: 'd10: 9'}],
-        total: 9,
-        totalDisplay: '1d10 = 9',
-        vsAc: 'vs AC 14',
-        vsTargetId: C_SENTINEL_A,
-        verdict: 'HIT',
-        targets: [
-          {targetId: C_SENTINEL_A, targetName: 'Bone Sentinel A', amount: 9, hpAfterCurrent: 2, hpAfterDisplay: '2 / 25'},
-        ],
-        summaryDisplay: 'Maevis 1d10 = 9 vs AC 14, hit',
-      },
-    ],
-  },
-  {
-    outgoingId: C_MAEVIS, // concentration 3 → 2
-    expiringConditionIds: [],
-    incomingId: C_GHAST,
-    newLedgerEntries: [
-      {
-        id: 'lgr-16',
-        stamp: 'R3·T5',
-        actorId: C_GHAST,
-        actorName: 'Ghast of Hollowmere',
-        terms: [{label: 'd6: 2'}, {label: 'd6: 1'}, {label: '+2'}],
-        total: 5,
-        totalDisplay: '2d6+2 = 5',
-        vsAc: 'vs AC 15',
-        vsTargetId: C_KORRIN,
-        verdict: 'MISS',
-        summaryDisplay: 'Ghast 2d6+2 = 5 vs AC 15, miss',
-      },
-    ],
-  },
-  {
-    // Ghast's five rings each lose a segment; prone 1→0 and burning 1→0
-    // pop off the cluster and post system expiry lines + the pinned toast.
-    outgoingId: C_GHAST,
-    expiringConditionIds: [COND_G_PRONE, COND_G_BURNING],
-    incomingId: C_SENTINEL_A,
-    newLedgerEntries: [
-      {
-        id: 'lgr-17',
-        stamp: 'R3·T6',
-        actorId: C_SENTINEL_A,
-        actorName: 'Bone Sentinel A',
-        terms: [{label: 'd6: 4'}, {label: '+2'}],
-        total: 6,
-        totalDisplay: '1d6+2 = 6',
-        vsAc: 'vs AC 19',
-        vsTargetId: C_SERAPHINE,
-        verdict: 'MISS',
-        summaryDisplay: 'Sentinel A 1d6+2 = 6 vs AC 19, miss',
-      },
-    ],
-  },
-  {
-    outgoingId: C_SENTINEL_A,
-    expiringConditionIds: [],
-    incomingId: C_SENTINEL_B,
-    newLedgerEntries: [
-      {
-        id: 'lgr-18',
-        stamp: 'R3·T7',
-        actorId: C_SENTINEL_B,
-        actorName: 'Bone Sentinel B',
-        terms: [{label: 'd6: 5'}, {label: '+2'}],
-        total: 7,
-        totalDisplay: '1d6+2 = 7',
-        vsAc: 'vs AC 15',
-        vsTargetId: C_KORRIN,
-        verdict: 'HIT',
-        targets: [
-          {targetId: C_KORRIN, targetName: 'Korrin Blackbriar', amount: 7, hpAfterCurrent: 33, hpAfterDisplay: '33 / 45'},
-        ],
-        summaryDisplay: 'Sentinel B 1d6+2 = 7 vs AC 15, hit',
-      },
-    ],
-  },
-  {
-    outgoingId: C_SENTINEL_B,
-    expiringConditionIds: [],
-    incomingId: C_ALDOUS,
-    newLedgerEntries: [
-      {
-        id: 'lgr-19',
-        stamp: 'R3·T8',
-        actorId: C_ALDOUS,
-        actorName: 'Brother Aldous Penn',
-        terms: [{label: 'd20: 14'}],
-        total: 14,
-        totalDisplay: 'd20 = 14',
-        verdict: 'SAVE',
-        note: 'Death save — success (2 of 3). One more stabilizes him.',
-        summaryDisplay: 'Aldous d20 = 14, death save success',
-      },
-    ],
-  },
-  {
-    // Wrap: Aldous is the last on-track slot, so the incoming turn starts
-    // Round 4 — the header pill increments (observable consequence #6).
-    outgoingId: C_ALDOUS, // unconscious ring 10 → 9
-    expiringConditionIds: [],
-    incomingId: C_KORRIN,
-    wrapsRound: true,
-    newLedgerEntries: [
-      {
-        id: 'lgr-20',
-        stamp: 'R4·T1',
-        actorId: C_KORRIN,
-        actorName: 'Korrin Blackbriar',
-        terms: [{label: 'd20: 12', isDropped: true}, {label: 'd20: 19'}, {label: '+8'}],
-        total: 27,
-        totalDisplay: 'd20+8 = 27 (adv)',
-        vsAc: 'vs AC 14',
-        vsTargetId: C_SENTINEL_A,
-        verdict: 'HIT',
-        summaryDisplay: 'Korrin d20+8 = 27 vs AC 14, hit',
-      },
-      {
-        id: 'lgr-21',
-        stamp: 'R4·T1',
-        actorId: C_KORRIN,
-        actorName: 'Korrin Blackbriar',
-        terms: [{label: 'd6: 3'}, {label: 'd6: 2'}, {label: '+4'}],
-        total: 9,
-        totalDisplay: '2d6+4 = 9',
-        vsAc: 'vs AC 14',
-        vsTargetId: C_SENTINEL_A,
-        verdict: 'HIT',
-        targets: [
-          {targetId: C_SENTINEL_A, targetName: 'Bone Sentinel A', amount: 9, hpAfterCurrent: 0, hpAfterDisplay: '0 / 25'},
-        ],
-        summaryDisplay: 'Korrin 2d6+4 = 9 vs AC 14, hit → Bone Sentinel A slain',
-      },
-    ],
-  },
-];
-
-// On-track initiative order at load (Vess DELAYED — hold rail, not here).
-const INITIAL_ORDER: string[] = [
-  C_KORRIN,
-  C_SERAPHINE,
-  C_INQUISITOR,
-  C_MAEVIS,
-  C_GHAST,
-  C_SENTINEL_A,
-  C_SENTINEL_B,
-  C_ALDOUS,
-];
-
-const CONDITION_META: Record<ConditionKind, {icon: typeof DropletIcon; color: string}> = {
-  poisoned: {icon: DropletIcon, color: HP_OK},
-  prone: {icon: ArrowDownIcon, color: 'var(--color-text-secondary)'},
-  concentration: {icon: EyeIcon, color: SAVE_BLUE},
-  unconscious: {icon: MoonIcon, color: HP_DANGER},
-  restrained: {icon: LinkIcon, color: COND_PURPLE},
-  burning: {icon: FlameIcon, color: HP_WARN},
-  frightened: {icon: GhostIcon, color: COND_TEAL},
+const FIRST_GAME: Game = {
+  creatures: FIRST_CREATURES,
+  round: 3,
+  active: 'korrin',
+  picked: 'warden',
+  walked: 0,
+  hasActed: false,
+  seed: 22,
+  roll: {turn: 0, dice: [{sides: 20, value: 14}, {sides: 6, value: 5}, {sides: 6, value: 4}], verdict: 'Hits Korrin for 9', words: '14 + 7 is 21, armor is 18', isGood: true},
+  log: [
+    {round: 3, words: 'The Warden’s cold gaze slows Korrin for 9'},
+    {round: 3, words: 'Tobin hits the Archer for 12'},
+    {round: 2, words: 'The Archer misses Tobin'},
+    {round: 2, words: 'Maeve burns the Ghoul for 15'},
+    {round: 2, words: 'The Guard misses Sera'},
+    {round: 2, words: 'Sera heals Korrin for 11'},
+    {round: 2, words: 'The Ghoul poisons Maeve for 8'},
+    {round: 2, words: 'Korrin hits the Warden for 17'},
+    {round: 1, words: 'Korrin hits the Warden for 15'},
+  ],
 };
 
-/** Short display names for ledger consequence segments ('→ Seraphine
- * 34/51') — first names, except where the first word is a title. */
-const SHORT_NAME: Record<string, string> = {
-  [C_SERAPHINE]: 'Seraphine',
-  [C_KORRIN]: 'Korrin',
-  [C_MAEVIS]: 'Maevis',
-  [C_ALDOUS]: 'Aldous',
-  [C_VESS]: 'Vess',
-  [C_GHAST]: 'Ghast',
-  [C_SENTINEL_A]: 'Sentinel A',
-  [C_SENTINEL_B]: 'Sentinel B',
-  [C_INQUISITOR]: 'Malachai',
-};
-
-// Text-on-row variant of HP_OK: as 11px ledger text, HP_OK's light half
-// #0B991F measures 3.76:1 on the white row — below 4.5:1 AA. #0B7F1B ≈ 5.5:1
-// on white; dark half unchanged (#34C759 ≈ 8.9:1 on #1E1E1E). Fill/ring uses
-// of HP_OK are unaffected.
-const HP_OK_TEXT = 'light-dark(#0B7F1B, #34C759)';
-
-const VERDICT_COLOR: Record<Verdict, string> = {
-  HIT: HP_OK_TEXT,
-  MISS: 'var(--color-text-secondary)',
-  SAVE: SAVE_BLUE,
-  // Quarantine rule: CRIT is the only verdict that would want the brand
-  // hue — it uses the danger token instead, keeping EMBER out of text.
-  CRIT: HP_DANGER,
-};
-
-function hpColor(current: number, max: number): string {
-  const ratio = current / max;
-  if (ratio >= 0.5) return HP_OK;
-  if (ratio >= 0.25) return HP_WARN;
-  return HP_DANGER;
+/** A fixed sequence of numbers, so nothing here is truly random. */
+function rollDie(seed: number, sides: number): [value: number, next: number] {
+  const next = (seed * 1103515245 + 12345) % 2147483648;
+  return [1 + (Math.floor(next / 65536) % sides), next];
 }
 
-/** Down = at 0 hp: party members are unconscious, foes are slain. Both
- * render at 40% opacity with the skull glyph. */
-function isDown(c: Combatant): boolean {
-  return c.hpCurrent === 0;
+const isUp = (creature: Creature) => creature.health > 0;
+const has = (creature: Creature, effect: Effect) => creature.effects.some(one => one.name === effect);
+const speedOf = (creature: Creature) => (has(creature, 'Slowed') ? Math.floor(creature.speed / 10) * 5 : creature.speed);
+
+function hurt(creature: Creature, amount: number): Creature {
+  return {...creature, health: Math.max(0, Math.min(creature.most, creature.health - amount))};
 }
 
-// ---------------------------------------------------------------------------
-// HOOKS
-// ---------------------------------------------------------------------------
-
-/** Measured container width — the demo stage renders this page in a
- * ~1045–1075px container inside a 1440px window, so viewport queries lie;
- * every responsive band keys off this instead (0 = pre-observer frame). */
-function useElementWidth(ref: RefObject<HTMLDivElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const element = ref.current;
-    if (element == null) {
-      return undefined;
-    }
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect;
-      if (rect != null) {
-        setWidth(rect.width);
+/** Every square the acting creature can still walk to. */
+function reachable(game: Game, creature: Creature): Map<string, number> {
+  const taken = new Set(game.creatures.filter(one => one.id !== creature.id && isUp(one)).map(one => one.spot.join(',')));
+  const steps = (speedOf(creature) - game.walked) / 5;
+  const found = new Map<string, number>([[creature.spot.join(','), 0]]);
+  let edge: Spot[] = [creature.spot];
+  for (let step = 1; step <= steps; step += 1) {
+    const next: Spot[] = [];
+    for (const [x, y] of edge) {
+      for (let across = -1; across <= 1; across += 1) {
+        for (let down = -1; down <= 1; down += 1) {
+          const key = `${x + across},${y + down}`;
+          if (found.has(key) || taken.has(key) || !isWalkable(x + across, y + down)) continue;
+          if (across && down && (!isWalkable(x + across, y) || !isWalkable(x, y + down))) continue;
+          found.set(key, step * 5);
+          next.push([x + across, y + down]);
+        }
       }
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return width;
+    }
+    edge = next;
+  }
+  found.delete(creature.spot.join(','));
+  return found;
 }
 
-// ---------------------------------------------------------------------------
-// TorchwardMark — regular hexagon with three inner facets from the top
-// vertex; the lower-left facet fills EMBER (the lit torch face). This and
-// the active-turn caret/outline are the ONLY consumers of the brand literal.
-// ---------------------------------------------------------------------------
+/** The living, starting with whoever is acting now. */
+function comingUp(game: Game): {creature: Creature; round: number}[] {
+  const all = [...game.creatures].sort((one, two) => two.order - one.order);
+  const from = all.findIndex(one => one.id === game.active);
+  return all.map((_, index) => ({creature: all[(from + index) % all.length], round: game.round + (from + index >= all.length ? 1 : 0)})).filter(one => isUp(one.creature));
+}
 
-function TorchwardMark({size = 20}: {size?: number}) {
+const diceWords = ([count, sides, plus]: Action['dice']) => `${count}d${sides}${plus ? ` + ${plus}` : ''}`;
+
+/** Why this action cannot be used right now, or null. */
+function blockedBy(game: Game, actor: Creature, target: Creature, action: Action): string | null {
+  if (has(actor, 'Stunned')) return `${called(actor, true)} is stunned`;
+  if (game.hasActed) return 'Already acted this turn';
+  const wantsFriend = action.hit === null;
+  if (wantsFriend !== (target.side === actor.side)) return wantsFriend ? 'Pick a friend' : 'Pick an enemy';
+  if (!wantsFriend && !isUp(target)) return `${called(target, true)} is already down`;
+  const far = apart(actor.spot, target.spot);
+  return far > action.reach ? `${called(target, true)} is ${far} ft away` : null;
+}
+
+function act(game: Game, action: Action): Game {
+  const actor = game.creatures.find(one => one.id === game.active);
+  const target = game.creatures.find(one => one.id === game.picked);
+  if (!actor || !target || blockedBy(game, actor, target, action)) return game;
+  let {seed} = game;
+  const dice: Roll['dice'] = [];
+  const next = (sides: number) => {
+    const [value, after] = rollDie(seed, sides);
+    seed = after;
+    return value;
+  };
+  let isHit = true;
+  let isBest = false;
+  let words = '';
+  if (action.hit !== null) {
+    let face = next(20);
+    if (has(actor, 'Poisoned')) {
+      const other = next(20);
+      dice.push({sides: 20, value: Math.min(face, other)}, {sides: 20, value: Math.max(face, other), isDropped: true});
+      face = Math.min(face, other);
+    } else dice.push({sides: 20, value: face});
+    isBest = face === 20;
+    isHit = isBest || (face !== 1 && face + action.hit >= target.armor);
+    words = `${face} + ${action.hit} is ${face + action.hit}, armor is ${target.armor}`;
+  }
+  let amount = 0;
+  if (isHit) {
+    const [count, sides, plus] = action.dice;
+    amount = plus;
+    for (let die = 0; die < count * (isBest ? 2 : 1); die += 1) {
+      const value = next(sides);
+      dice.push({sides, value});
+      amount += value;
+    }
+  }
+  const isHeal = action.hit === null;
+  const verdict = isHeal ? `Heals ${called(target)} for ${amount}` : isHit ? `${isBest ? 'Perfect hit on' : 'Hits'} ${called(target)} for ${amount}` : `Misses ${called(target)}`;
+  const after = hurt(target, isHeal ? -amount : amount);
+  const isDown = !isHeal && isHit && !isUp(after);
+  if (action.gives && isHit && !isDown) after.effects = [...after.effects.filter(one => one.name !== action.gives), {name: action.gives, rounds: 2}];
+  const line = isHeal && target.id === actor.id ? `${called(actor, true)} recovers ${amount}` : isHeal ? `${called(actor, true)} heals ${called(target)} for ${amount}` : isHit ? `${called(actor, true)} hits ${called(target)} for ${amount}` : `${called(actor, true)} misses ${called(target)}`;
+  return {
+    ...game,
+    seed,
+    hasActed: true,
+    creatures: game.creatures.map(one => (one.id === target.id ? after : one)),
+    roll: {turn: (game.roll?.turn ?? 0) + 1, dice, verdict, words: isHeal ? diceWords(action.dice) : words, isGood: isHit},
+    log: [...(isDown ? [{round: game.round, words: `${called(target, true)} goes down`}] : []), {round: game.round, words: line}, ...game.log],
+  };
+}
+
+function nearestEnemy(creatures: Creature[], actor: Creature): string {
+  const others = creatures.filter(one => one.side !== actor.side && isUp(one)).sort((one, two) => apart(actor.spot, one.spot) - apart(actor.spot, two.spot));
+  return (others[0] ?? actor).id;
+}
+
+function endTurn(game: Game): Game {
+  const log = [...game.log];
+  let creatures = game.creatures.map(one => {
+    if (one.id !== game.active) return one;
+    const effects = one.effects.map(effect => ({...effect, rounds: effect.rounds - 1}));
+    for (const effect of effects) if (effect.rounds <= 0) log.unshift({round: game.round, words: `${called(one, true)} is no longer ${effect.name.toLowerCase()}`});
+    return {...one, effects: effects.filter(effect => effect.rounds > 0)};
+  });
+  let current: Game = {...game, creatures};
+  for (let tries = 0; tries < creatures.length; tries += 1) {
+    const next = comingUp(current).find(one => one.creature.id !== current.active);
+    if (!next) break;
+    let actor = next.creature;
+    if (has(actor, 'Burning')) {
+      actor = hurt(actor, 3);
+      creatures = creatures.map(one => (one.id === actor.id ? actor : one));
+      log.unshift({round: next.round, words: isUp(actor) ? `${called(actor, true)} burns for 3` : `${called(actor, true)} burns and goes down`});
+    }
+    current = {...current, creatures, active: actor.id, round: next.round};
+    if (isUp(actor)) return {...current, picked: nearestEnemy(creatures, actor), walked: 0, hasActed: false, roll: null, log};
+  }
+  return {...current, log};
+}
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#A33A22, #FF9C7E)',
+  '--color-text-accent': 'light-dark(#A33A22, #FFA88D)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #3A0F04)',
+  '--color-accent-muted': 'light-dark(#F9ECE8, #33211C)',
+  '--color-background-body': 'light-dark(#FFFFFF, #151312)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #151312)',
+  '--color-text-secondary': 'light-dark(#66605C, #ADA6A1)',
+  '--ttr-party': 'light-dark(#1F6B78, #3E93A2)',
+  '--ttr-foes': 'light-dark(#A33A22, #C0553B)',
+  '--ttr-token-ink': 'light-dark(#FFFFFF, #FFFFFF)',
+  '--ttr-down': 'light-dark(#9D968F, #57514C)',
+  '--ttr-wall': 'light-dark(#7C7267, #0C0B0A)',
+  '--ttr-wall-top': 'light-dark(#93897D, #1D1A18)',
+  '--ttr-floor': 'light-dark(#E9E2D6, #302C28)',
+  '--ttr-floor-alt': 'light-dark(#E3DBCD, #2C2824)',
+  '--ttr-grout': 'light-dark(#D5CBBA, #23201D)',
+  '--ttr-stone': 'light-dark(#B9AE9E, #4A443E)',
+  '--ttr-stone-top': 'light-dark(#CFC5B6, #5A534C)',
+  '--ttr-water': 'light-dark(#A9C8CC, #1F3B40)',
+  '--ttr-water-line': 'light-dark(#C6DDE0, #2C5057)',
+  '--ttr-reach': 'light-dark(rgba(255, 255, 255, 0.62), rgba(255, 196, 150, 0.17))',
+  '--ttr-glow': 'light-dark(rgba(255, 214, 140, 0.55), rgba(255, 160, 80, 0.32))',
+  '--ttr-flame': 'light-dark(#F0923A, #F59A45)',
+  '--ttr-flame-core': 'light-dark(#FFE9AE, #FFE9AE)',
+  '--ttr-aim': 'light-dark(#2A2420, #FFE9DC)',
+  '--ttr-plate': 'light-dark(rgba(255, 255, 255, 0.92), rgba(20, 17, 15, 0.86))',
+  '--ttr-good': 'light-dark(#3E9159, #58B57A)',
+  '--ttr-half': 'light-dark(#DB9A17, #EDB64A)',
+  '--ttr-low': 'light-dark(#C9372C, #F2766B)',
+  '--ttr-track': 'light-dark(#E8E4DF, #35302C)',
+  '--ttr-die': 'light-dark(#F3EFEA, #2A2622)',
+  '--ttr-die-edge': 'light-dark(#B8AFA5, #6B625A)',
+} as CSSProperties;
+
+const NO_END = '@media (max-width: 1119px)';
+const PHONE = '@media (max-width: 759px)';
+
+const tumble = stylex.keyframes({from: {transform: 'rotate(-200deg) scale(0.6)', opacity: 0}, to: {transform: 'none', opacity: 1}});
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  words: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, marginInlineEnd: 'auto', minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px'},
+  note: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  keep: {flexShrink: 0},
+  small: {margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  main: {display: 'flex', flexDirection: 'column', height: {default: '100%', [NO_END]: 'auto'}, minHeight: {default: 640, [NO_END]: 0}},
+
+  // ---- rail ----
+  rail: {display: 'flex', alignItems: 'stretch', margin: 0, paddingInline: {default: 20, [PHONE]: 10}, paddingBlock: 8, listStyle: 'none', overflowX: 'auto', scrollbarWidth: 'none', flexShrink: 0},
+  railItem: {display: 'flex', flexGrow: 1, flexBasis: 0, minWidth: 122, maxWidth: 220},
+  railNow: {flexGrow: 1.35, minWidth: 150},
+  railButton: {display: 'flex', alignItems: 'center', gap: 9, width: '100%', paddingInline: 9, paddingBlock: 8, borderWidth: 0, borderRadius: 12, backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}, fontFamily: 'inherit', fontSize: 14, lineHeight: '19px', color: 'inherit', textAlign: 'start', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -2},
+  railButtonNow: {backgroundColor: 'var(--color-accent-muted)'},
+  railWords: {minWidth: 0, flexGrow: 1},
+  railName: {display: 'block', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
+  railSub: {display: 'block', fontSize: 13, lineHeight: '17px', color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
+  round: {display: 'grid', placeItems: 'center', flexShrink: 0, paddingInline: 6, fontSize: 13, lineHeight: '16px', color: 'var(--color-text-secondary)', textAlign: 'center', borderInlineStartWidth: 1, borderInlineStartStyle: 'solid', borderInlineStartColor: 'var(--color-border-emphasized)', marginBlock: 8, marginInlineStart: 4, paddingInlineStart: 10},
+  bar: {position: 'relative', display: 'block', height: 5, marginBlockStart: 4, borderRadius: 3, backgroundColor: 'var(--ttr-track)', overflow: 'hidden'},
+  barFill: (width: string, color: string) => ({position: 'absolute', insetBlock: 0, insetInlineStart: 0, width, backgroundColor: color, transitionProperty: 'width, background-color', transitionDuration: {default: '260ms', '@media (prefers-reduced-motion: reduce)': '0ms'}}),
+  barBig: {height: 12, borderRadius: 6, marginBlock: 8},
+  token: {display: 'block', flexShrink: 0},
+
+  // ---- map ----
+  mapBox: {flexGrow: {default: 1, [NO_END]: 0}, minHeight: 0, backgroundColor: 'var(--ttr-wall)', overflowX: {default: 'hidden', [PHONE]: 'auto'}, scrollbarWidth: 'none', outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'}, outlineOffset: -3},
+  map: {display: 'block', width: {default: '100%', [PHONE]: 560}, height: {default: '100%', [NO_END]: 'auto'}, fontFamily: 'inherit', userSelect: 'none'},
+  walk: {cursor: 'pointer', stroke: {default: 'transparent', ':hover': 'var(--ttr-aim)'}, strokeWidth: 2},
+  piece: {cursor: 'pointer', transitionProperty: 'transform', transitionDuration: {default: '280ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(0.3, 0.7, 0.2, 1)'},
+  still: {pointerEvents: 'none'},
+
+  // ---- turn ----
+  turn: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) 372px', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 28, rowGap: 16, flexShrink: 0, paddingInline: {default: 28, [PHONE]: 16}, paddingBlock: 16},
+  turnHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 10, marginBlockEnd: 10},
+  turnTitle: {fontSize: 21, lineHeight: '27px', letterSpacing: '-0.01em'},
+  actions: {display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8},
+  action: {
+    display: 'block', minHeight: 66, paddingInline: 14, paddingBlock: 10, borderWidth: 1.5, borderStyle: 'solid', borderColor: {default: 'var(--color-border-emphasized)', ':hover': 'var(--color-accent)'}, borderRadius: 12, backgroundColor: {default: 'transparent', ':hover': 'var(--color-accent-muted)'},
+    fontFamily: 'inherit', fontSize: 14, lineHeight: '20px', color: 'inherit', textAlign: 'start', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 2,
+  },
+  actionOff: {cursor: 'not-allowed', borderColor: {default: 'var(--color-border)', ':hover': 'var(--color-border)'}, backgroundColor: {default: 'transparent', ':hover': 'transparent'}, color: 'var(--color-text-secondary)'},
+  actionName: {display: 'block', fontSize: 15, lineHeight: '21px', fontWeight: 600},
+
+  tray: {display: 'grid', alignContent: 'space-between', gap: 8, minHeight: 104},
+  result: {display: 'flex', alignItems: 'center', gap: 12, minHeight: 58},
+  resultDice: {display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0},
+  verdict: {margin: 0, fontSize: 18, lineHeight: '24px', fontWeight: 650, letterSpacing: '-0.01em'},
+  verdictGood: {color: 'var(--color-text-accent)'},
+  die: {display: 'block', animationName: {default: tumble, '@media (prefers-reduced-motion: reduce)': 'none'}, animationDuration: '340ms', animationTimingFunction: 'cubic-bezier(0.2, 0.8, 0.2, 1)'},
+  dropped: {opacity: 0.4},
+  dieRow: {display: 'flex', justifyContent: 'space-between', gap: 4},
+  dieButton: {display: 'grid', placeItems: 'center', width: 52, height: 42, padding: 0, borderWidth: 0, borderRadius: 10, backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}, color: 'inherit', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+
+  // ---- panel ----
+  side: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 22, paddingInline: {default: 22, [NO_END]: 28, [PHONE]: 16}, paddingBlock: {default: 20, [NO_END]: 8}},
+  who: {display: 'flex', alignItems: 'center', gap: 12},
+  whoName: {fontSize: 21, lineHeight: '26px', letterSpacing: '-0.01em'},
+  health: {display: 'flex', alignItems: 'baseline', gap: 6, marginBlockStart: 14},
+  healthBig: {fontSize: 34, lineHeight: '40px', fontWeight: 600, letterSpacing: '-0.03em'},
+  nudge: {display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6},
+  stats: {display: 'flex', gap: 28, margin: 0, marginBlockStart: 14},
+  stat: {display: 'flex', flexDirection: 'column-reverse'},
+  statValue: {margin: 0, fontSize: 18, lineHeight: '24px', fontWeight: 600},
+  sideTitle: {fontSize: 15, lineHeight: '20px', marginBlockEnd: 8},
+  effects: {display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6},
+  effect: {display: 'flex', alignItems: 'center', gap: 8, minHeight: 38, paddingInline: 10, borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border-emphasized)', borderRadius: 10, backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}, fontFamily: 'inherit', fontSize: 14, color: 'var(--color-text-secondary)', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 1},
+  effectOn: {backgroundColor: 'var(--color-accent-muted)', borderColor: 'var(--color-accent)', color: 'var(--color-text-primary)', fontWeight: 600},
+  effectRounds: {marginInlineStart: 'auto'},
+  log: {margin: 0, padding: 0, listStyle: 'none'},
+  entry: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 10, paddingBlock: 7, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontSize: 14, lineHeight: '20px'},
+});
+
+// ============= PARTS =============
+
+function Mark() {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden focusable="false">
-      <polygon points="12,2 3,7 3,17" fill={EMBER} />
-      <polygon
-        points="12,2 21,7 21,17 12,22 3,17 3,7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.5}
-        strokeLinejoin="round"
-      />
-      <path d="M12 2 L3 17 M12 2 L12 22 M12 2 L21 17" stroke="currentColor" strokeWidth={1.5} fill="none" />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M14 4.500c.6 3 4 4.300 4 7.600a4 4 0 0 1-8 0c0-1.500.8-2.300 1.500-3.200.3 1.100.8 1.600 1.400 1.800C12.600 8.600 12.700 6.600 14 4.500Z" fill="var(--color-on-accent)" />
+      <path d="M10.500 17.800h7M12 20l1 4h2l1-4" fill="none" stroke="var(--color-on-accent)" strokeWidth="1.900" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// ConditionTokenCluster — 24px hexes whose OUTLINE encodes duration as
-// geometry: pathLength normalizes the hex perimeter to 60 units, split into
-// totalRounds equal segments; remainingRounds render at full 2px stroke,
-// depleted segments at 20% opacity. Max 4 hexes then a '+N' hex.
-// ---------------------------------------------------------------------------
-
-const HEX_POINTS = '12,2 20.66,7 20.66,17 12,22 3.34,17 3.34,7';
-const HEX_PERIMETER = 60; // normalized via pathLength
-
-function conditionAriaLabel(c: Condition): string {
-  return `${c.name}, ${c.remainingRounds} of ${c.totalRounds} rounds remaining`;
+function healthInk(creature: Creature): string {
+  const share = creature.health / creature.most;
+  return share <= 0.25 ? 'var(--ttr-low)' : share <= 0.5 ? 'var(--ttr-half)' : 'var(--ttr-good)';
 }
 
-function ConditionHexGlyph({condition}: {condition: Condition}) {
-  const meta = CONDITION_META[condition.kind];
-  const seg = HEX_PERIMETER / condition.totalRounds;
-  const gap = condition.totalRounds > 1 ? 1.5 : 0;
-  // Remaining segments at full stroke, then one giant gap to suppress the
-  // dash-pattern repeat past the depleted arc.
-  const remainingDash =
-    condition.remainingRounds > 0
-      ? `${Array.from({length: condition.remainingRounds}, () => `${seg - gap} ${gap}`).join(' ')} 0 ${HEX_PERIMETER}`
-      : undefined;
+interface TokenProps {
+  creature: Creature;
+  size: number;
+}
+
+/** A round piece with its health as the rim. */
+function TokenArt({creature, size}: TokenProps) {
+  const middle = size / 2;
+  const rim = middle - size * 0.055;
+  const around = 2 * Math.PI * rim;
+  const Glyph = isUp(creature) ? creature.icon : SkullIcon;
+  const glyph = size * 0.46;
   return (
-    <span style={{position: 'relative', width: 24, height: 24, display: 'inline-flex'}}>
-      <svg width={24} height={24} viewBox="0 0 24 24" aria-hidden focusable="false">
-        <polygon points={HEX_POINTS} fill="var(--color-background-card)" stroke="none" />
-        <polygon
-          points={HEX_POINTS}
-          fill="none"
-          stroke={meta.color}
-          strokeWidth={2}
-          opacity={0.2}
-          pathLength={HEX_PERIMETER}
-          strokeDasharray={`${seg - gap} ${gap}`}
-        />
-        {remainingDash != null ? (
-          <polygon
-            points={HEX_POINTS}
-            fill="none"
-            stroke={meta.color}
-            strokeWidth={2}
-            pathLength={HEX_PERIMETER}
-            strokeDasharray={remainingDash}
-          />
-        ) : null}
-      </svg>
-      <span
-        style={{
-          position: 'absolute',
-          inset: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: meta.color,
-        }}
-        aria-hidden>
-        <Icon icon={meta.icon} size="xsm" color="inherit" />
-      </span>
-    </span>
+    <>
+      <circle cx={middle} cy={middle} r={middle} fill="var(--color-background-body)" />
+      <circle cx={middle} cy={middle} r={rim} fill="none" stroke="var(--ttr-track)" strokeWidth={size * 0.085} />
+      <circle cx={middle} cy={middle} r={rim} fill="none" stroke={healthInk(creature)} strokeWidth={size * 0.085} strokeDasharray={`${(around * creature.health) / creature.most} ${around}`} transform={`rotate(-90 ${middle} ${middle})`} />
+      <circle cx={middle} cy={middle} r={middle - size * 0.13} fill={!isUp(creature) ? 'var(--ttr-down)' : creature.side === 'party' ? 'var(--ttr-party)' : 'var(--ttr-foes)'} />
+      <Glyph x={middle - glyph / 2} y={middle - glyph / 2} width={glyph} height={glyph} color="var(--ttr-token-ink)" strokeWidth={2} />
+    </>
   );
 }
 
-interface ConditionClusterProps {
-  combatant: Combatant;
-  onRemove: (conditionId: string) => void;
-}
-
-function ConditionTokenCluster({combatant, onRemove}: ConditionClusterProps) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const conditions = combatant.conditions;
-  if (conditions.length === 0) {
-    // Omit-when-empty: no placeholder segment (Aldous pre-crit had none).
-    return null;
-  }
-  const visible = conditions.slice(0, 4);
-  const overflow = conditions.length - visible.length;
+function Token({creature, size}: TokenProps) {
   return (
-    <span style={styles.clusterWrap}>
-      {visible.map((condition, i) => (
-        <Popover
-          key={condition.id}
-          isOpen={openId === condition.id}
-          onOpenChange={isOpen => setOpenId(isOpen ? condition.id : null)}
-          label={condition.name}
-          placement="below"
-          content={
-            <div style={styles.popoverBody}>
-              <HStack gap={2} vAlign="center">
-                <ConditionHexGlyph condition={condition} />
-                <Text type="label" size="sm">
-                  {condition.name}
-                </Text>
-              </HStack>
-              <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                {condition.remainingRounds} of {condition.totalRounds} rounds remaining, {condition.source}
-              </Text>
-              <Button
-                label="Remove"
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setOpenId(null);
-                  onRemove(condition.id);
-                }}
-              />
-            </div>
-          }>
-          <button
-            type="button"
-            className="tet-focusable"
-            style={{...styles.hexBtn, marginLeft: i > 0 ? -8 : 0, zIndex: visible.length - i}}
-            aria-label={conditionAriaLabel(condition)}
-            onClick={event => event.stopPropagation()}>
-            <ConditionHexGlyph condition={condition} />
-          </button>
-        </Popover>
-      ))}
-      {overflow > 0 ? (
-        <Tooltip
-          content={conditions
-            .slice(4)
-            .map(c => conditionAriaLabel(c))
-            .join(' · ')}>
-          <span style={{...styles.hexOverflow, marginLeft: -8}}>
-            <svg
-              width={24}
-              height={24}
-              viewBox="0 0 24 24"
-              aria-hidden
-              focusable="false"
-              style={{position: 'absolute'}}>
-              <polygon
-                points={HEX_POINTS}
-                fill="var(--color-background-muted)"
-                stroke="var(--color-border)"
-                strokeWidth={1.5}
-              />
-            </svg>
-            <span style={{position: 'relative'}}>+{overflow}</span>
-          </span>
-        </Tooltip>
-      ) : null}
-    </span>
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" {...stylex.props(s.token)}>
+      <TokenArt creature={creature} size={size} />
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// HPBar — 120x6 track, threshold-colored fill, adjacent dual-display label.
-// Clicking it opens the Apply Damage popover (every property an affordance).
-// ---------------------------------------------------------------------------
+const DIE_SHAPE: Record<number, {edge: string; folds: string; textY: number}> = {
+  4: {edge: 'M24 5 44 41H4Z', folds: '', textY: 35},
+  6: {edge: 'M9 7h30q2 0 2 2v30q0 2-2 2H9q-2 0-2-2V9q0-2 2-2Z', folds: '', textY: 30},
+  8: {edge: 'M24 3 43 24 24 45 5 24Z', folds: 'M5 24 24 33 43 24', textY: 26},
+  10: {edge: 'M24 3 44 20 41 29 24 45 7 29 4 20Z', folds: 'M4 20 12 26 24 33 36 26 44 20M24 33v12', textY: 26},
+  12: {edge: 'M24 3 44 18 36 42H12L4 18Z', folds: '', textY: 31},
+  20: {edge: 'M24 2 43 13v22L24 46 5 35V13Z', folds: 'M24 2 11 32h26ZM5 13l6 19-6 3M43 13l-6 19 6 3M11 32l13 14 13-14', textY: 28},
+};
 
-interface DamageFormProps {
-  combatant: Combatant;
-  onApply: (id: string, amount: number) => void;
-  onClose: () => void;
-}
-
-function DamageForm({combatant, onApply, onClose}: DamageFormProps) {
-  const [amount, setAmount] = useState<number>(7);
+function Die({sides, value, size = 50}: {sides: number; value?: number; size?: number}) {
+  const shape = DIE_SHAPE[sides];
+  const isTop = value === sides && value !== undefined;
   return (
-    <div style={styles.popoverBody}>
-      <Text type="label" size="sm">
-        Apply damage — {combatant.name}
-      </Text>
-      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-        {combatant.hpDisplay} hp now
-      </Text>
-      <NumberInput label="Damage" value={amount} onChange={v => setAmount(v ?? 0)} min={0} max={99} step={1} />
-      <HStack gap={2}>
-        <Button
-          label="Apply"
-          variant="primary"
-          size="sm"
-          onClick={() => {
-            onApply(combatant.id, amount);
-            onClose();
-          }}
-        />
-        <Button label="Cancel" variant="ghost" size="sm" onClick={onClose} />
-      </HStack>
-    </div>
+    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
+      <path d={shape.edge} fill={isTop ? 'var(--color-accent)' : 'var(--ttr-die)'} stroke={isTop ? 'var(--color-accent)' : 'var(--ttr-die-edge)'} strokeWidth="1.800" strokeLinejoin="round" />
+      {shape.folds && <path d={shape.folds} fill="none" stroke={isTop ? 'var(--color-on-accent)' : 'var(--ttr-die-edge)'} strokeWidth="1.200" strokeLinejoin="round" opacity="0.5" />}
+      <text x="24" y={shape.textY} textAnchor="middle" fontSize={value === undefined ? 13 : 16} fontWeight="700" fill={isTop ? 'var(--color-on-accent)' : 'var(--color-text-primary)'} stroke={isTop ? 'var(--color-accent)' : 'var(--ttr-die)'} strokeWidth="4" paintOrder="stroke" strokeLinejoin="round">
+        {value ?? sides}
+      </text>
+    </svg>
   );
 }
 
-interface HPBarProps {
-  combatant: Combatant;
-  onApplyDamage: (id: string, amount: number) => void;
-}
+/** Torches hang where a wall faces the room. */
+const TORCHES: Spot[] = [[2, 0], [7, 2], [11, 0], [15, 0]];
 
-function HPBar({combatant, onApplyDamage}: HPBarProps) {
-  const [isOpen, setIsOpen] = useState(false);
-  const color = hpColor(combatant.hpCurrent, combatant.hpMax);
-  const pct = Math.round((combatant.hpCurrent / combatant.hpMax) * 100);
-  return (
-    <Popover
-      isOpen={isOpen}
-      onOpenChange={setIsOpen}
-      label={`Apply damage to ${combatant.name}`}
-      placement="below"
-      content={<DamageForm combatant={combatant} onApply={onApplyDamage} onClose={() => setIsOpen(false)} />}>
-      <button
-        type="button"
-        className="tet-focusable"
-        style={styles.hpWrap}
-        aria-label={`${combatant.name}: ${combatant.hpDisplay} hit points. Apply damage`}
-        onClick={event => event.stopPropagation()}>
-        <span style={styles.hpTrack} aria-hidden>
-          <span className="tet-fade" style={{...styles.hpFill, width: `${pct}%`, backgroundColor: color, display: 'block'}} />
-        </span>
-        <span style={styles.hpLabel} aria-hidden>
-          {combatant.hpDisplay}
-        </span>
-      </button>
-    </Popover>
-  );
-}
+/** The room never changes, so it is drawn once. */
+const ROOM_ART = (
+  <g {...stylex.props(s.still)}>
+    <defs>
+      <radialGradient id="ttr-torch">
+        <stop offset="0" stopColor="var(--ttr-glow)" />
+        <stop offset="1" stopColor="var(--ttr-glow)" stopOpacity="0" />
+      </radialGradient>
+      <clipPath id="ttr-room">
+        <rect width={WIDE * SQUARE} height={TALL * SQUARE} />
+      </clipPath>
+    </defs>
+    {ROOM.flatMap((row, y) =>
+      [...row].map((what, x) => {
+        const left = x * SQUARE;
+        const top = y * SQUARE;
+        if (what === '#') return null;
+        return (
+          <g key={`${x},${y}`}>
+            <rect x={left} y={top} width={SQUARE} height={SQUARE} fill={what === '~' ? 'var(--ttr-water)' : (x + y) % 2 ? 'var(--ttr-floor)' : 'var(--ttr-floor-alt)'} stroke="var(--ttr-grout)" />
+            {what === '~' && <path d={`M${left + 10} ${top + 22}q7 -6 14 0t14 0M${left + 20} ${top + 40}q7 -6 14 0t14 0`} fill="none" stroke="var(--ttr-water-line)" strokeWidth="2.500" strokeLinecap="round" />}
+            {what === 'o' && (
+              <>
+                <circle cx={left + SQUARE / 2} cy={top + SQUARE / 2 + 3} r="23" fill="var(--ttr-grout)" />
+                <circle cx={left + SQUARE / 2} cy={top + SQUARE / 2} r="21" fill="var(--ttr-stone)" />
+                <circle cx={left + SQUARE / 2} cy={top + SQUARE / 2} r="14" fill="var(--ttr-stone-top)" />
+              </>
+            )}
+          </g>
+        );
+      }),
+    )}
+    {[2, 6].map(y => (
+      <g key={y}>
+        <rect x={10 * SQUARE + 6} y={y * SQUARE + 10} width={SQUARE * 2 - 12} height={SQUARE - 16} rx="5" fill="var(--ttr-stone)" />
+        <rect x={10 * SQUARE + 12} y={y * SQUARE + 14} width={SQUARE * 2 - 24} height={SQUARE - 26} rx="3" fill="var(--ttr-stone-top)" />
+        <path d={`M${10 * SQUARE + 30} ${y * SQUARE + 28}h${SQUARE * 2 - 60}M${10 * SQUARE + 44} ${y * SQUARE + 20}v16`} stroke="var(--ttr-stone)" strokeWidth="4" strokeLinecap="round" />
+      </g>
+    ))}
+    {TORCHES.map(([x, y]) => (
+      <circle key={`${x},${y}`} cx={(x + 0.5) * SQUARE} cy={(y + 1.2) * SQUARE} r="190" fill="url(#ttr-torch)" clipPath="url(#ttr-room)" />
+    ))}
+    {ROOM.flatMap((row, y) =>
+      [...row].map((what, x) =>
+        what !== '#' ? null : (
+          <g key={`${x},${y}`}>
+            <rect x={x * SQUARE - 0.5} y={y * SQUARE - 0.5} width={SQUARE + 1} height={SQUARE + 1} fill="var(--ttr-wall)" />
+            {(ROOM[y + 1]?.[x] ?? '#') !== '#' && <rect x={x * SQUARE - 0.5} y={(y + 1) * SQUARE - 18} width={SQUARE + 1} height="18" fill="var(--ttr-wall-top)" />}
+          </g>
+        ),
+      ),
+    )}
+    {TORCHES.map(([x, y]) => (
+      <g key={`${x},${y}`} transform={`translate(${(x + 0.5) * SQUARE} ${(y + 1) * SQUARE - 10})`}>
+        <path d="M0 -16C1 -10 7 -7 7 -1a7 7 0 0 1-14 0C-7 -6 -1 -9 0 -16Z" fill="var(--ttr-flame)" />
+        <path d="M0 -7C1 -4 3.500 -3 3.500 0a3.500 3.500 0 0 1-7 0C-3.500 -3 -1 -4 0 -7Z" fill="var(--ttr-flame-core)" />
+      </g>
+    ))}
+  </g>
+);
 
-// ---------------------------------------------------------------------------
-// InitiativeRibbon — 72px rail: 24px upper hold-rail (delayed tokens, dashed,
-// 'HOLD') + 48px main track (56x56 tokens, 40x40 condensed; 3px HP strip;
-// EMBER outline + sliding caret on the active token; round tick + pill after
-// the last slot). Tokens are listbox options; arrows move focus.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-interface InitiativeRibbonProps {
-  combatants: Combatant[];
-  orderIds: string[];
-  delayedIds: string[];
-  activeId: string;
-  selectedId: string;
-  round: number;
-  condensed: boolean;
-  onSelect: (id: string) => void;
-  onReenter: (id: string) => void;
-}
+export default function TtrpgEncounterTracker() {
+  const hasEnd = useMediaQuery('(min-width: 1120px)', true);
+  const [game, setGame] = useState(FIRST_GAME);
+  const [past, setPast] = useState<Game[]>([]);
+  const mapBox = useRef<HTMLDivElement>(null);
 
-function InitiativeRibbon(props: InitiativeRibbonProps) {
-  const {combatants, orderIds, delayedIds, activeId, selectedId, round, condensed, onSelect, onReenter} = props;
-  const [holdOpenId, setHoldOpenId] = useState<string | null>(null);
-  const byId = useMemo(() => new Map(combatants.map(c => [c.id, c])), [combatants]);
-  const tokenRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const actor = game.creatures.find(one => one.id === game.active) ?? game.creatures[0];
+  const picked = game.creatures.find(one => one.id === game.picked) ?? actor;
+  const open = reachable(game, actor);
+  const left = Math.max(0, speedOf(actor) - game.walked);
+  const queue = comingUp(game);
+  const far = apart(actor.spot, picked.spot);
 
-  const size = condensed ? 40 : 56;
-  const holdSize = condensed ? 32 : 40;
-  const activeIndex = orderIds.indexOf(activeId);
-  const caretX = GUTTER + activeIndex * (size + GUTTER) + size / 2 - 6;
-
-  const moveFocus = (delta: number) => {
-    const focused = orderIds.findIndex(id => tokenRefs.current.get(id) === document.activeElement);
-    const from = focused >= 0 ? focused : activeIndex;
-    const next = Math.min(orderIds.length - 1, Math.max(0, from + delta));
-    tokenRefs.current.get(orderIds[next])?.focus();
+  const go = (next: Game) => {
+    setPast([...past.slice(-30), game]);
+    setGame(next);
+  };
+  const pick = (id: string) => setGame({...game, picked: id});
+  const walk = (spot: Spot) => {
+    const cost = open.get(spot.join(','));
+    if (cost === undefined) return;
+    go({...game, walked: game.walked + cost, creatures: game.creatures.map(one => (one.id === actor.id ? {...one, spot} : one))});
+  };
+  const change = (next: Partial<Creature>, words: string) => go({...game, creatures: game.creatures.map(one => (one.id === picked.id ? {...one, ...next} : one)), log: [{round: game.round, words}, ...game.log]});
+  const nudge = (amount: number) => {
+    const next = hurt(picked, -amount).health;
+    if (next !== picked.health) change({health: next}, `${called(picked, true)} ${amount < 0 ? 'loses' : 'gains'} ${Math.abs(next - picked.health)}`);
+  };
+  const rollOne = (sides: number) => {
+    const [value, seed] = rollDie(game.seed, sides);
+    go({...game, seed, roll: {turn: (game.roll?.turn ?? 0) + 1, dice: [{sides, value}], verdict: String(value), words: `One ${sides}-sided die`, isGood: value === sides}});
   };
 
-  return (
-    <div style={styles.ribbon}>
-      {/* Hold rail — delayed combatants parked above the track. */}
-      {delayedIds.length > 0 ? (
-        <div
-          role="group"
-          aria-label="Delayed combatants"
-          style={{
-            position: 'absolute',
-            top: GUTTER / 3,
-            right: GUTTER,
-            display: 'flex',
-            gap: GUTTER,
-            zIndex: 2,
-          }}>
-          {delayedIds.map(id => {
-            const c = byId.get(id);
-            if (c == null) return null;
+  const onKey = (event: KeyboardEvent) => {
+    const step: Record<string, Spot> = {ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0]};
+    const way = step[event.key];
+    if (!way || event.target !== event.currentTarget) return;
+    event.preventDefault();
+    walk([actor.spot[0] + way[0], actor.spot[1] + way[1]]);
+  };
+
+  const actorX = actor.spot[0];
+  useEffect(() => {
+    const box = mapBox.current;
+    if (box) box.scrollLeft = ((actorX + 1.5) / WIDE) * box.scrollWidth - box.clientWidth / 2;
+  }, [actorX]);
+
+  const middle = ([x, y]: Spot): Spot => [(x + 0.5) * SQUARE, (y + 0.5) * SQUARE];
+  const [fromX, fromY] = middle(actor.spot);
+  const [toX, toY] = middle(picked.spot);
+  const long = Math.hypot(toX - fromX, toY - fromY) || 1;
+  const cut = 31 / long;
+
+  const side = (
+    <div {...stylex.props(s.side)}>
+      <section aria-label={picked.name}>
+        <div {...stylex.props(s.who)}>
+          <Token creature={picked} size={56} />
+          <div>
+            <Heading level={2} xstyle={s.whoName}>
+              {picked.name}
+            </Heading>
+            <p {...stylex.props(s.small)}>{picked.what}</p>
+          </div>
+        </div>
+        <div {...stylex.props(s.health)}>
+          <span {...stylex.props(s.healthBig)}>{picked.health}</span>
+          <span {...stylex.props(s.note)}>{isUp(picked) ? `of ${picked.most} health` : `of ${picked.most}, down`}</span>
+        </div>
+        <span {...stylex.props(s.bar, s.barBig)}>
+          <span {...stylex.props(s.barFill(`${(picked.health / picked.most) * 100}%`, healthInk(picked)))} />
+        </span>
+        <div {...stylex.props(s.nudge)}>
+          {[-5, -1, 1, 5].map(amount => (
+            <Button key={amount} label={amount < 0 ? `−${-amount}` : `+${amount}`} aria-label={`${amount < 0 ? 'Take away' : 'Add'} ${Math.abs(amount)} health`} variant="secondary" onClick={() => nudge(amount)} />
+          ))}
+        </div>
+        <dl {...stylex.props(s.stats)}>
+          {[['Armor', String(picked.armor)], ['Walks', `${speedOf(picked)} ft`], ['Goes at', String(picked.order)]].map(([name, value]) => (
+            <div key={name} {...stylex.props(s.stat)}>
+              <dt {...stylex.props(s.small)}>{name}</dt>
+              <dd {...stylex.props(s.statValue)}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      <section>
+        <Heading level={3} xstyle={s.sideTitle}>
+          Effects
+        </Heading>
+        <div {...stylex.props(s.effects)}>
+          {EFFECTS.map(effect => {
+            const on = picked.effects.find(one => one.name === effect.name);
             return (
-              <Popover
-                key={id}
-                isOpen={holdOpenId === id}
-                onOpenChange={isOpen => setHoldOpenId(isOpen ? id : null)}
-                label={`${c.name} — delayed`}
-                placement="below"
-                alignment="end"
-                content={
-                  <div style={styles.popoverBody}>
-                    <Text type="label" size="sm">
-                      {c.name} is holding
-                    </Text>
-                    <Text type="supporting" size="xsm" color="secondary">
-                      {c.note}
-                    </Text>
-                    <Button
-                      label="Re-enter at current turn"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        setHoldOpenId(null);
-                        onReenter(id);
-                      }}
-                    />
-                  </div>
-                }>
-                <button
-                  type="button"
-                  className="tet-focusable"
-                  style={{...styles.holdToken, width: holdSize, height: holdSize}}
-                  aria-label={`${c.name}, delayed — re-enter options`}>
-                  <span style={{fontSize: condensed ? 11 : 13, fontWeight: 600, lineHeight: 1}} aria-hidden>
-                    {c.monogram}
+              <button
+                key={effect.name}
+                type="button"
+                title={effect.does}
+                aria-pressed={on !== undefined}
+                onClick={() => change({effects: on ? picked.effects.filter(one => one !== on) : [...picked.effects, {name: effect.name, rounds: 2}]}, `${called(picked, true)} is ${on ? 'no longer ' : ''}${effect.name.toLowerCase()}`)}
+                {...stylex.props(s.effect, on !== undefined && s.effectOn)}>
+                <Icon icon={effect.icon} size="sm" color="inherit" />
+                {effect.name}
+                {on && (
+                  <span aria-label={`${on.rounds} rounds left`} {...stylex.props(s.effectRounds)}>
+                    {on.rounds}
                   </span>
-                  <span style={styles.holdLabel} aria-hidden>
-                    HOLD
-                  </span>
-                </button>
-              </Popover>
+                )}
+              </button>
             );
           })}
         </div>
-      ) : null}
-      <div
-        role="listbox"
-        aria-label={`Initiative order, round ${round}`}
-        aria-activedescendant={`tet-token-${activeId}`}
-        style={styles.ribbonTrack}
-        onKeyDown={event => {
-          if (event.key === 'ArrowRight') {
-            event.preventDefault();
-            moveFocus(1);
-          } else if (event.key === 'ArrowLeft') {
-            event.preventDefault();
-            moveFocus(-1);
-          }
-        }}>
-        {orderIds.map(id => {
-          const c = byId.get(id);
-          if (c == null) return null;
-          const down = isDown(c);
-          const active = id === activeId;
-          return (
-            <button
-              key={id}
-              id={`tet-token-${id}`}
-              ref={el => {
-                if (el != null) tokenRefs.current.set(id, el);
-                else tokenRefs.current.delete(id);
-              }}
-              type="button"
-              role="option"
-              aria-selected={id === selectedId}
-              aria-current={active ? 'true' : undefined}
-              aria-label={`${c.name}, ${c.hpDisplay} hp, initiative ${c.initiative}${down ? ', down' : ''}${active ? ', active turn' : ''}`}
-              className="tet-focusable tet-fade"
-              onClick={() => onSelect(id)}
-              style={{
-                ...styles.ribbonToken,
-                width: size,
-                height: size,
-                opacity: down ? 0.4 : 1,
-                boxShadow: active ? `0 0 0 2px ${EMBER}` : undefined,
-              }}>
-              {down ? (
-                <Icon icon={SkullIcon} size={condensed ? 'sm' : 'md'} color="secondary" />
-              ) : (
-                <span
-                  style={condensed ? {...styles.ribbonMonogram, ...styles.ribbonMonogramCondensed} : styles.ribbonMonogram}
-                  aria-hidden>
-                  {c.monogram}
-                </span>
-              )}
-              <span
-                style={{
-                  ...styles.hpStrip,
-                  backgroundColor: 'var(--color-background-muted)',
-                }}
-                aria-hidden>
-                <span
-                  className="tet-fade"
-                  style={{
-                    display: 'block',
-                    height: '100%',
-                    width: `${Math.round((c.hpCurrent / c.hpMax) * 100)}%`,
-                    backgroundColor: hpColor(c.hpCurrent, c.hpMax),
-                  }}
-                />
-              </span>
-            </button>
-          );
-        })}
-        {/* Round divider tick after the last slot. */}
-        <div style={{...styles.roundTick, height: size}} aria-hidden />
-        <span style={styles.roundTickPill} aria-hidden>
-          {condensed ? `R${round + 1}` : `R${round}→R${round + 1}`}
-        </span>
-      </div>
-      {/* 12x8 caret slides under the active token (transform-only; frozen
-          under prefers-reduced-motion via the injected CSS). */}
-      <div className="tet-caret" style={{...styles.caret, transform: `translateX(${caretX}px)`}} aria-hidden />
+      </section>
+      <section>
+        <Heading level={3} xstyle={s.sideTitle}>
+          What happened
+        </Heading>
+        <ol {...stylex.props(s.log)}>
+          {game.log.slice(0, 20).map((entry, index) => (
+            <li key={game.log.length - index} {...stylex.props(s.entry)}>
+              {entry.words}
+              <span {...stylex.props(s.note)}>{index === 0 || game.log[index - 1].round !== entry.round ? `Round ${entry.round}` : ''}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RollLedgerRow — 40px dense composite row with omit-when-undefined segments:
-// [72px turn stamp][140px actor][flex chip lane: per-die chips, struck
-// dropped dice, modifier, '=', bold total][vs-AC — absent on saves][60px
-// verdict][→ consequence button linking roll to HP state].
-// ---------------------------------------------------------------------------
-
-interface RollLedgerRowProps {
-  entry: LedgerEntry;
-  isHighlighted: boolean;
-  onSelectCombatant: (id: string) => void;
-}
-
-function RollLedgerRow({entry, isHighlighted, onSelectCombatant}: RollLedgerRowProps) {
-  if (entry.isSystem) {
-    return (
-      <div id={`tet-lgr-${entry.id}`} style={styles.systemRow}>
-        <span style={styles.stampCell}>{entry.stamp}</span>
-        <Icon icon={MoonIcon} size="xsm" color="secondary" />
-        <Text type="supporting" size="xsm" color="secondary">
-          {entry.note}
-        </Text>
-      </div>
-    );
-  }
-  const modTerms = entry.terms.filter(t => t.label.startsWith('+') || t.label.startsWith('−'));
-  const diceTerms = entry.terms.filter(t => !modTerms.includes(t));
-  return (
-    <div
-      id={`tet-lgr-${entry.id}`}
-      style={isHighlighted ? {...styles.ledgerRow, ...styles.ledgerRowHighlight} : styles.ledgerRow}>
-      <span style={styles.stampCell}>{entry.stamp}</span>
-      <span style={styles.actorCell} title={entry.actorName}>
-        {entry.actorName}
-      </span>
-      <span style={styles.chipLane}>
-        {diceTerms.map((term, i) => (
-          <span
-            key={`${entry.id}-t${i}`}
-            style={term.isDropped ? {...styles.chip, ...styles.chipDropped} : styles.chip}
-            aria-label={term.isDropped ? `${term.label}, dropped` : term.label}>
-            {term.label}
-          </span>
-        ))}
-        {modTerms.map((term, i) => (
-          <span key={`${entry.id}-m${i}`} style={styles.chip}>
-            {term.label}
-          </span>
-        ))}
-        <span style={styles.eqGlyph} aria-hidden>
-          =
-        </span>
-        <span style={{...styles.chip, ...styles.chipTotal}} aria-label={`total ${entry.total}`}>
-          {entry.total}
-        </span>
-        {entry.note != null ? (
-          <Text type="supporting" size="xsm" color="secondary">
-            {entry.note}
-          </Text>
-        ) : null}
-        {entry.targets?.map(t => (
-          <button
-            key={`${entry.id}-${t.targetId}`}
-            type="button"
-            className="tet-focusable"
-            style={styles.consequenceBtn}
-            onClick={() => onSelectCombatant(t.targetId)}
-            aria-label={`${t.amount} damage to ${t.targetName}, now ${t.hpAfterDisplay}. View combatant`}>
-            → {SHORT_NAME[t.targetId] ?? t.targetName} {t.hpAfterCurrent}/{t.hpAfterDisplay.split(' / ')[1]}
-          </button>
-        ))}
-      </span>
-      {entry.vsAc != null ? <span style={styles.vsSeg}>{entry.vsAc}</span> : null}
-      {entry.verdict != null ? (
-        <span style={{...styles.verdictCell, color: VERDICT_COLOR[entry.verdict]}}>{entry.verdict}</span>
-      ) : (
-        <span style={styles.verdictCell} aria-hidden />
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// StatblockAside — 380px working detail pane: 64px identity header with AC
-// shield chip, 6-column ability grid (44px cells, dual score+mod fields),
-// 44px action rows reusing the ledger chip record, active conditions with
-// Remove, the GM note, and the Apply Damage / Add Condition footer.
-// ---------------------------------------------------------------------------
-
-const CONDITION_OPTIONS: {value: ConditionKind; label: string}[] = [
-  {value: 'poisoned', label: 'Poisoned'},
-  {value: 'prone', label: 'Prone'},
-  {value: 'restrained', label: 'Restrained'},
-  {value: 'burning', label: 'Burning'},
-  {value: 'frightened', label: 'Frightened'},
-];
-
-interface AddConditionFormProps {
-  combatant: Combatant;
-  onAdd: (id: string, kind: ConditionKind, rounds: number) => void;
-  onClose: () => void;
-}
-
-function AddConditionForm({combatant, onAdd, onClose}: AddConditionFormProps) {
-  const [kind, setKind] = useState<ConditionKind>('poisoned');
-  const [rounds, setRounds] = useState<number>(3);
-  return (
-    <div style={styles.popoverBody}>
-      <Text type="label" size="sm">
-        Add condition — {combatant.name}
-      </Text>
-      <Selector
-        label="Condition"
-        size="sm"
-        options={CONDITION_OPTIONS}
-        value={kind}
-        onChange={value => setKind(value as ConditionKind)}
-      />
-      <NumberInput label="Rounds" value={rounds} onChange={v => setRounds(v ?? 1)} min={1} max={10} step={1} />
-      <HStack gap={2}>
-        <Button
-          label="Add"
-          variant="primary"
-          size="sm"
-          onClick={() => {
-            onAdd(combatant.id, kind, rounds);
-            onClose();
-          }}
-        />
-        <Button label="Cancel" variant="ghost" size="sm" onClick={onClose} />
-      </HStack>
-    </div>
-  );
-}
-
-interface StatblockContentProps {
-  combatant: Combatant;
-  onApplyDamage: (id: string, amount: number) => void;
-  onAddCondition: (id: string, kind: ConditionKind, rounds: number) => void;
-  onRemoveCondition: (combatantId: string, conditionId: string) => void;
-  onHighlightAc: (id: string) => void;
-}
-
-function StatblockContent(props: StatblockContentProps) {
-  const {combatant, onApplyDamage, onAddCondition, onRemoveCondition, onHighlightAc} = props;
-  const [isDamageOpen, setIsDamageOpen] = useState(false);
-  const [isConditionOpen, setIsConditionOpen] = useState(false);
-  return (
-    <div>
-      <div style={styles.asideHeader}>
-        <span style={styles.asideMonogram} aria-hidden>
-          {isDown(combatant) ? <Icon icon={SkullIcon} size="sm" color="secondary" /> : combatant.monogram}
-        </span>
-        <VStack gap={0} style={{minWidth: 0}}>
-          <Heading level={2} style={{fontSize: 15, lineHeight: '18px'}}>
-            {combatant.name}
-          </Heading>
-          <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-            {combatant.classLine} · {combatant.kind === 'party' ? 'Party' : 'Foe'} · init {combatant.initiativeDisplay}
-          </Text>
-        </VStack>
-        <Tooltip content="Highlight the last roll against this AC in the ledger">
-          <button
-            type="button"
-            className="tet-focusable"
-            style={{...styles.acShield, cursor: 'pointer', backgroundColor: 'var(--color-background-muted)'}}
-            onClick={() => onHighlightAc(combatant.id)}
-            aria-label={`Armor class ${combatant.ac}. Highlight the last roll against it`}>
-            <Icon icon={ShieldIcon} size="xsm" color="secondary" />
-            {combatant.ac}
-          </button>
-        </Tooltip>
-      </div>
-      <div style={styles.abilityGrid} role="list" aria-label="Ability scores">
-        {combatant.abilities.map((a, i) => (
-          <div key={a.key} role="listitem" style={i === 5 ? {...styles.abilityCell, borderRight: 'none'} : styles.abilityCell}>
-            <span style={styles.abilityKey}>{a.key}</span>
-            <span style={styles.abilityScore}>{a.score}</span>
-            <span style={styles.abilityMod}>{a.modDisplay}</span>
-          </div>
-        ))}
-      </div>
-      <div role="list" aria-label="Actions">
-        {combatant.actions.map(action => (
-          <div key={action.id} role="listitem" style={styles.actionRow}>
-            <Icon icon={SwordsIcon} size="xsm" color="secondary" />
-            <Text type="label" size="sm" maxLines={1}>
-              {action.name}
-            </Text>
-            <span style={{marginLeft: 'auto', display: 'inline-flex', gap: GUTTER / 3, flexShrink: 0}}>
-              <span style={styles.chip}>{action.bonusDisplay}</span>
-              <span style={styles.chip}>{action.damageDisplay}</span>
-            </span>
-          </div>
-        ))}
-      </div>
-      <div style={styles.asideSection}>
-        <Text type="supporting" size="xsm" color="secondary">
-          Hit points
-        </Text>
-        <HPBar combatant={combatant} onApplyDamage={onApplyDamage} />
-        {combatant.conditions.length > 0 ? (
-          <>
-            <Text type="supporting" size="xsm" color="secondary">
-              Conditions
-            </Text>
-            <ConditionTokenCluster
-              combatant={combatant}
-              onRemove={conditionId => onRemoveCondition(combatant.id, conditionId)}
-            />
-          </>
-        ) : null}
-        <Divider />
-        <Text type="supporting" size="xsm" color="secondary">
-          GM note
-        </Text>
-        <Text type="body" size="sm">
-          {combatant.note}
-        </Text>
-      </div>
-      <div style={styles.asideFooter}>
-        <Popover
-          isOpen={isDamageOpen}
-          onOpenChange={setIsDamageOpen}
-          label={`Apply damage to ${combatant.name}`}
-          placement="above"
-          content={<DamageForm combatant={combatant} onApply={onApplyDamage} onClose={() => setIsDamageOpen(false)} />}>
-          <Button label="Apply Damage" variant="secondary" size="sm" />
-        </Popover>
-        <Popover
-          isOpen={isConditionOpen}
-          onOpenChange={setIsConditionOpen}
-          label={`Add condition to ${combatant.name}`}
-          placement="above"
-          content={
-            <AddConditionForm combatant={combatant} onAdd={onAddCondition} onClose={() => setIsConditionOpen(false)} />
-          }>
-          <Button label="Add Condition" variant="secondary" size="sm" />
-        </Popover>
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// CombatantRow — 48px list row; the name is the select button, and every
-// other displayed property is its own affordance (hexes → duration popover,
-// HP bar → damage popover, AC chip → ledger highlight).
-// ---------------------------------------------------------------------------
-
-interface CombatantRowProps {
-  combatant: Combatant;
-  isSelected: boolean;
-  isActive: boolean;
-  showAc: boolean; // hidden < 860 (subtraction band)
-  onSelect: (id: string) => void;
-  onApplyDamage: (id: string, amount: number) => void;
-  onRemoveCondition: (combatantId: string, conditionId: string) => void;
-  onHighlightAc: (id: string) => void;
-}
-
-function CombatantRow(props: CombatantRowProps) {
-  const {combatant, isSelected, isActive, showAc, onSelect, onApplyDamage, onRemoveCondition, onHighlightAc} = props;
-  const down = isDown(combatant);
-  const rowStyle: CSSProperties = {
-    ...styles.row,
-    ...(isSelected ? styles.rowSelected : null),
-  };
-  return (
-    <div role="listitem" className="tet-hoverable" style={rowStyle}>
-      <span style={{...styles.rowMonogram, ...(down ? styles.rowDown : null)}} aria-hidden>
-        {down ? <Icon icon={SkullIcon} size="xsm" color="secondary" /> : combatant.monogram}
-      </span>
-      <button
-        type="button"
-        className="tet-focusable"
-        style={{...styles.nameBtn, ...(down ? styles.rowDown : null)}}
-        onClick={() => onSelect(combatant.id)}
-        aria-pressed={isSelected}
-        aria-label={`${combatant.name}, ${combatant.classLine}, ${combatant.hpDisplay} hp${down ? ', down' : ''}${isActive ? ', active turn' : ''}. Select`}>
-        <span style={styles.rowName}>{combatant.name}</span>
-        <span style={styles.rowSub}>
-          {isActive ? 'Active turn · ' : ''}
-          {combatant.classLine} · {combatant.note}
-        </span>
-      </button>
-      <ConditionTokenCluster
-        combatant={combatant}
-        onRemove={conditionId => onRemoveCondition(combatant.id, conditionId)}
-      />
-      {showAc ? (
-        <button
-          type="button"
-          className="tet-focusable"
-          style={styles.acChip}
-          onClick={() => onHighlightAc(combatant.id)}
-          aria-label={`Armor class ${combatant.ac}. Highlight the last roll against it`}>
-          <Icon icon={ShieldIcon} size="xsm" color="inherit" />
-          {combatant.ac}
-        </button>
-      ) : null}
-      <HPBar combatant={combatant} onApplyDamage={onApplyDamage} />
-      <span style={styles.initCell} title={combatant.initiativeDisplay}>
-        {combatant.initiativeDisplay}
-      </span>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE — the single state owner. One update(id, patch) helper + one
-// composite endTurn() consume everything; every mutation has an observable
-// consequence somewhere else on screen.
-// ---------------------------------------------------------------------------
-
-interface EncounterState {
-  round: number;
-  activeId: string;
-  scriptPointer: number;
-  selectedId: string;
-  combatants: Combatant[];
-  ledger: LedgerEntry[];
-  orderIds: string[];
-  delayedIds: string[];
-  isDrawerOpen: boolean;
-  highlightEntryId: string | null;
-  expiryToast: string | null;
-  liveMessage: string;
-}
-
-type ListFilter = 'all' | 'party' | 'foes';
-
-export default function TtrpgEncounterTrackerTemplate() {
-  // Responsive bands: measured container width; viewport queries are only
-  // the pre-observer first-frame fallback (width 0).
-  const viewRootRef = useRef<HTMLDivElement | null>(null);
-  const rootWidth = useElementWidth(viewRootRef);
-  const vpAsideHidden = useMediaQuery('(max-width: 999px)');
-  const vpCondensed = useMediaQuery('(max-width: 859px)');
-  const vpOverlayDrawer = useMediaQuery('(max-width: 719px)');
-  const isAsideHidden = rootWidth > 0 ? rootWidth < 1000 : vpAsideHidden;
-  const isCondensed = rootWidth > 0 ? rootWidth < 860 : vpCondensed;
-  const isDrawerOverlay = rootWidth > 0 ? rootWidth < 720 : vpOverlayDrawer;
-
-  const [enc, setEnc] = useState<EncounterState>({
-    round: 3,
-    activeId: C_KORRIN,
-    scriptPointer: 0,
-    selectedId: C_KORRIN,
-    combatants: COMBATANTS,
-    ledger: INITIAL_LEDGER,
-    orderIds: INITIAL_ORDER,
-    delayedIds: [C_VESS],
-    isDrawerOpen: true,
-    highlightEntryId: null,
-    expiryToast: null,
-    liveMessage: '',
-  });
-  const [filter, setFilter] = useState<ListFilter>('all');
-  const [isDownOnly, setIsDownOnly] = useState(false);
-  const [isStatblockOpen, setIsStatblockOpen] = useState(false);
-  const gmSeqRef = useRef(0);
-  const drawerToggleRef = useRef<HTMLButtonElement | null>(null);
-
-  // THE one mutation helper — every surface's writes flow through here.
-  const update = useCallback((id: string, patch: Partial<Combatant>) => {
-    setEnc(s => ({
-      ...s,
-      combatants: s.combatants.map(c => (c.id === id ? {...c, ...patch} : c)),
-    }));
-  }, []);
-
-  const appendLedger = useCallback((build: (s: EncounterState) => LedgerEntry) => {
-    setEnc(s => ({...s, ledger: [...s.ledger, build(s)]}));
-  }, []);
-
-  // The signature interaction: End Turn pops the next scripted turn and
-  // fans out in ONE setEnc — caret slides, outgoing conditions decrement
-  // (expiries pop + system lines + toast), scripted rolls append and their
-  // damage patches re-derive HP in rows/ribbon/aside, selection follows the
-  // incoming combatant, and the round wraps when the script says so.
-  const endTurn = useCallback(() => {
-    setEnc(s => {
-      const script = SCRIPTED_TURNS[s.scriptPointer];
-      if (script == null) return s;
-      const systemEntries: LedgerEntry[] = [];
-      const expiredLabels: string[] = [];
-      let combatants = s.combatants.map(c => {
-        if (c.id !== script.outgoingId) return c;
-        const kept: Condition[] = [];
-        for (const cond of c.conditions) {
-          const remaining = cond.remainingRounds - 1;
-          if (remaining <= 0) {
-            // Cross-check: ids reaching 0 here match script.expiringConditionIds.
-            expiredLabels.push(`${cond.name} expired on ${c.name}`);
-            systemEntries.push({
-              id: `lgr-sys-${cond.id}-r${s.round}`,
-              stamp: `R${s.round}`,
-              actorName: 'System',
-              terms: [],
-              total: 0,
-              totalDisplay: '',
-              isSystem: true,
-              note: `${cond.name} expired on ${c.name}`,
-              summaryDisplay: `${cond.name} expired on ${c.name}`,
-            });
-          } else {
-            kept.push({...cond, remainingRounds: remaining});
-          }
-        }
-        return kept.length === c.conditions.length ? c : {...c, conditions: kept};
-      });
-      for (const entry of script.newLedgerEntries) {
-        for (const t of entry.targets ?? []) {
-          combatants = combatants.map(c =>
-            c.id === t.targetId ? {...c, hpCurrent: t.hpAfterCurrent, hpDisplay: t.hpAfterDisplay} : c,
-          );
-        }
-      }
-      const round = script.wrapsRound ? s.round + 1 : s.round;
-      const incoming = combatants.find(c => c.id === script.incomingId);
-      return {
-        ...s,
-        combatants,
-        ledger: [...s.ledger, ...systemEntries, ...script.newLedgerEntries],
-        activeId: script.incomingId,
-        selectedId: script.incomingId,
-        scriptPointer: s.scriptPointer + 1,
-        round,
-        expiryToast: expiredLabels.length > 0 ? expiredLabels.join(' · ') : null,
-        liveMessage: `Round ${round} — ${incoming?.name ?? 'unknown'}'s turn`,
-      };
-    });
-  }, []);
-
-  const byId = useMemo(() => new Map(enc.combatants.map(c => [c.id, c])), [enc.combatants]);
-  const selected = byId.get(enc.selectedId) ?? enc.combatants[0];
-  const isScriptDone = enc.scriptPointer >= SCRIPTED_TURNS.length;
-
-  const select = useCallback((id: string) => setEnc(s => ({...s, selectedId: id})), []);
-
-  const applyDamage = useCallback(
-    (id: string, amount: number) => {
-      const c = byId.get(id);
-      if (c == null || amount <= 0) return;
-      const hpCurrent = Math.max(0, c.hpCurrent - amount);
-      const hpDisplay = `${hpCurrent} / ${c.hpMax}`;
-      update(id, {hpCurrent, hpDisplay});
-      gmSeqRef.current += 1;
-      const seq = gmSeqRef.current;
-      appendLedger(s => ({
-        id: `lgr-gm-${seq}`,
-        stamp: `R${s.round}·GM`,
-        actorName: 'GM adjustment',
-        terms: [],
-        total: amount,
-        totalDisplay: `−${amount} hp`,
-        targets: [{targetId: id, targetName: c.name, amount, hpAfterCurrent: hpCurrent, hpAfterDisplay: hpDisplay}],
-        summaryDisplay: `GM −${amount} hp to ${c.name}`,
-      }));
-    },
-    [byId, update, appendLedger],
-  );
-
-  const addCondition = useCallback(
-    (id: string, kind: ConditionKind, rounds: number) => {
-      const c = byId.get(id);
-      if (c == null) return;
-      gmSeqRef.current += 1;
-      const meta = CONDITION_OPTIONS.find(o => o.value === kind);
-      update(id, {
-        conditions: [
-          ...c.conditions,
-          {
-            id: `cond-gm-${gmSeqRef.current}`,
-            kind,
-            name: meta?.label ?? kind,
-            remainingRounds: rounds,
-            totalRounds: rounds,
-            source: 'GM ruling (R3)',
-          },
-        ],
-      });
-    },
-    [byId, update],
-  );
-
-  const removeCondition = useCallback(
-    (combatantId: string, conditionId: string) => {
-      const c = byId.get(combatantId);
-      if (c == null) return;
-      const cond = c.conditions.find(x => x.id === conditionId);
-      update(combatantId, {conditions: c.conditions.filter(x => x.id !== conditionId)});
-      if (cond != null) {
-        gmSeqRef.current += 1;
-        const seq = gmSeqRef.current;
-        appendLedger(s => ({
-          id: `lgr-gm-${seq}`,
-          stamp: `R${s.round}·GM`,
-          actorName: 'System',
-          terms: [],
-          total: 0,
-          totalDisplay: '',
-          isSystem: true,
-          note: `${cond.name} removed from ${c.name} (GM)`,
-          summaryDisplay: `${cond.name} removed from ${c.name}`,
-        }));
-      }
-    },
-    [byId, update, appendLedger],
-  );
-
-  // AC chip affordance: highlight the last roll made against this AC and
-  // reveal the drawer.
-  const highlightAc = useCallback((id: string) => {
-    setEnc(s => {
-      const last = [...s.ledger].reverse().find(e => e.vsTargetId === id);
-      return {...s, highlightEntryId: last?.id ?? null, isDrawerOpen: true};
-    });
-  }, []);
-  useEffect(() => {
-    if (enc.highlightEntryId != null) {
-      document.getElementById(`tet-lgr-${enc.highlightEntryId}`)?.scrollIntoView({block: 'nearest'});
-    }
-  }, [enc.highlightEntryId]);
-
-  const reenter = useCallback((id: string) => {
-    setEnc(s => {
-      if (!s.delayedIds.includes(id)) return s;
-      const at = s.orderIds.indexOf(s.activeId);
-      const orderIds = [...s.orderIds.slice(0, at + 1), id, ...s.orderIds.slice(at + 1)];
-      const c = s.combatants.find(x => x.id === id);
-      return {
-        ...s,
-        orderIds,
-        delayedIds: s.delayedIds.filter(d => d !== id),
-        selectedId: id,
-        liveMessage: `${c?.name ?? 'Combatant'} re-entered the initiative order`,
-      };
-    });
-  }, []);
-
-  // Keyboard: 'e' ends the turn, with a typing-target guard.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'e' || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (
-        target != null &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      ) {
-        return;
-      }
-      endTurn();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [endTurn]);
-
-  // Escape closes the overlay-mode drawer and restores focus to its toggle.
-  useEffect(() => {
-    if (!(isDrawerOverlay && enc.isDrawerOpen)) return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setEnc(s => ({...s, isDrawerOpen: false}));
-        drawerToggleRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isDrawerOverlay, enc.isDrawerOpen]);
-
-  const filtered = enc.combatants.filter(c => {
-    if (filter === 'party' && c.kind !== 'party') return false;
-    if (filter === 'foes' && c.kind !== 'foe') return false;
-    if (isDownOnly && !isDown(c)) return false;
-    return true;
-  });
-  // List follows ribbon order, with delayed combatants appended (data exists
-  // beyond default filters: Vess only appears via All/Foes, off-track).
-  const listOrder = [...enc.orderIds, ...enc.delayedIds];
-  const sortedFiltered = [...filtered].sort((a, b) => listOrder.indexOf(a.id) - listOrder.indexOf(b.id));
-
-  const partyCount = enc.combatants.filter(c => c.kind === 'party').length;
-  const foeCount = enc.combatants.length - partyCount;
-  const downCount = enc.combatants.filter(isDown).length;
-
-  const lastEntry = enc.ledger[enc.ledger.length - 1];
-  const drawerSummary = `${enc.ledger.length} rolls — last: ${lastEntry?.summaryDisplay ?? '—'}`;
-
-  const drawerHeader = (
-    <div style={styles.drawerHeader}>
-      <button
-        ref={drawerToggleRef}
-        type="button"
-        className="tet-focusable"
-        style={{
-          background: 'none',
-          border: 'none',
-          padding: 0,
-          cursor: 'pointer',
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: GUTTER / 2,
-          color: 'var(--color-text-primary)',
-          fontFamily: 'inherit',
-        }}
-        aria-expanded={enc.isDrawerOpen}
-        onClick={() => setEnc(s => ({...s, isDrawerOpen: !s.isDrawerOpen}))}>
-        <Icon icon={enc.isDrawerOpen ? ChevronDownIcon : ChevronUpIcon} size="xsm" color="secondary" />
-        <Text type="label" size="sm">
-          Roll Ledger
-        </Text>
-        <Token size="sm" color="gray" label={`${enc.ledger.length} rolls`} />
-      </button>
-      {!enc.isDrawerOpen ? <span style={styles.drawerSummary}>{drawerSummary}</span> : null}
-      <span style={styles.checksum}>Ledger v14.3 — replayable</span>
-    </div>
-  );
-
-  const drawerList = (
-    <div style={styles.drawerList} role="log" aria-label="Roll ledger">
-      {enc.expiryToast != null ? (
-        <div style={styles.toastRow}>
-          <Icon icon={MoonIcon} size="xsm" color="secondary" />
-          <Text type="supporting" size="xsm">
-            {enc.expiryToast}
-          </Text>
-        </div>
-      ) : null}
-      {enc.ledger.map(entry => (
-        <RollLedgerRow
-          key={entry.id}
-          entry={entry}
-          isHighlighted={entry.id === enc.highlightEntryId}
-          onSelectCombatant={select}
-        />
-      ))}
-    </div>
-  );
-
-  const statblock = (
-    <StatblockContent
-      combatant={selected}
-      onApplyDamage={applyDamage}
-      onAddCondition={addCondition}
-      onRemoveCondition={removeCondition}
-      onHighlightAc={highlightAc}
-    />
   );
 
   return (
-    <div style={styles.root}>
-      <style>{TET_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
-        content={
-          <LayoutContent padding={0}>
-            <div ref={viewRootRef} style={styles.viewRoot}>
-              <h1 style={styles.srOnly}>Torchward encounter tracker — Session 14, The Hollowmere Crypts</h1>
-              {/* Polite live region: turn advances and re-entries announce. */}
-              <div aria-live="polite" style={styles.srOnly}>
-                {enc.liveMessage}
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.words)}>
+                <Heading level={1} xstyle={s.title}>
+                  The Hollow Crypt
+                </Heading>
+                <span {...stylex.props(s.note)}>Round {game.round}</span>
               </div>
-              {/* [1] 44px session header — brand corner left, signature
-                  action (Round pill + End Turn) pinned top-right. */}
-              <div style={styles.header}>
-                <span style={styles.brandCluster}>
-                  <TorchwardMark size={20} />
-                  <span style={styles.wordmark}>Torchward</span>
-                  <span style={styles.sessionTitle}>Session 14 — The Hollowmere Crypts</span>
-                </span>
-                <div style={styles.headerRight}>
-                  {isAsideHidden ? (
-                    <Button label="Statblock" variant="secondary" size="sm" onClick={() => setIsStatblockOpen(true)} />
-                  ) : null}
-                  <span style={styles.roundPill}>Round {enc.round}</span>
-                  {/* Focus stays on the button through every advance; when
-                      the script is exhausted it no-ops (never disabled, so
-                      focus is never dropped). */}
-                  <Tooltip content={isScriptDone ? 'End of the scripted demo — ledger stays replayable' : 'Advance to the next turn (E)'}>
-                    <Button
-                      label="End Turn"
-                      variant="primary"
-                      size="sm"
-                      aria-disabled={isScriptDone}
-                      onClick={endTurn}
-                    />
-                  </Tooltip>
-                </div>
-              </div>
-              {/* [2] 72px InitiativeRibbon. */}
-              <InitiativeRibbon
-                combatants={enc.combatants}
-                orderIds={enc.orderIds}
-                delayedIds={enc.delayedIds}
-                activeId={enc.activeId}
-                selectedId={enc.selectedId}
-                round={enc.round}
-                condensed={isCondensed}
-                onSelect={select}
-                onReenter={reenter}
+              <IconButton
+                label="Undo"
+                icon={<Icon icon={Undo2Icon} size="sm" />}
+                variant="ghost"
+                isDisabled={past.length === 0}
+                onClick={() => {
+                  setGame(past[past.length - 1]);
+                  setPast(past.slice(0, -1));
+                }}
               />
-              {/* [3] body row: main column + 380px aside. */}
-              <div style={styles.body}>
-                <div style={styles.main}>
-                  <div style={styles.filterRow}>
-                    <SegmentedControl
-                      label="Combatant filter"
-                      value={filter}
-                      onChange={value => setFilter(value as ListFilter)}
-                      size="sm">
-                      <SegmentedControlItem label={`All ${enc.combatants.length}`} value="all" />
-                      <SegmentedControlItem label={`Party ${partyCount}`} value="party" />
-                      <SegmentedControlItem label={`Foes ${foeCount}`} value="foes" />
-                    </SegmentedControl>
-                    <Token
-                      size="sm"
-                      color={isDownOnly ? 'red' : 'gray'}
-                      label={`Down ${downCount}`}
-                      onClick={() => setIsDownOnly(prev => !prev)}
-                    />
-                    <span style={{marginLeft: 'auto'}}>
-                      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                        Showing {sortedFiltered.length} of {enc.combatants.length}
-                      </Text>
-                    </span>
+              <span {...stylex.props(s.keep)}>
+                <Button label="End turn" variant="primary" size="lg" onClick={() => go(endTurn(game))} />
+              </span>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Fight">
+            <div {...stylex.props(s.main)}>
+              <ol aria-label="Turn order" {...stylex.props(s.rail)}>
+                {queue.flatMap(({creature, round}, index) => [
+                  index > 0 && round !== queue[index - 1].round ? (
+                    <li key={`round-${round}`} {...stylex.props(s.round)}>
+                      Round {round}
+                    </li>
+                  ) : null,
+                  <li key={creature.id} aria-current={index === 0 ? 'step' : undefined} {...stylex.props(s.railItem, index === 0 && s.railNow)}>
+                    <button type="button" aria-pressed={creature.id === picked.id} onClick={() => pick(creature.id)} {...stylex.props(s.railButton, index === 0 && s.railButtonNow)}>
+                      <Token creature={creature} size={index === 0 ? 48 : 36} />
+                      <span {...stylex.props(s.railWords)}>
+                        <span {...stylex.props(s.railName)}>{creature.name}</span>
+                        <span {...stylex.props(s.railSub)}>{index === 0 ? 'Acting now' : `${creature.health} of ${creature.most}`}</span>
+                      </span>
+                    </button>
+                  </li>,
+                ])}
+              </ol>
+
+              <div ref={mapBox} tabIndex={0} role="group" aria-label={`Map. Arrow keys move ${actor.name}.`} onKeyDown={onKey} {...stylex.props(s.mapBox)}>
+                <svg viewBox={`0 0 ${WIDE * SQUARE} ${TALL * SQUARE}`} {...stylex.props(s.map)}>
+                  {ROOM_ART}
+                  {[...open.keys()].map(key => {
+                    const [x, y] = key.split(',').map(Number);
+                    return <rect key={key} x={x * SQUARE + 3} y={y * SQUARE + 3} width={SQUARE - 6} height={SQUARE - 6} rx="8" fill="var(--ttr-reach)" onClick={() => walk([x, y])} {...stylex.props(s.walk)} />;
+                  })}
+                  {[...game.creatures].sort((one, two) => Number(isUp(one)) - Number(isUp(two))).map(creature => {
+                    const isActor = creature.id === actor.id;
+                    const isPicked = creature.id === picked.id;
+                    return (
+                      <g key={creature.id} role="button" aria-label={`${creature.name}, ${creature.health} of ${creature.most} health`} aria-pressed={isPicked} onClick={() => pick(creature.id)} {...stylex.props(s.piece)} style={{transform: `translate(${creature.spot[0] * SQUARE}px, ${creature.spot[1] * SQUARE}px)`, opacity: isUp(creature) ? 1 : 0.6}}>
+                        <title>{creature.name}</title>
+                        <ellipse cx={SQUARE / 2} cy={SQUARE - 5} rx="21" ry="5" fill="var(--ttr-wall)" opacity="0.35" />
+                        {isActor && <circle cx={SQUARE / 2} cy={SQUARE / 2} r="31" fill="none" stroke="var(--ttr-aim)" strokeWidth="3" />}
+                        <g transform="translate(3 3)">
+                          <TokenArt creature={creature} size={SQUARE - 6} />
+                        </g>
+                        {isPicked && !isActor && <path d="M2 14V2h12M44 2h12v12M56 44v12H44M14 56H2V44" fill="none" stroke="var(--ttr-aim)" strokeWidth="3.500" strokeLinecap="round" strokeLinejoin="round" />}
+                      </g>
+                    );
+                  })}
+                  {picked.id !== actor.id && far > 5 && (
+                    <g {...stylex.props(s.still)}>
+                      <path d={`M${fromX + (toX - fromX) * cut} ${fromY + (toY - fromY) * cut}L${toX - (toX - fromX) * cut} ${toY - (toY - fromY) * cut}`} stroke="var(--ttr-aim)" strokeWidth="3" strokeDasharray="2 8" strokeLinecap="round" />
+                      <rect x={(fromX + toX) / 2 - 27} y={(fromY + toY) / 2 - 13} width="54" height="26" rx="8" fill="var(--ttr-plate)" />
+                      <text x={(fromX + toX) / 2} y={(fromY + toY) / 2 + 6} textAnchor="middle" fontSize="16" fontWeight="600" fill="var(--color-text-primary)">
+                        {far} ft
+                      </text>
+                    </g>
+                  )}
+                </svg>
+              </div>
+
+              <section {...stylex.props(s.turn)}>
+                <div>
+                  <div {...stylex.props(s.turnHead)}>
+                    <Heading level={2} xstyle={s.turnTitle}>
+                      {called(actor, true)}
+                      {picked.id !== actor.id && ` ${picked.side === actor.side ? 'and' : 'against'} ${called(picked)}`}
+                    </Heading>
+                    <span {...stylex.props(s.note)}>{left > 0 ? `${left} ft left to walk` : 'No walking left'}</span>
                   </div>
-                  <div style={styles.listScroll} role="list" aria-label="Combatants">
-                    {sortedFiltered.map(c => (
-                      <CombatantRow
-                        key={c.id}
-                        combatant={c}
-                        isSelected={c.id === enc.selectedId}
-                        isActive={c.id === enc.activeId}
-                        showAc={!isCondensed}
-                        onSelect={select}
-                        onApplyDamage={applyDamage}
-                        onRemoveCondition={removeCondition}
-                        onHighlightAc={highlightAc}
-                      />
+                  <div {...stylex.props(s.actions)}>
+                    {actor.actions.map(action => {
+                      const why = blockedBy(game, actor, picked, action);
+                      return (
+                        <button key={action.name} type="button" aria-disabled={why !== null} onClick={() => why === null && go(act(game, action))} {...stylex.props(s.action, why !== null && s.actionOff)}>
+                          <span {...stylex.props(s.actionName)}>{action.name}</span>
+                          {why ?? `${action.hit === null ? 'Always works' : `+${action.hit} to hit`}, ${diceWords(action.dice)}${action.gives ? `, ${action.gives.toLowerCase()}` : ''}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div {...stylex.props(s.tray)}>
+                  <div aria-live="polite" {...stylex.props(s.result)}>
+                    {game.roll ? (
+                      <>
+                        <span {...stylex.props(s.resultDice)}>
+                          {game.roll.dice.slice(0, 5).map((die, index) => (
+                            <span key={`${game.roll?.turn}-${index}`} {...stylex.props(s.die, die.isDropped && s.dropped)}>
+                              <Die sides={die.sides} value={die.value} size={index === 0 ? 56 : 40} />
+                            </span>
+                          ))}
+                        </span>
+                        <div>
+                          <p {...stylex.props(s.verdict, game.roll.isGood && s.verdictGood)}>{game.roll.verdict}</p>
+                          <p {...stylex.props(s.small)}>{game.roll.words}</p>
+                        </div>
+                      </>
+                    ) : (
+                      <p {...stylex.props(s.note)} style={{margin: 0}}>
+                        Pick an action, or roll a single die.
+                      </p>
+                    )}
+                  </div>
+                  <div {...stylex.props(s.dieRow)}>
+                    {[4, 6, 8, 10, 12, 20].map(sides => (
+                      <button key={sides} type="button" aria-label={`Roll a ${sides}-sided die`} onClick={() => rollOne(sides)} {...stylex.props(s.dieButton)}>
+                        <Die sides={sides} size={36} />
+                      </button>
                     ))}
                   </div>
                 </div>
-                {!isAsideHidden ? (
-                  <aside style={styles.aside} aria-label="Statblock">
-                    {statblock}
-                  </aside>
-                ) : null}
-              </div>
-              {/* [4] RollLedgerDrawer: 220px expanded / 36px collapsed; in
-                  the <720 band it overlays upward instead of taking flex
-                  height. */}
-              <div style={{...styles.drawer, height: !isDrawerOverlay && enc.isDrawerOpen ? 220 : 36}}>
-                {drawerHeader}
-                {!isDrawerOverlay && enc.isDrawerOpen ? drawerList : null}
-              </div>
-              {isDrawerOverlay && enc.isDrawerOpen ? (
-                <div style={styles.drawerOverlayPanel} role="dialog" aria-label="Roll ledger overlay">
-                  {drawerList}
-                </div>
-              ) : null}
+              </section>
+              {!hasEnd && side}
             </div>
           </LayoutContent>
         }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={332} padding={0} label="Creature and log">
+              {side}
+            </LayoutPanel>
+          ) : undefined
+        }
       />
-      {/* Narrow-band statblock: the aside re-renders on demand as a Dialog
-          (DS focus trap; focus restores to the Statblock trigger). */}
-      <Dialog
-        isOpen={isAsideHidden && isStatblockOpen}
-        onOpenChange={isOpen => {
-          if (!isOpen) setIsStatblockOpen(false);
-        }}
-        purpose="info"
-        width="min(420px, 94vw)">
-        <Layout
-          header={
-            <DialogHeader
-              title={selected.name}
-              subtitle={selected.classLine}
-              onOpenChange={isOpen => {
-                if (!isOpen) setIsStatblockOpen(false);
-              }}
-            />
-          }
-          content={<LayoutContent padding={0}>{statblock}</LayoutContent>}
-        />
-      </Dialog>
     </div>
   );
 }
-

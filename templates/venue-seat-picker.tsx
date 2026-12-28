@@ -3,1878 +3,691 @@
 'use client';
 
 /**
- * @file venue-seat-picker.tsx
- * @input Deterministic fixtures only: a hand-authored theater (Orpheum Hall)
- *   described as section descriptors — arc center, start radius, row count,
- *   row gap, seats-per-row base + delta, and seat pitch for the fanned
- *   orchestra and the two curved balconies, plus origin/rotation grids for
- *   the four side boxes. Every seat coordinate is derived from those
- *   descriptors at module scope, so no coordinate is hand-typed twice and
- *   nothing is random: sold/held states come from a pure hash of section,
- *   row, and seat indices, and companion seats sit at the authored
- *   accessible-row ends. No clocks, no network assets.
- * @output Venue Seat Map Picker — a ticketing seat-selection page. An SVG
- *   floor plan (581 seats: 14 fanned orchestra rows, a 5-row mezzanine, a
- *   4-row balcony, four side boxes) renders a four-step pricing ramp with a
- *   collapsible legend, a hover/focus HUD naming row, seat, tier, and
- *   price, and a persistent mini-overview. Tapping a section (or pressing
- *   Enter on a seat from the overview) animates the map transform into that
- *   section; the mini-overview shows where you are and taps back out to the
- *   full house. Available seats toggle into a cart rail grouped by tier
- *   with per-tier subtotals, a fees line, and remove buttons that
- *   un-highlight the map. A "best available" control takes a party-size
- *   stepper, deterministically scans ranked fixture rows for the best
- *   contiguous block, selects it with a staggered pulse, and centers the
- *   viewport on the block. Arrow keys walk seats within a row (up/down
- *   across rows) with :focus-visible rings for full keyboard parity.
- * @position Page template; emitted by `astryx template venue-seat-picker`.
+ * Venue Seat Picker: choose where to sit by seeing what you would see.
  *
- * Frame: header | seat-map stage (LayoutContent, fills; HUD, legend,
- * mini-overview, and phone zoom controls overlay it) | cart rail
- * (LayoutPanel end, 320 / 280 narrow) carrying the best-available finder,
- * the tier-grouped cart, and totals. All state is useState: the selection
- * Set, the zoom target (section id + view box), phone zoom level + pan,
- * the HUD seat, the roving focus seat, legend/sheet collapse flags, party
- * size, and the pulse batch. Every commit is announced through a visually
- * hidden aria-live region.
+ * Frame: LayoutHeader (mark, concert, date) | LayoutContent: price filter and a
+ * plan of the whole hall | LayoutPanel end 380: the view from the seat under your
+ * pointer, your tickets, and the total.
  *
- * Styling: StyleX pilot — the hand-rolled seat-map pieces use
- * @stylexjs/stylex (stylex.create / stylex.props): seat state ×
- * pricing-tier variants with colocated :hover and :focus-visible rules,
- * prefers-reduced-motion guards on the zoom transition and pulse
- * keyframes, and the <=640px bottom-sheet restructure via @media
- * conditions inside the styles. Astryx components (Layout, Button, Badge,
- * IconButton, EmptyState…) stay chrome and are styled normally. Consumers
- * of this template need @stylexjs/unplugin (or another StyleX compiler) in
- * their build.
- *
- * Container policy: the page chrome is frame-first (Layout header/content/
- * end); the cart rail is flat stacked sections with Dividers, not nested
- * Cards; the map overlays (HUD, legend, mini-overview, bottom sheet) are
- * hand-rolled bounded surfaces because they float over an SVG stage.
- *
- * Color policy: token-pure. Seat fills are color-mix() ramps over
- * var(--color-*) tokens, held seats hatch with a token-stroked SVG
- * pattern, sold seats dim through a token mix, and every stroke/ring is a
- * token. The explicit light-dark() pairs — the two overlay drop shadows
- * plus the tier-ramp/sold fills (the dark arm needs higher mix
- * percentages to stay legible over a near-black map) — are the only grep
- * hits; they ride inline custom properties (SCHEME_VARS) because the
- * StyleX pipeline's lightningcss pass would otherwise downlevel
- * light-dark() into an undefined var() polyfill.
+ * Every seat has a real place in the hall: how far back, how far to the side and
+ * how high. The view is worked out from that point, so moving along a row turns
+ * the stage and moving up a balcony looks down on it. The heads in front of you
+ * are the seats in front of you.
  *
  * Responsive contract:
- * - > 960px: map + docked 320px cart rail; the legend floats collapsible
- *   over the map's top-right corner; section tap zooms.
- * - 641–960px: the cart rail narrows to 280px; everything else holds.
- * - <= 640px: the rail is dropped; the legend and cart collapse into a
- *   snap bottom sheet (peek bar with live seat count + total, tap or
- *   Enter to expand — a StyleX @media restructure). Zoom moves to +/−
- *   buttons plus pointer-capture drag panning, and every seat carries an
- *   invisible 26px-diameter halo hit target. Nothing anywhere is
- *   hover-only: hover HUD facts also surface on focus and in aria-labels,
- *   and all controls are >=40px buttons on phones.
- * - The SVG keeps its aspect ratio at every width; at 375px the full house
- *   fits first-screen and the +/− zoom brings seats up to tap size.
+ * - >=1040px: plan left, view and tickets right.
+ * - <1040px: plan, then view, then tickets, with the total pinned to the bottom.
+ * - <640px: the plan starts whole; a tap zooms in, the next tap picks a seat.
+ *
+ * Container policy: the plan and the view are pictures. Tickets are plain rows.
+ *
+ * Color policy: teal is the accent, and its shades are the five prices, darker
+ * for dearer. Picked seats are the only thing in black or white.
+ *
+ * Fixture policy: invented hall and concert. Sold seats come from a fixed
+ * sequence; nothing is loaded.
  */
 
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import {useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent} from 'react';
 
 import * as stylex from '@stylexjs/stylex';
-
-import {
-  HStack,
-  Layout,
-  LayoutContent,
-  LayoutHeader,
-  LayoutPanel,
-  StackItem,
-  VStack,
-} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
-import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {Heading} from '@astryxdesign/core/Heading';
+import {useMediaQuery} from '@astryxdesign/core/hooks';
 import {Icon} from '@astryxdesign/core/Icon';
 import {IconButton} from '@astryxdesign/core/IconButton';
-import {useMediaQuery} from '@astryxdesign/core/hooks';
-import {
-  AccessibilityIcon,
-  ArmchairIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  MinusIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  SparklesIcon,
-  TicketIcon,
-  Trash2Icon,
-  ZoomInIcon,
-  ZoomOutIcon,
-} from 'lucide-react';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {CheckIcon, MinusIcon, PlusIcon, XIcon} from 'lucide-react';
 
-// ---------------------------------------------------------------------------
-// GEOMETRY FIXTURES
-// ---------------------------------------------------------------------------
-// The whole floor plan derives from these descriptors. Arc sections fan
-// seats around a shared center behind the stage; box sections are small
-// rotated grids. Nothing below ever hand-types a seat coordinate.
+// ============= THE HALL, one unit is about 4 inches =============
 
-const VIEW_W = 1000;
-const VIEW_H = 700;
-const SEAT_R = 6.6;
-/** Invisible hit halo: 13 SVG units ≈ a 26px-diameter target when zoomed. */
-const HALO_R = 13;
+/** Rows are arcs around a point behind the stage. The stage edge is y = 0. */
+const CENTER_Y = -56;
+const PITCH = 9.2;
 
-type TierId = 'premium' | 'preferred' | 'standard' | 'value';
-type SeatStatus = 'available' | 'held' | 'sold' | 'companion';
-
-const TIERS: Record<TierId, {label: string; price: number; rank: number}> = {
-  premium: {label: 'Premium', price: 129, rank: 0},
-  preferred: {label: 'Preferred', price: 96, rank: 1},
-  standard: {label: 'Standard', price: 72, rank: 2},
-  value: {label: 'Value', price: 48, rank: 3},
-};
-const TIER_ORDER: TierId[] = ['premium', 'preferred', 'standard', 'value'];
-
-/** Per-ticket service fee — the cart's fees line. */
-const SERVICE_FEE = 4.75;
-const MAX_SELECTION = 8;
-const MAX_PARTY = 6;
-
-const SHOW = {
-  venue: 'Orpheum Hall',
-  title: 'An Evening of Ballet',
-  when: 'Sat, Jul 18 · 7:30 PM',
-};
-
-interface ArcSectionSpec {
-  kind: 'arc';
+interface Section {
   id: string;
-  label: string;
-  cx: number;
-  cy: number;
-  radiusStart: number;
-  rowGap: number;
+  name: string;
+  /** Degrees either side of straight back. */
+  from: number;
+  to: number;
+  first: number;
   rows: number;
-  seatsBase: number;
-  seatsDelta: number;
-  /** Arc length between seat centers, in SVG units. */
-  pitch: number;
-  /** `[untilRowExclusive, tier]` bands, front to back. */
-  tierBreaks: Array<[number, TierId]>;
-  /** Row whose aisle ends carry companion (accessible-adjacent) seats. */
-  accessibleRow?: number;
-  /** The row "best available" treats as ideal within this section. */
-  preferredRow: number;
+  gap: number;
+  floor: number;
+  rise: number;
 }
 
-interface BoxSectionSpec {
-  kind: 'box';
-  id: string;
-  label: string;
-  originX: number;
-  originY: number;
-  cols: number;
-  rows: number;
-  colGap: number;
-  rowGap: number;
-  /** Grid rotation in degrees; boxes tilt to face the stage. */
-  angleDeg: number;
-  /** +1 grows the grid rightward, -1 leftward (mirrored house sides). */
-  dir: 1 | -1;
-  tier: TierId;
-  preferredRow: number;
-}
-
-type SectionSpec = ArcSectionSpec | BoxSectionSpec;
-
-// prettier-ignore
-const SECTIONS: SectionSpec[] = [
-  {kind: 'arc', id: 'orchestra', label: 'Orchestra', cx: 500, cy: -180, radiusStart: 320, rowGap: 22, rows: 14, seatsBase: 16, seatsDelta: 1, pitch: 21, tierBreaks: [[5, 'premium'], [10, 'preferred'], [14, 'standard']], accessibleRow: 13, preferredRow: 4},
-  {kind: 'arc', id: 'mezzanine', label: 'Mezzanine', cx: 500, cy: -180, radiusStart: 662, rowGap: 21, rows: 5, seatsBase: 26, seatsDelta: 1, pitch: 20, tierBreaks: [[2, 'preferred'], [5, 'standard']], accessibleRow: 0, preferredRow: 0},
-  {kind: 'arc', id: 'balcony', label: 'Balcony', cx: 500, cy: -180, radiusStart: 786, rowGap: 21, rows: 4, seatsBase: 22, seatsDelta: 1, pitch: 20, tierBreaks: [[4, 'value']], preferredRow: 0},
-  {kind: 'box', id: 'box-a', label: 'Box A', originX: 96, originY: 168, cols: 2, rows: 4, colGap: 26, rowGap: 24, angleDeg: 12, dir: 1, tier: 'premium', preferredRow: 0},
-  {kind: 'box', id: 'box-b', label: 'Box B', originX: 82, originY: 318, cols: 2, rows: 4, colGap: 26, rowGap: 24, angleDeg: 6, dir: 1, tier: 'premium', preferredRow: 0},
-  {kind: 'box', id: 'box-c', label: 'Box C', originX: 904, originY: 168, cols: 2, rows: 4, colGap: 26, rowGap: 24, angleDeg: -12, dir: -1, tier: 'premium', preferredRow: 0},
-  {kind: 'box', id: 'box-d', label: 'Box D', originX: 918, originY: 318, cols: 2, rows: 4, colGap: 26, rowGap: 24, angleDeg: -6, dir: -1, tier: 'premium', preferredRow: 0},
+const SECTIONS: Section[] = [
+  {id: 'main-l', name: 'Main floor, left', from: -41, to: -14.5, first: 86, rows: 12, gap: 10, floor: 0, rise: 0.9},
+  {id: 'main-c', name: 'Main floor', from: -12, to: 12, first: 86, rows: 12, gap: 10, floor: 0, rise: 0.9},
+  {id: 'main-r', name: 'Main floor, right', from: 14.5, to: 41, first: 86, rows: 12, gap: 10, floor: 0, rise: 0.9},
+  {id: 'side-l', name: 'Side balcony, left', from: -79, to: -49, first: 132, rows: 2, gap: 10, floor: 48, rise: 5},
+  {id: 'side-r', name: 'Side balcony, right', from: 49, to: 79, first: 132, rows: 2, gap: 10, floor: 48, rise: 5},
+  {id: 'bal-l', name: 'Balcony, left', from: -45, to: -16, first: 226, rows: 5, gap: 10, floor: 52, rise: 5},
+  {id: 'bal-c', name: 'Balcony', from: -14.4, to: 14.4, first: 226, rows: 5, gap: 10, floor: 52, rise: 5},
+  {id: 'bal-r', name: 'Balcony, right', from: 16, to: 45, first: 226, rows: 5, gap: 10, floor: 52, rise: 5},
+  {id: 'top-l', name: 'Upper balcony, left', from: -46, to: -16.2, first: 296, rows: 6, gap: 10, floor: 98, rise: 6.5},
+  {id: 'top-c', name: 'Upper balcony', from: -15, to: 15, first: 296, rows: 6, gap: 10, floor: 98, rise: 6.5},
+  {id: 'top-r', name: 'Upper balcony, right', from: 16.2, to: 46, first: 296, rows: 6, gap: 10, floor: 98, rise: 6.5},
 ];
 
-// ---------------------------------------------------------------------------
-// DERIVED SEAT GEOMETRY (module scope — computed exactly once)
-// ---------------------------------------------------------------------------
+const PRICES = [148, 112, 79, 48, 29];
 
-interface SeatFixture {
+interface Seat {
   id: string;
-  sectionId: string;
-  sectionLabel: string;
-  rowIndex: number;
-  rowLabel: string;
-  seatNumber: number;
+  section: number;
+  row: number;
+  /** Place along the row, from the left as you face the stage. */
+  place: number;
   x: number;
   y: number;
-  tier: TierId;
-  status: SeatStatus;
-  rowKey: string;
-  rowPos: number;
+  z: number;
+  far: number;
+  turn: number;
+  price: number;
+  isSold: boolean;
+  worth: number;
 }
 
-interface RowFixture {
-  key: string;
-  sectionId: string;
-  rowIndex: number;
-  tier: TierId;
-  seats: SeatFixture[];
+function onArc(radius: number, degrees: number): [number, number] {
+  const turn = (degrees * Math.PI) / 180;
+  return [radius * Math.sin(turn), CENTER_Y + radius * Math.cos(turn)];
 }
 
-interface ViewBox {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+function priceStep(section: Section, row: number): number {
+  if (section.id === 'main-c') return row < 2 ? 1 : row < 10 ? 0 : 1;
+  if (section.id.startsWith('main')) return row < 8 ? 1 : 2;
+  if (section.id === 'bal-c') return row < 3 ? 1 : 2;
+  if (section.id.startsWith('bal')) return row < 2 ? 2 : 3;
+  if (section.id.startsWith('side')) return 2;
+  return section.id === 'top-c' && row < 3 ? 3 : row < 2 ? 3 : 4;
 }
 
-const round1 = (value: number): number => Math.round(value * 10) / 10;
-
-/**
- * Pure spread function standing in for a box-office inventory: a hash of
- * section/row/seat indices maps deterministically onto sold (~24%) and
- * held (~7%) states. Same inputs, same house, every render.
- */
-function seatStatusHash(sectionIdx: number, row: number, col: number): SeatStatus {
-  const h =
-    (sectionIdx * 131 + row * 41 + col * 23 + ((row + 1) * (col + 3) * 7) % 53) % 100;
-  if (h < 24) {
-    return 'sold';
-  }
-  if (h < 31) {
-    return 'held';
-  }
-  return 'available';
-}
-
-function tierForArcRow(spec: ArcSectionSpec, row: number): TierId {
-  for (const [until, tier] of spec.tierBreaks) {
-    if (row < until) {
-      return tier;
-    }
-  }
-  return spec.tierBreaks[spec.tierBreaks.length - 1][1];
-}
-
-function buildSeats(): SeatFixture[] {
-  const seats: SeatFixture[] = [];
-  SECTIONS.forEach((spec, sectionIdx) => {
-    if (spec.kind === 'arc') {
-      for (let row = 0; row < spec.rows; row++) {
-        const radius = spec.radiusStart + row * spec.rowGap;
-        const count = spec.seatsBase + row * spec.seatsDelta;
-        const step = spec.pitch / radius;
-        const start = -((count - 1) / 2) * step;
-        const tier = tierForArcRow(spec, row);
-        const rowLetter = String.fromCharCode(65 + row);
-        for (let col = 0; col < count; col++) {
-          const angle = start + col * step;
-          const isCompanion =
-            spec.accessibleRow === row && (col < 2 || col >= count - 2);
-          seats.push({
-            id: `${spec.id}-${row}-${col}`,
-            sectionId: spec.id,
-            sectionLabel: spec.label,
-            rowIndex: row,
-            rowLabel: rowLetter,
-            seatNumber: col + 1,
-            x: round1(spec.cx + radius * Math.sin(angle)),
-            y: round1(spec.cy + radius * Math.cos(angle)),
-            tier,
-            status: isCompanion
-              ? 'companion'
-              : seatStatusHash(sectionIdx, row, col),
-            rowKey: `${spec.id}:${row}`,
-            rowPos: col,
-          });
+const SEATS: Seat[] = (() => {
+  const seats: Seat[] = [];
+  let seed = 90210;
+  SECTIONS.forEach((section, sectionAt) => {
+    for (let row = 0; row < section.rows; row += 1) {
+      const radius = section.first + row * section.gap;
+      const wide = ((section.to - section.from) * Math.PI * radius) / 180;
+      const count = Math.floor(wide / PITCH);
+      const step = (section.to - section.from) / count;
+      let run = 0;
+      for (let place = 0; place < count; place += 1) {
+        const turn = section.from + step * (place + 0.5);
+        const [x, y] = onArc(radius, turn);
+        const worth = 1 - Math.abs(turn) / 95 - Math.abs(Math.hypot(x, y + 20) - 130) / 420 - section.floor / 900;
+        // Seats sell in twos and threes, the good ones first.
+        if (run === 0) {
+          seed = (seed * 48271) % 2147483647;
+          run = 1 + (seed % 3);
+          seed = (seed * 48271) % 2147483647;
+          if (seed % 1000 > 180 + worth * 560) run = -run;
         }
-      }
-      return;
-    }
-    // Box grids: rotate local (col, row) offsets around the box origin.
-    const theta = (spec.angleDeg * Math.PI) / 180;
-    const cos = Math.cos(theta);
-    const sin = Math.sin(theta);
-    for (let row = 0; row < spec.rows; row++) {
-      for (let col = 0; col < spec.cols; col++) {
-        const lx = col * spec.colGap * spec.dir;
-        const ly = row * spec.rowGap;
         seats.push({
-          id: `${spec.id}-${row}-${col}`,
-          sectionId: spec.id,
-          sectionLabel: spec.label,
-          rowIndex: row,
-          rowLabel: `${row + 1}`,
-          seatNumber: row * spec.cols + col + 1,
-          x: round1(spec.originX + lx * cos - ly * sin),
-          y: round1(spec.originY + lx * sin + ly * cos),
-          tier: spec.tier,
-          status: seatStatusHash(sectionIdx, row, col),
-          rowKey: `${spec.id}:${row}`,
-          rowPos: col,
+          id: `${section.id}-${row}-${place}`, section: sectionAt, row, place, x, y, turn, worth,
+          z: section.floor + row * section.rise,
+          far: Math.round((Math.hypot(x, y + 14) * 4) / 12),
+          price: priceStep(section, row),
+          isSold: run > 0,
         });
+        run += run > 0 ? -1 : 1;
       }
     }
   });
   return seats;
-}
-
-const SEATS: SeatFixture[] = buildSeats();
-const SEAT_BY_ID = new Map(SEATS.map(seat => [seat.id, seat]));
-const SEAT_COUNT = SEATS.length;
-
-const ROWS: RowFixture[] = (() => {
-  const byKey = new Map<string, RowFixture>();
-  for (const seat of SEATS) {
-    const existing = byKey.get(seat.rowKey);
-    if (existing) {
-      existing.seats.push(seat);
-    } else {
-      byKey.set(seat.rowKey, {
-        key: seat.rowKey,
-        sectionId: seat.sectionId,
-        rowIndex: seat.rowIndex,
-        tier: seat.tier,
-        seats: [seat],
-      });
-    }
-  }
-  return [...byKey.values()];
 })();
-const ROW_BY_KEY = new Map(ROWS.map(row => [row.key, row]));
-/** Rows per section, front to back — the keyboard's up/down axis. */
-const SECTION_ROWS = new Map<string, RowFixture[]>();
-for (const row of ROWS) {
-  const list = SECTION_ROWS.get(row.sectionId);
-  if (list) {
-    list.push(row);
-  } else {
-    SECTION_ROWS.set(row.sectionId, [row]);
-  }
-}
 
-/** Section bounding boxes drive tap-to-zoom, hulls, and the mini-overview. */
-function computeView(seats: SeatFixture[], padX: number, padY: number): ViewBox {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const seat of seats) {
-    minX = Math.min(minX, seat.x);
-    minY = Math.min(minY, seat.y);
-    maxX = Math.max(maxX, seat.x);
-    maxY = Math.max(maxY, seat.y);
-  }
-  return {
-    x: round1(minX - padX),
-    y: round1(minY - padY),
-    w: round1(maxX - minX + padX * 2),
-    h: round1(maxY - minY + padY * 2),
-  };
-}
+const BY_ID = new Map(SEATS.map(seat => [seat.id, seat]));
+const rowName = (seat: Seat) => 'ABCDEFGHIJKLM'[seat.row];
 
-const SECTION_VIEWS: Record<string, ViewBox> = {};
-for (const spec of SECTIONS) {
-  SECTION_VIEWS[spec.id] = computeView(
-    SEATS.filter(seat => seat.sectionId === spec.id),
-    30,
-    30,
-  );
-}
-const SECTION_HULLS = SECTIONS.map(spec => {
-  const view = SECTION_VIEWS[spec.id];
-  return {
-    id: spec.id,
-    label: spec.label,
-    view,
-    // Arc labels sit in the cleared radial lane in front of the section's
-    // first row (the section radii leave a seat-free gap for them); box
-    // labels keep riding the hull top, which is clear of dots.
-    labelX: spec.kind === 'arc' ? spec.cx : round1(view.x + view.w / 2),
-    labelY:
-      spec.kind === 'arc' ? spec.cy + spec.radiusStart - 18 : round1(view.y + 16),
-  };
-});
-
-/**
- * Rows ranked for "best available": cheaper tier rank loses to pricier,
- * then distance from each section's preferred row, then house order — a
- * deterministic total order over the fixture.
- */
-const RANKED_ROWS: RowFixture[] = [...ROWS].sort((a, b) => {
-  const tierDiff = TIERS[a.tier].rank - TIERS[b.tier].rank;
-  if (tierDiff !== 0) {
-    return tierDiff;
-  }
-  const specA = SECTIONS.find(spec => spec.id === a.sectionId);
-  const specB = SECTIONS.find(spec => spec.id === b.sectionId);
-  const distA = Math.abs(a.rowIndex - (specA?.preferredRow ?? 0));
-  const distB = Math.abs(b.rowIndex - (specB?.preferredRow ?? 0));
-  if (distA !== distB) {
-    return distA - distB;
-  }
-  return a.key.localeCompare(b.key);
-});
-
-/**
- * Scan ranked rows for the best contiguous block of `party` selectable
- * seats (available or companion, not already in the cart), preferring the
- * window closest to the row's center. Pure function of fixtures + cart.
- */
-function findBestBlock(
-  party: number,
-  selectedIds: ReadonlySet<string>,
-): SeatFixture[] | null {
-  for (const row of RANKED_ROWS) {
-    if (row.seats.length < party) {
-      continue;
-    }
-    const center = (row.seats.length - 1) / 2;
-    let best: {start: number; dist: number} | null = null;
-    for (let start = 0; start + party <= row.seats.length; start++) {
-      let fits = true;
-      for (let i = start; i < start + party; i++) {
-        const seat = row.seats[i];
-        const selectable =
-          seat.status === 'available' || seat.status === 'companion';
-        if (!selectable || selectedIds.has(seat.id)) {
-          fits = false;
-          break;
-        }
-      }
-      if (!fits) {
-        continue;
-      }
-      const dist = Math.abs(start + (party - 1) / 2 - center);
-      if (best == null || dist < best.dist) {
-        best = {start, dist};
-      }
-    }
-    if (best != null) {
-      return row.seats.slice(best.start, best.start + party);
-    }
-  }
-  return null;
-}
-
-/** Default roving-focus seat: the most central available orchestra A seat. */
-const DEFAULT_FOCUS_SEAT: SeatFixture = (() => {
-  const frontRow = ROW_BY_KEY.get('orchestra:0');
-  const seats = frontRow?.seats ?? SEATS;
-  const center = (seats.length - 1) / 2;
-  let best = seats[0];
-  for (const seat of seats) {
-    if (
-      seat.status === 'available' &&
-      Math.abs(seat.rowPos - center) < Math.abs(best.rowPos - center)
-    ) {
-      best = seat;
+/** The best run of seats side by side, or null. */
+function bestTogether(count: number, isAllowed: (seat: Seat) => boolean): Seat[] | null {
+  let best: Seat[] | null = null;
+  let most = -Infinity;
+  for (let at = 0; at + count <= SEATS.length; at += 1) {
+    const group = SEATS.slice(at, at + count);
+    const isRow = group.every((seat, index) => seat.section === group[0].section && seat.row === group[0].row && seat.place === group[0].place + index);
+    if (!isRow || !group.every(seat => !seat.isSold && isAllowed(seat))) continue;
+    const worth = group.reduce((sum, seat) => sum + seat.worth, 0) / count;
+    if (worth > most) {
+      most = worth;
+      best = group;
     }
   }
   return best;
-})();
-
-function viewScale(view: ViewBox, maxScale: number): number {
-  return Math.min(maxScale, Math.min(VIEW_W / view.w, VIEW_H / view.h));
 }
 
-function formatMoney(value: number): string {
-  return `$${value.toFixed(2)}`;
+const FEE = 6;
+const MOST = 8;
+const FIRST_PICK = (bestTogether(2, () => true) ?? []).map(seat => seat.id);
+const dollars = (value: number) => `$${value.toLocaleString('en-US')}`;
+
+// ============= THE VIEW FROM A SEAT =============
+
+const VIEW = {wide: 380, tall: 236, zoom: 330};
+type Point = [x: number, y: number, z: number];
+
+/** Turns a place in the hall into a place in the picture. */
+function lensFrom(seat: Seat): (point: Point) => {x: number; y: number; scale: number} | null {
+  const eye: Point = [seat.x, seat.y, seat.z + 12.5];
+  const look: Point = [0, -16, 15];
+  const ahead: Point = [look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]];
+  const long = Math.hypot(...ahead);
+  const f: Point = [ahead[0] / long, ahead[1] / long, ahead[2] / long];
+  const flat = Math.hypot(f[0], f[1]);
+  // Right hand side when facing the stage.
+  const r: Point = [-f[1] / flat, f[0] / flat, 0];
+  const u: Point = [r[1] * f[2], -r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const up: Point = u[2] < 0 ? [-u[0], -u[1], -u[2]] : u;
+  return ([x, y, z]) => {
+    const d: Point = [x - eye[0], y - eye[1], z - eye[2]];
+    const deep = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+    if (deep < 5) return null;
+    const scale = VIEW.zoom / deep;
+    return {x: VIEW.wide / 2 + (d[0] * r[0] + d[1] * r[1]) * scale, y: VIEW.tall * 0.5 - (d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) * scale, scale};
+  };
 }
 
-function seatFullLabel(seat: SeatFixture): string {
-  const place =
-    seat.sectionId.startsWith('box')
-      ? `${seat.sectionLabel} seat ${seat.seatNumber}`
-      : `${seat.sectionLabel} row ${seat.rowLabel} seat ${seat.seatNumber}`;
-  return place;
+const STAGE_TOP = 9;
+const SHELL: Point[] = [[-66, 0, 0], [-48, -46, 0], [48, -46, 0], [66, 0, 0]];
+const SHELL_TALL = 74;
+
+interface Player {
+  at: Point;
+  kind: 'strings' | 'winds' | 'brass';
 }
 
-const STATUS_LABELS: Record<SeatStatus, string> = {
-  available: 'available',
-  held: 'held by another buyer',
-  sold: 'sold',
-  companion: 'companion seat, available',
-};
+const PLAYERS: Player[] = [
+  {radius: 13, count: 8, lift: 0, kind: 'strings'}, {radius: 21, count: 12, lift: 0, kind: 'strings'}, {radius: 29, count: 15, lift: 2, kind: 'strings'}, {radius: 36, count: 13, lift: 5, kind: 'winds'}, {radius: 42, count: 11, lift: 9, kind: 'brass'},
+].flatMap(({radius, count, lift, kind}) =>
+  Array.from({length: count}, (_, index): Player => {
+    const spread = kind === 'strings' ? 78 : 52;
+    const turn = ((-spread + (2 * spread * index) / (count - 1)) * Math.PI) / 180;
+    return {at: [radius * Math.sin(turn) * 1.15, -3 - radius * Math.cos(turn), STAGE_TOP + lift], kind: kind as Player['kind']};
+  }),
+);
 
-const PHONE_ZOOMS = [1, 1.6, 2.4, 3.6];
+const PLAYER_INK: Record<Player['kind'], string> = {strings: '#C98A4B', winds: '#3B3330', brass: '#F2C75C'};
 
-// ---------------------------------------------------------------------------
-// STYLEX — seat variants, overlays, and the phone bottom-sheet restructure
-// ---------------------------------------------------------------------------
-// The combinatorial surface (seat status × tier, each with colocated
-// :hover / :focus-visible, plus @media restructures) is exactly what the
-// StyleX pilot is for. Every color is a var(--color-*) token or a
-// color-mix() over tokens; the scheme-split shadows and seat-fill ramp
-// come in through the SCHEME_VARS inline custom properties.
+function SeatView({seat}: {seat: Seat}) {
+  const lens = lensFrom(seat);
+  const shape = (points: Point[]) => {
+    const drawn = points.map(lens);
+    return drawn.some(point => point === null) ? '' : `M${drawn.map(point => `${point?.x.toFixed(1)} ${point?.y.toFixed(1)}`).join('L')}Z`;
+  };
+  const wall = (from: Point, to: Point) => shape([from, to, [to[0], to[1], SHELL_TALL], [from[0], from[1], SHELL_TALL]]);
+  const floorAt = ([x, y]: Point): Point => [x, y, STAGE_TOP];
+  const section = SECTIONS[seat.section];
+  // Heads of the people in front, nearest last.
+  const heads = SEATS.filter(one => one.section >= 0 && Math.abs(SECTIONS[one.section].floor - section.floor) < 6 && one.row < seat.row && one.row >= seat.row - 6 && Math.abs(one.turn - seat.turn) < 34)
+    .sort((one, two) => one.row - two.row);
+  const railSteps = Array.from({length: 25}, (_, index) => {
+    const [x, y] = onArc(section.first - 7, Math.max(-88, Math.min(88, seat.turn - 48 + index * 4)));
+    return lens([x, y, section.floor + 5]);
+  }).filter(point => point !== null);
+  const railWide = railSteps.length ? Math.max(2.5, 2.6 * (railSteps[12]?.scale ?? 1)) : 0;
+  const conductor = lens([0, -4, STAGE_TOP + 3]);
 
-const pulse = stylex.keyframes({
-  '0%': {transform: 'scale(1)'},
-  '45%': {transform: 'scale(1.65)'},
-  '100%': {transform: 'scale(1)'},
-});
+  return (
+    <svg viewBox={`0 0 ${VIEW.wide} ${VIEW.tall}`} role="img" aria-label={`The stage from ${section.name}, row ${rowName(seat)}, seat ${seat.place + 1}`} {...stylex.props(s.view)}>
+      <defs>
+        <linearGradient id="hall-dark" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#17110E" />
+          <stop offset="1" stopColor="#2B1D17" />
+        </linearGradient>
+        <radialGradient id="hall-light" cx="0.5" cy="0.45" r="0.6">
+          <stop offset="0" stopColor="#FFDFA6" stopOpacity="0.4" />
+          <stop offset="1" stopColor="#FFDFA6" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width={VIEW.wide} height={VIEW.tall} fill="url(#hall-dark)" />
+      <path d={wall(SHELL[1], SHELL[2])} fill="#B67F4B" />
+      <path d={wall(SHELL[0], SHELL[1])} fill="#8F5F37" />
+      <path d={wall(SHELL[2], SHELL[3])} fill="#8F5F37" />
+      {[-0.66, -0.33].map(share => (
+        <path key={share} d={`${shape([[-66 + (1 + share) * 18, (1 + share) * -46, 0], [-66 + (1 + share) * 18, (1 + share) * -46, SHELL_TALL], [-66 + (1 + share) * 18 + 0.6, (1 + share) * -46, SHELL_TALL], [-66 + (1 + share) * 18 + 0.6, (1 + share) * -46, 0]])}${shape([[66 - (1 + share) * 18, (1 + share) * -46, 0], [66 - (1 + share) * 18, (1 + share) * -46, SHELL_TALL], [66 - (1 + share) * 18 - 0.6, (1 + share) * -46, SHELL_TALL], [66 - (1 + share) * 18 - 0.6, (1 + share) * -46, 0]])}`} fill="#6F4727" />
+      ))}
+      {Array.from({length: 27}, (_, index) => {
+        const x = -33.800 + index * 2.6;
+        const tall = 48 + 17 * Math.abs(Math.cos((index / 26) * Math.PI));
+        return <path key={index} d={shape([[x - 1, -45.500, 30], [x + 1, -45.500, 30], [x + 1, -45.500, tall], [x - 1, -45.500, tall]])} fill={index % 2 ? '#E7C98E' : '#CDA968'} />;
+      })}
+      <path d={shape(SHELL.map(floorAt))} fill="#DDA463" />
+      <path d={shape([[-66, 0, 0], [66, 0, 0], [66, 0, STAGE_TOP], [-66, 0, STAGE_TOP]])} fill="#5F3B22" />
+      {[...PLAYERS]
+        .map(player => ({player, spot: lens(player.at)}))
+        .sort((one, two) => (one.spot?.scale ?? 0) - (two.spot?.scale ?? 0))
+        .map(({player, spot}, index) =>
+          spot === null ? null : (
+            <g key={index}>
+              <path d={`M${spot.x - 2.700 * spot.scale} ${spot.y}q0 ${-8.500 * spot.scale} ${2.700 * spot.scale} ${-8.500 * spot.scale}t${2.700 * spot.scale} ${8.500 * spot.scale}Z`} fill="#1E1A1D" />
+              <circle cx={spot.x} cy={spot.y - 9.800 * spot.scale} r={1.700 * spot.scale} fill={index % 3 === 0 ? '#8C5A3C' : index % 3 === 1 ? '#E3B08C' : '#C58B66'} />
+              <ellipse cx={spot.x + 1.200 * spot.scale} cy={spot.y - 5 * spot.scale} rx={0.950 * spot.scale} ry={2 * spot.scale} fill={PLAYER_INK[player.kind]} transform={`rotate(28 ${spot.x} ${spot.y - 5 * spot.scale})`} />
+            </g>
+          ),
+        )}
+      {conductor && (
+        <g>
+          <path d={`M${conductor.x - 3 * conductor.scale} ${conductor.y}l${0.800 * conductor.scale} ${-13 * conductor.scale}h${4.400 * conductor.scale}l${0.800 * conductor.scale} ${13 * conductor.scale}Z`} fill="#0E0C0E" />
+          <path d={`M${conductor.x + 2 * conductor.scale} ${conductor.y - 12 * conductor.scale}l${5 * conductor.scale} ${-3.500 * conductor.scale}M${conductor.x - 2 * conductor.scale} ${conductor.y - 12 * conductor.scale}l${-4.500 * conductor.scale} ${-2 * conductor.scale}`} stroke="#0E0C0E" strokeWidth={1.700 * conductor.scale} strokeLinecap="round" />
+          <circle cx={conductor.x} cy={conductor.y - 15 * conductor.scale} r={1.900 * conductor.scale} fill="#3A2A20" />
+        </g>
+      )}
+      <rect width={VIEW.wide} height={VIEW.tall} fill="url(#hall-light)" />
+      {heads.map(one => {
+        const spot = lens([one.x, one.y, one.z + 8.500]);
+        if (!spot) return null;
+        const size = Math.min(30, 2.300 * spot.scale);
+        return <path key={one.id} d={`M${spot.x - size * 2} ${spot.y + size * 5}V${spot.y + size * 2.200}q0 ${-size} ${size * 1.300} ${-size}a${size} ${size * 1.150} 0 1 1 ${size * 1.400} 0q${size * 1.300} 0 ${size * 1.300} ${size}V${spot.y + size * 5}Z`} fill={`hsl(18 ${20 - (seat.row - one.row)}% ${8 + (seat.row - one.row) * 1.5}%)`} />;
+      })}
+      {section.floor > 0 && railSteps.length > 1 && <path d={`M${railSteps.map(point => `${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join('L')}`} fill="none" stroke="#C99A55" strokeWidth={railWide} strokeLinecap="round" strokeLinejoin="round" />}
+    </svg>
+  );
+}
 
-// Token-pure color constants (StyleX constant-folds these at build time).
-// The four-step ramp mixes one chart token toward the page background so
-// every step re-derives per color scheme; hovers lift toward text-primary.
-// The categorical chart token is not defined by every theme, and one
-// unresolved var() invalidates the whole color-mix(), so it falls back to
-// the always-defined icon-green token.
-const GREEN = 'var(--color-data-categorical-green, var(--color-icon-green))';
+// ============= STYLES =============
 
-/**
- * Scheme-conditional palette, applied as an inline style on the map shell
- * and the phone sheet (the two ancestors of every consumer below). These
- * MUST stay in the inline style attribute rather than stylex.create: the
- * StyleX pipeline's lightningcss pass downlevels light-dark() into a
- * `--lightningcss-*` var() polyfill nothing defines, which invalidates
- * the whole declaration (SVG fills fell back to black). The dark arms use
- * higher mix percentages on the low steps — mixing toward a near-black
- * background perceptually compresses the ramp, so dark spreads Value away
- * from Standard and lifts Sold clear of the map background.
- */
-const SCHEME_VARS = {
-  '--vsp-ramp-1': `light-dark(color-mix(in oklab, ${GREEN} 88%, var(--color-background-body)), color-mix(in oklab, ${GREEN} 92%, var(--color-background-body)))`,
-  '--vsp-ramp-2': `light-dark(color-mix(in oklab, ${GREEN} 62%, var(--color-background-body)), color-mix(in oklab, ${GREEN} 68%, var(--color-background-body)))`,
-  '--vsp-ramp-3': `light-dark(color-mix(in oklab, ${GREEN} 42%, var(--color-background-body)), color-mix(in oklab, ${GREEN} 48%, var(--color-background-body)))`,
-  '--vsp-ramp-4': `light-dark(color-mix(in oklab, ${GREEN} 24%, var(--color-background-body)), color-mix(in oklab, ${GREEN} 32%, var(--color-background-body)))`,
-  '--vsp-sold': `light-dark(color-mix(in oklab, var(--color-text-secondary) 17%, var(--color-background-body)), color-mix(in oklab, var(--color-text-secondary) 46%, var(--color-background-body)))`,
-  '--vsp-overlay-shadow': 'light-dark(rgba(20, 24, 32, 0.14), rgba(0, 0, 0, 0.5))',
+const PALETTE = {
+  '--color-accent': 'light-dark(#0B5E68, #6CC9D3)',
+  '--color-text-accent': 'light-dark(#0B5E68, #7ED3DC)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #04262B)',
+  '--color-accent-muted': 'light-dark(#E6F1F2, #1A2B2D)',
+  '--color-background-body': 'light-dark(#FFFFFF, #131516)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #131516)',
+  '--color-text-secondary': 'light-dark(#5B6467, #A4ACAF)',
+  '--hall-0': 'light-dark(#0B4F59, #B5EEF4)',
+  '--hall-1': 'light-dark(#1F7F8B, #6FC6D0)',
+  '--hall-2': 'light-dark(#55A7B0, #4498A3)',
+  '--hall-3': 'light-dark(#8FC7CC, #2F6F79)',
+  '--hall-4': 'light-dark(#BCDDE0, #274F57)',
+  '--hall-sold': 'light-dark(#DDE1E2, #2B3033)',
+  '--hall-ground': 'light-dark(#F4F6F6, #191C1D)',
+  '--hall-slab': 'light-dark(#FFFFFF, #212527)',
+  '--hall-stage': 'light-dark(#EBD3B4, #6B4C30)',
+  '--hall-stage-ink': 'light-dark(#5A3B1C, #F0D9BA)',
+  '--hall-stage-line': 'light-dark(#D6B78F, #86633F)',
+  '--hall-pick': 'light-dark(#111416, #FFFFFF)',
+  '--hall-pick-ink': 'light-dark(#FFFFFF, #111416)',
 } as CSSProperties;
 
-const RAMP_1 = 'var(--vsp-ramp-1)';
-const RAMP_2 = 'var(--vsp-ramp-2)';
-const RAMP_3 = 'var(--vsp-ramp-3)';
-const RAMP_4 = 'var(--vsp-ramp-4)';
-const HOVER_LIFT = 'color-mix(in oklab, var(--color-text-primary) 20%, ';
-const SOLD_FILL = 'var(--vsp-sold)';
-const COMPANION_FILL = 'color-mix(in oklab, var(--color-accent) 16%, var(--color-background-body))';
-const FAINT_RIM = 'color-mix(in srgb, var(--color-text-primary) 16%, transparent)';
-/** Overlay-panel edge: lifts --color-border so panels read against the dark map. */
-const PANEL_EDGE = 'color-mix(in srgb, var(--color-text-primary) 14%, var(--color-border))';
+const NO_END = '@media (max-width: 1039px)';
+const PHONE = '@media (max-width: 639px)';
 
-const styles = stylex.create({
-  mapShell: {
-    position: 'relative',
-    height: '100%',
-    minHeight: 0,
-    overflow: 'hidden',
-    backgroundColor: 'var(--color-background-body)',
-    // <=640px: leave room for the bottom sheet's peek bar.
-    paddingBottom: {default: 0, '@media (max-width: 640px)': '96px'},
-  },
-  mapSvg: {display: 'block', width: '100%', height: '100%', touchAction: 'none', cursor: 'default'},
-  mapSvgPannable: {cursor: 'grab'},
-  mapSvgPanning: {cursor: 'grabbing', userSelect: 'none'},
-  // The "transition-wrapped transform": section zoom animates this group.
-  zoomGroup: {
-    transitionProperty: 'transform',
-    transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    transitionDuration: {default: '560ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
-  },
-  zoomGroupInstant: {transitionDuration: '0ms'},
-  // Section hulls: tappable slabs beneath the seats at overview zoom.
-  hull: {
-    cursor: 'pointer',
-    fill: {
-      default: 'color-mix(in oklab, var(--color-background-muted) 62%, transparent)',
-      ':hover': 'color-mix(in oklab, var(--color-background-muted) 92%, transparent)',
-    },
-    transitionProperty: 'fill',
-    transitionDuration: '160ms',
-  },
-  hullInactive: {
-    cursor: 'default',
-    pointerEvents: 'none',
-    fill: {
-      default: 'color-mix(in oklab, var(--color-background-muted) 40%, transparent)',
-      ':hover': 'color-mix(in oklab, var(--color-background-muted) 40%, transparent)',
-    },
-  },
-  // --- seat base + status × tier variants (the StyleX pilot's case) ---------
-  seat: {
-    transformBox: 'fill-box',
-    transformOrigin: 'center',
-    transitionProperty: 'transform, fill',
-    transitionDuration: {default: '150ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
-    strokeWidth: 0.8,
-    stroke: FAINT_RIM,
-    outlineWidth: '2px',
-    outlineOffset: '2px',
-    outlineColor: 'var(--color-text-primary)',
-    outlineStyle: {default: 'none', ':focus-visible': 'solid'},
-  },
-  seatInteractive: {cursor: 'pointer', transform: {default: 'scale(1)', ':hover': 'scale(1.35)'}},
-  tierPremium: {fill: {default: RAMP_1, ':hover': HOVER_LIFT + RAMP_1 + ')'}},
-  tierPreferred: {fill: {default: RAMP_2, ':hover': HOVER_LIFT + RAMP_2 + ')'}},
-  tierStandard: {fill: {default: RAMP_3, ':hover': HOVER_LIFT + RAMP_3 + ')'}},
-  tierValue: {fill: {default: RAMP_4, ':hover': HOVER_LIFT + RAMP_4 + ')'}},
-  seatHeld: {
-    fill: {default: 'url(#vsp-hold-hatch)', ':hover': 'url(#vsp-hold-hatch)'},
-    cursor: 'not-allowed',
-    transform: {default: 'scale(1)', ':hover': 'scale(1)'},
-  },
-  seatSold: {
-    fill: {default: SOLD_FILL, ':hover': SOLD_FILL},
-    cursor: 'default',
-    opacity: 0.8,
-    transform: {default: 'scale(1)', ':hover': 'scale(1)'},
-  },
-  seatCompanion: {
-    fill: {
-      default: COMPANION_FILL,
-      ':hover': 'color-mix(in oklab, var(--color-accent) 34%, var(--color-background-body))',
-    },
-    stroke: 'var(--color-accent)',
-    strokeWidth: 1.4,
-    strokeDasharray: '2.4 1.8',
-  },
-  seatSelected: {
-    fill: {default: 'var(--color-accent)', ':hover': 'var(--color-accent)'},
-    stroke: 'var(--color-text-primary)',
-    strokeWidth: 1.6,
-    strokeDasharray: 'none',
-    transform: {default: 'scale(1.18)', ':hover': 'scale(1.3)'},
-  },
-  seatPulse: {
-    animationName: {default: pulse, '@media (prefers-reduced-motion: reduce)': 'none'},
-    animationDuration: '700ms',
-    animationTimingFunction: 'ease-out',
-    animationIterationCount: 1,
-    animationFillMode: 'backwards',
-  },
-  // --- overlays ---------------------------------------------------------------
-  hud: {
-    position: 'absolute',
-    top: '12px',
-    insetInlineStart: '12px',
-    maxWidth: 'min(340px, calc(100% - 24px))',
-    paddingInline: '12px',
-    paddingBlock: '8px',
-    borderRadius: '10px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'var(--color-border)',
-    backgroundColor: 'color-mix(in srgb, var(--color-background-body) 88%, transparent)',
-    backdropFilter: 'blur(4px)',
-    pointerEvents: 'none',
-    zIndex: 2,
-  },
-  legendPanel: {
-    position: 'absolute',
-    top: '12px',
-    insetInlineEnd: '12px',
-    width: '212px',
-    borderRadius: '12px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: PANEL_EDGE,
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: '0 8px 24px var(--vsp-overlay-shadow)',
-    zIndex: 2,
-    // <=640px the legend lives inside the bottom sheet instead.
-    display: {default: 'block', '@media (max-width: 640px)': 'none'},
-  },
-  legendToggle: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: '8px',
-    width: '100%',
-    minHeight: '40px',
-    paddingInline: '12px',
-    paddingBlock: '8px',
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    color: 'var(--color-text-primary)',
-    font: 'inherit',
-    cursor: 'pointer',
-    outlineColor: 'var(--color-accent)',
-  },
-  legendBody: {paddingInline: '12px', paddingBottom: '12px'},
-  legendRow: {display: 'flex', alignItems: 'center', gap: '8px', minHeight: '24px'},
-  swatch: {
-    width: '13px',
-    height: '13px',
-    borderRadius: '50%',
-    flexShrink: 0,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: FAINT_RIM,
-  },
-  swatchPremium: {backgroundColor: RAMP_1},
-  swatchPreferred: {backgroundColor: RAMP_2},
-  swatchStandard: {backgroundColor: RAMP_3},
-  swatchValue: {backgroundColor: RAMP_4},
-  swatchHeld: {
-    backgroundImage:
-      'repeating-linear-gradient(45deg, var(--color-warning) 0 2px, var(--color-background-muted) 2px 5px)',
-  },
-  swatchSold: {backgroundColor: SOLD_FILL, opacity: 0.8},
-  swatchCompanion: {backgroundColor: COMPANION_FILL, borderStyle: 'dashed', borderColor: 'var(--color-accent)'},
-  swatchSelected: {backgroundColor: 'var(--color-accent)'},
-  miniMap: {
-    position: 'absolute',
-    bottom: {default: '12px', '@media (max-width: 640px)': '108px'},
-    insetInlineStart: '12px',
-    padding: '6px',
-    borderRadius: '10px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: PANEL_EDGE,
-    backgroundColor: 'color-mix(in srgb, var(--color-background-body) 94%, transparent)',
-    cursor: 'pointer',
-    zIndex: 2,
-    outlineColor: 'var(--color-accent)',
-  },
-  zoomControls: {
-    position: 'absolute',
-    bottom: '108px',
-    insetInlineEnd: '12px',
-    flexDirection: 'column',
-    gap: '6px',
-    zIndex: 2,
-    // The +/− cluster is the <=640px zoom affordance only.
-    display: {default: 'none', '@media (max-width: 640px)': 'flex'},
-  },
-  zoomButton: {
-    width: '42px',
-    height: '42px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: '10px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'var(--color-border)',
-    backgroundColor: {default: 'var(--color-background-body)', ':hover': 'var(--color-accent-muted)'},
-    color: 'var(--color-text-primary)',
-    cursor: 'pointer',
-    outlineColor: 'var(--color-accent)',
-  },
-  zoomButtonDisabled: {opacity: 0.4, cursor: 'default'},
-  // --- phone bottom sheet (the @media restructure) -----------------------------
-  sheet: {
-    position: 'fixed',
-    insetInlineStart: 0,
-    insetInlineEnd: 0,
-    bottom: 0,
-    zIndex: 30,
-    borderStartStartRadius: '16px',
-    borderStartEndRadius: '16px',
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'var(--color-border)',
-    backgroundColor: 'var(--color-background-body)',
-    boxShadow: '0 -8px 28px var(--vsp-overlay-shadow)',
-    overflow: 'hidden',
-    transitionProperty: 'height',
-    transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    transitionDuration: {default: '320ms', '@media (prefers-reduced-motion: reduce)': '0ms'},
-    height: '96px',
-    // Desktop: the sheet does not exist — the cart docks as a LayoutPanel.
-    display: {default: 'none', '@media (max-width: 640px)': 'block'},
-  },
-  sheetExpanded: {height: 'min(72dvh, 540px)'},
-  sheetHandle: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '10px',
-    width: '100%',
-    minHeight: '56px',
-    paddingInline: '16px',
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    color: 'var(--color-text-primary)',
-    font: 'inherit',
-    cursor: 'pointer',
-    outlineColor: 'var(--color-accent)',
-  },
-  sheetGrip: {
-    position: 'absolute',
-    top: '6px',
-    insetInlineStart: '50%',
-    transform: 'translateX(-50%)',
-    width: '36px',
-    height: '4px',
-    borderRadius: '2px',
-    backgroundColor: 'var(--color-border)',
-  },
-  sheetBody: {height: 'calc(100% - 56px)', overflowY: 'auto', paddingInline: '16px', paddingBottom: '24px'},
-  // --- misc ---------------------------------------------------------------------
-  railScroll: {height: '100%', minHeight: 0, overflowY: 'auto', padding: 'var(--spacing-4)'},
-  cartSeatRow: {display: 'flex', alignItems: 'center', gap: '8px', minHeight: '36px'},
-  visuallyHidden: {
-    position: 'absolute',
-    width: '1px',
-    height: '1px',
-    margin: '-1px',
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-  },
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  header: {display: 'flex', alignItems: 'center', columnGap: 12, minHeight: 36},
+  words: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px'},
+  note: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  small: {margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  main: {display: 'flex', flexDirection: 'column', height: {default: '100%', [NO_END]: 'auto'}},
+
+  // ---- prices ----
+  bar: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 20, rowGap: 10, paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 12},
+  prices: {display: 'flex', gap: {default: 6, [PHONE]: 4}, flexGrow: {default: 0, [PHONE]: 1}},
+  price: {display: 'flex', flexGrow: {default: 0, [PHONE]: 1}, justifyContent: 'center', alignItems: 'center', gap: 7, height: 34, paddingInline: {default: 12, [PHONE]: 6}, borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--color-border-emphasized)', borderRadius: 17, backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}, fontFamily: 'inherit', fontSize: 14, fontWeight: 600, color: 'inherit', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: 1},
+  priceOff: {color: 'var(--color-text-secondary)', fontWeight: 400, borderColor: 'var(--color-border)', textDecorationLine: 'line-through'},
+  dot: {width: 12, height: 12, borderRadius: 6, flexShrink: 0},
+  ink: (color: string) => ({backgroundColor: color}),
+  dim: {opacity: 0.3},
+  party: {display: 'flex', alignItems: 'center', gap: 4},
+  partyCount: {minWidth: 68, textAlign: 'center', fontSize: 14, whiteSpace: 'nowrap'},
+  gapStart: {marginInlineStart: 8, flexShrink: 0},
+
+  // ---- plan ----
+  planBox: {position: 'relative', flexGrow: 1, minHeight: 0, backgroundColor: 'var(--hall-ground)'},
+  scroller: {position: {default: 'absolute', [NO_END]: 'relative'}, inset: 0, overflow: 'auto', height: {default: 'auto', [NO_END]: 560, [PHONE]: 318}, scrollbarWidth: 'none', outline: {default: 'none', ':focus-visible': '3px solid var(--color-accent)'}, outlineOffset: -3},
+  plan: (size: string) => ({display: 'block', width: size, height: size, fontFamily: 'inherit', userSelect: 'none'}),
+  seats: {cursor: 'pointer'},
+  zoom: {position: 'absolute', insetBlockEnd: 14, insetInlineEnd: 14, display: 'flex', gap: 4, padding: 4, borderRadius: 24, backgroundColor: 'var(--color-background-surface)', boxShadow: 'var(--shadow-low)'},
+
+  // ---- panel ----
+  view: {display: 'block', width: '100%', height: 'auto', maxHeight: 420, backgroundColor: '#17110E'},
+  side: {paddingInline: {default: 24, [PHONE]: 16}, paddingBlock: 16, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 18, maxWidth: {default: 'none', [NO_END]: 640}, marginInline: 'auto'},
+  seatTitle: {fontSize: 19, lineHeight: '25px', letterSpacing: '-0.01em'},
+  where: {display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12},
+  wherePrice: {fontSize: 19, lineHeight: '25px', fontWeight: 600},
+  sideTitle: {fontSize: 15, lineHeight: '20px', marginBlockEnd: 4},
+  rows: {margin: 0, padding: 0, listStyle: 'none'},
+  ticket: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto 32px', alignItems: 'center', columnGap: 8, minHeight: 52, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontSize: 14, lineHeight: '20px'},
+  strong: {fontWeight: 600},
+  sum: {display: 'flex', justifyContent: 'space-between', gap: 12, margin: 0, fontSize: 14, lineHeight: '26px'},
+  figure: {margin: 0},
+  total: {display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 19, lineHeight: '26px', fontWeight: 650, marginBlockStart: 4, marginBlockEnd: 12},
+  totals: {margin: 0, paddingBlockStart: 8, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  done: {display: 'flex', alignItems: 'center', gap: 10, fontSize: 15, lineHeight: '22px', fontWeight: 600, color: 'var(--color-text-accent)'},
+  dock: {position: 'sticky', insetBlockEnd: 0, zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingInline: 16, paddingBlock: 12, backgroundColor: 'var(--color-background-surface)', borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)'},
+  dockTotal: {fontSize: 18, lineHeight: '24px', fontWeight: 650},
 });
 
-const TIER_SEAT_STYLE: Record<TierId, stylex.StyleXStyles> = {
-  premium: styles.tierPremium,
-  preferred: styles.tierPreferred,
-  standard: styles.tierStandard,
-  value: styles.tierValue,
-};
+// ============= PARTS =============
 
-const TIER_SWATCH_STYLE: Record<TierId, stylex.StyleXStyles> = {
-  premium: styles.swatchPremium,
-  preferred: styles.swatchPreferred,
-  standard: styles.swatchStandard,
-  value: styles.swatchValue,
-};
-
-// ---------------------------------------------------------------------------
-// SEAT DOT
-// ---------------------------------------------------------------------------
-
-/**
- * One seat: an invisible halo circle (the 26px hit target) under the
- * visible, focusable circle. Memoized so hover-HUD churn doesn't re-render
- * all 581 seats.
- */
-const SeatDot = memo(function SeatDot({
-  seat,
-  isSelected,
-  isFocusTarget,
-  pulseIndex,
-  pulseStamp,
-  onActivate,
-  onHover,
-  onHoverEnd,
-  onSeatFocus,
-}: {
-  seat: SeatFixture;
-  isSelected: boolean;
-  isFocusTarget: boolean;
-  pulseIndex: number;
-  pulseStamp: number;
-  onActivate: (seat: SeatFixture) => void;
-  onHover: (seat: SeatFixture) => void;
-  onHoverEnd: (seat: SeatFixture) => void;
-  onSeatFocus: (seat: SeatFixture) => void;
-}) {
-  const selectable = seat.status === 'available' || seat.status === 'companion';
-  const statusStyle =
-    seat.status === 'held'
-      ? styles.seatHeld
-      : seat.status === 'sold'
-        ? styles.seatSold
-        : seat.status === 'companion'
-          ? styles.seatCompanion
-          : null;
+function Mark() {
   return (
-    <g
-      data-vsp-seat
-      onClick={() => onActivate(seat)}
-      onPointerEnter={() => onHover(seat)}
-      onPointerLeave={() => onHoverEnd(seat)}>
-      <circle cx={seat.x} cy={seat.y} r={HALO_R} fill="transparent" aria-hidden />
-      <circle
-        // Re-keying only pulsed seats restarts the stagger animation.
-        key={pulseIndex >= 0 ? `pulse-${pulseStamp}` : 'seat'}
-        id={`vsp-seat-${seat.id}`}
-        cx={seat.x}
-        cy={seat.y}
-        r={SEAT_R}
-        role="button"
-        tabIndex={isFocusTarget ? 0 : -1}
-        aria-label={`${seatFullLabel(seat)} — ${TIERS[seat.tier].label} $${TIERS[seat.tier].price}, ${
-          isSelected ? 'in cart' : STATUS_LABELS[seat.status]
-        }`}
-        aria-pressed={isSelected}
-        aria-disabled={!selectable || undefined}
-        onFocus={() => onSeatFocus(seat)}
-        {...stylex.props(
-          styles.seat,
-          TIER_SEAT_STYLE[seat.tier],
-          selectable && styles.seatInteractive,
-          statusStyle,
-          isSelected && styles.seatSelected,
-          pulseIndex >= 0 && styles.seatPulse,
-        )}
-        style={pulseIndex >= 0 ? {animationDelay: `${pulseIndex * 70}ms`} : undefined}
-      />
-    </g>
-  );
-});
-
-// ---------------------------------------------------------------------------
-// LEGEND
-// ---------------------------------------------------------------------------
-
-const STATUS_LEGEND: Array<{style: stylex.StyleXStyles; label: string; hasIcon?: boolean}> = [
-  {style: styles.swatchSelected, label: 'In your cart'},
-  {style: styles.swatchHeld, label: 'Held by another buyer'},
-  {style: styles.swatchSold, label: 'Sold'},
-  {style: styles.swatchCompanion, label: 'Companion seat', hasIcon: true},
-];
-
-/** Tier ramp + seat-state key; rendered in the overlay and the sheet. */
-function LegendBody() {
-  return (
-    <VStack gap={1}>
-      {TIER_ORDER.map(tier => (
-        <div key={tier} {...stylex.props(styles.legendRow)}>
-          <span {...stylex.props(styles.swatch, TIER_SWATCH_STYLE[tier])} />
-          <StackItem size="fill">
-            <Text type="supporting" size="sm" color="secondary">
-              {TIERS[tier].label}
-            </Text>
-          </StackItem>
-          <Text type="supporting" size="sm" hasTabularNumbers>
-            ${TIERS[tier].price}
-          </Text>
-        </div>
-      ))}
-      <Divider />
-      {STATUS_LEGEND.map(entry => (
-        <div key={entry.label} {...stylex.props(styles.legendRow)}>
-          <span {...stylex.props(styles.swatch, entry.style)} />
-          {entry.hasIcon === true && (
-            <Icon icon={AccessibilityIcon} size="xsm" color="secondary" />
-          )}
-          <Text type="supporting" size="sm" color="secondary">
-            {entry.label}
-          </Text>
-        </div>
-      ))}
-      <Text type="supporting" size="sm" color="secondary">
-        Arrow keys walk a row · Enter selects
-      </Text>
-    </VStack>
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <rect x="9.500" y="5.500" width="9" height="4" rx="1.300" fill="var(--color-on-accent)" />
+      <path d="M8.500 14.500q5.500 3 11 0M6.500 18.500q7.500 4.300 15 0M5 22.300q9 5 18 0" fill="none" stroke="var(--color-on-accent)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MINI OVERVIEW
-// ---------------------------------------------------------------------------
+const PLAN = {left: -262, top: -58, wide: 524, tall: 368};
 
-/**
- * Persistent thumbnail of the whole house. The accent rectangle traces the
- * current viewport, the active section fills in, and tapping it exits zoom.
- */
-function MiniOverview({
-  activeSectionId,
-  visible,
-  isZoomed,
-  onExit,
-}: {
-  activeSectionId: string | null;
-  visible: ViewBox | null;
-  isZoomed: boolean;
-  onExit: () => void;
-}) {
-  // Always trace a viewport rectangle: the current view box when zoomed,
-  // the full house otherwise — the widget's whole job is "where am I".
-  const frame = visible ?? {x: 10, y: 10, w: VIEW_W - 20, h: VIEW_H - 20};
-  return (
-    <button
-      type="button"
-      aria-label={
-        isZoomed ? 'Overview map — tap to exit zoom' : 'Overview map — showing full theater'
-      }
-      onClick={onExit}
-      {...stylex.props(styles.miniMap)}>
-      <svg width={128} height={90} viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} aria-hidden>
-        <rect
-          x={330}
-          y={16}
-          width={340}
-          height={38}
-          rx={10}
-          fill="color-mix(in oklab, var(--color-text-secondary) 18%, var(--color-background-muted))"
-          stroke="color-mix(in oklab, var(--color-text-secondary) 40%, var(--color-border))"
-          strokeWidth={3}
-        />
-        {SECTION_HULLS.map(hull => (
-          <rect
-            key={hull.id}
-            x={hull.view.x}
-            y={hull.view.y}
-            width={hull.view.w}
-            height={hull.view.h}
-            rx={16}
-            fill={
-              hull.id === activeSectionId
-                ? 'color-mix(in oklab, var(--color-accent) 45%, var(--color-background-muted))'
-                : 'color-mix(in oklab, var(--color-text-secondary) 26%, var(--color-background-muted))'
-            }
-            stroke="color-mix(in oklab, var(--color-text-secondary) 40%, var(--color-border))"
-            strokeWidth={3}
-          />
-        ))}
-        <rect
-          x={frame.x}
-          y={frame.y}
-          width={frame.w}
-          height={frame.h}
-          rx={12}
-          fill="color-mix(in srgb, var(--color-accent) 14%, transparent)"
-          stroke="var(--color-accent)"
-          strokeWidth={14}
-        />
-      </svg>
-    </button>
-  );
+function slab(section: Section): string {
+  const inner = section.first - 7;
+  const outer = section.first + (section.rows - 1) * section.gap + 7;
+  const [ax, ay] = onArc(inner, section.from - 0.6);
+  const [bx, by] = onArc(inner, section.to + 0.6);
+  const [cx, cy] = onArc(outer, section.to + 0.6);
+  const [dx, dy] = onArc(outer, section.from - 0.6);
+  return `M${ax} ${ay}A${inner} ${inner} 0 0 0 ${bx} ${by}L${cx} ${cy}A${outer} ${outer} 0 0 1 ${dx} ${dy}Z`;
 }
 
-// ---------------------------------------------------------------------------
-// BEST AVAILABLE + CART (shared by the desktop rail and the phone sheet)
-// ---------------------------------------------------------------------------
+const LABELS: [string, number][] = [['Main floor', 19], ['Balcony', 154], ['Upper balcony', 225]];
 
-function BestAvailablePanel({
-  partySize,
-  onPartyChange,
-  onFind,
-}: {
-  partySize: number;
-  onPartyChange: (next: number) => void;
-  onFind: () => void;
-}) {
-  return (
-    <VStack gap={2}>
-      <Text type="label" size="sm" color="secondary">
-        Best available
-      </Text>
-      <HStack gap={2} vAlign="center">
-        <IconButton
-          label="Fewer seats"
-          icon={<Icon icon={MinusIcon} size="sm" />}
-          variant="secondary"
-          size="sm"
-          isDisabled={partySize <= 1}
-          onClick={() => onPartyChange(partySize - 1)}
-        />
-        <Text type="body" weight="semibold" hasTabularNumbers>
-          {partySize}
-        </Text>
-        <IconButton
-          label="More seats"
-          icon={<Icon icon={PlusIcon} size="sm" />}
-          variant="secondary"
-          size="sm"
-          isDisabled={partySize >= MAX_PARTY}
-          onClick={() => onPartyChange(partySize + 1)}
-        />
-        <StackItem size="fill">
-          <Button
-            label={`Find ${partySize} together`}
-            size="sm"
-            icon={<Icon icon={SparklesIcon} size="sm" />}
-            onClick={onFind}
-          />
-        </StackItem>
-      </HStack>
-      <Text type="supporting" size="sm" color="secondary">
-        Scans ranked rows for the best contiguous block and pulses the picks.
-      </Text>
-    </VStack>
-  );
-}
+/** The stage, tiers and seats. Sold seats never change, so they are drawn once. */
+const HALL_ART = (
+  <g>
+    {SECTIONS.map(section => (
+      <path key={section.id} d={slab(section)} fill="var(--hall-slab)" stroke="var(--hall-slab)" strokeWidth="5" strokeLinejoin="round" />
+    ))}
+    <path d="M-66 0-48 -46H48L66 0Q0 13-66 0Z" fill="var(--hall-stage)" stroke="var(--hall-stage)" strokeWidth="5" strokeLinejoin="round" />
+    {[16, 26, 36].map(radius => (
+      <path key={radius} d={`M${-radius * 1.150} -5A${radius * 1.150} ${radius} 0 0 1 ${radius * 1.150} -5`} fill="none" stroke="var(--hall-stage-line)" strokeWidth="3" strokeLinecap="round" strokeDasharray="0.1 6" />
+    ))}
+    {SEATS.filter(seat => seat.isSold).map(seat => (
+      <circle key={seat.id} cx={seat.x.toFixed(1)} cy={seat.y.toFixed(1)} r="2.200" fill="var(--hall-sold)" />
+    ))}
+  </g>
+);
 
-interface CartGroup {
-  tier: TierId;
-  seats: SeatFixture[];
-  subtotal: number;
-}
+// ============= PAGE =============
 
-function CartBody({
-  groups,
-  seatTotal,
-  onRemove,
-  onClear,
-}: {
-  groups: CartGroup[];
-  seatTotal: number;
-  onRemove: (seat: SeatFixture) => void;
-  onClear: () => void;
-}) {
-  if (seatTotal === 0) {
-    return (
-      <EmptyState
-        icon={<Icon icon={ArmchairIcon} size="lg" />}
-        title="No seats yet"
-        description="Tap a section to zoom in, then tap green seats to add them — or let Best available pick a block for you."
-        isCompact
-      />
-    );
-  }
-  const subtotal = groups.reduce((sum, group) => sum + group.subtotal, 0);
-  const fees = seatTotal * SERVICE_FEE;
-  const totalRows: Array<[string, number, boolean]> = [
-    ['Subtotal', subtotal, false],
-    [`Service fees · ${seatTotal} × ${formatMoney(SERVICE_FEE)}`, fees, false],
-    ['Total', subtotal + fees, true],
-  ];
-  return (
-    <VStack gap={3}>
-      {groups.map(group => (
-        <VStack gap={1} key={group.tier}>
-          <HStack gap={2} vAlign="center">
-            <StackItem size="fill">
-              <Text type="label" size="sm" color="secondary">
-                {TIERS[group.tier].label} · {group.seats.length} ×{' '}
-                {formatMoney(TIERS[group.tier].price)}
-              </Text>
-            </StackItem>
-            <Text type="supporting" size="sm" hasTabularNumbers>
-              {formatMoney(group.subtotal)}
-            </Text>
-          </HStack>
-          {group.seats.map(seat => (
-            <div key={seat.id} {...stylex.props(styles.cartSeatRow)}>
-              <StackItem size="fill">
-                <Text type="body" size="sm">
-                  {seatFullLabel(seat)}
-                </Text>
-              </StackItem>
-              {seat.status === 'companion' && (
-                <Icon icon={AccessibilityIcon} size="sm" color="secondary" />
-              )}
-              <IconButton
-                label={`Remove ${seatFullLabel(seat)}`}
-                icon={<Icon icon={Trash2Icon} size="sm" />}
-                variant="ghost"
-                size="sm"
-                onClick={() => onRemove(seat)}
-              />
-            </div>
-          ))}
-        </VStack>
-      ))}
-      <Divider />
-      <VStack gap={1}>
-        {totalRows.map(([label, amount, isTotal]) => (
-          <HStack gap={2} vAlign="center" key={label}>
-            <StackItem size="fill">
-              <Text
-                type={isTotal ? 'body' : 'supporting'}
-                weight={isTotal ? 'semibold' : undefined}
-                color={isTotal ? undefined : 'secondary'}>
-                {label}
-              </Text>
-            </StackItem>
-            <Text
-              type={isTotal ? 'body' : 'supporting'}
-              weight={isTotal ? 'semibold' : undefined}
-              hasTabularNumbers>
-              {formatMoney(amount)}
-            </Text>
-          </HStack>
-        ))}
-      </VStack>
-      <HStack gap={2} vAlign="center">
-        <Button
-          label="Clear all"
-          variant="ghost"
-          size="sm"
-          onClick={onClear}
-        />
-        <StackItem size="fill" />
-        <Button
-          label={`Checkout ${seatTotal} seat${seatTotal === 1 ? '' : 's'}`}
-          size="sm"
-          icon={<Icon icon={TicketIcon} size="sm" />}
-        />
-      </HStack>
-    </VStack>
-  );
-}
+export default function VenueSeatPicker() {
+  const hasEnd = useMediaQuery('(min-width: 1040px)', true);
+  const isPhone = useMediaQuery('(max-width: 639px)', false);
+  const [picked, setPicked] = useState(FIRST_PICK);
+  const [off, setOff] = useState<number[]>([]);
+  const [count, setCount] = useState(2);
+  const [looking, setLooking] = useState<string | null>(null);
+  const [focus, setFocus] = useState(FIRST_PICK[0]);
+  const [zoom, setZoom] = useState(1);
+  const [aim, setAim] = useState<[number, number] | null>(null);
+  const [isHeld, setIsHeld] = useState(false);
+  const [says, setSays] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
 
-// ---------------------------------------------------------------------------
-// PAGE
-// ---------------------------------------------------------------------------
+  const tickets = picked.flatMap(id => BY_ID.get(id) ?? []);
+  const seen = BY_ID.get(looking ?? '') ?? BY_ID.get(focus) ?? SEATS[0];
+  const sum = tickets.reduce((total, seat) => total + PRICES[seat.price], 0);
+  const total = sum + tickets.length * FEE;
+  const isOpen = (seat: Seat) => !seat.isSold && !off.includes(seat.price);
 
-interface ZoomState {
-  sectionId: string;
-  view: ViewBox;
-  maxScale: number;
-}
-
-export default function VenueSeatPickerTemplate() {
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [zoom, setZoom] = useState<ZoomState | null>(null);
-  const [phoneZoomIdx, setPhoneZoomIdx] = useState(0);
-  const [pan, setPan] = useState({x: 0, y: 0});
-  const [isPanning, setIsPanning] = useState(false);
-  const [hudSeat, setHudSeat] = useState<SeatFixture | null>(null);
-  const [focusSeatId, setFocusSeatId] = useState<string | null>(null);
-  const [legendOpen, setLegendOpen] = useState(true);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [partySize, setPartySize] = useState(2);
-  const [pulseBatch, setPulseBatch] = useState<{stamp: number; ids: string[]}>({
-    stamp: 0,
-    ids: [],
-  });
-  const [announcement, setAnnouncement] = useState('');
-
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  // Latest-selection mirror so seat callbacks stay identity-stable for the
-  // memoized SeatDots without doing side effects inside state updaters.
-  const selectedRef = useRef(selectedIds);
-  selectedRef.current = selectedIds;
-  const panRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    panX: number;
-    panY: number;
-    unitsPerPx: number;
-  } | null>(null);
-
-  // Responsive contract: <=960px narrows the rail; <=640px drops it for the
-  // StyleX bottom sheet and switches zoom to +/− buttons + drag panning.
-  const isNarrow = useMediaQuery('(max-width: 960px)');
-  const isPhone = useMediaQuery('(max-width: 640px)');
-
-  // ---- current transform (one pipeline for both zoom modes) ----
-  const phoneScale = PHONE_ZOOMS[phoneZoomIdx];
-  const scale = isPhone ? phoneScale : zoom != null ? viewScale(zoom.view, zoom.maxScale) : 1;
-  const center =
-    !isPhone && zoom != null
-      ? {x: zoom.view.x + zoom.view.w / 2, y: zoom.view.y + zoom.view.h / 2}
-      : {x: VIEW_W / 2, y: VIEW_H / 2};
-  const isZoomed = scale > 1.001;
-  const zoomCss = isZoomed
-    ? `translate(${round1(pan.x)}px, ${round1(pan.y)}px) translate(${VIEW_W / 2}px, ${
-        VIEW_H / 2
-      }px) scale(${Math.round(scale * 1000) / 1000}) translate(${-round1(center.x)}px, ${-round1(
-        center.y,
-      )}px)`
-    : 'none';
-
-  /** Viewport rectangle in map coordinates — feeds the mini-overview. */
-  const visibleBox: ViewBox | null = isZoomed
-    ? {
-        x: round1(center.x - pan.x / scale - VIEW_W / scale / 2),
-        y: round1(center.y - pan.y / scale - VIEW_H / scale / 2),
-        w: round1(VIEW_W / scale),
-        h: round1(VIEW_H / scale),
-      }
-    : null;
-
-  // ---- derived cart ----
-  const cartGroups = useMemo<CartGroup[]>(() => {
-    const groups: CartGroup[] = [];
-    for (const tier of TIER_ORDER) {
-      const seats = [...selectedIds]
-        .flatMap(id => {
-          const seat = SEAT_BY_ID.get(id);
-          return seat != null && seat.tier === tier ? [seat] : [];
-        })
-        .sort((a, b) => a.id.localeCompare(b.id));
-      if (seats.length > 0) {
-        groups.push({
-          tier,
-          seats,
-          subtotal: seats.length * TIERS[tier].price,
-        });
-      }
-    }
-    return groups;
-  }, [selectedIds]);
-  const seatTotal = selectedIds.size;
-  const cartTotal =
-    cartGroups.reduce((sum, group) => sum + group.subtotal, 0) +
-    seatTotal * SERVICE_FEE;
-
-  const pulseIndexById = useMemo(() => {
-    const map = new Map<string, number>();
-    pulseBatch.ids.forEach((id, index) => map.set(id, index));
-    return map;
-  }, [pulseBatch]);
-
-  // ---- zoom + pan ----
-  const resetView = useCallback(() => {
-    setZoom(null);
-    setPhoneZoomIdx(0);
-    setPan({x: 0, y: 0});
-    setAnnouncement('Showing the full theater');
-  }, []);
-
-  const zoomToSection = useCallback((sectionId: string) => {
-    const spec = SECTIONS.find(section => section.id === sectionId);
-    setZoom({sectionId, view: SECTION_VIEWS[sectionId], maxScale: 3});
-    setPan({x: 0, y: 0});
-    setAnnouncement(`Zoomed to ${spec?.label ?? sectionId}`);
-  }, []);
-
-  const stepPhoneZoom = useCallback(
-    (delta: number) => {
-      const next = Math.min(
-        PHONE_ZOOMS.length - 1,
-        Math.max(0, phoneZoomIdx + delta),
-      );
-      setPhoneZoomIdx(next);
-      if (next === 0) {
-        setPan({x: 0, y: 0});
-      }
-    },
-    [phoneZoomIdx],
-  );
-
-  const handlePanStart = (event: ReactPointerEvent<SVGSVGElement>) => {
-    if (!isZoomed) {
-      return;
-    }
-    if ((event.target as Element).closest('[data-vsp-seat]') != null) {
-      return;
-    }
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (rect == null || rect.width === 0) {
-      return;
-    }
-    panRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      panX: pan.x,
-      panY: pan.y,
-      unitsPerPx: VIEW_W / rect.width,
-    };
-    setIsPanning(true);
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-
-  const handlePanMove = (event: ReactPointerEvent<SVGSVGElement>) => {
-    const drag = panRef.current;
-    if (drag == null || drag.pointerId !== event.pointerId) {
-      return;
-    }
-    const limit = 520 * scale;
-    const clamp = (value: number) => Math.min(limit, Math.max(-limit, value));
-    setPan({
-      x: clamp(drag.panX + (event.clientX - drag.startX) * drag.unitsPerPx),
-      y: clamp(drag.panY + (event.clientY - drag.startY) * drag.unitsPerPx),
-    });
-  };
-
-  const handlePanEnd = () => {
-    panRef.current = null;
-    setIsPanning(false);
-  };
-
-  // ---- selection ----
-  const toggleSeat = useCallback((seat: SeatFixture) => {
-    if (seat.status === 'sold') {
-      setAnnouncement(`${seatFullLabel(seat)} is sold`);
-      return;
-    }
-    if (seat.status === 'held') {
-      setAnnouncement(`${seatFullLabel(seat)} is held by another buyer`);
-      return;
-    }
-    const next = new Set(selectedRef.current);
-    if (next.has(seat.id)) {
-      next.delete(seat.id);
-      setAnnouncement(
-        `Removed ${seatFullLabel(seat)}. ${next.size} seat${
-          next.size === 1 ? '' : 's'
-        } in cart.`,
-      );
-    } else if (next.size >= MAX_SELECTION) {
-      setAnnouncement(`Selection limit is ${MAX_SELECTION} seats`);
-      return;
-    } else {
-      next.add(seat.id);
-      setAnnouncement(
-        `Added ${seatFullLabel(seat)} — ${TIERS[seat.tier].label} $${
-          TIERS[seat.tier].price
-        }. ${next.size} seat${next.size === 1 ? '' : 's'} in cart.`,
-      );
-    }
-    setSelectedIds(next);
-  }, []);
-
-  /**
-   * Seat activation: from the desktop overview a tap zooms the seat's
-   * section (seats are still map-scale); once zoomed — or on phones, where
-   * +/− owns zoom — taps toggle the seat itself.
-   */
-  const activateSeat = useCallback(
-    (seat: SeatFixture) => {
-      if (!isPhone && zoom == null) {
-        zoomToSection(seat.sectionId);
-        return;
-      }
-      toggleSeat(seat);
-    },
-    [isPhone, zoom, zoomToSection, toggleSeat],
-  );
-
-  const clearCart = useCallback(() => {
-    setSelectedIds(new Set());
-    setAnnouncement('Cart cleared');
-  }, []);
-
-  // ---- hover / focus HUD ----
-  const handleHover = useCallback((seat: SeatFixture) => {
-    setHudSeat(seat);
-  }, []);
-  const handleHoverEnd = useCallback((seat: SeatFixture) => {
-    setHudSeat(prev => (prev != null && prev.id === seat.id ? null : prev));
-  }, []);
-  const handleSeatFocus = useCallback((seat: SeatFixture) => {
-    setFocusSeatId(seat.id);
-    setHudSeat(seat);
-  }, []);
-
-  // ---- best available ----
-  const findBest = useCallback(() => {
-    const block = findBestBlock(partySize, selectedIds);
-    if (block == null) {
-      setAnnouncement(
-        `No block of ${partySize} adjacent seats is available — try a smaller party`,
-      );
-      return;
-    }
-    if (selectedIds.size + block.length > MAX_SELECTION) {
-      setAnnouncement(
-        `Adding ${block.length} seats would pass the ${MAX_SELECTION}-seat limit`,
-      );
-      return;
-    }
-    const first = block[0];
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      for (const seat of block) {
-        next.add(seat.id);
-      }
-      return next;
-    });
-    setPulseBatch(prev => ({stamp: prev.stamp + 1, ids: block.map(seat => seat.id)}));
-    // Center the viewport on the block: a tight view box on desktop, a
-    // pan offset at a fixed phone zoom level on phones.
-    const blockView = computeView(block, 90, 70);
-    if (isPhone) {
-      const zoomLevel = 2;
-      const z = PHONE_ZOOMS[zoomLevel];
-      const bx = blockView.x + blockView.w / 2;
-      const by = blockView.y + blockView.h / 2;
-      setPhoneZoomIdx(zoomLevel);
-      setPan({x: (VIEW_W / 2 - bx) * z, y: (VIEW_H / 2 - by) * z});
-    } else {
-      setZoom({sectionId: first.sectionId, view: blockView, maxScale: 3.4});
-      setPan({x: 0, y: 0});
-    }
-    setFocusSeatId(first.id);
-    setAnnouncement(
-      `Best available: ${block.length} seats in ${first.sectionLabel} row ${first.rowLabel}, starting at seat ${first.seatNumber}`,
-    );
-  }, [partySize, selectedIds, isPhone]);
-
-  // Move DOM focus onto the first pulsed seat once the batch renders.
+  // After zooming, bring the tapped spot to the middle.
   useEffect(() => {
-    if (pulseBatch.ids.length > 0) {
-      document.getElementById(`vsp-seat-${pulseBatch.ids[0]}`)?.focus();
-    }
-  }, [pulseBatch]);
+    const view = box.current;
+    if (!view || !aim) return;
+    const drawn = Math.min(view.clientWidth / PLAN.wide, view.clientHeight / PLAN.tall) * zoom;
+    view.scrollLeft = view.scrollWidth / 2 + (aim[0] - (PLAN.left + PLAN.wide / 2)) * drawn - view.clientWidth / 2;
+    view.scrollTop = view.scrollHeight / 2 + (aim[1] - (PLAN.top + PLAN.tall / 2)) * drawn - view.clientHeight / 2;
+  }, [zoom, aim]);
 
-  // ---- keyboard seat walking ----
-  const focusSeatDom = useCallback((seat: SeatFixture) => {
-    setFocusSeatId(seat.id);
-    document.getElementById(`vsp-seat-${seat.id}`)?.focus();
-  }, []);
-
-  const handleMapKeyDown = (event: ReactKeyboardEvent<SVGSVGElement>) => {
-    const currentId = focusSeatId ?? DEFAULT_FOCUS_SEAT.id;
-    const seat = SEAT_BY_ID.get(currentId);
-    if (seat == null) {
-      return;
-    }
-    const row = ROW_BY_KEY.get(seat.rowKey);
-    if (row == null) {
-      return;
-    }
-    const moveWithinRow = (delta: number) => {
-      const next = row.seats[seat.rowPos + delta];
-      if (next != null) {
-        focusSeatDom(next);
-      }
-    };
-    const moveAcrossRows = (delta: number) => {
-      const rows = SECTION_ROWS.get(seat.sectionId) ?? [];
-      const rowIdx = rows.findIndex(candidate => candidate.key === row.key);
-      const target = rows[rowIdx + delta];
-      if (target == null) {
-        return;
-      }
-      // Keep the relative row position so walking up an arc stays put.
-      const ratio =
-        row.seats.length > 1 ? seat.rowPos / (row.seats.length - 1) : 0.5;
-      const pos = Math.min(
-        target.seats.length - 1,
-        Math.max(0, Math.round(ratio * (target.seats.length - 1))),
-      );
-      focusSeatDom(target.seats[pos]);
-    };
-    switch (event.key) {
-      case 'ArrowRight':
-        event.preventDefault();
-        moveWithinRow(1);
-        break;
-      case 'ArrowLeft':
-        event.preventDefault();
-        moveWithinRow(-1);
-        break;
-      case 'ArrowDown':
-        event.preventDefault();
-        moveAcrossRows(1);
-        break;
-      case 'ArrowUp':
-        event.preventDefault();
-        moveAcrossRows(-1);
-        break;
-      case 'Home':
-        event.preventDefault();
-        focusSeatDom(row.seats[0]);
-        break;
-      case 'End':
-        event.preventDefault();
-        focusSeatDom(row.seats[row.seats.length - 1]);
-        break;
-      case 'Enter':
-      case ' ':
-        event.preventDefault();
-        activateSeat(seat);
-        break;
-      case 'Escape':
-        event.preventDefault();
-        resetView();
-        break;
-      default:
-        break;
-    }
+  const toggle = (seat: Seat) => {
+    if (!isOpen(seat) && !picked.includes(seat.id)) return;
+    setFocus(seat.id);
+    setIsHeld(false);
+    if (picked.includes(seat.id)) setPicked(picked.filter(id => id !== seat.id));
+    else if (picked.length >= MOST) setSays(`You can pick up to ${MOST} seats.`);
+    else setPicked([...picked, seat.id]);
   };
 
-  // ---- map stage ----
-  const focusTargetId = focusSeatId ?? DEFAULT_FOCUS_SEAT.id;
-  const hullsInteractive = !isPhone && zoom == null;
+  const spotUnder = (event: MouseEvent<SVGSVGElement>): [number, number] => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const scale = Math.min(bounds.width / PLAN.wide, bounds.height / PLAN.tall);
+    return [PLAN.left + PLAN.wide / 2 + (event.clientX - bounds.left - bounds.width / 2) / scale, PLAN.top + PLAN.tall / 2 + (event.clientY - bounds.top - bounds.height / 2) / scale];
+  };
+  const seatNear = ([x, y]: [number, number]): Seat | null => {
+    let best: Seat | null = null;
+    let least = 7;
+    for (const seat of SEATS) {
+      const away = Math.hypot(seat.x - x, seat.y - y);
+      if (away < least) {
+        least = away;
+        best = seat;
+      }
+    }
+    return best;
+  };
 
-  const mapStage = (
-    <div {...stylex.props(styles.mapShell)} style={SCHEME_VARS}>
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-        preserveAspectRatio="xMidYMid meet"
-        role="group"
-        aria-label={`Seat map of ${SHOW.venue} — ${SEAT_COUNT} seats`}
-        aria-describedby="vsp-map-keys"
-        onKeyDown={handleMapKeyDown}
-        onPointerDown={handlePanStart}
-        onPointerMove={handlePanMove}
-        onPointerUp={handlePanEnd}
-        onPointerCancel={handlePanEnd}
-        {...stylex.props(
-          styles.mapSvg,
-          isZoomed && styles.mapSvgPannable,
-          isPanning && styles.mapSvgPanning,
-        )}>
-        <defs>
-          {/* Held seats hatch with token strokes so the stripes re-derive
-              per color scheme. */}
-          <pattern
-            id="vsp-hold-hatch"
-            width={4}
-            height={4}
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)">
-            <rect width={4} height={4} fill="var(--color-background-muted)" />
-            <line x1={0} y1={0} x2={0} y2={4} stroke="var(--color-warning)" strokeWidth={1.6} />
-          </pattern>
-        </defs>
-        <g
-          style={{transform: zoomCss}}
-          {...stylex.props(styles.zoomGroup, isPanning && styles.zoomGroupInstant)}>
-          {/* Stage */}
-          <rect
-            x={330}
-            y={16}
-            width={340}
-            height={40}
-            rx={10}
-            fill="var(--color-background-muted)"
-            stroke="var(--color-border)"
-          />
-          <text
-            x={500}
-            y={42}
-            textAnchor="middle"
-            fontSize={15}
-            fontWeight={600}
-            letterSpacing={4}
-            fill="var(--color-text-secondary)">
-            STAGE
-          </text>
-          {/* Section hulls: tap-to-zoom targets, silhouettes, and labels. */}
-          {SECTION_HULLS.map(hull => (
-            <rect
-              key={hull.id}
-              x={hull.view.x}
-              y={hull.view.y}
-              width={hull.view.w}
-              height={hull.view.h}
-              rx={14}
-              aria-label={`Zoom to ${hull.label}`}
-              role={hullsInteractive ? 'button' : undefined}
-              onClick={hullsInteractive ? () => zoomToSection(hull.id) : undefined}
-              {...stylex.props(styles.hull, !hullsInteractive && styles.hullInactive)}
-            />
-          ))}
-          {/* Seats */}
-          {SEATS.map(seat => (
-            <SeatDot
-              key={seat.id}
-              seat={seat}
-              isSelected={selectedIds.has(seat.id)}
-              isFocusTarget={seat.id === focusTargetId}
-              pulseIndex={pulseIndexById.get(seat.id) ?? -1}
-              pulseStamp={pulseBatch.stamp}
-              onActivate={activateSeat}
-              onHover={handleHover}
-              onHoverEnd={handleHoverEnd}
-              onSeatFocus={handleSeatFocus}
-            />
-          ))}
-          {/* Section labels paint after the seats. Arc labels anchor in the
-              seat-free lane in front of each section's first row; the
-              token-halo stays as insurance for the hull-top box labels. */}
-          {SECTION_HULLS.map(hull => (
-            <text
-              key={hull.id}
-              x={hull.labelX}
-              y={hull.labelY}
-              textAnchor="middle"
-              fontSize={12}
-              fontWeight={600}
-              letterSpacing={1.2}
-              fill="var(--color-text-secondary)"
-              stroke="var(--color-background-body)"
-              strokeWidth={3}
-              paintOrder="stroke"
-              pointerEvents="none">
-              {hull.label.toUpperCase()}
-            </text>
-          ))}
-        </g>
-      </svg>
+  const onPress = (event: MouseEvent<SVGSVGElement>) => {
+    const spot = spotUnder(event);
+    setSays(null);
+    if (isPhone && zoom === 1) {
+      setAim(spot);
+      setZoom(3.2);
+      return;
+    }
+    const seat = seatNear(spot);
+    if (seat) toggle(seat);
+  };
+  const onMove = (event: MouseEvent<SVGSVGElement>) => {
+    if (isPhone) return;
+    const seat = seatNear(spotUnder(event));
+    const next = seat && isOpen(seat) ? seat.id : null;
+    if (next !== looking) setLooking(next);
+  };
 
-      {/* Row/seat/price HUD — driven by hover AND keyboard focus. */}
-      {hudSeat != null && (
-        <div {...stylex.props(styles.hud)} aria-hidden>
-          <VStack gap={0}>
-            <Text type="body" size="sm" weight="semibold">
-              {seatFullLabel(hudSeat)}
-            </Text>
-            <Text type="supporting" size="sm" color="secondary">
-              {TIERS[hudSeat.tier].label} · ${TIERS[hudSeat.tier].price} ·{' '}
-              {selectedIds.has(hudSeat.id) ? 'in cart' : STATUS_LABELS[hudSeat.status]}
-            </Text>
-          </VStack>
-        </div>
-      )}
+  /** Arrow keys walk to the nearest open seat in that direction. */
+  const onKey = (event: KeyboardEvent) => {
+    const from = BY_ID.get(focus) ?? SEATS[0];
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      toggle(from);
+      return;
+    }
+    const way: Record<string, [number, number]> = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+    const go = way[event.key];
+    if (!go) return;
+    event.preventDefault();
+    let best: Seat | null = null;
+    let least = Infinity;
+    for (const seat of SEATS) {
+      if (seat.id === from.id || !isOpen(seat)) continue;
+      const along = (seat.x - from.x) * go[0] + (seat.y - from.y) * go[1];
+      const aside = Math.abs((seat.x - from.x) * go[1]) + Math.abs((seat.y - from.y) * go[0]);
+      if (along < 3) continue;
+      if (along + aside * 3 < least) {
+        least = along + aside * 3;
+        best = seat;
+      }
+    }
+    if (best) setFocus(best.id);
+  };
 
-      {/* Collapsible legend overlay (desktop; the sheet carries it on phones). */}
-      <div {...stylex.props(styles.legendPanel)}>
-        <button
-          type="button"
-          aria-expanded={legendOpen}
-          onClick={() => setLegendOpen(open => !open)}
-          {...stylex.props(styles.legendToggle)}>
-          <Text type="label" size="sm">
-            Pricing &amp; legend
-          </Text>
-          <Icon icon={legendOpen ? ChevronUpIcon : ChevronDownIcon} size="sm" />
-        </button>
-        {legendOpen && (
-          <div {...stylex.props(styles.legendBody)}>
-            <LegendBody />
+  const find = () => {
+    const group = bestTogether(count, seat => !off.includes(seat.price));
+    setIsHeld(false);
+    if (!group) {
+      setSays(`No ${count} seats together at these prices.`);
+      return;
+    }
+    setSays(null);
+    setPicked(group.map(seat => seat.id));
+    setFocus(group[0].id);
+    setAim([group[0].x, group[0].y]);
+  };
+
+  const side = (
+    <div>
+      <SeatView seat={seen} />
+      <div {...stylex.props(s.side)}>
+        <section>
+          <div {...stylex.props(s.where)}>
+            <Heading level={2} xstyle={s.seatTitle}>
+              Row {rowName(seen)}, seat {seen.place + 1}
+            </Heading>
+            <span {...stylex.props(s.wherePrice)}>{dollars(PRICES[seen.price])}</span>
           </div>
-        )}
-      </div>
-
-      <MiniOverview
-        activeSectionId={!isPhone && zoom != null ? zoom.sectionId : null}
-        visible={visibleBox}
-        isZoomed={isZoomed}
-        onExit={resetView}
-      />
-
-      {/* <=640px zoom cluster: +/− steps and a reset, per the phone contract. */}
-      <div {...stylex.props(styles.zoomControls)}>
-        {(
-          [
-            ['Zoom in', ZoomInIcon, phoneZoomIdx >= PHONE_ZOOMS.length - 1, () => stepPhoneZoom(1)],
-            ['Zoom out', ZoomOutIcon, phoneZoomIdx === 0, () => stepPhoneZoom(-1)],
-            ['Reset view', RotateCcwIcon, false, resetView],
-          ] as const
-        ).map(([label, icon, isDisabled, onClick]) => (
-          <button
-            key={label}
-            type="button"
-            aria-label={label}
-            disabled={isDisabled}
-            onClick={onClick}
-            {...stylex.props(styles.zoomButton, isDisabled && styles.zoomButtonDisabled)}>
-            <Icon icon={icon} size="sm" color="inherit" />
-          </button>
-        ))}
+          <p {...stylex.props(s.small)}>
+            {SECTIONS[seen.section].name}, {seen.far} feet from the stage
+          </p>
+        </section>
+        <section aria-live="polite">
+          <Heading level={2} xstyle={s.sideTitle}>
+            {tickets.length === 0 ? 'No seats picked' : tickets.length === 1 ? 'Your seat' : `Your ${tickets.length} seats`}
+          </Heading>
+          {tickets.length === 0 && <p {...stylex.props(s.small)}>Click a colored seat, or let us find the best ones.</p>}
+          <ul {...stylex.props(s.rows)}>
+            {tickets.map(seat => (
+              <li key={seat.id} {...stylex.props(s.ticket)}>
+                <span>
+                  <span {...stylex.props(s.strong)}>
+                    Row {rowName(seat)}, seat {seat.place + 1}
+                  </span>
+                  <span {...stylex.props(s.small)} style={{display: 'block'}}>
+                    {SECTIONS[seat.section].name}
+                  </span>
+                </span>
+                <span>{dollars(PRICES[seat.price])}</span>
+                <IconButton label={`Remove row ${rowName(seat)}, seat ${seat.place + 1}`} icon={<Icon icon={XIcon} size="sm" />} variant="ghost" size="sm" onClick={() => toggle(seat)} />
+              </li>
+            ))}
+          </ul>
+          {tickets.length > 0 && (
+            <dl {...stylex.props(s.totals)}>
+              <div {...stylex.props(s.sum)}>
+                <dt>Fees, {dollars(FEE)} each</dt>
+                <dd {...stylex.props(s.figure)}>{dollars(tickets.length * FEE)}</dd>
+              </div>
+              <div {...stylex.props(s.total)}>
+                <dt>Total</dt>
+                <dd {...stylex.props(s.figure)}>{dollars(total)}</dd>
+              </div>
+            </dl>
+          )}
+          {isHeld ? (
+            <p role="status" {...stylex.props(s.done)} style={{margin: 0}}>
+              <Icon icon={CheckIcon} size="sm" color="inherit" />
+              Held for you for 10 minutes
+            </p>
+          ) : (
+            hasEnd && tickets.length > 0 && <Button label={`Hold ${tickets.length === 1 ? 'this seat' : 'these seats'}`} variant="primary" size="lg" width="100%" onClick={() => setIsHeld(true)} />
+          )}
+        </section>
       </div>
     </div>
   );
 
-  // ---- shared rail / sheet content ----
-  const railContent = (
-    <VStack gap={4}>
-      <BestAvailablePanel
-        partySize={partySize}
-        onPartyChange={setPartySize}
-        onFind={findBest}
-      />
-      <Divider />
-      <VStack gap={2}>
-        <HStack gap={2} vAlign="center">
-          <Icon icon={TicketIcon} size="sm" color="secondary" />
-          <StackItem size="fill">
-            <Text type="label" size="sm" color="secondary">
-              Your seats
-            </Text>
-          </StackItem>
-          {seatTotal > 0 && (
-            <Badge variant="info" label={`${seatTotal} of ${MAX_SELECTION}`} />
-          )}
-        </HStack>
-        <CartBody
-          groups={cartGroups}
-          seatTotal={seatTotal}
-          onRemove={toggleSeat}
-          onClear={clearCart}
-        />
-      </VStack>
-    </VStack>
-  );
-
-  const sheetSummary =
-    seatTotal > 0
-      ? `${seatTotal} seat${seatTotal === 1 ? '' : 's'} · ${formatMoney(cartTotal)}`
-      : 'No seats selected';
-
   return (
-    <Layout
-      height="fill"
-      header={
-        <LayoutHeader hasDivider>
-          <HStack gap={3} vAlign="center" wrap="wrap">
-            <Icon icon={ArmchairIcon} size="md" color="secondary" />
-            <StackItem size="fill">
-              <VStack gap={0}>
-                <Heading level={1}>{SHOW.venue}</Heading>
-                <Text type="supporting" color="secondary">
-                  {SHOW.title} · {SHOW.when}
-                </Text>
-              </VStack>
-            </StackItem>
-            {!isPhone && (
-              <Badge
-                variant="neutral"
-                label={`${SEAT_COUNT} seats`}
-                icon={<Icon icon={ArmchairIcon} size="xsm" />}
-              />
-            )}
-            {seatTotal > 0 && (
-              <Badge
-                variant="success"
-                label={isPhone ? `${seatTotal}` : sheetSummary}
-                icon={<Icon icon={TicketIcon} size="xsm" />}
-              />
-            )}
-          </HStack>
-        </LayoutHeader>
-      }
-      end={
-        // > 640px: the cart docks as a rail; on phones the StyleX bottom
-        // sheet below replaces it entirely.
-        isPhone ? undefined : (
-          <LayoutPanel
-            hasDivider
-            padding={0}
-            width={isNarrow ? 280 : 320}
-            label="Best available and cart">
-            <div {...stylex.props(styles.railScroll)}>{railContent}</div>
-          </LayoutPanel>
-        )
-      }
-      content={
-        <LayoutContent padding={0} role="main" label="Seat map">
-          <div aria-live="polite" {...stylex.props(styles.visuallyHidden)}>
-            {announcement}
-          </div>
-          <div id="vsp-map-keys" {...stylex.props(styles.visuallyHidden)}>
-            Arrow keys walk seats within a row, up and down move between
-            rows, Enter or Space selects, Escape returns to the full
-            theater.
-          </div>
-          {mapStage}
-          {/* Snap bottom sheet: peek bar ↔ expanded, phone-only via the
-              StyleX @media condition on the sheet styles. */}
-          <div
-            {...stylex.props(styles.sheet, sheetOpen && styles.sheetExpanded)}
-            style={SCHEME_VARS}>
-            <span {...stylex.props(styles.sheetGrip)} aria-hidden />
-            <button
-              type="button"
-              aria-expanded={sheetOpen}
-              aria-label={`${sheetSummary} — ${sheetOpen ? 'collapse' : 'expand'} legend and cart`}
-              onClick={() => setSheetOpen(open => !open)}
-              {...stylex.props(styles.sheetHandle)}>
-              <Icon icon={TicketIcon} size="sm" color="secondary" />
-              <StackItem size="fill">
-                <Text type="body" size="sm" weight="semibold">
-                  {sheetSummary}
-                </Text>
-              </StackItem>
-              <Icon
-                icon={sheetOpen ? ChevronDownIcon : ChevronUpIcon}
-                size="sm"
-                color="secondary"
-              />
-            </button>
-            <div {...stylex.props(styles.sheetBody)}>
-              <VStack gap={4}>
-                <LegendBody />
-                <Divider />
-                {railContent}
-              </VStack>
+    <div {...stylex.props(s.page)} style={PALETTE}>
+      <Layout
+        height="fill"
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.words)}>
+                <Heading level={1} xstyle={s.title}>
+                  Mahler’s Second Symphony
+                </Heading>
+                <span {...stylex.props(s.note)}>Linden Hall, Friday, October 9, 8 PM</span>
+              </div>
             </div>
-          </div>
-        </LayoutContent>
-      }
-    />
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Pick your seats">
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.bar)}>
+                <div role="group" aria-label="Prices to show" {...stylex.props(s.prices)}>
+                  {PRICES.map((price, step) => {
+                    const isOff = off.includes(step);
+                    return (
+                      <button key={price} type="button" aria-pressed={!isOff} aria-label={`${dollars(price)}, ${SEATS.filter(seat => seat.price === step && !seat.isSold).length} seats left`} onClick={() => setOff(isOff ? off.filter(one => one !== step) : [...off, step])} {...stylex.props(s.price, isOff && s.priceOff)}>
+                        <span aria-hidden="true" {...stylex.props(s.dot, s.ink(`var(--hall-${step})`), isOff && s.dim)} />
+                        {dollars(price)}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div {...stylex.props(s.party)}>
+                  <IconButton label="Fewer seats" icon={<Icon icon={MinusIcon} size="sm" />} variant="ghost" isDisabled={count === 1} onClick={() => setCount(count - 1)} />
+                  <span aria-live="polite" {...stylex.props(s.partyCount)}>
+                    {count === 1 ? '1 person' : `${count} people`}
+                  </span>
+                  <IconButton label="More seats" icon={<Icon icon={PlusIcon} size="sm" />} variant="ghost" isDisabled={count === MOST} onClick={() => setCount(count + 1)} />
+                  <span {...stylex.props(s.gapStart)}>
+                    <Button label="Find the best" variant="secondary" onClick={find} />
+                  </span>
+                </div>
+                {says && (
+                  <p role="status" {...stylex.props(s.small)}>
+                    {says}
+                  </p>
+                )}
+              </div>
+              <div {...stylex.props(s.planBox)}>
+                <div ref={box} tabIndex={0} role="application" aria-label={`Seat plan. Row ${rowName(seen)}, seat ${seen.place + 1}, ${SECTIONS[seen.section].name}, ${dollars(PRICES[seen.price])}. Arrow keys move, Enter picks.`} onKeyDown={onKey} {...stylex.props(s.scroller)}>
+                  <svg viewBox={`${PLAN.left} ${PLAN.top} ${PLAN.wide} ${PLAN.tall}`} onClick={onPress} onMouseMove={onMove} onMouseLeave={() => setLooking(null)} {...stylex.props(s.plan(`${zoom * 100}%`), s.seats)}>
+                    {HALL_ART}
+                    <g textAnchor="middle" fontSize={isPhone ? 17 / zoom : 8.5}>
+                      <text x="0" y="5" fontWeight="600" fill="var(--hall-stage-ink)">
+                        Stage
+                      </text>
+                      {(isPhone && zoom === 1 ? LABELS.slice(1) : LABELS).map(([name, y]) => (
+                        <text key={name} x="0" y={y} dy="0.36em" fill="var(--color-text-secondary)">
+                          {name}
+                        </text>
+                      ))}
+                    </g>
+                    {SEATS.map(seat => (seat.isSold || picked.includes(seat.id) ? null : <circle key={seat.id} cx={seat.x.toFixed(1)} cy={seat.y.toFixed(1)} r={off.includes(seat.price) ? 2.2 : 3.7} fill={off.includes(seat.price) ? 'var(--hall-sold)' : `var(--hall-${seat.price})`} />))}
+                    {!picked.includes(seen.id) && <circle cx={seen.x} cy={seen.y} r="5.800" fill="none" stroke="var(--hall-pick)" strokeWidth="1.500" />}
+                    {tickets.map(seat => (
+                      <g key={seat.id}>
+                        <circle cx={seat.x} cy={seat.y} r="4.700" fill="var(--hall-pick)" />
+                        <path d={`M${seat.x - 1.9} ${seat.y + 0.1}l1.400 1.500 2.500 -2.900`} fill="none" stroke="var(--hall-pick-ink)" strokeWidth="1.200" strokeLinecap="round" strokeLinejoin="round" />
+                      </g>
+                    ))}
+                  </svg>
+                </div>
+                <div {...stylex.props(s.zoom)}>
+                  <IconButton label="Zoom out" icon={<Icon icon={MinusIcon} size="sm" />} variant="ghost" isDisabled={zoom === 1} onClick={() => setZoom(Math.max(1, zoom - 1))} />
+                  <IconButton
+                    label="Zoom in"
+                    icon={<Icon icon={PlusIcon} size="sm" />}
+                    variant="ghost"
+                    isDisabled={zoom >= 4}
+                    onClick={() => {
+                      setAim([seen.x, seen.y]);
+                      setZoom(Math.min(4, zoom + 1));
+                    }}
+                  />
+                </div>
+              </div>
+              {!hasEnd && side}
+              {!hasEnd && tickets.length > 0 && (
+                <div {...stylex.props(s.dock)}>
+                  <div>
+                    <div {...stylex.props(s.dockTotal)}>{dollars(total)}</div>
+                    <div {...stylex.props(s.small)}>{tickets.length === 1 ? '1 seat with fees' : `${tickets.length} seats with fees`}</div>
+                  </div>
+                  <Button label={isHeld ? 'Let them go' : 'Hold these seats'} variant={isHeld ? 'secondary' : 'primary'} size="lg" onClick={() => setIsHeld(!isHeld)} />
+                </div>
+              )}
+            </div>
+          </LayoutContent>
+        }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={380} padding={0} label="Your seats">
+              {side}
+            </LayoutPanel>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }

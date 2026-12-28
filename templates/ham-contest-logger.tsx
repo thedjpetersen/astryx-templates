@@ -3,1677 +3,695 @@
 'use client';
 
 /**
- * @file page.tsx
- * @input Deterministic fixtures only — the Keyline Radio contest cockpit
- *   frozen mid-session at 'CQ WW SSB · Sat 11:00–12:00Z' (a string const,
- *   never a clock): a 24-entry longest-prefix DXCC table, 25 station
- *   identity consts (STATIONS.K3LR … STATIONS.VP8_G4XYZ_P), a 14-QSO seed
- *   log with dual fields (timeDisplay '11:38Z' + minutesUtc 698), a
- *   44-entry prior-multiplier map from earlier in the contest, and an
- *   ordered 12-spot fixture bandmap the whole demo replays from. No
- *   Date.now, no Math.random, no network assets.
- * @output Ham Contest Logger — a keystroke-driven QSO logging cockpit
- *   where every commit is scored: a 44px header bar (KeylineMark +
- *   wordmark + contest chip; band segments 160/80/40/20/15/10, CW/SSB
- *   toggle, live score readout), an 88px entry bar whose
- *   CallsignResolverField hosts progressive prefix resolution inside its
- *   own chrome (entity badge, CQ-zone badge, continent glyph) with
- *   whole-field dupe/new-mult tinting, a 32px-row log table with sticky
- *   28px column header and 28px summary footer, and a 380px rail:
- *   240-cell multiplier bitfield, 180px dual-needle beam dial with
- *   grayline arc, and an 84/hr rate meter pinned at rail bottom.
- * @position Page template; emitted by `astryx template ham-contest-logger`
+ * Ham Contest Logger: write down who you just heard, and know if they count.
  *
- * Frame: root 100dvh div > Layout height="fill" > LayoutContent(0) >
- *   view root (flex row, height 100%, minHeight 0, overflow hidden) >
- *   [ main column: 44px header bar > 88px entry bar > scrollable log
- *     (flex 1, minHeight 0) > 28px sticky summary footer ] +
- *   [ aside 380px, flexShrink 0, borderLeft, own scroll, 12px padding:
- *     MultiplierGrid panel > BeamHeadingDial panel > RateMeter card
- *     pinned at rail bottom via marginTop auto ].
- * Container policy: dense-cockpit archetype — the main column is frame
- *   rows and a role=table log, all styled divs/buttons; the only Card on
- *   the page is the RateMeter (a thin DS Card wrapper). No card-grid.
- * Color policy: token-pure chrome. ONE quarantined brand literal
- *   (#D97A1F as a light-dark pair) used as a runtime value for the mark,
- *   needles, worked cells, and the newest-row accent; BRAND_TEXT is a
- *   separate darker pair for brand-tinted text (contrast math at the
- *   const). Dupe-red and mult-amber washes are declared once as
- *   light-dark pairs. Transitions animate transform/color only and
- *   collapse under prefers-reduced-motion.
+ * Frame: LayoutHeader (mark, station, score) | LayoutContent: the callsign field
+ * with what is on the air, a great circle map, and the zone sheet | LayoutPanel
+ * end 336: contacts per ten minutes and the log itself.
  *
- * DENSITY GRID (fixed, repeat verbatim everywhere): 44px header bar;
- * 88px entry bar; 32px log table rows; 28px sticky log footer; 380px
- * right rail (12px inner padding, 356px inner width); 16px multiplier
- * cells with 1px gap; 180px beam dial diameter; 12px gutter token
- * (--gutter: 12px) used for all inter-panel spacing. No other spacing
- * constants may be invented.
+ * The map is drawn outward from the station, so every straight line from the
+ * middle is the way to point the antenna. Type a callsign and its first letters
+ * give the country, the zone, the heading and what it would add to the score.
+ * Enter logs it, and the score, zone sheet, map, rate and log all move together.
  *
- * Corner map: top-left KeylineMark + wordmark + contest chip; top-right
- * band segments + mode toggle + '2,209 pts'; bottom-left the sticky 28px
- * footer '14 QSOs · 47 mults · 21 pts × 47 = 2,209' (arithmetically
- * equal to the top-right score by construction — both derive from the
- * same store); bottom-right the RateMeter pinned at rail bottom.
+ * Responsive contract:
+ * - >=1120px: field and map side by side, log in the panel.
+ * - 900 to 1119px: the log follows the zone sheet.
+ * - <900px: one column. The zone sheet keeps all 40 zones as slim cells.
  *
- * Responsive contract (subtraction, not reflow — breakpoint 1120px):
- * - > 1120px: full frame with the 380px rail.
- * - <= 1120px: the entire rail is REMOVED (MultiplierGrid,
- *   BeamHeadingDial, RateMeter gone — no stacking); the header gains one
- *   compact 'Mults 47 · 84/hr' chip so the score story survives; the
- *   entry bar, log table, and footer keep their exact 44/88/32/28px
- *   metrics and column widths; the log region scrolls horizontally when
- *   narrower than 620px. Nothing moves position; things only disappear.
+ * Container policy: one field, one map, one sheet, one list. No cards.
  *
- * A11y: one polite live region fed by store.announce (dupe typing and
- * every commit are announced with real derived numbers); the resolver
- * has a real <label> and conveys DUPE/NEW MULT as text, never color
- * alone; the log is role=table with button rows carrying full
- * aria-labels; the bitfield is role=grid with per-cell worked/needed
- * labels; the dial is role=img with a full-sentence label; focus returns
- * to the callsign input after every commit and row re-arm; Escape in the
- * callsign field wipes the entry; :focus-visible rings via GLOBAL_CSS.
+ * Color policy: amber is the accent and means worked. Red only means you have
+ * already worked this station on this band.
+ *
+ * Fixture policy: invented callsigns and scores; the clock starts at 14:32 UTC
+ * and moves one minute with each contact.
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type Ref,
-} from 'react';
+import {useRef, useState, type CSSProperties, type FormEvent} from 'react';
 
-import {ChevronRightIcon, SparklesIcon} from 'lucide-react';
-
-import {Layout, LayoutContent} from '@astryxdesign/core/Layout';
-import {Heading, Text} from '@astryxdesign/core/Text';
-import {Card} from '@astryxdesign/core/Card';
-import {Icon} from '@astryxdesign/core/Icon';
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-} from '@astryxdesign/core/SegmentedControl';
-import {TextInput} from '@astryxdesign/core/TextInput';
-import {Token} from '@astryxdesign/core/Token';
+import * as stylex from '@stylexjs/stylex';
+import {Button} from '@astryxdesign/core/Button';
+import {Heading} from '@astryxdesign/core/Heading';
 import {useMediaQuery} from '@astryxdesign/core/hooks';
+import {Layout, LayoutContent, LayoutHeader, LayoutPanel} from '@astryxdesign/core/Layout';
+import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
 
-// ---------------------------------------------------------------------------
-// COLOR LITERALS — every non-token color on the page, each a light-dark pair
-// (dark side shifted to the lighter 300–400-weight hue).
-// ---------------------------------------------------------------------------
+// ============= COUNTRIES, by the first letters of a callsign =============
 
-// The ONE quarantined brand literal — Keyline orange, used as a runtime FILL
-// value only (mark lever, worked cells, needles, newest-row accent).
-const BRAND = 'light-dark(#D97A1F, #E8955A)';
-// Brand-tinted TEXT is a different value: #8F4E0E on white = 5.6:1,
-// #F0A468 on #1E1E1E = 7.9:1 — both pass 4.5:1.
-const BRAND_TEXT = 'light-dark(#8F4E0E, #F0A468)';
-// Worked multiplier cells: brand at 85% per spec, derived from the single
-// quarantined literal so the hex is declared exactly once.
-const BRAND_FILL_85 = `color-mix(in srgb, ${BRAND} 85%, transparent)`;
-// Dupe (red) family: text #B91C1C on the 10% wash = 5.9:1; #FCA5A5 on
-// #1E1E1E = 8.9:1.
-const DUPE_BG = 'light-dark(rgba(220, 38, 38, 0.10), rgba(248, 113, 113, 0.16))';
-const DUPE_BORDER = 'light-dark(#DC2626, #F87171)';
-const DUPE_TEXT = 'light-dark(#B91C1C, #FCA5A5)';
-// New-mult (amber) family: text #92400E on the 14% wash = 6.5:1; #FCD34D
-// on #1E1E1E = 10.9:1.
-const MULT_BG = 'light-dark(rgba(217, 119, 6, 0.14), rgba(251, 191, 36, 0.16))';
-const MULT_BORDER = 'light-dark(#D97706, #FBBF24)';
-const MULT_TEXT = 'light-dark(#92400E, #FCD34D)';
-// Grayline arc on the beam dial — slate-300 at ~50%, fixed fixture band.
-const GRAYLINE = 'light-dark(rgba(148, 163, 184, 0.5), rgba(148, 163, 184, 0.38))';
-// Zone digit sits on the BRAND_FILL_85 cell: white on #D97A1F = 4.6:1
-// (8px bold decorative digit; the zone is also in the cell's aria-label).
-const CELL_DIGIT = 'light-dark(#FFFFFF, #241203)';
+const HOME = {call: 'W9KEY', lon: -88, lat: 42};
 
-// ---------------------------------------------------------------------------
-// GLOBAL CSS — :focus-visible rings (unreachable from inline style objects),
-// the 600ms mult-cell pop, the 900ms row flash, and the 220ms needle sweep.
-// All of it animates transform/color only and collapses under
-// prefers-reduced-motion (cell keeps its static amber ring; row and needle
-// snap instantly).
-// ---------------------------------------------------------------------------
+type Place = [start: string, name: string, continent: string, zone: number, lon: number, lat: number];
 
-const GLOBAL_CSS = `
-@keyframes hcl-pop {
-  0% { transform: scale(1); }
-  50% { transform: scale(1.35); }
-  100% { transform: scale(1); }
-}
-.hcl-just-lit { animation: hcl-pop 600ms ease-out; }
-@keyframes hcl-row-flash {
-  0% { background-color: ${MULT_BG}; }
-  100% { background-color: transparent; }
-}
-.hcl-row-flash { animation: hcl-row-flash 900ms ease-out; }
-.hcl-needle { transition: transform 220ms ease; }
-.hcl-btn:focus-visible,
-.hcl-cell:focus-visible,
-.hcl-row:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 1px;
-  z-index: 2;
-}
-.hcl-call-input:focus { outline: none; }
-@media (prefers-reduced-motion: reduce) {
-  .hcl-just-lit, .hcl-row-flash { animation: none; }
-  .hcl-needle { transition: none; }
-}
-`;
-
-// ---------------------------------------------------------------------------
-// FIXTURES — the whole session replays from these consts. The demo's frozen
-// session is 'CQ WW SSB · Sat 11:00–12:00Z'; its internal "now" is 11:39Z
-// (minutesUtc 699) and every commit stamps that fixture minute. No clocks.
-// ---------------------------------------------------------------------------
-
-type Band = '160m' | '80m' | '40m' | '20m' | '15m' | '10m';
-type Mode = 'CW' | 'SSB';
-type Continent = 'EU' | 'NA' | 'SA' | 'AS' | 'AF' | 'OC';
-
-const BANDS: Band[] = ['160m', '80m', '40m', '20m', '15m', '10m'];
-const BAND_WORDS: Record<Band, string> = {
-  '160m': '160 meters',
-  '80m': '80 meters',
-  '40m': '40 meters',
-  '20m': '20 meters',
-  '15m': '15 meters',
-  '10m': '10 meters',
-};
-
-const CONTEST_LABEL = 'CQ WW SSB · Sat 11:00–12:00Z';
-// Frozen commit stamp — the fixture "now". Bucket window below covers
-// minutesUtc 690–699 (11:30Z–11:39Z), so every demo commit lands in the
-// last (initially zero-height) rate bar.
-const COMMIT_TIME = {timeDisplay: '11:39Z', minutesUtc: 699};
-const BUCKET_START = 690; // 11:30Z
-
-interface PrefixEntry {
-  prefix: string;
-  entityAbbr: string;
-  entityName: string;
-  continent: Continent;
-  zone: number;
-  bearingSpDeg: number;
-  bearingLpDeg: number;
-}
-
-// 24-entry longest-prefix table. 'KL7' and 'UA9' exist to exercise the
-// longest-prefix rule over 'K' and 'UA'; 'E7' carries the 18-char
-// 'Bosnia-Herzegovina' entityName that truncates in the dial center block.
-const PREFIXES: PrefixEntry[] = [
-  {prefix: 'K', entityAbbr: 'K', entityName: 'United States', continent: 'NA', zone: 5, bearingSpDeg: 292, bearingLpDeg: 112},
-  {prefix: 'KL7', entityAbbr: 'KL', entityName: 'Alaska', continent: 'NA', zone: 1, bearingSpDeg: 325, bearingLpDeg: 145},
-  {prefix: 'VE', entityAbbr: 'VE', entityName: 'Canada', continent: 'NA', zone: 5, bearingSpDeg: 350, bearingLpDeg: 170},
-  {prefix: 'XE', entityAbbr: 'XE', entityName: 'Mexico', continent: 'NA', zone: 6, bearingSpDeg: 235, bearingLpDeg: 55},
-  {prefix: 'DL', entityAbbr: 'DL', entityName: 'Germany', continent: 'EU', zone: 14, bearingSpDeg: 45, bearingLpDeg: 225},
-  {prefix: 'G', entityAbbr: 'G', entityName: 'England', continent: 'EU', zone: 14, bearingSpDeg: 51, bearingLpDeg: 231},
-  {prefix: 'F', entityAbbr: 'F', entityName: 'France', continent: 'EU', zone: 14, bearingSpDeg: 53, bearingLpDeg: 233},
-  {prefix: 'EA', entityAbbr: 'EA', entityName: 'Spain', continent: 'EU', zone: 14, bearingSpDeg: 68, bearingLpDeg: 248},
-  {prefix: 'I', entityAbbr: 'I', entityName: 'Italy', continent: 'EU', zone: 15, bearingSpDeg: 58, bearingLpDeg: 238},
-  {prefix: 'E7', entityAbbr: 'E7', entityName: 'Bosnia-Herzegovina', continent: 'EU', zone: 15, bearingSpDeg: 52, bearingLpDeg: 232},
-  {prefix: 'OH', entityAbbr: 'OH', entityName: 'Finland', continent: 'EU', zone: 15, bearingSpDeg: 35, bearingLpDeg: 215},
-  {prefix: 'TF', entityAbbr: 'TF', entityName: 'Iceland', continent: 'EU', zone: 40, bearingSpDeg: 22, bearingLpDeg: 202},
-  {prefix: 'UA', entityAbbr: 'UA', entityName: 'European Russia', continent: 'EU', zone: 16, bearingSpDeg: 28, bearingLpDeg: 208},
-  {prefix: 'UA9', entityAbbr: 'UA9', entityName: 'Asiatic Russia', continent: 'AS', zone: 17, bearingSpDeg: 12, bearingLpDeg: 192},
-  {prefix: 'JA', entityAbbr: 'JA', entityName: 'Japan', continent: 'AS', zone: 25, bearingSpDeg: 330, bearingLpDeg: 150},
-  {prefix: 'HL', entityAbbr: 'HL', entityName: 'South Korea', continent: 'AS', zone: 25, bearingSpDeg: 335, bearingLpDeg: 155},
-  {prefix: '9M', entityAbbr: '9M', entityName: 'West Malaysia', continent: 'AS', zone: 28, bearingSpDeg: 315, bearingLpDeg: 135},
-  {prefix: 'VK', entityAbbr: 'VK', entityName: 'Australia', continent: 'OC', zone: 30, bearingSpDeg: 260, bearingLpDeg: 80},
-  {prefix: 'ZL', entityAbbr: 'ZL', entityName: 'New Zealand', continent: 'OC', zone: 32, bearingSpDeg: 42, bearingLpDeg: 222},
-  {prefix: 'PY', entityAbbr: 'PY', entityName: 'Brazil', continent: 'SA', zone: 11, bearingSpDeg: 148, bearingLpDeg: 328},
-  {prefix: 'LU', entityAbbr: 'LU', entityName: 'Argentina', continent: 'SA', zone: 13, bearingSpDeg: 155, bearingLpDeg: 335},
-  {prefix: 'VP8', entityAbbr: 'VP8', entityName: 'Falkland Is.', continent: 'SA', zone: 13, bearingSpDeg: 160, bearingLpDeg: 340},
-  {prefix: '5N', entityAbbr: '5N', entityName: 'Nigeria', continent: 'AF', zone: 35, bearingSpDeg: 95, bearingLpDeg: 275},
-  {prefix: 'ZS', entityAbbr: 'ZS', entityName: 'South Africa', continent: 'AF', zone: 38, bearingSpDeg: 110, bearingLpDeg: 290},
+const PLACES: Place[] = [
+  ['W', 'United States', 'NA', 4, -95, 39], ['K', 'United States', 'NA', 4, -95, 39], ['N', 'United States', 'NA', 4, -95, 39],
+  ['KH6', 'Hawaii', 'OC', 31, -157.8, 21.3], ['KL', 'Alaska', 'NA', 1, -150, 61.2], ['KP4', 'Puerto Rico', 'NA', 8, -66, 18.4],
+  ['VE', 'Canada', 'NA', 4, -79.4, 43.7], ['VE7', 'Western Canada', 'NA', 3, -123, 49.3], ['VO2', 'Labrador', 'NA', 2, -60, 53.3],
+  ['XE', 'Mexico', 'NA', 6, -99, 19.4], ['TI', 'Costa Rica', 'NA', 7, -84, 10], ['PJ2', 'Curaçao', 'SA', 9, -69, 12.2],
+  ['HC', 'Ecuador', 'SA', 10, -78.5, -0.2], ['PY', 'Brazil', 'SA', 11, -46.6, -23.5], ['CE', 'Chile', 'SA', 12, -70.7, -33.5], ['LU', 'Argentina', 'SA', 13, -58.4, -34.6],
+  ['G', 'England', 'EU', 14, -1.5, 52.5], ['DL', 'Germany', 'EU', 14, 10, 51], ['F', 'France', 'EU', 14, 2.3, 47], ['EA', 'Spain', 'EU', 14, -3.7, 40.4], ['ON', 'Belgium', 'EU', 14, 4.4, 50.8],
+  ['I', 'Italy', 'EU', 15, 12.5, 42], ['OK', 'Czechia', 'EU', 15, 14.4, 50], ['SP', 'Poland', 'EU', 15, 21, 52.2], ['OH', 'Finland', 'EU', 15, 25, 61.5],
+  ['UA', 'Russia', 'EU', 16, 37.6, 55.7], ['UR', 'Ukraine', 'EU', 16, 30.5, 50.4], ['UN', 'Kazakhstan', 'AS', 17, 71.4, 51.2], ['UA9', 'Siberia', 'AS', 18, 83, 55], ['UA0', 'Eastern Russia', 'AS', 19, 132, 43.1],
+  ['LZ', 'Bulgaria', 'EU', 20, 25, 42.7], ['SV', 'Greece', 'EU', 20, 23.7, 38], ['TA', 'Turkey', 'AS', 20, 32.9, 39.9], ['A6', 'Emirates', 'AS', 21, 55.3, 25.2],
+  ['VU', 'India', 'AS', 22, 77.6, 13], ['JT', 'Mongolia', 'AS', 23, 106.9, 47.9], ['BY', 'China', 'AS', 24, 116.4, 32], ['JA', 'Japan', 'AS', 25, 139.7, 35.7], ['HL', 'Korea', 'AS', 25, 127, 37.5],
+  ['HS', 'Thailand', 'AS', 26, 100.5, 13.8], ['DU', 'Philippines', 'OC', 27, 121, 14.6], ['YB', 'Indonesia', 'OC', 28, 106.8, -6.2], ['9V', 'Singapore', 'AS', 28, 103.8, 1.3],
+  ['VK6', 'Western Australia', 'OC', 29, 116, -32], ['VK', 'Australia', 'OC', 30, 149, -34], ['ZL', 'New Zealand', 'OC', 32, 174.8, -41.3],
+  ['CN', 'Morocco', 'AF', 33, -7.6, 33.6], ['SU', 'Egypt', 'AF', 34, 31.2, 30], ['D4', 'Cape Verde', 'AF', 35, -23.5, 15], ['TJ', 'Cameroon', 'AF', 36, 11.5, 3.9],
+  ['5Z', 'Kenya', 'AF', 37, 36.8, -1.3], ['ZS', 'South Africa', 'AF', 38, 28, -26.2], ['FR', 'Réunion', 'AF', 39, 55.5, -21.1], ['OX', 'Greenland', 'NA', 40, -51.7, 64.2], ['TF', 'Iceland', 'EU', 40, -21.9, 64.1],
 ];
 
-const PREFIXES_BY_LENGTH = [...PREFIXES].sort(
-  (a, b) => b.prefix.length - a.prefix.length,
-);
+const BY_LENGTH = [...PLACES].sort((one, two) => two[0].length - one[0].length);
 
-/** Longest-prefix resolution — purely derived, re-runs on every keystroke.
- * 'VP8/G4XYZ/P' resolves through 'VP8'; 'UA9BA' picks 'UA9' over 'UA'. */
-function longestPrefixMatch(call: string): PrefixEntry | null {
-  if (call.length === 0) return null;
-  return PREFIXES_BY_LENGTH.find(p => call.startsWith(p.prefix)) ?? null;
+/** The longest matching start wins, so KH6 is Hawaii before K is the mainland. */
+function placeOf(call: string): Place | null {
+  const found = BY_LENGTH.find(place => call.startsWith(place[0]));
+  if (!found) return null;
+  if (found[1] !== 'United States') return found;
+  const digit = call.match(/\d/)?.[0];
+  if (digit === undefined) return found;
+  if ('67'.includes(digit)) return [found[0], found[1], 'NA', 3, -119, 39];
+  if ('1234'.includes(digit)) return [found[0], found[1], 'NA', 5, -76, 38];
+  return found;
 }
 
-/** Demo scoring rule (fixture law, not contest law): own country 1, other
- * NA 2, EU 1, OC 3, everything else 2. The seed log's stored points all
- * equal pointsFor(station) — sum is 21 by construction. */
-function pointsFor(meta: PrefixEntry): 1 | 2 | 3 {
-  if (meta.entityName === 'United States') return 1;
-  if (meta.continent === 'NA') return 2;
-  if (meta.continent === 'EU') return 1;
-  if (meta.continent === 'OC') return 3;
-  return 2;
+const ZONES: [lon: number, lat: number][] = [
+  [-140, 64], [-68, 56], [-118, 45], [-99, 45], [-74, 40], [-104, 25], [-86, 13], [-68, 21], [-62, 5], [-73, -11], [-50, -14], [-72, -32], [-62, -41], [0, 46], [17, 47], [44, 56], [66, 47], [95, 60], [143, 63], [28, 38],
+  [48, 27], [79, 20], [96, 40], [111, 27], [134, 38], [101, 17], [126, 12], [112, -2], [122, -25], [145, -26], [-160, 10], [172, -36], [1, 29], [28, 20], [-6, 12], [17, 2], [39, 4], [23, -29], [47, -19], [-37, 72],
+];
+
+// ============= BANDS AND WHAT IS ALREADY IN THE LOG =============
+
+const BANDS = ['160', '80', '40', '20', '15', '10'] as const;
+type Band = (typeof BANDS)[number];
+
+interface Earlier {
+  contacts: number;
+  points: number;
+  zones: number[];
+  /** Countries worked, by the start of the callsign, and how many more not in the table. */
+  countries: string[];
+  more: number;
 }
 
-interface Station extends PrefixEntry {
-  callsign: string;
-}
-
-// Station identity consts — each spreads its PREFIXES row, so station meta
-// and the resolver table agree by construction (cross-check by identity).
-function station(callsign: string, prefix: string): Station {
-  const entry = PREFIXES.find(p => p.prefix === prefix);
-  if (entry == null) throw new Error(`Unknown prefix fixture: ${prefix}`);
-  return {callsign, ...entry};
-}
-
-const STATIONS = {
-  // Seed-log stations (this session, all 20m SSB)
-  K3LR: station('K3LR', 'K'),
-  VE3EJ: station('VE3EJ', 'VE'),
-  KL7RA: station('KL7RA', 'KL7'),
-  DL8QS: station('DL8QS', 'DL'),
-  G4BUO: station('G4BUO', 'G'),
-  F6BEE: station('F6BEE', 'F'),
-  I4UFH: station('I4UFH', 'I'),
-  OH2BH: station('OH2BH', 'OH'),
-  TF3AM: station('TF3AM', 'TF'),
-  UA9BA: station('UA9BA', 'UA9'),
-  JA1NUT: station('JA1NUT', 'JA'),
-  PY2XB: station('PY2XB', 'PY'),
-  // 11-char compound callsign — stresses the 110px callsign column and the
-  // resolver's longest-prefix logic (stress fixture 1).
-  VP8_G4XYZ_P: station('VP8/G4XYZ/P', 'VP8'),
-  ZS1C: station('ZS1C', 'ZS'),
-  // Bandmap-only stations
-  E77DX: station('E77DX', 'E7'),
-  VK2GR: station('VK2GR', 'VK'),
-  LU8YE: station('LU8YE', 'LU'),
-  UA9MA: station('UA9MA', 'UA9'),
-  ZL2AGY: station('ZL2AGY', 'ZL'),
-  XE2S: station('XE2S', 'XE'),
-  HL5IVL: station('HL5IVL', 'HL'),
-  F5IN: station('F5IN', 'F'),
-  ZS6EZ: station('ZS6EZ', 'ZS'),
-  UA3DPX: station('UA3DPX', 'UA'),
-  JA3YBK: station('JA3YBK', 'JA'),
+const EARLIER: Record<Band, Earlier> = {
+  '160': {contacts: 48, points: 102, zones: [3, 4, 5, 8, 14, 15], countries: ['W', 'VE', 'G', 'DL', 'KP4'], more: 4},
+  '80': {contacts: 131, points: 301, zones: [3, 4, 5, 6, 7, 8, 9, 14, 15, 16, 20, 33], countries: ['W', 'VE', 'XE', 'G', 'DL', 'F', 'EA', 'I', 'OK', 'CN', 'LZ'], more: 17},
+  '40': {contacts: 264, points: 690, zones: [1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 20, 25, 30, 31, 32, 33, 35], countries: ['W', 'VE', 'XE', 'PY', 'LU', 'G', 'DL', 'F', 'EA', 'ON', 'I', 'OK', 'SP', 'UA', 'UR', 'JA', 'VK', 'ZL', 'KH6', 'CN'], more: 31},
+  '20': {contacts: 288, points: 768, zones: [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 13, 14, 15, 16, 17, 20, 21, 30, 31, 33, 34, 40], countries: ['W', 'VE', 'XE', 'KL', 'HC', 'PY', 'LU', 'G', 'DL', 'F', 'EA', 'ON', 'I', 'OK', 'SP', 'OH', 'UA', 'UR', 'LZ', 'SV', 'VK', 'KH6', 'TF', 'SU'], more: 38},
+  '15': {contacts: 175, points: 470, zones: [3, 4, 5, 7, 8, 9, 11, 12, 13, 14, 15, 16, 20, 33, 35, 36, 38], countries: ['W', 'TI', 'PJ2', 'PY', 'CE', 'LU', 'G', 'DL', 'F', 'EA', 'I', 'SP', 'CN', 'D4', 'ZS'], more: 22},
+  '10': {contacts: 48, points: 131, zones: [8, 9, 11, 13, 14, 33], countries: ['KP4', 'PJ2', 'PY', 'LU', 'EA'], more: 6},
 };
 
-interface Qso {
-  id: string;
-  callsign: string;
+interface Contact {
+  id: number;
+  call: string;
   band: Band;
-  mode: Mode;
-  rstS: string;
-  rstR: string;
-  zone: number; // numeric twin — feeds mults and the grid
-  /** Received exchange as logged; undefined on q5 renders the
-   * omit-when-undefined zone segment (stress fixture 5). */
-  exch?: string;
-  points: 1 | 2 | 3;
-  timeDisplay: string; // '11:38Z' — display twin
-  minutesUtc: number; // 698 — numeric twin, feeds the rate buckets
-  newMultZone?: number;
-  entityName: string;
+  minute: number;
 }
 
-function seedQso(
-  id: string,
-  st: Station,
-  timeDisplay: string,
-  minutesUtc: number,
-  extras: {newMultZone?: number; omitExch?: boolean} = {},
-): Qso {
-  return {
-    id,
-    callsign: st.callsign,
-    band: '20m',
-    mode: 'SSB',
-    rstS: '59',
-    rstR: '59',
-    zone: st.zone,
-    exch: extras.omitExch ? undefined : String(st.zone),
-    points: pointsFor(st),
-    timeDisplay,
-    minutesUtc,
-    newMultZone: extras.newMultZone,
-    entityName: st.entityName,
-  };
-}
+const START_MINUTE = 14 * 60 + 32;
 
-// 14 seed QSOs, chronological q1→q14 (ORDER below is newest-first).
-// Cross-checks: sum(points) = 2+1+1+1+1+2+2+1+2+2+2+1+1+2 = 21; the three
-// newMultZone rows (zones 1, 17, 40) turn the 44 prior mults into 47 at
-// load, so header and footer both read 21 pts × 47 = 2,209. Rate buckets:
-// all 14 QSOs sit in minutesUtc [690, 700) → 14 × 6 = 84/hr, with minutes
-// 692 and 699 empty (the zero-height bars, stress fixture 7). Zones 1 and
-// 40 exercise both grid banks' edges (stress fixture 6).
-const SEED_LOG: Qso[] = [
-  seedQso('q1', STATIONS.VE3EJ, '11:30Z', 690),
-  seedQso('q2', STATIONS.K3LR, '11:31Z', 691), // scripted dupe target (bandmap spot 3)
-  seedQso('q3', STATIONS.G4BUO, '11:31Z', 691),
-  seedQso('q4', STATIONS.DL8QS, '11:33Z', 693),
-  seedQso('q5', STATIONS.F6BEE, '11:33Z', 693, {omitExch: true}), // stress 5: empty exchange
-  seedQso('q6', STATIONS.ZS1C, '11:34Z', 694),
-  seedQso('q7', STATIONS.PY2XB, '11:35Z', 695),
-  seedQso('q8', STATIONS.I4UFH, '11:35Z', 695),
-  seedQso('q9', STATIONS.KL7RA, '11:35Z', 695, {newMultZone: 1}), // bank-1 edge
-  seedQso('q10', STATIONS.UA9BA, '11:36Z', 696, {newMultZone: 17}),
-  seedQso('q11', STATIONS.JA1NUT, '11:37Z', 697),
-  seedQso('q12', STATIONS.TF3AM, '11:37Z', 697, {newMultZone: 40}), // bank-2 edge
-  seedQso('q13', STATIONS.OH2BH, '11:38Z', 698),
-  seedQso('q14', STATIONS.VP8_G4XYZ_P, '11:38Z', 698), // stress 1: 11-char compound, newest row
+const RECENT: [string, Band, number][] = [
+  ['DL5QRO', '20', 1], ['OH2BAY', '20', 1], ['F6LUX', '20', 2], ['EA3VOX', '20', 3], ['SP9DAH', '20', 4], ['UR7GRID', '20', 5], ['G4DOT', '20', 5],
+  ['PY2SOL', '15', 6], ['ZS6CAPE', '15', 7], ['I2ROMA', '15', 8], ['LU8SUR', '15', 9], ['EA8ISLA', '15', 10], ['D4SAL', '10', 11], ['PJ2SEA', '10', 12],
 ];
 
-interface WorkedCell {
-  callsign: string;
-  timeDisplay: string;
-  qsoId?: string; // present only for this session's rows — those cells jump the log
-}
+const FIRST_LOG: Contact[] = RECENT.map(([call, band, ago], index) => ({id: RECENT.length - index, call, band, minute: START_MINUTE - ago}));
 
-// 44 band-zone multipliers worked BEFORE this session (00:12Z–10:18Z).
-// Counts: 160m 2 + 80m 7 + 40m 13 + 20m 22 = 44. With the session's three
-// new mults (20m zones 1, 17, 40) the load-time total is 47. 20m-32 is
-// deliberately absent — bandmap spot 6 (ZL2AGY) is the scripted NEW MULT.
-const PRIOR_MULTS: Record<string, WorkedCell> = {
-  '160m-5': {callsign: 'W8JI', timeDisplay: '00:12Z'},
-  '160m-8': {callsign: 'C6ARW', timeDisplay: '00:18Z'},
-  '80m-4': {callsign: 'W4RM', timeDisplay: '01:08Z'},
-  '80m-5': {callsign: 'K3ZM', timeDisplay: '01:04Z'},
-  '80m-8': {callsign: 'NP4Z', timeDisplay: '01:15Z'},
-  '80m-9': {callsign: '9Y4W', timeDisplay: '01:21Z'},
-  '80m-14': {callsign: 'DR1A', timeDisplay: '00:32Z'},
-  '80m-15': {callsign: 'HG1S', timeDisplay: '00:36Z'},
-  '80m-16': {callsign: 'EW2A', timeDisplay: '00:41Z'},
-  '40m-3': {callsign: 'VE7GL', timeDisplay: '03:12Z'},
-  '40m-4': {callsign: 'W8MJ', timeDisplay: '03:08Z'},
-  '40m-5': {callsign: 'K1AR', timeDisplay: '03:05Z'},
-  '40m-8': {callsign: 'KP2M', timeDisplay: '03:22Z'},
-  '40m-9': {callsign: 'P49Y', timeDisplay: '03:26Z'},
-  '40m-11': {callsign: 'PT5J', timeDisplay: '03:31Z'},
-  '40m-13': {callsign: 'LO7H', timeDisplay: '03:36Z'},
-  '40m-14': {callsign: 'DJ5MW', timeDisplay: '02:12Z'},
-  '40m-15': {callsign: 'IR4X', timeDisplay: '02:16Z'},
-  '40m-16': {callsign: 'UA4M', timeDisplay: '02:20Z'},
-  '40m-20': {callsign: 'LZ9W', timeDisplay: '02:25Z'},
-  '40m-25': {callsign: 'JH2FXK', timeDisplay: '02:44Z'},
-  '40m-33': {callsign: 'EA8ZS', timeDisplay: '02:51Z'},
-  '20m-3': {callsign: 'W7RN', timeDisplay: '09:44Z'},
-  '20m-4': {callsign: 'W9RE', timeDisplay: '09:41Z'},
-  '20m-5': {callsign: 'W3LPL', timeDisplay: '09:38Z'},
-  '20m-6': {callsign: 'XE1KK', timeDisplay: '09:52Z'},
-  '20m-7': {callsign: 'TI5W', timeDisplay: '10:02Z'},
-  '20m-8': {callsign: 'P40W', timeDisplay: '10:05Z'},
-  '20m-9': {callsign: 'PJ4G', timeDisplay: '10:07Z'},
-  '20m-10': {callsign: 'HK1NA', timeDisplay: '10:11Z'},
-  '20m-11': {callsign: 'PY5EG', timeDisplay: '10:14Z'},
-  '20m-13': {callsign: 'CE3AA', timeDisplay: '10:18Z'},
-  '20m-14': {callsign: 'DF9ZP', timeDisplay: '07:03Z'},
-  '20m-15': {callsign: '9A1A', timeDisplay: '07:06Z'},
-  '20m-16': {callsign: 'RU1A', timeDisplay: '07:09Z'},
-  '20m-20': {callsign: 'SV9CVY', timeDisplay: '07:15Z'},
-  '20m-25': {callsign: 'JH4UYB', timeDisplay: '08:21Z'},
-  '20m-27': {callsign: 'DU1IST', timeDisplay: '08:27Z'},
-  '20m-28': {callsign: 'YB0ECT', timeDisplay: '08:31Z'},
-  '20m-30': {callsign: 'VK4KW', timeDisplay: '08:36Z'},
-  '20m-33': {callsign: 'CN2R', timeDisplay: '07:22Z'},
-  '20m-35': {callsign: 'D4C', timeDisplay: '07:29Z'},
-  '20m-37': {callsign: '5Z4B', timeDisplay: '07:35Z'},
-  '20m-38': {callsign: 'ZS4TX', timeDisplay: '07:41Z'},
+/** Contacts in each ten minutes before the log above begins, oldest first. */
+const OLD_RATE = [6, 9, 12, 15, 14, 11, 16, 18, 13, 8, 5, 10, 14, 17, 15, 12];
+const LOG_BEGINS = 14 * 60 + 20;
+
+const ON_AIR: Record<Band, [call: string, frequency: string][]> = {
+  '160': [['OK1NOC', '1,843'], ['K4BASS', '1,851']],
+  '80': [['CE3ANDES', '3,772'], ['UA3SNOW', '3,785'], ['W6PINE', '3,801']],
+  '40': [['YB1RAIN', '7,128'], ['TA2BLUE', '7,144'], ['VE7FIR', '7,176'], ['JA7SORA', '7,181'], ['ZS1WAVE', '7,190']],
+  '20': [['JA1HOSHI', '14,182'], ['DL5QRO', '14,195'], ['A65DUNE', '14,207'], ['ZL2KIWI', '14,226'], ['SV9MARE', '14,241'], ['5Z4RIFT', '14,258']],
+  '15': [['VK6SAND', '21,224'], ['HC2SUN', '21,238'], ['OH8AURA', '21,255'], ['PY2SOL', '21,270'], ['FR4LAVA', '21,291']],
+  '10': [['CE4WINE', '28,410'], ['TI5RANA', '28,433'], ['I8ETNA', '28,455'], ['N7MESA', '28,470']],
 };
 
-export interface BandmapSpot {
-  id: string;
-  station: Station;
-  freqDisplay: string; // '14,205.3' — display twin
-  freqKhz: number; // 14205.3 — numeric twin
-  note: string;
+// ============= SCORE =============
+
+/** Farther away earns more: another continent 3, this one 2, this country 0. */
+function pointsFor(place: Place): number {
+  return place[2] !== 'NA' ? 3 : place[1] === 'United States' ? 0 : 2;
 }
 
-// Ordered fixture bandmap — the dial replays it; commit and 'Next spot'
-// both advance bandmapIndex (wrapping). Index 2 duplicates seed q2 (K3LR on
-// 20m — the scripted red-dupe demo, stress fixture 3); index 5 is the
-// scripted zone-32 NEW MULT flash (stress fixture 4). Index 0 (E77DX)
-// puts the truncating 'Bosnia-Herzegovina' entity name in the dial center
-// block at load (stress fixture 2).
-const BANDMAP: BandmapSpot[] = [
-  {id: 's1', station: STATIONS.E77DX, freqDisplay: '14,190.0', freqKhz: 14190.0, note: 'Spotted by VE7CC-1 · running NA, big signal'},
-  {id: 's2', station: STATIONS.VK2GR, freqDisplay: '14,195.5', freqKhz: 14195.5, note: 'Long-path opening · QSB, listen twice'},
-  {id: 's3', station: STATIONS.K3LR, freqDisplay: '14,205.3', freqKhz: 14205.3, note: 'Spotted by W3LPL · 14205.3 · loud, running EU'},
-  {id: 's4', station: STATIONS.LU8YE, freqDisplay: '14,212.8', freqKhz: 14212.8, note: 'Steady S8 · quick exchange, no pileup'},
-  {id: 's5', station: STATIONS.UA9MA, freqDisplay: '14,216.2', freqKhz: 14216.2, note: 'Spotted by RU1A · CQ contest, fast op'},
-  {id: 's6', station: STATIONS.ZL2AGY, freqDisplay: '14,222.4', freqKhz: 14222.4, note: 'QSX up 2 · pileup thinning'},
-  {id: 's7', station: STATIONS.XE2S, freqDisplay: '14,226.0', freqKhz: 14226.0, note: 'S7 and rising · short calls win'},
-  {id: 's8', station: STATIONS.HL5IVL, freqDisplay: '14,231.7', freqKhz: 14231.7, note: 'Spotted by JH4UYB · over the pole, watch QSB'},
-  {id: 's9', station: STATIONS.F5IN, freqDisplay: '14,237.9', freqKhz: 14237.9, note: 'Simplex · S9+, one-call copy'},
-  {id: 's10', station: STATIONS.ZS6EZ, freqDisplay: '14,243.5', freqKhz: 14243.5, note: 'Spotted by D4C · long path fades in 20 min'},
-  {id: 's11', station: STATIONS.UA3DPX, freqDisplay: '14,251.1', freqKhz: 14251.1, note: 'CQ WW test · needs one call'},
-  {id: 's12', station: STATIONS.JA3YBK, freqDisplay: '14,258.4', freqKhz: 14258.4, note: 'Big club station · workable now, grayline soon'},
-];
+interface Tally {
+  contacts: number;
+  points: number;
+  zones: Record<Band, Set<number>>;
+  countries: Record<Band, Set<string>>;
+  zoneCount: number;
+  countryCount: number;
+  score: number;
+}
 
-// ---------------------------------------------------------------------------
-// STYLES — density grid verbatim: 44px header bar; 88px entry bar; 32px log
-// rows; 28px sticky footer; 380px rail (12px padding, 356px inner); 16px
-// cells + 1px gap; 180px dial; 12px gutter for all inter-panel spacing.
-// ---------------------------------------------------------------------------
+function tallyOf(log: Contact[]): Tally {
+  let contacts = log.length;
+  let points = 0;
+  let zoneCount = 0;
+  let countryCount = 0;
+  const zones = {} as Record<Band, Set<number>>;
+  const countries = {} as Record<Band, Set<string>>;
+  for (const band of BANDS) {
+    const earlier = EARLIER[band];
+    contacts += earlier.contacts;
+    points += earlier.points;
+    zones[band] = new Set(earlier.zones);
+    countries[band] = new Set(earlier.countries.map(start => placeOf(start)?.[1] ?? start));
+    countryCount += earlier.more;
+  }
+  for (const one of log) {
+    const place = placeOf(one.call);
+    if (!place) continue;
+    points += pointsFor(place);
+    zones[one.band].add(place[3]);
+    countries[one.band].add(place[1]);
+  }
+  for (const band of BANDS) {
+    zoneCount += zones[band].size;
+    countryCount += countries[band].size;
+  }
+  return {contacts, points, zones, countries, zoneCount, countryCount, score: points * (zoneCount + countryCount)};
+}
 
-const GUTTER = 12; // --gutter: 12px — the only inter-panel spacing constant
-const MONO = 'var(--font-family-code, monospace)';
-// Log columns: time 56, callsign 110, band 44, mode 44, RST-sent 44,
-// RST-rcvd 44, zone 40, points 48, mult badge 72.
-const LOG_COLUMNS = '56px 110px 44px 44px 44px 44px 40px 48px 72px';
+function number(value: number): string {
+  return Math.round(value).toLocaleString('en-US');
+}
 
-const styles: Record<string, CSSProperties> = {
-  // Footgun: `Layout height="fill"` collapses in the demo's auto-height
-  // stage — the root div pins the page to the viewport.
-  root: {height: '100dvh', width: '100%'},
-  viewRoot: {
-    display: 'flex',
-    flexDirection: 'row',
-    height: '100%',
-    minHeight: 0,
-    overflow: 'hidden',
-  },
-  main: {
-    flex: 1,
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    minHeight: 0,
-  },
-  // 44px header bar --------------------------------------------------------
-  headerBar: {
-    height: 44,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    overflow: 'hidden',
-    whiteSpace: 'nowrap',
-  },
-  markWrap: {
-    display: 'inline-flex',
-    flexShrink: 0,
-    color: 'var(--color-text-primary)',
-  },
-  headerSpacer: {flex: 1},
-  scoreReadout: {
-    fontFamily: MONO,
-    fontVariantNumeric: 'tabular-nums',
-    whiteSpace: 'nowrap',
-  },
-  // 88px entry bar ---------------------------------------------------------
-  entryBar: {
-    height: 88,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: GUTTER,
-    paddingInline: GUTTER,
-    paddingBottom: GUTTER,
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    overflow: 'hidden',
-  },
-  fieldColumn: {display: 'flex', flexDirection: 'column', gap: 4},
-  fieldLabel: {
-    fontSize: 11,
-    fontWeight: 600,
-    color: 'var(--color-text-secondary)',
-  },
-  // CallsignResolverField: 44px tall, 300px wide; suffix segment 132px.
-  resolverShell: {
-    display: 'flex',
-    alignItems: 'stretch',
-    width: 300,
-    height: 44,
-    borderRadius: 6,
-    border: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-card)',
-    overflow: 'hidden',
-  },
-  resolverShellDupe: {
-    backgroundColor: DUPE_BG,
-    borderColor: DUPE_BORDER,
-  },
-  resolverShellMult: {
-    backgroundColor: MULT_BG,
-    borderColor: MULT_BORDER,
-  },
-  callInput: {
-    flex: 1,
-    minWidth: 0,
-    border: 'none',
-    background: 'transparent',
-    fontFamily: MONO,
-    fontSize: 18,
-    textTransform: 'uppercase',
-    paddingInline: 12,
-    color: 'var(--color-text-primary)',
-  },
-  resolverSuffix: {
-    width: 132,
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
-    paddingInline: 6,
-    borderLeft: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    overflow: 'hidden',
-  },
-  resolverSuffixRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 3,
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  // Abstract DXCC entity badge — text letters only, NEVER real flag art.
-  entityGlyph: {
-    width: 24,
-    height: 16,
-    flexShrink: 0,
-    borderRadius: 3,
-    backgroundColor: 'var(--color-background-selected, var(--color-background))',
-    border: 'var(--border-width) solid var(--color-border)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: 10,
-    fontWeight: 700,
-    color: 'var(--color-text-primary)',
-  },
-  zoneBadge: {fontFamily: MONO, fontSize: 11, color: 'var(--color-text-secondary)'},
-  continentGlyph: {fontSize: 11, color: 'var(--color-text-secondary)'},
-  dupeLabel: {
-    fontFamily: MONO,
-    fontSize: 11,
-    fontWeight: 700,
-    color: DUPE_TEXT,
-    whiteSpace: 'nowrap',
-  },
-  multLabel: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 3,
-    fontSize: 10,
-    fontWeight: 700,
-    color: MULT_TEXT,
-    whiteSpace: 'nowrap',
-  },
-  // Flex child of the overflow-hidden entry bar — minWidth 0 lets it shrink
-  // so the Text maxLines={1} ellipsis engages instead of a flat clip at the
-  // pane edge.
-  entryHint: {alignSelf: 'center', minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap'},
-  // Log region ---------------------------------------------------------------
-  logRegion: {
-    flex: 1,
-    minHeight: 0,
-    overflowY: 'auto',
-    overflowX: 'auto', // below 620px the fixed columns scroll, never squeeze
-  },
-  logTable: {minWidth: 620},
-  logHeaderRow: {
-    position: 'sticky',
-    top: 0,
-    zIndex: 1,
-    display: 'grid',
-    gridTemplateColumns: LOG_COLUMNS,
-    columnGap: 8,
-    alignItems: 'center',
-    height: 28, // sticky 28px column-header row
-    paddingInline: GUTTER,
-    backgroundColor: 'var(--color-background)',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  logHeaderCell: {
-    fontSize: 10,
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  logRow: {
-    display: 'grid',
-    gridTemplateColumns: LOG_COLUMNS,
-    columnGap: 8,
-    alignItems: 'center',
-    width: '100%',
-    height: 32, // 32px log table rows
-    paddingInline: GUTTER,
-    border: 'none',
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-    background: 'transparent',
-    textAlign: 'left',
-    cursor: 'pointer',
-    fontFamily: MONO,
-    fontSize: 13,
-    color: 'var(--color-text-primary)',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  // Newest/selected row: brand indicator bar + the DS pressed/selected
-  // overlay token so selection reads as a fill in both schemes, not just
-  // the 3px bar + bold call.
-  logRowNewest: {
-    boxShadow: `inset 3px 0 0 0 ${BRAND}`,
-    backgroundColor: 'var(--color-overlay-pressed)',
-  },
-  logCell: {whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'},
-  logCallCell: {fontWeight: 700},
-  logNumCell: {textAlign: 'right'},
-  multBadge: {
-    display: 'inline-block',
-    padding: '1px 5px',
-    borderRadius: 4,
-    fontSize: 10,
-    fontWeight: 700,
-    fontFamily: MONO,
-    backgroundColor: MULT_BG,
-    color: MULT_TEXT,
-  },
-  // 28px sticky summary footer ---------------------------------------------
-  footer: {
-    height: 28,
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    paddingInline: GUTTER,
-    gap: GUTTER,
-    borderTop: 'var(--border-width) solid var(--color-border)',
-    backgroundColor: 'var(--color-background-muted)',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-  },
-  // 380px right rail ---------------------------------------------------------
-  rail: {
-    width: 380,
-    flexShrink: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: GUTTER,
-    padding: GUTTER, // 12px inner padding → 356px inner width
-    borderLeft: 'var(--border-width) solid var(--color-border)',
-    overflowY: 'auto',
-    minHeight: 0,
-  },
-  railSection: {display: 'flex', flexDirection: 'column', gap: 6},
-  railSectionHeader: {
-    display: 'flex',
-    alignItems: 'baseline',
-    gap: 8,
-    whiteSpace: 'nowrap',
-  },
-  // MultiplierGrid: two banks of 21 columns (16px band-label col + 20 cells)
-  // with 1px gap → 21×16 + 20×1 = 356px, exactly the rail's inner width.
-  bank: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(21, 16px)',
-    gap: 1,
-    width: 356,
-  },
-  bankHeader: {
-    height: 20,
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    whiteSpace: 'nowrap',
-  },
-  rulerCell: {
-    height: 14, // 14px zone-number ruler row
-    fontSize: 9,
-    fontFamily: MONO,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'center',
-    lineHeight: '14px',
-    overflow: 'hidden',
-  },
-  bandLabelCell: {
-    fontSize: 8,
-    fontFamily: MONO,
-    color: 'var(--color-text-secondary)',
-    textAlign: 'right',
-    lineHeight: '16px',
-    paddingRight: 1,
-    overflow: 'hidden',
-  },
-  bandLabelActive: {color: BRAND_TEXT, fontWeight: 700},
-  cell: {
-    width: 16,
-    height: 16,
-    padding: 0,
-    border: 'none',
-    borderRadius: 2,
-    backgroundColor: 'var(--color-background-muted)',
-    boxShadow: 'inset 0 0 0 1px var(--color-border)',
-    cursor: 'pointer',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cellWorked: {
-    backgroundColor: BRAND_FILL_85,
-    boxShadow: 'none',
-  },
-  // Static amber ring while justLitKey points here; the 600ms pop rides on
-  // the .hcl-just-lit class (reduced motion: ring only, instant fill).
-  cellLit: {boxShadow: `0 0 0 2px ${MULT_BORDER}`},
-  cellDigit: {
-    fontSize: 8,
-    fontWeight: 700,
-    fontFamily: MONO,
-    color: CELL_DIGIT,
-    lineHeight: '16px',
-    pointerEvents: 'none',
-  },
-  // BeamHeadingDial ----------------------------------------------------------
-  dialWrap: {
-    position: 'relative',
-    width: 180, // 180px beam dial diameter
-    height: 180,
-    alignSelf: 'center',
-  },
-  dialCenter: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    transform: 'translate(-50%, -50%)',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    gap: 1,
-    maxWidth: 96,
-    padding: '2px 6px',
-    borderRadius: 6,
-    backgroundColor: 'var(--color-background-card)',
-    pointerEvents: 'none',
-  },
-  dialCallsign: {
-    fontFamily: MONO,
-    fontSize: 14,
-    fontWeight: 700,
-    whiteSpace: 'nowrap',
-    maxWidth: 88,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  // 'Bosnia-Herzegovina' (E77DX, spot 1) truncates here — stress fixture 2.
-  dialEntity: {
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-    maxWidth: 88,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-  },
-  dialBearings: {
-    fontFamily: MONO,
-    fontSize: 11,
-    color: 'var(--color-text-secondary)',
-    whiteSpace: 'nowrap',
-  },
-  dialFooter: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    minWidth: 0,
-  },
-  dialNote: {flex: 1, minWidth: 0},
-  nextSpotBtn: {
-    height: 24, // 24px ghost button
-    flexShrink: 0,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 2,
-    paddingInline: 6,
-    border: 'none',
-    borderRadius: 4,
-    background: 'transparent',
-    color: BRAND_TEXT,
-    fontSize: 12,
-    fontWeight: 600,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  },
-  // RateMeter ------------------------------------------------------------
-  rateCard: {
-    height: 72,
-    display: 'flex',
-    alignItems: 'center',
-    gap: GUTTER,
-    padding: GUTTER,
-    marginTop: 'auto', // pinned at rail bottom (bottom-right corner owner)
-  },
-  rateBig: {
-    fontFamily: MONO,
-    fontSize: 24,
-    fontWeight: 700,
-    lineHeight: 1,
-    whiteSpace: 'nowrap',
-  },
-  rateCaption: {fontSize: 11, color: 'var(--color-text-secondary)', whiteSpace: 'nowrap'},
-  rateBars: {
-    marginLeft: 'auto',
-    display: 'flex',
-    alignItems: 'flex-end',
-    gap: 2,
-    height: 36, // 6 QSOs/min ceiling × 6px
-    borderBottom: 'var(--border-width) solid var(--color-border)',
-  },
-  rateBar: {width: 8, backgroundColor: BRAND},
-  visuallyHidden: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    margin: -1,
-    padding: 0,
-    overflow: 'hidden',
-    clipPath: 'inset(50%)',
-    whiteSpace: 'nowrap',
-    border: 0,
-  },
-};
+function clock(minute: number): string {
+  return `${String(Math.floor(minute / 60) % 24).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+}
 
-// ---------------------------------------------------------------------------
-// KeylineMark — pure SVG, 24×24: bold brand diagonal (the telegraph-key
-// lever) over three morse marks (— · ·) reading as an abstract K.
-// ---------------------------------------------------------------------------
+// ============= MAP MATH =============
 
-function KeylineMark({size = 24}: {size?: 20 | 24}) {
+const RADIUS = 200;
+const rad = (degrees: number) => (degrees * Math.PI) / 180;
+
+/** Heading in degrees and how far around the world, 0 to 180. */
+function bearing(lon: number, lat: number): {heading: number; far: number} {
+  const from = rad(HOME.lat);
+  const to = rad(lat);
+  const turn = rad(lon - HOME.lon);
+  const cosine = Math.sin(from) * Math.sin(to) + Math.cos(from) * Math.cos(to) * Math.cos(turn);
+  const heading = Math.atan2(Math.sin(turn) * Math.cos(to), Math.cos(from) * Math.sin(to) - Math.sin(from) * Math.cos(to) * Math.cos(turn));
+  return {heading: (heading * 180) / Math.PI, far: (Math.acos(Math.max(-1, Math.min(1, cosine))) * 180) / Math.PI};
+}
+
+function polar(heading: number, reach: number): [number, number] {
+  return [reach * Math.sin(rad(heading)), -reach * Math.cos(rad(heading))];
+}
+
+function onMap(lon: number, lat: number): [number, number] {
+  const {heading, far} = bearing(lon, lat);
+  return polar(heading, (far / 180) * RADIUS);
+}
+
+/** Zone numbers sit at each zone's middle, then nudge apart until none overlap. */
+const ZONE_SPOTS: [number, number][] = (() => {
+  const spots = ZONES.map(([lon, lat]) => onMap(lon, lat));
+  for (let pass = 0; pass < 120; pass += 1) {
+    for (let one = 0; one < spots.length; one += 1) {
+      const [x, y] = spots[one];
+      const fromHome = Math.hypot(x, y);
+      if (fromHome < 20) spots[one] = [(x / fromHome) * 20, (y / fromHome) * 20];
+      for (let two = one + 1; two < spots.length; two += 1) {
+        const across = spots[two][0] - spots[one][0];
+        const down = spots[two][1] - spots[one][1];
+        const apart = Math.hypot(across, down);
+        if (apart >= 21) continue;
+        const push = (21 - apart) / 2 / (apart || 1);
+        spots[one] = [spots[one][0] - across * push, spots[one][1] - down * push];
+        spots[two] = [spots[two][0] + across * push, spots[two][1] + down * push];
+      }
+    }
+  }
+  return spots;
+})();
+
+/** Where day turns to night: every point a quarter turn from the sun. */
+function nightEdge(minute: number): string {
+  const sun = {lon: (720 - minute) / 4 - 4, lat: -12};
+  const points: string[] = [];
+  for (let turn = 0; turn < 360; turn += 5) {
+    const lat = Math.asin(Math.cos(rad(sun.lat)) * Math.cos(rad(turn)));
+    const lon = rad(sun.lon) + Math.atan2(Math.sin(rad(turn)), -Math.sin(rad(sun.lat)) * Math.cos(rad(turn)));
+    points.push(onMap((lon * 180) / Math.PI, (lat * 180) / Math.PI).map(value => value.toFixed(1)).join(' '));
+  }
+  return `M${RADIUS} 0A${RADIUS} ${RADIUS} 0 1 0 ${-RADIUS} 0A${RADIUS} ${RADIUS} 0 1 0 ${RADIUS} 0ZM${points.join('L')}Z`;
+}
+
+/** Land seen from Chicago, every direction and distance true (Natural Earth, public domain). */
+const LAND =
+  'M23 134.5l-1 1.5-1.5 1-2.5 .5-2 0 1-1 1.5-1 1.5-.5 2.5-1zM15 125.5l-1 1.5-1.5 .5-2.5-.5 1.5-1 1.5-1 1-1.5 1 1zM-18 145.5l-2-.5 1.5 0-1.5-.5 2-.5 2.5 0 2-.5-1.5-1-2.5 0-2-.5-2-1-2.5-.5-2-.5 2-.5-1-1-2-1-2 0-2 0-2.5-.5-4-1.5 1.5 .5 2-.5 .5-1.5-1-1 1-1.5 2-.5 1.5-.5 2 0 2.5-.5 1.5 0 2 0 2-.5 1.5 0 2 0 2 .5 2 .5 1.5-.5 2 0-1.5-1.5-1-1 1.5 0 2 0 2 1 2-.5 1.5 0 1.5-.5 1.5 .5 2.5 .5 1.5 0 1.5 0 2 0 2 0 1.5-.5 2 0 1.5-.5 .5-1.5 0-2 1.5-1 1-2 1.5-1 1.5-.5 2-1 1.5-.5 1.5-.5 1.5-1-1 1.5-2 0-1.5 1-1 1.5-1.5 .5-1.5 .5 1 1.5 0 2-.5 2-.5 2-1.5 .5-1.5 .5-2 1-2 .5-1.5 .5-2 0-2 0 1.5 1-1.5 .5-1.5 1 2 1.5 1.5 1.5 1.5 .5 0 1.5 2-.5 2-.5 2 0 2 .5 2-.5 2 0 2 0 2-.5 1.5-1-2 0 1-1.5 2-.5 2-.5 2.5-.5 2 0 2 0 2-.5 2.5 0 2.5-1 2-1.5 2-.5 2.5-.5 2.5-1 1.5 1 2-1.5 2 1.5 1.5 .5 1.5 0 2 0 2-1-.5 1.5 2.5 0 1.5 1.5-1 2 0 1.5 2 1 2 0 2-.5-.5 1-1 1.5-1.5 1 1.5 .5 1.5 1 2 .5 0 1.5 2 0 .5 1.5-2.5 2-2 1-2 1-2 1-2 1-2 1-1.5 1-2.5 1-1.5 .5-1.5 2-2 1-2 1-2 .5-1.5 1-5 1-2.5-.5-1-1-1.5 1-1.5-.5-2.5 0-2 .5 0 1.5 1 1.5-2.5 1-1.5 .5-2 .5-1.5 2-1.5 1-1.5 .5-1.5 .5-2.5 .5-2.5 .5-2 .5-3 .5-2 .5-2 .5-1.5-.5-2.5 0-3 0-2.5 0-2.5 0-2.5 0-2 0-2 0-2-.5-2.5 0-3-.5-2.5 0-2.5-.5-2.5 0-2 0-2.5-.5-5 0-3-1.5-2-1.5-2-1-2-.5-3-1-2.5-.5-2.5-1-2.5-.5-2.5-1-2.5-1-2-2.5-1-1.5-1.5-1-1.5-1-2.5-1-2.5-1-1.5-1-1-1-1.5-1.5-1.5-1-2-2-1.5-1-1.5-2-2-1.5-2-1.5-2-.5 3 .5 1.5 .5 1.5 .5-1.5-2-.5-1.5-.5-2 2.5 1 2 0 2-.5-.5-1.5 2 0 2-.5 2 .5 2 .5 1.5-1.5 1.5 0 2 .5 2 1 1.5 1 2.5 1.5 1.5 1 1.5 1.5 2.5 1 1.5 .5 3 1 2.5 .5 2.5 .5 2 0 1.5 1 2.5 1 1.5 .5 2.5 .5 2.5 0 2.5 0 2 0 3 0 1.5-.5zM22.5 106l2.5 .5-1.5 1-2 .5-2-.5-2.5-.5-2-2 2 1 2 0 2-1.5zM149 103l1-3 3-4.5 2-3 1-1.5-2 4-1 3-1 1.5zM-149.5 45l1.5 2.5 1.5 .5 1.5 4.5 .5 4-1.5 0-1.5-3.5-1-3-1.5-4-.5-2zM-118.5 65l1.5 1.5 0 2 0 2 .5 1.5-1 1.5 .5 2.5-2 1-1-1-1.5-2-.5-1.5 .5-2 1.5-2 0-2.5 .5-1.5zM-119 55l1 3 0-1.5 1 2.5 1 1 2 1 0 1.5-1 1.5 0 2-.5 2-1-1.5 0-1.5-.5-1.5-1.5-1.5 0-3 0-1-1-2-.5-1.5-1.5-3-.5-1.5 1 1.5 1 1.5zM134.5 -64l2 2 1.5 1.5 .5 2 1 1 1.5 2.5 1.5 2 1.5 4 2.5 4.5 2.5 7 2 5 1.5 5 0 2.5 0 3-1.5 1.5-1.5-3.5-1.5-1.5-.5-2-1-2.5 0-1.5-1.5-4-.5-1.5-2-2-1-2-1-2-1-1.5 0-3-.5-2.5-1-2.5-1-3.5-1-1.5-2-4.5-1-1-1-1.5zM-135.5 -40.5l-1 2.5 0 2-.5 2-1.5 3-.5 1-1 3.5-1 3 0 3.5-.5 2.5 0 2.5-.5 3-.5 3 .5 2-.5 3 0 3 .5 1.5 0 3.5 0 2.5-.5 1.5 0 1.5 0 3-.5 2.5-.5 3.5-.5 1.5 0 2-.5 2-1.5 2.5-.5 3.5-.5 3.5 .5 2.5-.5 1.5-1-1-1.5 1.5-1.5-1.5-.5-1 0-2-1.5 2-1-2-1-2-1.5-2.5-.5-3.5-.5-3.5-.5-2.5-.5-2.5-.5-2 0-1.5 0-3.5-.5 2-.5-2 .5-2 .5-5-1 2.5-1 3-.5-3 0-2.5 0-4.5-.5-2.5 0-6-.5-1.5 0-4.5-1.5-4-1-1.5-1-1 0-3-2-1-1 2.5-.5 1.5-.5-2.5-.5-5 0-1.5-.5-1.5-1 1.5-1.5-2.5 0-2.5 1.5-8.5 .5-3.5 1.5-4 2-2.5 2-4.5 2-4 3.5-8 2-4 2-3 2.5-5 1.5-1.5 2-4 3-4 4-5.5 2-2-2.5 3.5 4-5-2 3-2 3 1.5-2 4-5 1.5-1.5 1.5-2 1.5-1 2-.5 2-2-1.5 2 .5 2-.5 3-.5 1.5-1 1.5-.5 2-1 2-.5 2.5-1 3 1.5 1.5 2.5-1.5-1.5 3.5 1.5-1-.5 1.5 1.5-1 1 2 0 1.5-1.5 4.5-2 2.5-.5 2-.5 2 1-1.5 1.5 .5 1.5-1-.5 3 0 2 2-3.5-1 3-1 2-1 3-.5 2.5 0 2-1 2.5-1-1-1.5 1.5-1.5 1-1 3-.5 2.5-.5 2-1 3.5-.5 2.5-1 4 2.5-.5 2-2 1-2 .5-1 1.5-1.5 1.5-1 1-1.5 0 2-1 1-.5 2-1 1.5zM-119 -95.5l1-2.5 1.5 0-.5 2.5-.5 2-.5 2-1 1.5 .5-3 .5-2zM-72.5 -140l-6.5 4.5-6.5 5-2.5 1-5 4-4.5 3.5 2.5-3 4-3 2.5-2.5 3.5-2.5 3.5-2.5 4.5-2.5 2.5-2 1.5-1 7.5-4 5-2-1 2-4.5 2.5-3.5 1.5-2 1zM-123 -37.5l-1-1.5-.5-1.5 0-2 .5-1.5 .5 1.5 0 2 1.5 1.5zM-112.5 -80.5l-3 2-1.5 3 1 1 .5 2-.5 2-1 2-1 2.5-.5 2.5-1.5 4.5-1.5 4.5-.5 2-1 2-1.5 5.5-2 1-.5 3-1.5 3-.5 1.5 0 2-.5 2.5-.5-2 0-1.5 0-2.5 .5-2.5 1-2.5 1-2.5 .5-3-1-2.5-1 1.5 0-2.5 0-2.5 1.5-3.5 .5-2.5 0-3 1.5 1 2-2.5 1.5-2 2.5-5.5 .5-2 3-5 .5-1.5 2-3 0 2-1 2 2-4 1.5-1.5 1-2 1.5-1.5-1 3-2 5zM-97.5 -102.5l-.5-1.5 1-1.5 2-2.5 3-3.5 1.5-2-4.5 2-3 5.5 0-2 1-2-4.5 3-4 2.5 .5-2 1.5-1.5 2-.5 2.5-2 1.5-.5 1-1.5-2.5 1-3 .5 1-1.5 1.5-1 3.5-.5 3-2 1.5 1 1.5 .5 0 2.5-2 1.5-2.5 3-2 2.5 0 2zM-102.5 -94.5l-1.5 0-1.5 .5 1.5-2 3-1.5-.5 2.5zM-60.5 -145.5l4-2 4.5-1 6.5-1.5 2 0 4-.5 3 0 4 .5 4 0 2 .5 1.5 .5 4 0 2 1 3 0 4 1-1.5 .5-5.5 .5-3.5-.5-3 0-2.5 0-4-.5-3.5 1-3.5 .5-3 0-3.5 .5-1.5-.5-3 .5-2 0-3 1-2.5 .5zM-83 -119l-4 2.5 2.5-2.5-2-.5 1-2-2 0-2-.5 3-3.5 2.5-.5 2-2 2-1 2.5-2.5 2-1 2-1.5 2.5-1.5 3 0 1.5-.5 3-1 2 .5 0 2-2.5 1-2 1.5 0 1.5-3 2.5-.5 1.5-1 2-1 1.5-.5 1.5-1 2-2 1-2.5 1-2 1.5 .5-1.5 0-2.5-3.5 1.5zM-87 -102l-2 .5 1-1.5-2 0 2.5-3 2-.5 2-.5 .5-1.5 1-2 .5 2-2 1.5-.5 1.5-.5 2-1 1zM35.5 -141l3 1 0 2.5-2.5 1-1.5-1-1.5-2.5 1-1zM-79.5 -103.5l-2.5 .5 1.5-1.5-1.5 .5 1.5-1 1.5-1 2 0-1.5 2zM-64 -109l-1.5 1-2.5 .5 0-2-2.5 0-1.5 1.5-3 2-1.5 0 1.5-1.5 1-1 2-1 1.5-1.5 1.5-.5 2-.5 2.5 0 1.5 2.5zM16.5 23.5l2-.5 1.5 .5-.5 1-1.5 1-1.5 0-2 0 2-.5-1-1.5zM-43.5 -122.5l1.5-1.5 2-.5 0 1.5-2 1.5-2 .5zM8.5 21l2 .5 1.5 1 2 .5-1.5 1-1.5 0-1-1-2-1-1.5 0-2 0-1.5 .5 1.5-1 1.5-1 1.5 0zM-59.5 -79l-1.5-.5-.5-2 1-2-.5-2 2-.5 1.5-2 .5-1.5 1-1.5-2 1-1.5-1.5 1-1 2 0 1 1.5 0 2.5-1.5 2-1 1.5 1.5 1.5-1 2 1.5 2 1.5 0 .5 1.5-2.5 .5-1.5-1.5zM-52 -75l-2 1.5-.5-2.5 2-1.5-.5-2 2 1 1 1.5-1 1.5zM22 -14l1.5 1 1.5 0 1 2-1.5-.5-1 1.5-2.5 0 0-2 0-2 1-1zM-43.5 -73.5l-2.5 .5 1-1.5-1.5-.5-2 .5-.5-1.5 2.5 .5 2.5 .5 1.5 .5 3 .5-1.5 1zM44.5 -39l.5 1.5-1.5 0-2-1.5 1-2 1.5 1zM38 -44.5l1.5 1 2 .5 1.5-.5 2-.5 1.5-.5 1.5 1.5-.5 2.5 0 1.5-1-1.5-2 0-1-1.5-1 .5-2-.5-2-.5zM27 -43l2 .5 .5 2.5-1.5 2-1.5-1.5 0-1.5zM-26.5 -51.5l-1.5 2.5-1 3-2-1 0-1.5 1-1.5-2-1-1.5 .5-2-2-1-1-1.5-1 .5-2.5 0-1.5-1.5-1-3 .5-1.5-.5-2-1.5-1-1 2-2 3 0 1.5 .5 1 1.5 1.5 1.5 1 1 2.5 1.5-2-2.5 1.5-.5-1.5-3-.5-2 1.5-1 1-2.5 1-2-1-2.5-.5-3.5-2 .5-1 2-2 .5-2-1-3-1.5-1-2-1-2-.5-1.5-.5-2 2-1 0-1.5 0-1.5-1-2 .5-1.5-2 .5-2 .5-2.5-1 .5-1.5 1-2 1.5 1 1.5 0 2 .5 1.5 0 2-.5 1.5-1 1-2 .5 2 1.5-1 .5-2.5 1.5-1.5-2.5 .5-1.5 0-1 1.5-2 1 .5-1.5 1-2-2-.5-1.5 0-2 0-1.5 0-1.5-1.5-2 0 0-3-.5-1.5 0-2 1.5-2 1-2 2-1.5 1.5-1 3-2.5 1.5-1.5 1-1.5 4 0 3-2.5 1-1.5-2.5-1.5-3.5 0-2.5 .5-2 0-3-1-1.5-1.5 1-1.5 2.5-2 1.5-1.5 2.5-2.5 1.5 .5 2.5 .5 2.5-.5 1.5 0 2 .5 3 0 2-1 2.5 .5 .5-3 0-2-2 .5-2-.5-3-1-2 .5-2 0-3.5 0-2 0-1.5-1-2-.5-2.5 0 2-1.5 4-.5 5-.5 3 .5 3 1 1 1 1.5 0 3 .5 1.5 .5 1 1.5 0 1.5 1.5 2 2.5 1.5 1 1 1.5 1 1.5-1 3-1 1.5 0 1.5 0-.5 1.5 2.5 2.5 3 1 1.5 2 3 .5 1.5-.5 2 0 2-.5 3 .5 1.5-1.5 3.5 0 3-1 2.5 0 2.5-.5 2 0 2.5 0 2.5 0 1-2 1.5-.5 1.5-2 1.5 .5 2 0 2.5 0 1.5 0 3 2 0 1.5 0 2-.5 3 .5 2.5-1 2-2 2 3 2 2 3.5 0 2 1 2 3.5 3 2 2 2.5 1.5 2 2.5 1 1.5 1.5 1.5-1 1.5 3 2 1 2 .5 2.5-2 2.5 1 1.5 1 1 2-1 .5-1 1-1.5 1-.5-1.5-.5 1.5-1-.5-1.5-1.5-2-1.5-1-2-.5-1.5-.5 1.5-2-1-1.5-.5-2 1.5-.5 1.5 .5 2 1 1.5 .5 2 .5 1 .5 2.5 1.5 1.5 .5 1.5 1.5 1 1.5 2 2 3 2 2.5 3 2 1.5 1.5 2.5 1.5 2.5 1.5 1.5 1 2-1 1-2 .5-2-.5-1.5 1-2 1-.5 1.5-2 .5-2 .5-1.5 1.5-2 .5-1.5 1.5-1.5 0 1.5 .5 0 2-1.5 .5 2.5-.5 2-.5 2.5-2 2-.5 1.5-.5 2 .5 1.5 0 2-1.5 1.5-1 1-1.5 1-1.5 1-1.5 1 1.5 1.5-2-1.5-2.5-1-2-1-2-1.5-1.5-.5-2-1.5-1.5-1.5-2 2.5 .5 2.5 1.5 2.5 1.5 2.5 1.5 3.5 3 2.5 2.5 3 3.5 2 2.5 2.5 4 1.5 3 2.5 3.5 1 2 1 1.5 1 2 1 1.5 1.5 2.5 2.5 4 1.5 0 1 1.5 1 1.5 2.5 1 2.5 1.5 1 1.5 2.5 3 1.5 2.5 .5 2.5 1 3 0 2.5 0 3.5 .5 4.5 .5 4.5 .5 3 2 2 1 3 0 1.5 .5 3-.5 2.5-.5 3 0 2 .5 2.5 .5 2 0 2.5 0 2-.5 2.5-.5 2.5 0 2-.5 3-1 4-1 3-.5 2-1.5 2-.5 2-1.5 1-1.5 1.5-2 2.5-1 1.5-.5 1.5-2-.5 0-1.5 .5-2.5 0-1.5-1-1.5-.5-1.5-1-2.5-1.5-2 0-2-1.5-4-.5-2-.5-1.5-2-2.5-2-2-.5-2-.5-2 0-2-.5-2.5 0-3-.5-2.5-1.5-1.5-1-2-1.5-2-1.5-1-2-1-2 0-2.5-1-.5-2.5-1.5-3-1.5-1.5-1.5 0-.5 2-1 2-1.5-.5-2 1-1 2-1 3.5-1 2.5-1 1-1.5 1.5-.5 1.5-1 2.5-2 1-2.5 0-2 0-2-1-1.5-.5-2-.5-1.5 0-1-1-1.5-.5 0-2-.5-2-1.5-2-1.5-1.5-1-1-.5-1.5-.5-2-.5-2 0-1.5-.5-1.5 .5-2-.5-2 0-1.5-1.5-1-1-1.5 0-2.5-1-2 .5-2 1-1.5 0-1.5 0-2 .5-3 0-1.5 .5-1.5 .5-2 0-2 1.5 .5 2 1.5 1.5-1 .5-1.5 1-2 1.5-1 1-1.5 0-1.5-1.5-1-1-1.5 0-2.5 .5-2 .5-2 .5-2-.5-1.5-1-1.5 0-2.5-.5-1.5-1.5-1-1.5-.5-2.5-1.5-1.5 0-1 1.5 2 2.5-.5 2 .5 2-1 2-1.5 0-2-1-.5-1.5-1.5-2.5-1-1-1.5-3 0-2-.5-2.5-2-2-1.5 1-.5 2.5-.5 2-2-1.5-1-.5 .5 1.5 1 1.5 2 .5 2 1-1 1-1.5 1 1.5 1 1.5 .5 2 1.5 1.5 1 1.5-1.5 .5 1.5 1.5 1.5-1 1.5 1.5 1 1.5 1.5 1.5-1 1 1.5 .5 1.5-2 0-1.5 .5-2.5 0-1.5 1.5-2 1.5-1 1 .5 1.5 1.5-.5 2-1 1-1.5 1-1 1 2 2 1-2 0-1.5 1-1.5 1.5-1.5 1-2 .5 .5 1.5 0 3 .5 1.5 1.5 1.5 0 1.5 1.5 2 1.5 1.5 .5 2-.5 2 0 2-2 .5-2 0-1.5-1-1-1.5-1.5-.5-1-2 1-1.5 1-1.5 0-2-2.5-1.5-2 .5-2 .5 1-2-1-3-1-1.5-2-2.5-.5-1.5-.5-1.5-2 0-1.5-.5-1-2 1.5 .5 1.5 1 1.5-.5 0-2-.5-2-.5-1.5-1-2-2 0-1.5-1-1-1-1.5-1-1.5-2 0 2 1.5 2-2 .5-2 .5-2.5-1.5 0 1.5 2 .5 1.5 1.5 1.5 0 1.5-.5 1.5 .5 3 1 1 1.5 1 1-2.5 .5-2 0 .5 2-.5 1.5-4-.5-1.5-2.5-1.5-1-2-1-2.5-1.5-2.5-1.5-1-1.5-1.5-1 0-2 1-1.5-.5-3 2-1 1 3 3-1-1.5-1-.5-1.5-2.5 0-2.5 0 .5-1.5-1.5 0-3-1-1-1.5-2-.5-2-1-1-1.5 0 1.5-1 1.5-2 1.5-1-1.5 1-1.5 .5-1.5 2.5-2.5-2 0-1 1.5-1 2.5-1 1.5-2-.5-.5 1.5-1.5 0-1.5 1-2 1-1.5 .5-1.5 2-1.5-1-1.5 0 0-2-2-1-1.5 1-2 .5-1.5 1-2-1-1 1.5-1.5 1 1 1.5-2.5 2.5-2.5 .5-.5 1.5-2 1-.5 1.5-.5 1.5 0 2.5-.5 2zM50 -84l.5-1.5 1.5 .5 2 0 0-1.5-1-2.5-1.5-1.5-2.5 1 0 1.5-2-1-1.5 1 2 .5-1.5 .5 0 1.5-.5 1.5-2-.5-1-1-2 .5 1 1.5 2.5 1.5 2 1 1.5 .5 1.5-1.5 1-1.5zM-1 -30.5l1 2 1-1.5 1-1 .5 2-.5 2-1.5 1-1.5 1.5-1 1.5-1.5 2-.5 2 1 1.5 2.5 1 1.5 1 2 .5 1 2.5 1.5 2 1-1.5-.5-2 1-2 0-1.5-1.5-1.5 0-2-.5-2 2 0 1.5 .5 1.5 1 1.5 1.5 1-2 2.5 1.5 1 1 2 1.5 1.5 0 1.5 1 0 2-1 1-1.5 2-1.5 0-2 1-1 1.5-.5 1.5 2-2 1.5 0 .5 2 1.5 1 1.5-2 0 2-1 1-1.5 2 0-2.5-2 1-1 1.5-1 1.5 1 1.5-1.5 .5-1.5 .5-.5 2.5-1 2-.5-2 .5 2.5 .5 1.5-1.5 1-1 1.5-1.5 1-.5 1.5 0 1.5 1 1.5 .5 2 0 2-1.5-1-1-1.5-.5-2-1-1-2 0-1.5 0-1.5 0-1 1.5-1.5-1-1.5 0-2.5 1-1.5 1-.5 1.5-.5 2-.5 2 .5 2.5 1 1.5 1.5 1 2.5 0 1.5-.5 1-2 2-.5 1.5-.5-.5 2.5-.5 1.5-.5 2 1.5 .5 2 0 1.5 0 1 1.5-.5 2-.5 1.5 1 1.5 1.5 1 1.5-.5 2-.5 1.5 .5 2-.5 .5-1.5 1-1 2-.5 1.5-1-.5 1.5 .5 2 0-2 1.5-.5 2 0 2.5 0 1.5 0 2-1 2 .5 1 1 2 .5 1.5 1 2.5 .5 2.5-1 2.5 .5 2 2.5 .5 2 2.5 0 2.5 0 2-.5 2 .5 2.5-.5 1.5-.5 2 0 2 1 2-.5 1 1.5 .5 2.5-2 4-.5 1.5-1 1.5 0 3.5-.5 2 0 1.5-.5 1.5-1 2.5-1 2-2 1.5-2 1-2 1.5-1.5 1.5-1 1.5 0 1.5-1 2-2.5 3-1 1.5-1.5 2-1.5 1.5-1.5 1-1.5 0-2 0 .5 1.5-1 3-2 1-2.5 .5-1.5 1.5-2 1.5-1.5 0 1 1.5-1.5 1-.5 2-2.5 1 .5 1.5-1 2-1 1.5-1.5 1 .5 1.5-2 .5-1.5 1.5-1.5 0-2.5-1.5 0-2 0-2 2-2-2-.5 1.5-1 .5-2 2-2-1 1.5-.5-2 .5-2 .5-2 1.5-3 1-2 .5-1.5-.5-2 .5-2.5 1-1 0-2.5 .5-2.5 .5-2.5 0-1.5-.5-2-1.5-.5-2.5-1-2.5-1-1.5-1.5-.5-2-1.5-2-1.5-2-.5-1-2-1-.5-2 1.5-1.5-1-1 .5-1.5 .5-1.5 1.5-1.5 1-1.5 1-1-.5-2-.5-2-1-1.5-2 .5-.5 1.5-1.5-1-2-.5-1-1-1.5-1-1-1.5-1-1-2-1-1.5-.5-1.5-.5-1.5-1.5-1.5-.5-1.5 .5-2-1-2-.5-2-1.5-2-1-1-1.5-1-1 .5-2-1-2-1-2-1-1.5-1-2-1-1.5-.5-2.5-1-1.5-.5 2 .5 1.5 .5 1.5 1 1.5 .5 1.5 .5 2-1.5-1-.5-2-1-1-1-1.5 .5-1.5-.5-2.5-.5-2-.5-1.5-1.5-1.5-.5-2.5 0-1.5-.5-2 0-1.5 1-2 1-1.5 1-2 .5-1.5 0-1.5 1 2 1-2-1-2-1-1.5 .5-1.5 0-2 0-1.5 0-2 .5-2.5-1.5-1.5 0-2-1-1.5-1-1.5-1-.5-2-1 1.5-1-2 0-2 .5-2.5-.5-1.5-.5-2-1 2 0 2 1 1.5-.5 0-2 .5-1.5 0-2 1.5-1 2 .5 1 1 .5-2 0-1.5 2 .5 1.5-1.5 2 .5 1.5 0 1.5 1 .5 1.5 0 2 1 1 1 2 1.5 1 1.5 .5 1 1.5 1.5 .5 1 1.5 1.5 1 1 1 1.5 0 1.5 1 2 .5 1.5 0 0-2 0-1.5 1.5 1zM-8.5 -36l1.5 1 1 1.5 .5 1.5-.5 1.5-1.5-.5-2.5 0-1-1.5 1.5-.5-1-1-.5-1.5 2-1zM0.5 -34.5l1.5-1 .5 2 2-.5 2 1 1.5 .5 0 2 2 0 1.5 1 0 2-2-1 1 1.5 1 1.5-2 0 2 1.5-3 0-1.5-1.5-2 .5 1.5-1.5 0-2.5-1-1-1-1-2 0-2-.5-1-1 0-2zM-11.5 -35.5l-1.5-1.5 2-1 2 .5-1.5 1zM15 -70l1 1-.5 1.5-2 .5-1.5 1-2.5 0-2-.5 2.5-.5 1.5-.5 2.5-1zM-2 -39l1 1 2 .5 1.5 1-2 .5-2-.5 0-1.5zM3 -46l1 1-.5 1.5-.5 1.5-.5 2-.5 2-1.5 0-.5-2 .5-1.5-1-1.5 .5-2 1.5-1zM7 -49.5l1.5 0 1.5-1 1 1 1 1 2 1 1.5 1 2.5 1 0 1.5 2.5 .5 0 2.5 1-1.5 .5 3-.5 1.5 .5 2-.5 1.5-.5 2 1 1.5 .5 1.5 1 2-2 .5-1.5 0-2.5-1.5-1-1.5-1.5-1-1-2 0-2-1 1.5 .5-2-1.5-.5-1.5-1-1.5-1.5-1.5-1-2 1 0-1.5-2-.5 1.5-2-.5-2 .5-1.5 1.5-.5-.5-1.5z';
+
+// ============= STYLES =============
+
+const PALETTE = {
+  '--color-accent': 'light-dark(#94500A, #FFB65E)',
+  '--color-text-accent': 'light-dark(#8A4A08, #FFBF73)',
+  '--color-on-accent': 'light-dark(#FFFFFF, #331A00)',
+  '--color-accent-muted': 'light-dark(#FAF0E2, #2E2517)',
+  '--color-background-body': 'light-dark(#FFFFFF, #141311)',
+  '--color-background-surface': 'light-dark(#FFFFFF, #141311)',
+  '--color-text-secondary': 'light-dark(#66615A, #ADA79E)',
+  '--ham-on': 'light-dark(#DE8B1F, #E8993A)',
+  '--ham-on-ink': 'light-dark(#2B1700, #241300)',
+  '--ham-off': 'light-dark(#EFECE7, #282521)',
+  '--ham-sea': 'light-dark(#EDF1F2, #1B2022)',
+  '--ham-land': 'light-dark(#C5CFCB, #4C5854)',
+  '--ham-night': 'light-dark(rgba(28, 40, 66, 0.12), rgba(0, 0, 0, 0.46))',
+  '--ham-ring': 'light-dark(rgba(40, 60, 66, 0.14), rgba(255, 255, 255, 0.10))',
+  '--ham-bad': 'light-dark(#B3261E, #F58C84)',
+} as CSSProperties;
+
+const NO_END = '@media (max-width: 1119px)';
+const PHONE = '@media (max-width: 899px)';
+
+const s = stylex.create({
+  page: {height: '100dvh', width: '100%', overflow: 'hidden', backgroundColor: 'var(--color-background-body)', color: 'var(--color-text-primary)', fontVariantNumeric: 'tabular-nums'},
+  header: {display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, minHeight: 36},
+  words: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, marginInlineEnd: 'auto', minWidth: 0},
+  title: {fontSize: 16, lineHeight: '20px'},
+  note: {fontSize: 14, lineHeight: '20px', color: 'var(--color-text-secondary)'},
+  hideTight: {display: {default: 'inline', [PHONE]: 'none'}},
+  totals: {display: 'flex', alignItems: 'baseline', columnGap: 22, margin: 0},
+  total: {display: 'flex', flexDirection: 'row-reverse', alignItems: 'baseline', columnGap: 6, fontSize: 14, lineHeight: '24px'},
+  totalSmall: {display: {default: 'flex', [PHONE]: 'none'}},
+  totalName: {color: 'var(--color-text-secondary)'},
+  totalValue: {margin: 0, fontWeight: 600},
+  totalScore: {fontSize: 20, letterSpacing: '-0.01em'},
+
+  main: {paddingInline: {default: 28, [PHONE]: 16}, paddingBlockStart: {default: 22, [PHONE]: 16}, paddingBlockEnd: 28, maxWidth: 1180, marginInline: 'auto'},
+  top: {display: 'grid', gridTemplateColumns: {default: 'minmax(0, 1fr) minmax(0, 456px)', [PHONE]: 'minmax(0, 1fr)'}, columnGap: 36, rowGap: 20, alignItems: 'start'},
+
+  // ---- field ----
+  form: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 14},
+  field: {display: 'flex', alignItems: 'center', gap: 10, height: 76, paddingInline: 18, borderRadius: 16, borderWidth: 2, borderStyle: 'solid', borderColor: {default: 'var(--color-border-emphasized)', ':focus-within': 'var(--color-accent)'}, backgroundColor: 'var(--color-background-surface)', transitionProperty: 'border-color', transitionDuration: '120ms'},
+  fieldBad: {borderColor: {default: 'var(--ham-bad)', ':focus-within': 'var(--ham-bad)'}},
+  input: {flexGrow: 1, minWidth: 0, width: '100%', padding: 0, borderWidth: 0, outline: 'none', backgroundColor: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: {default: 38, [PHONE]: 30}, fontWeight: 600, letterSpacing: '0.02em', textTransform: 'uppercase', '::placeholder': {color: 'var(--color-text-disabled)', textTransform: 'none', letterSpacing: '-0.01em', fontWeight: 400}},
+  submit: {flexShrink: 0},
+  answer: {minHeight: 92},
+  country: {fontSize: 21, lineHeight: '28px', letterSpacing: '-0.01em', fontWeight: 650},
+  line: {margin: 0, fontSize: 15, lineHeight: '23px'},
+  quiet: {color: 'var(--color-text-secondary)'},
+  gain: {color: 'var(--color-text-accent)', fontWeight: 600},
+  bad: {color: 'var(--ham-bad)', fontWeight: 600},
+
+  sideTitle: {fontSize: 15, lineHeight: '20px'},
+  sectionHead: {display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, marginBlockEnd: 6},
+  small: {margin: 0, fontSize: 13, lineHeight: '18px', color: 'var(--color-text-secondary)'},
+  air: {marginBlockStart: 14},
+  list: {margin: 0, padding: 0, listStyle: 'none'},
+  heard: {
+    display: 'grid', gridTemplateColumns: '112px minmax(0, 1fr) auto', alignItems: 'center', columnGap: 10, width: '100%', minHeight: 38, paddingInline: 10, marginInline: -10, boxSizing: 'content-box',
+    borderWidth: 0, borderRadius: 8, backgroundColor: {default: 'transparent', ':hover': 'var(--color-overlay-hover)'}, fontFamily: 'inherit', fontSize: 14, lineHeight: '20px', color: 'inherit', textAlign: 'start', cursor: 'pointer',
+    outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}, outlineOffset: -2,
+  },
+  heardWrap: {paddingInline: 10, marginInline: -10, overflow: 'visible'},
+  heardOn: {backgroundColor: 'var(--color-accent-muted)'},
+  call: {fontWeight: 600, letterSpacing: '0.02em'},
+  callDone: {color: 'var(--color-text-secondary)', fontWeight: 400},
+  cut: {overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'},
+  end: {textAlign: 'end', whiteSpace: 'nowrap'},
+
+  // ---- map ----
+  map: {display: 'block', width: '100%', maxWidth: 456, marginInline: 'auto', height: 'auto', fontFamily: 'inherit', userSelect: 'none', overflow: 'visible'},
+  zoneDot: {cursor: 'pointer'},
+  beam: {transitionProperty: 'transform', transitionDuration: {default: '260ms', '@media (prefers-reduced-motion: reduce)': '0ms'}, transitionTimingFunction: 'cubic-bezier(0.2, 0.7, 0.2, 1)'},
+  mapNote: {textAlign: 'center', marginBlockStart: 6},
+
+  // ---- zone sheet ----
+  sheet: {marginBlockStart: {default: 18, [PHONE]: 26}},
+  zoneRow: {display: 'grid', gridTemplateColumns: {default: '52px repeat(40, minmax(0, 1fr)) 44px', [PHONE]: '34px repeat(40, minmax(0, 1fr)) 24px'}, columnGap: {default: 2, [PHONE]: 1}, alignItems: 'center', minHeight: {default: 27, [PHONE]: 26}},
+  zoneHead: {fontSize: 12, lineHeight: '18px', color: 'var(--color-text-secondary)', textAlign: 'center', minWidth: 0},
+  zoneHeadMinor: {display: {default: 'block', [PHONE]: 'none'}},
+  zoneHeadSpan: {gridColumn: {default: 'auto', [PHONE]: 'span 5'}, textAlign: {default: 'center', [PHONE]: 'start'}},
+  bandButton: {padding: 0, height: 24, borderWidth: 0, borderRadius: 6, backgroundColor: 'transparent', fontFamily: 'inherit', fontSize: 14, color: 'var(--color-text-secondary)', textAlign: 'start', cursor: 'pointer', outline: {default: 'none', ':focus-visible': '2px solid var(--color-accent)'}},
+  bandOn: {color: 'var(--color-text-primary)', fontWeight: 700},
+  cell: {height: {default: 23, [PHONE]: 18}, borderRadius: {default: 4, [PHONE]: 2}, backgroundColor: 'var(--ham-off)', transitionProperty: 'background-color', transitionDuration: '260ms'},
+  cellOn: {backgroundColor: 'var(--ham-on)'},
+  cellWant: {boxShadow: 'inset 0 0 0 2px var(--color-text-primary)'},
+  rowCount: {fontSize: 14, textAlign: 'end'},
+
+  // ---- panel ----
+  side: {display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 22, paddingInline: {default: 22, [NO_END]: 28, [PHONE]: 16}, paddingBlock: {default: 22, [NO_END]: 4}, maxWidth: {default: 'none', [NO_END]: 1180}, marginInline: 'auto', boxSizing: 'border-box', width: '100%'},
+  rate: {display: 'flex', alignItems: 'baseline', gap: 6},
+  rateBig: {fontSize: 34, lineHeight: '40px', fontWeight: 600, letterSpacing: '-0.03em'},
+  bars: {display: 'flex', alignItems: 'flex-end', gap: 3, height: 74, marginBlockStart: 8},
+  bar: (height: string) => ({flexGrow: 1, flexBasis: 0, height, minHeight: 2, borderRadius: 3, backgroundColor: 'var(--ham-off)'}),
+  barHour: {backgroundColor: 'var(--ham-on)'},
+  barNow: {backgroundImage: 'repeating-linear-gradient(135deg, var(--ham-on) 0 3px, var(--ham-off) 3px 6px)', backgroundColor: 'transparent'},
+  barTimes: {display: 'flex', justifyContent: 'space-between', marginBlockStart: 4},
+  entry: {display: 'grid', gridTemplateColumns: '44px 92px minmax(0, 1fr) auto', columnGap: 10, alignItems: 'center', minHeight: 38, borderTopWidth: 1, borderTopStyle: 'solid', borderTopColor: 'var(--color-border)', fontSize: 14, lineHeight: '20px'},
+  entryBand: {color: 'var(--color-text-secondary)', textAlign: 'end'},
+});
+
+// ============= PARTS =============
+
+function Mark() {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden focusable="false">
-      <rect x={2} y={18.5} width={7} height={3} rx={1} fill="currentColor" />
-      <rect x={12} y={18.5} width={3} height={3} rx={1} fill="currentColor" />
-      <rect x={18} y={18.5} width={3} height={3} rx={1} fill="currentColor" />
-      <line x1={6} y1={20} x2={18} y2={4} stroke={BRAND} strokeWidth={3.5} strokeLinecap="round" />
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" style={{flexShrink: 0}}>
+      <rect width="28" height="28" rx="8" fill="var(--color-accent)" />
+      <path d="M14 13v9.500M9.500 22.500h9M9.800 13.800a6 6 0 0 1 0-7.600M18.200 13.800a6 6 0 0 0 0-7.600M6.700 16.200a10 10 0 0 1 0-12.400M21.300 16.200a10 10 0 0 0 0-12.400" fill="none" stroke="var(--color-on-accent)" strokeWidth="1.900" strokeLinecap="round" />
+      <circle cx="14" cy="10" r="2" fill="var(--color-on-accent)" />
     </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// CallsignResolverField — 44×300 field inside the 88px entry bar; the suffix
-// segment (132px) fills in as the operator types. Purely presentational:
-// the owner computes meta/dupe/isNewMult and this component only tints.
-// ---------------------------------------------------------------------------
-
-interface CallsignResolverFieldProps {
-  value: string;
-  meta: PrefixEntry | null;
-  dupe: {band: Band; timeDisplay: string} | null;
-  isNewMult: boolean;
-  onChange: (value: string) => void;
-  onCommit: () => void;
-  onWipe: () => void;
-  inputRef: Ref<HTMLInputElement>;
+interface WorldMapProps {
+  worked: Set<number>;
+  band: Band;
+  minute: number;
+  target: {lon: number; lat: number; zone: number} | null;
+  isDone: boolean;
+  onZone: (zone: number) => void;
 }
 
-function CallsignResolverField({
-  value,
-  meta,
-  dupe,
-  isNewMult,
-  onChange,
-  onCommit,
-  onWipe,
-  inputRef,
-}: CallsignResolverFieldProps) {
-  const shellStyle: CSSProperties = dupe
-    ? {...styles.resolverShell, ...styles.resolverShellDupe}
-    : isNewMult
-      ? {...styles.resolverShell, ...styles.resolverShellMult}
-      : styles.resolverShell;
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      onCommit();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      onWipe();
-    }
-  };
+function WorldMap({worked, band, minute, target, isDone, onZone}: WorldMapProps) {
+  const aim = target ? bearing(target.lon, target.lat) : null;
+  const heading = aim ? (Math.round(aim.heading) + 360) % 360 : 0;
+  const spot = target ? onMap(target.lon, target.lat) : null;
+  const ink = isDone ? 'var(--ham-bad)' : 'var(--color-text-primary)';
+  const isOnNumber = spot !== null && ZONE_SPOTS.some(([x, y]) => Math.hypot(x - spot[0], y - spot[1]) < 15);
+  const rim = polar(heading, RADIUS + 15);
   return (
-    <div style={styles.fieldColumn}>
-      <label htmlFor="hcl-callsign" style={styles.fieldLabel}>
-        Callsign
-      </label>
-      <div style={shellStyle}>
-        <input
-          id="hcl-callsign"
-          ref={inputRef}
-          className="hcl-call-input"
-          style={styles.callInput}
-          value={value}
-          onChange={event => onChange(event.target.value)}
-          onKeyDown={handleKeyDown}
-          autoComplete="off"
-          spellCheck={false}
-          // Dupe/new-mult are conveyed as text in the live region and the
-          // suffix labels below — never color alone.
-          aria-describedby="hcl-resolver-state"
-        />
-        {/* Suffix meta is aria-hidden; the resolution is folded into the
-            live-region announce text owned by ContestLoggerRoot. */}
-        <div style={styles.resolverSuffix} aria-hidden>
-          {dupe != null ? (
-            <span style={styles.dupeLabel}>
-              DUPE · {dupe.band} {dupe.timeDisplay}
-            </span>
-          ) : meta != null ? (
-            <>
-              <span style={styles.resolverSuffixRow}>
-                <span style={styles.entityGlyph}>{meta.entityAbbr}</span>
-                <span style={styles.zoneBadge}>Z{meta.zone}</span>
-                <span style={styles.continentGlyph}>{meta.continent}</span>
-              </span>
-              {isNewMult ? (
-                <span style={styles.multLabel}>
-                  <Icon icon={SparklesIcon} size="xsm" color="inherit" />
-                  NEW MULT
-                </span>
-              ) : null}
-            </>
-          ) : null}
-        </div>
-      </div>
-      <span id="hcl-resolver-state" style={styles.visuallyHidden}>
-        {dupe != null
-          ? `Duplicate — already worked on ${BAND_WORDS[dupe.band]} at ${dupe.timeDisplay}`
-          : meta != null
-            ? `${meta.entityName}, zone ${meta.zone}, ${meta.continent}${isNewMult ? ', new multiplier' : ''}`
-            : 'No prefix match yet'}
-      </span>
-    </div>
+    <svg viewBox="-224 -224 448 448" role="group" aria-label={`World map centered on ${HOME.call}. ${worked.size} of 40 zones worked on ${band} meters.`} {...stylex.props(s.map)}>
+      <circle r={RADIUS} fill="var(--ham-sea)" />
+      <path d={LAND} fill="var(--ham-land)" fillRule="evenodd" />
+      <path d={nightEdge(minute)} fill="var(--ham-night)" fillRule="evenodd" />
+      {[0.25, 0.5, 0.75, 1].map(share => (
+        <circle key={share} r={RADIUS * share} fill="none" stroke="var(--ham-ring)" />
+      ))}
+      {[['N', 0], ['E', 90], ['S', 180], ['W', 270]].map(([letter, turn]) => {
+        const [x, y] = polar(Number(turn), RADIUS + 15);
+        const isUnder = aim !== null && Math.abs(((heading - Number(turn) + 540) % 360) - 180) < 14;
+        return isUnder ? null : (
+          <text key={letter} x={x} y={y + 5} textAnchor="middle" fontSize="13" fill="var(--color-text-secondary)">
+            {letter}
+          </text>
+        );
+      })}
+      {aim && (
+        <g {...stylex.props(s.beam)} style={{transform: `rotate(${aim.heading}deg)`}}>
+          <path d={`M0 0L-20 ${-RADIUS + 1}A${RADIUS} ${RADIUS} 0 0 1 20 ${-RADIUS + 1}Z`} fill={ink} opacity="0.13" />
+          <path d={`M0 0V${-RADIUS}`} stroke={ink} strokeWidth="1.500" strokeDasharray="1 5" strokeLinecap="round" />
+        </g>
+      )}
+      {spot && <path d={`M0 0L${spot[0].toFixed(1)} ${spot[1].toFixed(1)}`} stroke={ink} strokeWidth="2.500" strokeLinecap="round" />}
+      {ZONE_SPOTS.map(([x, y], index) => {
+        const zone = index + 1;
+        const isOn = worked.has(zone);
+        return (
+          <g key={zone} role="button" aria-label={`Zone ${zone}, ${isOn ? 'worked' : 'not worked yet'}`} onClick={() => onZone(zone)} {...stylex.props(s.zoneDot)}>
+            <circle cx={x} cy={y} r="9.500" fill={isOn ? 'var(--ham-on)' : 'var(--color-background-body)'} stroke={target?.zone === zone ? 'var(--color-text-primary)' : 'none'} strokeWidth="2.500" />
+            <text x={x} y={y + 4} textAnchor="middle" fontSize="11.500" fontWeight="600" fill={isOn ? 'var(--ham-on-ink)' : 'var(--color-text-primary)'}>
+              {zone}
+            </text>
+          </g>
+        );
+      })}
+      <circle r="6" fill="var(--color-text-primary)" stroke="var(--color-background-body)" strokeWidth="2" />
+      {spot && aim && (
+        <g>
+          {!isOnNumber && <circle cx={spot[0]} cy={spot[1]} r="5" fill={ink} stroke="var(--color-background-body)" strokeWidth="2" />}
+          <text x={rim[0]} y={rim[1] + 5} textAnchor="middle" fontSize="15" fontWeight="700" fill={ink}>
+            {heading}°
+          </text>
+        </g>
+      )}
+    </svg>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MultiplierGrid — two stacked banks (zones 1–20, 21–40) of 6 band rows ×
-// 20 cells; cells exactly 16×16 with 1px gap. A cell lighting up is the
-// payoff of a commit; clicking a worked session cell jumps the log.
-// ---------------------------------------------------------------------------
+// ============= PAGE =============
 
-interface MultiplierGridProps {
-  worked: Record<string, WorkedCell>;
-  justLitKey: string | null;
-  activeBand: Band;
-  onCellClick: (key: string) => void;
-}
+export default function HamContestLogger() {
+  const hasEnd = useMediaQuery('(min-width: 1120px)', true);
+  const isWide = useMediaQuery('(min-width: 900px)', true);
+  const [log, setLog] = useState(FIRST_LOG);
+  const [band, setBand] = useState<Band>('20');
+  const [typed, setTyped] = useState('JA1HOSHI');
+  const [zone, setZone] = useState<number | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
 
-function GridBank({
-  zoneStart,
-  worked,
-  justLitKey,
-  activeBand,
-  onCellClick,
-}: MultiplierGridProps & {zoneStart: 1 | 21}) {
-  const zones = Array.from({length: 20}, (_, i) => zoneStart + i);
-  const bankCount = Object.keys(worked).filter(key => {
-    const zone = Number(key.split('-')[1]);
-    return zone >= zoneStart && zone < zoneStart + 20;
-  }).length;
-  return (
-    <div style={styles.railSection}>
-      <div style={styles.bankHeader}>
-        <Text type="label" size="xsm">
-          Zones {zoneStart}–{zoneStart + 19}
-        </Text>
-        <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-          ×{bankCount}
-        </Text>
-      </div>
-      <div style={styles.bank} role="grid" aria-label={`Multipliers, zones ${zoneStart} to ${zoneStart + 19}`}>
-        <div role="row" style={{display: 'contents'}}>
-          <span role="columnheader" aria-label="Band" style={styles.rulerCell} />
-          {zones.map(zone => (
-            <span key={zone} role="columnheader" style={styles.rulerCell}>
-              {zone}
-            </span>
+  const added = log.length - FIRST_LOG.length;
+  const minute = START_MINUTE + added;
+  const tally = tallyOf(log);
+
+  const call = typed.trim().toUpperCase();
+  const place = call ? placeOf(call) : null;
+  const isWhole = /^[A-Z0-9]{1,3}\d[A-Z]{2,6}$/.test(call);
+  const before = log.find(one => one.call === call && one.band === band);
+  const isNewZone = place !== null && !tally.zones[band].has(place[3]);
+  const isNewCountry = place !== null && !tally.countries[band].has(place[1]);
+  const gain = place && !before ? tallyOf([{id: 0, call, band, minute}, ...log]).score - tally.score : 0;
+  const aim = place ? bearing(place[4], place[5]) : null;
+  const target = place ? {lon: place[4], lat: place[5], zone: place[3]} : zone ? {lon: ZONES[zone - 1][0], lat: ZONES[zone - 1][1], zone} : null;
+
+  const type = (value: string) => {
+    setTyped(value.replace(/[^a-z0-9/]/gi, ''));
+    setSaid(null);
+    setZone(null);
+  };
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (!isWhole || before || !place) return;
+    setLog([{id: log.length + 1, call, band, minute: minute + 1}, ...log]);
+    setSaid(`${call} is in the log. That added ${number(gain)}.`);
+    setTyped('');
+    field.current?.focus();
+  };
+
+  const buckets = [...OLD_RATE];
+  for (let start = LOG_BEGINS; start <= minute; start += 10) buckets.push(log.filter(one => one.minute >= start && one.minute < start + 10).length);
+  const bars = buckets.slice(-18);
+  const most = Math.max(...bars, 1);
+  const lastHour = bars.slice(-6).reduce((sum, count) => sum + count, 0);
+
+  const news = isNewZone && isNewCountry ? 'New zone and new country' : isNewZone ? 'New zone' : isNewCountry ? 'New country' : null;
+  const zoneBands = zone ? BANDS.filter(one => tally.zones[one].has(zone)) : [];
+
+  const side = (
+    <div {...stylex.props(s.side)}>
+      <section>
+        <Heading level={2} xstyle={s.sideTitle}>
+          Contacts this hour
+        </Heading>
+        <div {...stylex.props(s.rate)}>
+          <span {...stylex.props(s.rateBig)}>{lastHour}</span>
+        </div>
+        <div role="img" aria-label={`Contacts in each ten minutes: ${bars.join(', ')}`} {...stylex.props(s.bars)}>
+          {bars.map((count, index) => (
+            <span key={index} {...stylex.props(s.bar(`${(count / most) * 100}%`), index >= bars.length - 6 && s.barHour, index === bars.length - 1 && s.barNow)} />
           ))}
         </div>
-        {BANDS.map(bnd => (
-          <div
-            key={bnd}
-            role="row"
-            aria-label={`${BAND_WORDS[bnd]}, zones ${zoneStart} to ${zoneStart + 19}`}
-            style={{display: 'contents'}}>
-            <span
-              role="rowheader"
-              style={
-                bnd === activeBand
-                  ? {...styles.bandLabelCell, ...styles.bandLabelActive}
-                  : styles.bandLabelCell
-              }>
-              {bnd.slice(0, -1)}
-            </span>
-            {zones.map(zone => {
-              const key = `${bnd}-${zone}`;
-              const cell = worked[key];
-              const isLit = justLitKey === key;
-              const label = `Zone ${zone} · ${bnd} · ${
-                cell ? `worked ${cell.callsign} ${cell.timeDisplay}` : 'needed'
-              }`;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  role="gridcell"
-                  className={isLit ? 'hcl-cell hcl-just-lit' : 'hcl-cell'}
-                  title={label}
-                  aria-label={label}
-                  onClick={() => onCellClick(key)}
-                  style={
-                    cell
-                      ? isLit
-                        ? {...styles.cell, ...styles.cellWorked, ...styles.cellLit}
-                        : {...styles.cell, ...styles.cellWorked}
-                      : styles.cell
-                  }>
-                  {cell ? <span style={styles.cellDigit}>{zone}</span> : null}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+        <div {...stylex.props(s.small, s.barTimes)}>
+          <span>3 hours ago</span>
+          <span>Now</span>
+        </div>
+      </section>
+      <section>
+        <div {...stylex.props(s.sectionHead)}>
+          <Heading level={2} xstyle={s.sideTitle}>
+            Log
+          </Heading>
+          {added > 0 && (
+            <Button
+              label={`Undo ${log[0].call}`}
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setTyped(log[0].call);
+                setBand(log[0].band);
+                setLog(log.slice(1));
+                setSaid(null);
+              }}
+            />
+          )}
+        </div>
+        <ul {...stylex.props(s.list)}>
+          {log.slice(0, 18).map(one => (
+            <li key={one.id} {...stylex.props(s.entry)}>
+              <span {...stylex.props(s.quiet)}>{clock(one.minute)}</span>
+              <span {...stylex.props(s.call)}>{one.call}</span>
+              <span {...stylex.props(s.cut)}>{placeOf(one.call)?.[1]}</span>
+              <span {...stylex.props(s.entryBand)}>{one.band} m</span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
-}
-
-function MultiplierGrid(props: MultiplierGridProps) {
-  return (
-    <>
-      <GridBank {...props} zoneStart={1} />
-      <GridBank {...props} zoneStart={21} />
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// BeamHeadingDial — 180px SVG rose: 16 tick marks, fixed grayline arc
-// (48°→132°), solid BRAND short-path needle with arrowhead, dashed
-// half-length long-path needle. 220ms sweep on target change (none under
-// reduced motion). Driven by the fixture bandmap; commit auto-advances it.
-// ---------------------------------------------------------------------------
-
-function polar(deg: number, r: number): {x: number; y: number} {
-  const rad = (deg * Math.PI) / 180;
-  return {x: 90 + r * Math.sin(rad), y: 90 - r * Math.cos(rad)};
-}
-
-const GRAYLINE_START = polar(48, 71);
-const GRAYLINE_END = polar(132, 71);
-// 14px-wide annular band centered on r=71 → covers r 64–78.
-const GRAYLINE_PATH = `M ${GRAYLINE_START.x.toFixed(2)} ${GRAYLINE_START.y.toFixed(2)} A 71 71 0 0 1 ${GRAYLINE_END.x.toFixed(2)} ${GRAYLINE_END.y.toFixed(2)}`;
-
-const CARDINALS: ReadonlyArray<{label: string; deg: number}> = [
-  {label: 'N', deg: 0},
-  {label: 'E', deg: 90},
-  {label: 'S', deg: 180},
-  {label: 'W', deg: 270},
-];
-
-interface BeamHeadingDialProps {
-  target: BandmapSpot;
-  onNext: () => void;
-}
-
-function BeamHeadingDial({target, onNext}: BeamHeadingDialProps) {
-  const st = target.station;
-  return (
-    <>
-      <div
-        style={styles.dialWrap}
-        role="img"
-        aria-label={`Beam heading to ${st.callsign}, ${st.entityName}, short path ${st.bearingSpDeg} degrees, long path ${st.bearingLpDeg} degrees`}>
-        <svg width={180} height={180} viewBox="0 0 180 180" aria-hidden focusable="false">
-          <circle cx={90} cy={90} r={88} fill="none" stroke="var(--color-border)" strokeWidth={1.5} />
-          <path d={GRAYLINE_PATH} fill="none" stroke={GRAYLINE} strokeWidth={14} />
-          {Array.from({length: 16}, (_, i) => {
-            const deg = i * 22.5;
-            const isMajor = deg % 90 === 0;
-            const outer = polar(deg, 88);
-            const inner = polar(deg, isMajor ? 80 : 84);
-            return (
-              <line
-                key={deg}
-                x1={inner.x}
-                y1={inner.y}
-                x2={outer.x}
-                y2={outer.y}
-                stroke="var(--color-text-secondary)"
-                strokeWidth={isMajor ? 1.5 : 1}
-              />
-            );
-          })}
-          {CARDINALS.map(({label, deg}) => {
-            const pos = polar(deg, 72);
-            return (
-              <text
-                key={label}
-                x={pos.x}
-                y={pos.y + 4}
-                textAnchor="middle"
-                fontSize={11}
-                fill="var(--color-text-secondary)">
-                {label}
-              </text>
-            );
-          })}
-          {/* Long path: dashed, half length */}
-          <g
-            className="hcl-needle"
-            style={{transform: `rotate(${st.bearingLpDeg}deg)`, transformOrigin: '90px 90px'}}>
-            <line x1={90} y1={90} x2={90} y2={55} stroke="var(--color-text-secondary)" strokeWidth={2.5} strokeDasharray="4 2" />
-          </g>
-          {/* Short path: solid BRAND, full length with arrowhead */}
-          <g
-            className="hcl-needle"
-            style={{transform: `rotate(${st.bearingSpDeg}deg)`, transformOrigin: '90px 90px'}}>
-            <line x1={90} y1={90} x2={90} y2={22} stroke={BRAND} strokeWidth={2.5} />
-            <polygon points="90,14 85.5,23 94.5,23" fill={BRAND} />
-          </g>
-          <circle cx={90} cy={90} r={3} fill={BRAND} />
-        </svg>
-        <div style={styles.dialCenter}>
-          <span style={styles.dialCallsign}>{st.callsign}</span>
-          <span style={styles.dialEntity}>{st.entityName}</span>
-          <span style={styles.dialBearings}>
-            SP {st.bearingSpDeg}° / LP {st.bearingLpDeg}°
-          </span>
-        </div>
-      </div>
-      <div style={styles.dialFooter}>
-        <span style={styles.dialNote}>
-          <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-            {target.freqDisplay} · {target.note}
-          </Text>
-        </span>
-        <button type="button" className="hcl-btn" style={styles.nextSpotBtn} onClick={onNext}>
-          Next spot
-          <Icon icon={ChevronRightIcon} size="xsm" color="inherit" />
-        </button>
-      </div>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// QsoLogRow — 32px dense composite row; the entire row is a button that
-// re-arms the entry with its callsign (one click demonstrates the dupe
-// tint). The mult-badge segment renders ONLY when newMultZone is defined.
-// ---------------------------------------------------------------------------
-
-interface QsoLogRowProps {
-  qso: Qso;
-  isNewest: boolean;
-  isHighlighted: boolean;
-  onClick: () => void;
-  onFlashEnd: () => void;
-  rowRef: (el: HTMLButtonElement | null) => void;
-}
-
-function QsoLogRow({qso, isNewest, isHighlighted, onClick, onFlashEnd, rowRef}: QsoLogRowProps) {
-  const label =
-    `${qso.callsign}, ${BAND_WORDS[qso.band]}, ${qso.mode}, sent ${qso.rstS}, ` +
-    `received ${qso.rstR}, zone ${qso.zone}, ${qso.points} ${qso.points === 1 ? 'point' : 'points'}` +
-    `${qso.newMultZone != null ? `, new multiplier zone ${qso.newMultZone}` : ''}, ` +
-    `logged ${qso.timeDisplay}. Re-arms the entry with this callsign.`;
-  return (
-    <button
-      type="button"
-      role="row"
-      ref={rowRef}
-      className={isHighlighted ? 'hcl-row hcl-row-flash' : 'hcl-row'}
-      onAnimationEnd={isHighlighted ? onFlashEnd : undefined}
-      aria-label={label}
-      onClick={onClick}
-      style={isNewest ? {...styles.logRow, ...styles.logRowNewest} : styles.logRow}>
-      <span role="cell" style={styles.logCell}>
-        {qso.timeDisplay}
-      </span>
-      <span role="cell" style={{...styles.logCell, ...styles.logCallCell}} title={qso.callsign}>
-        {qso.callsign}
-      </span>
-      <span role="cell" style={styles.logCell}>
-        {qso.band}
-      </span>
-      <span role="cell" style={styles.logCell}>
-        {qso.mode}
-      </span>
-      <span role="cell" style={styles.logCell}>
-        {qso.rstS}
-      </span>
-      <span role="cell" style={styles.logCell}>
-        {qso.rstR}
-      </span>
-      {/* exch is undefined on q5 (F6BEE) — the omit-when-undefined segment */}
-      <span role="cell" style={styles.logCell}>
-        {qso.exch ?? ''}
-      </span>
-      <span role="cell" style={{...styles.logCell, ...styles.logNumCell}}>
-        {qso.points}
-      </span>
-      <span role="cell" style={styles.logCell}>
-        {qso.newMultZone != null ? (
-          <span style={styles.multBadge}>MULT Z{qso.newMultZone}</span>
-        ) : null}
-      </span>
-    </button>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// RateMeter — thin wrapper over DS Card: big rate figure + 10 one-minute
-// bars (bar height = count × 6px). Buckets are derived by the owner from
-// qso.minutesUtc — zero clock reads. Minute 692 and (until the first demo
-// commit) 699 are the zero-height bars.
-// ---------------------------------------------------------------------------
-
-interface RateMeterProps {
-  ratePerHour: number;
-  buckets: number[];
-}
-
-function RateMeter({ratePerHour, buckets}: RateMeterProps) {
-  return (
-    <Card style={styles.rateCard} aria-label={`Rate ${ratePerHour} per hour over the last 10 minutes`}>
-      <div>
-        <div style={styles.rateBig}>{ratePerHour}/hr</div>
-        <div style={styles.rateCaption}>last 10 min</div>
-      </div>
-      <div style={styles.rateBars} aria-hidden>
-        {buckets.map((count, i) => (
-          <span
-            key={i}
-            title={`11:${30 + i} — ${count} QSO${count === 1 ? '' : 's'}`}
-            style={{...styles.rateBar, height: Math.min(count, 6) * 6}}
-          />
-        ))}
-      </div>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// PAGE — ContestLoggerRoot: the ONE state owner. Everything on screen is
-// derived from this store; every surface mutates it through update(id,
-// patch) with id ∈ {'entry', 'session', qsoId}.
-// ---------------------------------------------------------------------------
-
-interface EntryState {
-  call: string;
-  rstS: string;
-  rstR: string;
-  exch: string;
-}
-
-interface Store {
-  qsos: Record<string, Qso>;
-  order: string[]; // newest first — index 0 carries the brand accent bar
-  entry: EntryState;
-  band: Band;
-  mode: Mode;
-  bandmapIndex: number;
-  highlightQsoId: string | null;
-  justLitKey: string | null;
-  announce: string;
-}
-
-const INITIAL_STORE: Store = {
-  qsos: Object.fromEntries(SEED_LOG.map(q => [q.id, q])),
-  order: [...SEED_LOG].reverse().map(q => q.id),
-  entry: {call: '', rstS: '59', rstR: '59', exch: ''},
-  band: '20m',
-  mode: 'SSB',
-  bandmapIndex: 0,
-  highlightQsoId: null,
-  justLitKey: null,
-  announce: '',
-};
-
-type UpdatePatch = Partial<EntryState> | Partial<Store> | Partial<Qso>;
-
-const LOG_HEADERS = ['Time', 'Call', 'Band', 'Mode', 'Sent', 'Rcvd', 'Zone', 'Pts', 'Mult'];
-
-export default function HamContestLoggerTemplate() {
-  // <=1120px the entire rail is removed and the header gains the compact
-  // mults/rate chip — subtraction, never reflow.
-  const isNarrow = useMediaQuery('(max-width: 1120px)');
-  const prefersReducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
-
-  const [store, setStore] = useState<Store>(INITIAL_STORE);
-  const {qsos, order, entry, band, mode, bandmapIndex, highlightQsoId, justLitKey, announce} =
-    store;
-
-  // The single mutation door. id 'entry' patches the entry draft, id
-  // 'session' patches top-level session state, any other id patches that QSO.
-  const update = (id: 'entry' | 'session' | (string & {}), patch: UpdatePatch) => {
-    setStore(prev => {
-      if (id === 'entry') {
-        return {...prev, entry: {...prev.entry, ...(patch as Partial<EntryState>)}};
-      }
-      if (id === 'session') {
-        return {...prev, ...(patch as Partial<Store>)};
-      }
-      const qso = prev.qsos[id];
-      if (qso == null) return prev;
-      return {...prev, qsos: {...prev.qsos, [id]: {...qso, ...(patch as Partial<Qso>)}}};
-    });
-  };
-
-  // ----- Derivations: everything below re-derives from the store ---------
-  const meta = longestPrefixMatch(entry.call);
-  const dupe =
-    order
-      .map(id => qsos[id])
-      .find(q => q.callsign === entry.call && q.band === band) ?? null;
-
-  // Worked band-zone map: prior-contest baseline + this session's rows.
-  // Earliest owner keeps the cell, so prior mults never get overwritten.
-  const worked: Record<string, WorkedCell> = {...PRIOR_MULTS};
-  for (let i = order.length - 1; i >= 0; i--) {
-    const q = qsos[order[i]];
-    const key = `${q.band}-${q.zone}`;
-    if (worked[key] == null) {
-      worked[key] = {callsign: q.callsign, timeDisplay: q.timeDisplay, qsoId: q.id};
-    }
-  }
-  const multCount = Object.keys(worked).length; // 47 at load (44 prior + 3 seed)
-  const pointsSum = order.reduce((sum, id) => sum + qsos[id].points, 0); // 21 at load
-  const score = pointsSum * multCount; // 2,209 at load — header AND footer
-  const isNewMult =
-    meta != null && dupe == null && worked[`${band}-${meta.zone}`] == null;
-
-  const buckets = Array.from({length: 10}, () => 0);
-  for (const id of order) {
-    const minute = qsos[id].minutesUtc - BUCKET_START;
-    if (minute >= 0 && minute < 10) buckets[minute] += 1;
-  }
-  const ratePerHour = buckets.reduce((a, b) => a + b, 0) * 6; // 84 at load
-
-  const target = BANDMAP[bandmapIndex % BANDMAP.length];
-
-  // ----- Wiring ------------------------------------------------------------
-  const callsignRef = useRef<HTMLInputElement>(null);
-  const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-
-  useEffect(() => {
-    if (highlightQsoId == null) return;
-    rowRefs.current[highlightQsoId]?.scrollIntoView({
-      block: 'nearest',
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-    });
-  }, [highlightQsoId, prefersReducedMotion]);
-
-  const handleCallChange = (raw: string) => {
-    const call = raw.toUpperCase().replace(/\s+/g, '');
-    update('entry', {call});
-    const nextDupe = order
-      .map(id => qsos[id])
-      .find(q => q.callsign === call && q.band === band);
-    if (nextDupe != null && dupe == null) {
-      update('session', {
-        announce: `Duplicate: ${call} already worked on ${BAND_WORDS[band]} at ${nextDupe.timeDisplay}`,
-      });
-    }
-  };
-
-  const wipeEntry = () => {
-    update('entry', {call: '', exch: ''});
-    update('session', {announce: 'Entry cleared'});
-  };
-
-  // commitQso — a composition of update() calls plus the ONE prepend.
-  const commitQso = () => {
-    const call = entry.call;
-    if (meta == null || call.length < 3) {
-      update('session', {announce: 'Callsign not recognized — nothing logged'});
-      return;
-    }
-    if (dupe != null) {
-      update('session', {
-        announce: `Duplicate: ${call} already worked on ${BAND_WORDS[band]} at ${dupe.timeDisplay} — not logged`,
-      });
-      return;
-    }
-    const id = `q${Object.keys(qsos).length + 1}`;
-    const points = pointsFor(meta);
-    const key = `${band}-${meta.zone}`;
-    const newMult = worked[key] == null;
-    const nextScore = (pointsSum + points) * (multCount + (newMult ? 1 : 0));
-    const qso: Qso = {
-      id,
-      callsign: call,
-      band,
-      mode,
-      rstS: entry.rstS,
-      rstR: entry.rstR,
-      zone: meta.zone,
-      exch: entry.exch === '' ? String(meta.zone) : entry.exch,
-      points,
-      timeDisplay: COMMIT_TIME.timeDisplay,
-      minutesUtc: COMMIT_TIME.minutesUtc,
-      newMultZone: newMult ? meta.zone : undefined,
-      entityName: meta.entityName,
-    };
-    // The one prepend: log grows at the top and takes the accent bar.
-    setStore(prev => ({
-      ...prev,
-      qsos: {...prev.qsos, [id]: qso},
-      order: [id, ...prev.order],
-    }));
-    update('session', {
-      bandmapIndex: (bandmapIndex + 1) % BANDMAP.length, // dial sweeps to next spot
-      justLitKey: newMult ? key : null, // grid cell flash-fills
-      highlightQsoId: null,
-      announce: `Logged ${call}, ${points} ${points === 1 ? 'point' : 'points'}, ${
-        newMult ? `new multiplier zone ${meta.zone}, ` : ''
-      }score ${nextScore.toLocaleString('en-US')}`,
-    });
-    update('entry', {call: '', exch: ''});
-    callsignRef.current?.focus(); // focus returns to the callsign input
-  };
-
-  const handleBand = (value: string) => update('session', {band: value as Band});
-  const handleMode = (value: string) => {
-    const nextMode = value as Mode;
-    update('session', {mode: nextMode});
-    // Observable consequence in the entry bar: CW re-arms 599 reports.
-    const rst = nextMode === 'CW' ? '599' : '59';
-    update('entry', {rstS: rst, rstR: rst});
-  };
-
-  const handleCellClick = (key: string) => {
-    const cell = worked[key];
-    if (cell == null) {
-      update('session', {announce: `${key.replace('-', ' zone ')} still needed`});
-      return;
-    }
-    if (cell.qsoId != null) {
-      // Log scrolls to and amber-flashes that row.
-      update('session', {
-        highlightQsoId: cell.qsoId,
-        announce: `${cell.callsign} logged at ${cell.timeDisplay}`,
-      });
-    } else {
-      update('session', {
-        announce: `${cell.callsign} worked before this session at ${cell.timeDisplay}`,
-      });
-    }
-  };
-
-  const armEntryWith = (call: string) => {
-    // One click on any log row demonstrates the red dupe tint.
-    update('entry', {call});
-    callsignRef.current?.focus();
-  };
-
-  const summaryLine = `${order.length} QSOs · ${multCount} mults · ${pointsSum} pts × ${multCount} = ${score.toLocaleString('en-US')}`;
 
   return (
-    <div style={styles.root}>
-      <style>{GLOBAL_CSS}</style>
+    <div {...stylex.props(s.page)} style={PALETTE}>
       <Layout
         height="fill"
-        content={
-          <LayoutContent padding={0}>
-            <div style={styles.viewRoot}>
-              <span style={styles.visuallyHidden}>
-                <Heading level={1}>Keyline Radio contest logger</Heading>
-              </span>
-              <div aria-live="polite" role="status" style={styles.visuallyHidden}>
-                {announce}
+        header={
+          <LayoutHeader hasDivider>
+            <div {...stylex.props(s.header)}>
+              <Mark />
+              <div {...stylex.props(s.words)}>
+                <Heading level={1} xstyle={s.title}>
+                  {HOME.call}
+                </Heading>
+                <span {...stylex.props(s.note, s.hideTight)}>World contest, {clock(minute)} UTC, {Math.floor((2880 - minute) / 60)} hours left</span>
               </div>
-              <div style={styles.main}>
-                {/* 44px header bar — top-left mark/wordmark/contest chip;
-                    top-right band segments, mode toggle, live score */}
-                <header style={styles.headerBar}>
-                  <span style={styles.markWrap} aria-hidden>
-                    <KeylineMark size={24} />
-                  </span>
-                  <Text type="label" size="sm">
-                    Keyline Radio
-                  </Text>
-                  <Token size="sm" color="gray" label={CONTEST_LABEL} />
-                  <span style={styles.headerSpacer} aria-hidden />
-                  {isNarrow ? (
-                    // The rail is gone below 1120px — this chip keeps the
-                    // mult/rate story alive in the header.
-                    <Token
-                      size="sm"
-                      color="orange"
-                      label={`Mults ${multCount} · ${ratePerHour}/hr`}
-                    />
-                  ) : null}
-                  <SegmentedControl value={band} onChange={handleBand} label="Band" size="sm">
-                    {BANDS.map(b => (
-                      <SegmentedControlItem key={b} value={b} label={b.slice(0, -1)} />
-                    ))}
-                  </SegmentedControl>
-                  <SegmentedControl value={mode} onChange={handleMode} label="Mode" size="sm">
-                    <SegmentedControlItem value="CW" label="CW" />
-                    <SegmentedControlItem value="SSB" label="SSB" />
-                  </SegmentedControl>
-                  <Text type="label" size="sm" hasTabularNumbers style={styles.scoreReadout}>
-                    {score.toLocaleString('en-US')} pts
-                  </Text>
-                </header>
-                {/* 88px entry bar */}
-                <div style={styles.entryBar}>
-                  <CallsignResolverField
-                    value={entry.call}
-                    meta={meta}
-                    dupe={dupe != null ? {band: dupe.band, timeDisplay: dupe.timeDisplay} : null}
-                    isNewMult={isNewMult}
-                    onChange={handleCallChange}
-                    onCommit={commitQso}
-                    onWipe={wipeEntry}
-                    inputRef={callsignRef}
-                  />
-                  <TextInput
-                    label="RST sent"
-                    value={entry.rstS}
-                    onChange={value => update('entry', {rstS: value})}
-                    onEnter={commitQso}
-                    width={64}
-                    size="md"
-                  />
-                  <TextInput
-                    label="RST rcvd"
-                    value={entry.rstR}
-                    onChange={value => update('entry', {rstR: value})}
-                    onEnter={commitQso}
-                    width={64}
-                    size="md"
-                  />
-                  <TextInput
-                    label="Exchange"
-                    value={entry.exch}
-                    onChange={value => update('entry', {exch: value})}
-                    onEnter={commitQso}
-                    placeholder={meta != null ? String(meta.zone) : ''}
-                    width={96}
-                    size="md"
-                  />
-                  <span style={styles.entryHint}>
-                    <Text type="supporting" size="xsm" color="secondary" maxLines={1}>
-                      Enter logs · Esc wipes
-                    </Text>
-                  </span>
+              <dl {...stylex.props(s.totals)}>
+                {([['contacts', tally.contacts], ['zones', tally.zoneCount], ['countries', tally.countryCount]] as const).map(([name, value]) => (
+                  <div key={name} {...stylex.props(s.total, s.totalSmall)}>
+                    <dt {...stylex.props(s.totalName)}>{name}</dt>
+                    <dd {...stylex.props(s.totalValue)}>{number(value)}</dd>
+                  </div>
+                ))}
+                <div {...stylex.props(s.total)}>
+                  <dt {...stylex.props(s.totalName)}>points</dt>
+                  <dd {...stylex.props(s.totalValue, s.totalScore)}>{number(tally.score)}</dd>
                 </div>
-                {/* Scrollable log — sticky 28px column header, 32px rows */}
-                <div style={styles.logRegion}>
-                  <div style={styles.logTable} role="table" aria-label="Contest log, newest first">
-                    <div role="rowgroup">
-                      <div role="row" style={styles.logHeaderRow}>
-                        {LOG_HEADERS.map(header => (
-                          <span key={header} role="columnheader" style={styles.logHeaderCell}>
-                            {header}
-                          </span>
-                        ))}
-                      </div>
+              </dl>
+            </div>
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={0} role="main" label="Logger">
+            <div {...stylex.props(s.main)}>
+              <div {...stylex.props(s.top)}>
+                <div>
+                  <form onSubmit={save} {...stylex.props(s.form)}>
+                    <SegmentedControl label="Band, in meters" layout="fill" value={band} onChange={value => setBand(value as Band)}>
+                      {BANDS.map(one => (
+                        <SegmentedControlItem key={one} value={one} label={isWide ? `${one} m` : one} />
+                      ))}
+                    </SegmentedControl>
+                    <div {...stylex.props(s.field, before !== undefined && s.fieldBad)}>
+                      <input ref={field} value={typed} onChange={event => type(event.target.value)} placeholder="Callsign" aria-label="Callsign you heard" aria-describedby="ham-answer" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={10} {...stylex.props(s.input)} />
+                      <span {...stylex.props(s.submit)}>
+                        <Button type="submit" label="Log it" variant="primary" size="lg" isDisabled={!isWhole || !place || before !== undefined} />
+                      </span>
                     </div>
-                    <div role="rowgroup">
-                      {order.map((id, index) => {
-                        const qso = qsos[id];
+                    <div id="ham-answer" aria-live="polite" {...stylex.props(s.answer)}>
+                      {place && aim ? (
+                        <>
+                          <div {...stylex.props(s.country)}>{place[1]}</div>
+                          <p {...stylex.props(s.line)}>
+                            Zone {place[3]}, {number(aim.far * 69.1)} miles away. Aim at {(Math.round(aim.heading) + 360) % 360}°.
+                          </p>
+                          {before ? (
+                            <p {...stylex.props(s.line, s.bad)}>
+                              Already worked on {band} meters at {clock(before.minute)}.
+                            </p>
+                          ) : (
+                            <p {...stylex.props(s.line, news ? s.gain : s.quiet)}>{news ? `${news}, adds ${number(gain)}` : gain > 0 ? `Adds ${number(gain)}` : 'Same country, no points'}</p>
+                          )}
+                        </>
+                      ) : call ? (
+                        <p {...stylex.props(s.line, s.quiet)}>No country starts with {call}.</p>
+                      ) : zone ? (
+                        <>
+                          <div {...stylex.props(s.country)}>Zone {zone}</div>
+                          <p {...stylex.props(s.line)}>{zoneBands.length ? `Worked on ${zoneBands.join(', ')} meters.` : 'Not worked on any band yet.'}</p>
+                        </>
+                      ) : (
+                        <p {...stylex.props(s.line, said ? s.gain : s.quiet)}>{said ?? 'Type what you hear, or pick a station below.'}</p>
+                      )}
+                    </div>
+                  </form>
+
+                  <section {...stylex.props(s.air)}>
+                    <div {...stylex.props(s.sectionHead)}>
+                      <Heading level={2} xstyle={s.sideTitle}>
+                        On the air now
+                      </Heading>
+                      <span {...stylex.props(s.small)}>{band} meters, in kHz</span>
+                    </div>
+                    <ul {...stylex.props(s.list)}>
+                      {ON_AIR[band].map(([other, frequency]) => {
+                        const there = placeOf(other);
+                        const isDone = log.some(one => one.call === other && one.band === band);
+                        const isWanted = there !== null && !tally.zones[band].has(there[3]);
+                        const isFresh = there !== null && !tally.countries[band].has(there[1]);
                         return (
-                          <QsoLogRow
-                            key={id}
-                            qso={qso}
-                            isNewest={index === 0}
-                            isHighlighted={highlightQsoId === id}
-                            onClick={() => armEntryWith(qso.callsign)}
-                            onFlashEnd={() => update('session', {highlightQsoId: null})}
-                            rowRef={el => {
-                              rowRefs.current[id] = el;
-                            }}
-                          />
+                          <li key={other}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                type(other);
+                                field.current?.focus();
+                              }}
+                              {...stylex.props(s.heard, other === call && s.heardOn)}>
+                              <span {...stylex.props(s.call, isDone && s.callDone)}>{other}</span>
+                              <span {...stylex.props(s.cut)}>
+                                {there?.[1]} <span {...stylex.props(isDone ? s.quiet : s.gain)}>{isDone ? 'worked' : isWanted ? 'new zone' : isFresh ? 'new country' : ''}</span>
+                              </span>
+                              <span {...stylex.props(s.quiet)}>{frequency}</span>
+                            </button>
+                          </li>
                         );
                       })}
-                    </div>
-                  </div>
+                    </ul>
+                  </section>
                 </div>
-                {/* 28px sticky summary footer — must equal the header score */}
-                <div style={styles.footer}>
-                  <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                    {summaryLine}
-                  </Text>
+
+                <div>
+                  <WorldMap
+                    worked={tally.zones[band]}
+                    band={band}
+                    minute={minute}
+                    target={target}
+                    isDone={before !== undefined}
+                    onZone={next => {
+                      type('');
+                      setZone(next);
+                    }}
+                  />
+                  <p {...stylex.props(s.small, s.mapNote)}>
+                    Filled zones are worked on {band} m. Shade is night.
+                  </p>
                 </div>
               </div>
-              {isNarrow ? null : (
-                <aside style={styles.rail} aria-label="Multipliers, beam heading, and rate">
-                  <section style={styles.railSection} aria-label="Multipliers">
-                    <div style={styles.railSectionHeader}>
-                      <Heading level={2}>Multipliers</Heading>
-                      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                        {multCount} worked · {240 - multCount} open
-                      </Text>
-                    </div>
-                    <MultiplierGrid
-                      worked={worked}
-                      justLitKey={justLitKey}
-                      activeBand={band}
-                      onCellClick={handleCellClick}
-                    />
-                  </section>
-                  <section style={styles.railSection} aria-label="Beam heading">
-                    <div style={styles.railSectionHeader}>
-                      <Heading level={2}>Beam heading</Heading>
-                      <Text type="supporting" size="xsm" color="secondary" hasTabularNumbers>
-                        Spot {(bandmapIndex % BANDMAP.length) + 1} of {BANDMAP.length}
-                      </Text>
-                    </div>
-                    <BeamHeadingDial
-                      target={target}
-                      onNext={() =>
-                        update('session', {bandmapIndex: (bandmapIndex + 1) % BANDMAP.length})
-                      }
-                    />
-                  </section>
-                  <RateMeter ratePerHour={ratePerHour} buckets={buckets} />
-                </aside>
-              )}
+
+              <section {...stylex.props(s.sheet)}>
+                <div {...stylex.props(s.sectionHead)}>
+                  <Heading level={2} xstyle={s.sideTitle}>
+                    Zones worked on each band
+                  </Heading>
+                </div>
+                <div aria-hidden="true" {...stylex.props(s.zoneRow)}>
+                  <span />
+                  {ZONES.map((_, index) => (
+                    <span key={index} {...stylex.props(s.zoneHead, index % 5 !== 0 && s.zoneHeadMinor, index % 5 === 0 && s.zoneHeadSpan)}>
+                      {index + 1}
+                    </span>
+                  ))}
+                </div>
+                {BANDS.map(one => (
+                  <div key={one} {...stylex.props(s.zoneRow)}>
+                    <button type="button" aria-pressed={one === band} aria-label={`${one} meters, ${tally.zones[one].size} of 40 zones`} onClick={() => setBand(one)} {...stylex.props(s.bandButton, one === band && s.bandOn)}>
+                      {one}
+                      <span {...stylex.props(s.hideTight)}> m</span>
+                    </button>
+                    {ZONES.map((_, index) => (
+                      <span key={index} aria-hidden="true" {...stylex.props(s.cell, tally.zones[one].has(index + 1) && s.cellOn, one === band && target?.zone === index + 1 && s.cellWant)} />
+                    ))}
+                    <span {...stylex.props(s.rowCount, one !== band && s.quiet)}>{tally.zones[one].size}</span>
+                  </div>
+                ))}
+              </section>
             </div>
+            {!hasEnd && side}
           </LayoutContent>
+        }
+        end={
+          hasEnd ? (
+            <LayoutPanel hasDivider width={336} padding={0} label="Rate and log">
+              {side}
+            </LayoutPanel>
+          ) : undefined
         }
       />
     </div>
